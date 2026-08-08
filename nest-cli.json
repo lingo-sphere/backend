@@ -54,6 +54,60 @@
       "compilerOptions": {
         "tsConfigPath": "apps/api-gateway/tsconfig.app.json"
       }
+    },
+    "discovery-server": {
+      "type": "application",
+      "root": "apps/discovery-server",
+      "entryFile": "main",
+      "sourceRoot": "apps/discovery-server/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/discovery-server/tsconfig.app.json"
+      }
+    },
+    "exam-service": {
+      "type": "application",
+      "root": "apps/exam-service",
+      "entryFile": "main",
+      "sourceRoot": "apps/exam-service/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/exam-service/tsconfig.app.json"
+      }
+    },
+    "progress-service": {
+      "type": "application",
+      "root": "apps/progress-service",
+      "entryFile": "main",
+      "sourceRoot": "apps/progress-service/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/progress-service/tsconfig.app.json"
+      }
+    },
+    "notification-service": {
+      "type": "application",
+      "root": "apps/notification-service",
+      "entryFile": "main",
+      "sourceRoot": "apps/notification-service/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/notification-service/tsconfig.app.json"
+      }
+    },
+    "ai-service": {
+      "type": "application",
+      "root": "apps/ai-service",
+      "entryFile": "main",
+      "sourceRoot": "apps/ai-service/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/ai-service/tsconfig.app.json"
+      }
+    },
+    "practice-service": {
+      "type": "application",
+      "root": "apps/practice-service",
+      "entryFile": "main",
+      "sourceRoot": "apps/practice-service/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/practice-service/tsconfig.app.json"
+      }
     }
   }
 }
