@@ -1,8 +1,13 @@
 import { NestFactory } from '@nestjs/core';
-import { AuthServiceModule } from './auth-service.module';
+import { ConfigService } from '@nestjs/config';
+import { AuthServiceModule } from '@apps/auth-service/src/auth-service.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(AuthServiceModule);
-  await app.listen(process.env.port ?? 3000);
+  const config = app.get(ConfigService);
+  const port = config.get<number>('auth.port');
+  const host = config.get<string>('auth.host');
+  await app.listen(port, host);
+  console.log(`auth-service running on http://${host}:${port}`);
 }
 bootstrap();
