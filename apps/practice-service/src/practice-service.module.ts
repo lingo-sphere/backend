@@ -1,0 +1,18 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { PracticeServiceController } from '@apps/practice-service/src/practice-service.controller';
+import { PracticeServiceService } from '@apps/practice-service/src/practice-service.service';
+import { configOptions } from '@libs/config/configuration';
+import { PRACTICE_SERVICE_CONFIG } from '@libs/config/ports.config';
+
+@Module({
+    imports: [
+        ConfigModule.forRoot({
+            ...configOptions,
+            load: [PRACTICE_SERVICE_CONFIG],
+        }),
+    ],
+    controllers: [PracticeServiceController],
+    providers: [PracticeServiceService, ConfigService],
+})
+export class PracticeServiceModule { }
