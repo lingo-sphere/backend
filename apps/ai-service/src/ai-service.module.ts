@@ -1,10 +1,18 @@
 import { Module } from '@nestjs/common';
-import { AiServiceController } from './ai-service.controller';
-import { AiServiceService } from './ai-service.service';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { AiServiceController } from '@apps/ai-service/src/ai-service.controller';
+import { AiServiceService } from '@apps/ai-service/src/ai-service.service';
+import { configOptions } from '@libs/config/configuration';
+import { AI_SERVICE_CONFIG } from '@libs/config/ports.config';
 
 @Module({
-  imports: [],
-  controllers: [AiServiceController],
-  providers: [AiServiceService],
+    imports: [
+        ConfigModule.forRoot({
+            ...configOptions,
+            load: [AI_SERVICE_CONFIG],
+        }),
+    ],
+    controllers: [AiServiceController],
+    providers: [AiServiceService, ConfigService],
 })
-export class AiServiceModule {}
+export class AiServiceModule { }

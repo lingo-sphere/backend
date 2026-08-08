@@ -1,10 +1,18 @@
 import { Module } from '@nestjs/common';
-import { NotificationServiceController } from './notification-service.controller';
-import { NotificationServiceService } from './notification-service.service';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { NotificationServiceController } from '@apps/notification-service/src/notification-service.controller';
+import { NotificationServiceService } from '@apps/notification-service/src/notification-service.service';
+import { configOptions } from '@libs/config/configuration';
+import { NOTIFICATION_SERVICE_CONFIG } from '@libs/config/ports.config';
 
 @Module({
-  imports: [],
-  controllers: [NotificationServiceController],
-  providers: [NotificationServiceService],
+    imports: [
+        ConfigModule.forRoot({
+            ...configOptions,
+            load: [NOTIFICATION_SERVICE_CONFIG],
+        }),
+    ],
+    controllers: [NotificationServiceController],
+    providers: [NotificationServiceService, ConfigService],
 })
-export class NotificationServiceModule {}
+export class NotificationServiceModule { }

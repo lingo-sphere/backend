@@ -1,5 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
-import { AuthServiceService } from './auth-service.service';
+import { AuthServiceService } from '@apps/auth-service/src/auth-service.service';
 
 @Controller()
 export class AuthServiceController {

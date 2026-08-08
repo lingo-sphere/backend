@@ -1,10 +1,18 @@
 import { Module } from '@nestjs/common';
-import { ExamServiceController } from './exam-service.controller';
-import { ExamServiceService } from './exam-service.service';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ExamServiceController } from '@apps/exam-service/src/exam-service.controller';
+import { ExamServiceService } from '@apps/exam-service/src/exam-service.service';
+import { configOptions } from '@libs/config/configuration';
+import { EXAM_SERVICE_CONFIG } from '@libs/config/ports.config';
 
 @Module({
-  imports: [],
-  controllers: [ExamServiceController],
-  providers: [ExamServiceService],
+    imports: [
+        ConfigModule.forRoot({
+            ...configOptions,
+            load: [EXAM_SERVICE_CONFIG],
+        }),
+    ],
+    controllers: [ExamServiceController],
+    providers: [ExamServiceService, ConfigService],
 })
-export class ExamServiceModule {}
+export class ExamServiceModule { }

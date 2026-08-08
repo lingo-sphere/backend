@@ -1,5 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
-import { ProgressServiceService } from './progress-service.service';
+import { ProgressServiceService } from '@apps/progress-service/src/progress-service.service';
 
 @Controller()
 export class ProgressServiceController {

@@ -1,8 +1,13 @@
 import { NestFactory } from '@nestjs/core';
-import { UserServiceModule } from './user-service.module';
+import { ConfigService } from '@nestjs/config';
+import { UserServiceModule } from '@apps/user-service/src/user-service.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(UserServiceModule);
-  await app.listen(3000);
+  const config = app.get(ConfigService);
+  const port = config.get<number>('user.port');
+  const host = config.get<string>('user.host');
+  await app.listen(port, host);
+  console.log(`user-service running on http://${host}:${port}`);
 }
 bootstrap();

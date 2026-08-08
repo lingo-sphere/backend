@@ -1,5 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
-import { PracticeServiceService } from './practice-service.service';
+import { PracticeServiceService } from '@apps/practice-service/src/practice-service.service';
 
 @Controller()
 export class PracticeServiceController {

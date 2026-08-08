@@ -1,5 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
-import { DiscoveryServerService } from './discovery-server.service';
+import { DiscoveryServerService } from '@apps/discovery-server/src/discovery-server.service';
 
 @Controller()
 export class DiscoveryServerController {

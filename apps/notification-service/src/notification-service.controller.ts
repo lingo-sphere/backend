@@ -1,5 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
-import { NotificationServiceService } from './notification-service.service';
+import { NotificationServiceService } from '@apps/notification-service/src/notification-service.service';
 
 @Controller()
 export class NotificationServiceController {
