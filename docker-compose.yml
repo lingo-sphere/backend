@@ -1,0 +1,30 @@
+version: '3.8'
+
+services:
+  # Service 1: Máy chủ Ollama
+  ollama:
+    image: ollama/ollama:latest
+    container_name: lingo_ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: always
+
+  # Service 2: Tự động tải sẵn model gemma4:e2b khi Ollama khởi động
+  ollama-pull-model:
+    image: curlimages/curl:latest
+    container_name: lingo_ollama_pull
+    depends_on:
+      - ollama
+    entrypoint: [ "/bin/sh", "-c" ]
+    command: >
+      "
+      echo 'Đang chờ Ollama khởi động...' &&
+      while ! curl -s http://ollama:11434/api/tags > /dev/null; do sleep 2; done &&
+      echo 'Đang tự động tải model gemma4:e2b...' &&
+      curl -X POST http://ollama:11434/api/pull -d '{\"name\": \"gemma4:e2b\"}'
+      "
+
+volumes:
+  ollama_data:
