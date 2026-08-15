@@ -5,6 +5,7 @@ import { CourseServiceService } from '@apps/course-service/src/course-service.se
 import { configOptions } from '@libs/config/configuration';
 import { COURSE_SERVICE_CONFIG } from '@libs/config/ports.config';
 
+import { MongooseModule } from '@nestjs/mongoose';
 import { DiscoveryClientService } from '@libs/config/src';
 
 @Module({
@@ -12,6 +13,13 @@ import { DiscoveryClientService } from '@libs/config/src';
         ConfigModule.forRoot({
             ...configOptions,
             load: [COURSE_SERVICE_CONFIG],
+        }),
+        MongooseModule.forRootAsync({
+            imports: [ConfigModule],
+            useFactory: (configService: ConfigService) => ({
+                uri: configService.get<string>('course.mongo.uri'),
+            }),
+            inject: [ConfigService],
         }),
     ],
     controllers: [CourseServiceController],

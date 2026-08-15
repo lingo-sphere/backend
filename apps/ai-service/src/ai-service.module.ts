@@ -5,6 +5,7 @@ import { AiServiceService } from '@apps/ai-service/src/ai-service.service';
 import { configOptions } from '@libs/config/configuration';
 import { AI_SERVICE_CONFIG } from '@libs/config/ports.config';
 
+import { MongooseModule } from '@nestjs/mongoose';
 import { DiscoveryClientService } from '@libs/config/src';
 
 @Module({
@@ -12,6 +13,13 @@ import { DiscoveryClientService } from '@libs/config/src';
         ConfigModule.forRoot({
             ...configOptions,
             load: [AI_SERVICE_CONFIG],
+        }),
+        MongooseModule.forRootAsync({
+            imports: [ConfigModule],
+            useFactory: (configService: ConfigService) => ({
+                uri: configService.get<string>('ai.mongo.uri'),
+            }),
+            inject: [ConfigService],
         }),
     ],
     controllers: [AiServiceController],

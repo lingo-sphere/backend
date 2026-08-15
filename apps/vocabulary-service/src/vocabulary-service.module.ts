@@ -5,6 +5,7 @@ import { VocabularyServiceService } from '@apps/vocabulary-service/src/vocabular
 import { configOptions } from '@libs/config/configuration';
 import { VOCABULARY_SERVICE_CONFIG } from '@libs/config/ports.config';
 
+import { MongooseModule } from '@nestjs/mongoose';
 import { DiscoveryClientService } from '@libs/config/src';
 
 @Module({
@@ -12,6 +13,13 @@ import { DiscoveryClientService } from '@libs/config/src';
         ConfigModule.forRoot({
             ...configOptions,
             load: [VOCABULARY_SERVICE_CONFIG],
+        }),
+        MongooseModule.forRootAsync({
+            imports: [ConfigModule],
+            useFactory: (configService: ConfigService) => ({
+                uri: configService.get<string>('vocabulary.mongo.uri'),
+            }),
+            inject: [ConfigService],
         }),
     ],
     controllers: [VocabularyServiceController],
