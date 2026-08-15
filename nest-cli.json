@@ -104,6 +104,33 @@
       "compilerOptions": {
         "tsConfigPath": "apps/discovery-server/tsconfig.app.json"
       }
+    },
+    "vocabulary-service": {
+      "type": "application",
+      "root": "apps/vocabulary-service",
+      "entryFile": "main",
+      "sourceRoot": "apps/vocabulary-service/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/vocabulary-service/tsconfig.app.json"
+      }
+    },
+    "media-service": {
+      "type": "application",
+      "root": "apps/media-service",
+      "entryFile": "main",
+      "sourceRoot": "apps/media-service/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/media-service/tsconfig.app.json"
+      }
+    },
+    "community-service": {
+      "type": "application",
+      "root": "apps/community-service",
+      "entryFile": "main",
+      "sourceRoot": "apps/community-service/src",
+      "compilerOptions": {
+        "tsConfigPath": "apps/community-service/tsconfig.app.json"
+      }
     }
   }
 }

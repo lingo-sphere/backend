@@ -1,8 +1,11 @@
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { DiscoveryServerModule } from '@apps/discovery-server/src/discovery-server.module';
+import { DISCOVERY_SERVER_ENV, validateEnv } from '@libs/config/src/env.validator';
 
 async function bootstrap() {
+  validateEnv(DISCOVERY_SERVER_ENV);
+
   const app = await NestFactory.create(DiscoveryServerModule);
   const config = app.get(ConfigService);
   const port = config.get<number>('discovery.port');

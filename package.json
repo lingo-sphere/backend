@@ -6,7 +6,7 @@
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
-    "dev": "concurrently \"nest start auth-service --watch\" \"nest start user-service --watch\" \"nest start course-service --watch\" \"nest start practice-service --watch\" \"nest start exam-service --watch\" \"nest start progress-service --watch\" \"nest start notification-service --watch\" \"nest start ai-service --watch\" \"nest start api-gateway --watch\" \"nest start discovery-server --watch\"",
+    "dev": "concurrently \"nest start auth-service --watch\" \"nest start user-service --watch\" \"nest start course-service --watch\" \"nest start practice-service --watch\" \"nest start exam-service --watch\" \"nest start progress-service --watch\" \"nest start notification-service --watch\" \"nest start ai-service --watch\" \"nest start vocabulary-service --watch\" \"nest start media-service --watch\" \"nest start community-service --watch\" \"nest start api-gateway --watch\" \"nest start discovery-server --watch\"",
     "build": "nest build",
     "format": "prettier --write \"apps/**/*.ts\" \"libs/**/*.ts\"",
     "start": "nest start",
