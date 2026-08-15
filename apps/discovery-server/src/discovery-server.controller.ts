@@ -1,12 +1,44 @@
-import { Controller, Get } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
 import { DiscoveryServerService } from '@apps/discovery-server/src/discovery-server.service';
+import { ServiceInstance } from '@apps/discovery-server/src/interfaces/service-instance.interface';
+import { DeregisterDto, HeartbeatDto, RegisterDto } from '@apps/discovery-server/src/dto';
 
 @Controller()
 export class DiscoveryServerController {
   constructor(private readonly discoveryServerService: DiscoveryServerService) {}
 
   @Get()
-  getHello(): string {
-    return this.discoveryServerService.getHello();
+  getHealth(): { status: string; timestamp: string } {
+    return {
+      status: 'UP',
+      timestamp: new Date().toISOString(),
+    };
+  }
+
+  @Post('register')
+  register(@Body() dto: RegisterDto): ServiceInstance {
+    return this.discoveryServerService.register(dto.name, dto.host, dto.port);
+  }
+
+  @Post('heartbeat')
+  heartbeat(@Body() dto: HeartbeatDto): { success: boolean } {
+    const success = this.discoveryServerService.heartbeat(dto.name, dto.host, dto.port);
+    return { success };
+  }
+
+  @Delete('deregister')
+  deregister(@Body() dto: DeregisterDto): { success: boolean } {
+    const success = this.discoveryServerService.deregister(dto.name, dto.host, dto.port);
+    return { success };
+  }
+
+  @Get('services')
+  getAllServices(): Record<string, ServiceInstance[]> {
+    return this.discoveryServerService.getAllServices();
+  }
+
+  @Get('services/:name')
+  getService(@Param('name') name: string): ServiceInstance[] {
+    return this.discoveryServerService.getService(name);
   }
 }

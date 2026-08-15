@@ -1,0 +1,15 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "declaration": false,
+    "outDir": "../../dist/apps/community-service",
+    "baseUrl": "../..",
+    "paths": {
+      "@/*": ["src/*"],
+      "@libs/*": ["libs/*"],
+      "@apps/*": ["apps/*"]
+    }
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist", "test", "**/*spec.ts"]
+}
