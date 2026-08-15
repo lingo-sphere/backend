@@ -170,6 +170,10 @@ export const AI_SERVICE_CONFIG = () => ({
     mongo: {
         uri: process.env.MONGODB_URI_AI,
     },
+    ollama: {
+        baseUrl: process.env.OLLAMA_BASE_URL,
+        model: process.env.OLLAMA_MODEL,
+    },
     redis: {
         host: process.env.REDIS_HOST,
         port: parseInt(process.env.REDIS_PORT, 10),

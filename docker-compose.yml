@@ -26,7 +26,7 @@ services:
       - rabbitmq_data:/var/lib/rabbitmq
     restart: always
 
-  # Service 3: Máy chủ Ollama AI (Tự động tải model gemma4:e2b khi chạy lần đầu)
+  # Service 3: Máy chủ Ollama AI (Tự động tải model gemma2:2b khi chạy lần đầu)
   ollama:
     image: ollama/ollama:latest
     container_name: lingo_ollama
@@ -40,8 +40,8 @@ services:
       /bin/ollama serve &
       echo 'Đang chờ Ollama server khởi động...' &&
       sleep 5 &&
-      echo 'Đang tự động kiểm tra và tải model gemma4:e2b...' &&
-      ollama pull gemma4:e2b &&
+      echo 'Đang tự động kiểm tra và tải model gemma2:2b...' &&
+      ollama pull gemma2:2b &&
       wait
       "
     restart: always
