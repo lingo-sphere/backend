@@ -5,6 +5,8 @@ import { UserServiceService } from '@apps/user-service/src/user-service.service'
 import { configOptions } from '@libs/config/configuration';
 import { USER_SERVICE_CONFIG } from '@libs/config/ports.config';
 
+import { DiscoveryClientService } from '@libs/config/src';
+
 @Module({
     imports: [
         ConfigModule.forRoot({
@@ -13,6 +15,14 @@ import { USER_SERVICE_CONFIG } from '@libs/config/ports.config';
         }),
     ],
     controllers: [UserServiceController],
-    providers: [UserServiceService, ConfigService],
+    providers: [
+        UserServiceService,
+        ConfigService,
+        {
+            provide: DiscoveryClientService,
+            useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'user'),
+            inject: [ConfigService],
+        },
+    ],
 })
 export class UserServiceModule { }

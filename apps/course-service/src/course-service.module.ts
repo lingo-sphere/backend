@@ -5,6 +5,8 @@ import { CourseServiceService } from '@apps/course-service/src/course-service.se
 import { configOptions } from '@libs/config/configuration';
 import { COURSE_SERVICE_CONFIG } from '@libs/config/ports.config';
 
+import { DiscoveryClientService } from '@libs/config/src';
+
 @Module({
     imports: [
         ConfigModule.forRoot({
@@ -13,6 +15,14 @@ import { COURSE_SERVICE_CONFIG } from '@libs/config/ports.config';
         }),
     ],
     controllers: [CourseServiceController],
-    providers: [CourseServiceService, ConfigService],
+    providers: [
+        CourseServiceService,
+        ConfigService,
+        {
+            provide: DiscoveryClientService,
+            useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'course'),
+            inject: [ConfigService],
+        },
+    ],
 })
 export class CourseServiceModule { }

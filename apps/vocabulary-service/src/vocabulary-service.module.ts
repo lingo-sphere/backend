@@ -5,6 +5,8 @@ import { VocabularyServiceService } from '@apps/vocabulary-service/src/vocabular
 import { configOptions } from '@libs/config/configuration';
 import { VOCABULARY_SERVICE_CONFIG } from '@libs/config/ports.config';
 
+import { DiscoveryClientService } from '@libs/config/src';
+
 @Module({
     imports: [
         ConfigModule.forRoot({
@@ -13,6 +15,14 @@ import { VOCABULARY_SERVICE_CONFIG } from '@libs/config/ports.config';
         }),
     ],
     controllers: [VocabularyServiceController],
-    providers: [VocabularyServiceService, ConfigService],
+    providers: [
+        VocabularyServiceService,
+        ConfigService,
+        {
+            provide: DiscoveryClientService,
+            useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'vocabulary'),
+            inject: [ConfigService],
+        },
+    ],
 })
 export class VocabularyServiceModule { }

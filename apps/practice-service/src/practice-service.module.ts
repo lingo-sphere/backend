@@ -5,6 +5,8 @@ import { PracticeServiceService } from '@apps/practice-service/src/practice-serv
 import { configOptions } from '@libs/config/configuration';
 import { PRACTICE_SERVICE_CONFIG } from '@libs/config/ports.config';
 
+import { DiscoveryClientService } from '@libs/config/src';
+
 @Module({
     imports: [
         ConfigModule.forRoot({
@@ -13,6 +15,14 @@ import { PRACTICE_SERVICE_CONFIG } from '@libs/config/ports.config';
         }),
     ],
     controllers: [PracticeServiceController],
-    providers: [PracticeServiceService, ConfigService],
+    providers: [
+        PracticeServiceService,
+        ConfigService,
+        {
+            provide: DiscoveryClientService,
+            useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'practice'),
+            inject: [ConfigService],
+        },
+    ],
 })
 export class PracticeServiceModule { }

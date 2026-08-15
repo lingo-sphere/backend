@@ -5,6 +5,8 @@ import { CommunityServiceService } from '@apps/community-service/src/community-s
 import { configOptions } from '@libs/config/configuration';
 import { COMMUNITY_SERVICE_CONFIG } from '@libs/config/ports.config';
 
+import { DiscoveryClientService } from '@libs/config/src';
+
 @Module({
     imports: [
         ConfigModule.forRoot({
@@ -13,6 +15,14 @@ import { COMMUNITY_SERVICE_CONFIG } from '@libs/config/ports.config';
         }),
     ],
     controllers: [CommunityServiceController],
-    providers: [CommunityServiceService, ConfigService],
+    providers: [
+        CommunityServiceService,
+        ConfigService,
+        {
+            provide: DiscoveryClientService,
+            useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'community'),
+            inject: [ConfigService],
+        },
+    ],
 })
 export class CommunityServiceModule { }

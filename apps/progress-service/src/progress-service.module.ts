@@ -5,6 +5,8 @@ import { ProgressServiceService } from '@apps/progress-service/src/progress-serv
 import { configOptions } from '@libs/config/configuration';
 import { PROGRESS_SERVICE_CONFIG } from '@libs/config/ports.config';
 
+import { DiscoveryClientService } from '@libs/config/src';
+
 @Module({
     imports: [
         ConfigModule.forRoot({
@@ -13,6 +15,14 @@ import { PROGRESS_SERVICE_CONFIG } from '@libs/config/ports.config';
         }),
     ],
     controllers: [ProgressServiceController],
-    providers: [ProgressServiceService, ConfigService],
+    providers: [
+        ProgressServiceService,
+        ConfigService,
+        {
+            provide: DiscoveryClientService,
+            useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'progress'),
+            inject: [ConfigService],
+        },
+    ],
 })
 export class ProgressServiceModule { }

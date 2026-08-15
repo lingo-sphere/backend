@@ -5,6 +5,8 @@ import { NotificationServiceService } from '@apps/notification-service/src/notif
 import { configOptions } from '@libs/config/configuration';
 import { NOTIFICATION_SERVICE_CONFIG } from '@libs/config/ports.config';
 
+import { DiscoveryClientService } from '@libs/config/src';
+
 @Module({
     imports: [
         ConfigModule.forRoot({
@@ -13,6 +15,14 @@ import { NOTIFICATION_SERVICE_CONFIG } from '@libs/config/ports.config';
         }),
     ],
     controllers: [NotificationServiceController],
-    providers: [NotificationServiceService, ConfigService],
+    providers: [
+        NotificationServiceService,
+        ConfigService,
+        {
+            provide: DiscoveryClientService,
+            useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'notification'),
+            inject: [ConfigService],
+        },
+    ],
 })
 export class NotificationServiceModule { }

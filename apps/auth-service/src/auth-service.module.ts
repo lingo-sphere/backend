@@ -5,6 +5,8 @@ import { AuthServiceService } from '@apps/auth-service/src/auth-service.service'
 import { configOptions } from '@libs/config/configuration';
 import { AUTH_SERVICE_CONFIG } from '@libs/config/ports.config';
 
+import { DiscoveryClientService } from '@libs/config/src';
+
 @Module({
     imports: [
         ConfigModule.forRoot({
@@ -13,6 +15,14 @@ import { AUTH_SERVICE_CONFIG } from '@libs/config/ports.config';
         }),
     ],
     controllers: [AuthServiceController],
-    providers: [AuthServiceService, ConfigService],
+    providers: [
+        AuthServiceService,
+        ConfigService,
+        {
+            provide: DiscoveryClientService,
+            useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'auth'),
+            inject: [ConfigService],
+        },
+    ],
 })
 export class AuthServiceModule { }

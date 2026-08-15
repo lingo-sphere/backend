@@ -5,6 +5,8 @@ import { MediaServiceService } from '@apps/media-service/src/media-service.servi
 import { configOptions } from '@libs/config/configuration';
 import { MEDIA_SERVICE_CONFIG } from '@libs/config/ports.config';
 
+import { DiscoveryClientService } from '@libs/config/src';
+
 @Module({
     imports: [
         ConfigModule.forRoot({
@@ -13,6 +15,14 @@ import { MEDIA_SERVICE_CONFIG } from '@libs/config/ports.config';
         }),
     ],
     controllers: [MediaServiceController],
-    providers: [MediaServiceService, ConfigService],
+    providers: [
+        MediaServiceService,
+        ConfigService,
+        {
+            provide: DiscoveryClientService,
+            useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'media'),
+            inject: [ConfigService],
+        },
+    ],
 })
 export class MediaServiceModule { }

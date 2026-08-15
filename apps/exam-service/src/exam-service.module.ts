@@ -5,6 +5,8 @@ import { ExamServiceService } from '@apps/exam-service/src/exam-service.service'
 import { configOptions } from '@libs/config/configuration';
 import { EXAM_SERVICE_CONFIG } from '@libs/config/ports.config';
 
+import { DiscoveryClientService } from '@libs/config/src';
+
 @Module({
     imports: [
         ConfigModule.forRoot({
@@ -13,6 +15,14 @@ import { EXAM_SERVICE_CONFIG } from '@libs/config/ports.config';
         }),
     ],
     controllers: [ExamServiceController],
-    providers: [ExamServiceService, ConfigService],
+    providers: [
+        ExamServiceService,
+        ConfigService,
+        {
+            provide: DiscoveryClientService,
+            useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'exam'),
+            inject: [ConfigService],
+        },
+    ],
 })
 export class ExamServiceModule { }
