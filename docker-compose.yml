@@ -1,7 +1,32 @@
 version: '3.8'
 
 services:
-  # Service 1: Máy chủ Ollama
+  # Service 1: Redis Cache & Session
+  redis:
+    image: redis:alpine
+    container_name: lingo_redis
+    command: redis-server --requirepass ${REDIS_PASSWORD:-lingosphere_redis_secret}
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    restart: always
+
+  # Service 2: RabbitMQ Message Broker (với Management Web Dashboard)
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: lingo_rabbitmq
+    ports:
+      - "5672:5672"    # AMQP port kết nối NestJS
+      - "15672:15672"  # Web Dashboard UI (http://localhost:15672)
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-admin}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-lingosphere_rabbitmq_secret}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    restart: always
+
+  # Service 3: Máy chủ Ollama AI (Tự động tải model gemma4:e2b khi chạy lần đầu)
   ollama:
     image: ollama/ollama:latest
     container_name: lingo_ollama
@@ -9,22 +34,19 @@ services:
       - "11434:11434"
     volumes:
       - ollama_data:/root/.ollama
-    restart: always
-
-  # Service 2: Tự động tải sẵn model gemma4:e2b khi Ollama khởi động
-  ollama-pull-model:
-    image: curlimages/curl:latest
-    container_name: lingo_ollama_pull
-    depends_on:
-      - ollama
     entrypoint: [ "/bin/sh", "-c" ]
     command: >
       "
-      echo 'Đang chờ Ollama khởi động...' &&
-      while ! curl -s http://ollama:11434/api/tags > /dev/null; do sleep 2; done &&
-      echo 'Đang tự động tải model gemma4:e2b...' &&
-      curl -X POST http://ollama:11434/api/pull -d '{\"name\": \"gemma4:e2b\"}'
+      /bin/ollama serve &
+      echo 'Đang chờ Ollama server khởi động...' &&
+      sleep 5 &&
+      echo 'Đang tự động kiểm tra và tải model gemma4:e2b...' &&
+      ollama pull gemma4:e2b &&
+      wait
       "
+    restart: always
 
 volumes:
+  redis_data:
+  rabbitmq_data:
   ollama_data:

@@ -163,7 +163,6 @@ export const AI_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
     { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
-    { name: 'OPENAI_API_KEY', required: true, description: 'OpenAI API Key' },
   ],
 };
 

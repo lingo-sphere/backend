@@ -17,7 +17,7 @@ import { DiscoveryClientService } from '@libs/config/src';
         MongooseModule.forRootAsync({
             imports: [ConfigModule],
             useFactory: (configService: ConfigService) => ({
-                uri: configService.get<string>('practice.mongo.uri'),
+                uri: configService.get<string>('mongo.uri'),
             }),
             inject: [ConfigService],
         }),
