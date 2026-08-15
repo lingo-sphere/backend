@@ -183,6 +183,72 @@ export const AI_SERVICE_CONFIG = () => ({
     },
 });
 
+export const VOCABULARY_SERVICE_CONFIG = () => ({
+    vocabulary: {
+        name: 'vocabulary-service',
+        port: parseInt(process.env.VOCABULARY_SERVICE_PORT, 10),
+        host: process.env.VOCABULARY_SERVICE_HOST,
+    },
+    mongo: {
+        uri: process.env.MONGODB_URI_VOCABULARY,
+    },
+    redis: {
+        host: process.env.REDIS_HOST,
+        port: parseInt(process.env.REDIS_PORT, 10),
+    },
+    rabbitmq: {
+        url: process.env.RABBITMQ_URL,
+    },
+    discovery: {
+        url: process.env.DISCOVERY_URL,
+        ttl: parseInt(process.env.DISCOVERY_TTL, 10),
+    },
+});
+
+export const MEDIA_SERVICE_CONFIG = () => ({
+    media: {
+        name: 'media-service',
+        port: parseInt(process.env.MEDIA_SERVICE_PORT, 10),
+        host: process.env.MEDIA_SERVICE_HOST,
+    },
+    mongo: {
+        uri: process.env.MONGODB_URI_MEDIA,
+    },
+    redis: {
+        host: process.env.REDIS_HOST,
+        port: parseInt(process.env.REDIS_PORT, 10),
+    },
+    rabbitmq: {
+        url: process.env.RABBITMQ_URL,
+    },
+    discovery: {
+        url: process.env.DISCOVERY_URL,
+        ttl: parseInt(process.env.DISCOVERY_TTL, 10),
+    },
+});
+
+export const COMMUNITY_SERVICE_CONFIG = () => ({
+    community: {
+        name: 'community-service',
+        port: parseInt(process.env.COMMUNITY_SERVICE_PORT, 10),
+        host: process.env.COMMUNITY_SERVICE_HOST,
+    },
+    mongo: {
+        uri: process.env.MONGODB_URI_COMMUNITY,
+    },
+    redis: {
+        host: process.env.REDIS_HOST,
+        port: parseInt(process.env.REDIS_PORT, 10),
+    },
+    rabbitmq: {
+        url: process.env.RABBITMQ_URL,
+    },
+    discovery: {
+        url: process.env.DISCOVERY_URL,
+        ttl: parseInt(process.env.DISCOVERY_TTL, 10),
+    },
+});
+
 export const API_GATEWAY_CONFIG = () => ({
     gateway: {
         name: 'api-gateway',

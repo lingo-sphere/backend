@@ -167,6 +167,48 @@ export const AI_SERVICE_ENV: ServiceEnvConfig = {
   ],
 };
 
+export const VOCABULARY_SERVICE_ENV: ServiceEnvConfig = {
+  serviceName: 'vocabulary-service',
+  variables: [
+    { name: 'VOCABULARY_SERVICE_PORT', required: true, description: 'Service port' },
+    { name: 'VOCABULARY_SERVICE_HOST', required: true, description: 'Service host' },
+    { name: 'MONGODB_URI_VOCABULARY', required: true, description: 'MongoDB connection URI' },
+    { name: 'REDIS_HOST', required: true, description: 'Redis host' },
+    { name: 'REDIS_PORT', required: true, description: 'Redis port' },
+    { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
+    { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
+    { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+  ],
+};
+
+export const MEDIA_SERVICE_ENV: ServiceEnvConfig = {
+  serviceName: 'media-service',
+  variables: [
+    { name: 'MEDIA_SERVICE_PORT', required: true, description: 'Service port' },
+    { name: 'MEDIA_SERVICE_HOST', required: true, description: 'Service host' },
+    { name: 'MONGODB_URI_MEDIA', required: true, description: 'MongoDB connection URI' },
+    { name: 'REDIS_HOST', required: true, description: 'Redis host' },
+    { name: 'REDIS_PORT', required: true, description: 'Redis port' },
+    { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
+    { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
+    { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+  ],
+};
+
+export const COMMUNITY_SERVICE_ENV: ServiceEnvConfig = {
+  serviceName: 'community-service',
+  variables: [
+    { name: 'COMMUNITY_SERVICE_PORT', required: true, description: 'Service port' },
+    { name: 'COMMUNITY_SERVICE_HOST', required: true, description: 'Service host' },
+    { name: 'MONGODB_URI_COMMUNITY', required: true, description: 'MongoDB connection URI' },
+    { name: 'REDIS_HOST', required: true, description: 'Redis host' },
+    { name: 'REDIS_PORT', required: true, description: 'Redis port' },
+    { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
+    { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
+    { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+  ],
+};
+
 export const API_GATEWAY_ENV: ServiceEnvConfig = {
   serviceName: 'api-gateway',
   variables: [
