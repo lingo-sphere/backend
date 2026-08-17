@@ -1,0 +1,797 @@
+// LINGOSPHERE - PRACTICE SERVICE
+// Phuc vu: Quiz, Flashcard, Listening, Speaking, Writing, Pronunciation, TOEIC
+
+// ============================================================
+// CORE TABLES
+// ============================================================
+
+Table practice_sessions {
+  id varchar [pk]
+  user_id varchar [not null]
+  session_type varchar [not null]
+  domain varchar [not null]
+  source varchar
+  source_id varchar
+  started_at timestamp [not null]
+  ended_at timestamp
+  duration_seconds int
+  total_questions int [default: 0]
+  correct_count int [default: 0]
+  score_percent float
+  device_type varchar
+  platform varchar
+  status varchar [not null]
+  created_at timestamp
+}
+
+Table practice_sets {
+  id varchar [pk]
+  name varchar [not null]
+  name_vi varchar
+  description text
+  set_type varchar [not null]
+  domain varchar [not null]
+  creator_id varchar
+  creator_type varchar
+  toeic_skill varchar
+  toeic_part int
+  settings json
+  total_questions int [default: 0]
+  total_attempts int [default: 0]
+  avg_score float
+  visibility varchar [default: 'DRAFT']
+  share_type varchar
+  allow_copy boolean [default: true]
+  difficulty_level varchar
+  estimated_minutes int
+  tags array
+  created_at timestamp
+}
+
+Table practice_questions {
+  id varchar [pk]
+  set_id varchar
+  question_type varchar [not null]
+  domain varchar [not null]
+  question_text_en text [not null]
+  question_text_vi text
+  media_id varchar
+  media_type varchar
+  question_data json [not null]
+  difficulty_level varchar
+  cefr_level varchar
+  lexical_item_id varchar
+  grammar_point_id varchar
+  topic_id varchar
+  ipa_symbol_id varchar
+  toeic_skill varchar
+  toeic_part int
+  total_attempts int [default: 0]
+  correct_count int [default: 0]
+  avg_time_seconds float
+  difficulty_rating float
+  status varchar [default: 'DRAFT']
+  created_at timestamp
+}
+
+Table practice_attempts {
+  id varchar [pk]
+  user_id varchar [not null]
+  session_id varchar
+  question_id varchar [not null]
+  practice_set_id varchar
+  user_answer text [not null]
+  is_correct boolean [not null]
+  question_order int
+  time_spent_seconds int
+  attempt_number int [default: 1]
+  hints_used int [default: 0]
+  was_skipped boolean [default: false]
+  ai_feedback json
+  domain varchar [not null]
+  created_at timestamp
+}
+
+// ============================================================
+// FLASHCARD TABLES
+// ============================================================
+
+Table flashcard_decks {
+  id varchar [pk]
+  name varchar [not null]
+  name_vi varchar
+  description text
+  creator_id varchar [not null]
+  creator_type varchar [not null]
+  card_count int [default: 0]
+  topic_id varchar
+  cefr_level varchar
+  tags array
+  settings json
+  visibility varchar [default: 'PRIVATE']
+  share_type varchar
+  share_count int [default: 0]
+  allow_copy boolean [default: true]
+  total_studied int [default: 0]
+  total_users int [default: 0]
+  avg_mastery_percent float
+  save_count int [default: 0]
+  source_type varchar
+  source_id varchar
+  created_at timestamp
+}
+
+Table flashcards {
+  id varchar [pk]
+  deck_id varchar
+  lexical_item_id varchar
+  meaning_index int
+  front_text varchar
+  back_text varchar
+  front_media_id varchar
+  back_media_id varchar
+  user_notes text
+  audio_media_id varchar
+  order_index int
+  status varchar [default: 'ACTIVE']
+  created_at timestamp
+}
+
+Table flashcard_progress {
+  id varchar [pk]
+  user_id varchar [not null]
+  deck_id varchar [not null]
+  card_id varchar [not null]
+  srs_data json [not null]
+  mastery_level varchar [not null]
+  mastery_percent float [default: 0]
+  total_reviews int [default: 0]
+  total_correct int [default: 0]
+  total_incorrect int [default: 0]
+  accuracy_percent float [default: 0]
+  correct_streak int [default: 0]
+  incorrect_streak int [default: 0]
+  last_reviewed_at timestamp
+  last_result varchar
+  is_due boolean [default: false]
+  due_date timestamp
+  updated_at timestamp
+}
+
+Table flashcard_review_log {
+  id varchar [pk]
+  user_id varchar [not null]
+  deck_id varchar
+  card_id varchar
+  result varchar [not null]
+  quality int [not null]
+  review_time_ms int
+  previous_interval int
+  new_interval int
+  response_pattern varchar
+  created_at timestamp
+}
+
+Table flashcard_deck_saves {
+  id varchar [pk]
+  user_id varchar [not null]
+  original_deck_id varchar [not null]
+  saved_at timestamp [not null]
+  save_source varchar
+  cards_saved int [default: 0]
+  cards_completed int [default: 0]
+  status varchar [default: 'ACTIVE']
+  updated_at timestamp
+}
+
+Table flashcard_deck_shares {
+  id varchar [pk]
+  user_id varchar [not null]
+  deck_id varchar [not null]
+  share_type varchar [not null]
+  shared_at timestamp [not null]
+  views int [default: 0]
+  saves int [default: 0]
+  copies int [default: 0]
+  status varchar [default: 'ACTIVE']
+  created_at timestamp
+}
+
+Table flashcard_deck_permissions {
+  id varchar [pk]
+  deck_id varchar [not null]
+  permission_type varchar [not null]
+  user_id varchar
+  role_id varchar
+  status varchar [default: 'ACTIVE']
+  granted_at timestamp
+  created_at timestamp
+}
+
+// ============================================================
+// LISTENING TABLES
+// ============================================================
+
+Table listening_exercises {
+  id varchar [pk]
+  title varchar [not null]
+  title_vi varchar
+  description text
+  domain varchar [not null]
+  toeic_part int
+  audio_media_id varchar [not null]
+  audio_duration_seconds float
+  transcript text
+  transcript_with_blanks text
+  settings json
+  question_count int
+  topic_id varchar
+  difficulty_level varchar
+  total_attempts int [default: 0]
+  avg_score float
+  status varchar [default: 'DRAFT']
+  created_at timestamp
+}
+
+Table listening_attempts {
+  id varchar [pk]
+  user_id varchar [not null]
+  exercise_id varchar [not null]
+  session_id varchar
+  answers json [not null]
+  total_correct int
+  total_questions int
+  score_percent float
+  total_time_seconds int
+  total_replays int
+  ai_analysis json
+  domain varchar [not null]
+  completed_at timestamp
+  created_at timestamp
+}
+
+// ============================================================
+// SPEAKING TABLES
+// ============================================================
+
+Table speaking_exercises {
+  id varchar [pk]
+  title varchar [not null]
+  title_vi varchar
+  description text
+  domain varchar [not null]
+  toeic_part int
+  exercise_type varchar [not null]
+  prompt_text_en text
+  prompt_text_vi text
+  prompt_media_id varchar
+  example_media_id varchar
+  settings json
+  expected_keywords array
+  max_score int [default: 4]
+  topic_id varchar
+  difficulty_level varchar
+  status varchar [default: 'DRAFT']
+  created_at timestamp
+}
+
+Table speaking_attempts {
+  id varchar [pk]
+  user_id varchar [not null]
+  exercise_id varchar [not null]
+  session_id varchar
+  recording_media_id varchar
+  recording_duration_seconds float
+  transcription text
+  transcription_confidence float
+  ai_evaluation json [not null]
+  preparation_time_seconds int
+  speaking_time_seconds int
+  attempt_number int [default: 1]
+  is_best_attempt boolean [default: false]
+  domain varchar [not null]
+  completed_at timestamp
+  created_at timestamp
+}
+
+// ============================================================
+// PRONUNCIATION TABLES
+// ============================================================
+
+Table pronunciation_practices {
+  id varchar [pk]
+  title varchar [not null]
+  title_vi varchar
+  practice_type varchar [not null]
+  target_text varchar [not null]
+  target_ipa varchar
+  lexical_item_id varchar
+  ipa_symbol_id varchar
+  grammar_example_id varchar
+  reference_audio_media_id varchar
+  settings json
+  difficulty_level varchar
+  ipa_symbols array
+  status varchar [default: 'DRAFT']
+  created_at timestamp
+}
+
+Table pronunciation_attempts {
+  id varchar [pk]
+  user_id varchar [not null]
+  practice_id varchar [not null]
+  session_id varchar
+  recording_media_id varchar
+  recording_duration_seconds float
+  ai_evaluation json [not null]
+  time_spent_seconds int
+  phoneme_accuracy_percent float
+  previous_best_score float
+  improvement_percent float
+  created_at timestamp
+}
+
+Table shadowing_sessions {
+  id varchar [pk]
+  user_id varchar [not null]
+  session_id varchar
+  source_type varchar [not null]
+  source_media_id varchar [not null]
+  target_text text
+  attempt_media_id varchar
+  ai_evaluation json
+  audio_duration_seconds float
+  attempt_duration_seconds float
+  completed_at timestamp
+  created_at timestamp
+}
+
+// ============================================================
+// WRITING TABLES
+// ============================================================
+
+Table writing_exercises {
+  id varchar [pk]
+  title varchar [not null]
+  title_vi varchar
+  description text
+  domain varchar [not null]
+  toeic_part int
+  exercise_type varchar [not null]
+  prompt_en text
+  prompt_vi text
+  requirements json
+  keywords array
+  reference_image_media_id varchar
+  ai_hints array
+  difficulty_level varchar
+  topic_id varchar
+  status varchar [default: 'DRAFT']
+  created_at timestamp
+}
+
+Table writing_submissions {
+  id varchar [pk]
+  user_id varchar [not null]
+  exercise_id varchar [not null]
+  session_id varchar
+  content text [not null]
+  word_count int
+  drafts array
+  is_draft boolean [default: false]
+  ai_evaluation json [not null]
+  keywords_included array
+  keywords_missing array
+  writing_time_seconds int
+  version_number int [default: 1]
+  domain varchar [not null]
+  submitted_at timestamp
+  created_at timestamp
+}
+
+// ============================================================
+// TOEIC TABLES
+// ============================================================
+
+Table toeic_tests {
+  id varchar [pk]
+  name varchar [not null]
+  name_vi varchar
+  description text
+  test_type varchar [not null]
+  sections array
+  settings json
+  total_attempts int [default: 0]
+  avg_score float
+  difficulty_rating float
+  status varchar [default: 'DRAFT']
+  is_official boolean [default: false]
+  created_at timestamp
+}
+
+Table toeic_test_questions {
+  id varchar [pk]
+  test_id varchar
+  section varchar [not null]
+  part int [not null]
+  question_type varchar [not null]
+  question_text text
+  audio_media_id varchar
+  image_media_id varchar
+  options array
+  correct_answer varchar [not null]
+  explanation_en text
+  explanation_vi text
+  related_lexical_id varchar
+  related_grammar_id varchar
+  total_attempts int [default: 0]
+  correct_count int [default: 0]
+  difficulty_rating float
+  status varchar [default: 'ACTIVE']
+  created_at timestamp
+}
+
+Table toeic_attempts {
+  id varchar [pk]
+  user_id varchar [not null]
+  test_id varchar [not null]
+  session_id varchar
+  sections_attempted array
+  total_score int
+  total_possible int
+  section_scores json
+  part_scores json
+  total_time_seconds int
+  answers array
+  ai_analysis json
+  improvement_vs_previous float
+  previous_test_id varchar
+  status varchar [not null]
+  completed_at timestamp
+  created_at timestamp
+}
+
+// ============================================================
+// USER PROFILE & TRACKING
+// ============================================================
+
+Table user_practice_profile {
+  id varchar [pk]
+  user_id varchar [not null]
+  total_sessions int [default: 0]
+  total_time_minutes int [default: 0]
+  total_questions_attempted int [default: 0]
+  overall_accuracy float [default: 0]
+  skills json
+  estimated_cefr varchar
+  cefr_confidence float
+  strengths array
+  weaknesses array
+  topic_performance json
+  vocabulary_stats json
+  toeic_profile json
+  current_streak int [default: 0]
+  longest_streak int [default: 0]
+  last_activity_date date
+  last_updated timestamp
+  created_at timestamp
+}
+
+Table user_behavior_tracking {
+  id varchar [pk]
+  user_id varchar [not null]
+  event_type varchar [not null]
+  event_category varchar
+  event_name varchar [not null]
+  event_data json
+  session_id varchar
+  session_duration_seconds int
+  device_type varchar
+  platform varchar
+  country_code varchar
+  created_at timestamp
+}
+
+Table spaced_repetition_schedule {
+  id varchar [pk]
+  user_id varchar [not null]
+  content_type varchar [not null]
+  content_id varchar [not null]
+  deck_id varchar
+  due_at timestamp [not null]
+  due_type varchar [not null]
+  priority int
+  estimated_minutes int [default: 1]
+  status varchar [default: 'PENDING']
+  completed_at timestamp
+  created_at timestamp
+}
+
+// ============================================================
+// RECOMMENDATIONS & ANALYTICS
+// ============================================================
+
+Table ai_recommendations {
+  id varchar [pk]
+  user_id varchar [not null]
+  recommendation_type varchar [not null]
+  title varchar [not null]
+  title_vi varchar
+  content text
+  content_vi text
+  target_content_type varchar
+  target_content_id varchar
+  reason_code varchar
+  reason_detail text
+  priority int
+  estimated_minutes int
+  ai_confidence float
+  status varchar [default: 'PENDING']
+  shown_at timestamp
+  user_feedback varchar
+  expires_at timestamp
+  created_at timestamp
+}
+
+Table practice_analytics_summary {
+  id varchar [pk]
+  user_id varchar [not null]
+  period_type varchar [not null]
+  period_start date [not null]
+  period_end date [not null]
+  total_sessions int
+  total_time_minutes int
+  total_questions int
+  total_correct int
+  accuracy_percent float
+  by_type json
+  streak_days int
+  created_at timestamp
+}
+
+Table practice_content_stats {
+  id varchar [pk]
+  date date [not null]
+  total_questions int
+  active_questions int
+  questions_by_type json
+  questions_by_level json
+  total_attempts int
+  total_correct int
+  avg_accuracy float
+  flagged_questions int
+  pending_review int
+  top_practice_sets array
+  created_at timestamp
+}
+
+// ============================================================
+// ACHIEVEMENTS
+// ============================================================
+
+Table achievements {
+  id varchar [pk]
+  name_en varchar [not null]
+  name_vi varchar [not null]
+  description_en text
+  description_vi text
+  achievement_type varchar [not null]
+  criteria json
+  icon_url varchar
+  badge_color varchar
+  xp_reward int [default: 0]
+  rarity varchar
+  display_order int
+  is_active boolean [default: true]
+  created_at timestamp
+}
+
+Table user_achievements {
+  id varchar [pk]
+  user_id varchar [not null]
+  achievement_id varchar [not null]
+  progress_current int
+  progress_target int
+  progress_percent float
+  status varchar [not null]
+  xp_earned int [default: 0]
+  achieved_at timestamp
+  created_at timestamp
+}
+
+// ============================================================
+// ADMIN & SYSTEM
+// ============================================================
+
+Table admin_audit_log {
+  id varchar [pk]
+  admin_id varchar [not null]
+  admin_role varchar [not null]
+  action_type varchar [not null]
+  target_type varchar [not null]
+  target_id varchar [not null]
+  target_name varchar
+  changes_summary text
+  changes_before json
+  changes_after json
+  source_service varchar
+  ip_address varchar
+  status varchar [not null]
+  created_at timestamp
+}
+
+Table content_moderation_log {
+  id varchar [pk]
+  content_type varchar [not null]
+  content_id varchar [not null]
+  content_preview text
+  created_by varchar
+  moderation_action varchar [not null]
+  reviewer varchar
+  reviewed_at timestamp
+  rejection_reason varchar
+  quality_score float
+  feedback_sent boolean [default: false]
+  created_at timestamp
+}
+
+Table system_events {
+  id varchar [pk]
+  event_type varchar [not null]
+  severity varchar [not null]
+  source_service varchar [not null]
+  source_module varchar
+  event_data json
+  status varchar
+  error_message text
+  user_id varchar
+  created_at timestamp
+}
+
+Table error_logs {
+  id varchar [pk]
+  error_type varchar [not null]
+  error_code varchar
+  error_message text [not null]
+  stack_trace text
+  source_service varchar [not null]
+  source_module varchar
+  request_id varchar
+  user_id varchar
+  environment varchar
+  status varchar [not null]
+  resolved_by varchar
+  resolved_at timestamp
+  alert_sent boolean [default: false]
+  created_at timestamp
+}
+
+Table user_generated_content {
+  id varchar [pk]
+  content_type varchar [not null]
+  user_id varchar [not null]
+  content_data json [not null]
+  status varchar [not null]
+  moderation_id varchar
+  reviewed_by varchar
+  reviewed_at timestamp
+  is_public boolean [default: false]
+  is_shared boolean [default: false]
+  share_count int [default: 0]
+  views int [default: 0]
+  saves int [default: 0]
+  quality_score float
+  is_flagged boolean [default: false]
+  flag_reason varchar
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table api_usage_stats {
+  id varchar [pk]
+  date date [not null]
+  hour int
+  endpoint_stats json
+  unique_users int
+  total_calls int
+  avg_response_time_ms int
+  total_errors int
+  ai_calls int
+  ai_cost_usd float
+  created_at timestamp
+}
+
+Table scheduled_jobs_log {
+  id varchar [pk]
+  job_name varchar [not null]
+  status varchar [not null]
+  started_at timestamp [not null]
+  completed_at timestamp
+  duration_seconds int
+  job_type varchar
+  records_processed int
+  records_failed int
+  error_message text
+  retry_count int [default: 0]
+  created_at timestamp
+}
+
+Table data_export_log {
+  id varchar [pk]
+  user_id varchar [not null]
+  user_role varchar [not null]
+  export_type varchar [not null]
+  filters json
+  format varchar [not null]
+  file_path varchar
+  file_size_bytes bigint
+  record_count int
+  status varchar [not null]
+  download_url varchar
+  ip_address varchar
+  created_at timestamp
+  completed_at timestamp
+}
+
+// ============================================================
+// INTERNAL REFERENCES (within practice service)
+// ============================================================
+
+Ref: practice_sessions.id < practice_attempts.session_id
+Ref: practice_sets.id < practice_questions.set_id
+Ref: practice_sets.id < practice_attempts.practice_set_id
+Ref: practice_questions.id < practice_attempts.question_id
+
+Ref: flashcard_decks.id < flashcards.deck_id
+Ref: flashcard_decks.id < flashcard_progress.deck_id
+Ref: flashcard_decks.id < flashcard_deck_saves.original_deck_id
+Ref: flashcard_decks.id < flashcard_deck_shares.deck_id
+Ref: flashcard_decks.id < flashcard_deck_permissions.deck_id
+
+Ref: flashcards.id < flashcard_progress.card_id
+Ref: flashcards.id < flashcard_review_log.card_id
+
+Ref: listening_exercises.id < listening_attempts.exercise_id
+Ref: speaking_exercises.id < speaking_attempts.exercise_id
+Ref: pronunciation_practices.id < pronunciation_attempts.practice_id
+Ref: writing_exercises.id < writing_submissions.exercise_id
+
+Ref: toeic_tests.id < toeic_test_questions.test_id
+Ref: toeic_tests.id < toeic_attempts.test_id
+Ref: toeic_attempts.session_id > practice_sessions.id
+
+Ref: achievements.id < user_achievements.achievement_id
+
+// ============================================================
+// CROSS-SERVICE REFERENCES (for documentation only)
+// ============================================================
+
+// -> Vocabulary Service:
+//    practice_questions.lexical_item_id -> lexical_items.id
+//    practice_questions.grammar_point_id -> grammar_points.id
+//    practice_questions.topic_id -> topics.id
+//    practice_questions.ipa_symbol_id -> ipa_symbols.id
+//    flashcards.lexical_item_id -> lexical_items.id
+//    flashcard_decks.topic_id -> topics.id
+//    listening_exercises.topic_id -> topics.id
+//    speaking_exercises.topic_id -> topics.id
+//    writing_exercises.topic_id -> topics.id
+//
+// -> Media Service:
+//    practice_questions.media_id -> media_files.id
+//    flashcards.front_media_id -> media_files.id
+//    flashcards.back_media_id -> media_files.id
+//    flashcards.audio_media_id -> media_files.id
+//    listening_exercises.audio_media_id -> media_files.id
+//    speaking_exercises.prompt_media_id -> media_files.id
+//    speaking_exercises.example_media_id -> media_files.id
+//    writing_exercises.reference_image_media_id -> media_files.id
+//    toeic_test_questions.audio_media_id -> media_files.id
+//    toeic_test_questions.image_media_id -> media_files.id
+//
+// -> AI Service:
+//    ai_recommendations.target_content_id -> ai_evaluation_results.id
+//
+// -> User Service (external):
+//    All user_id columns -> users.id
+//    All admin_id columns -> users.id

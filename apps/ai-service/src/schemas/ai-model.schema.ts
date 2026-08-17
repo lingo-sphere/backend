@@ -1,0 +1,50 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Document } from 'mongoose';
+import { softDeletePlugin } from 'soft-delete-plugin-mongoose';
+
+export type AiModelDocument = AiModel & Document;
+
+@Schema({
+  collection: 'ai_models',
+  timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
+})
+export class AiModel {
+  @Prop({ required: true })
+  model_name: string;
+
+  @Prop({ required: true })
+  provider: string;
+
+  @Prop({ type: [String], required: true, default: [] })
+  capabilities: string[];
+
+  @Prop({ type: Object, required: false })
+  pricing: Record<string, any>;
+
+  @Prop({ type: Object, required: false })
+  default_settings: Record<string, any>;
+
+  @Prop({ required: false })
+  rate_limit_per_minute: number;
+
+  @Prop({ required: false })
+  max_batch_size: number;
+
+  @Prop({ default: true })
+  is_active: boolean;
+
+  @Prop({ default: false })
+  is_primary: boolean;
+
+  @Prop({ required: false })
+  fallback_model_id: string;
+
+  @Prop({ default: false })
+  isDeleted?: boolean;
+
+  @Prop({ required: false })
+  deletedAt?: Date;
+}
+
+export const AiModelSchema = SchemaFactory.createForClass(AiModel);
+AiModelSchema.plugin(softDeletePlugin);
