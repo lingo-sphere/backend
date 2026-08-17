@@ -1,7 +1,6 @@
 import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as amqp from 'amqplib';
-import { RABBITMQ_CHANNEL } from '@libs/common/src/rabbitmq/rabbitmq.module';
 
 @Injectable()
 export class RabbitMQService implements OnModuleDestroy {
@@ -9,7 +8,7 @@ export class RabbitMQService implements OnModuleDestroy {
   private channel: amqp.Channel | null = null;
 
   constructor(
-    @Inject(RABBITMQ_CHANNEL) private readonly rabbitConnection: { connection: amqp.Connection | null; channel: amqp.Channel | null },
+    @Inject('RABBITMQ_CHANNEL') private readonly rabbitConnection: { connection: amqp.Connection | null; channel: amqp.Channel | null },
     private readonly configService: ConfigService,
   ) {
     this.connection = rabbitConnection.connection;
@@ -23,7 +22,7 @@ export class RabbitMQService implements OnModuleDestroy {
   private async ensureChannel(): Promise<amqp.Channel | null> {
     if (this.channel) return this.channel;
     try {
-      const url = this.configService.get<string>('rabbitmq.url') || process.env.RABBITMQ_URL || 'amqp://localhost:5672';
+      const url = this.configService.getOrThrow<string>('rabbitmq.url');
       this.connection = await amqp.connect(url);
       this.channel = await this.connection.createChannel();
       return this.channel;

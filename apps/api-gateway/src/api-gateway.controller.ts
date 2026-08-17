@@ -68,11 +68,10 @@ export class ApiGatewayController {
   @Post('auth/refresh')
   async refreshToken(
     @Req() req: Request,
-    @Body() body: any,
     @Headers() headers: any,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const refreshToken = req.cookies?.refresh_token || body?.refresh_token;
+    const refreshToken = req.cookies?.refresh_token;
     const result = await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/refresh', { refresh_token: refreshToken }, headers);
     if (result && result.refresh_token) {
       res.cookie('refresh_token', result.refresh_token, {
@@ -89,11 +88,10 @@ export class ApiGatewayController {
   @Post('auth/logout')
   async logout(
     @Req() req: Request,
-    @Body() body: any,
     @Headers() headers: any,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const refreshToken = req.cookies?.refresh_token || body?.refresh_token;
+    const refreshToken = req.cookies?.refresh_token;
     const result = await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/logout', { refresh_token: refreshToken }, headers);
     res.clearCookie('refresh_token');
     return result;
