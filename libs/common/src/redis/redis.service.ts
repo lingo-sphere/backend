@@ -57,6 +57,16 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async ping(): Promise<boolean> {
+    try {
+      if (!this.client || !this.isConnected) return false;
+      const res = await this.client.ping();
+      return res === 'PONG';
+    } catch {
+      return false;
+    }
+  }
+
   async get<T>(key: string): Promise<T | null> {
     try {
       if (!this.client || !this.isConnected) return null;

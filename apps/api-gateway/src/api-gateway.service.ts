@@ -4,6 +4,9 @@ import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
 import { AxiosRequestConfig } from 'axios';
 import { v4 as uuidv4 } from 'uuid';
+import { RabbitMQService, RedisService } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
+import { ALL_MICROSERVICES } from '@libs/config/ports.config';
 
 export type MicroserviceName = 'auth' | 'user' | 'course' | 'progress' | 'exam';
 
@@ -12,12 +15,47 @@ export class ApiGatewayService {
   constructor(
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
+    private readonly redisService: RedisService,
+    private readonly rabbitMQService: RabbitMQService,
+    private readonly discoveryClientService: DiscoveryClientService,
   ) {}
 
   private getServiceUrl(serviceName: MicroserviceName): string {
     const host = this.configService.getOrThrow<string>(`${serviceName}.host`);
     const port = this.configService.getOrThrow<number>(`${serviceName}.port`);
     return `http://${host}:${port}`;
+  }
+
+  async getSystemHealth() {
+    const isRedisOk = await this.redisService.ping();
+    const isRabbitOk = await this.rabbitMQService.checkConnection();
+    const registeredServices = await this.discoveryClientService.getAllDiscoveredServices();
+
+    const allExpectedServices = Array.from(new Set([
+      ...ALL_MICROSERVICES,
+      ...Object.keys(registeredServices),
+    ]));
+
+    const microservicesStatus: Record<string, any> = {};
+    for (const serviceName of allExpectedServices) {
+      const instances = registeredServices[serviceName] || [];
+      microservicesStatus[serviceName] = {
+        status: instances.length > 0 ? 'UP' : 'OFFLINE',
+        instances: instances.length,
+        details: instances,
+      };
+    }
+
+    return {
+      status: isRedisOk && isRabbitOk ? 'UP' : 'DEGRADED',
+      service: 'api-gateway',
+      timestamp: new Date().toISOString(),
+      infrastructure: {
+        redis_cache: isRedisOk ? 'UP' : 'OFFLINE',
+        rabbitmq_event_bus: isRabbitOk ? 'UP' : 'OFFLINE',
+      },
+      microservices: microservicesStatus,
+    };
   }
 
   async forwardRequest(

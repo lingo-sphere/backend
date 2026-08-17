@@ -17,14 +17,10 @@ export class ApiGatewayController {
   }
 
   @Public()
-  @ResponseMessage('Kiểm tra trạng thái hệ thống thành công')
+  @ResponseMessage('Kiểm tra trạng thái sức khỏe toàn bộ Microservices thành công')
   @Get('health')
   async healthCheck() {
-    return {
-      status: 'UP',
-      service: 'api-gateway',
-      timestamp: new Date().toISOString(),
-    };
+    return this.apiGatewayService.getSystemHealth();
   }
 
   @Public()

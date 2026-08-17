@@ -8,7 +8,7 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
   private connection: amqp.Connection | null = null;
   private channel: amqp.Channel | null = null;
 
-  constructor(private readonly configService: ConfigService) {}
+  constructor(private readonly configService: ConfigService) { }
 
   async onModuleInit() {
     await this.connect();
@@ -27,6 +27,10 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       this.logger.warn(`RabbitMQ connection deferred (RabbitMQ Server may be offline): ${error.message}`);
     }
+  }
+
+  async checkConnection(): Promise<boolean> {
+    return this.connection !== null && this.channel !== null;
   }
 
   async publish(queueName: string, message: any): Promise<boolean> {

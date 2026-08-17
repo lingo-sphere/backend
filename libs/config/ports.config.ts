@@ -1,5 +1,20 @@
 import { ConfigService } from '@nestjs/config';
 
+export const ALL_MICROSERVICES = [
+  'auth-service',
+  'user-service',
+  'course-service',
+  'exam-service',
+  'progress-service',
+  'notification-service',
+  'ai-service',
+  'media-service',
+  'practice-service',
+  'vocabulary-service',
+  'community-service',
+  'api-gateway',
+];
+
 export const AUTH_SERVICE_CONFIG = () => ({
     auth: {
         name: 'auth-service',
