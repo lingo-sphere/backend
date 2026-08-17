@@ -214,7 +214,6 @@ export class AuthServiceService {
       try {
         const verified = await DPoPUtil.verifyDPoPProof(dpopProofJwt, 'POST', '');
         cnf = { jkt: verified.jkt };
-        console.log(`🛡️ [DPoP BOUND] Access Token bound to JWK Thumbprint: ${verified.jkt}`);
       } catch (e) {
       }
     }

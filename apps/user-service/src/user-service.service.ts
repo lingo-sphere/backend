@@ -24,27 +24,21 @@ export class UserServiceService implements OnModuleInit {
   private async listenToUserQueues() {
     await this.rabbitMQService.consume('user_profile_queue', async (data) => {
       if (data && data.user_id && data.email && data.full_name) {
-        console.log(`👤 [USER SERVICE] Auto-creating profile for User [${data.user_id}] via RabbitMQ Event`);
         try {
           await this.createProfile({
             user_id: data.user_id,
             email: data.email,
             full_name: data.full_name,
           });
-        } catch (err) {
-          console.warn(`Could not create profile for user [${data.user_id}]: ${err.message}`);
-        }
+        } catch {}
       }
     });
 
     await this.rabbitMQService.consume('user_xp_queue', async (data) => {
       if (data && data.user_id && data.xp_gained) {
-        console.log(`🎮 [USER SERVICE] Auto-awarding +${data.xp_gained} XP to User [${data.user_id}] via RabbitMQ Event`);
         try {
           await this.addXp(data.user_id, data.xp_gained);
-        } catch (err) {
-          console.warn(`Could not award XP to user [${data.user_id}]: ${err.message}`);
-        }
+        } catch {}
       }
     });
   }

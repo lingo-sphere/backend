@@ -180,7 +180,6 @@ export class CourseServiceService {
 
     const cachedData = await this.redisService.get<any>(cacheKey);
     if (cachedData) {
-      console.log(`⚡ [REDIS CACHE HIT] Returned Course Curriculum for ID [${courseId}] instantly (0-1ms)`);
       return cachedData;
     }
 
@@ -213,7 +212,6 @@ export class CourseServiceService {
     };
 
     await this.redisService.set(cacheKey, result, 3600);
-    console.log(`💾 [REDIS CACHE STORED] Cached Course Curriculum for ID [${courseId}] (TTL: 3600s)`);
 
     return result;
   }

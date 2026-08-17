@@ -54,7 +54,6 @@ export class DPoPGuard implements CanActivate {
 
       await this.redisService.set(jtiKey, true, 300);
       (request as any).dpop = verified;
-      console.log(`🛡️ [DPoP VERIFIED] Route [${request.method}] ${request.url} - Thumbprint [${verified.jkt}]`);
       return true;
     }
 

@@ -44,7 +44,6 @@ export class RabbitMQService implements OnModuleDestroy {
       await ch.assertQueue(queueName, { durable: true });
       const payload = Buffer.from(JSON.stringify(message));
       ch.sendToQueue(queueName, payload, { persistent: true, ...options });
-      console.log(`📡 [RABBITMQ PUBLISH] 👉 Sent Event to Queue [${queueName}]:`, message);
       return true;
     } catch {
       return false;
@@ -57,13 +56,11 @@ export class RabbitMQService implements OnModuleDestroy {
       if (!ch) return;
 
       await ch.assertQueue(queueName, { durable: true });
-      console.log(`📥 [RABBITMQ CONSUME] 🎧 Listening on Queue [${queueName}]...`);
 
       ch.consume(queueName, async (msg) => {
         if (msg !== null) {
           try {
             const content = JSON.parse(msg.content.toString());
-            console.log(`⚡ [RABBITMQ EVENT RECEIVED] 📩 From Queue [${queueName}]:`, content);
             await onMessage(content);
             ch.ack(msg);
           } catch {

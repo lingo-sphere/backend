@@ -40,7 +40,6 @@ export class AiServiceService {
         success: true,
       };
     } catch (error: any) {
-      this.logger.error(`Ollama AI generation failed: ${error.message}`);
       return {
         model: this.model,
         response: `Error generating AI response: ${error.message}`,
