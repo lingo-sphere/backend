@@ -1,0 +1,90 @@
+{
+  "info": {
+    "_postman_id": "lingosphere-dpop-testing-collection",
+    "name": "LingoSphere DPoP Testing Collection (RFC 9449)",
+    "description": "Bộ Collection Postman dùng để kiểm thử cơ chế bảo mật DPoP (Demonstrating Proof-of-Possession) trên hệ thống LingoSphere API Gateway (http://localhost:8080).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. GET /users/hello (KHÔNG CÓ DPoP Header -> Mong đợi 401 Unauthorized)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:8080/users/hello",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "8080",
+          "path": [
+            "users",
+            "hello"
+          ]
+        },
+        "description": "Endpoint này được gắn decorator @RequireDPoP(). Khi gọi mà KHÔNG gửi kèm Header DPoP, API Gateway sẽ chặn ngay 401 Unauthorized."
+      }
+    },
+    {
+      "name": "2. GET /users/hello (CÓ DPoP Header Hợp Lệ -> Mong đợi 200 OK)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "DPoP",
+            "value": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6IlNIeEZYUWR0aDhvakJhRXZZTWlIVkxrOEdxUkdQemVXNHdhb2VMa0M0Z1kiLCJ5IjoiZlotc18yWWJxSHVSSVFaeThJWDAyd21nNVQwSlJxRy1PMUczRkVXb2FuRSIsImNydiI6IlAtMjU2In19.eyJodG0iOiJHRVQiLCJodHUiOiJodHRwOi8vbG9jYWxob3N0OjgwODAvdXNlcnMvaGVsbG8iLCJqdGkiOiJqdGlfMTc4Njk3MTc2ODU4MyIsImlhdCI6MTc4Njk3MTc2OH0.YTRgBavQlE9zYNQUWhSnTskGKKYn1_qJlAMWG-_Rrd7g-Nc7mgYYwqOx6m7d3iVDGx9SayFeyMnZgfNPGrm9WQ",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "http://localhost:8080/users/hello",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "8080",
+          "path": [
+            "users",
+            "hello"
+          ]
+        },
+        "description": "Gửi kèm Header DPoP hợp lệ. Gateway sẽ verify signature và trả về 200 OK."
+      }
+    },
+    {
+      "name": "3. POST /auth/login (Kèm DPoP Header -> Cấp Access Token chứa cnf.jkt)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "DPoP",
+            "value": "eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6IkVDIiwieCI6IlNIeEZYUWR0aDhvakJhRXZZTWlIVkxrOEdxUkdQemVXNHdhb2VMa0M0Z1kiLCJ5IjoiZlotc18yWWJxSHVSSVFaeThJWDAyd21nNVQwSlJxRy1PMUczRkVXb2FuRSIsImNydiI6IlAtMjU2In19.eyJodG0iOiJQT1NUIiwiaHR1IjoiaHR0cDovL2xvY2FsaG9zdDo4MDgwL2F1dGgvbG9naW4iLCJqdGkiOiJqdGlfMTc4Njk3MTc2ODU4NSIsImlhdCI6MTc4Njk3MTc2OH0.0a9OBic741uaPa4j58baCgr2HqJq9O2knAZn4cWKCJL8UNmeVmhPICOBkoQpgMEqSpvDjsZM2hfZNfa7lUhQ3A",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"admin@lingosphere.edu.vn\",\n  \"password\": \"Password123!\"\n}"
+        },
+        "url": {
+          "raw": "http://localhost:8080/auth/login",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "8080",
+          "path": [
+            "auth",
+            "login"
+          ]
+        },
+        "description": "Đăng nhập kèm Header DPoP. Backend tự động cấp Access Token chứa claim cnf: { jkt: 'thumbprint' }."
+      }
+    }
+  ]
+}

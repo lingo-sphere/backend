@@ -10,12 +10,13 @@ export class DiscoveryServerService implements OnModuleInit, OnModuleDestroy {
   private readonly ttl: number;
 
   constructor(private readonly configService: ConfigService) {
-    this.ttl = this.configService.get<number>('discovery.ttl') || 30;
+    this.ttl = this.configService.getOrThrow<number>('discovery.ttl');
   }
 
   onModuleInit() {
     this.evictionTimer = setInterval(() => this.evictStaleServices(), 10000);
     this.logger.log(`Discovery Server initialized with TTL=${this.ttl}s`);
+    console.log(`📡 [DISCOVERY SERVER] Started successfully on port ${this.configService.getOrThrow<number>('discovery.port')}`);
   }
 
   onModuleDestroy() {
@@ -42,6 +43,9 @@ export class DiscoveryServerService implements OnModuleInit, OnModuleDestroy {
     }
 
     this.registry.set(name, instances);
+    
+    // Console log nổi bật khi có service kết nối vào
+    console.log(`🔌 [DISCOVERY SERVER] 👉 Service Connected & Registered: [${name}] -> http://${host}:${port}`);
     this.logger.log(`Registered service: ${name} at http://${host}:${port}`);
     return instance;
   }
@@ -71,6 +75,7 @@ export class DiscoveryServerService implements OnModuleInit, OnModuleDestroy {
       this.registry.delete(name);
     }
 
+    console.log(`❌ [DISCOVERY SERVER] 👈 Service Disconnected & Deregistered: [${name}] -> http://${host}:${port}`);
     this.logger.log(`Deregistered service: ${name} at http://${host}:${port}`);
     return true;
   }
@@ -99,6 +104,7 @@ export class DiscoveryServerService implements OnModuleInit, OnModuleDestroy {
         } else {
           this.registry.delete(name);
         }
+        console.log(`⚠️ [DISCOVERY SERVER] Evicted stale instance(s) for service: [${name}]`);
         this.logger.warn(`Evicted stale instance(s) for service: ${name}`);
       }
     }

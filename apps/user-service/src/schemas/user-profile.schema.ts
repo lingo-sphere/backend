@@ -1,0 +1,63 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Document } from 'mongoose';
+import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
+
+export type UserProfileDocument = UserProfile & Document;
+export type UserProfileModel = SoftDeleteModel<UserProfileDocument>;
+
+export enum Gender {
+  MALE = 'MALE',
+  FEMALE = 'FEMALE',
+  OTHER = 'OTHER',
+}
+
+@Schema({
+  collection: 'user_profiles',
+  timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
+})
+export class UserProfile {
+  @Prop({ required: true, unique: true, index: true })
+  user_id: string;
+
+  @Prop({ required: true, unique: true, lowercase: true, trim: true })
+  email: string;
+
+  @Prop({ required: true })
+  full_name: string;
+
+  @Prop({ required: false })
+  avatar_url: string;
+
+  @Prop({ required: false })
+  phone_number: string;
+
+  @Prop({ required: false, enum: Gender })
+  gender: string;
+
+  @Prop({ required: false })
+  date_of_birth: Date;
+
+  @Prop({ default: 650 })
+  target_toeic_score: number;
+
+  @Prop({ default: 0 })
+  current_estimated_score: number;
+
+  @Prop({ default: 20 })
+  learning_goal_minutes_per_day: number;
+
+  @Prop({ required: false })
+  bio: string;
+
+  @Prop({ default: 'ACTIVE' })
+  status: string;
+
+  @Prop({ default: false })
+  isDeleted?: boolean;
+
+  @Prop({ required: false })
+  deletedAt?: Date;
+}
+
+export const UserProfileSchema = SchemaFactory.createForClass(UserProfile);
+UserProfileSchema.plugin(softDeletePlugin);

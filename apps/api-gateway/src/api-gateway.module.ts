@@ -1,28 +1,61 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { HttpModule } from '@nestjs/axios';
+import { JwtModule } from '@nestjs/jwt';
+import { PassportModule } from '@nestjs/passport';
+import { APP_GUARD } from '@nestjs/core';
 import { ApiGatewayController } from '@apps/api-gateway/src/api-gateway.controller';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { configOptions } from '@libs/config/configuration';
 import { API_GATEWAY_CONFIG } from '@libs/config/ports.config';
-
 import { DiscoveryClientService } from '@libs/config/src';
+import { DPoPGuard, JwtAuthGuard, JwtStrategy, RedisModule, RolesGuard } from '@libs/common/src';
 
 @Module({
-    imports: [
-        ConfigModule.forRoot({
-            ...configOptions,
-            load: [API_GATEWAY_CONFIG],
-        }),
-    ],
-    controllers: [ApiGatewayController],
-    providers: [
-        ApiGatewayService,
-        ConfigService,
-        {
-            provide: DiscoveryClientService,
-            useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'gateway'),
-            inject: [ConfigService],
+  imports: [
+    ConfigModule.forRoot({
+      ...configOptions,
+      load: [API_GATEWAY_CONFIG],
+    }),
+    HttpModule.register({
+      timeout: 10000,
+      maxRedirects: 5,
+    }),
+    PassportModule,
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      useFactory: (configService: ConfigService) => ({
+        secret: configService.getOrThrow<string>('jwt.accessSecret'),
+        signOptions: {
+          expiresIn: configService.getOrThrow<string>('jwt.accessExpiresIn'),
         },
-    ],
+      }),
+      inject: [ConfigService],
+    }),
+    RedisModule,
+  ],
+  controllers: [ApiGatewayController],
+  providers: [
+    ApiGatewayService,
+    ConfigService,
+    JwtStrategy,
+    {
+      provide: APP_GUARD,
+      useClass: DPoPGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: JwtAuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RolesGuard,
+    },
+    {
+      provide: DiscoveryClientService,
+      useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'gateway'),
+      inject: [ConfigService],
+    },
+  ],
 })
-export class ApiGatewayModule { }
+export class ApiGatewayModule {}

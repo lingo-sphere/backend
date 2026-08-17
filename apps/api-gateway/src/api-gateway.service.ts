@@ -1,8 +1,64 @@
-import { Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { HttpService } from '@nestjs/axios';
+import { ConfigService } from '@nestjs/config';
+import { firstValueFrom } from 'rxjs';
+import { AxiosRequestConfig } from 'axios';
+import { v4 as uuidv4 } from 'uuid';
+
+export type MicroserviceName = 'auth' | 'user' | 'course' | 'progress' | 'exam';
 
 @Injectable()
 export class ApiGatewayService {
-  getHello(): string {
-    return 'Hello World!';
+  constructor(
+    private readonly httpService: HttpService,
+    private readonly configService: ConfigService,
+  ) {}
+
+  private getServiceUrl(serviceName: MicroserviceName): string {
+    const host = this.configService.getOrThrow<string>(`${serviceName}.host`);
+    const port = this.configService.getOrThrow<number>(`${serviceName}.port`);
+    return `http://${host}:${port}`;
+  }
+
+  async forwardRequest(
+    serviceName: MicroserviceName,
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH',
+    path: string,
+    body?: any,
+    headers?: Record<string, any>,
+  ) {
+    const baseUrl = this.getServiceUrl(serviceName);
+    const targetUrl = `${baseUrl}${path}`;
+
+    const correlationId = headers?.['x-correlation-id'] || `trace_${uuidv4()}`;
+
+    const config: AxiosRequestConfig = {
+      method,
+      url: targetUrl,
+      data: body,
+      headers: {
+        'content-type': 'application/json',
+        'x-correlation-id': correlationId,
+        ...(headers?.authorization ? { authorization: headers.authorization } : {}),
+        ...(headers?.dpop ? { dpop: headers.dpop } : {}),
+        ...(headers?.['user-agent'] ? { 'user-agent': headers['user-agent'] } : {}),
+      },
+    };
+
+    try {
+      const response = await firstValueFrom(this.httpService.request(config));
+      return response.data;
+    } catch (error: any) {
+      if (error.response) {
+        throw new HttpException(
+          error.response.data,
+          error.response.status,
+        );
+      }
+      throw new HttpException(
+        `Service ${serviceName} is unavailable`,
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
   }
 }

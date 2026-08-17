@@ -1,16 +1,62 @@
-import { NestFactory } from '@nestjs/core';
+import { NestFactory, Reflector } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
+import { ValidationPipe } from '@nestjs/common';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import * as cookieParser from 'cookie-parser';
+import { join } from 'path';
 import { ApiGatewayModule } from '@apps/api-gateway/src/api-gateway.module';
 import { API_GATEWAY_ENV, validateEnv } from '@libs/config/src/env.validator';
+import { AllExceptionsFilter, TransformInterceptor } from '@libs/common/src';
 
 async function bootstrap() {
   validateEnv(API_GATEWAY_ENV);
 
-  const app = await NestFactory.create(ApiGatewayModule);
+  const app = await NestFactory.create<NestExpressApplication>(ApiGatewayModule);
   const config = app.get(ConfigService);
-  const port = config.get<number>('gateway.port');
-  const host = config.get<string>('gateway.host');
+  const reflector = app.get(Reflector);
+
+  app.use(cookieParser());
+
+  app.enableCors({
+    origin: true,
+    credentials: true,
+    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
+  });
+
+  // Configure EJS view engine
+  app.setBaseViewsDir([
+    join(process.cwd(), 'apps', 'api-gateway', 'views'),
+    join(__dirname, '..', '..', '..', 'apps', 'api-gateway', 'views'),
+  ]);
+  app.setViewEngine('ejs');
+
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      transform: true,
+      forbidNonWhitelisted: true,
+    }),
+  );
+
+  app.useGlobalInterceptors(new TransformInterceptor(reflector));
+  app.useGlobalFilters(new AllExceptionsFilter());
+
+  // Configure Swagger OpenAPI Documentation
+  const swaggerConfig = new DocumentBuilder()
+    .setTitle('LingoSphere Microservices API Gateway')
+    .setDescription('Tài liệu API hệ thống LingoSphere Backend Microservices')
+    .setVersion('1.0')
+    .addBearerAuth()
+    .build();
+
+  const document = SwaggerModule.createDocument(app, swaggerConfig);
+  SwaggerModule.setup('api/docs', app, document);
+
+  const port = config.getOrThrow<number>('gateway.port');
+  const host = config.getOrThrow<string>('gateway.host');
   await app.listen(port, host);
-  console.log(`api-gateway running on http://${host}:${port}`);
+  console.log(`🚀 API Gateway running on http://${host}:${port}`);
+  console.log(`📖 Swagger API Docs available at http://${host}:${port}/api/docs`);
 }
 bootstrap();
