@@ -1,31 +1,34 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as amqp from 'amqplib';
+import { RABBITMQ_CHANNEL } from '@libs/common/src/rabbitmq/rabbitmq.module';
 
 @Injectable()
-export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(RabbitMQService.name);
+export class RabbitMQService implements OnModuleDestroy {
   private connection: amqp.Connection | null = null;
   private channel: amqp.Channel | null = null;
 
-  constructor(private readonly configService: ConfigService) { }
-
-  async onModuleInit() {
-    await this.connect();
+  constructor(
+    @Inject(RABBITMQ_CHANNEL) private readonly rabbitConnection: { connection: amqp.Connection | null; channel: amqp.Channel | null },
+    private readonly configService: ConfigService,
+  ) {
+    this.connection = rabbitConnection.connection;
+    this.channel = rabbitConnection.channel;
   }
 
   async onModuleDestroy() {
     await this.close();
   }
 
-  private async connect() {
+  private async ensureChannel(): Promise<amqp.Channel | null> {
+    if (this.channel) return this.channel;
     try {
       const url = this.configService.get<string>('rabbitmq.url') || process.env.RABBITMQ_URL || 'amqp://localhost:5672';
       this.connection = await amqp.connect(url);
       this.channel = await this.connection.createChannel();
-      this.logger.log(`RabbitMQ Service connected successfully`);
-    } catch (error) {
-      this.logger.warn(`RabbitMQ connection deferred (RabbitMQ Server may be offline): ${error.message}`);
+      return this.channel;
+    } catch {
+      return null;
     }
   }
 
@@ -33,59 +36,48 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
     return this.connection !== null && this.channel !== null;
   }
 
-  async publish(queueName: string, message: any): Promise<boolean> {
+  async publish(queueName: string, message: any, options?: amqp.Options.Publish): Promise<boolean> {
     try {
-      if (!this.channel) {
-        await this.connect();
-      }
-      if (!this.channel) return false;
+      const ch = await this.ensureChannel();
+      if (!ch) return false;
 
-      await this.channel.assertQueue(queueName, { durable: true });
+      await ch.assertQueue(queueName, { durable: true });
       const payload = Buffer.from(JSON.stringify(message));
-      this.channel.sendToQueue(queueName, payload, { persistent: true });
+      ch.sendToQueue(queueName, payload, { persistent: true, ...options });
       console.log(`📡 [RABBITMQ PUBLISH] 👉 Sent Event to Queue [${queueName}]:`, message);
-      this.logger.log(`Published event to [${queueName}]`);
       return true;
-    } catch (error) {
-      this.logger.error(`Failed to publish message to [${queueName}]: ${error.message}`);
+    } catch {
       return false;
     }
   }
 
   async consume(queueName: string, onMessage: (data: any) => Promise<void>): Promise<void> {
     try {
-      if (!this.channel) {
-        await this.connect();
-      }
-      if (!this.channel) return;
+      const ch = await this.ensureChannel();
+      if (!ch) return;
 
-      await this.channel.assertQueue(queueName, { durable: true });
+      await ch.assertQueue(queueName, { durable: true });
       console.log(`📥 [RABBITMQ CONSUME] 🎧 Listening on Queue [${queueName}]...`);
-      this.logger.log(`Subscribed to queue [${queueName}]`);
 
-      this.channel.consume(queueName, async (msg) => {
+      ch.consume(queueName, async (msg) => {
         if (msg !== null) {
           try {
             const content = JSON.parse(msg.content.toString());
             console.log(`⚡ [RABBITMQ EVENT RECEIVED] 📩 From Queue [${queueName}]:`, content);
             await onMessage(content);
-            this.channel?.ack(msg);
-          } catch (err) {
-            this.logger.error(`Error processing message from [${queueName}]: ${err.message}`);
-            this.channel?.nack(msg, false, false);
+            ch.ack(msg);
+          } catch {
+            ch.nack(msg, false, false);
           }
         }
       });
-    } catch (error) {
-      this.logger.error(`Failed to consume queue [${queueName}]: ${error.message}`);
-    }
+    } catch {}
   }
 
   private async close() {
     try {
       await this.channel?.close();
       await this.connection?.close();
-    } catch (e) {
-    }
+    } catch {}
   }
 }
