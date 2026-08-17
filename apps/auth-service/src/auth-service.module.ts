@@ -1,36 +1,69 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { MongooseModule } from '@nestjs/mongoose';
+import { JwtModule } from '@nestjs/jwt';
+import { PassportModule } from '@nestjs/passport';
+import { APP_GUARD } from '@nestjs/core';
 import { AuthServiceController } from '@apps/auth-service/src/auth-service.controller';
 import { AuthServiceService } from '@apps/auth-service/src/auth-service.service';
 import { configOptions } from '@libs/config/configuration';
 import { AUTH_SERVICE_CONFIG } from '@libs/config/ports.config';
-
-import { MongooseModule } from '@nestjs/mongoose';
 import { DiscoveryClientService } from '@libs/config/src';
+import { JwtAuthGuard, JwtStrategy, LocalAuthGuard, RabbitMQModule } from '@libs/common/src';
+import { LocalStrategy } from '@apps/auth-service/src/strategies/local.strategy';
+
+import { AuthAccount, AuthAccountSchema } from '@apps/auth-service/src/schemas/auth-account.schema';
+import { AuthRefreshToken, AuthRefreshTokenSchema } from '@apps/auth-service/src/schemas/auth-refresh-token.schema';
+import { AuthAuditLog, AuthAuditLogSchema } from '@apps/auth-service/src/schemas/auth-audit-log.schema';
 
 @Module({
-    imports: [
-        ConfigModule.forRoot({
-            ...configOptions,
-            load: [AUTH_SERVICE_CONFIG],
-        }),
-        MongooseModule.forRootAsync({
-            imports: [ConfigModule],
-            useFactory: (configService: ConfigService) => ({
-                uri: configService.get<string>('mongo.uri'),
-            }),
-            inject: [ConfigService],
-        }),
-    ],
-    controllers: [AuthServiceController],
-    providers: [
-        AuthServiceService,
-        ConfigService,
-        {
-            provide: DiscoveryClientService,
-            useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'auth'),
-            inject: [ConfigService],
+  imports: [
+    ConfigModule.forRoot({
+      ...configOptions,
+      load: [AUTH_SERVICE_CONFIG],
+    }),
+    MongooseModule.forRootAsync({
+      imports: [ConfigModule],
+      useFactory: (configService: ConfigService) => ({
+        uri: configService.getOrThrow<string>('mongo.uri'),
+      }),
+      inject: [ConfigService],
+    }),
+    MongooseModule.forFeature([
+      { name: AuthAccount.name, schema: AuthAccountSchema },
+      { name: AuthRefreshToken.name, schema: AuthRefreshTokenSchema },
+      { name: AuthAuditLog.name, schema: AuthAuditLogSchema },
+    ]),
+    PassportModule,
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      useFactory: (configService: ConfigService) => ({
+        secret: configService.getOrThrow<string>('jwt.accessSecret'),
+        signOptions: {
+          expiresIn: configService.getOrThrow<string>('jwt.accessExpiresIn'),
         },
-    ],
+      }),
+      inject: [ConfigService],
+    }),
+    RabbitMQModule,
+  ],
+  controllers: [AuthServiceController],
+  providers: [
+    AuthServiceService,
+    ConfigService,
+    LocalStrategy,
+    JwtStrategy,
+    LocalAuthGuard,
+    {
+      provide: APP_GUARD,
+      useClass: JwtAuthGuard,
+    },
+    {
+      provide: DiscoveryClientService,
+      useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'auth'),
+      inject: [ConfigService],
+    },
+  ],
+  exports: [AuthServiceService],
 })
-export class AuthServiceModule { }
+export class AuthServiceModule {}

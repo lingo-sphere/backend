@@ -6,6 +6,10 @@ export const AUTH_SERVICE_CONFIG = () => ({
         port: parseInt(process.env.AUTH_SERVICE_PORT, 10),
         host: process.env.AUTH_SERVICE_HOST,
     },
+    user: {
+        host: process.env.USER_SERVICE_HOST,
+        port: parseInt(process.env.USER_SERVICE_PORT, 10),
+    },
     mongo: {
         uri: process.env.MONGODB_URI_AUTH,
     },
@@ -259,6 +263,50 @@ export const API_GATEWAY_CONFIG = () => ({
         port: parseInt(process.env.API_GATEWAY_PORT, 10),
         host: process.env.API_GATEWAY_HOST,
     },
+    auth: {
+        host: process.env.AUTH_SERVICE_HOST,
+        port: parseInt(process.env.AUTH_SERVICE_PORT, 10),
+    },
+    user: {
+        host: process.env.USER_SERVICE_HOST,
+        port: parseInt(process.env.USER_SERVICE_PORT, 10),
+    },
+    course: {
+        host: process.env.COURSE_SERVICE_HOST,
+        port: parseInt(process.env.COURSE_SERVICE_PORT, 10),
+    },
+    progress: {
+        host: process.env.PROGRESS_SERVICE_HOST,
+        port: parseInt(process.env.PROGRESS_SERVICE_PORT, 10),
+    },
+    exam: {
+        host: process.env.EXAM_SERVICE_HOST,
+        port: parseInt(process.env.EXAM_SERVICE_PORT, 10),
+    },
+    practice: {
+        host: process.env.PRACTICE_SERVICE_HOST,
+        port: parseInt(process.env.PRACTICE_SERVICE_PORT, 10),
+    },
+    notification: {
+        host: process.env.NOTIFICATION_SERVICE_HOST,
+        port: parseInt(process.env.NOTIFICATION_SERVICE_PORT, 10),
+    },
+    ai: {
+        host: process.env.AI_SERVICE_HOST,
+        port: parseInt(process.env.AI_SERVICE_PORT, 10),
+    },
+    vocabulary: {
+        host: process.env.VOCABULARY_SERVICE_HOST,
+        port: parseInt(process.env.VOCABULARY_SERVICE_PORT, 10),
+    },
+    media: {
+        host: process.env.MEDIA_SERVICE_HOST,
+        port: parseInt(process.env.MEDIA_SERVICE_PORT, 10),
+    },
+    community: {
+        host: process.env.COMMUNITY_SERVICE_HOST,
+        port: parseInt(process.env.COMMUNITY_SERVICE_PORT, 10),
+    },
     redis: {
         host: process.env.REDIS_HOST,
         port: parseInt(process.env.REDIS_PORT, 10),
@@ -266,6 +314,12 @@ export const API_GATEWAY_CONFIG = () => ({
     discovery: {
         url: process.env.DISCOVERY_URL,
         ttl: parseInt(process.env.DISCOVERY_TTL, 10),
+    },
+    jwt: {
+        accessSecret: process.env.JWT_ACCESS_SECRET,
+        refreshSecret: process.env.JWT_REFRESH_SECRET,
+        accessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN,
+        refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN,
     },
 });
 

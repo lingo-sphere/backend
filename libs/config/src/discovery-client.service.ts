@@ -23,12 +23,12 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
     private readonly configService: ConfigService,
     serviceConfigKey: string,
   ) {
-    this.discoveryUrl = this.configService.get<string>('discovery.url') || process.env.DISCOVERY_URL || 'http://localhost:8500';
-    this.ttl = this.configService.get<number>('discovery.ttl') || 30;
+    this.discoveryUrl = this.configService.getOrThrow<string>('discovery.url');
+    this.ttl = this.configService.getOrThrow<number>('discovery.ttl');
 
-    this.serviceName = this.configService.get<string>(`${serviceConfigKey}.name`) || serviceConfigKey;
-    this.host = this.configService.get<string>(`${serviceConfigKey}.host`) || '0.0.0.0';
-    this.port = this.configService.get<number>(`${serviceConfigKey}.port`) || 3000;
+    this.serviceName = this.configService.getOrThrow<string>(`${serviceConfigKey}.name`);
+    this.host = this.configService.getOrThrow<string>(`${serviceConfigKey}.host`);
+    this.port = this.configService.getOrThrow<number>(`${serviceConfigKey}.port`);
   }
 
   async onApplicationBootstrap() {

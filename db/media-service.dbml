@@ -1,0 +1,404 @@
+// LINGOSPHERE - MEDIA SERVICE
+
+Table media_files {
+  id varchar [pk]
+  filename varchar [not null]
+  storage_key varchar [not null]
+  file_path varchar [not null]
+  mime_type varchar [not null]
+  file_size_bytes bigint [not null]
+  width int
+  height int
+  duration_seconds float
+  thumbnail_storage_key varchar
+  thumbnail_file_path varchar
+  media_owner_type varchar [not null]
+  content_type varchar
+  user_id varchar
+  user_content_type varchar
+  content_id varchar
+  meaning_index int
+  alt_text_en varchar
+  alt_text_vi varchar
+  is_high_quality boolean [default: false]
+  is_verified boolean [default: false]
+  is_active boolean [default: true]
+  usage_count int [default: 0]
+  source varchar
+  license varchar
+  uploaded_by varchar
+  original_uploaded_at timestamp
+  retention_days int
+  expires_at timestamp
+  is_marked_for_deletion boolean [default: false]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table media_collections {
+  id varchar [pk]
+  name varchar [not null]
+  slug varchar
+  description text
+  collection_type varchar [not null]
+  reference_id varchar
+  cover_media_id varchar
+  total_files int [default: 0]
+  total_size_bytes bigint [default: 0]
+  is_public boolean [default: true]
+  is_active boolean [default: true]
+  tags array
+  metadata json
+  created_at timestamp
+  updated_at timestamp
+  created_by varchar
+}
+
+Table media_collection_files {
+  id varchar [pk]
+  collection_id varchar [not null]
+  media_id varchar [not null]
+  order_index int [default: 0]
+  added_at timestamp
+  added_by varchar
+}
+
+Table audio_generations {
+  id varchar [pk]
+  text varchar [not null]
+  language_code varchar [not null]
+  voice_id varchar
+  media_file_id varchar
+  status varchar [not null]
+  tts_provider varchar
+  tts_cost float
+  error_message text
+  retry_count int [default: 0]
+  requested_by varchar
+  source_context varchar
+  created_at timestamp
+  completed_at timestamp
+}
+
+Table upload_logs {
+  id varchar [pk]
+  user_id varchar
+  filename varchar [not null]
+  file_size_bytes bigint
+  mime_type varchar
+  storage_key varchar
+  upload_method varchar
+  source_context varchar
+  media_owner_type varchar
+  status varchar [not null]
+  rejection_reason varchar
+  upload_duration_ms int
+  ip_address varchar
+  user_agent varchar
+  device_type varchar
+  batch_id varchar
+  created_at timestamp
+}
+
+Table media_usage_logs {
+  id varchar [pk]
+  media_id varchar [not null]
+  user_id varchar
+  request_type varchar [not null]
+  source_service varchar
+  source_context varchar
+  content_id varchar
+  status_code int
+  response_time_ms int
+  cache_hit boolean [default: false]
+  country_code varchar
+  city varchar
+  device_type varchar
+  os varchar
+  browser varchar
+  created_at timestamp
+}
+
+Table storage_statistics {
+  id varchar [pk]
+  date date [not null]
+  period_type varchar [not null]
+  total_files int [default: 0]
+  total_size_bytes bigint [default: 0]
+  by_owner_type json
+  by_content_type json
+  by_user_content_type json
+  by_mime_type json
+  by_path_prefix json
+  new_files int [default: 0]
+  new_size_bytes bigint [default: 0]
+  deleted_files int [default: 0]
+  deleted_size_bytes bigint [default: 0]
+  total_requests int [default: 0]
+  total_bandwidth_bytes bigint [default: 0]
+  created_at timestamp
+}
+
+Table cdn_cache_status {
+  id varchar [pk]
+  media_id varchar [not null]
+  storage_key varchar [not null]
+  is_cached boolean [default: false]
+  cache_location varchar
+  cache_tier varchar
+  cached_at timestamp
+  cache_expires_at timestamp
+  last_cache_refresh_at timestamp
+  cache_hit_count int [default: 0]
+  last_accessed_at timestamp
+  is_preloaded boolean [default: false]
+  preload_priority int
+  preload_scheduled_at timestamp
+  preload_completed_at timestamp
+  cache_error varchar
+  updated_at timestamp
+}
+
+Table media_audits {
+  id varchar [pk]
+  media_id varchar [not null]
+  audit_type varchar [not null]
+  status varchar [not null]
+  quality_score float
+  quality_issues array
+  copyright_verified boolean [default: false]
+  copyright_source varchar
+  copyright_confidence float
+  content_safe boolean
+  content_labels array
+  reviewed_by varchar
+  reviewed_at timestamp
+  review_notes text
+  next_review_at timestamp
+  review_frequency varchar
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table storage_quotas {
+  id varchar [pk]
+  owner_type varchar [not null]
+  owner_id varchar [not null]
+  subscription_id varchar
+  subscription_plan_id varchar
+  plan_max_storage_bytes bigint
+  plan_max_files int
+  override_max_storage_bytes bigint
+  override_expires_at timestamp
+  override_reason varchar
+  override_by varchar
+  current_storage_bytes bigint [default: 0]
+  current_files int [default: 0]
+  usage_by_type json
+  warning_threshold_percent int [default: 80]
+  last_warning_sent_at timestamp
+  is_active boolean [default: true]
+  last_synced_at timestamp
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table media_categories {
+  id varchar [pk]
+  name_en varchar [not null]
+  name_vi varchar [not null]
+  slug varchar
+  media_type varchar [not null]
+  owner_type varchar [not null]
+  path_prefix varchar [not null]
+  allowed_mime_types array
+  max_file_size_bytes bigint
+  min_file_size_bytes bigint
+  requires_thumbnail boolean [default: false]
+  thumbnail_size varchar
+  requires_optimization boolean [default: false]
+  retention_days int
+  auto_delete_on_expiry boolean [default: true]
+  storage_tier varchar
+  cdn_cache_ttl_seconds int
+  is_active boolean [default: true]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table audio_pronunciations {
+  id varchar [pk]
+  source_type varchar [not null]
+  source_id varchar
+  text varchar [not null]
+  language_code varchar [not null]
+  voice_id varchar
+  speed float [default: 1.0]
+  pitch float [default: 1.0]
+  media_file_id varchar
+  duration_ms int
+  file_size_bytes bigint
+  usage_count int [default: 0]
+  last_used_at timestamp
+  is_generated boolean [default: false]
+  generated_by varchar
+  generation_cost float
+  created_at timestamp
+}
+
+Table storage_alerts {
+  id varchar [pk]
+  alert_type varchar [not null]
+  severity varchar [not null]
+  owner_type varchar
+  owner_id varchar
+  threshold_percent float
+  current_percent float
+  message text
+  status varchar [not null]
+  acknowledged_by varchar
+  acknowledged_at timestamp
+  resolved_by varchar
+  resolved_at timestamp
+  resolution_notes text
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table media_retention_schedule {
+  id varchar [pk]
+  owner_type varchar
+  content_type varchar
+  retention_category varchar
+  retention_days int [not null]
+  batch_size int
+  cron_expression varchar
+  last_run_at timestamp
+  next_run_at timestamp
+  is_active boolean [default: true]
+  dry_run_enabled boolean [default: true]
+  last_dry_run_at timestamp
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table subscription_plans {
+  id varchar [pk]
+  name_en varchar [not null]
+  name_vi varchar [not null]
+  slug varchar
+  price_monthly float
+  price_yearly float
+  currency varchar [default: 'VND']
+  max_storage_bytes bigint
+  max_files int
+  user_recording_limits json
+  default_retention_days int
+  max_retention_days int
+  features json
+  max_flashcard_sets int
+  max_courses_enrolled int
+  max_upload_size_bytes bigint
+  is_active boolean [default: true]
+  is_featured boolean [default: false]
+  is_trial_available boolean [default: false]
+  trial_days int
+  display_order int [default: 0]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table subscriptions {
+  id varchar [pk]
+  user_id varchar [not null]
+  plan_id varchar [not null]
+  billing_cycle varchar [not null]
+  price_paid float
+  status varchar [not null]
+  started_at timestamp [not null]
+  expires_at timestamp [not null]
+  cancelled_at timestamp
+  paused_at timestamp
+  auto_renew boolean [default: true]
+  payment_method varchar
+  payment_id varchar
+  quota_snapshot json
+  next_billing_at timestamp
+  next_billing_amount float
+  metadata json
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table subscription_history {
+  id varchar [pk]
+  user_id varchar [not null]
+  subscription_id varchar
+  action_type varchar [not null]
+  from_plan_id varchar
+  to_plan_id varchar
+  price_paid float
+  billing_cycle varchar
+  quota_before json
+  quota_after json
+  reason varchar
+  payment_id varchar
+  payment_status varchar
+  metadata json
+  created_at timestamp
+}
+
+Table billing_alerts {
+  id varchar [pk]
+  user_id varchar [not null]
+  subscription_id varchar
+  alert_type varchar [not null]
+  severity varchar [not null]
+  days_until_expiry int
+  amount_due float
+  quota_percent_used float
+  message text
+  status varchar [not null]
+  notification_sent_at timestamp
+  notification_channel varchar
+  notification_delivered boolean [default: false]
+  resolved_at timestamp
+  resolution_notes text
+  created_at timestamp
+  updated_at timestamp
+}
+
+// ============================================================
+// INTERNAL REFERENCES (within media service)
+// ============================================================
+
+Ref: media_collections.id < media_collection_files.collection_id
+Ref: media_files.id < audio_generations.media_file_id
+Ref: media_files.id < cdn_cache_status.media_id
+Ref: media_files.id < media_audits.media_id
+Ref: media_files.id < media_usage_logs.media_id
+Ref: media_files.id < audio_pronunciations.media_file_id
+Ref: subscription_plans.id < subscriptions.plan_id
+Ref: subscriptions.id < subscription_history.subscription_id
+
+// ============================================================
+// CROSS-SERVICE REFERENCES (for documentation only)
+// ============================================================
+
+// -> Vocabulary Service:
+//    audio_pronunciations.source_id -> lexical_items.id
+//    audio_pronunciations.source_id -> ipa_symbols.id
+//
+// -> Practice Service:
+//    media_files.content_id -> practice_questions.id
+//    media_files.content_id -> flashcards.id
+//    media_files.content_id -> toeic_test_questions.id
+//
+// -> User Service (external):
+//    media_files.user_id -> users.id
+//    media_files.uploaded_by -> users.id
+//    subscriptions.user_id -> users.id
+//    subscription_history.user_id -> users.id
+//    billing_alerts.user_id -> users.id
+//    storage_quotas.owner_id -> users.id
+//    storage_alerts.owner_id -> users.id

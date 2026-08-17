@@ -1,0 +1,57 @@
+import { IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Max, Min } from 'class-validator';
+import { CourseCategory, CourseLevel } from '@apps/course-service/src/schemas/course.schema';
+
+export class CreateCourseDto {
+  @IsString({ message: 'Tên khóa học phải là chuỗi ký tự' })
+  @IsNotEmpty({ message: 'Tên khóa học không được để trống' })
+  title: string;
+
+  @IsString({ message: 'Slug khóa học phải là chuỗi ký tự' })
+  @IsNotEmpty({ message: 'Slug khóa học không được để trống' })
+  slug: string;
+
+  @IsString({ message: 'Mô tả khóa học phải là chuỗi ký tự' })
+  @IsOptional()
+  description?: string;
+
+  @IsString({ message: 'Ảnh đại diện khóa học phải là chuỗi ký tự' })
+  @IsOptional()
+  thumbnail_url?: string;
+
+  @IsInt({ message: 'Điểm mục tiêu phải là số nguyên' })
+  @Min(0, { message: 'Điểm mục tiêu tối thiểu là 0' })
+  @Max(990, { message: 'Điểm mục tiêu tối đa là 990' })
+  @IsOptional()
+  target_score?: number;
+
+  @IsEnum(CourseCategory, { message: 'Danh mục khóa học không hợp lệ (LISTENING, READING, FULL_TEST, VOCABULARY, GRAMMAR)' })
+  @IsNotEmpty({ message: 'Danh mục khóa học không được để trống' })
+  category: CourseCategory;
+
+  @IsEnum(CourseLevel, { message: 'Cấp độ khóa học không hợp lệ (BEGINNER, INTERMEDIATE, ADVANCED)' })
+  @IsOptional()
+  level?: CourseLevel;
+
+  @IsInt({ message: 'Giá khóa học phải là số nguyên' })
+  @Min(0, { message: 'Giá khóa học không được nhỏ hơn 0' })
+  @IsOptional()
+  price?: number;
+}
+
+export class UpdateCourseDto {
+  @IsString({ message: 'Tên khóa học phải là chuỗi ký tự' })
+  @IsOptional()
+  title?: string;
+
+  @IsString({ message: 'Mô tả khóa học phải là chuỗi ký tự' })
+  @IsOptional()
+  description?: string;
+
+  @IsString({ message: 'Ảnh đại diện khóa học phải là chuỗi ký tự' })
+  @IsOptional()
+  thumbnail_url?: string;
+
+  @IsInt({ message: 'Giá khóa học phải là số nguyên' })
+  @IsOptional()
+  price?: number;
+}

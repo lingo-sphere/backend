@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title><%= typeof title !== 'undefined' ? title : 'LingoSphere Platform - Microservices API Gateway' %></title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card-bg: rgba(18, 24, 38, 0.75);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --accent-blue: #3b82f6;
+      --accent-purple: #8b5cf6;
+      --accent-pink: #ec4899;
+      --accent-green: #10b981;
+      --text-main: #f3f4f6;
+      --text-muted: #9ca3af;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Inter', sans-serif; }
+    body { background-color: var(--bg); color: var(--text-main); min-height: 100vh; overflow-x: hidden; }
+    
+    .glow-1 { position: absolute; top: -10%; left: 20%; width: 500px; height: 500px; background: radial-gradient(circle, rgba(99,102,241,0.25) 0%, transparent 70%); filter: blur(60px); pointer-events: none; }
+    .glow-2 { position: absolute; top: 40%; right: 10%; width: 450px; height: 450px; background: radial-gradient(circle, rgba(236,72,153,0.18) 0%, transparent 70%); filter: blur(60px); pointer-events: none; }
+
+    .container { max-width: 1200px; margin: 0 auto; padding: 2rem 1.5rem; position: relative; z-index: 10; }
+    
+    nav { display: flex; justify-content: space-between; align-items: center; padding-bottom: 2rem; border-bottom: 1px solid var(--card-border); }
+    .brand { display: flex; align-items: center; gap: 0.75rem; font-weight: 800; font-size: 1.5rem; letter-spacing: -0.5px; }
+    .brand-logo { width: 42px; height: 42px; background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple)); border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.2rem; box-shadow: 0 0 20px rgba(139, 92, 246, 0.4); }
+    .status-badge { display: inline-flex; align-items: center; gap: 0.5rem; background: rgba(16, 185, 129, 0.15); color: var(--accent-green); border: 1px solid rgba(16, 185, 129, 0.3); padding: 0.35rem 0.85rem; border-radius: 9999px; font-size: 0.85rem; font-weight: 600; }
+    .pulse-dot { width: 8px; height: 8px; background: var(--accent-green); border-radius: 50%; box-shadow: 0 0 8px var(--accent-green); animation: pulse 2s infinite; }
+
+    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(1.3); } }
+
+    .hero { text-align: center; margin: 4rem 0 3.5rem 0; }
+    .hero-tag { display: inline-block; background: linear-gradient(90deg, rgba(59,130,246,0.1), rgba(139,92,246,0.1)); border: 1px solid rgba(139,92,246,0.3); color: #c084fc; padding: 0.4rem 1.2rem; border-radius: 9999px; font-size: 0.85rem; font-weight: 600; margin-bottom: 1.25rem; }
+    .hero-title { font-size: 3.25rem; font-weight: 800; line-height: 1.15; margin-bottom: 1.25rem; letter-spacing: -1px; }
+    .gradient-text { background: linear-gradient(135deg, #60a5fa, #c084fc, #f472b6); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .hero-subtitle { font-size: 1.15rem; color: var(--text-muted); max-width: 750px; margin: 0 auto 2.5rem auto; line-height: 1.6; }
+    
+    .cta-group { display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; }
+    .btn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.85rem 1.75rem; border-radius: 12px; font-size: 0.95rem; font-weight: 600; text-decoration: none; transition: all 0.25s ease; }
+    .btn-primary { background: linear-gradient(135deg, var(--accent-blue), var(--accent-purple)); color: white; box-shadow: 0 4px 20px rgba(59, 130, 246, 0.4); }
+    .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 6px 25px rgba(139, 92, 246, 0.6); }
+    .btn-secondary { background: var(--card-bg); color: var(--text-main); border: 1px solid var(--card-border); backdrop-filter: blur(10px); }
+    .btn-secondary:hover { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.2); transform: translateY(-2px); }
+
+    .section-title { font-size: 1.5rem; font-weight: 700; margin: 3rem 0 1.5rem 0; display: flex; align-items: center; gap: 0.5rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 1.25rem; }
+    .card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 1.5rem; backdrop-filter: blur(12px); transition: all 0.3s ease; position: relative; overflow: hidden; }
+    .card:hover { border-color: rgba(139, 92, 246, 0.4); transform: translateY(-4px); box-shadow: 0 12px 30px rgba(0,0,0,0.5); }
+    .card-icon { width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.3rem; margin-bottom: 1rem; background: rgba(255,255,255,0.05); }
+    .card-title { font-size: 1.1rem; font-weight: 700; margin-bottom: 0.35rem; display: flex; justify-content: space-between; align-items: center; }
+    .card-port { font-size: 0.75rem; background: rgba(255,255,255,0.1); padding: 0.2rem 0.5rem; border-radius: 6px; color: var(--text-muted); font-family: monospace; }
+    .card-desc { font-size: 0.875rem; color: var(--text-muted); line-height: 1.5; }
+
+    footer { text-align: center; margin-top: 5rem; padding-top: 2rem; border-top: 1px solid var(--card-border); color: var(--text-muted); font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <div class="glow-1"></div>
+  <div class="glow-2"></div>
+
+  <div class="container">
+    <nav>
+      <div class="brand">
+        <div class="brand-logo">🌐</div>
+        <span>LingoSphere</span>
+      </div>
+      <div class="status-badge">
+        <div class="pulse-dot"></div>
+        <span>API Gateway Online (EJS Rendered)</span>
+      </div>
+    </nav>
+
+    <section class="hero">
+      <div class="hero-tag">⚡ Powered by NestJS & EJS Template Engine</div>
+      <h1 class="hero-title">Nền Tảng Luyện Thi TOEIC & Học Tiếng Anh <br><span class="gradient-text">LingoSphere Microservices</span></h1>
+      <p class="hero-subtitle">Hệ thống kiến trúc Microservices thế hệ mới với API Gateway tập trung, Discovery Server quản lý linh hoạt, xác thực bảo mật đôi JWT & Passport, và AI Assistant tích hợp.</p>
+      
+      <div class="cta-group">
+        <a href="/api/docs" class="btn btn-primary">📖 Xem Tài Liệu API (Swagger UI)</a>
+        <a href="http://localhost:8500" target="_blank" class="btn btn-secondary">📡 Discovery Server (Port 8500)</a>
+        <a href="/health" class="btn btn-secondary">💚 Health Status</a>
+      </div>
+    </section>
+
+    <h2 class="section-title">📦 Nền Tảng <%= typeof totalServices !== 'undefined' ? totalServices : 13 %> Microservices</h2>
+    <div class="grid">
+      <div class="card">
+        <div class="card-icon">🔑</div>
+        <div class="card-title">Auth Service <span class="card-port">:3000</span></div>
+        <p class="card-desc">Xác thực tài khoản, mã hóa Bcrypt mật khẩu, JWT Access & Refresh token, Audit logs bảo mật.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-icon">👤</div>
+        <div class="card-title">User Service <span class="card-port">:3001</span></div>
+        <p class="card-desc">Hồ sơ người dùng, điểm thưởng Gamification, Chuỗi ngày học (Streak), và Cài đặt cá nhân.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-icon">📚</div>
+        <div class="card-title">Course Service <span class="card-port">:3002</span></div>
+        <p class="card-desc">Khóa học TOEIC Listening & Reading, quản lý Chương học (Modules) và Bài học (Lessons).</p>
+      </div>
+
+      <div class="card">
+        <div class="card-icon">🎯</div>
+        <div class="card-title">Practice Service <span class="card-port">:3003</span></div>
+        <p class="card-desc">Luyện tập bộ thẻ nhớ Flashcards, Bài tập trắc nghiệm ngắn, Luyện phát âm & Nghe nói.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-icon">📝</div>
+        <div class="card-title">Exam Service <span class="card-port">:3004</span></div>
+        <p class="card-desc">Đề thi TOEIC ETS 2024 (Part 1-7), Lượt thi (Attempts), và Thuật toán chấm điểm chuẩn 10-990.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-icon">📈</div>
+        <div class="card-title">Progress Service <span class="card-port">:3005</span></div>
+        <p class="card-desc">Theo dõi phần trăm tiến độ hoàn thành khóa học, Lịch sử làm bài và Nhật ký cộng điểm XP.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-icon">🤖</div>
+        <div class="card-title">AI Service <span class="card-port">:3007</span></div>
+        <p class="card-desc">Trợ lý AI Ollama/LLM đánh giá phát âm, dịch thuật ngữ cảnh, và gợi ý lộ trình học thông minh.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-icon">📖</div>
+        <div class="card-title">Vocabulary Service <span class="card-port">:3008</span></div>
+        <p class="card-desc">Từ vựng theo cấp độ CEFR (A1-C2), ký hiệu phát âm IPA UK/US, định nghĩa & ví dụ minh họa.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-icon">🖼️</div>
+        <div class="card-title">Media Service <span class="card-port">:3009</span></div>
+        <p class="card-desc">Lưu trữ tệp đa phương tiện, phát âm Audio TTS tự động, thumbnail và bộ sưu tập media.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-icon">🔔</div>
+        <div class="card-title">Notification Service <span class="card-port">:3006</span></div>
+        <p class="card-desc">Thông báo đa kênh Push Notification, Email nhắc học tập hàng ngày và Mẫu thông báo.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-icon">👥</div>
+        <div class="card-title">Community Service <span class="card-port">:3010</span></div>
+        <p class="card-desc">Cộng đồng thảo luận, bài viết chia sẻ kinh nghiệm luyện thi TOEIC và diễn đàn tương tác.</p>
+      </div>
+
+      <div class="card">
+        <div class="card-icon">📡</div>
+        <div class="card-title">Discovery Server <span class="card-port">:8500</span></div>
+        <p class="card-desc">Quản lý danh mục các dịch vụ đang online, tự động phát hiện và kiểm tra Heartbeat định kỳ.</p>
+      </div>
+    </div>
+
+    <footer>
+      <p>© 2026 LingoSphere Ecosystem. Rendered dynamically via EJS Engine.</p>
+    </footer>
+  </div>
+</body>
+</html>

@@ -1,36 +1,47 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { MongooseModule } from '@nestjs/mongoose';
 import { CourseServiceController } from '@apps/course-service/src/course-service.controller';
 import { CourseServiceService } from '@apps/course-service/src/course-service.service';
 import { configOptions } from '@libs/config/configuration';
 import { COURSE_SERVICE_CONFIG } from '@libs/config/ports.config';
-
-import { MongooseModule } from '@nestjs/mongoose';
 import { DiscoveryClientService } from '@libs/config/src';
+import { RedisModule } from '@libs/common/src';
+
+import { Course, CourseSchema } from '@apps/course-service/src/schemas/course.schema';
+import { CourseModule, CourseModuleSchema } from '@apps/course-service/src/schemas/course-module.schema';
+import { CourseLesson, CourseLessonSchema } from '@apps/course-service/src/schemas/course-lesson.schema';
 
 @Module({
-    imports: [
-        ConfigModule.forRoot({
-            ...configOptions,
-            load: [COURSE_SERVICE_CONFIG],
-        }),
-        MongooseModule.forRootAsync({
-            imports: [ConfigModule],
-            useFactory: (configService: ConfigService) => ({
-                uri: configService.get<string>('mongo.uri'),
-            }),
-            inject: [ConfigService],
-        }),
-    ],
-    controllers: [CourseServiceController],
-    providers: [
-        CourseServiceService,
-        ConfigService,
-        {
-            provide: DiscoveryClientService,
-            useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'course'),
-            inject: [ConfigService],
-        },
-    ],
+  imports: [
+    ConfigModule.forRoot({
+      ...configOptions,
+      load: [COURSE_SERVICE_CONFIG],
+    }),
+    MongooseModule.forRootAsync({
+      imports: [ConfigModule],
+      useFactory: (configService: ConfigService) => ({
+        uri: configService.getOrThrow<string>('mongo.uri'),
+      }),
+      inject: [ConfigService],
+    }),
+    MongooseModule.forFeature([
+      { name: Course.name, schema: CourseSchema },
+      { name: CourseModule.name, schema: CourseModuleSchema },
+      { name: CourseLesson.name, schema: CourseLessonSchema },
+    ]),
+    RedisModule,
+  ],
+  controllers: [CourseServiceController],
+  providers: [
+    CourseServiceService,
+    ConfigService,
+    {
+      provide: DiscoveryClientService,
+      useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'course'),
+      inject: [ConfigService],
+    },
+  ],
+  exports: [CourseServiceService],
 })
-export class CourseServiceModule { }
+export class CourseServiceModule {}

@@ -1,0 +1,39 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Document } from 'mongoose';
+import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
+
+export type UserSettingDocument = UserSetting & Document;
+export type UserSettingModel = SoftDeleteModel<UserSettingDocument>;
+
+@Schema({
+  collection: 'user_settings',
+  timestamps: { createdAt: false, updatedAt: 'updated_at' },
+})
+export class UserSetting {
+  @Prop({ required: true, unique: true, index: true })
+  user_id: string;
+
+  @Prop({ default: '20:00' })
+  reminder_time: string;
+
+  @Prop({ default: true })
+  is_email_notification_enabled: boolean;
+
+  @Prop({ default: true })
+  is_push_notification_enabled: boolean;
+
+  @Prop({ default: true })
+  sound_effects_enabled: boolean;
+
+  @Prop({ default: false })
+  dark_mode_enabled: boolean;
+
+  @Prop({ default: false })
+  isDeleted?: boolean;
+
+  @Prop({ required: false })
+  deletedAt?: Date;
+}
+
+export const UserSettingSchema = SchemaFactory.createForClass(UserSetting);
+UserSettingSchema.plugin(softDeletePlugin);
