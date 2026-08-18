@@ -41,7 +41,6 @@
     "dotenv": "16.4.5",
     "ejs": "6.0.1",
     "ioredis": "5.4.1",
-    "jose": "6.2.9",
     "mongoose": "8.5.1",
     "passport": "0.7.0",
     "passport-jwt": "4.0.1",

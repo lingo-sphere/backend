@@ -23,7 +23,7 @@ import {
 import { RegisterDto } from '@apps/auth-service/src/dto/register.dto';
 import { RefreshTokenDto } from '@apps/auth-service/src/dto/refresh-token.dto';
 import { ChangePasswordDto } from '@apps/auth-service/src/dto/change-password.dto';
-import { DPoPUtil, RabbitMQService } from '@libs/common/src';
+import { RabbitMQService } from '@libs/common/src';
 
 @Injectable()
 export class AuthServiceService {
@@ -36,7 +36,7 @@ export class AuthServiceService {
     private rabbitMQService: RabbitMQService,
   ) {}
 
-  async register(dto: RegisterDto, ipAddress?: string, userAgent?: string, dpopProofJwt?: string) {
+  async register(dto: RegisterDto, ipAddress?: string, userAgent?: string) {
     const existing = await this.authAccountModel.findOne({ email: dto.email.toLowerCase() });
     if (existing) {
       throw new ConflictException('Email already registered');
@@ -71,7 +71,7 @@ export class AuthServiceService {
       timestamp: new Date().toISOString(),
     });
 
-    const tokens = await this.generateTokens(account._id.toString(), account.user_id, account.email, account.role, dpopProofJwt);
+    const tokens = await this.generateTokens(account._id.toString(), account.user_id, account.email, account.role);
     await this.saveRefreshToken(account._id.toString(), tokens.refresh_token, ipAddress);
 
     return {
@@ -98,7 +98,7 @@ export class AuthServiceService {
     return account;
   }
 
-  async login(user: any, ipAddress?: string, userAgent?: string, dpopProofJwt?: string) {
+  async login(user: any, ipAddress?: string, userAgent?: string) {
     const account = await this.authAccountModel.findById(user._id);
     if (!account || account.status === AccountStatus.BLOCKED) {
       throw new UnauthorizedException('Account is blocked or invalid');
@@ -110,7 +110,7 @@ export class AuthServiceService {
 
     await this.logAudit(account._id.toString(), AuthAuditAction.LOGIN_SUCCESS, ipAddress, userAgent);
 
-    const tokens = await this.generateTokens(account._id.toString(), account.user_id, account.email, account.role, dpopProofJwt);
+    const tokens = await this.generateTokens(account._id.toString(), account.user_id, account.email, account.role);
     await this.saveRefreshToken(account._id.toString(), tokens.refresh_token, ipAddress);
 
     return {
@@ -123,7 +123,7 @@ export class AuthServiceService {
     };
   }
 
-  async refreshToken(dto: RefreshTokenDto, dpopProofJwt?: string) {
+  async refreshToken(dto: RefreshTokenDto) {
     let payload: any;
     try {
       const secret = this.configService.getOrThrow<string>('jwt.refreshSecret');
@@ -147,7 +147,7 @@ export class AuthServiceService {
       throw new UnauthorizedException('Invalid account or account blocked');
     }
 
-    const tokens = await this.generateTokens(account._id.toString(), account.user_id, account.email, account.role, dpopProofJwt);
+    const tokens = await this.generateTokens(account._id.toString(), account.user_id, account.email, account.role);
     return tokens;
   }
 
@@ -207,22 +207,8 @@ export class AuthServiceService {
     userId: string,
     email: string,
     role: string,
-    dpopProofJwt?: string,
   ) {
-    let cnf: any = undefined;
-    if (dpopProofJwt) {
-      try {
-        const verified = await DPoPUtil.verifyDPoPProof(dpopProofJwt, 'POST', '');
-        cnf = { jkt: verified.jkt };
-      } catch (e) {
-      }
-    }
-
-    const payload: any = { sub: accountId, user_id: userId, email, role };
-    if (cnf) {
-      payload.cnf = cnf;
-      payload.token_type = 'DPoP';
-    }
+    const payload = { sub: accountId, user_id: userId, email, role };
 
     const accessSecret = this.configService.getOrThrow<string>('jwt.accessSecret');
     const refreshSecret = this.configService.getOrThrow<string>('jwt.refreshSecret');
@@ -242,7 +228,7 @@ export class AuthServiceService {
     return {
       access_token: accessToken,
       refresh_token: refreshToken,
-      token_type: cnf ? 'DPoP' : 'Bearer',
+      token_type: 'Bearer',
     };
   }
 

@@ -15,8 +15,6 @@ export const ResponseMessage = (message: string) => SetMetadata(RESPONSE_MESSAGE
 export const ROLES_KEY = 'roles';
 export const Roles = (...roles: UserRole[]) => SetMetadata(ROLES_KEY, roles);
 
-export const REQUIRE_DPOP_KEY = 'requireDPoP';
-export const RequireDPoP = () => SetMetadata(REQUIRE_DPOP_KEY, true);
 
 export const User = createParamDecorator(
   (data: unknown, ctx: ExecutionContext) => {

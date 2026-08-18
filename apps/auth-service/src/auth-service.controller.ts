@@ -16,9 +16,8 @@ export class AuthServiceController {
     @Body() dto: RegisterDto,
     @Ip() ip: string,
     @Headers('user-agent') userAgent: string,
-    @Headers('dpop') dpopProofJwt?: string,
   ) {
-    return this.authServiceService.register(dto, ip, userAgent, dpopProofJwt);
+    return this.authServiceService.register(dto, ip, userAgent);
   }
 
   @Public()
@@ -29,9 +28,8 @@ export class AuthServiceController {
     @User() user: any,
     @Ip() ip: string,
     @Headers('user-agent') userAgent: string,
-    @Headers('dpop') dpopProofJwt?: string,
   ) {
-    return this.authServiceService.login(user, ip, userAgent, dpopProofJwt);
+    return this.authServiceService.login(user, ip, userAgent);
   }
 
   @Public()
@@ -39,9 +37,8 @@ export class AuthServiceController {
   @Post('refresh')
   async refreshToken(
     @Body() dto: RefreshTokenDto,
-    @Headers('dpop') dpopProofJwt?: string,
   ) {
-    return this.authServiceService.refreshToken(dto, dpopProofJwt);
+    return this.authServiceService.refreshToken(dto);
   }
 
   @ResponseMessage('Đăng xuất thành công')

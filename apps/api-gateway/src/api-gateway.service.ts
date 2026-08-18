@@ -78,7 +78,6 @@ export class ApiGatewayService {
         'content-type': 'application/json',
         'x-correlation-id': correlationId,
         ...(headers?.authorization ? { authorization: headers.authorization } : {}),
-        ...(headers?.dpop ? { dpop: headers.dpop } : {}),
         ...(headers?.['user-agent'] ? { 'user-agent': headers['user-agent'] } : {}),
       },
     };

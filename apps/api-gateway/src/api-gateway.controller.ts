@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { Public, RequireDPoP, ResponseMessage, Roles, User, UserRole } from '@libs/common/src';
+import { Public, ResponseMessage, Roles, User, UserRole } from '@libs/common/src';
 
 @Controller()
 export class ApiGatewayController {
@@ -110,8 +110,7 @@ export class ApiGatewayController {
   }
 
   @Public()
-  @RequireDPoP()
-  @ResponseMessage('Test Hello World từ User Service qua Gateway (Yêu cầu DPoP Proof)')
+  @ResponseMessage('Test Hello World từ User Service qua Gateway')
   @Get('users/hello')
   async getHelloUser(@Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('user', 'GET', '/users/hello', undefined, headers);
