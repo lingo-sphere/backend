@@ -1,7 +1,6 @@
-import { calculateJwkThumbprint } from 'jose';
-import * as crypto from 'crypto';
-import * as jwt from 'jsonwebtoken';
 import { UnauthorizedException } from '@nestjs/common';
+import * as crypto from 'crypto';
+import { calculateJwkThumbprint, decodeProtectedHeader, importJWK, jwtVerify } from 'jose';
 
 export interface DPoPHeader {
   typ: string;
@@ -41,7 +40,7 @@ export class DPoPUtil {
   }
 
   /**
-   * Giải mã và kiểm tra tính hợp lệ của DPoP Proof JWT theo RFC 9449
+   * Giải mã và kiểm tra tính hợp lệ của DPoP Proof JWT theo RFC 9449 sử dụng 100% thư viện 'jose'
    */
   static async verifyDPoPProof(
     dpopProofJwt: string,
@@ -53,44 +52,54 @@ export class DPoPUtil {
       throw new UnauthorizedException('Missing DPoP Proof header');
     }
 
-    const decoded = jwt.decode(dpopProofJwt, { complete: true });
-    if (!decoded || typeof decoded === 'string' || !decoded.header || !decoded.payload) {
-      throw new UnauthorizedException('Invalid DPoP Proof format');
-    }
+    try {
+      const header = decodeProtectedHeader(dpopProofJwt) as unknown as DPoPHeader;
 
-    const header = decoded.header as unknown as DPoPHeader;
-    const payload = decoded.payload as unknown as DPoPPayload;
-
-    if (!header.typ || header.typ.toLowerCase() !== 'dpop+jwt') {
-      throw new UnauthorizedException('DPoP Proof header typ must be "dpop+jwt"');
-    }
-
-    if (!header.jwk) {
-      throw new UnauthorizedException('DPoP Proof header missing public key (jwk)');
-    }
-
-    if (!payload.jti) {
-      throw new UnauthorizedException('DPoP Proof payload missing unique identifier (jti)');
-    }
-
-    if (payload.htm && httpMethod && payload.htm.toUpperCase() !== httpMethod.toUpperCase()) {
-      throw new UnauthorizedException(`DPoP Proof htm mismatch. Expected: ${httpMethod}`);
-    }
-
-    if (accessToken) {
-      const expectedAth = this.computeAccessTokenHash(accessToken);
-      if (payload.ath && payload.ath !== expectedAth) {
-        throw new UnauthorizedException('DPoP Proof ath (access token hash) mismatch');
+      if (!header.typ || header.typ.toLowerCase() !== 'dpop+jwt') {
+        throw new UnauthorizedException('DPoP Proof header typ must be "dpop+jwt"');
       }
+
+      if (!header.jwk) {
+        throw new UnauthorizedException('DPoP Proof header missing public key (jwk)');
+      }
+
+      // Xác minh chữ ký số Asymmetric (EC/RSA) 100% bằng thư viện 'jose'
+      const publicKey = await importJWK(header.jwk, header.alg || 'ES256');
+      const { payload } = await jwtVerify(dpopProofJwt, publicKey, {
+        typ: 'dpop+jwt',
+        maxTokenAge: '300s',
+      });
+
+      const dpopPayload = payload as unknown as DPoPPayload;
+
+      if (!dpopPayload.jti) {
+        throw new UnauthorizedException('DPoP Proof payload missing unique identifier (jti)');
+      }
+
+      if (dpopPayload.htm && httpMethod && dpopPayload.htm.toUpperCase() !== httpMethod.toUpperCase()) {
+        throw new UnauthorizedException(`DPoP Proof htm mismatch. Expected: ${httpMethod}`);
+      }
+
+      if (accessToken) {
+        const expectedAth = this.computeAccessTokenHash(accessToken);
+        if (dpopPayload.ath && dpopPayload.ath !== expectedAth) {
+          throw new UnauthorizedException('DPoP Proof ath (access token hash) mismatch');
+        }
+      }
+
+      const jkt = await this.computeJwkThumbprint(header.jwk);
+
+      return {
+        jwk: header.jwk,
+        jkt,
+        jti: dpopPayload.jti,
+        payload: dpopPayload,
+      };
+    } catch (err: any) {
+      if (err instanceof UnauthorizedException) {
+        throw err;
+      }
+      throw new UnauthorizedException(`DPoP Proof verification failed: ${err.message}`);
     }
-
-    const jkt = await this.computeJwkThumbprint(header.jwk);
-
-    return {
-      jwk: header.jwk,
-      jkt,
-      jti: payload.jti,
-      payload,
-    };
   }
 }
