@@ -2,7 +2,7 @@ import { AuthServiceService } from '@apps/auth-service/src/auth-service.service'
 import { ChangePasswordDto } from '@apps/auth-service/src/dto/change-password.dto';
 import { RefreshTokenDto } from '@apps/auth-service/src/dto/refresh-token.dto';
 import { RegisterDto } from '@apps/auth-service/src/dto/register.dto';
-import { LocalAuthGuard, Public, ResponseMessage, User } from '@libs/common/src';
+import { LocalAuthGuard, Public, ResponseMessage, User, IUser } from '@libs/common/src';
 import { Body, Controller, Get, Headers, Ip, Param, Post, UseGuards } from '@nestjs/common';
 
 @Controller('auth')
@@ -16,9 +16,8 @@ export class AuthServiceController {
     @Body() dto: RegisterDto,
     @Ip() ip: string,
     @Headers('user-agent') userAgent: string,
-    @Headers('dpop') dpopProofJwt?: string,
   ) {
-    return this.authServiceService.register(dto, ip, userAgent, dpopProofJwt);
+    return this.authServiceService.register(dto, ip, userAgent);
   }
 
   @Public()
@@ -26,12 +25,11 @@ export class AuthServiceController {
   @ResponseMessage('Đăng nhập thành công')
   @Post('login')
   async login(
-    @User() user: any,
+    @User() user: IUser,
     @Ip() ip: string,
     @Headers('user-agent') userAgent: string,
-    @Headers('dpop') dpopProofJwt?: string,
   ) {
-    return this.authServiceService.login(user, ip, userAgent, dpopProofJwt);
+    return this.authServiceService.login(user, ip, userAgent);
   }
 
   @Public()
@@ -39,9 +37,9 @@ export class AuthServiceController {
   @Post('refresh')
   async refreshToken(
     @Body() dto: RefreshTokenDto,
-    @Headers('dpop') dpopProofJwt?: string,
+    @Ip() ip: string,
   ) {
-    return this.authServiceService.refreshToken(dto, dpopProofJwt);
+    return this.authServiceService.refreshToken(dto, ip);
   }
 
   @ResponseMessage('Đăng xuất thành công')

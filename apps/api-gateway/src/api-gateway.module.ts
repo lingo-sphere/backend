@@ -9,7 +9,7 @@ import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { configOptions } from '@libs/config/configuration';
 import { API_GATEWAY_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { DPoPGuard, JwtAuthGuard, JwtStrategy, RedisModule, RolesGuard } from '@libs/common/src';
+import { JwtAuthGuard, JwtStrategy, RabbitMQModule, RedisModule, RolesGuard } from '@libs/common/src';
 
 @Module({
   imports: [
@@ -33,16 +33,13 @@ import { DPoPGuard, JwtAuthGuard, JwtStrategy, RedisModule, RolesGuard } from '@
       inject: [ConfigService],
     }),
     RedisModule,
+    RabbitMQModule,
   ],
   controllers: [ApiGatewayController],
   providers: [
     ApiGatewayService,
     ConfigService,
     JwtStrategy,
-    {
-      provide: APP_GUARD,
-      useClass: DPoPGuard,
-    },
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,

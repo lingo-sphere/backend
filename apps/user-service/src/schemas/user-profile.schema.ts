@@ -37,13 +37,13 @@ export class UserProfile {
   @Prop({ required: false })
   date_of_birth: Date;
 
-  @Prop({ default: 650 })
+  @Prop({ default: 0 })
   target_toeic_score: number;
 
   @Prop({ default: 0 })
   current_estimated_score: number;
 
-  @Prop({ default: 20 })
+  @Prop({ default: 0 })
   learning_goal_minutes_per_day: number;
 
   @Prop({ required: false })

@@ -1,7 +1,8 @@
-import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { Public, RequireDPoP, ResponseMessage, Roles, User, UserRole } from '@libs/common/src';
+import { Public, ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src';
 
 @Controller()
 export class ApiGatewayController {
@@ -17,14 +18,10 @@ export class ApiGatewayController {
   }
 
   @Public()
-  @ResponseMessage('Kiểm tra trạng thái hệ thống thành công')
+  @ResponseMessage('Kiểm tra trạng thái sức khỏe toàn bộ Microservices thành công')
   @Get('health')
   async healthCheck() {
-    return {
-      status: 'UP',
-      service: 'api-gateway',
-      timestamp: new Date().toISOString(),
-    };
+    return this.apiGatewayService.getSystemHealth();
   }
 
   @Public()
@@ -72,11 +69,10 @@ export class ApiGatewayController {
   @Post('auth/refresh')
   async refreshToken(
     @Req() req: Request,
-    @Body() body: any,
     @Headers() headers: any,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const refreshToken = req.cookies?.refresh_token || body?.refresh_token;
+    const refreshToken = req.cookies?.refresh_token;
     const result = await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/refresh', { refresh_token: refreshToken }, headers);
     if (result && result.refresh_token) {
       res.cookie('refresh_token', result.refresh_token, {
@@ -93,11 +89,10 @@ export class ApiGatewayController {
   @Post('auth/logout')
   async logout(
     @Req() req: Request,
-    @Body() body: any,
     @Headers() headers: any,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const refreshToken = req.cookies?.refresh_token || body?.refresh_token;
+    const refreshToken = req.cookies?.refresh_token;
     const result = await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/logout', { refresh_token: refreshToken }, headers);
     res.clearCookie('refresh_token');
     return result;
@@ -110,14 +105,13 @@ export class ApiGatewayController {
   }
 
   @ResponseMessage('Lấy thông tin tài khoản thành công')
-  @Get('auth/me')
-  async getMe(@User() user: any, @Headers() headers: any) {
+  @Get(['auth/me', 'auth/account'])
+  async getMe(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/me/${user.user_id}`, undefined, headers);
   }
 
   @Public()
-  @RequireDPoP()
-  @ResponseMessage('Test Hello World từ User Service qua Gateway (Yêu cầu DPoP Proof)')
+  @ResponseMessage('Test Hello World từ User Service qua Gateway')
   @Get('users/hello')
   async getHelloUser(@Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('user', 'GET', '/users/hello', undefined, headers);
@@ -125,7 +119,7 @@ export class ApiGatewayController {
 
   @ResponseMessage('Lấy thông tin hồ sơ người dùng thành công')
   @Get('users/profile')
-  async getMyProfile(@User() user: any, @Headers() headers: any) {
+  async getMyProfile(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/profile/${user.user_id}`, undefined, headers);
   }
 
@@ -137,31 +131,31 @@ export class ApiGatewayController {
 
   @ResponseMessage('Cập nhật hồ sơ người dùng thành công')
   @Put('users/profile')
-  async updateMyProfile(@User() user: any, @Body() body: any, @Headers() headers: any) {
+  async updateMyProfile(@User() user: IUser, @Body() body: any, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('user', 'PUT', `/users/profile/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Lấy cài đặt người dùng thành công')
   @Get('users/settings')
-  async getMySettings(@User() user: any, @Headers() headers: any) {
+  async getMySettings(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/settings/${user.user_id}`, undefined, headers);
   }
 
   @ResponseMessage('Cập nhật cài đặt người dùng thành công')
   @Put('users/settings')
-  async updateMySettings(@User() user: any, @Body() body: any, @Headers() headers: any) {
+  async updateMySettings(@User() user: IUser, @Body() body: any, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('user', 'PUT', `/users/settings/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Lấy thông tin Gamification thành công')
   @Get('users/gamification')
-  async getMyGamification(@User() user: any, @Headers() headers: any) {
+  async getMyGamification(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/gamification/${user.user_id}`, undefined, headers);
   }
 
   @ResponseMessage('Cộng điểm XP thành công')
   @Post('users/gamification/xp')
-  async addXp(@User() user: any, @Body() body: any, @Headers() headers: any) {
+  async addXp(@User() user: IUser, @Body() body: any, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('user', 'POST', `/users/gamification/${user.user_id}/xp`, body, headers);
   }
 
@@ -247,6 +241,13 @@ export class ApiGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/modules/${moduleId}/lessons`, undefined, headers);
   }
 
+  @Public()
+  @ResponseMessage('Lấy chi tiết bài học/video thành công')
+  @Get('courses/lessons/:lessonId')
+  async getLessonById(@Param('lessonId') lessonId: string, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/lessons/${lessonId}`, undefined, headers);
+  }
+
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Cập nhật bài học/video thành công')
   @Put('courses/lessons/:lessonId')
@@ -275,13 +276,13 @@ export class ApiGatewayController {
 
   @ResponseMessage('Lấy tiến độ học tập thành công')
   @Get('progress/courses')
-  async getMyProgress(@User() user: any, @Headers() headers: any) {
+  async getMyProgress(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${user.user_id}`, undefined, headers);
   }
 
   @ResponseMessage('Lấy nhật ký XP thành công')
   @Get('progress/xp-logs')
-  async getMyXpLogs(@User() user: any, @Headers() headers: any) {
+  async getMyXpLogs(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/xp-logs/${user.user_id}`, undefined, headers);
   }
 
@@ -320,7 +321,41 @@ export class ApiGatewayController {
 
   @ResponseMessage('Lấy lịch sử làm bài thi thành công')
   @Get('exams/attempts/history')
-  async getMyExamAttempts(@User() user: any, @Headers() headers: any) {
+  async getMyExamAttempts(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams/attempts/history/${user.user_id}`, undefined, headers);
+  }
+
+  // ==================== MEDIA SERVICE (CLOUDFLARE R2) ====================
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tải lên file media lên Cloudflare R2 thành công')
+  @Post('media/upload')
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadMedia(
+    @UploadedFile() file: Express.Multer.File,
+    @Body() body: any,
+    @Headers() headers: any,
+  ) {
+    return this.apiGatewayService.forwardUpload('media', '/media/upload', file, body, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo URL tải lên trực tiếp Cloudflare R2 thành công')
+  @Post('media/presigned-url')
+  async getPresignedUploadUrl(@Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('media', 'POST', '/media/presigned-url', body, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Lấy thông tin dung lượng sử dụng Cloudflare R2 thành công')
+  @Get('media/storage-usage')
+  async getMediaStorageUsage(@Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('media', 'GET', '/media/storage-usage', undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Xóa file media thành công')
+  @Delete('media/:id')
+  async deleteMediaFile(@Param('id') id: string, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('media', 'DELETE', `/media/${id}`, undefined, headers);
   }
 }

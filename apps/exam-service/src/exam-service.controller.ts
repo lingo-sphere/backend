@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ExamServiceService } from '@apps/exam-service/src/exam-service.service';
 import { CreateToeicExamDto, SubmitExamDto } from '@apps/exam-service/src/dto/exam.dto';
-import { ResponseMessage, User } from '@libs/common/src';
+import { ResponseMessage, User, IUser } from '@libs/common/src';
 
 @Controller('exams')
 export class ExamServiceController {
@@ -27,7 +27,7 @@ export class ExamServiceController {
 
   @ResponseMessage('Bắt đầu làm bài thi thành công')
   @Post(':id/start')
-  async startExamAttempt(@Param('id') examId: string, @User() user: any) {
+  async startExamAttempt(@Param('id') examId: string, @User() user: IUser) {
     return this.examServiceService.startExamAttempt(user?.user_id, examId);
   }
 
@@ -36,7 +36,7 @@ export class ExamServiceController {
   async submitExamAttempt(
     @Param('attemptId') attemptId: string,
     @Body() dto: SubmitExamDto,
-    @User() user: any,
+    @User() user: IUser,
   ) {
     return this.examServiceService.submitExamAttempt(user?.user_id, attemptId, dto);
   }

@@ -13,8 +13,13 @@ export function ValidateObjectId(...paramIndices: number[]) {
 
       for (const index of indicesToValidate) {
         const paramValue = args[index];
-        if (typeof paramValue === 'string' && paramValue.length > 0 && !Types.ObjectId.isValid(paramValue)) {
-          throw new BadRequestException(`ID không hợp lệ: ${paramValue}`);
+        if (typeof paramValue === 'string' && paramValue.length > 0) {
+          const isBusinessUserId = paramValue.startsWith('usr_') && paramValue.length >= 10;
+          const isValidObjectId = Types.ObjectId.isValid(paramValue);
+
+          if (!isBusinessUserId && !isValidObjectId) {
+            throw new BadRequestException(`ID không hợp lệ: ${paramValue}`);
+          }
         }
       }
       return originalMethod.apply(this, args);
