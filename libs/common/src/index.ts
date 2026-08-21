@@ -12,3 +12,8 @@ export * from '@libs/common/src/rabbitmq/rabbitmq.module';
 export * from '@libs/common/src/redis/redis.service';
 export * from '@libs/common/src/redis/redis.module';
 export * from '@libs/common/src/middlewares/correlation-id.middleware';
+export * from '@libs/common/src/outbox/schemas/outbox-event.schema';
+export * from '@libs/common/src/outbox/outbox.service';
+export * from '@libs/common/src/outbox/outbox.module';
+export * from '@libs/common/src/logger/better-stack.service';
+export * from '@libs/common/src/logger/better-stack.module';

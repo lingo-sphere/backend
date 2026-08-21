@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Post, Put } from '@nestjs/common';
 import { UserServiceService } from '@apps/user-service/src/user-service.service';
 import { CreateUserProfileDto } from '@apps/user-service/src/dto/create-user-profile.dto';
 import { UpdateUserProfileDto } from '@apps/user-service/src/dto/update-user-profile.dto';
@@ -20,8 +20,8 @@ export class UserServiceController {
   }
 
   @Get('profile/:userId')
-  async getProfile(@Param('userId') userId: string) {
-    return this.userServiceService.getProfile(userId);
+  async getProfile(@Param('userId') userId: string, @Headers('x-user-email') userEmail?: string) {
+    return this.userServiceService.getProfile(userId, userEmail);
   }
 
   @Put('profile/:userId')

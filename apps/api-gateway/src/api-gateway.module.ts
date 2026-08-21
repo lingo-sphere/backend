@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { HttpModule } from '@nestjs/axios';
 import { JwtModule } from '@nestjs/jwt';
@@ -9,7 +9,15 @@ import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { configOptions } from '@libs/config/configuration';
 import { API_GATEWAY_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { JwtAuthGuard, JwtStrategy, RabbitMQModule, RedisModule, RolesGuard } from '@libs/common/src';
+import {
+  BetterStackModule,
+  CorrelationIdMiddleware,
+  JwtAuthGuard,
+  JwtStrategy,
+  RabbitMQModule,
+  RedisModule,
+  RolesGuard,
+} from '@libs/common/src';
 
 @Module({
   imports: [
@@ -34,6 +42,7 @@ import { JwtAuthGuard, JwtStrategy, RabbitMQModule, RedisModule, RolesGuard } fr
     }),
     RedisModule,
     RabbitMQModule,
+    BetterStackModule,
   ],
   controllers: [ApiGatewayController],
   providers: [
@@ -55,4 +64,8 @@ import { JwtAuthGuard, JwtStrategy, RabbitMQModule, RedisModule, RolesGuard } fr
     },
   ],
 })
-export class ApiGatewayModule {}
+export class ApiGatewayModule implements NestModule {
+  configure(consumer: MiddlewareConsumer) {
+    consumer.apply(CorrelationIdMiddleware).forRoutes('*');
+  }
+}

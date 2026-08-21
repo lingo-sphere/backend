@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { UserProfile, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
 import { UserGamification, UserGamificationModel } from '@apps/user-service/src/schemas/user-gamification.schema';
@@ -10,6 +10,8 @@ import { RabbitMQService, ValidateObjectId } from '@libs/common/src';
 
 @Injectable()
 export class UserServiceService implements OnModuleInit {
+  private readonly logger = new Logger(UserServiceService.name);
+
   constructor(
     @InjectModel(UserProfile.name) private readonly userProfileModel: UserProfileModel,
     @InjectModel(UserGamification.name) private readonly userGamificationModel: UserGamificationModel,
@@ -49,7 +51,23 @@ export class UserServiceService implements OnModuleInit {
 
   async createProfile(dto: CreateUserProfileDto) {
     const existing = await this.userProfileModel.findOne({ user_id: dto.user_id });
+
+    // 🌟 ĐỒNG BỘ CHÍNH XÁC 100%: Nếu hồ sơ đã được tạo trước (do Lazy Self-Healing),
+    // ta tự động cập nhật đúng Email và Tên thật từ Auth sang!
     if (existing) {
+      let isChanged = false;
+      if (dto.email && existing.email !== dto.email) {
+        existing.email = dto.email;
+        isChanged = true;
+      }
+      if (dto.full_name && existing.full_name !== dto.full_name) {
+        existing.full_name = dto.full_name;
+        isChanged = true;
+      }
+      if (isChanged) {
+        await existing.save();
+        this.logger.log(`🔄 Đã đồng bộ thông tin chính xác từ Auth sang User Profile: [${dto.user_id}] - [${dto.full_name}]`);
+      }
       return existing;
     }
 
@@ -59,30 +77,61 @@ export class UserServiceService implements OnModuleInit {
       full_name: dto.full_name,
     });
 
-    await this.userGamificationModel.create({
-      user_id: dto.user_id,
-      total_xp: 0,
-      level: 1,
-      current_streak: 0,
-      longest_streak: 0,
-      gems: 0,
-    });
+    await this.userGamificationModel.findOneAndUpdate(
+      { user_id: dto.user_id },
+      {
+        $setOnInsert: {
+          user_id: dto.user_id,
+          total_xp: 0,
+          level: 1,
+          current_streak: 0,
+          longest_streak: 0,
+          gems: 0,
+        },
+      },
+      { upsert: true, new: true },
+    );
 
-    await this.userSettingModel.create({
-      user_id: dto.user_id,
-    });
+    await this.userSettingModel.findOneAndUpdate(
+      { user_id: dto.user_id },
+      { $setOnInsert: { user_id: dto.user_id } },
+      { upsert: true, new: true },
+    );
 
+    this.logger.log(`👤 Đã tạo hồ sơ cho user: [${dto.user_id}] - [${dto.email}]`);
     return profile;
   }
 
   @ValidateObjectId()
-  async getProfile(userId: string) {
-    const profile = await this.userProfileModel.findOne({ user_id: userId });
+  async getProfile(userId: string, userEmail?: string) {
+    let profile = await this.userProfileModel.findOne({ user_id: userId });
+
+    // 🛡️ LỚP 1: TỰ ĐỘNG TẠO BÙ HỒ SƠ NẾU EVENT BỊ LỖI (LAZY SELF-HEALING)
     if (!profile) {
-      throw new NotFoundException(`User profile not found for ID: ${userId}`);
+      this.logger.warn(`[Self-Healing] 🛡️ Phát hiện thiếu Profile cho [${userId}] -> Đang tự động tạo bù ngay lập tức!`);
+      profile = await this.createProfile({
+        user_id: userId,
+        email: userEmail || `${userId}@lingosphere.local`,
+        full_name: userEmail ? userEmail.split('@')[0] : 'Học Viên Mới',
+      });
     }
-    const gamification = await this.userGamificationModel.findOne({ user_id: userId });
-    const settings = await this.userSettingModel.findOne({ user_id: userId });
+
+    let gamification = await this.userGamificationModel.findOne({ user_id: userId });
+    if (!gamification) {
+      gamification = await this.userGamificationModel.create({
+        user_id: userId,
+        total_xp: 0,
+        level: 1,
+        current_streak: 0,
+        longest_streak: 0,
+        gems: 0,
+      });
+    }
+
+    let settings = await this.userSettingModel.findOne({ user_id: userId });
+    if (!settings) {
+      settings = await this.userSettingModel.create({ user_id: userId });
+    }
 
     return {
       profile,
@@ -96,19 +145,16 @@ export class UserServiceService implements OnModuleInit {
     const updated = await this.userProfileModel.findOneAndUpdate(
       { user_id: userId },
       { $set: dto },
-      { new: true },
+      { new: true, upsert: true },
     );
-    if (!updated) {
-      throw new NotFoundException(`User profile not found for ID: ${userId}`);
-    }
     return updated;
   }
 
   @ValidateObjectId()
   async getSettings(userId: string) {
-    const settings = await this.userSettingModel.findOne({ user_id: userId });
+    let settings = await this.userSettingModel.findOne({ user_id: userId });
     if (!settings) {
-      throw new NotFoundException(`Settings not found for user ID: ${userId}`);
+      settings = await this.userSettingModel.create({ user_id: userId });
     }
     return settings;
   }
@@ -125,18 +171,32 @@ export class UserServiceService implements OnModuleInit {
 
   @ValidateObjectId()
   async getGamification(userId: string) {
-    const gamification = await this.userGamificationModel.findOne({ user_id: userId });
+    let gamification = await this.userGamificationModel.findOne({ user_id: userId });
     if (!gamification) {
-      throw new NotFoundException(`Gamification data not found for user ID: ${userId}`);
+      gamification = await this.userGamificationModel.create({
+        user_id: userId,
+        total_xp: 0,
+        level: 1,
+        current_streak: 0,
+        longest_streak: 0,
+        gems: 0,
+      });
     }
     return gamification;
   }
 
   @ValidateObjectId()
   async addXp(userId: string, amount: number) {
-    const gamification = await this.userGamificationModel.findOne({ user_id: userId });
+    let gamification = await this.userGamificationModel.findOne({ user_id: userId });
     if (!gamification) {
-      throw new NotFoundException(`Gamification data not found for user ID: ${userId}`);
+      gamification = await this.userGamificationModel.create({
+        user_id: userId,
+        total_xp: 0,
+        level: 1,
+        current_streak: 0,
+        longest_streak: 0,
+        gems: 0,
+      });
     }
 
     const newXp = gamification.total_xp + amount;

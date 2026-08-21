@@ -149,6 +149,11 @@ export const NOTIFICATION_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
     { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+    { name: 'MAIL_HOST', required: false, defaultValue: 'smtp.gmail.com', description: 'SMTP host' },
+    { name: 'MAIL_PORT', required: false, defaultValue: '587', description: 'SMTP port' },
+    { name: 'MAIL_USER', required: false, description: 'SMTP username/email' },
+    { name: 'MAIL_PASS', required: false, description: 'SMTP password' },
+    { name: 'MAIL_FROM', required: false, description: 'Default sender address' },
   ],
 };
 
@@ -224,6 +229,8 @@ export const API_GATEWAY_ENV: ServiceEnvConfig = {
     { name: 'REDIS_PORT', required: true, description: 'Redis port' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
     { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+    { name: 'BETTERSTACK_SOURCE_TOKEN', required: false, description: 'Better Stack source token for cloud logging' },
+    { name: 'BETTERSTACK_INGEST_HOST', required: false, defaultValue: 's2697291.eu-central-1a.betterstackdata.com', description: 'Better Stack ingestion host' },
   ],
 };
 

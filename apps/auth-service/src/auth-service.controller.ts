@@ -2,6 +2,8 @@ import { AuthServiceService } from '@apps/auth-service/src/auth-service.service'
 import { ChangePasswordDto } from '@apps/auth-service/src/dto/change-password.dto';
 import { RefreshTokenDto } from '@apps/auth-service/src/dto/refresh-token.dto';
 import { RegisterDto } from '@apps/auth-service/src/dto/register.dto';
+import { ForgotPasswordDto } from '@apps/auth-service/src/dto/forgot-password.dto';
+import { ResetPasswordDto } from '@apps/auth-service/src/dto/reset-password.dto';
 import { LocalAuthGuard, Public, ResponseMessage, User, IUser } from '@libs/common/src';
 import { Body, Controller, Get, Headers, Ip, Param, Post, UseGuards } from '@nestjs/common';
 
@@ -40,6 +42,28 @@ export class AuthServiceController {
     @Ip() ip: string,
   ) {
     return this.authServiceService.refreshToken(dto, ip);
+  }
+
+  @Public()
+  @ResponseMessage('Gửi yêu cầu đặt lại mật khẩu thành công')
+  @Post('forgot-password')
+  async forgotPassword(
+    @Body() dto: ForgotPasswordDto,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent: string,
+  ) {
+    return this.authServiceService.forgotPassword(dto, ip, userAgent);
+  }
+
+  @Public()
+  @ResponseMessage('Đặt lại mật khẩu thành công')
+  @Post('reset-password')
+  async resetPassword(
+    @Body() dto: ResetPasswordDto,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent: string,
+  ) {
+    return this.authServiceService.resetPassword(dto, ip, userAgent);
   }
 
   @ResponseMessage('Đăng xuất thành công')

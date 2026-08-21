@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mã Xác Thực OTP - LingoSphere</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: #f3f4f6;
+      color: #1f2937;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrapper {
+      width: 100%;
+      background-color: #f3f4f6;
+      padding: 40px 0;
+    }
+    .container {
+      max-width: 550px;
+      margin: 0 auto;
+      background-color: #ffffff;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05);
+    }
+    .header {
+      background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
+      padding: 35px 30px;
+      text-align: center;
+      color: #ffffff;
+    }
+    .logo-badge {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.2);
+      padding: 6px 16px;
+      border-radius: 30px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      margin-bottom: 12px;
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 800;
+    }
+    .content {
+      padding: 35px 30px;
+      text-align: center;
+    }
+    .greeting {
+      font-size: 16px;
+      font-weight: 600;
+      color: #111827;
+      margin-bottom: 12px;
+    }
+    .text {
+      font-size: 15px;
+      line-height: 1.6;
+      color: #4b5563;
+      margin-bottom: 24px;
+    }
+    .otp-box {
+      background: #f8fafc;
+      border: 2px dashed #cbd5e1;
+      border-radius: 14px;
+      padding: 20px;
+      margin: 25px 0;
+      display: inline-block;
+      min-width: 240px;
+    }
+    .otp-code {
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 34px;
+      font-weight: 800;
+      letter-spacing: 8px;
+      color: #1d4ed8;
+      margin: 0;
+    }
+    .timer-warning {
+      display: inline-flex;
+      align-items: center;
+      background-color: #fef2f2;
+      color: #dc2626;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 16px;
+      border-radius: 20px;
+      margin-bottom: 20px;
+    }
+    .footer {
+      background-color: #f9fafb;
+      border-top: 1px solid #e5e7eb;
+      padding: 20px 30px;
+      text-align: center;
+      font-size: 12px;
+      color: #9ca3af;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <div class="container">
+      <div class="header">
+        <div class="logo-badge">🔐 BẢO MẬT TÀI KHOẢN</div>
+        <h1>Mã Xác Thực OTP</h1>
+      </div>
+      <div class="content">
+        <div class="greeting">Xin chào <%= full_name || 'Quý học viên' %>,</div>
+        <div class="text">
+          Chúng tôi nhận được yêu cầu xác thực tài khoản từ bạn. Dưới đây là mã OTP dùng một lần của bạn:
+        </div>
+
+        <div class="otp-box">
+          <p class="otp-code"><%= otp %></p>
+        </div>
+
+        <div>
+          <span class="timer-warning">⏱️ Mã có hiệu lực trong vòng <%= expire_minutes || 5 %> phút</span>
+        </div>
+
+        <div class="text" style="font-size: 13px; color: #6b7280;">
+          <strong>Lưu ý quan trọng:</strong> Tuyệt đối không chia sẻ mã này cho bất kỳ ai, kể cả nhân viên của LingoSphere. Nếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua email.
+        </div>
+      </div>
+      <div class="footer">
+        <p><strong>LingoSphere Security Center</strong></p>
+        <p>© <%= new Date().getFullYear() %> LingoSphere. All rights reserved.</p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

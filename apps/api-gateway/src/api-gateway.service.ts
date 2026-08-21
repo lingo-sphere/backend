@@ -1,10 +1,10 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
 import { AxiosRequestConfig } from 'axios';
 import { v4 as uuidv4 } from 'uuid';
-import { RabbitMQService, RedisService } from '@libs/common/src';
+import { BetterStackService, RabbitMQService, RedisService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { ALL_MICROSERVICES } from '@libs/config/ports.config';
 
@@ -23,12 +23,15 @@ export type MicroserviceName =
 
 @Injectable()
 export class ApiGatewayService {
+  private readonly logger = new Logger(ApiGatewayService.name);
+
   constructor(
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
     private readonly redisService: RedisService,
     private readonly rabbitMQService: RabbitMQService,
     private readonly discoveryClientService: DiscoveryClientService,
+    private readonly betterStackService: BetterStackService,
   ) {}
 
   private getServiceUrl(serviceName: MicroserviceName): string {
@@ -80,6 +83,17 @@ export class ApiGatewayService {
     const targetUrl = `${baseUrl}${path}`;
 
     const correlationId = headers?.['x-correlation-id'] || `trace_${uuidv4()}`;
+
+    this.logger.log(`[Trace: ${correlationId}] 🔀 Chuyển tiếp [${method}] ${path} ➔ [${serviceName}-service]`);
+
+    // ☁️ Bắn log sang Better Stack Cloud
+    this.betterStackService.sendLog({
+      level: 'info',
+      message: `🔀 [Gateway ➔ ${serviceName}] ${method} ${path}`,
+      service: 'api-gateway',
+      correlationId,
+      context: { method, path, targetService: serviceName, targetUrl },
+    });
 
     const config: AxiosRequestConfig = {
       method,

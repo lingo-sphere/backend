@@ -6,7 +6,7 @@ import { ExamQuestion, ExamQuestionDocument, ExamQuestionModel } from '@apps/exa
 import { ExamAttempt, ExamAttemptModel, AttemptStatus } from '@apps/exam-service/src/schemas/exam-attempt.schema';
 import { ExamAnswer, ExamAnswerDocument } from '@apps/exam-service/src/schemas/exam-answer.schema';
 import { CreateToeicExamDto, SubmitExamDto } from '@apps/exam-service/src/dto/exam.dto';
-import { RabbitMQService, ValidateObjectId } from '@libs/common/src';
+import { OutboxService, RabbitMQService, ValidateObjectId } from '@libs/common/src';
 
 @Injectable()
 export class ExamServiceService {
@@ -16,6 +16,7 @@ export class ExamServiceService {
     @InjectModel(ExamAttempt.name) private readonly examAttemptModel: ExamAttemptModel,
     @InjectModel(ExamAnswer.name) private readonly examAnswerModel: Model<ExamAnswerDocument>,
     private readonly rabbitMQService: RabbitMQService,
+    private readonly outboxService: OutboxService,
   ) {}
 
   async createExam(dto: CreateToeicExamDto) {
@@ -129,7 +130,8 @@ export class ExamServiceService {
     await attempt.save();
 
     const xpGained = Math.max(10, Math.round(totalScore / 10));
-    await this.rabbitMQService.publish('user_xp_queue', {
+    // 🛡️ TRANSACTIONAL OUTBOX PATTERN: Đảm bảo 100% không bao giờ mất Event khi RabbitMQ sập
+    await this.outboxService.createEvent('user_xp_queue', 'EXAM_SUBMITTED', {
       event: 'EXAM_SUBMITTED',
       user_id: userId,
       total_score: totalScore,

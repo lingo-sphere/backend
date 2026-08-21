@@ -1,8 +1,10 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import Redis from 'ioredis';
 
 @Injectable()
 export class RedisService {
+  private readonly logger = new Logger(RedisService.name);
+
   constructor(@Inject('REDIS_CLIENT') private readonly client: Redis) {}
 
   async ping(): Promise<boolean> {
@@ -17,21 +19,29 @@ export class RedisService {
   async get<T>(key: string): Promise<T | null> {
     try {
       const data = await this.client.get(key);
-      return data ? (JSON.parse(data) as T) : null;
-    } catch {
+      if (!data) return null;
+      try {
+        return JSON.parse(data) as T;
+      } catch {
+        return data as unknown as T;
+      }
+    } catch (err: any) {
+      this.logger.error(`[Redis Get Error] Lỗi đọc key [${key}]: ${err?.message}`);
       return null;
     }
   }
 
   async set(key: string, value: any, ttlSeconds: number = 3600): Promise<void> {
     try {
-      const payload = JSON.stringify(value);
+      const payload = typeof value === 'string' ? value : JSON.stringify(value);
       if (ttlSeconds > 0) {
         await this.client.setex(key, ttlSeconds, payload);
       } else {
         await this.client.set(key, payload);
       }
-    } catch {}
+    } catch (err: any) {
+      this.logger.error(`[Redis Set Error] Lỗi ghi key [${key}]: ${err?.message}`);
+    }
   }
 
   async del(...keys: string[]): Promise<void> {
@@ -39,7 +49,9 @@ export class RedisService {
       if (keys.length > 0) {
         await this.client.del(...keys);
       }
-    } catch {}
+    } catch (err: any) {
+      this.logger.error(`[Redis Del Error] Lỗi xóa key: ${err?.message}`);
+    }
   }
 
   async delByPattern(pattern: string): Promise<void> {
@@ -52,6 +64,8 @@ export class RedisService {
           await pipeline.exec();
         }
       });
-    } catch {}
+    } catch (err: any) {
+      this.logger.error(`[Redis Scan Error] Lỗi xóa pattern [${pattern}]: ${err?.message}`);
+    }
   }
 }
