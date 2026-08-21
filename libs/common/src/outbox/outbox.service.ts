@@ -3,6 +3,7 @@ import {
   Logger,
   OnApplicationBootstrap,
   OnApplicationShutdown,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model } from 'mongoose';
@@ -12,41 +13,42 @@ import {
   OutboxStatus,
 } from './schemas/outbox-event.schema';
 import { RabbitMQService } from '../rabbitmq/rabbitmq.service';
+import { BetterStackService } from '../logger/better-stack.service';
 
 @Injectable()
 export class OutboxService implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(OutboxService.name);
-  private pollerInterval: NodeJS.Timeout | null = null;
+  private pollerTimer: NodeJS.Timeout | null = null;
+  private reconcileTimer: NodeJS.Timeout | null = null;
   private isProcessing = false;
 
   constructor(
     @InjectModel(OutboxEvent.name)
     private readonly outboxModel: Model<OutboxEventDocument>,
     private readonly rabbitMQService: RabbitMQService,
+    @Optional() private readonly betterStackService?: BetterStackService,
   ) {}
 
   onApplicationBootstrap() {
-    // ⚡ 1. SỰ KIỆN KÍCH HOẠT TỨC THÌ: Khi RabbitMQ vừa sống lại -> Bắn bù ngay lập tức!
-    this.rabbitMQService.onReconnect(() => {
-      this.logger.log('🐇 RabbitMQ đã kết nối lại -> Tự động kích hoạt bắn bù Outbox ngay lập tức!');
-      this.processPendingEvents();
+    // ⚡ 1. KÍCH HOẠT TỨC THÌ: Khi RabbitMQ vừa sống lại -> Khôi phục và bắn bù NGAY TỨC THÌ!
+    this.rabbitMQService.onReconnect(async () => {
+      this.logger.log('🐇 RabbitMQ đã kết nối lại -> Tự động khôi phục và bắn bù NGAY TỨC THÌ toàn bộ Outbox!');
+      await this.reconcileFailedEvents(true);
+      await this.processPendingEvents();
     });
 
-    // 🛡️ 2. VÒNG QUÉT BẢO HIỂM SIÊU NHẸ (30 giây / lần thay vì 2.5 giây)
-    this.pollerInterval = setInterval(() => {
-      this.processPendingEvents();
-    }, 30000);
+    // 🛡️ 2. VÒNG QUÉT BẢO HIỂM (30s / lần) & ĐỐI SOÁT CỨU HỘ (60 phút / lần)
+    this.pollerTimer = setInterval(() => this.processPendingEvents(), 30000);
+    this.reconcileTimer = setInterval(() => this.reconcileFailedEvents(false), 60 * 60 * 1000);
   }
 
   onApplicationShutdown() {
-    if (this.pollerInterval) {
-      clearInterval(this.pollerInterval);
-      this.pollerInterval = null;
-    }
+    if (this.pollerTimer) clearTimeout(this.pollerTimer);
+    if (this.reconcileTimer) clearTimeout(this.reconcileTimer);
   }
 
   /**
-   * Lưu sự kiện vào bảng Outbox và bắn ngay lập tức trong 0.001s
+   * Lưu sự kiện vào Outbox và kích hoạt bắn ngay lập tức trong microsecond
    */
   async createEvent(
     queueName: string,
@@ -63,27 +65,19 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
       max_retries: 5,
     });
 
-    if (session) {
-      await event.save({ session });
-    } else {
-      await event.save();
-    }
-
-    // 🚀 Bắn ngay lập tức trong microsecond tiếp theo, không cần đợi vòng lặp!
+    await event.save(session ? { session } : undefined);
     setImmediate(() => this.processPendingEvents());
-
     return event;
   }
 
   /**
-   * Quét và bắn các sự kiện PENDING sang RabbitMQ
+   * Quét và gửi các sự kiện PENDING / FAILED còn hạn retry sang RabbitMQ
    */
   async processPendingEvents(): Promise<void> {
     if (this.isProcessing) return;
     this.isProcessing = true;
 
     try {
-      // Lấy tối đa 50 sự kiện PENDING hoặc FAILED còn hạn retry
       const pendingEvents = await this.outboxModel
         .find({
           status: { $in: [OutboxStatus.PENDING, OutboxStatus.FAILED] },
@@ -93,47 +87,81 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
         .limit(50)
         .exec();
 
-      if (pendingEvents.length === 0) return;
-
       for (const event of pendingEvents) {
-        try {
-          event.status = OutboxStatus.PROCESSING;
-          await event.save();
-
-          const published = await this.rabbitMQService.publish(
-            event.queue_name,
-            event.payload,
-          );
-
-          if (published) {
-            event.status = OutboxStatus.PROCESSED;
-            event.processed_at = new Date();
-            event.error_message = undefined;
-            await event.save();
-            this.logger.log(
-              `[Outbox ➔ RabbitMQ] ✅ Bắn thành công sự kiện [${event.event_type}] vào [${event.queue_name}]`,
-            );
-          } else {
-            throw new Error('RabbitMQ publish returned false');
-          }
-        } catch (err: any) {
-          event.retry_count += 1;
-          event.error_message = err?.message || 'Lỗi không xác định khi gửi qua RabbitMQ';
-          event.status =
-            event.retry_count >= event.max_retries
-              ? OutboxStatus.FAILED
-              : OutboxStatus.PENDING;
-          await event.save();
-
-          this.logger.warn(
-            `[Outbox ➔ RabbitMQ] ⚠️ Thử lại lần ${event.retry_count}/${event.max_retries} cho sự kiện [${event.event_type}]: ${event.error_message}`,
-          );
-        }
+        await this.dispatchEvent(event);
       }
     } catch (error: any) {
-      this.logger.error(`[Outbox] Lỗi trong quá trình quét Outbox: ${error?.message}`);
+      this.logger.error(`[Outbox] Lỗi quét sự kiện: ${error?.message}`);
     } finally {
       this.isProcessing = false;
+    }
+  }
+
+  /**
+   * Xử lý gửi 1 sự kiện đơn lẻ
+   */
+  private async dispatchEvent(event: OutboxEventDocument): Promise<void> {
+    try {
+      event.status = OutboxStatus.PROCESSING;
+      await event.save();
+
+      const published = await this.rabbitMQService.publish(event.queue_name, event.payload);
+      if (!published) throw new Error('RabbitMQ publish failed');
+
+      event.status = OutboxStatus.PROCESSED;
+      event.processed_at = new Date();
+      event.error_message = undefined;
+      await event.save();
+
+      this.logger.log(`[Outbox ➔ RabbitMQ] ✅ Gửi thành công: [${event.event_type}] ➔ [${event.queue_name}]`);
+    } catch (err: any) {
+      await this.handleDispatchError(event, err?.message || 'Unknown RabbitMQ error');
+    }
+  }
+
+  /**
+   * Xử lý khi gửi sự kiện thất bại (Lớp 3: Bắn Dead-Letter Alert lên Cloud)
+   */
+  private async handleDispatchError(event: OutboxEventDocument, errorMsg: string): Promise<void> {
+    event.retry_count += 1;
+    event.error_message = errorMsg;
+    const isDead = event.retry_count >= event.max_retries;
+    event.status = isDead ? OutboxStatus.FAILED : OutboxStatus.PENDING;
+    await event.save();
+
+    if (isDead) {
+      this.logger.error(`[Outbox DEAD-LETTER] 🚨 Sự kiện [${event.event_type}] THẤT BẠI sau ${event.max_retries} lần thử!`);
+      this.betterStackService?.sendLog({
+        level: 'error',
+        message: `🚨 [OUTBOX DEAD-LETTER] Sự kiện [${event.event_type}] thất bại sau ${event.max_retries} lần thử! Queue: [${event.queue_name}]. Lỗi: ${errorMsg}`,
+        service: 'outbox-processor',
+        context: { event_type: event.event_type, queue: event.queue_name, retries: event.retry_count, error: errorMsg, payload: event.payload },
+      });
+    } else {
+      this.logger.warn(`[Outbox ➔ RabbitMQ] ⚠️ Thử lại ${event.retry_count}/${event.max_retries} cho [${event.event_type}]: ${errorMsg}`);
+    }
+  }
+
+  /**
+   * LỚP 2: Tự động đối soát và hồi sinh các sự kiện FAILED
+   */
+  async reconcileFailedEvents(forceImmediate: boolean = false): Promise<void> {
+    try {
+      const filter: any = { status: OutboxStatus.FAILED };
+      if (!forceImmediate) {
+        filter.updated_at = { $lte: new Date(Date.now() - 10 * 60 * 1000) }; // Đã fail > 10 phút
+      }
+
+      const result = await this.outboxModel.updateMany(filter, {
+        $set: { status: OutboxStatus.PENDING, retry_count: 0 },
+      });
+
+      if (result.modifiedCount > 0) {
+        this.logger.log(`[Outbox Reconciliation] 🔄 Đã hồi sinh ${result.modifiedCount} sự kiện FAILED để gửi bù!`);
+        await this.processPendingEvents();
+      }
+    } catch (err: any) {
+      this.logger.warn(`[Outbox Reconciliation] Lỗi đối soát: ${err?.message}`);
     }
   }
 }

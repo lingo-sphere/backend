@@ -120,7 +120,11 @@ export class ApiGatewayController {
   @ResponseMessage('Lấy thông tin hồ sơ người dùng thành công')
   @Get('users/profile')
   async getMyProfile(@User() user: IUser, @Headers() headers: any) {
-    return this.apiGatewayService.forwardRequest('user', 'GET', `/users/profile/${user.user_id}`, undefined, headers);
+    const customHeaders = {
+      ...headers,
+      'x-user-email': user?.email,
+    };
+    return this.apiGatewayService.forwardRequest('user', 'GET', `/users/profile/${user.user_id}`, undefined, customHeaders);
   }
 
   @ResponseMessage('Lấy thông tin hồ sơ theo ID thành công')
