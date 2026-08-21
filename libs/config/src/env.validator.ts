@@ -224,6 +224,8 @@ export const API_GATEWAY_ENV: ServiceEnvConfig = {
     { name: 'REDIS_PORT', required: true, description: 'Redis port' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
     { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+    { name: 'BETTERSTACK_SOURCE_TOKEN', required: false, description: 'Better Stack source token for cloud logging' },
+    { name: 'BETTERSTACK_INGEST_HOST', required: false, defaultValue: 's2697291.eu-central-1a.betterstackdata.com', description: 'Better Stack ingestion host' },
   ],
 };
 
