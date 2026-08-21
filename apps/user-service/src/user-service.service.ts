@@ -6,7 +6,7 @@ import { UserSetting, UserSettingModel } from '@apps/user-service/src/schemas/us
 import { CreateUserProfileDto } from '@apps/user-service/src/dto/create-user-profile.dto';
 import { UpdateUserProfileDto } from '@apps/user-service/src/dto/update-user-profile.dto';
 import { UpdateUserSettingsDto } from '@apps/user-service/src/dto/update-user-settings.dto';
-import { RabbitMQService } from '@libs/common/src';
+import { RabbitMQService, ValidateObjectId } from '@libs/common/src';
 
 @Injectable()
 export class UserServiceService implements OnModuleInit {
@@ -75,6 +75,7 @@ export class UserServiceService implements OnModuleInit {
     return profile;
   }
 
+  @ValidateObjectId()
   async getProfile(userId: string) {
     const profile = await this.userProfileModel.findOne({ user_id: userId });
     if (!profile) {
@@ -90,6 +91,7 @@ export class UserServiceService implements OnModuleInit {
     };
   }
 
+  @ValidateObjectId()
   async updateProfile(userId: string, dto: UpdateUserProfileDto) {
     const updated = await this.userProfileModel.findOneAndUpdate(
       { user_id: userId },
@@ -102,6 +104,7 @@ export class UserServiceService implements OnModuleInit {
     return updated;
   }
 
+  @ValidateObjectId()
   async getSettings(userId: string) {
     const settings = await this.userSettingModel.findOne({ user_id: userId });
     if (!settings) {
@@ -110,6 +113,7 @@ export class UserServiceService implements OnModuleInit {
     return settings;
   }
 
+  @ValidateObjectId()
   async updateSettings(userId: string, dto: UpdateUserSettingsDto) {
     const updated = await this.userSettingModel.findOneAndUpdate(
       { user_id: userId },
@@ -119,6 +123,7 @@ export class UserServiceService implements OnModuleInit {
     return updated;
   }
 
+  @ValidateObjectId()
   async getGamification(userId: string) {
     const gamification = await this.userGamificationModel.findOne({ user_id: userId });
     if (!gamification) {
@@ -127,6 +132,7 @@ export class UserServiceService implements OnModuleInit {
     return gamification;
   }
 
+  @ValidateObjectId()
   async addXp(userId: string, amount: number) {
     const gamification = await this.userGamificationModel.findOne({ user_id: userId });
     if (!gamification) {
