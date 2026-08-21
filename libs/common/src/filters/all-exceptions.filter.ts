@@ -8,10 +8,12 @@ import {
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER } from '../middlewares/correlation-id.middleware';
+import { BetterStackService } from '../logger/better-stack.service';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
+  private readonly betterStack = new BetterStackService();
 
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
@@ -45,6 +47,21 @@ export class AllExceptionsFilter implements ExceptionFilter {
     this.logger.error(
       `[Trace: ${correlationId}] [${request.method}] ${request.url} - Status: ${status} - Error: ${JSON.stringify(message)}`,
     );
+
+    // ☁️ Tự động đẩy log lỗi lên Better Stack Cloud Dashboard
+    this.betterStack.sendLog({
+      level: status >= 500 ? 'error' : 'warn',
+      message: `[${request.method}] ${request.url} ➔ Status ${status}: ${typeof message === 'object' ? JSON.stringify(message) : message}`,
+      correlationId: correlationId !== 'N/A' ? correlationId : undefined,
+      context: {
+        status,
+        method: request.method,
+        url: request.url,
+        ip: request.ip,
+        userAgent: request.headers['user-agent'],
+        error: message,
+      },
+    });
 
     response.status(status).json({
       statusCode: status,

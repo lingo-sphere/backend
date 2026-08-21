@@ -10,6 +10,7 @@ import { configOptions } from '@libs/config/configuration';
 import { API_GATEWAY_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
 import {
+  BetterStackModule,
   CorrelationIdMiddleware,
   JwtAuthGuard,
   JwtStrategy,
@@ -41,6 +42,7 @@ import {
     }),
     RedisModule,
     RabbitMQModule,
+    BetterStackModule,
   ],
   controllers: [ApiGatewayController],
   providers: [

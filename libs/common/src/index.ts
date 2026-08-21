@@ -15,3 +15,5 @@ export * from '@libs/common/src/middlewares/correlation-id.middleware';
 export * from '@libs/common/src/outbox/schemas/outbox-event.schema';
 export * from '@libs/common/src/outbox/outbox.service';
 export * from '@libs/common/src/outbox/outbox.module';
+export * from '@libs/common/src/logger/better-stack.service';
+export * from '@libs/common/src/logger/better-stack.module';
