@@ -44,7 +44,6 @@ export class DiscoveryServerService implements OnModuleInit, OnModuleDestroy {
 
     this.registry.set(name, instances);
     
-    // Console log nổi bật khi có service kết nối vào
     console.log(`🔌 [DISCOVERY SERVER] 👉 Service Connected & Registered: [${name}] -> http://${host}:${port}`);
     this.logger.log(`Registered service: ${name} at http://${host}:${port}`);
     return instance;

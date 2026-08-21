@@ -6,10 +6,17 @@ export type CourseDocument = Course & Document;
 export type CourseModel = SoftDeleteModel<CourseDocument>;
 
 export enum CourseCategory {
-  TOEIC_LISTENING = 'TOEIC_LISTENING',
-  TOEIC_READING = 'TOEIC_READING',
+  TOEIC_2_SKILLS = 'TOEIC_2_SKILLS',
+  TOEIC_4_SKILLS = 'TOEIC_4_SKILLS',
   GRAMMAR = 'GRAMMAR',
   VOCABULARY = 'VOCABULARY',
+}
+
+export enum SkillType {
+  LISTENING = 'LISTENING',
+  READING = 'READING',
+  SPEAKING = 'SPEAKING',
+  WRITING = 'WRITING',
 }
 
 export enum CourseLevel {
@@ -40,6 +47,9 @@ export class Course {
 
   @Prop({ required: true, enum: CourseCategory, index: true })
   category: string;
+
+  @Prop({ type: [String], enum: SkillType, default: [SkillType.LISTENING, SkillType.READING] })
+  skills: string[];
 
   @Prop({ required: false, enum: CourseLevel })
   level: string;

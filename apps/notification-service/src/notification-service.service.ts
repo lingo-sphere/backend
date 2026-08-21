@@ -11,8 +11,6 @@ export class NotificationServiceService implements OnModuleInit {
 
   private async listenToNotificationQueue() {
     await this.rabbitMQService.consume('notification_queue', async (data) => {
-      console.log(`✉️ [NOTIFICATION SERVICE] Processing Async Email Event via RabbitMQ:`, data);
-      console.log(`✅ [EMAIL SENT SUCCESSFULLY] To: ${data.email} - Subject: Welcome to LingoSphere!`);
     });
   }
 

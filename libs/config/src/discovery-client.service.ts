@@ -36,7 +36,6 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
 
     await this.registerService();
 
-    // Send heartbeat every (TTL / 2) seconds
     const intervalMs = Math.max(5, Math.floor(this.ttl / 2)) * 1000;
     this.heartbeatTimer = setInterval(() => this.sendHeartbeat(), intervalMs);
   }
@@ -109,7 +108,6 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
       if (response.ok) {
         const instances: DiscoveredInstance[] = await response.json();
         if (instances && instances.length > 0) {
-          // Return a random active instance (simple Round-Robin / Load Balancing)
           const randomIndex = Math.floor(Math.random() * instances.length);
           return instances[randomIndex];
         }
@@ -118,5 +116,17 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
       this.logger.warn(`Failed to resolve service [${targetServiceName}] via Discovery Server: ${err.message}`);
     }
     return null;
+  }
+
+  async getAllDiscoveredServices(): Promise<Record<string, DiscoveredInstance[]>> {
+    try {
+      const response = await fetch(`${this.discoveryUrl}/services`);
+      if (response.ok) {
+        return await response.json();
+      }
+    } catch (err: any) {
+      this.logger.warn(`Failed to fetch all services from Discovery Server: ${err.message}`);
+    }
+    return {};
   }
 }

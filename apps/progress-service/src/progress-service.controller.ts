@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import { ProgressServiceService } from '@apps/progress-service/src/progress-service.service';
 import { CompleteLessonDto, EnrollCourseDto } from '@apps/progress-service/src/dto/progress.dto';
-import { ResponseMessage, User } from '@libs/common/src';
+import { ResponseMessage, User, IUser } from '@libs/common/src';
 
 @Controller('progress')
 export class ProgressServiceController {
@@ -9,13 +9,13 @@ export class ProgressServiceController {
 
   @ResponseMessage('Đăng ký khóa học thành công')
   @Post('enroll')
-  async enrollCourse(@Body() dto: EnrollCourseDto, @User() user: any) {
+  async enrollCourse(@Body() dto: EnrollCourseDto, @User() user: IUser) {
     return this.progressServiceService.enrollCourse(user?.user_id, dto);
   }
 
   @ResponseMessage('Hoàn thành bài học thành công')
   @Post('lessons/complete')
-  async completeLesson(@Body() dto: CompleteLessonDto, @User() user: any) {
+  async completeLesson(@Body() dto: CompleteLessonDto, @User() user: IUser) {
     return this.progressServiceService.completeLesson(user?.user_id, dto);
   }
 

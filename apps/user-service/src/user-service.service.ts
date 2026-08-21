@@ -6,7 +6,7 @@ import { UserSetting, UserSettingModel } from '@apps/user-service/src/schemas/us
 import { CreateUserProfileDto } from '@apps/user-service/src/dto/create-user-profile.dto';
 import { UpdateUserProfileDto } from '@apps/user-service/src/dto/update-user-profile.dto';
 import { UpdateUserSettingsDto } from '@apps/user-service/src/dto/update-user-settings.dto';
-import { RabbitMQService } from '@libs/common/src';
+import { RabbitMQService, ValidateObjectId } from '@libs/common/src';
 
 @Injectable()
 export class UserServiceService implements OnModuleInit {
@@ -24,27 +24,21 @@ export class UserServiceService implements OnModuleInit {
   private async listenToUserQueues() {
     await this.rabbitMQService.consume('user_profile_queue', async (data) => {
       if (data && data.user_id && data.email && data.full_name) {
-        console.log(`👤 [USER SERVICE] Auto-creating profile for User [${data.user_id}] via RabbitMQ Event`);
         try {
           await this.createProfile({
             user_id: data.user_id,
             email: data.email,
             full_name: data.full_name,
           });
-        } catch (err) {
-          console.warn(`Could not create profile for user [${data.user_id}]: ${err.message}`);
-        }
+        } catch {}
       }
     });
 
     await this.rabbitMQService.consume('user_xp_queue', async (data) => {
       if (data && data.user_id && data.xp_gained) {
-        console.log(`🎮 [USER SERVICE] Auto-awarding +${data.xp_gained} XP to User [${data.user_id}] via RabbitMQ Event`);
         try {
           await this.addXp(data.user_id, data.xp_gained);
-        } catch (err) {
-          console.warn(`Could not award XP to user [${data.user_id}]: ${err.message}`);
-        }
+        } catch {}
       }
     });
   }
@@ -81,6 +75,7 @@ export class UserServiceService implements OnModuleInit {
     return profile;
   }
 
+  @ValidateObjectId()
   async getProfile(userId: string) {
     const profile = await this.userProfileModel.findOne({ user_id: userId });
     if (!profile) {
@@ -96,6 +91,7 @@ export class UserServiceService implements OnModuleInit {
     };
   }
 
+  @ValidateObjectId()
   async updateProfile(userId: string, dto: UpdateUserProfileDto) {
     const updated = await this.userProfileModel.findOneAndUpdate(
       { user_id: userId },
@@ -108,6 +104,7 @@ export class UserServiceService implements OnModuleInit {
     return updated;
   }
 
+  @ValidateObjectId()
   async getSettings(userId: string) {
     const settings = await this.userSettingModel.findOne({ user_id: userId });
     if (!settings) {
@@ -116,6 +113,7 @@ export class UserServiceService implements OnModuleInit {
     return settings;
   }
 
+  @ValidateObjectId()
   async updateSettings(userId: string, dto: UpdateUserSettingsDto) {
     const updated = await this.userSettingModel.findOneAndUpdate(
       { user_id: userId },
@@ -125,6 +123,7 @@ export class UserServiceService implements OnModuleInit {
     return updated;
   }
 
+  @ValidateObjectId()
   async getGamification(userId: string) {
     const gamification = await this.userGamificationModel.findOne({ user_id: userId });
     if (!gamification) {
@@ -133,6 +132,7 @@ export class UserServiceService implements OnModuleInit {
     return gamification;
   }
 
+  @ValidateObjectId()
   async addXp(userId: string, amount: number) {
     const gamification = await this.userGamificationModel.findOne({ user_id: userId });
     if (!gamification) {

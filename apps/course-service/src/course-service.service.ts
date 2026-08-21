@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Course, CourseModel } from '@apps/course-service/src/schemas/course.schema';
+import { Course, CourseCategory, CourseModel, SkillType } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleModel } from '@apps/course-service/src/schemas/course-module.schema';
 import { CourseLesson, CourseLessonModel, LessonType } from '@apps/course-service/src/schemas/course-lesson.schema';
 import { CreateCourseDto, UpdateCourseDto } from '@apps/course-service/src/dto/create-course.dto';
@@ -22,8 +22,18 @@ export class CourseServiceService {
       throw new ConflictException('Slug khóa học đã tồn tại');
     }
 
+    let skills = dto.skills;
+    if (!skills || skills.length === 0) {
+      if (dto.category === CourseCategory.TOEIC_4_SKILLS) {
+        skills = [SkillType.LISTENING, SkillType.SPEAKING, SkillType.READING, SkillType.WRITING];
+      } else {
+        skills = [SkillType.LISTENING, SkillType.READING];
+      }
+    }
+
     return this.courseModel.create({
       ...dto,
+      skills,
       author_id: authorId,
       is_published: false,
     });
@@ -130,6 +140,7 @@ export class CourseServiceService {
       lesson_type: dto.lesson_type || LessonType.VIDEO,
       video_url: dto.video_url || '',
       content_html: dto.content_html || '',
+      exam_id: dto.exam_id || null,
       duration_seconds: dto.duration_seconds || 0,
       order_index: dto.order_index || count + 1,
     });
@@ -143,8 +154,17 @@ export class CourseServiceService {
   }
 
   @ValidateObjectId()
+  async getLessonById(lessonId: string) {
+    const lesson = await this.courseLessonModel.findById(lessonId);
+    if (!lesson) {
+      throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
+    }
+    return lesson;
+  }
+
+  @ValidateObjectId()
   async getModuleLessons(moduleId: string) {
-    return this.courseLessonModel.find({ module_id: moduleId }).sort({ order_index: 1 }).exec();
+    return this.courseLessonModel.find({ module_id: moduleId }, { content_html: 0 }).sort({ order_index: 1 }).exec();
   }
 
   @ValidateObjectId()
@@ -180,7 +200,6 @@ export class CourseServiceService {
 
     const cachedData = await this.redisService.get<any>(cacheKey);
     if (cachedData) {
-      console.log(`⚡ [REDIS CACHE HIT] Returned Course Curriculum for ID [${courseId}] instantly (0-1ms)`);
       return cachedData;
     }
 
@@ -193,7 +212,7 @@ export class CourseServiceService {
     const moduleIds = modules.map((m) => m._id);
 
     const lessons = await this.courseLessonModel
-      .find({ module_id: { $in: moduleIds } })
+      .find({ module_id: { $in: moduleIds } }, { content_html: 0 })
       .sort({ order_index: 1 })
       .exec();
 
@@ -213,7 +232,6 @@ export class CourseServiceService {
     };
 
     await this.redisService.set(cacheKey, result, 3600);
-    console.log(`💾 [REDIS CACHE STORED] Cached Course Curriculum for ID [${courseId}] (TTL: 3600s)`);
 
     return result;
   }

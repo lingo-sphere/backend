@@ -1,5 +1,20 @@
 import { ConfigService } from '@nestjs/config';
 
+export const ALL_MICROSERVICES = [
+  'auth-service',
+  'user-service',
+  'course-service',
+  'exam-service',
+  'progress-service',
+  'notification-service',
+  'ai-service',
+  'media-service',
+  'practice-service',
+  'vocabulary-service',
+  'community-service',
+  'api-gateway',
+];
+
 export const AUTH_SERVICE_CONFIG = () => ({
     auth: {
         name: 'auth-service',
@@ -221,6 +236,13 @@ export const MEDIA_SERVICE_CONFIG = () => ({
     },
     mongo: {
         uri: process.env.MONGODB_URI_MEDIA,
+    },
+    r2: {
+        accountId: process.env.R2_ACCOUNT_ID,
+        accessKeyId: process.env.R2_ACCESS_KEY_ID,
+        secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
+        bucketName: process.env.R2_BUCKET_NAME,
+        publicUrl: process.env.R2_PUBLIC_URL,
     },
     redis: {
         host: process.env.REDIS_HOST,
