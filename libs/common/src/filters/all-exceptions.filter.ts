@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { CORRELATION_ID_HEADER } from '../middlewares/correlation-id.middleware';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -36,12 +37,20 @@ export class AllExceptionsFilter implements ExceptionFilter {
       message = exception.message;
     }
 
-    this.logger.error(`[${request.method}] ${request.url} - Status: ${status} - Error: ${JSON.stringify(message)}`);
+    const correlationId =
+      (request.headers[CORRELATION_ID_HEADER] as string) ||
+      (request as any).correlationId ||
+      'N/A';
+
+    this.logger.error(
+      `[Trace: ${correlationId}] [${request.method}] ${request.url} - Status: ${status} - Error: ${JSON.stringify(message)}`,
+    );
 
     response.status(status).json({
       statusCode: status,
       error: HttpStatus[status] || 'Error',
       message: Array.isArray(message) ? message[0] : message,
+      correlation_id: correlationId !== 'N/A' ? correlationId : undefined,
       timestamp: new Date().toISOString(),
       path: request.url,
     });

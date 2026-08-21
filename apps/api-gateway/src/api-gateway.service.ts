@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
@@ -23,6 +23,8 @@ export type MicroserviceName =
 
 @Injectable()
 export class ApiGatewayService {
+  private readonly logger = new Logger(ApiGatewayService.name);
+
   constructor(
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
@@ -80,6 +82,8 @@ export class ApiGatewayService {
     const targetUrl = `${baseUrl}${path}`;
 
     const correlationId = headers?.['x-correlation-id'] || `trace_${uuidv4()}`;
+
+    this.logger.log(`[Trace: ${correlationId}] 🔀 Chuyển tiếp [${method}] ${path} ➔ [${serviceName}-service]`);
 
     const config: AxiosRequestConfig = {
       method,
