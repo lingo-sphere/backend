@@ -140,7 +140,39 @@
           }
         },
         {
-          "name": "1.5 Đăng xuất (Logout)",
+          "name": "1.5 Yêu cầu đặt lại mật khẩu (Forgot Password - Gửi Email OTP)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nguyentannghi5722@gmail.com\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/forgot-password",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "forgot-password"]
+            }
+          }
+        },
+        {
+          "name": "1.6 Đặt lại mật khẩu bằng mã OTP (Reset Password)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nguyentannghi5722@gmail.com\",\n  \"otp\": \"<nhập_mã_otp_nhận_trong_email>\",\n  \"new_password\": \"NewPassword@123456\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/reset-password",
+              "host": ["{{base_url}}"],
+              "path": ["auth", "reset-password"]
+            }
+          }
+        },
+        {
+          "name": "1.7 Đăng xuất (Logout)",
           "request": {
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
             "method": "POST",
@@ -605,6 +637,50 @@
               "raw": "{{base_url}}/progress/xp-logs",
               "host": ["{{base_url}}"],
               "path": ["progress", "xp-logs"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Notifications (Notification Service)",
+      "item": [
+        {
+          "name": "7.1 Lấy Danh Sách Thông Báo Của Tôi",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/notifications/my",
+              "host": ["{{base_url}}"],
+              "path": ["notifications", "my"]
+            }
+          }
+        },
+        {
+          "name": "7.2 Đánh Dấu Thông Báo Đã Đọc",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/notifications/<nhập_id_thông_báo>/read",
+              "host": ["{{base_url}}"],
+              "path": ["notifications", "<nhập_id_thông_báo>", "read"]
+            }
+          }
+        },
+        {
+          "name": "7.3 Đánh Dấu Tất Cả Đã Đọc",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/notifications/my/read-all",
+              "host": ["{{base_url}}"],
+              "path": ["notifications", "my", "read-all"]
             }
           }
         }

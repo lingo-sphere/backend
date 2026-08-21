@@ -31,6 +31,7 @@ export const AUTH_SERVICE_CONFIG = () => ({
     redis: {
         host: process.env.REDIS_HOST,
         port: parseInt(process.env.REDIS_PORT, 10),
+        password: process.env.REDIS_PASSWORD,
     },
     rabbitmq: {
         url: process.env.RABBITMQ_URL,
