@@ -37,8 +37,9 @@ export class AuthServiceController {
   @Post('refresh')
   async refreshToken(
     @Body() dto: RefreshTokenDto,
+    @Ip() ip: string,
   ) {
-    return this.authServiceService.refreshToken(dto);
+    return this.authServiceService.refreshToken(dto, ip);
   }
 
   @ResponseMessage('Đăng xuất thành công')

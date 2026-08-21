@@ -123,7 +123,7 @@ export class AuthServiceService {
     };
   }
 
-  async refreshToken(dto: RefreshTokenDto) {
+  async refreshToken(dto: RefreshTokenDto, ipAddress?: string) {
     let payload: any;
     try {
       const secret = this.configService.getOrThrow<string>('jwt.refreshSecret');
@@ -135,11 +135,22 @@ export class AuthServiceService {
     const storedToken = await this.authRefreshTokenModel.findOne({
       account_id: payload.sub,
       token_hash: dto.refresh_token,
-      is_revoked: false,
     });
 
-    if (!storedToken || storedToken.expires_at < new Date()) {
-      throw new UnauthorizedException('Refresh token is revoked or expired');
+    if (!storedToken) {
+      throw new UnauthorizedException('Refresh token không tồn tại');
+    }
+
+    if (storedToken.is_revoked) {
+      await this.authRefreshTokenModel.updateMany(
+        { account_id: payload.sub },
+        { $set: { is_revoked: true } },
+      );
+      throw new UnauthorizedException('Cảnh báo bảo mật: Refresh Token này đã bị sử dụng trước đó (Phát hiện Token bị đánh cắp)');
+    }
+
+    if (storedToken.expires_at < new Date()) {
+      throw new UnauthorizedException('Refresh token đã hết hạn');
     }
 
     const account = await this.authAccountModel.findById(payload.sub);
@@ -147,7 +158,12 @@ export class AuthServiceService {
       throw new UnauthorizedException('Invalid account or account blocked');
     }
 
+    storedToken.is_revoked = true;
+    await storedToken.save();
+
     const tokens = await this.generateTokens(account._id.toString(), account.user_id, account.email, account.role);
+    await this.saveRefreshToken(account._id.toString(), tokens.refresh_token, ipAddress);
+
     return tokens;
   }
 
