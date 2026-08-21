@@ -86,6 +86,12 @@ export class CourseServiceController {
     return this.courseServiceService.getModuleLessons(moduleId);
   }
 
+  @ResponseMessage('Lấy chi tiết bài học thành công')
+  @Get('lessons/:lessonId')
+  async getLessonById(@Param('lessonId') lessonId: string) {
+    return this.courseServiceService.getLessonById(lessonId);
+  }
+
   @ResponseMessage('Cập nhật bài học/video thành công')
   @Put('lessons/:lessonId')
   async updateLesson(@Param('lessonId') lessonId: string, @Body() dto: UpdateLessonDto) {

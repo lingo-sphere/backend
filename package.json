@@ -21,6 +21,8 @@
     "test:e2e": "jest --config ./apps/backend/test/jest-e2e.json"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1115.0",
+    "@aws-sdk/s3-request-presigner": "3.1115.0",
     "@nestjs/axios": "4.0.1",
     "@nestjs/common": "10.0.0",
     "@nestjs/config": "3.2.3",
@@ -31,6 +33,7 @@
     "@nestjs/passport": "10.0.3",
     "@nestjs/platform-express": "10.0.0",
     "@nestjs/swagger": "7.4.0",
+    "@types/multer": "2.2.0",
     "@types/passport-local": "1.0.38",
     "amqplib": "0.10.4",
     "axios": "1.19.0",

@@ -154,8 +154,17 @@ export class CourseServiceService {
   }
 
   @ValidateObjectId()
+  async getLessonById(lessonId: string) {
+    const lesson = await this.courseLessonModel.findById(lessonId);
+    if (!lesson) {
+      throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
+    }
+    return lesson;
+  }
+
+  @ValidateObjectId()
   async getModuleLessons(moduleId: string) {
-    return this.courseLessonModel.find({ module_id: moduleId }).sort({ order_index: 1 }).exec();
+    return this.courseLessonModel.find({ module_id: moduleId }, { content_html: 0 }).sort({ order_index: 1 }).exec();
   }
 
   @ValidateObjectId()
@@ -203,7 +212,7 @@ export class CourseServiceService {
     const moduleIds = modules.map((m) => m._id);
 
     const lessons = await this.courseLessonModel
-      .find({ module_id: { $in: moduleIds } })
+      .find({ module_id: { $in: moduleIds } }, { content_html: 0 })
       .sort({ order_index: 1 })
       .exec();
 

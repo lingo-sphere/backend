@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { Public, ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src';
@@ -104,7 +105,7 @@ export class ApiGatewayController {
   }
 
   @ResponseMessage('Lấy thông tin tài khoản thành công')
-  @Get('auth/me')
+  @Get(['auth/me', 'auth/account'])
   async getMe(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/me/${user.user_id}`, undefined, headers);
   }
@@ -240,6 +241,13 @@ export class ApiGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/modules/${moduleId}/lessons`, undefined, headers);
   }
 
+  @Public()
+  @ResponseMessage('Lấy chi tiết bài học/video thành công')
+  @Get('courses/lessons/:lessonId')
+  async getLessonById(@Param('lessonId') lessonId: string, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/lessons/${lessonId}`, undefined, headers);
+  }
+
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Cập nhật bài học/video thành công')
   @Put('courses/lessons/:lessonId')
@@ -315,5 +323,39 @@ export class ApiGatewayController {
   @Get('exams/attempts/history')
   async getMyExamAttempts(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams/attempts/history/${user.user_id}`, undefined, headers);
+  }
+
+  // ==================== MEDIA SERVICE (CLOUDFLARE R2) ====================
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tải lên file media lên Cloudflare R2 thành công')
+  @Post('media/upload')
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadMedia(
+    @UploadedFile() file: Express.Multer.File,
+    @Body() body: any,
+    @Headers() headers: any,
+  ) {
+    return this.apiGatewayService.forwardUpload('media', '/media/upload', file, body, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo URL tải lên trực tiếp Cloudflare R2 thành công')
+  @Post('media/presigned-url')
+  async getPresignedUploadUrl(@Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('media', 'POST', '/media/presigned-url', body, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Lấy thông tin dung lượng sử dụng Cloudflare R2 thành công')
+  @Get('media/storage-usage')
+  async getMediaStorageUsage(@Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('media', 'GET', '/media/storage-usage', undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Xóa file media thành công')
+  @Delete('media/:id')
+  async deleteMediaFile(@Param('id') id: string, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('media', 'DELETE', `/media/${id}`, undefined, headers);
   }
 }

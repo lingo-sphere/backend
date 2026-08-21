@@ -8,7 +8,18 @@ import { RabbitMQService, RedisService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { ALL_MICROSERVICES } from '@libs/config/ports.config';
 
-export type MicroserviceName = 'auth' | 'user' | 'course' | 'progress' | 'exam';
+export type MicroserviceName =
+  | 'auth'
+  | 'user'
+  | 'course'
+  | 'progress'
+  | 'exam'
+  | 'media'
+  | 'vocabulary'
+  | 'community'
+  | 'ai'
+  | 'practice'
+  | 'notification';
 
 @Injectable()
 export class ApiGatewayService {
@@ -91,6 +102,50 @@ export class ApiGatewayService {
           error.response.data,
           error.response.status,
         );
+      }
+      throw new HttpException(
+        `Service ${serviceName} is unavailable`,
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    }
+  }
+
+  async forwardUpload(
+    serviceName: MicroserviceName,
+    path: string,
+    file: Express.Multer.File,
+    body?: any,
+    headers?: Record<string, any>,
+  ) {
+    const baseUrl = this.getServiceUrl(serviceName);
+    const targetUrl = `${baseUrl}${path}`;
+    const correlationId = headers?.['x-correlation-id'] || `trace_${uuidv4()}`;
+
+    const formData = new FormData();
+    const blob = new Blob([new Uint8Array(file.buffer)], { type: file.mimetype });
+    formData.append('file', blob, file.originalname);
+
+    if (body) {
+      for (const [key, value] of Object.entries(body)) {
+        if (value !== undefined && value !== null) {
+          formData.append(key, String(value));
+        }
+      }
+    }
+
+    try {
+      const response = await firstValueFrom(
+        this.httpService.post(targetUrl, formData, {
+          headers: {
+            'x-correlation-id': correlationId,
+            ...(headers?.authorization ? { authorization: headers.authorization } : {}),
+          },
+        }),
+      );
+      return response.data;
+    } catch (error: any) {
+      if (error.response) {
+        throw new HttpException(error.response.data, error.response.status);
       }
       throw new HttpException(
         `Service ${serviceName} is unavailable`,
