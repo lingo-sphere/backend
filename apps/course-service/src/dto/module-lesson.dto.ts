@@ -37,6 +37,10 @@ export class CreateLessonDto {
   @IsOptional()
   content_html?: string;
 
+  @IsString({ message: 'ID bài kiểm tra/đề thi phải là chuỗi ký tự' })
+  @IsOptional()
+  exam_id?: string;
+
   @IsInt({ message: 'Thời lượng Video phải là số nguyên (giây)' })
   @Min(0, { message: 'Thời lượng Video không được nhỏ hơn 0' })
   @IsOptional()
@@ -60,6 +64,10 @@ export class UpdateLessonDto {
   @IsString({ message: 'Nội dung bài học HTML phải là chuỗi ký tự' })
   @IsOptional()
   content_html?: string;
+
+  @IsString({ message: 'ID bài kiểm tra/đề thi phải là chuỗi ký tự' })
+  @IsOptional()
+  exam_id?: string;
 
   @IsInt({ message: 'Thời lượng Video phải là số nguyên (giây)' })
   @Min(0, { message: 'Thời lượng Video không được nhỏ hơn 0' })

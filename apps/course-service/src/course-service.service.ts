@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Course, CourseModel } from '@apps/course-service/src/schemas/course.schema';
+import { Course, CourseCategory, CourseModel, SkillType } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleModel } from '@apps/course-service/src/schemas/course-module.schema';
 import { CourseLesson, CourseLessonModel, LessonType } from '@apps/course-service/src/schemas/course-lesson.schema';
 import { CreateCourseDto, UpdateCourseDto } from '@apps/course-service/src/dto/create-course.dto';
@@ -22,8 +22,18 @@ export class CourseServiceService {
       throw new ConflictException('Slug khóa học đã tồn tại');
     }
 
+    let skills = dto.skills;
+    if (!skills || skills.length === 0) {
+      if (dto.category === CourseCategory.TOEIC_4_SKILLS) {
+        skills = [SkillType.LISTENING, SkillType.SPEAKING, SkillType.READING, SkillType.WRITING];
+      } else {
+        skills = [SkillType.LISTENING, SkillType.READING];
+      }
+    }
+
     return this.courseModel.create({
       ...dto,
+      skills,
       author_id: authorId,
       is_published: false,
     });
@@ -130,6 +140,7 @@ export class CourseServiceService {
       lesson_type: dto.lesson_type || LessonType.VIDEO,
       video_url: dto.video_url || '',
       content_html: dto.content_html || '',
+      exam_id: dto.exam_id || null,
       duration_seconds: dto.duration_seconds || 0,
       order_index: dto.order_index || count + 1,
     });

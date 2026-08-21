@@ -1,5 +1,5 @@
-import { IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Max, Min } from 'class-validator';
-import { CourseCategory, CourseLevel } from '@apps/course-service/src/schemas/course.schema';
+import { IsArray, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Max, Min } from 'class-validator';
+import { CourseCategory, CourseLevel, SkillType } from '@apps/course-service/src/schemas/course.schema';
 
 export class CreateCourseDto {
   @IsString({ message: 'Tên khóa học phải là chuỗi ký tự' })
@@ -24,9 +24,14 @@ export class CreateCourseDto {
   @IsOptional()
   target_score?: number;
 
-  @IsEnum(CourseCategory, { message: 'Danh mục khóa học không hợp lệ (LISTENING, READING, FULL_TEST, VOCABULARY, GRAMMAR)' })
+  @IsEnum(CourseCategory, { message: 'Danh mục khóa học không hợp lệ (TOEIC_2_SKILLS, TOEIC_4_SKILLS, GRAMMAR, VOCABULARY)' })
   @IsNotEmpty({ message: 'Danh mục khóa học không được để trống' })
   category: CourseCategory;
+
+  @IsArray({ message: 'Danh sách kỹ năng phải là một mảng' })
+  @IsEnum(SkillType, { each: true, message: 'Kỹ năng không hợp lệ (LISTENING, READING, SPEAKING, WRITING)' })
+  @IsOptional()
+  skills?: SkillType[];
 
   @IsEnum(CourseLevel, { message: 'Cấp độ khóa học không hợp lệ (BEGINNER, INTERMEDIATE, ADVANCED)' })
   @IsOptional()
@@ -50,6 +55,19 @@ export class UpdateCourseDto {
   @IsString({ message: 'Ảnh đại diện khóa học phải là chuỗi ký tự' })
   @IsOptional()
   thumbnail_url?: string;
+
+  @IsEnum(CourseCategory, { message: 'Danh mục khóa học không hợp lệ (TOEIC_2_SKILLS, TOEIC_4_SKILLS, GRAMMAR, VOCABULARY)' })
+  @IsOptional()
+  category?: CourseCategory;
+
+  @IsArray({ message: 'Danh sách kỹ năng phải là một mảng' })
+  @IsEnum(SkillType, { each: true, message: 'Kỹ năng không hợp lệ (LISTENING, READING, SPEAKING, WRITING)' })
+  @IsOptional()
+  skills?: SkillType[];
+
+  @IsEnum(CourseLevel, { message: 'Cấp độ khóa học không hợp lệ (BEGINNER, INTERMEDIATE, ADVANCED)' })
+  @IsOptional()
+  level?: CourseLevel;
 
   @IsInt({ message: 'Giá khóa học phải là số nguyên' })
   @IsOptional()
