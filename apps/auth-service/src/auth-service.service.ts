@@ -23,7 +23,7 @@ import {
 import { RegisterDto } from '@apps/auth-service/src/dto/register.dto';
 import { RefreshTokenDto } from '@apps/auth-service/src/dto/refresh-token.dto';
 import { ChangePasswordDto } from '@apps/auth-service/src/dto/change-password.dto';
-import { RabbitMQService } from '@libs/common/src';
+import { OutboxService, RabbitMQService } from '@libs/common/src';
 
 @Injectable()
 export class AuthServiceService {
@@ -34,9 +34,10 @@ export class AuthServiceService {
     private jwtService: JwtService,
     private configService: ConfigService,
     private rabbitMQService: RabbitMQService,
+    private outboxService: OutboxService,
   ) {}
 
-  async register(dto: RegisterDto, ipAddress?: string, userAgent?: string) {
+  async register(dto: RegisterDto, ipAddress: string, userAgent: string) {
     const existing = await this.authAccountModel.findOne({ email: dto.email.toLowerCase() });
     if (existing) {
       throw new ConflictException('Email already registered');
@@ -55,7 +56,8 @@ export class AuthServiceService {
 
     await this.logAudit(account._id.toString(), AuthAuditAction.REGISTER, ipAddress, userAgent);
 
-    await this.rabbitMQService.publish('notification_queue', {
+    // 🛡️ TRANSACTIONAL OUTBOX PATTERN: Đảm bảo 100% không bao giờ mất Event khi RabbitMQ sập
+    await this.outboxService.createEvent('notification_queue', 'WELCOME_EMAIL', {
       event: 'WELCOME_EMAIL',
       user_id: account.user_id,
       email: account.email,
@@ -63,7 +65,7 @@ export class AuthServiceService {
       timestamp: new Date().toISOString(),
     });
 
-    await this.rabbitMQService.publish('user_profile_queue', {
+    await this.outboxService.createEvent('user_profile_queue', 'USER_REGISTERED', {
       event: 'USER_REGISTERED',
       user_id: account.user_id,
       email: account.email,

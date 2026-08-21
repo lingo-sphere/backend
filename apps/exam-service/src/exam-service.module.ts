@@ -6,7 +6,7 @@ import { ExamServiceService } from '@apps/exam-service/src/exam-service.service'
 import { configOptions } from '@libs/config/configuration';
 import { EXAM_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { RabbitMQModule } from '@libs/common/src';
+import { RabbitMQModule, OutboxModule } from '@libs/common/src';
 
 import { ToeicExam, ToeicExamSchema } from '@apps/exam-service/src/schemas/toeic-exam.schema';
 import { ExamQuestion, ExamQuestionSchema } from '@apps/exam-service/src/schemas/exam-question.schema';
@@ -33,6 +33,7 @@ import { ExamAnswer, ExamAnswerSchema } from '@apps/exam-service/src/schemas/exa
       { name: ExamAnswer.name, schema: ExamAnswerSchema },
     ]),
     RabbitMQModule,
+    OutboxModule,
   ],
   controllers: [ExamServiceController],
   providers: [

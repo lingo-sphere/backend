@@ -9,7 +9,7 @@ import { AuthServiceService } from '@apps/auth-service/src/auth-service.service'
 import { configOptions } from '@libs/config/configuration';
 import { AUTH_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { JwtAuthGuard, JwtStrategy, LocalAuthGuard, RabbitMQModule } from '@libs/common/src';
+import { JwtAuthGuard, JwtStrategy, LocalAuthGuard, RabbitMQModule, OutboxModule } from '@libs/common/src';
 import { LocalStrategy } from '@apps/auth-service/src/strategies/local.strategy';
 
 import { AuthAccount, AuthAccountSchema } from '@apps/auth-service/src/schemas/auth-account.schema';
@@ -46,6 +46,7 @@ import { AuthAuditLog, AuthAuditLogSchema } from '@apps/auth-service/src/schemas
       inject: [ConfigService],
     }),
     RabbitMQModule,
+    OutboxModule,
   ],
   controllers: [AuthServiceController],
   providers: [

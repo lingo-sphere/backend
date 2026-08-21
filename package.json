@@ -8,6 +8,7 @@
   "scripts": {
     "dev": "concurrently \"nest start discovery-server --watch\" \"nest start auth-service --watch\" \"nest start user-service --watch\" \"nest start course-service --watch\" \"nest start practice-service --watch\" \"nest start exam-service --watch\" \"nest start progress-service --watch\" \"nest start notification-service --watch\" \"nest start ai-service --watch\" \"nest start vocabulary-service --watch\" \"nest start media-service --watch\" \"nest start community-service --watch\" \"nest start api-gateway --watch\"",
     "build": "nest build",
+    "db:drop": "node db/drop-all-dbs.js",
     "format": "prettier --write \"apps/**/*.ts\" \"libs/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",
