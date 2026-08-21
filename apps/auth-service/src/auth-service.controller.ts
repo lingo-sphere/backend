@@ -2,7 +2,7 @@ import { AuthServiceService } from '@apps/auth-service/src/auth-service.service'
 import { ChangePasswordDto } from '@apps/auth-service/src/dto/change-password.dto';
 import { RefreshTokenDto } from '@apps/auth-service/src/dto/refresh-token.dto';
 import { RegisterDto } from '@apps/auth-service/src/dto/register.dto';
-import { LocalAuthGuard, Public, ResponseMessage, User } from '@libs/common/src';
+import { LocalAuthGuard, Public, ResponseMessage, User, IUser } from '@libs/common/src';
 import { Body, Controller, Get, Headers, Ip, Param, Post, UseGuards } from '@nestjs/common';
 
 @Controller('auth')
@@ -25,7 +25,7 @@ export class AuthServiceController {
   @ResponseMessage('Đăng nhập thành công')
   @Post('login')
   async login(
-    @User() user: any,
+    @User() user: IUser,
     @Ip() ip: string,
     @Headers('user-agent') userAgent: string,
   ) {

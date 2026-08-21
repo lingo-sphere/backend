@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/
 import { CourseServiceService } from '@apps/course-service/src/course-service.service';
 import { CreateCourseDto, UpdateCourseDto } from '@apps/course-service/src/dto/create-course.dto';
 import { CreateLessonDto, CreateModuleDto, UpdateLessonDto } from '@apps/course-service/src/dto/module-lesson.dto';
-import { ResponseMessage, User } from '@libs/common/src';
+import { ResponseMessage, User, IUser } from '@libs/common/src';
 
 @Controller('courses')
 export class CourseServiceController {
@@ -10,7 +10,7 @@ export class CourseServiceController {
 
   @ResponseMessage('Tạo khóa học thành công')
   @Post()
-  async createCourse(@Body() dto: CreateCourseDto, @User() user: any) {
+  async createCourse(@Body() dto: CreateCourseDto, @User() user: IUser) {
     return this.courseServiceService.createCourse(dto, user?.user_id);
   }
 

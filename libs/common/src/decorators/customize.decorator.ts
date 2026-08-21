@@ -6,6 +6,13 @@ export enum UserRole {
   ADMIN = 'ADMIN',
 }
 
+export interface IUser {
+  _id: string;
+  user_id: string;
+  email: string;
+  role: UserRole | string;
+}
+
 export const IS_PUBLIC_KEY = 'isPublic';
 export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
 
@@ -15,9 +22,8 @@ export const ResponseMessage = (message: string) => SetMetadata(RESPONSE_MESSAGE
 export const ROLES_KEY = 'roles';
 export const Roles = (...roles: UserRole[]) => SetMetadata(ROLES_KEY, roles);
 
-
 export const User = createParamDecorator(
-  (data: unknown, ctx: ExecutionContext) => {
+  (data: unknown, ctx: ExecutionContext): IUser => {
     const request = ctx.switchToHttp().getRequest();
     return request.user;
   },

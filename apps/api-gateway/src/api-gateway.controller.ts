@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { Public, ResponseMessage, Roles, User, UserRole } from '@libs/common/src';
+import { Public, ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src';
 
 @Controller()
 export class ApiGatewayController {
@@ -105,7 +105,7 @@ export class ApiGatewayController {
 
   @ResponseMessage('Lấy thông tin tài khoản thành công')
   @Get('auth/me')
-  async getMe(@User() user: any, @Headers() headers: any) {
+  async getMe(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/me/${user.user_id}`, undefined, headers);
   }
 
@@ -118,7 +118,7 @@ export class ApiGatewayController {
 
   @ResponseMessage('Lấy thông tin hồ sơ người dùng thành công')
   @Get('users/profile')
-  async getMyProfile(@User() user: any, @Headers() headers: any) {
+  async getMyProfile(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/profile/${user.user_id}`, undefined, headers);
   }
 
@@ -130,31 +130,31 @@ export class ApiGatewayController {
 
   @ResponseMessage('Cập nhật hồ sơ người dùng thành công')
   @Put('users/profile')
-  async updateMyProfile(@User() user: any, @Body() body: any, @Headers() headers: any) {
+  async updateMyProfile(@User() user: IUser, @Body() body: any, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('user', 'PUT', `/users/profile/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Lấy cài đặt người dùng thành công')
   @Get('users/settings')
-  async getMySettings(@User() user: any, @Headers() headers: any) {
+  async getMySettings(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/settings/${user.user_id}`, undefined, headers);
   }
 
   @ResponseMessage('Cập nhật cài đặt người dùng thành công')
   @Put('users/settings')
-  async updateMySettings(@User() user: any, @Body() body: any, @Headers() headers: any) {
+  async updateMySettings(@User() user: IUser, @Body() body: any, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('user', 'PUT', `/users/settings/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Lấy thông tin Gamification thành công')
   @Get('users/gamification')
-  async getMyGamification(@User() user: any, @Headers() headers: any) {
+  async getMyGamification(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/gamification/${user.user_id}`, undefined, headers);
   }
 
   @ResponseMessage('Cộng điểm XP thành công')
   @Post('users/gamification/xp')
-  async addXp(@User() user: any, @Body() body: any, @Headers() headers: any) {
+  async addXp(@User() user: IUser, @Body() body: any, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('user', 'POST', `/users/gamification/${user.user_id}/xp`, body, headers);
   }
 
@@ -268,13 +268,13 @@ export class ApiGatewayController {
 
   @ResponseMessage('Lấy tiến độ học tập thành công')
   @Get('progress/courses')
-  async getMyProgress(@User() user: any, @Headers() headers: any) {
+  async getMyProgress(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${user.user_id}`, undefined, headers);
   }
 
   @ResponseMessage('Lấy nhật ký XP thành công')
   @Get('progress/xp-logs')
-  async getMyXpLogs(@User() user: any, @Headers() headers: any) {
+  async getMyXpLogs(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/xp-logs/${user.user_id}`, undefined, headers);
   }
 
@@ -313,7 +313,7 @@ export class ApiGatewayController {
 
   @ResponseMessage('Lấy lịch sử làm bài thi thành công')
   @Get('exams/attempts/history')
-  async getMyExamAttempts(@User() user: any, @Headers() headers: any) {
+  async getMyExamAttempts(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams/attempts/history/${user.user_id}`, undefined, headers);
   }
 }
