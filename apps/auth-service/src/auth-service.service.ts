@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { JwtService } from '@nestjs/jwt';
@@ -23,7 +23,9 @@ import {
 import { RegisterDto } from '@apps/auth-service/src/dto/register.dto';
 import { RefreshTokenDto } from '@apps/auth-service/src/dto/refresh-token.dto';
 import { ChangePasswordDto } from '@apps/auth-service/src/dto/change-password.dto';
-import { OutboxService, RabbitMQService } from '@libs/common/src';
+import { ForgotPasswordDto } from '@apps/auth-service/src/dto/forgot-password.dto';
+import { ResetPasswordDto } from '@apps/auth-service/src/dto/reset-password.dto';
+import { OutboxService, RabbitMQService, RedisService } from '@libs/common/src';
 
 @Injectable()
 export class AuthServiceService {
@@ -35,6 +37,7 @@ export class AuthServiceService {
     private configService: ConfigService,
     private rabbitMQService: RabbitMQService,
     private outboxService: OutboxService,
+    private redisService: RedisService,
   ) {}
 
   async register(dto: RegisterDto, ipAddress: string, userAgent: string) {
@@ -210,6 +213,89 @@ export class AuthServiceService {
     await this.logAudit(account._id.toString(), AuthAuditAction.PASSWORD_CHANGE, ipAddress);
 
     return { message: 'Password changed successfully' };
+  }
+
+  /**
+   * Yêu cầu đặt lại mật khẩu: Sinh mã OTP 6 số, lưu vào Redis (5 phút), bắn Event gửi Email
+   */
+  async forgotPassword(dto: ForgotPasswordDto, ipAddress?: string, userAgent?: string) {
+    const email = dto.email.trim().toLowerCase();
+    const account = await this.authAccountModel.findOne({
+      email,
+      status: AccountStatus.ACTIVE,
+    });
+
+    if (!account) {
+      throw new NotFoundException(`Email [${dto.email}] chưa được đăng ký trong hệ thống. Vui lòng đăng ký tài khoản trước!`);
+    }
+
+    // 1. Sinh mã OTP ngẫu nhiên 6 chữ số
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+
+    // 2. Lưu OTP vào Redis với TTL = 300 giây (5 phút)
+    await this.redisService.set(`forgot_pwd:${email}`, otp, 300);
+
+    // 3. Ghi log audit
+    await this.logAudit(account._id.toString(), AuthAuditAction.FORGOT_PASSWORD_REQUEST, ipAddress, userAgent);
+
+    // 4. Bắn sự kiện sang Outbox -> Notification Service gửi Email bằng EJS
+    await this.outboxService.createEvent('notification_queue', 'FORGOT_PASSWORD', {
+      event: 'FORGOT_PASSWORD',
+      user_id: account.user_id,
+      email: account.email,
+      full_name: account.email.split('@')[0],
+      otp,
+      expire_minutes: 5,
+      timestamp: new Date().toISOString(),
+    });
+
+    return {
+      message: `Mã OTP xác thực đã được gửi tới email ${email}. Mã có hiệu lực trong 5 phút.`,
+      email,
+    };
+  }
+
+  /**
+   * Đặt lại mật khẩu bằng mã OTP
+   */
+  async resetPassword(dto: ResetPasswordDto, ipAddress?: string, userAgent?: string) {
+    const email = dto.email.trim().toLowerCase();
+    const account = await this.authAccountModel.findOne({
+      email,
+      status: AccountStatus.ACTIVE,
+    });
+
+    if (!account) {
+      throw new NotFoundException(`Tài khoản với email [${dto.email}] không tồn tại hoặc đã bị khóa.`);
+    }
+
+    // 1. Kiểm tra OTP trong Redis
+    const cachedOtp = await this.redisService.get<string>(`forgot_pwd:${email}`);
+    if (!cachedOtp) {
+      throw new UnauthorizedException('Mã OTP đã hết hạn hoặc bạn chưa yêu cầu mã mới. Vui lòng gọi POST /auth/forgot-password để lấy mã!');
+    }
+
+    if (cachedOtp.toString() !== dto.otp.trim()) {
+      throw new UnauthorizedException('Mã OTP không chính xác. Vui lòng kiểm tra lại mã 6 số trong email của bạn!');
+    }
+
+    // 2. Cập nhật mật khẩu mới
+    const passwordHash = await bcrypt.hash(dto.new_password, 10);
+    account.password_hash = passwordHash;
+    await account.save();
+
+    // 3. Xóa OTP trong Redis sau khi đã dùng thành công
+    await this.redisService.del(`forgot_pwd:${email}`);
+
+    // 4. Thu hồi toàn bộ refresh token cũ để bảo mật
+    await this.authRefreshTokenModel.deleteMany({ account_id: account._id });
+
+    // 5. Ghi log audit
+    await this.logAudit(account._id.toString(), AuthAuditAction.PASSWORD_RESET_SUCCESS, ipAddress, userAgent);
+
+    return {
+      message: 'Đặt lại mật khẩu thành công! Bạn có thể đăng nhập ngay bằng mật khẩu mới.',
+    };
   }
 
   async getMe(userId: string) {

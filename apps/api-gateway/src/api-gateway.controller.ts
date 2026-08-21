@@ -98,6 +98,20 @@ export class ApiGatewayController {
     return result;
   }
 
+  @Public()
+  @ResponseMessage('Gửi yêu cầu đặt lại mật khẩu thành công')
+  @Post('auth/forgot-password')
+  async forgotPassword(@Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/forgot-password', body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Đặt lại mật khẩu thành công')
+  @Post('auth/reset-password')
+  async resetPassword(@Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/reset-password', body, headers);
+  }
+
   @ResponseMessage('Đổi mật khẩu thành công')
   @Post('auth/change-password/:userId')
   async changePassword(@Param('userId') userId: string, @Body() body: any, @Headers() headers: any) {
@@ -361,5 +375,24 @@ export class ApiGatewayController {
   @Delete('media/:id')
   async deleteMediaFile(@Param('id') id: string, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('media', 'DELETE', `/media/${id}`, undefined, headers);
+  }
+
+  // ==================== NOTIFICATION SERVICE ====================
+  @ResponseMessage('Lấy danh sách thông báo thành công')
+  @Get('notifications/my')
+  async getMyNotifications(@User() user: IUser, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('notification', 'GET', `/notifications/my/${user.user_id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Đánh dấu thông báo đã đọc thành công')
+  @Put('notifications/:id/read')
+  async markNotificationAsRead(@Param('id') id: string, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('notification', 'PUT', `/notifications/${id}/read`, undefined, headers);
+  }
+
+  @ResponseMessage('Đánh dấu tất cả thông báo đã đọc thành công')
+  @Put('notifications/my/read-all')
+  async markAllNotificationsAsRead(@User() user: IUser, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('notification', 'PUT', `/notifications/my/${user.user_id}/read-all`, undefined, headers);
   }
 }

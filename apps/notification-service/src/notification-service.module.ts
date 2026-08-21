@@ -7,6 +7,7 @@ import { configOptions } from '@libs/config/configuration';
 import { NOTIFICATION_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
 import { RabbitMQModule } from '@libs/common/src';
+import { EmailService } from './email/email.service';
 
 import { Notification, NotificationSchema } from '@apps/notification-service/src/schemas/notification.schema';
 import { NotificationTemplate, NotificationTemplateSchema } from '@apps/notification-service/src/schemas/notification-template.schema';
@@ -33,6 +34,7 @@ import { NotificationTemplate, NotificationTemplateSchema } from '@apps/notifica
   controllers: [NotificationServiceController],
   providers: [
     NotificationServiceService,
+    EmailService,
     ConfigService,
     {
       provide: DiscoveryClientService,
@@ -40,6 +42,6 @@ import { NotificationTemplate, NotificationTemplateSchema } from '@apps/notifica
       inject: [ConfigService],
     },
   ],
-  exports: [NotificationServiceService],
+  exports: [NotificationServiceService, EmailService],
 })
 export class NotificationServiceModule {}
