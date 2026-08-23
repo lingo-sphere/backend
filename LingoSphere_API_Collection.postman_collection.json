@@ -542,7 +542,7 @@
       "name": "5. Exams & Tests (Exam Service)",
       "item": [
         {
-          "name": "5.1 Tạo Đề Thi TOEIC Mini Test",
+          "name": "5.1 Tạo Đề Thi TOEIC (Admin)",
           "event": [
             {
               "listen": "test",
@@ -563,7 +563,7 @@
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"TOEIC Mini Practice Test 01 (Listening & Reading)\",\n  \"type\": \"PRACTICE\",\n  \"duration_minutes\": 45,\n  \"total_questions\": 30,\n  \"passing_score\": 600,\n  \"sections\": [\n    {\n      \"title\": \"Part 1: Photographs\",\n      \"skill\": \"LISTENING\",\n      \"questions\": [\n        {\n          \"question_number\": 1,\n          \"audio_url\": \"https://pub-a794580bc6064b75aa0f30b3543e24ca.r2.dev/exam_audio/part1_q1.mp3\",\n          \"image_url\": \"https://pub-a794580bc6064b75aa0f30b3543e24ca.r2.dev/exam_image/part1_q1.jpg\",\n          \"options\": [\n            { \"label\": \"A\", \"content\": \"They are looking at the document\" },\n            { \"label\": \"B\", \"content\": \"They are closing the door\" },\n            { \"label\": \"C\", \"content\": \"They are sitting by the window\" },\n            { \"label\": \"D\", \"content\": \"They are walking outside\" }\n          ],\n          \"correct_answer\": \"A\",\n          \"score_weight\": 5\n        }\n      ]\n    }\n  ]\n}"
+              "raw": "{\n  \"title\": \"ETS TOEIC 2024 - Test 01 (Official Listening & Reading)\",\n  \"code\": \"ETS_2024_TEST_01\",\n  \"exam_type\": \"FULL_TEST\",\n  \"skills_enabled\": \"LR\",\n  \"release_year\": 2024,\n  \"exam_series\": \"ETS\",\n  \"is_official\": true,\n  \"listening_duration_minutes\": 45,\n  \"reading_duration_minutes\": 75,\n  \"duration_minutes\": 120,\n  \"total_questions\": 200,\n  \"target_score\": 800\n}"
             },
             "url": {
               "raw": "{{base_url}}/exams",
@@ -585,7 +585,98 @@
           }
         },
         {
-          "name": "5.3 Lấy Chi Tiết Đề Thi (Public)",
+          "name": "5.3 Lấy Danh Sách TOEIC Parts",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/exams/parts",
+              "host": ["{{base_url}}"],
+              "path": ["exams", "parts"]
+            }
+          }
+        },
+        {
+          "name": "5.4 Tạo TOEIC Part Mới (Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.data && jsonData.data._id) {",
+                  "    pm.collectionVariables.set('part_id', jsonData.data._id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"part_number\": 5,\n  \"section\": \"READING\",\n  \"name_en\": \"Incomplete Sentences\",\n  \"name_vi\": \"Điền câu chưa hoàn chỉnh\",\n  \"question_type\": \"INCOMPLETE_SENTENCES\",\n  \"standard_question_count\": 30,\n  \"display_order\": 5\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/exams/parts",
+              "host": ["{{base_url}}"],
+              "path": ["exams", "parts"]
+            }
+          }
+        },
+        {
+          "name": "5.5 Tạo Câu Hỏi Vào Ngân Hàng Câu Hỏi (Question Bank)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.data && jsonData.data._id) {",
+                  "    pm.collectionVariables.set('question_id', jsonData.data._id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"part_id\": \"{{part_id}}\",\n  \"part_number\": 5,\n  \"question_type\": \"MULTIPLE_CHOICE\",\n  \"question_text_en\": \"Ms. Patel requested that all departmental budget reports be submitted _______ Friday afternoon.\",\n  \"options\": [\n    { \"key\": \"A\", \"text_en\": \"by\" },\n    { \"key\": \"B\", \"text_en\": \"until\" },\n    { \"key\": \"C\", \"text_en\": \"during\" },\n    { \"key\": \"D\", \"text_en\": \"along\" }\n  ],\n  \"correct_option\": \"A\",\n  \"explanation_en\": \"'By' denotes a deadline (not later than Friday afternoon).\",\n  \"difficulty_level\": \"MEDIUM\",\n  \"skill_type\": \"GRAMMAR\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/exams/questions",
+              "host": ["{{base_url}}"],
+              "path": ["exams", "questions"]
+            }
+          }
+        },
+        {
+          "name": "5.6 Gắn Câu Hỏi Vào Đề Thi (Link Questions to Exam)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"question_id\": \"{{question_id}}\",\n      \"question_number\": 101,\n      \"part_number\": 5,\n      \"order_index\": 101\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/exams/{{exam_id}}/questions",
+              "host": ["{{base_url}}"],
+              "path": ["exams", "{{exam_id}}", "questions"]
+            }
+          }
+        },
+        {
+          "name": "5.7 Lấy Chi Tiết Đề Thi (Public)",
           "request": {
             "method": "GET",
             "header": [],
@@ -597,15 +688,15 @@
           }
         },
         {
-          "name": "5.4 Bắt Đầu Làm Bài Thi (Start Attempt)",
+          "name": "5.8 Bắt Đầu Làm Bài Thi (Start Attempt)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
                   "var jsonData = pm.response.json();",
-                  "if (jsonData.data && jsonData.data._id) {",
-                  "    pm.collectionVariables.set('attempt_id', jsonData.data._id);",
+                  "if (jsonData.data && jsonData.data.attempt_id) {",
+                  "    pm.collectionVariables.set('attempt_id', jsonData.data.attempt_id);",
                   "}"
                 ],
                 "type": "text/javascript"
@@ -615,7 +706,11 @@
           "request": {
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
             "method": "POST",
-            "header": [],
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"attempt_type\": \"FULL_TEST\"\n}"
+            },
             "url": {
               "raw": "{{base_url}}/exams/{{exam_id}}/start",
               "host": ["{{base_url}}"],
@@ -624,14 +719,14 @@
           }
         },
         {
-          "name": "5.5 Nộp Bài Thi (Submit Attempt)",
+          "name": "5.9 Nộp Bài Thi & Chấm Điểm Thang ETS 2024",
           "request": {
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
             "method": "POST",
             "header": [{ "key": "Content-Type", "value": "application/json" }],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"answers\": [\n    { \"question_id\": \"q1\", \"selected_option\": \"A\" }\n  ]\n}"
+              "raw": "{\n  \"answers\": [\n    {\n      \"question_id\": \"{{question_id}}\",\n      \"selected_option\": \"A\",\n      \"confidence_level\": 5,\n      \"answer_time_seconds\": 25\n    }\n  ],\n  \"time_spent_seconds\": 3600\n}"
             },
             "url": {
               "raw": "{{base_url}}/exams/attempts/{{attempt_id}}/submit",
@@ -641,15 +736,28 @@
           }
         },
         {
-          "name": "5.6 Lấy Lịch Sử Làm Bài Của Tôi",
+          "name": "5.10 Lấy Chi Tiết Kết Quả & Phân Tích Từng Part",
           "request": {
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/exams/attempts/history",
+              "raw": "{{base_url}}/exams/attempts/{{attempt_id}}/result",
               "host": ["{{base_url}}"],
-              "path": ["exams", "attempts", "history"]
+              "path": ["exams", "attempts", "{{attempt_id}}", "result"]
+            }
+          }
+        },
+        {
+          "name": "5.11 Lấy Hồ Sơ Năng Lực TOEIC Của Tôi",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/exams/profile/my",
+              "host": ["{{base_url}}"],
+              "path": ["exams", "profile", "my"]
             }
           }
         }
