@@ -1266,6 +1266,144 @@
           }
         }
       ]
+    },
+    {
+      "name": "7. Notifications & Multi-Channel Communication",
+      "item": [
+        {
+          "name": "7.1 Lấy Danh Sách Thông Báo Của Tôi (In-App)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/notifications/my",
+              "host": ["{{base_url}}"],
+              "path": ["notifications", "my"]
+            }
+          }
+        },
+        {
+          "name": "7.2 Đánh Dấu Thông Báo Đã Đọc",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/notifications/{{notification_id}}/read",
+              "host": ["{{base_url}}"],
+              "path": ["notifications", "{{notification_id}}", "read"]
+            }
+          }
+        },
+        {
+          "name": "7.3 Đánh Dấu Tất Cả Thông Báo Đã Đọc",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/notifications/my/read-all",
+              "host": ["{{base_url}}"],
+              "path": ["notifications", "my", "read-all"]
+            }
+          }
+        },
+        {
+          "name": "7.4 Lấy Cài Đặt Thông Báo & Giờ Yên Tĩnh",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/notifications/preferences/my",
+              "host": ["{{base_url}}"],
+              "path": ["notifications", "preferences", "my"]
+            }
+          }
+        },
+        {
+          "name": "7.5 Cập Nhật Cài Đặt Thông Báo & Giờ Yên Tĩnh",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"all_notifications_enabled\": true,\n  \"marketing_enabled\": false,\n  \"quiet_hours_enabled\": true,\n  \"quiet_hours_start\": \"22:00\",\n  \"quiet_hours_end\": \"07:00\",\n  \"timezone\": \"Asia/Ho_Chi_Minh\",\n  \"email_enabled\": true,\n  \"push_enabled\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/notifications/preferences/my",
+              "host": ["{{base_url}}"],
+              "path": ["notifications", "preferences", "my"]
+            }
+          }
+        },
+        {
+          "name": "7.6 Đăng Ký Thiết Bị Push Token (FCM / APNS)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_id\": \"device_web_fcm_12345\",\n  \"platform\": \"WEB\",\n  \"push_token\": \"fcm_token_abcdef1234567890\",\n  \"push_provider\": \"FCM\",\n  \"device_name\": \"Chrome on Windows\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/notifications/devices/register",
+              "host": ["{{base_url}}"],
+              "path": ["notifications", "devices", "register"]
+            }
+          }
+        },
+        {
+          "name": "7.7 Tạo Mẫu Thông Báo Mới (Admin Template)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Nhắc nhở chuỗi Streak sắp đứt\",\n  \"template_code\": \"STREAK_EXPIRING_WARNING\",\n  \"notification_type\": \"STREAK_REMINDER\",\n  \"notification_category\": \"GAMIFICATION\",\n  \"title_template_en\": \"Don't lose your {streak_days}-day streak! 🔥\",\n  \"title_template_vi\": \"Đừng để mất chuỗi Streak {streak_days} ngày! 🔥\",\n  \"content_template_en\": \"Complete 1 lesson today to keep your progress going!\",\n  \"content_template_vi\": \"Hãy hoàn thành 1 bài học hôm nay để giữ chuỗi phong độ nhé!\",\n  \"variables\": [\"streak_days\"]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/notifications/templates",
+              "host": ["{{base_url}}"],
+              "path": ["notifications", "templates"]
+            }
+          }
+        },
+        {
+          "name": "7.8 Lấy Danh Sách Mẫu Thông Báo (Templates)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/notifications/templates",
+              "host": ["{{base_url}}"],
+              "path": ["notifications", "templates"]
+            }
+          }
+        },
+        {
+          "name": "7.9 Tạo Chiến Dịch Thông Báo Hàng Loạt (Campaign)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Chiến dịch Chào Đón Năm Học Mới TOEIC 2026\",\n  \"campaign_type\": \"BROADCAST\",\n  \"notification_category\": \"MARKETING\",\n  \"custom_content\": {\n    \"title\": \"Khóa luyện đề TOEIC 2026 đã ra mắt! 🎯\",\n    \"content\": \"Nhận ngay ưu đãi 30% gói Premium khi đăng ký trong tuần này.\"\n  },\n  \"channels\": [\"IN_APP\", \"EMAIL\"]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/notifications/campaigns",
+              "host": ["{{base_url}}"],
+              "path": ["notifications", "campaigns"]
+            }
+          }
+        }
+      ]
     }
   ]
 }
