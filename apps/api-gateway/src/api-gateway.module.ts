@@ -4,7 +4,17 @@ import { HttpModule } from '@nestjs/axios';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { APP_GUARD } from '@nestjs/core';
-import { ApiGatewayController } from '@apps/api-gateway/src/api-gateway.controller';
+import {
+  GatewayRootController,
+  AuthGatewayController,
+  UserGatewayController,
+  CourseGatewayController,
+  ExamGatewayController,
+  MediaGatewayController,
+  ProgressGatewayController,
+  NotificationGatewayController,
+  AiGatewayController,
+} from '@apps/api-gateway/src/controllers';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { configOptions } from '@libs/config/configuration';
 import { API_GATEWAY_CONFIG } from '@libs/config/ports.config';
@@ -44,7 +54,17 @@ import {
     RabbitMQModule,
     BetterStackModule,
   ],
-  controllers: [ApiGatewayController],
+  controllers: [
+    GatewayRootController,
+    AuthGatewayController,
+    UserGatewayController,
+    CourseGatewayController,
+    ExamGatewayController,
+    MediaGatewayController,
+    ProgressGatewayController,
+    NotificationGatewayController,
+    AiGatewayController,
+  ],
   providers: [
     ApiGatewayService,
     ConfigService,

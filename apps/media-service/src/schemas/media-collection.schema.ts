@@ -1,8 +1,9 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
-import { softDeletePlugin } from 'soft-delete-plugin-mongoose';
+import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 
 export type MediaCollectionDocument = MediaCollection & Document;
+export type MediaCollectionModel = SoftDeleteModel<MediaCollectionDocument>;
 
 @Schema({
   collection: 'media_collections',
@@ -13,16 +14,25 @@ export class MediaCollection {
   name: string;
 
   @Prop({ required: false, index: true })
-  slug: string;
+  slug?: string;
 
   @Prop({ required: false })
-  description: string;
+  description?: string;
 
-  @Prop({ required: true })
-  collection_type: string;
+  @Prop({ required: true, index: true })
+  collection_type: string; // COURSE, VOCABULARY, TOEIC, PODCAST
+
+  @Prop({ required: false, index: true })
+  reference_id?: string; // ID của entity sở hữu collection
+
+  @Prop({ required: false })
+  cover_media_id?: string;
 
   @Prop({ default: 0 })
   total_files: number;
+
+  @Prop({ default: 0 })
+  total_size_bytes: number;
 
   @Prop({ default: true })
   is_public: boolean;
@@ -32,6 +42,12 @@ export class MediaCollection {
 
   @Prop({ type: [String], default: [] })
   tags: string[];
+
+  @Prop({ type: Object, default: {} })
+  metadata: Record<string, any>;
+
+  @Prop({ required: false })
+  created_by?: string;
 
   @Prop({ default: false })
   isDeleted?: boolean;

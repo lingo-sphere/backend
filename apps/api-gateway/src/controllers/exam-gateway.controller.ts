@@ -1,0 +1,103 @@
+import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
+import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
+import { Public, ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src';
+
+@Controller('exams')
+export class ExamGatewayController {
+  constructor(private readonly apiGatewayService: ApiGatewayService) {}
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo đề thi thành công')
+  @Post()
+  async createExam(@Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('exam', 'POST', '/exams', body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách đề thi thành công')
+  @Get()
+  async getAllExams(@Query() query: any, @Headers() headers: any) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách TOEIC Parts thành công')
+  @Get('parts')
+  async getToeicParts(@Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('exam', 'GET', '/exams/parts', undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo TOEIC Part mới thành công')
+  @Post('parts')
+  async createToeicPart(@Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('exam', 'POST', '/exams/parts', body, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo đoạn văn/bài đọc TOEIC thành công')
+  @Post('passages')
+  async createToeicPassage(@Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('exam', 'POST', '/exams/passages', body, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo câu hỏi TOEIC mới thành công')
+  @Post('questions')
+  async createToeicQuestion(@Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('exam', 'POST', '/exams/questions', body, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Gắn câu hỏi vào đề thi thành công')
+  @Post(':id/questions')
+  async addQuestionsToExam(@Param('id') id: string, @Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('exam', 'POST', `/exams/${id}/questions`, body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy chi tiết đề thi thành công')
+  @Get(':id')
+  async getExamById(@Param('id') id: string, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams/${id}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Cập nhật đề thi thành công')
+  @Put(':id')
+  async updateExam(@Param('id') id: string, @Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('exam', 'PUT', `/exams/${id}`, body, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Xóa đề thi thành công')
+  @Delete(':id')
+  async deleteExam(@Param('id') id: string, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('exam', 'DELETE', `/exams/${id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Bắt đầu làm bài thi thành công')
+  @Post(':id/start')
+  async startExamAttempt(@Param('id') id: string, @User() user: IUser, @Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('exam', 'POST', `/exams/${id}/start/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Nộp bài thi & chấm điểm ETS 2024 thành công')
+  @Post('attempts/:attemptId/submit')
+  async submitExamAttempt(@Param('attemptId') attemptId: string, @User() user: IUser, @Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('exam', 'POST', `/exams/attempts/${attemptId}/submit/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Lấy chi tiết kết quả bài thi thành công')
+  @Get('attempts/:attemptId/result')
+  async getExamAttemptResult(@Param('attemptId') attemptId: string, @User() user: IUser, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams/attempts/${attemptId}/result/${user.user_id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Lấy hồ sơ năng lực TOEIC thành công')
+  @Get('profile/my')
+  async getMyExamProfile(@User() user: IUser, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams/profile/my/${user.user_id}`, undefined, headers);
+  }
+}

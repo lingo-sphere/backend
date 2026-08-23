@@ -1047,6 +1047,225 @@
           }
         }
       ]
+    },
+    {
+      "name": "9. Media & Cloud Storage (Media Service)",
+      "item": [
+        {
+          "name": "9.1 Tải Lên File Lên Cloudflare R2 (Form-Data)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.data && jsonData.data.id) {",
+                  "    pm.collectionVariables.set('media_id', jsonData.data.id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                { "key": "file", "type": "file", "src": [] },
+                { "key": "media_owner_type", "value": "VOCABULARY_AUDIO", "type": "text" },
+                { "key": "content_type", "value": "AUDIO", "type": "text" },
+                { "key": "user_content_type", "value": "VOCABULARY", "type": "text" }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/media/upload",
+              "host": ["{{base_url}}"],
+              "path": ["media", "upload"]
+            }
+          }
+        },
+        {
+          "name": "9.2 Tạo URL Tải Lên Trực Tiếp (Presigned URL)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"filename\": \"sample_recording.mp3\",\n  \"mime_type\": \"audio/mpeg\",\n  \"file_size_bytes\": 2048576,\n  \"media_owner_type\": \"USER_AVATAR\",\n  \"content_type\": \"AUDIO\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/media/presigned-url",
+              "host": ["{{base_url}}"],
+              "path": ["media", "presigned-url"]
+            }
+          }
+        },
+        {
+          "name": "9.3 Lấy Thông Tin Chi Tiết File Media",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/media/files/{{media_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["media", "files", "{{media_id}}"]
+            }
+          }
+        },
+        {
+          "name": "9.4 Xóa File Media Trên Cloudflare R2",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/media/files/{{media_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["media", "files", "{{media_id}}"]
+            }
+          }
+        },
+        {
+          "name": "9.5 Tạo Bản Ghi Audio Phát Âm (Pronunciation)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source_type\": \"LEXICAL_ITEM\",\n  \"source_id\": \"word_apple_123\",\n  \"text\": \"apple\",\n  \"ipa_notation\": \"/ˈæp.əl/\",\n  \"language_code\": \"en-US\",\n  \"voice_type\": \"US\",\n  \"media_file_id\": \"{{media_id}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/media/pronunciations",
+              "host": ["{{base_url}}"],
+              "path": ["media", "pronunciations"]
+            }
+          }
+        },
+        {
+          "name": "9.6 Lấy Audio Phát Âm Theo Nguồn (Vocabulary / IPA)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/media/pronunciations/by-source?source_type=LEXICAL_ITEM&source_id=word_apple_123",
+              "host": ["{{base_url}}"],
+              "path": ["media", "pronunciations", "by-source"],
+              "query": [
+                { "key": "source_type", "value": "LEXICAL_ITEM" },
+                { "key": "source_id", "value": "word_apple_123" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "9.7 Tạo Yêu Cầu Sinh Giọng Đọc TTS",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Welcome to LingoSphere! Learn languages smarter with AI.\",\n  \"language_code\": \"en-US\",\n  \"source_service\": \"AI\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/media/tts/generate",
+              "host": ["{{base_url}}"],
+              "path": ["media", "tts", "generate"]
+            }
+          }
+        },
+        {
+          "name": "9.8 Tạo Bộ Sưu Tập Media (Collections)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.data && jsonData.data._id) {",
+                  "    pm.collectionVariables.set('media_collection_id', jsonData.data._id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"TOEIC Listening Part 1 Audio Pack\",\n  \"collection_type\": \"TOEIC\",\n  \"description\": \"Bộ sưu tập file audio và hình ảnh chuẩn Part 1 ETS\",\n  \"is_public\": true,\n  \"tags\": [\"TOEIC\", \"LISTENING\", \"PART_1\"]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/media/collections",
+              "host": ["{{base_url}}"],
+              "path": ["media", "collections"]
+            }
+          }
+        },
+        {
+          "name": "9.9 Lấy Danh Sách Bộ Sưu Tập Media",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/media/collections",
+              "host": ["{{base_url}}"],
+              "path": ["media", "collections"]
+            }
+          }
+        },
+        {
+          "name": "9.10 Thêm File Vào Bộ Sưu Tập Media",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"files\": [\n    {\n      \"media_id\": \"{{media_id}}\",\n      \"order_index\": 1\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/media/collections/{{media_collection_id}}/files",
+              "host": ["{{base_url}}"],
+              "path": ["media", "collections", "{{media_collection_id}}", "files"]
+            }
+          }
+        },
+        {
+          "name": "9.11 Lấy Thông Tin Dung Lượng Sử Dụng R2 (Storage Usage)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/media/storage-usage",
+              "host": ["{{base_url}}"],
+              "path": ["media", "storage-usage"]
+            }
+          }
+        },
+        {
+          "name": "9.12 Lấy Hạn Mức Dung Lượng Cá Nhân Của Tôi (Storage Quota)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/media/storage/quota",
+              "host": ["{{base_url}}"],
+              "path": ["media", "storage", "quota"]
+            }
+          }
+        }
+      ]
     }
   ]
 }
