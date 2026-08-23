@@ -1,0 +1,40 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Document, Schema as MongooseSchema } from 'mongoose';
+import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
+
+export type UserAchievementDocument = UserAchievement & Document;
+export type UserAchievementModel = SoftDeleteModel<UserAchievementDocument>;
+
+@Schema({
+  collection: 'user_achievements',
+  timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
+})
+export class UserAchievement {
+  @Prop({ required: true, index: true })
+  user_id: string;
+
+  @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'Achievement', index: true })
+  achievement_id: string;
+
+  @Prop({ default: 0 })
+  current_progress: number;
+
+  @Prop({ default: false, index: true })
+  is_unlocked: boolean;
+
+  @Prop({ required: false })
+  unlocked_at?: Date;
+
+  @Prop({ default: false })
+  is_claimed: boolean;
+
+  @Prop({ required: false })
+  claimed_at?: Date;
+
+  @Prop({ default: false })
+  isDeleted?: boolean;
+}
+
+export const UserAchievementSchema = SchemaFactory.createForClass(UserAchievement);
+UserAchievementSchema.plugin(softDeletePlugin);
+UserAchievementSchema.index({ user_id: 1, achievement_id: 1 }, { unique: true });

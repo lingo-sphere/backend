@@ -220,19 +220,110 @@
           }
         },
         {
-          "name": "2.3 Lấy danh sách người dùng (Admin)",
+          "name": "2.3 Lấy thông tin Gamification (XP, Streak, Gems, League)",
           "request": {
             "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/users?page=1&limit=10",
+              "raw": "{{base_url}}/users/gamification",
               "host": ["{{base_url}}"],
-              "path": ["users"],
-              "query": [
-                { "key": "page", "value": "1" },
-                { "key": "limit", "value": "10" }
-              ]
+              "path": ["users", "gamification"]
+            }
+          }
+        },
+        {
+          "name": "2.4 Lấy Bảng Xếp Hạng Leaderboard (Tuần / Tháng / Toàn Thời Gian)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/gamification/leaderboard?period=weekly",
+              "host": ["{{base_url}}"],
+              "path": ["users", "gamification", "leaderboard"],
+              "query": [{ "key": "period", "value": "weekly" }]
+            }
+          }
+        },
+        {
+          "name": "2.5 Lấy Lịch Sử Biến Động XP (XP Logs)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/gamification/xp-logs",
+              "host": ["{{base_url}}"],
+              "path": ["users", "gamification", "xp-logs"]
+            }
+          }
+        },
+        {
+          "name": "2.6 Kích Hoạt Streak Freeze (Bảo Vệ Chuỗi Học)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/gamification/streak/freeze",
+              "host": ["{{base_url}}"],
+              "path": ["users", "gamification", "streak", "freeze"]
+            }
+          }
+        },
+        {
+          "name": "2.7 Lấy Thống Kê Học Tập Theo Ngày (Daily Activities)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/gamification/daily-activities",
+              "host": ["{{base_url}}"],
+              "path": ["users", "gamification", "daily-activities"]
+            }
+          }
+        },
+        {
+          "name": "2.8 Ghi Nhận Sự Kiện Hành Vi (Behavior Tracking)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_type\": \"VOCAB_LOOKUP\",\n  \"event_data\": { \"word\": \"ubiquitous\", \"source\": \"dictation\" },\n  \"platform\": \"WEB\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/users/behavior/track",
+              "host": ["{{base_url}}"],
+              "path": ["users", "behavior", "track"]
+            }
+          }
+        },
+        {
+          "name": "2.9 Lấy Danh Sách Danh Hiệu Của Tôi (Achievements)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/achievements",
+              "host": ["{{base_url}}"],
+              "path": ["users", "achievements"]
+            }
+          }
+        },
+        {
+          "name": "2.10 Nhận Thưởng Danh Hiệu (Claim Reward)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/achievements/{{achievement_id}}/claim",
+              "host": ["{{base_url}}"],
+              "path": ["users", "achievements", "{{achievement_id}}", "claim"]
             }
           }
         }
