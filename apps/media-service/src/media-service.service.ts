@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
@@ -10,6 +10,7 @@ import { ValidateObjectId } from '@libs/common/src';
 
 @Injectable()
 export class MediaServiceService {
+  private readonly logger = new Logger(MediaServiceService.name);
   private readonly s3Client: S3Client;
   private readonly bucketName: string;
   private readonly publicUrl: string;
@@ -57,7 +58,17 @@ export class MediaServiceService {
       ContentType: file.mimetype,
     });
 
-    await this.s3Client.send(command);
+    try {
+      await this.s3Client.send(command);
+    } catch (err: any) {
+      this.logger.error(`[R2 Upload Error] Lỗi tải lên Cloudflare R2: ${err?.message}`);
+      if (err?.message?.includes('SSL') || err?.code === 'EPROTO' || err?.message?.includes('handshake')) {
+        throw new BadRequestException(
+          'Lỗi kết nối SSL tới Cloudflare R2! Nguyên nhân: Tài khoản Cloudflare của bạn chưa kích hoạt dịch vụ R2 (hoặc Account ID chưa chính xác). Vui lòng vào Cloudflare Dashboard > R2 để kiểm tra.',
+        );
+      }
+      throw new BadRequestException(`Lỗi khi tải file lên Cloudflare R2: ${err?.message}`);
+    }
 
     const fileUrl = `${this.publicUrl}/${storageKey}`;
 
@@ -85,7 +96,7 @@ export class MediaServiceService {
   }
 
   async getPresignedUploadUrl(dto: PresignedUploadDto, userId?: string) {
-    const incomingSize = dto.file_size_bytes || 10 * 1024 * 1024; // Ước tính nếu không truyền
+    const incomingSize = dto.file_size_bytes || 10 * 1024 * 1024;
     await this.checkStorageQuota(incomingSize);
 
     const ownerType = dto.media_owner_type || MediaOwnerType.OTHER;
@@ -98,15 +109,25 @@ export class MediaServiceService {
       ContentType: dto.mime_type,
     });
 
-    const uploadUrl = await getSignedUrl(this.s3Client, command, { expiresIn: 3600 });
-    const publicFileUrl = `${this.publicUrl}/${storageKey}`;
+    try {
+      const uploadUrl = await getSignedUrl(this.s3Client, command, { expiresIn: 3600 });
+      const publicFileUrl = `${this.publicUrl}/${storageKey}`;
 
-    return {
-      upload_url: uploadUrl,
-      public_url: publicFileUrl,
-      storage_key: storageKey,
-      expires_in_seconds: 3600,
-    };
+      return {
+        upload_url: uploadUrl,
+        public_url: publicFileUrl,
+        storage_key: storageKey,
+        expires_in_seconds: 3600,
+      };
+    } catch (err: any) {
+      this.logger.error(`[R2 Presigned Error] ${err?.message}`);
+      if (err?.message?.includes('SSL') || err?.code === 'EPROTO' || err?.message?.includes('handshake')) {
+        throw new BadRequestException(
+          'Lỗi kết nối SSL tới Cloudflare R2! Vui lòng kiểm tra R2 subscription và Account ID trên Cloudflare Dashboard.',
+        );
+      }
+      throw new BadRequestException(`Lỗi tạo URL tải lên Cloudflare R2: ${err?.message}`);
+    }
   }
 
   @ValidateObjectId()
