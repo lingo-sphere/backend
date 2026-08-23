@@ -280,6 +280,45 @@ export class ApiGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/lessons/${lessonId}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo câu hỏi bài học thành công')
+  @Post('courses/lessons/:lessonId/questions')
+  async createLessonQuestion(@Param('lessonId') lessonId: string, @Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/lessons/${lessonId}/questions`, body, headers);
+  }
+
+  @ResponseMessage('Lấy danh sách câu hỏi bài học thành công')
+  @Get('courses/lessons/:lessonId/questions')
+  async getLessonQuestions(@Param('lessonId') lessonId: string, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/lessons/${lessonId}/questions`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Cập nhật câu hỏi bài học thành công')
+  @Put('courses/questions/:questionId')
+  async updateLessonQuestion(@Param('questionId') questionId: string, @Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('course', 'PUT', `/courses/questions/${questionId}`, body, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Xóa câu hỏi bài học thành công')
+  @Delete('courses/questions/:questionId')
+  async deleteLessonQuestion(@Param('questionId') questionId: string, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/questions/${questionId}`, undefined, headers);
+  }
+
+  @ResponseMessage('Hoàn thành bài học thành công')
+  @Post('courses/lessons/:lessonId/complete')
+  async completeCourseLesson(@Param('lessonId') lessonId: string, @Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/lessons/${lessonId}/complete`, body, headers);
+  }
+
+  @ResponseMessage('Nộp bài trắc nghiệm bài học thành công')
+  @Post('courses/lessons/:lessonId/quiz/submit')
+  async submitCourseLessonQuiz(@Param('lessonId') lessonId: string, @Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/lessons/${lessonId}/quiz/submit`, body, headers);
+  }
+
   @ResponseMessage('Đăng ký khóa học thành công')
   @Post('progress/enroll')
   async enrollCourse(@Body() body: any, @Headers() headers: any) {

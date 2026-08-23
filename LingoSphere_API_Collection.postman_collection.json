@@ -457,6 +457,84 @@
               "path": ["courses", "lessons", "{{lesson_id}}"]
             }
           }
+        },
+        {
+          "name": "4.9 Tạo Câu Hỏi Trắc Nghiệm Bài Học (Lesson Question)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.data && jsonData.data._id) {",
+                  "    pm.collectionVariables.set('question_id', jsonData.data._id);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question_type\": \"MULTIPLE_CHOICE\",\n  \"prompt\": \"The company announced that the annual general meeting will be _______ on Friday afternoon.\",\n  \"options\": [\n    { \"key\": \"A\", \"text\": \"hold\" },\n    { \"key\": \"B\", \"text\": \"held\" },\n    { \"key\": \"C\", \"text\": \"holding\" },\n    { \"key\": \"D\", \"text\": \"holds\" }\n  ],\n  \"correct_option\": \"B\",\n  \"explanation\": \"Cấu trúc bị động ở tương lai đơn: will be + V3/ed (held).\",\n  \"order_index\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/courses/lessons/{{lesson_id}}/questions",
+              "host": ["{{base_url}}"],
+              "path": ["courses", "lessons", "{{lesson_id}}", "questions"]
+            }
+          }
+        },
+        {
+          "name": "4.10 Lấy Danh Sách Câu Hỏi Của Bài Học",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/courses/lessons/{{lesson_id}}/questions",
+              "host": ["{{base_url}}"],
+              "path": ["courses", "lessons", "{{lesson_id}}", "questions"]
+            }
+          }
+        },
+        {
+          "name": "4.11 Hoàn Thành Bài Học (Bắn Sự Kiện RabbitMQ)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"time_spent_seconds\": 600\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/courses/lessons/{{lesson_id}}/complete",
+              "host": ["{{base_url}}"],
+              "path": ["courses", "lessons", "{{lesson_id}}", "complete"]
+            }
+          }
+        },
+        {
+          "name": "4.12 Nộp Bài Quiz Bài Học & Tự Động Chấm Điểm (Bắn Sự Kiện RabbitMQ)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"answers\": [\n    {\n      \"question_id\": \"{{question_id}}\",\n      \"selected_option\": \"B\"\n    }\n  ],\n  \"time_spent_seconds\": 120\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/courses/lessons/{{lesson_id}}/quiz/submit",
+              "host": ["{{base_url}}"],
+              "path": ["courses", "lessons", "{{lesson_id}}", "quiz", "submit"]
+            }
+          }
         }
       ]
     },
