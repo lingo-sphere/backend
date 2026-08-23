@@ -326,6 +326,79 @@
               "path": ["users", "achievements", "{{achievement_id}}", "claim"]
             }
           }
+        },
+        {
+          "name": "2.11 Lấy Danh Sách Các Gói Subscription & Quota AI",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/subscriptions/plans",
+              "host": ["{{base_url}}"],
+              "path": ["users", "subscriptions", "plans"]
+            }
+          }
+        },
+        {
+          "name": "2.12 Đăng Ký Gói Dịch Vụ (Subscribe Plan)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plan_slug\": \"premium\",\n  \"billing_cycle\": \"YEARLY\",\n  \"payment_method\": \"VNPAY\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/users/subscriptions/subscribe",
+              "host": ["{{base_url}}"],
+              "path": ["users", "subscriptions", "subscribe"]
+            }
+          }
+        },
+        {
+          "name": "2.13 Lấy Thông Tin Gói Hiện Tại Của Tôi",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/subscriptions/my",
+              "host": ["{{base_url}}"],
+              "path": ["users", "subscriptions", "my"]
+            }
+          }
+        },
+        {
+          "name": "2.14 Tạo Ghi Chú Cá Nhân (Cross-Service Note)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Ghi chú từ vựng quan trọng\",\n  \"content\": \"Từ này thường hay xuất hiện trong Part 7 TOEIC\",\n  \"target_type\": \"VOCABULARY\",\n  \"target_id\": \"lexical_item_123\",\n  \"is_pinned\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/users/notes",
+              "host": ["{{base_url}}"],
+              "path": ["users", "notes"]
+            }
+          }
+        },
+        {
+          "name": "2.15 Lấy Danh Sách Ghi Chú Của Tôi",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/notes?target_type=VOCABULARY",
+              "host": ["{{base_url}}"],
+              "path": ["users", "notes"],
+              "query": [{ "key": "target_type", "value": "VOCABULARY" }]
+            }
+          }
         }
       ]
     },

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Param, Post, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query, Req } from '@nestjs/common';
 import { UserServiceService } from '@apps/user-service/src/user-service.service';
 import { CreateUserProfileDto } from '@apps/user-service/src/dto/create-user-profile.dto';
 import { UpdateUserProfileDto } from '@apps/user-service/src/dto/update-user-profile.dto';
@@ -6,6 +6,10 @@ import { UpdateUserSettingsDto } from '@apps/user-service/src/dto/update-user-se
 import { AddXpDto } from '@apps/user-service/src/dto/update-gamification.dto';
 import { TrackBehaviorDto } from '@apps/user-service/src/dto/track-behavior.dto';
 import { CreateAchievementDto } from '@apps/user-service/src/dto/create-achievement.dto';
+import { CreateSubscriptionPlanDto } from '@apps/user-service/src/dto/subscription-plan.dto';
+import { CancelSubscriptionDto, SubscribePlanDto } from '@apps/user-service/src/dto/user-subscription.dto';
+import { SetDailyGoalDto } from '@apps/user-service/src/dto/user-daily-goal.dto';
+import { CreateUserNoteDto, UpdateUserNoteDto } from '@apps/user-service/src/dto/user-note.dto';
 import { ResponseMessage } from '@libs/common/src';
 
 @Controller('users')
@@ -86,7 +90,7 @@ export class UserServiceController {
   }
 
   // =========================================================================
-  // 3. DAILY ACTIVITIES
+  // 3. DAILY ACTIVITIES & DAILY GOALS
   // =========================================================================
 
   @ResponseMessage('Lấy lịch sử hoạt động học tập theo ngày thành công')
@@ -95,24 +99,20 @@ export class UserServiceController {
     return this.userServiceService.getDailyActivities(userId, days ? Number(days) : 30);
   }
 
-  // =========================================================================
-  // 4. BEHAVIOR TRACKING
-  // =========================================================================
+  @ResponseMessage('Thiết lập mục tiêu ngày thành công')
+  @Post('gamification/:userId/daily-goals')
+  async setDailyGoal(@Param('userId') userId: string, @Body() dto: SetDailyGoalDto) {
+    return this.userServiceService.setDailyGoal(userId, dto);
+  }
 
-  @ResponseMessage('Ghi nhận sự kiện hành vi thành công')
-  @Post('behavior/track/:userId')
-  async trackBehavior(
-    @Param('userId') userId: string,
-    @Body() dto: TrackBehaviorDto,
-    @Req() req: any,
-  ) {
-    const ip = req.headers['x-forwarded-for'] || req.ip;
-    const userAgent = req.headers['user-agent'];
-    return this.userServiceService.trackBehavior(userId, dto, ip, userAgent);
+  @ResponseMessage('Lấy danh sách mục tiêu ngày thành công')
+  @Get('gamification/:userId/daily-goals')
+  async getDailyGoals(@Param('userId') userId: string, @Query('date') date?: string) {
+    return this.userServiceService.getDailyGoals(userId, date);
   }
 
   // =========================================================================
-  // 5. ACHIEVEMENTS
+  // 4. ACHIEVEMENTS
   // =========================================================================
 
   @ResponseMessage('Tạo danh hiệu thành tựu thành công')
@@ -134,5 +134,97 @@ export class UserServiceController {
     @Param('achievementId') achievementId: string,
   ) {
     return this.userServiceService.claimAchievementReward(userId, achievementId);
+  }
+
+  // =========================================================================
+  // 5. SUBSCRIPTIONS & BILLING (AI QUOTAS)
+  // =========================================================================
+
+  @ResponseMessage('Tạo gói dịch vụ Subscription thành công')
+  @Post('subscriptions/plans')
+  async createSubscriptionPlan(@Body() dto: CreateSubscriptionPlanDto) {
+    return this.userServiceService.createSubscriptionPlan(dto);
+  }
+
+  @ResponseMessage('Lấy danh sách các gói dịch vụ Subscription thành công')
+  @Get('subscriptions/plans')
+  async getAllSubscriptionPlans() {
+    return this.userServiceService.getAllSubscriptionPlans();
+  }
+
+  @ResponseMessage('Đăng ký gói dịch vụ thành công')
+  @Post('subscriptions/:userId/subscribe')
+  async subscribePlan(@Param('userId') userId: string, @Body() dto: SubscribePlanDto) {
+    return this.userServiceService.subscribePlan(userId, dto);
+  }
+
+  @ResponseMessage('Lấy thông tin gói đăng ký hiện tại thành công')
+  @Get('subscriptions/:userId/my')
+  async getUserSubscription(@Param('userId') userId: string) {
+    return this.userServiceService.getUserSubscription(userId);
+  }
+
+  @ResponseMessage('Hủy gói đăng ký thành công')
+  @Post('subscriptions/:userId/cancel')
+  async cancelUserSubscription(@Param('userId') userId: string, @Body() dto: CancelSubscriptionDto) {
+    return this.userServiceService.cancelUserSubscription(userId, dto);
+  }
+
+  @ResponseMessage('Lấy lịch sử đăng ký gói thành công')
+  @Get('subscriptions/:userId/history')
+  async getSubscriptionHistory(@Param('userId') userId: string) {
+    return this.userServiceService.getSubscriptionHistory(userId);
+  }
+
+  // =========================================================================
+  // 6. USER NOTES (CROSS-SERVICE)
+  // =========================================================================
+
+  @ResponseMessage('Tạo ghi chú cá nhân thành công')
+  @Post('notes/:userId')
+  async createUserNote(@Param('userId') userId: string, @Body() dto: CreateUserNoteDto) {
+    return this.userServiceService.createUserNote(userId, dto);
+  }
+
+  @ResponseMessage('Lấy danh sách ghi chú thành công')
+  @Get('notes/:userId')
+  async getUserNotes(
+    @Param('userId') userId: string,
+    @Query('target_type') targetType?: string,
+    @Query('target_id') targetId?: string,
+  ) {
+    return this.userServiceService.getUserNotes(userId, targetType, targetId);
+  }
+
+  @ResponseMessage('Cập nhật ghi chú thành công')
+  @Put('notes/:userId/:noteId')
+  async updateUserNote(
+    @Param('userId') userId: string,
+    @Param('noteId') noteId: string,
+    @Body() dto: UpdateUserNoteDto,
+  ) {
+    return this.userServiceService.updateUserNote(userId, noteId, dto);
+  }
+
+  @ResponseMessage('Xóa ghi chú thành công')
+  @Delete('notes/:userId/:noteId')
+  async deleteUserNote(@Param('userId') userId: string, @Param('noteId') noteId: string) {
+    return this.userServiceService.deleteUserNote(userId, noteId);
+  }
+
+  // =========================================================================
+  // 7. BEHAVIOR TRACKING
+  // =========================================================================
+
+  @ResponseMessage('Ghi nhận sự kiện hành vi thành công')
+  @Post('behavior/track/:userId')
+  async trackBehavior(
+    @Param('userId') userId: string,
+    @Body() dto: TrackBehaviorDto,
+    @Req() req: any,
+  ) {
+    const ip = req.headers['x-forwarded-for'] || req.ip;
+    const userAgent = req.headers['user-agent'];
+    return this.userServiceService.trackBehavior(userId, dto, ip, userAgent);
   }
 }

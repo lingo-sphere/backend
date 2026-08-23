@@ -15,8 +15,14 @@ import { UserSetting, UserSettingSchema } from '@apps/user-service/src/schemas/u
 import { UserBehaviorTracking, UserBehaviorTrackingSchema } from '@apps/user-service/src/schemas/user-behavior-tracking.schema';
 import { UserXpLog, UserXpLogSchema } from '@apps/user-service/src/schemas/user-xp-log.schema';
 import { UserDailyActivity, UserDailyActivitySchema } from '@apps/user-service/src/schemas/user-daily-activity.schema';
+import { UserDailyGoal, UserDailyGoalSchema } from '@apps/user-service/src/schemas/user-daily-goal.schema';
 import { Achievement, AchievementSchema } from '@apps/user-service/src/schemas/achievement.schema';
 import { UserAchievement, UserAchievementSchema } from '@apps/user-service/src/schemas/user-achievement.schema';
+import { SubscriptionPlan, SubscriptionPlanSchema } from '@apps/user-service/src/schemas/subscription-plan.schema';
+import { UserSubscription, UserSubscriptionSchema } from '@apps/user-service/src/schemas/user-subscription.schema';
+import { SubscriptionHistory, SubscriptionHistorySchema } from '@apps/user-service/src/schemas/subscription-history.schema';
+import { SubscriptionEvent, SubscriptionEventSchema } from '@apps/user-service/src/schemas/subscription-event.schema';
+import { UserNote, UserNoteSchema } from '@apps/user-service/src/schemas/user-note.schema';
 
 @Module({
   imports: [
@@ -38,8 +44,14 @@ import { UserAchievement, UserAchievementSchema } from '@apps/user-service/src/s
       { name: UserBehaviorTracking.name, schema: UserBehaviorTrackingSchema },
       { name: UserXpLog.name, schema: UserXpLogSchema },
       { name: UserDailyActivity.name, schema: UserDailyActivitySchema },
+      { name: UserDailyGoal.name, schema: UserDailyGoalSchema },
       { name: Achievement.name, schema: AchievementSchema },
       { name: UserAchievement.name, schema: UserAchievementSchema },
+      { name: SubscriptionPlan.name, schema: SubscriptionPlanSchema },
+      { name: UserSubscription.name, schema: UserSubscriptionSchema },
+      { name: SubscriptionHistory.name, schema: SubscriptionHistorySchema },
+      { name: SubscriptionEvent.name, schema: SubscriptionEventSchema },
+      { name: UserNote.name, schema: UserNoteSchema },
     ]),
     RedisModule,
     RabbitMQModule,

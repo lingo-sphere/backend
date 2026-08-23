@@ -7,7 +7,7 @@ export type UserAchievementModel = SoftDeleteModel<UserAchievementDocument>;
 
 @Schema({
   collection: 'user_achievements',
-  timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
+  timestamps: { createdAt: 'created_at', updatedAt: false },
 })
 export class UserAchievement {
   @Prop({ required: true, index: true })
@@ -17,10 +17,22 @@ export class UserAchievement {
   achievement_id: string;
 
   @Prop({ default: 0 })
-  current_progress: number;
+  progress_current: number;
 
-  @Prop({ default: false, index: true })
-  is_unlocked: boolean;
+  @Prop({ required: false })
+  progress_target?: number;
+
+  @Prop({ default: 0 })
+  progress_percent: number;
+
+  @Prop({ required: true, default: 'IN_PROGRESS', index: true })
+  status: string; // IN_PROGRESS, UNLOCKED
+
+  @Prop({ default: 0 })
+  xp_earned: number;
+
+  @Prop({ default: 0 })
+  gems_earned: number;
 
   @Prop({ required: false })
   unlocked_at?: Date;

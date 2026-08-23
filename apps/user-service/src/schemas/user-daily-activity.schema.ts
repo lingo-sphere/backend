@@ -7,35 +7,35 @@ export type UserDailyActivityModel = SoftDeleteModel<UserDailyActivityDocument>;
 
 @Schema({
   collection: 'user_daily_activities',
-  timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
+  timestamps: { createdAt: 'created_at', updatedAt: false },
 })
 export class UserDailyActivity {
   @Prop({ required: true, index: true })
   user_id: string;
 
   @Prop({ required: true, index: true })
-  date: string; // YYYY-MM-DD
+  activity_date: string; // YYYY-MM-DD
 
   @Prop({ default: 0 })
-  minutes_studied: number;
+  xp_gained: number;
 
   @Prop({ default: 0 })
-  xp_earned: number;
+  minutes_spent: number;
 
   @Prop({ default: 0 })
-  lessons_completed: number;
+  lessons_completed_count: number;
 
   @Prop({ default: 0 })
-  practices_completed: number;
+  practice_questions_count: number;
 
   @Prop({ default: 0 })
-  exams_completed: number;
+  vocabulary_reviewed_count: number;
 
   @Prop({ default: 0 })
-  vocab_words_learned: number;
+  exams_completed_count: number;
 
   @Prop({ default: false })
-  daily_goal_met: boolean;
+  streak_updated: boolean;
 
   @Prop({ default: false })
   isDeleted?: boolean;
@@ -43,4 +43,4 @@ export class UserDailyActivity {
 
 export const UserDailyActivitySchema = SchemaFactory.createForClass(UserDailyActivity);
 UserDailyActivitySchema.plugin(softDeletePlugin);
-UserDailyActivitySchema.index({ user_id: 1, date: 1 }, { unique: true });
+UserDailyActivitySchema.index({ user_id: 1, activity_date: 1 }, { unique: true });

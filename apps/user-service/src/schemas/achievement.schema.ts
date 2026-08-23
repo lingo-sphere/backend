@@ -5,14 +5,19 @@ import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 export type AchievementDocument = Achievement & Document;
 export type AchievementModel = SoftDeleteModel<AchievementDocument>;
 
-export enum AchievementCategory {
+export enum AchievementType {
   STREAK = 'STREAK',
-  XP = 'XP',
+  MASTERY = 'MASTERY',
+  COMPLETION = 'COMPLETION',
+  SCORE = 'SCORE',
   PRACTICE = 'PRACTICE',
-  VOCABULARY = 'VOCABULARY',
-  COURSE = 'COURSE',
-  EXAM = 'EXAM',
-  SPECIAL = 'SPECIAL',
+}
+
+export enum AchievementRarity {
+  COMMON = 'COMMON',
+  RARE = 'RARE',
+  EPIC = 'EPIC',
+  LEGENDARY = 'LEGENDARY',
 }
 
 @Schema({
@@ -20,44 +25,53 @@ export enum AchievementCategory {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class Achievement {
-  @Prop({ required: true, unique: true })
-  code: string; // e.g. STREAK_7_DAYS, XP_1000, PRACTICE_50, FIRST_EXAM
+  @Prop({ required: true, unique: true, index: true })
+  code: string;
 
   @Prop({ required: true })
-  name: string;
+  name_en: string;
+
+  @Prop({ required: true })
+  name_vi: string;
 
   @Prop({ required: false })
-  name_vi?: string;
-
-  @Prop({ required: true })
-  description: string;
+  description_en?: string;
 
   @Prop({ required: false })
   description_vi?: string;
 
+  @Prop({ required: true, enum: AchievementType, default: AchievementType.PRACTICE, index: true })
+  achievement_type: string;
+
   @Prop({ required: false })
   icon_url?: string;
 
-  @Prop({ required: true, enum: AchievementCategory, default: AchievementCategory.PRACTICE, index: true })
-  category: string;
+  @Prop({ required: false })
+  badge_color?: string;
 
-  @Prop({ required: true, default: 1 })
-  required_value: number; // e.g. 7 days, 1000 XP, 50 questions
+  @Prop({ default: 0 })
+  xp_reward: number;
 
-  @Prop({ default: 50 })
-  reward_xp: number;
+  @Prop({ default: 0 })
+  gem_reward: number;
 
-  @Prop({ default: 10 })
-  reward_gems: number;
+  @Prop({ required: true, enum: AchievementRarity, default: AchievementRarity.COMMON })
+  rarity: string;
 
-  @Prop({ default: 1 })
-  tier: number; // 1: Bronze, 2: Silver, 3: Gold, 4: Diamond
+  @Prop({ default: 0 })
+  display_order: number;
 
-  @Prop({ default: true })
+  @Prop({ type: Object, required: true })
+  criteria: Record<string, any>; // e.g. { type: "streak", value: 7 }
+
+  @Prop({ default: true, index: true })
   is_active: boolean;
 
   @Prop({ default: false })
   isDeleted?: boolean;
+
+  @Prop({ required: false })
+  deletedAt?: Date;
 }
 
 export const AchievementSchema = SchemaFactory.createForClass(Achievement);

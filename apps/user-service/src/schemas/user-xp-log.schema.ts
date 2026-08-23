@@ -6,15 +6,12 @@ export type UserXpLogDocument = UserXpLog & Document;
 export type UserXpLogModel = SoftDeleteModel<UserXpLogDocument>;
 
 export enum XpSourceType {
-  PRACTICE = 'PRACTICE',
-  LISTENING = 'LISTENING',
-  SPEAKING = 'SPEAKING',
-  WRITING = 'WRITING',
-  LESSON = 'LESSON',
-  EXAM = 'EXAM',
-  DAILY_LOGIN = 'DAILY_LOGIN',
-  STREAK_BONUS = 'STREAK_BONUS',
+  LESSON_COMPLETE = 'LESSON_COMPLETE',
+  PRACTICE_COMPLETE = 'PRACTICE_COMPLETE',
+  DAILY_STREAK = 'DAILY_STREAK',
   ACHIEVEMENT = 'ACHIEVEMENT',
+  EXAM_PASS = 'EXAM_PASS',
+  DAILY_LOGIN = 'DAILY_LOGIN',
   ADMIN_ADJUST = 'ADMIN_ADJUST',
 }
 
@@ -27,13 +24,13 @@ export class UserXpLog {
   user_id: string;
 
   @Prop({ required: true })
-  xp_amount: number;
+  amount: number;
 
-  @Prop({ required: true, enum: XpSourceType, default: XpSourceType.PRACTICE, index: true })
-  source_type: string;
+  @Prop({ required: true, enum: XpSourceType, default: XpSourceType.PRACTICE_COMPLETE, index: true })
+  source: string; // LESSON_COMPLETE, PRACTICE_COMPLETE, DAILY_STREAK, ACHIEVEMENT, EXAM_PASS
 
   @Prop({ required: false, index: true })
-  source_id?: string; // lesson_id, session_id, exam_id...
+  source_id?: string;
 
   @Prop({ required: false })
   description?: string;
@@ -48,3 +45,4 @@ export class UserXpLog {
 export const UserXpLogSchema = SchemaFactory.createForClass(UserXpLog);
 UserXpLogSchema.plugin(softDeletePlugin);
 UserXpLogSchema.index({ user_id: 1, created_at: -1 });
+UserXpLogSchema.index({ user_id: 1, source: 1 });

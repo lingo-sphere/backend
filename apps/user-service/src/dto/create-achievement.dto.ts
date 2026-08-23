@@ -1,5 +1,5 @@
 import { IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
-import { AchievementCategory } from '@apps/user-service/src/schemas/achievement.schema';
+import { AchievementRarity, AchievementType } from '@apps/user-service/src/schemas/achievement.schema';
 
 export class CreateAchievementDto {
   @IsNotEmpty()
@@ -8,15 +8,15 @@ export class CreateAchievementDto {
 
   @IsNotEmpty()
   @IsString()
-  name: string;
-
-  @IsOptional()
-  @IsString()
-  name_vi?: string;
+  name_en: string;
 
   @IsNotEmpty()
   @IsString()
-  description: string;
+  name_vi: string;
+
+  @IsOptional()
+  @IsString()
+  description_en?: string;
 
   @IsOptional()
   @IsString()
@@ -26,23 +26,30 @@ export class CreateAchievementDto {
   @IsString()
   icon_url?: string;
 
+  @IsOptional()
+  @IsString()
+  badge_color?: string;
+
   @IsNotEmpty()
-  @IsEnum(AchievementCategory)
-  category: string;
+  @IsEnum(AchievementType)
+  achievement_type: string;
+
+  @IsOptional()
+  @IsEnum(AchievementRarity)
+  rarity?: string;
+
+  @IsOptional()
+  @IsNumber()
+  xp_reward?: number;
+
+  @IsOptional()
+  @IsNumber()
+  gem_reward?: number;
+
+  @IsOptional()
+  @IsNumber()
+  display_order?: number;
 
   @IsNotEmpty()
-  @IsNumber()
-  required_value: number;
-
-  @IsOptional()
-  @IsNumber()
-  reward_xp?: number;
-
-  @IsOptional()
-  @IsNumber()
-  reward_gems?: number;
-
-  @IsOptional()
-  @IsNumber()
-  tier?: number;
+  criteria: Record<string, any>;
 }

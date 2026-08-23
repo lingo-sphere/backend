@@ -26,31 +26,41 @@ export class UserProfile {
   full_name: string;
 
   @Prop({ required: false })
-  avatar_url: string;
+  avatar_url?: string;
 
   @Prop({ required: false })
-  phone_number: string;
+  phone_number?: string;
 
   @Prop({ required: false, enum: Gender })
-  gender: string;
+  gender?: string;
 
   @Prop({ required: false })
-  date_of_birth: Date;
+  date_of_birth?: Date;
 
-  @Prop({ default: 0 })
+  @Prop({ default: 650 })
   target_toeic_score: number;
 
   @Prop({ default: 0 })
   current_estimated_score: number;
 
-  @Prop({ default: 0 })
+  @Prop({ default: 20 })
   learning_goal_minutes_per_day: number;
 
   @Prop({ required: false })
-  bio: string;
+  bio?: string;
 
-  @Prop({ default: 'ACTIVE' })
+  @Prop({ default: 'ACTIVE', index: true })
   status: string;
+
+  // Subscription shortcuts (denormalized for quick access)
+  @Prop({ default: false, index: true })
+  is_premium: boolean;
+
+  @Prop({ required: false, index: true })
+  current_subscription_id?: string;
+
+  @Prop({ required: false, default: 'free', index: true })
+  current_plan_slug: string; // free, basic, premium, premium_plus
 
   @Prop({ default: false })
   isDeleted?: boolean;
