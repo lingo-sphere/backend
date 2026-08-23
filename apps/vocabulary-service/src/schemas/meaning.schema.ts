@@ -1,8 +1,9 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Schema as MongooseSchema } from 'mongoose';
-import { softDeletePlugin } from 'soft-delete-plugin-mongoose';
+import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 
 export type MeaningDocument = Meaning & Document;
+export type MeaningModel = SoftDeleteModel<MeaningDocument>;
 
 @Schema({
   collection: 'meanings',
@@ -12,14 +13,23 @@ export class Meaning {
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'LexicalItem', index: true })
   lexical_item_id: string;
 
-  @Prop({ required: false })
-  part_of_speech: string;
+  @Prop({ default: 1 })
+  meaning_order: number;
 
-  @Prop({ required: false })
+  @Prop({ required: false, default: 'noun' })
+  part_of_speech?: string;
+
+  @Prop({ required: true })
   definition_en: string;
 
-  @Prop({ required: false })
+  @Prop({ required: true })
   definition_vi: string;
+
+  @Prop({ required: false })
+  short_meaning_vi?: string;
+
+  @Prop({ required: false })
+  definition_note?: string;
 
   @Prop({ type: [String], default: [] })
   examples: string[];
@@ -30,13 +40,19 @@ export class Meaning {
   @Prop({ type: [String], default: [] })
   antonyms: string[];
 
-  @Prop({ default: false })
+  @Prop({ type: [String], default: [] })
+  collocations: string[];
+
+  @Prop({ default: true })
   is_primary: boolean;
 
-  @Prop({ required: false })
-  cefr_level: string;
+  @Prop({ required: false, default: 'A1' })
+  cefr_level?: string;
 
-  @Prop({ default: 'ACTIVE' })
+  @Prop({ required: false })
+  domain?: string;
+
+  @Prop({ default: 'ACTIVE', index: true })
   status: string;
 
   @Prop({ default: false })
@@ -48,3 +64,4 @@ export class Meaning {
 
 export const MeaningSchema = SchemaFactory.createForClass(Meaning);
 MeaningSchema.plugin(softDeletePlugin);
+MeaningSchema.index({ lexical_item_id: 1, is_primary: 1 });

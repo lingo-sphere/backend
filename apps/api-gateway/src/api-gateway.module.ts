@@ -4,18 +4,20 @@ import { HttpModule } from '@nestjs/axios';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { APP_GUARD } from '@nestjs/core';
-import {
-  GatewayRootController,
-  AuthGatewayController,
-  UserGatewayController,
-  CourseGatewayController,
-  ExamGatewayController,
-  MediaGatewayController,
-  ProgressGatewayController,
-  NotificationGatewayController,
-  AiGatewayController,
-  PracticeGatewayController,
-} from '@apps/api-gateway/src/controllers';
+
+// Controllers (Direct Imports)
+import { GatewayRootController } from '@apps/api-gateway/src/controllers/gateway-root.controller';
+import { AuthGatewayController } from '@apps/api-gateway/src/controllers/auth-gateway.controller';
+import { UserGatewayController } from '@apps/api-gateway/src/controllers/user-gateway.controller';
+import { CourseGatewayController } from '@apps/api-gateway/src/controllers/course-gateway.controller';
+import { ExamGatewayController } from '@apps/api-gateway/src/controllers/exam-gateway.controller';
+import { MediaGatewayController } from '@apps/api-gateway/src/controllers/media-gateway.controller';
+import { ProgressGatewayController } from '@apps/api-gateway/src/controllers/progress-gateway.controller';
+import { NotificationGatewayController } from '@apps/api-gateway/src/controllers/notification-gateway.controller';
+import { AiGatewayController } from '@apps/api-gateway/src/controllers/ai-gateway.controller';
+import { PracticeGatewayController } from '@apps/api-gateway/src/controllers/practice-gateway.controller';
+import { VocabularyGatewayController } from '@apps/api-gateway/src/controllers/vocabulary-gateway.controller';
+
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { configOptions } from '@libs/config/configuration';
 import { API_GATEWAY_CONFIG } from '@libs/config/ports.config';
@@ -66,6 +68,7 @@ import {
     NotificationGatewayController,
     AiGatewayController,
     PracticeGatewayController,
+    VocabularyGatewayController,
   ],
   providers: [
     ApiGatewayService,

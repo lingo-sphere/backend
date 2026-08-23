@@ -1782,6 +1782,181 @@
           }
         }
       ]
+    },
+    {
+      "name": "7. Vocabulary & Flashcards Engine (Vocabulary Service)",
+      "item": [
+        {
+          "name": "7.1 Tra Cứu Từ Vựng (Search Vocabulary)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/lexical-items/search?q=ubiquitous",
+              "host": ["{{base_url}}"],
+              "path": ["vocabulary", "lexical-items", "search"],
+              "query": [{ "key": "q", "value": "ubiquitous" }]
+            }
+          }
+        },
+        {
+          "name": "7.2 Lấy Chi Tiết Từ Vựng & Nghĩa & Quan Hệ",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/lexical-items/{{lexical_item_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["vocabulary", "lexical-items", "{{lexical_item_id}}"]
+            }
+          }
+        },
+        {
+          "name": "7.3 Lấy Danh Sách 44 Âm IPA (IPA Symbols)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/ipa-symbols",
+              "host": ["{{base_url}}"],
+              "path": ["vocabulary", "ipa-symbols"]
+            }
+          }
+        },
+        {
+          "name": "7.4 Lấy Danh Sách Chủ Đề Từ Vựng (Topics)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/topics",
+              "host": ["{{base_url}}"],
+              "path": ["vocabulary", "topics"]
+            }
+          }
+        },
+        {
+          "name": "7.5 Lấy Danh Sách Chủ Điểm Ngữ Pháp (Grammar Points)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/grammar-points",
+              "host": ["{{base_url}}"],
+              "path": ["vocabulary", "grammar-points"]
+            }
+          }
+        },
+        {
+          "name": "7.6 Lấy Chi Tiết Chủ Điểm Ngữ Pháp & Ví Dụ",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/grammar-points/{{grammar_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["vocabulary", "grammar-points", "{{grammar_id}}"]
+            }
+          }
+        },
+        {
+          "name": "7.7 Lấy Danh Sách Bộ Thẻ Flashcard (Decks)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/flashcards/decks",
+              "host": ["{{base_url}}"],
+              "path": ["vocabulary", "flashcards", "decks"]
+            }
+          }
+        },
+        {
+          "name": "7.8 Lấy Chi Tiết Bộ Thẻ & Danh Sách Thẻ (Deck Detail)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/flashcards/decks/{{deck_id}}",
+              "host": ["{{base_url}}"],
+              "path": ["vocabulary", "flashcards", "decks", "{{deck_id}}"]
+            }
+          }
+        },
+        {
+          "name": "7.9 Đăng Ký Học Bộ Thẻ Flashcard (Enroll Deck)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/flashcards/decks/{{deck_id}}/enroll",
+              "host": ["{{base_url}}"],
+              "path": ["vocabulary", "flashcards", "decks", "{{deck_id}}", "enroll"]
+            }
+          }
+        },
+        {
+          "name": "7.10 Lấy Danh Sách Bộ Thẻ Đã Đăng Ký Của Tôi",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/flashcards/enrollments/my",
+              "host": ["{{base_url}}"],
+              "path": ["vocabulary", "flashcards", "enrollments", "my"]
+            }
+          }
+        },
+        {
+          "name": "7.11 Bắt Đầu Phiên Ôn Tập Thẻ (Start Review Session)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deck_id\": \"{{deck_id}}\",\n  \"session_mode\": \"FLASHCARD\",\n  \"review_type\": \"ALL\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/vocabulary/reviews/start",
+              "host": ["{{base_url}}"],
+              "path": ["vocabulary", "reviews", "start"]
+            }
+          }
+        },
+        {
+          "name": "7.12 Nộp Kết Quả Ôn Tập & Nhận Điểm XP (Submit Review Session)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"lexical_item_id\": \"{{lexical_item_id}}\",\n      \"card_id\": \"{{card_id}}\",\n      \"is_correct\": true,\n      \"time_spent_seconds\": 4\n    }\n  ],\n  \"duration_seconds\": 45\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/vocabulary/reviews/{{review_session_id}}/submit",
+              "host": ["{{base_url}}"],
+              "path": ["vocabulary", "reviews", "{{review_session_id}}", "submit"]
+            }
+          }
+        },
+        {
+          "name": "7.13 Lấy Tiến Độ Học Từ Vựng Của Tôi (Vocab Progress)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/progress/my",
+              "host": ["{{base_url}}"],
+              "path": ["vocabulary", "progress", "my"]
+            }
+          }
+        }
+      ]
     }
   ]
 }
