@@ -14,6 +14,7 @@ import {
   ProgressGatewayController,
   NotificationGatewayController,
   AiGatewayController,
+  PracticeGatewayController,
 } from '@apps/api-gateway/src/controllers';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { configOptions } from '@libs/config/configuration';
@@ -64,6 +65,7 @@ import {
     ProgressGatewayController,
     NotificationGatewayController,
     AiGatewayController,
+    PracticeGatewayController,
   ],
   providers: [
     ApiGatewayService,

@@ -1404,6 +1404,220 @@
           }
         }
       ]
+    },
+    {
+      "name": "6. Practice & Skills Mastery (Practice Service)",
+      "item": [
+        {
+          "name": "6.1 Tạo Bộ Luyện Tập (Practice Set)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Chinh Phục Mệnh Đề Quan Hệ (Relative Clauses)\",\n  \"domain\": \"GRAMMAR\",\n  \"difficulty_level\": \"MEDIUM\",\n  \"cefr_level\": \"B1\",\n  \"tags\": [\"GRAMMAR\", \"B1\", \"RELATIVE_CLAUSES\"]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/sets",
+              "host": ["{{base_url}}"],
+              "path": ["practice", "sets"]
+            }
+          }
+        },
+        {
+          "name": "6.2 Lấy Danh Sách Bộ Luyện Tập",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/practice/sets?domain=GRAMMAR",
+              "host": ["{{base_url}}"],
+              "path": ["practice", "sets"],
+              "query": [{ "key": "domain", "value": "GRAMMAR" }]
+            }
+          }
+        },
+        {
+          "name": "6.3 Tạo Câu Hỏi Luyện Tập",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"set_id\": \"{{practice_set_id}}\",\n  \"question_type\": \"MULTIPLE_CHOICE\",\n  \"domain\": \"GRAMMAR\",\n  \"question_text_en\": \"The woman _____ lives next door is a doctor.\",\n  \"question_data\": {\n    \"options\": [\n      { \"text\": \"who\", \"is_correct\": true, \"explanation\": \"Who dùng làm chủ ngữ chỉ người\" },\n      { \"text\": \"which\", \"is_correct\": false, \"explanation\": \"Which dùng cho đồ vật\" },\n      { \"text\": \"whom\", \"is_correct\": false, \"explanation\": \"Whom dùng làm tân ngữ\" },\n      { \"text\": \"whose\", \"is_correct\": false, \"explanation\": \"Whose dùng chỉ sở hữu\" }\n    ],\n    \"correct_answer\": \"who\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/questions",
+              "host": ["{{base_url}}"],
+              "path": ["practice", "questions"]
+            }
+          }
+        },
+        {
+          "name": "6.4 Bắt Đầu Phiên Luyện Tập",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_type\": \"GENERAL\",\n  \"domain\": \"GRAMMAR\",\n  \"source_id\": \"{{practice_set_id}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/sessions/start",
+              "host": ["{{base_url}}"],
+              "path": ["practice", "sessions", "start"]
+            }
+          }
+        },
+        {
+          "name": "6.5 Nộp Bài Phiên Luyện Tập & Chấm Điểm (Nhận XP)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"answers\": [\n    {\n      \"question_id\": \"{{practice_question_id}}\",\n      \"user_answer\": \"who\",\n      \"time_spent_seconds\": 12,\n      \"confidence_level\": 5\n    }\n  ],\n  \"duration_seconds\": 45\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/sessions/{{practice_session_id}}/submit",
+              "host": ["{{base_url}}"],
+              "path": ["practice", "sessions", "{{practice_session_id}}", "submit"]
+            }
+          }
+        },
+        {
+          "name": "6.6 Thêm Mục Vào Lịch Ôn Tập Ngắt Quãng SRS",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content_type\": \"VOCABULARY\",\n  \"content_id\": \"word_apple_123\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/srs/items",
+              "host": ["{{base_url}}"],
+              "path": ["practice", "srs", "items"]
+            }
+          }
+        },
+        {
+          "name": "6.7 Lấy Danh Sách Mục Cần Ôn Tập Hôm Nay (SRS Due)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/practice/srs/due",
+              "host": ["{{base_url}}"],
+              "path": ["practice", "srs", "due"]
+            }
+          }
+        },
+        {
+          "name": "6.8 Nộp Kết Quả Đánh Giá SRS (Thuật toán SM-2)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"srs_id\": \"{{srs_item_id}}\",\n  \"grade\": 4\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/srs/review",
+              "host": ["{{base_url}}"],
+              "path": ["practice", "srs", "review"]
+            }
+          }
+        },
+        {
+          "name": "6.9 Tạo Bài Nghe Luyện Tập (Listening Audio/Video)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"TOEIC Short Conversation Part 3 Practice\",\n  \"media_id\": \"{{media_id}}\",\n  \"media_type\": \"AUDIO\",\n  \"toeic_part\": 3,\n  \"difficulty_level\": \"MEDIUM\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/listening/exercises",
+              "host": ["{{base_url}}"],
+              "path": ["practice", "listening", "exercises"]
+            }
+          }
+        },
+        {
+          "name": "6.10 Nộp Bài Nghe Chép Chính Tả (Dictation)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exercise_id\": \"{{listening_exercise_id}}\",\n  \"answers\": [\n    {\n      \"blank_id\": \"{{blank_id}}\",\n      \"segment_id\": \"{{segment_id}}\",\n      \"user_answer\": \"conference\",\n      \"hints_used\": 0\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/listening/dictation/submit",
+              "host": ["{{base_url}}"],
+              "path": ["practice", "listening", "dictation", "submit"]
+            }
+          }
+        },
+        {
+          "name": "6.11 Nộp Bài Thu Âm Luyện Nói & Chấm Điểm AI (Speaking)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exercise_id\": \"{{speaking_exercise_id}}\",\n  \"recording_media_id\": \"{{media_recording_id}}\",\n  \"recording_duration_seconds\": 28,\n  \"transcription\": \"I usually spend my weekend reading books and going for a walk.\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/speaking/attempts/submit",
+              "host": ["{{base_url}}"],
+              "path": ["practice", "speaking", "attempts", "submit"]
+            }
+          }
+        },
+        {
+          "name": "6.12 Nộp Bài Viết & Đánh Giá AI 4 Tiêu Chí (Writing)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exercise_id\": \"{{writing_exercise_id}}\",\n  \"content\": \"Technology plays a vital role in modern education. It allows students to access vast amounts of knowledge from anywhere in the world.\",\n  \"writing_time_seconds\": 180\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/writing/submissions/submit",
+              "host": ["{{base_url}}"],
+              "path": ["practice", "writing", "submissions", "submit"]
+            }
+          }
+        },
+        {
+          "name": "6.13 Lấy Hồ Sơ Năng Lực Luyện Tập Của Tôi",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/practice/profile/my",
+              "host": ["{{base_url}}"],
+              "path": ["practice", "profile", "my"]
+            }
+          }
+        }
+      ]
     }
   ]
 }
