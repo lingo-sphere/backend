@@ -1,10 +1,30 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { AiServiceService } from '@apps/ai-service/src/ai-service.service';
+import { AiEvaluationService } from '@apps/ai-service/src/services/ai-evaluation.service';
+import { AiRecommendationService } from '@apps/ai-service/src/services/ai-recommendation.service';
+import { AiTranslationService } from '@apps/ai-service/src/services/ai-translation.service';
+import { AiChatService } from '@apps/ai-service/src/services/ai-chat.service';
+import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learning-profile.service';
+import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 import { GenerateAiDto } from '@apps/ai-service/src/dto/generate-ai.dto';
+import { EvaluateSubmissionDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
+import { GenerateRecommendationDto, ActionRecommendationDto } from '@apps/ai-service/src/dto/ai-recommendation.dto';
+import { TranslateTextDto } from '@apps/ai-service/src/dto/ai-translation.dto';
+import { CreateChatSessionDto, SendChatMessageDto } from '@apps/ai-service/src/dto/ai-chat.dto';
+import { CreateAiFeedbackDto } from '@apps/ai-service/src/dto/ai-feedback.dto';
+import { CreateAiModelDto, CreateAiPromptDto } from '@apps/ai-service/src/dto/ai-model-prompt.dto';
 
-@Controller()
+@Controller('ai')
 export class AiServiceController {
-  constructor(private readonly aiServiceService: AiServiceService) {}
+  constructor(
+    private readonly aiServiceService: AiServiceService,
+    private readonly evaluationService: AiEvaluationService,
+    private readonly recommendationService: AiRecommendationService,
+    private readonly translationService: AiTranslationService,
+    private readonly chatService: AiChatService,
+    private readonly learningProfileService: AiLearningProfileService,
+    private readonly quotaService: AiQuotaService,
+  ) {}
 
   @Get()
   getHello(): string {
@@ -13,6 +33,111 @@ export class AiServiceController {
 
   @Post('generate')
   async generate(@Body() dto: GenerateAiDto) {
-    return this.aiServiceService.generateText(dto.prompt);
+    return this.aiServiceService.generateRawText(dto.prompt);
+  }
+
+  // ========== 1. EVALUATIONS (SPEAKING, WRITING, TOEIC) ==========
+  @Post('evaluations/evaluate/:userId')
+  async evaluateSubmission(@Param('userId') userId: string, @Body() dto: EvaluateSubmissionDto) {
+    return this.evaluationService.evaluateSubmission(dto, userId);
+  }
+
+  @Get('evaluations/my/:userId')
+  async getMyEvaluations(
+    @Param('userId') userId: string,
+    @Query('limit') limit?: number,
+    @Query('page') page?: number,
+  ) {
+    return this.evaluationService.getMyEvaluations(userId, Number(limit) || 10, Number(page) || 1);
+  }
+
+  // ========== 2. RECOMMENDATIONS (SSOT) ==========
+  @Post('recommendations/generate/:userId')
+  async generateRecommendations(@Param('userId') userId: string, @Body() dto: GenerateRecommendationDto) {
+    return this.recommendationService.generateRecommendations(userId, dto);
+  }
+
+  @Get('recommendations/my/:userId')
+  async getMyRecommendations(@Param('userId') userId: string) {
+    return this.recommendationService.getMyRecommendations(userId);
+  }
+
+  @Put('recommendations/:id/action/:userId')
+  async actionRecommendation(
+    @Param('id') id: string,
+    @Param('userId') userId: string,
+    @Body() dto: ActionRecommendationDto,
+  ) {
+    return this.recommendationService.actionRecommendation(id, userId, dto);
+  }
+
+  // ========== 3. TRANSLATION ==========
+  @Post('translations/translate/:userId')
+  async translateText(@Param('userId') userId: string, @Body() dto: TranslateTextDto) {
+    return this.translationService.translateText(dto, userId);
+  }
+
+  @Get('translations/my/:userId')
+  async getMyTranslations(@Param('userId') userId: string) {
+    return this.translationService.getMyTranslations(userId);
+  }
+
+  // ========== 4. CHAT TUTOR ==========
+  @Post('chat/sessions/:userId')
+  async createChatSession(@Param('userId') userId: string, @Body() dto: CreateChatSessionDto) {
+    return this.chatService.createSession(dto, userId);
+  }
+
+  @Get('chat/sessions/my/:userId')
+  async getMyChatSessions(@Param('userId') userId: string) {
+    return this.chatService.getMySessions(userId);
+  }
+
+  @Post('chat/sessions/messages/:userId')
+  async sendChatMessage(@Param('userId') userId: string, @Body() dto: SendChatMessageDto) {
+    return this.chatService.sendMessage(dto, userId);
+  }
+
+  @Get('chat/sessions/:id/messages/:userId')
+  async getSessionMessages(@Param('id') sessionId: string, @Param('userId') userId: string) {
+    return this.chatService.getSessionMessages(sessionId, userId);
+  }
+
+  // ========== 5. LEARNING PROFILE & QUOTAS ==========
+  @Get('learning-profile/my/:userId')
+  async getMyLearningProfile(@Param('userId') userId: string) {
+    return this.learningProfileService.getMyProfile(userId);
+  }
+
+  @Get('quotas/my/:userId')
+  async getMyQuota(@Param('userId') userId: string) {
+    return this.quotaService.getOrCreateUserQuota(userId);
+  }
+
+  // ========== 6. FEEDBACK ==========
+  @Post('feedback/:userId')
+  async submitFeedback(@Param('userId') userId: string, @Body() dto: CreateAiFeedbackDto) {
+    return this.aiServiceService.submitFeedback(dto, userId);
+  }
+
+  // ========== 7. MODELS & PROMPTS MANAGEMENT ==========
+  @Get('models')
+  async getModels() {
+    return this.aiServiceService.getModels();
+  }
+
+  @Post('models')
+  async createModel(@Body() dto: CreateAiModelDto) {
+    return this.aiServiceService.createModel(dto);
+  }
+
+  @Get('prompts')
+  async getPrompts() {
+    return this.aiServiceService.getPrompts();
+  }
+
+  @Post('prompts')
+  async createPrompt(@Body() dto: CreateAiPromptDto) {
+    return this.aiServiceService.createPrompt(dto);
   }
 }

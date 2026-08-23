@@ -685,6 +685,182 @@
           }
         }
       ]
+    },
+    {
+      "name": "8. AI Intelligence (AI Service)",
+      "item": [
+        {
+          "name": "8.1 Đánh Giá Bài Làm Bằng AI (Speaking / Writing / TOEIC)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source_service\": \"PRACTICE\",\n  \"source_type\": \"WRITING_SUBMISSION\",\n  \"source_id\": \"submission_demo_123\",\n  \"evaluation_type\": \"WRITING\",\n  \"input_data\": {\n    \"task_prompt\": \"Write an email to request a refund for a damaged product.\",\n    \"student_submission\": \"Dear Customer Service, I bought a camera yesterday but when I opened the box it was broken. I want my money back. Thank you.\",\n    \"target_band\": \"TOEIC 750+\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/ai/evaluations/evaluate",
+              "host": ["{{base_url}}"],
+              "path": ["ai", "evaluations", "evaluate"]
+            }
+          }
+        },
+        {
+          "name": "8.2 Lấy Lịch Sử Đánh Giá AI Của Tôi",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/ai/evaluations/my?page=1&limit=10",
+              "host": ["{{base_url}}"],
+              "path": ["ai", "evaluations", "my"],
+              "query": [
+                { "key": "page", "value": "1" },
+                { "key": "limit", "value": "10" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "8.3 Tạo Gợi Ý Học Tập AI (Recommendations)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"recommendation_type\": \"TOEIC\",\n  \"weak_areas\": [\"Part 7 Reading Passages\", \"Business Vocabulary\", \"Relative Clauses\"],\n  \"target_band\": \"TOEIC 800+\",\n  \"toeic_score\": 650\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/ai/recommendations/generate",
+              "host": ["{{base_url}}"],
+              "path": ["ai", "recommendations", "generate"]
+            }
+          }
+        },
+        {
+          "name": "8.4 Lấy Danh Sách Gợi Ý Học Tập AI Của Tôi",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/ai/recommendations/my",
+              "host": ["{{base_url}}"],
+              "path": ["ai", "recommendations", "my"]
+            }
+          }
+        },
+        {
+          "name": "8.5 Dịch Thuật Văn Bản & Giải Thích Ngữ Cảnh AI",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source_text\": \"The board of directors unanimously approved the merger after extensive due diligence.\",\n  \"source_language\": \"en\",\n  \"target_language\": \"vi\",\n  \"requested_tone\": \"BUSINESS\",\n  \"explain_context\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/ai/translations/translate",
+              "host": ["{{base_url}}"],
+              "path": ["ai", "translations", "translate"]
+            }
+          }
+        },
+        {
+          "name": "8.6 Lấy Lịch Sử Dịch Thuật Của Tôi",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/ai/translations/my",
+              "host": ["{{base_url}}"],
+              "path": ["ai", "translations", "my"]
+            }
+          }
+        },
+        {
+          "name": "8.7 Tạo Phiên Trò Chuyện Gia Sư AI (Chat Session)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Luyện giải đề TOEIC Part 5\",\n  \"session_type\": \"TOEIC\",\n  \"context\": {\n    \"target\": \"TOEIC 750+\",\n    \"topic\": \"Verb Tenses & Word Forms\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/ai/chat/sessions",
+              "host": ["{{base_url}}"],
+              "path": ["ai", "chat", "sessions"]
+            }
+          }
+        },
+        {
+          "name": "8.8 Gửi Tin Nhắn Tới Gia Sư AI",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"<nhập_session_id_vừa_tạo>\",\n  \"message\": \"Gia sư giải thích giúp tôi sự khác nhau giữa 'affect' và 'effect' trong đề thi TOEIC với!\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/ai/chat/sessions/messages",
+              "host": ["{{base_url}}"],
+              "path": ["ai", "chat", "sessions", "messages"]
+            }
+          }
+        },
+        {
+          "name": "8.9 Lấy Hồ Sơ Năng Lực AI Của Tôi (Learning Profile)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/ai/learning-profile/my",
+              "host": ["{{base_url}}"],
+              "path": ["ai", "learning-profile", "my"]
+            }
+          }
+        },
+        {
+          "name": "8.10 Lấy Hạn Ngạch Sử Dụng AI Của Tôi (Quotas)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/ai/quotas/my",
+              "host": ["{{base_url}}"],
+              "path": ["ai", "quotas", "my"]
+            }
+          }
+        },
+        {
+          "name": "8.11 Gửi Phản Hồi Đánh Giá AI (Feedback)",
+          "request": {
+            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source_service\": \"AI\",\n  \"source_type\": \"CHAT_MESSAGE\",\n  \"source_id\": \"msg_123\",\n  \"feedback_type\": \"HELPFUL\",\n  \"rating\": 5,\n  \"comment\": \"Gia sư giải thích rất dễ hiểu và có nhiều ví dụ thực tế!\",\n  \"response_quality_tags\": [\"ACCURATE\", \"HELPFUL\"]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/ai/feedback",
+              "host": ["{{base_url}}"],
+              "path": ["ai", "feedback"]
+            }
+          }
+        }
+      ]
     }
   ]
 }
