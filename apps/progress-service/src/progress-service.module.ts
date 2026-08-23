@@ -6,10 +6,10 @@ import { ProgressServiceService } from '@apps/progress-service/src/progress-serv
 import { configOptions } from '@libs/config/configuration';
 import { PROGRESS_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
+import { RabbitMQModule, RedisModule } from '@libs/common/src';
 
 import { UserCourseProgress, UserCourseProgressSchema } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserLessonRecord, UserLessonRecordSchema } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
-import { UserXpLog, UserXpLogSchema } from '@apps/progress-service/src/schemas/user-xp-log.schema';
 
 @Module({
   imports: [
@@ -27,8 +27,9 @@ import { UserXpLog, UserXpLogSchema } from '@apps/progress-service/src/schemas/u
     MongooseModule.forFeature([
       { name: UserCourseProgress.name, schema: UserCourseProgressSchema },
       { name: UserLessonRecord.name, schema: UserLessonRecordSchema },
-      { name: UserXpLog.name, schema: UserXpLogSchema },
     ]),
+    RedisModule,
+    RabbitMQModule,
   ],
   controllers: [ProgressServiceController],
   providers: [

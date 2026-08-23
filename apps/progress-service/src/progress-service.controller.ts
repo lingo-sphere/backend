@@ -24,10 +24,4 @@ export class ProgressServiceController {
   async getUserProgress(@Param('userId') userId: string) {
     return this.progressServiceService.getUserProgress(userId);
   }
-
-  @ResponseMessage('Lấy nhật ký XP thành công')
-  @Get('xp-logs/:userId')
-  async getUserXpLogs(@Param('userId') userId: string) {
-    return this.progressServiceService.getUserXpLogs(userId);
-  }
 }

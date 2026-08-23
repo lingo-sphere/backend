@@ -1,0 +1,112 @@
+Project Course_Service_DB {
+  database_type: 'MongoDB'
+}
+
+// ============================================================
+// CORE COURSE TABLES
+// ============================================================
+
+Table courses {
+  id varchar [pk, note: 'BSON ObjectId']
+  title varchar [not null]
+  slug varchar [not null, unique]
+  description text
+  thumbnail_url varchar
+  target_score int [note: '300, 500, 750, 900+']
+  category varchar [not null, note: 'TOEIC_LISTENING, TOEIC_READING, GRAMMAR, VOCABULARY']
+  level varchar [note: 'BEGINNER, INTERMEDIATE, ADVANCED']
+  total_modules int [default: 0]
+  total_lessons int [default: 0]
+  price decimal [default: 0]
+  is_published boolean [default: false]
+  author_id varchar [note: 'ID của Instructor/User Service']
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    slug
+    category
+    target_score
+    author_id
+  }
+}
+
+Table course_modules {
+  id varchar [pk, note: 'BSON ObjectId']
+  course_id varchar [not null, ref: > courses.id]
+  title varchar [not null]
+  description text
+  order_index int [not null]
+  is_free_preview boolean [default: false]
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    (course_id, order_index)
+  }
+}
+
+Table course_lessons {
+  id varchar [pk, note: 'BSON ObjectId']
+  module_id varchar [not null, ref: > course_modules.id]
+  course_id varchar [not null, ref: > courses.id]
+  title varchar [not null]
+  lesson_type varchar [not null, note: 'VIDEO, READING, FLASHCARD, PRACTICE_QUIZ']
+  content_html text
+  video_url varchar
+  duration_seconds int [default: 0]
+  order_index int [not null]
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    (module_id, order_index)
+    course_id
+  }
+}
+
+Table lesson_questions {
+  id varchar [pk, note: 'BSON ObjectId']
+  lesson_id varchar [not null, ref: > course_lessons.id]
+  question_type varchar [not null, note: 'MULTIPLE_CHOICE, FILL_IN_BLANK, AUDIO_LISTENING']
+  audio_url varchar
+  image_url varchar
+  prompt text [not null]
+  options json [not null, note: 'Array: [{ key: "A", text: "..." }]']
+  correct_option varchar [not null, note: 'A, B, C, D']
+  explanation text
+  order_index int [default: 1]
+
+  Indexes {
+    (lesson_id, order_index)
+  }
+}
+
+// ============================================================
+// INTERNAL REFERENCES
+// ============================================================
+
+Ref: course_modules.course_id > courses.id
+Ref: course_lessons.module_id > course_modules.id
+Ref: course_lessons.course_id > courses.id
+Ref: lesson_questions.lesson_id > course_lessons.id
+
+// ============================================================
+// CROSS-SERVICE REFERENCES (documentation only)
+// ============================================================
+
+// -> Media Service:
+//    courses.thumbnail_url -> media_files.id
+//    course_lessons.video_url -> media_files.id
+//    lesson_questions.audio_url -> media_files.id
+//
+// -> Progress Service:
+//    Tiến độ học tập và ghi nhận bài học được quản lý độc lập bởi:
+//    - progress-service.dbml (user_course_progress, user_lesson_records)
+//
+// -> User Service:
+//    courses.author_id -> user_profiles.user_id
+//
+// -> Notification Service:
+//    Khi có các sự kiện sau, gửi notification:
+//      - COURSE_ENROLLED: Đã đăng ký khóa học
+//      - LESSON_AVAILABLE: Bài học mới đã sẵn sàng
+//      - COURSE_COMPLETED: Hoàn thành khóa học

@@ -1,0 +1,580 @@
+Project User_Service_DB {
+  database_type: 'MongoDB'
+}
+
+// ============================================================
+// CORE USER TABLES
+// ============================================================
+
+Table user_profiles {
+  user_id varchar [pk, note: 'ID của User, đồng bộ từ Auth Service']
+  email varchar [not null, unique]
+  full_name varchar [not null]
+  avatar_url varchar
+  phone_number varchar
+  gender varchar [note: 'MALE, FEMALE, OTHER']
+  date_of_birth date
+  target_toeic_score int [default: 650, note: 'Mục tiêu: 450, 650, 750, 990']
+  current_estimated_score int [default: 0]
+  learning_goal_minutes_per_day int [default: 20]
+  bio text
+  status varchar [default: 'ACTIVE']
+
+  // Subscription shortcuts (denormalized for quick access)
+  is_premium boolean [default: false]
+  current_subscription_id varchar
+  current_plan_slug varchar [note: 'Sync với AI Service - ví dụ: free, premium, premium_plus']
+
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+}
+
+// ============================================================
+// GAMIFICATION (ISSUE 1: GỘP STREAK TỪ MỌI NGUỒN)
+// ============================================================
+
+Table user_gamifications {
+  user_id varchar [pk, ref: - user_profiles.user_id]
+  total_xp int [default: 0]
+  level int [default: 1]
+  current_streak int [default: 0, note: 'Số ngày học liên tiếp - TẬP TRUNG từ Vocabulary + Practice']
+  longest_streak int [default: 0]
+  gems int [default: 0]
+  last_active_date date
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    total_xp
+    current_streak
+  }
+}
+
+// ============================================================
+// ACHIEVEMENTS (ISSUE 2: CHUYỂN TỪ PRACTICE SERVICE)
+// ============================================================
+
+Table achievements {
+  id varchar [pk]
+  name_en varchar [not null]
+  name_vi varchar [not null]
+  description_en text
+  description_vi text
+  achievement_type varchar [not null, note: 'STREAK, MASTERY, COMPLETION, SCORE, PRACTICE']
+  icon_url varchar
+  badge_color varchar
+  xp_reward int [default: 0]
+  gem_reward int [default: 0]
+  rarity varchar [note: 'COMMON, RARE, EPIC, LEGENDARY']
+  display_order int
+  criteria json [not null, note: '{ type: "streak", value: 7 }']
+  is_active boolean [default: true]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table user_achievements {
+  id varchar [pk]
+  user_id varchar [not null]
+  achievement_id varchar [not null, ref: > achievements.id]
+  progress_current int [default: 0]
+  progress_target int
+  progress_percent float [default: 0]
+  status varchar [not null, note: 'IN_PROGRESS, UNLOCKED']
+  xp_earned int [default: 0]
+  gems_earned int [default: 0]
+  unlocked_at timestamp
+  created_at timestamp
+
+  Indexes {
+    (user_id, achievement_id) [unique]
+    user_id
+    achievement_id
+  }
+}
+
+// ============================================================
+// DAILY GOALS (ISSUE 5: TẬP TRUNG TẠI USER SERVICE)
+// ============================================================
+
+Table user_daily_goals {
+  id varchar [pk]
+  user_id varchar [not null]
+  date date [not null]
+  goal_type varchar [not null, note: 'XP, TIME, PRACTICE, STREAK, CUSTOM']
+  target_value int [not null]
+  current_value int [default: 0]
+  progress_percent float [default: 0]
+  status varchar [default: 'IN_PROGRESS', note: 'IN_PROGRESS, COMPLETED, SKIPPED']
+  completed_at timestamp
+  created_at timestamp
+
+  Indexes {
+    (user_id, date, goal_type) [unique]
+    user_id
+    date
+  }
+}
+
+// ============================================================
+// DAILY ACTIVITIES (ISSUE 5: CHUYỂN TỪ PROGRESS SERVICE)
+// ============================================================
+
+Table user_daily_activities {
+  id varchar [pk]
+  user_id varchar [not null]
+  activity_date date [not null]
+  xp_gained int [default: 0]
+  minutes_spent int [default: 0]
+  lessons_completed_count int [default: 0]
+  practice_questions_count int [default: 0]
+  vocabulary_reviewed_count int [default: 0]
+  exams_completed_count int [default: 0]
+  streak_updated boolean [default: false]
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    (user_id, activity_date) [unique]
+    activity_date
+  }
+}
+
+// ============================================================
+// XP LOGS (ISSUE 5: CHUYỂN TỪ PROGRESS SERVICE)
+// ============================================================
+
+Table user_xp_logs {
+  id varchar [pk]
+  user_id varchar [not null]
+  amount int [not null]
+  source varchar [not null, note: 'LESSON_COMPLETE, PRACTICE_COMPLETE, DAILY_STREAK, ACHIEVEMENT, EXAM_PASS']
+  source_id varchar [note: 'lesson_id, practice_id, exam_id, achievement_id']
+  description varchar
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id
+    created_at
+    source
+  }
+}
+
+// ============================================================
+// USER SETTINGS
+// ============================================================
+
+Table user_settings {
+  user_id varchar [pk, ref: - user_profiles.user_id]
+  reminder_time varchar [default: '20:00']
+  is_email_notification_enabled boolean [default: true]
+  is_push_notification_enabled boolean [default: true]
+  sound_effects_enabled boolean [default: true]
+  dark_mode_enabled boolean [default: false]
+  updated_at timestamp [default: `now()`]
+}
+
+// ============================================================
+// SUBSCRIPTION & BILLING
+// ============================================================
+
+Table subscription_plans {
+  id varchar [pk]
+  name_en varchar [not null, note: 'Free, Basic, Premium, Premium Plus']
+  name_vi varchar [not null, note: 'Miễn phí, Cơ bản, Trả phí, Premium Plus']
+  slug varchar [not null, unique, note: 'free, basic, premium, premium_plus']
+
+  // Plan type (cho AI Service sync)
+  plan_type varchar [not null, note: 'FREE, BASIC, PREMIUM, PREMIUM_PLUS, ENTERPRISE']
+  tier int [default: 0, note: 'Thứ tự ưu tiên: 0=free, 1=basic, 2=premium, 3=premium_plus']
+
+  // Pricing - chi phí theo thời hạn
+  price_monthly float [note: 'Giá 1 tháng']
+  price_quarterly float [note: 'Giá 3 tháng']
+  price_semi_annual float [note: 'Giá 6 tháng']
+  price_yearly float [note: 'Giá 1 năm']
+  price_lifetime float [note: 'Giá vĩnh viễn']
+
+  currency varchar [default: 'VND']
+
+  // ========== AI EVALUATION QUOTAS ==========
+  ai_evaluation_quota_monthly int [default: 0, note: 'Số lượt AI đánh giá Speaking/Writing mỗi tháng']
+  ai_evaluation_quota_total int [default: 0, note: 'Lifetime AI evaluation quota (0 = unlimited)']
+  ai_evaluation_unlimited boolean [default: false, note: 'True = không giới hạn evaluation']
+
+  // ========== AI TRANSLATION QUOTAS ==========
+  ai_translation_quota_monthly int [default: 0, note: 'Số lượt dịch thuật mỗi tháng']
+  ai_translation_quota_total int [default: 0, note: '0 = unlimited']
+  ai_translation_unlimited boolean [default: false]
+
+  // ========== AI CHAT/TUTOR QUOTAS ==========
+  ai_chat_quota_monthly int [default: 0, note: 'Số messages chat/tutor mỗi tháng']
+  ai_chat_messages_per_session int [default: 20, note: 'Giới hạn messages trong 1 session']
+  ai_chat_unlimited boolean [default: false]
+
+  // ========== AI RAG QUOTAS ==========
+  ai_rag_quota_monthly int [default: 0]
+  ai_rag_unlimited boolean [default: false]
+
+  // ========== CONTENT ACCESS LIMITS ==========
+  max_flashcard_decks int [default: 3, note: 'Số deck flashcard tối đa được tạo']
+  max_notes_limit int [default: 50, note: 'Giới hạn số ghi chú']
+  max_custom_vocabulary int [default: 100, note: 'Số từ vựng tự thêm tối đa']
+
+  // ========== PREMIUM FEATURES (boolean flags) ==========
+  is_premium boolean [default: false]
+
+  // AI Features
+  has_ai_learning_tracking boolean [default: false, note: 'Theo dõi & cá nhân hóa học tập bằng AI']
+  has_ai_evaluation boolean [default: false, note: 'AI đánh giá Speaking/Writing']
+  has_ai_translation boolean [default: false, note: 'AI dịch thuật nâng cao']
+  has_ai_chat boolean [default: false, note: 'AI Chat/Tutor']
+  has_ai_tutor boolean [default: false, note: 'AI Tutor cá nhân']
+  has_ai_rag boolean [default: false, note: 'AI RAG - tìm kiếm ngữ cảnh']
+
+  // Content Access
+  has_full_toeic_access boolean [default: false, note: 'Mở khóa toàn bộ đề thi TOEIC']
+  has_full_topic_access boolean [default: false, note: 'Mở khóa toàn bộ topic']
+  has_full_deck_access boolean [default: false, note: 'Mở khóa toàn bộ deck từ vựng có sẵn']
+  has_full_grammar_access boolean [default: false, note: 'Mở khóa toàn bộ ngữ pháp nâng cao']
+
+  // Support & Experience
+  has_priority_support boolean [default: false, note: 'Hỗ trợ ưu tiên']
+  has_ad_free boolean [default: false, note: 'Không quảng cáo']
+  has_offline_mode boolean [default: false, note: 'Chế độ offline']
+  has_export_data boolean [default: false, note: 'Xuất dữ liệu học tập']
+
+  // Subscription Duration Options (available durations for this plan)
+  allow_monthly boolean [default: true]
+  allow_quarterly boolean [default: true]
+  allow_semi_annual boolean [default: true]
+  allow_yearly boolean [default: true]
+  allow_lifetime boolean [default: false]
+
+  // Cost limits
+  monthly_ai_cost_limit_usd float [default: 0, note: 'Giới hạn chi phí AI USD/tháng (0 = unlimited)']
+  allow_ai_overage boolean [default: false, note: 'Cho phép vượt quá giới hạn AI cost']
+  ai_overage_rate_usd_per_token float [default: 0]
+
+  // Plan metadata
+  is_active boolean [default: true]
+  is_featured boolean [default: false]
+  display_order int [default: 0]
+  created_at timestamp
+  updated_at timestamp
+
+  Indexes {
+    slug [unique]
+    is_premium
+    plan_type
+    tier
+  }
+}
+
+Table user_subscriptions {
+  id varchar [pk]
+  user_id varchar [not null, ref: - user_profiles.user_id]
+
+  // Current subscription
+  plan_id varchar [not null, ref: > subscription_plans.id]
+  billing_cycle varchar [not null, note: 'MONTHLY, QUARTERLY, SEMI_ANNUAL, YEARLY, LIFETIME']
+
+  // Pricing
+  price_paid float [not null]
+
+  // Status & Duration
+  status varchar [not null, default: 'ACTIVE', note: 'ACTIVE, CANCELLED, EXPIRED, PAUSED, PENDING']
+  started_at timestamp [not null]
+  expires_at timestamp [note: 'NULL nếu LIFETIME']
+  cancelled_at timestamp
+
+  // Auto-renew
+  auto_renew boolean [default: true]
+
+  // Payment
+  payment_method varchar
+  payment_id varchar
+
+  // ========== AI Usage tracking ==========
+  // Sync với AI Service ai_user_quotas
+  ai_evaluations_used_this_period int [default: 0]
+  ai_evaluations_used_total int [default: 0]
+  ai_translations_used_this_period int [default: 0]
+  ai_translations_used_total int [default: 0]
+  ai_chat_messages_used_this_period int [default: 0]
+
+  // AI Quota limits (snapshot from plan at subscription time)
+  ai_evaluation_quota_period int [default: 0]
+  ai_evaluation_quota_total int [default: 0]
+  ai_translation_quota_period int [default: 0]
+  ai_translation_quota_total int [default: 0]
+  ai_chat_quota_period int [default: 0]
+  ai_chat_unlimited boolean [default: false]
+  ai_evaluation_unlimited boolean [default: false]
+  ai_translation_unlimited boolean [default: false]
+
+  // Quota snapshot at subscription time
+  quota_snapshot json [note: 'Lưu đầy đủ quota limits tại thời điểm subscribe']
+
+  // Next billing
+  next_billing_at timestamp
+  next_billing_amount float
+
+  // Metadata
+  metadata json
+  created_at timestamp
+  updated_at timestamp
+
+  Indexes {
+    user_id [unique]
+    status
+    expires_at
+    plan_id
+  }
+}
+
+Table subscription_history {
+  id varchar [pk]
+  user_id varchar [not null]
+  subscription_id varchar [ref: > user_subscriptions.id]
+
+  // Action
+  action_type varchar [not null, note: 'START, UPGRADE, DOWNGRADE, CANCEL, RENEW, EXPIRE']
+
+  // Plan changes
+  from_plan_id varchar
+  to_plan_id varchar
+  from_plan_type varchar
+  to_plan_type varchar
+
+  // Billing
+  price_paid float
+  billing_cycle varchar
+
+  // Quota changes (AI quotas)
+  quota_before json [note: 'AI quotas trước thay đổi']
+  quota_after json [note: 'AI quotas sau thay đổi']
+  evaluation_quota_before int
+  evaluation_quota_after int
+  translation_quota_before int
+  translation_quota_after int
+  chat_quota_before int
+  chat_quota_after int
+
+  // Payment
+  reason varchar
+  payment_id varchar
+  payment_status varchar
+
+  metadata json
+  created_at timestamp
+
+  Indexes {
+    user_id
+    created_at
+    action_type
+  }
+}
+
+// ============================================================
+// SUBSCRIPTION EVENTS (FOR AI SERVICE SYNC)
+// ============================================================
+
+Table subscription_events {
+  id varchar [pk]
+  user_id varchar [not null]
+  subscription_id varchar
+
+  // Event type
+  event_type varchar [not null, note: 'CREATED, RENEWED, UPGRADED, DOWNGRADED, CANCELLED, EXPIRED, PAUSED, RESUMED']
+
+  // Plan info
+  plan_id varchar
+  plan_slug varchar
+  plan_type varchar [note: 'FREE, BASIC, PREMIUM, PREMIUM_PLUS']
+
+  // Previous plan (for upgrades/downgrades)
+  previous_plan_id varchar
+  previous_plan_slug varchar
+  previous_plan_type varchar
+
+  // Status
+  is_premium boolean [not null]
+
+  // AI Quota snapshot at event time
+  ai_quotas_snapshot json [note: 'Snapshot JSON chứa: evaluation_quota_monthly, evaluation_quota_total, translation_quota_monthly, translation_quota_total, chat_quota_monthly, has_ai_evaluation, has_ai_translation, has_ai_chat, has_ai_tutor']
+
+  // Effective dates
+  effective_at timestamp [not null]
+  expires_at timestamp
+
+  // Sync status
+  synced_to_ai_service boolean [default: false]
+  synced_to_ai_at timestamp
+  sync_error varchar
+
+  // Event data
+  triggered_by varchar [note: 'USER, SYSTEM, ADMIN, PAYMENT_GATEWAY']
+  metadata json
+
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id
+    event_type
+    plan_type
+    is_premium
+    synced_to_ai_service
+    created_at
+    (user_id, created_at)
+  }
+}
+
+// ============================================================
+// USER NOTES
+// ============================================================
+// Lưu trữ các ghi chú cá nhân của người dùng trong quá trình học tập
+// Mỗi ghi chú có thể liên kết đến một đối tượng học tập cụ thể
+// target_type xác định loại nội dung được ghi chú
+// target_id lưu ID của đối tượng tương ứng tại Service sở hữu dữ liệu
+// Do các đối tượng thuộc nhiều Service khác nhau nên không tạo khóa ngoại trực tiếp
+
+Table user_notes {
+  id varchar [pk]
+  user_id varchar [not null]
+  title varchar
+  content text [not null]
+  target_type varchar [not null, note: 'VOCABULARY, GRAMMAR, IPA, PRACTICE_QUESTION, LISTENING_SEGMENT, SPEAKING_EXERCISE, WRITING_EXERCISE']
+  target_id varchar [not null]
+  is_pinned boolean [default: false]
+  status varchar [default: 'ACTIVE', note: 'ACTIVE, ARCHIVED, DELETED']
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id
+    target_type
+    target_id
+    (user_id, target_type)
+    (user_id, target_type, target_id)
+  }
+}
+
+// ============================================================
+// INTERNAL REFERENCES
+// ============================================================
+
+// Note: Foreign key references đã được định nghĩa trong table definitions
+// - user_gamifications.user_id -> user_profiles.user_id
+// - user_settings.user_id -> user_profiles.user_id
+// - user_achievements.achievement_id -> achievements.id
+// - user_subscriptions.user_id -> user_profiles.user_id
+// - user_subscriptions.plan_id -> subscription_plans.id
+// - subscription_history.subscription_id -> user_subscriptions.id
+
+// ============================================================
+// CROSS-SERVICE REFERENCES (documentation only)
+// ============================================================
+
+// -> Auth Service:
+//    user_profiles.user_id -> auth_accounts.user_id
+//
+// -> Course Service:
+//    user_xp_logs.source_id -> course_lessons.id (LESSON_COMPLETE)
+//
+// -> Practice Service:
+//    user_xp_logs.source_id -> practice_sessions.id (PRACTICE_COMPLETE)
+//
+// -> Exam Service:
+//    user_xp_logs.source_id -> exam_attempts.id (EXAM_PASS)
+//    Kiểm tra has_full_toeic_access để mở khóa đề thi
+//
+// -> Vocabulary Service:
+//    Gửi event về đây khi hoàn thành vocabulary review để cập nhật streak/XP
+//    Kiểm tra has_full_topic_access, has_full_deck_access để mở khóa content
+//
+// -> Media Service:
+//    Audio files, video files cho các nội dung học tập
+//    KHÔNG còn quản lý subscription (đã chuyển về User Service)
+//
+// -> AI Service:
+//    subscription_events - Event bus để sync với AI Service
+//    subscription_plans - AI Service sync plan quotas từ đây
+//    user_subscriptions - AI Service tham chiếu expires_at để check active subscription
+//
+//    AI Service sync mechanism:
+//      1. User Service emit event -> subscription_events khi có thay đổi
+//      2. AI Service nhận event và update ai_user_quotas
+//      3. Hoặc AI Service polling subscription_events định kỳ
+//
+//    Các trường sync cần thiết:
+//      - subscription_plans: Tất cả ai_*_quota fields
+//      - user_subscriptions: ai_*_used_* fields, expires_at
+//      - subscription_events: ai_quotas_snapshot, plan_type
+//
+// -> Notification Service:
+//    Khi có các sự kiện sau, gửi notification:
+//      - STREAK_REMINDER: Nhắc nhở streak hàng ngày
+//      - STREAK_BROKEN: Streak bị gián đoạn
+//      - STREAK_MILESTONE: Đạt streak 7, 30, 100 ngày
+//      - DAILY_GOAL_REMINDER: Nhắc nhở mục tiêu hàng ngày
+//      - DAILY_GOAL_COMPLETED: Hoàn thành mục tiêu hàng ngày
+//      - LEVEL_UP: Lên level mới
+//      - XP_MILESTONE: Đạt mốc XP
+//      - ACHIEVEMENT_UNLOCKED: Mở khóa thành tựu
+//      - GEM_EARNED: Nhận được gem
+//      - SUBSCRIPTION_CREATED/RENEWED/EXPIRED: Subscription thay đổi
+//      - PAYMENT_SUCCESS/FAILED: Thanh toán
+//
+//    Notification types:
+//      notification_category = USER, GAMIFICATION, SUBSCRIPTION
+//
+// -> User Notes References:
+//    user_notes.target_type & target_id có thể tham chiếu tới:
+//      - Vocabulary Service: VOCABULARY -> lexical_items.id
+//      - Vocabulary Service: GRAMMAR -> grammar_points.id
+//      - Vocabulary Service: IPA -> ipa_symbols.id
+//      - Practice Service: PRACTICE_QUESTION -> practice_questions.id
+//      - Listening Service: LISTENING_SEGMENT -> listening_segments.id
+//      - Practice Service: SPEAKING_EXERCISE -> speaking_exercises.id
+//      - Practice Service: WRITING_EXERCISE -> writing_exercises.id
+
+// ============================================================
+// ĐÃ THÊM MỚI:
+// ============================================================
+/*
+1. subscription_plans - MỞ RỘNG:
+   - Thêm plan_type, tier (cho AI Service sync)
+   - Thêm đầy đủ AI quotas: evaluation, translation, chat, rag
+   - Thêm feature flags: has_ai_evaluation, has_ai_translation, has_ai_chat, has_ai_tutor, has_ai_rag
+   - Thêm content access flags: has_full_grammar_access
+   - Thêm cost limits: monthly_ai_cost_limit_usd, allow_ai_overage, ai_overage_rate_usd_per_token
+
+2. user_subscriptions - MỞ RỘNG:
+   - Thêm AI usage tracking: ai_translations_used_*, ai_chat_messages_used_this_period
+   - Thêm AI quota limits snapshot: ai_*_quota_* fields
+   - Thêm unlimited flags: ai_*_unlimited
+
+3. subscription_history - MỞ RỘNG:
+   - Thêm plan_type fields: from_plan_type, to_plan_type
+   - Thêm quota changes: quota_before, quota_after
+   - Thêm AI quota specific fields: evaluation_quota_*, translation_quota_*, chat_quota_*
+
+4. subscription_events - MỚI:
+   - Event bus cho AI Service sync
+   - Chứa ai_quotas_snapshot
+   - Track sync status với AI Service
+
+5. user_profiles - MỞ RỘNG:
+   - Thêm current_plan_slug (denormalized cho quick access)
+*/
+
+// ============================================================
+// AI SERVICE SYNC ARCHITECTURE
+// ============================================================
+// AI Service Sync Flow:
+// 1. User Service emit event -> subscription_events khi co thay doi subscription
+// 2. AI Service nhan event va cap nhat ai_user_quotas
+// 3. Hoac AI Service polling subscription_events dinh ky
+//
+// Key Tables for Sync:
+// - User Service: subscription_plans, user_subscriptions, subscription_events
+// - AI Service: ai_user_quotas, ai_premium_access_logs, ai_quota_alerts

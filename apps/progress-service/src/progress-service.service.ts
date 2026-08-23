@@ -1,17 +1,18 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { RabbitMQService } from '@libs/common/src';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserLessonRecord, UserLessonRecordModel } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
-import { UserXpLog, UserXpLogDocument } from '@apps/progress-service/src/schemas/user-xp-log.schema';
 import { CompleteLessonDto, EnrollCourseDto } from '@apps/progress-service/src/dto/progress.dto';
 
 @Injectable()
 export class ProgressServiceService {
+  private readonly logger = new Logger(ProgressServiceService.name);
+
   constructor(
     @InjectModel(UserCourseProgress.name) private readonly courseProgressModel: UserCourseProgressModel,
     @InjectModel(UserLessonRecord.name) private readonly lessonRecordModel: UserLessonRecordModel,
-    @InjectModel(UserXpLog.name) private readonly xpLogModel: Model<UserXpLogDocument>,
+    private readonly rabbitMQService: RabbitMQService,
   ) {}
 
   async enrollCourse(userId: string, dto: EnrollCourseDto) {
@@ -65,12 +66,17 @@ export class ProgressServiceService {
         await progress.save();
       }
 
-      await this.xpLogModel.create({
+      // Phát sự kiện LESSON_COMPLETED sang User Service để cộng XP & chuỗi Streak
+      await this.rabbitMQService.publish('user_queue', {
+        event: 'LESSON_COMPLETED',
         user_id: userId,
-        amount: 20,
-        source: 'LESSON_COMPLETE',
-        description: `Completed lesson: ${dto.lesson_id}`,
+        course_id: dto.course_id,
+        lesson_id: dto.lesson_id,
+        xp_earned: 20,
+        duration_seconds: dto.time_spent_seconds || 0,
       });
+
+      this.logger.log(`📢 Đã gửi sự kiện hoàn thành bài học: User [${userId}], Lesson [${dto.lesson_id}], +20 XP`);
     }
 
     return record;
@@ -78,9 +84,5 @@ export class ProgressServiceService {
 
   async getUserProgress(userId: string) {
     return this.courseProgressModel.find({ user_id: userId }).exec();
-  }
-
-  async getUserXpLogs(userId: string) {
-    return this.xpLogModel.find({ user_id: userId }).sort({ created_at: -1 }).exec();
   }
 }

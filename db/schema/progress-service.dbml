@@ -1,0 +1,95 @@
+// LINGOSPHERE - PROGRESS SERVICE
+// Phuc vu: Theo doi tien do hoc tap, ghi danh khoa hoc, lich su hoan thanh bai hoc
+// ARCHITECTURE:
+//   - Progress Service chi quan ly tien do khoa hoc (Course Progress & Lesson Records)
+//   - KHONG luu XP hay Gamification truc tiep (User Service la Single Source of Truth)
+//   - Phat su kien RabbitMQ (user_queue) sang User Service khi hoan thanh bai hoc de cong XP & cap nhat Streak
+
+Project Progress_Service_DB {
+  database_type: 'MongoDB'
+}
+
+// ============================================================
+// CORE PROGRESS TABLES
+// ============================================================
+
+Table user_course_progress {
+  id varchar [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, note: 'ID nguoi dung tu User Service']
+  course_id varchar [not null, note: 'ID khoa hoc tu Course Service']
+  enrolled_at timestamp [default: `now()`]
+  completed_lessons_count int [default: 0]
+  total_lessons_count int [not null]
+  progress_percentage int [default: 0, note: '(completed / total) * 100']
+  status varchar [default: 'IN_PROGRESS', note: 'IN_PROGRESS, COMPLETED, ARCHIVED']
+  last_accessed_at timestamp [default: `now()`]
+  completed_at timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    (user_id, course_id) [unique]
+    user_id
+    course_id
+    status
+  }
+}
+
+Table user_lesson_records {
+  id varchar [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, note: 'ID nguoi dung tu User Service']
+  course_id varchar [not null, note: 'ID khoa hoc tu Course Service']
+  lesson_id varchar [not null, note: 'ID bai hoc tu Course Service']
+  is_completed boolean [default: false]
+  score int [default: 100, note: 'Diem so dat duoc trong bai quiz/lesson']
+  time_spent_seconds int [default: 0]
+  completed_at timestamp [default: `now()`]
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    (user_id, lesson_id) [unique]
+    (user_id, course_id)
+    user_id
+    lesson_id
+  }
+}
+
+// ============================================================
+// INTERNAL REFERENCES
+// ============================================================
+
+Ref: user_course_progress.user_id < user_lesson_records.user_id
+
+// ============================================================
+// CROSS-SERVICE REFERENCES (documentation only)
+// ============================================================
+
+// -> User Service:
+//    user_course_progress.user_id -> user_profiles.user_id
+//    user_lesson_records.user_id -> user_profiles.user_id
+//
+//    KHI HOAN THANH BAI HOC (completeLesson):
+//      Phat event sang RabbitMQ `user_queue`:
+//        {
+//          "event": "LESSON_COMPLETED",
+//          "user_id": user_id,
+//          "course_id": course_id,
+//          "lesson_id": lesson_id,
+//          "xp_earned": 20,
+//          "duration_seconds": time_spent_seconds
+//        }
+//      User Service se tu dong:
+//        - Cong +20 XP vao user_xp_logs
+//        - Cap nhat chuoi Streak trong user_gamifications
+//        - Tang lessons_completed_count trong user_daily_activities
+//        - Kiem tra mo khoa Achievements
+//
+// -> Course Service:
+//    user_course_progress.course_id -> courses.id
+//    user_lesson_records.course_id -> courses.id
+//    user_lesson_records.lesson_id -> course_lessons.id
+//
+// -> Notification Service:
+//    Khi hoan thanh khoa hoc (progress = 100%), gui notification:
+//      - COURSE_COMPLETED: Chuc mung hoan thanh khoa hoc
+//      - COURSE_CERTIFICATE_READY: Cap chung chi khoa hoc

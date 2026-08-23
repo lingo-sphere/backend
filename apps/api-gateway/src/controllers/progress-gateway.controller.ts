@@ -23,10 +23,4 @@ export class ProgressGatewayController {
   async getMyProgress(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${user.user_id}`, undefined, headers);
   }
-
-  @ResponseMessage('Lấy nhật ký XP thành công')
-  @Get('xp-logs')
-  async getMyXpLogs(@User() user: IUser, @Headers() headers: any) {
-    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/xp-logs/${user.user_id}`, undefined, headers);
-  }
 }
