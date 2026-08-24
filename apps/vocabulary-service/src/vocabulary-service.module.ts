@@ -6,10 +6,27 @@ import { VocabularyServiceService } from '@apps/vocabulary-service/src/vocabular
 import { configOptions } from '@libs/config/configuration';
 import { VOCABULARY_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
+import { RabbitMQModule, RedisModule } from '@libs/common/src';
 
+// Schemas
 import { LexicalItem, LexicalItemSchema } from '@apps/vocabulary-service/src/schemas/lexical-item.schema';
 import { Meaning, MeaningSchema } from '@apps/vocabulary-service/src/schemas/meaning.schema';
+import { ExampleSentence, ExampleSentenceSchema } from '@apps/vocabulary-service/src/schemas/example-sentence.schema';
+import { IpaSymbol, IpaSymbolSchema } from '@apps/vocabulary-service/src/schemas/ipa-symbol.schema';
 import { Topic, TopicSchema } from '@apps/vocabulary-service/src/schemas/topic.schema';
+import { LexicalItemTopic, LexicalItemTopicSchema } from '@apps/vocabulary-service/src/schemas/lexical-item-topic.schema';
+import { GrammarPoint, GrammarPointSchema } from '@apps/vocabulary-service/src/schemas/grammar-point.schema';
+import { GrammarExample, GrammarExampleSchema } from '@apps/vocabulary-service/src/schemas/grammar-example.schema';
+import { FlashcardDeck, FlashcardDeckSchema } from '@apps/vocabulary-service/src/schemas/flashcard-deck.schema';
+import { Flashcard, FlashcardSchema } from '@apps/vocabulary-service/src/schemas/flashcard.schema';
+import { FlashcardDeckCategory, FlashcardDeckCategorySchema } from '@apps/vocabulary-service/src/schemas/flashcard-deck-category.schema';
+import { FlashcardDeckEnrollment, FlashcardDeckEnrollmentSchema } from '@apps/vocabulary-service/src/schemas/flashcard-deck-enrollment.schema';
+import { UserVocabularyProgress, UserVocabularyProgressSchema } from '@apps/vocabulary-service/src/schemas/user-vocabulary-progress.schema';
+import { ReviewSession, ReviewSessionSchema } from '@apps/vocabulary-service/src/schemas/review-session.schema';
+import { ReviewSessionItem, ReviewSessionItemSchema } from '@apps/vocabulary-service/src/schemas/review-session-item.schema';
+import { LexicalItemRelation, LexicalItemRelationSchema } from '@apps/vocabulary-service/src/schemas/lexical-item-relation.schema';
+import { VocabularySearchHistory, VocabularySearchHistorySchema } from '@apps/vocabulary-service/src/schemas/vocabulary-search-history.schema';
+import { UserLearningSetting, UserLearningSettingSchema } from '@apps/vocabulary-service/src/schemas/user-learning-setting.schema';
 
 @Module({
   imports: [
@@ -27,8 +44,25 @@ import { Topic, TopicSchema } from '@apps/vocabulary-service/src/schemas/topic.s
     MongooseModule.forFeature([
       { name: LexicalItem.name, schema: LexicalItemSchema },
       { name: Meaning.name, schema: MeaningSchema },
+      { name: ExampleSentence.name, schema: ExampleSentenceSchema },
+      { name: IpaSymbol.name, schema: IpaSymbolSchema },
       { name: Topic.name, schema: TopicSchema },
+      { name: LexicalItemTopic.name, schema: LexicalItemTopicSchema },
+      { name: GrammarPoint.name, schema: GrammarPointSchema },
+      { name: GrammarExample.name, schema: GrammarExampleSchema },
+      { name: FlashcardDeck.name, schema: FlashcardDeckSchema },
+      { name: Flashcard.name, schema: FlashcardSchema },
+      { name: FlashcardDeckCategory.name, schema: FlashcardDeckCategorySchema },
+      { name: FlashcardDeckEnrollment.name, schema: FlashcardDeckEnrollmentSchema },
+      { name: UserVocabularyProgress.name, schema: UserVocabularyProgressSchema },
+      { name: ReviewSession.name, schema: ReviewSessionSchema },
+      { name: ReviewSessionItem.name, schema: ReviewSessionItemSchema },
+      { name: LexicalItemRelation.name, schema: LexicalItemRelationSchema },
+      { name: VocabularySearchHistory.name, schema: VocabularySearchHistorySchema },
+      { name: UserLearningSetting.name, schema: UserLearningSettingSchema },
     ]),
+    RedisModule,
+    RabbitMQModule,
   ],
   controllers: [VocabularyServiceController],
   providers: [

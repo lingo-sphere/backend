@@ -1,0 +1,177 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+
+export interface AiCompletionResult {
+  text: string;
+  json?: any;
+  model: string;
+  tokens_used: number;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  processing_time_ms: number;
+  success: boolean;
+  error?: string;
+}
+
+@Injectable()
+export class AiEngineService {
+  private readonly logger = new Logger(AiEngineService.name);
+  private readonly baseUrl: string;
+  private readonly defaultModel: string;
+
+  constructor(private readonly configService: ConfigService) {
+    this.baseUrl = this.configService.get<string>('ollama.baseUrl') || 'http://localhost:11434';
+    this.defaultModel = this.configService.get<string>('ollama.model') || 'gemma2:2b';
+  }
+
+  interpolatePrompt(template: string, variables: Record<string, any>): string {
+    let result = template;
+    for (const [key, value] of Object.entries(variables)) {
+      const regex = new RegExp(`{{\\s*${key}\\s*}}`, 'g');
+      result = result.replace(regex, typeof value === 'object' ? JSON.stringify(value) : String(value));
+    }
+    return result;
+  }
+
+  estimateTokens(text: string): number {
+    if (!text) return 0;
+    return Math.ceil(text.length / 4);
+  }
+
+  calculateCostUsd(inputTokens: number, outputTokens: number): number {
+    // Ước tính chi phí quy đổi: $0.0015 / 1k input, $0.002 / 1k output
+    return (inputTokens * 0.0000015) + (outputTokens * 0.000002);
+  }
+
+  async generateCompletion(
+    prompt: string,
+    systemPrompt?: string,
+    modelName?: string,
+    options?: { temperature?: number; max_tokens?: number },
+  ): Promise<AiCompletionResult> {
+    const startTime = Date.now();
+    const model = modelName || this.defaultModel;
+    const inputTokens = this.estimateTokens((systemPrompt || '') + prompt);
+
+    try {
+      const fullPrompt = systemPrompt ? `System: ${systemPrompt}\n\nUser: ${prompt}` : prompt;
+
+      const response = await fetch(`${this.baseUrl}/api/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          prompt: fullPrompt,
+          stream: false,
+          options: {
+            temperature: options?.temperature ?? 0.7,
+            num_predict: options?.max_tokens ?? 1024,
+          },
+        }),
+      });
+
+      const processingTime = Date.now() - startTime;
+
+      if (!response.ok) {
+        throw new Error(`Ollama error [${response.status}]: ${response.statusText}`);
+      }
+
+      const data: any = await response.json();
+      const outputText = data.response || '';
+      const outputTokens = data.eval_count || this.estimateTokens(outputText);
+      const totalTokens = (data.prompt_eval_count || inputTokens) + outputTokens;
+
+      // Cố gắng parse JSON nếu output dạng JSON
+      let parsedJson: any = null;
+      try {
+        const jsonMatch = outputText.match(/```(?:json)?\s*([\s\S]*?)\s*```/) || [null, outputText];
+        parsedJson = JSON.parse(jsonMatch[1] || outputText);
+      } catch {}
+
+      return {
+        text: outputText,
+        json: parsedJson,
+        model,
+        tokens_used: totalTokens,
+        input_tokens: data.prompt_eval_count || inputTokens,
+        output_tokens: outputTokens,
+        cost_usd: this.calculateCostUsd(inputTokens, outputTokens),
+        processing_time_ms: processingTime,
+        success: true,
+      };
+    } catch (err: any) {
+      this.logger.error(`AI Completion Error: ${err.message}`);
+      const processingTime = Date.now() - startTime;
+      return {
+        text: '',
+        model,
+        tokens_used: inputTokens,
+        input_tokens: inputTokens,
+        output_tokens: 0,
+        cost_usd: 0,
+        processing_time_ms: processingTime,
+        success: false,
+        error: err.message,
+      };
+    }
+  }
+
+  async generateChatResponse(
+    messages: { role: 'system' | 'user' | 'assistant'; content: string }[],
+    modelName?: string,
+  ): Promise<AiCompletionResult> {
+    const startTime = Date.now();
+    const model = modelName || this.defaultModel;
+    const inputText = messages.map(m => m.content).join(' ');
+    const inputTokens = this.estimateTokens(inputText);
+
+    try {
+      const response = await fetch(`${this.baseUrl}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model,
+          messages,
+          stream: false,
+        }),
+      });
+
+      const processingTime = Date.now() - startTime;
+
+      if (!response.ok) {
+        throw new Error(`Ollama Chat error [${response.status}]: ${response.statusText}`);
+      }
+
+      const data: any = await response.json();
+      const outputText = data.message?.content || '';
+      const outputTokens = data.eval_count || this.estimateTokens(outputText);
+      const totalTokens = (data.prompt_eval_count || inputTokens) + outputTokens;
+
+      return {
+        text: outputText,
+        model,
+        tokens_used: totalTokens,
+        input_tokens: data.prompt_eval_count || inputTokens,
+        output_tokens: outputTokens,
+        cost_usd: this.calculateCostUsd(inputTokens, outputTokens),
+        processing_time_ms: processingTime,
+        success: true,
+      };
+    } catch (err: any) {
+      this.logger.error(`AI Chat Error: ${err.message}`);
+      const processingTime = Date.now() - startTime;
+      return {
+        text: '',
+        model,
+        tokens_used: inputTokens,
+        input_tokens: inputTokens,
+        output_tokens: 0,
+        cost_usd: 0,
+        processing_time_ms: processingTime,
+        success: false,
+        error: err.message,
+      };
+    }
+  }
+}

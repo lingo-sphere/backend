@@ -1,0 +1,63 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Document } from 'mongoose';
+import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
+
+export type IpaSymbolDocument = IpaSymbol & Document;
+export type IpaSymbolModel = SoftDeleteModel<IpaSymbolDocument>;
+
+export enum IpaSymbolType {
+  VOWEL = 'VOWEL',
+  CONSONANT = 'CONSONANT',
+  DIPHTHONG = 'DIPHTHONG',
+}
+
+@Schema({
+  collection: 'ipa_symbols',
+  timestamps: { createdAt: 'created_at', updatedAt: false },
+})
+export class IpaSymbol {
+  @Prop({ required: true, unique: true, index: true })
+  symbol: string; // e.g. /i:/, /æ/, /θ/
+
+  @Prop({ required: true, enum: IpaSymbolType, default: IpaSymbolType.VOWEL, index: true })
+  symbol_type: string;
+
+  @Prop({ required: false })
+  description_en?: string;
+
+  @Prop({ required: false })
+  description_vi?: string;
+
+  @Prop({ required: true })
+  example_word: string; // e.g. "cat"
+
+  @Prop({ required: true })
+  example_word_ipa: string; // e.g. "/kæt/"
+
+  @Prop({ required: false })
+  audio_media_id?: string;
+
+  @Prop({ required: false })
+  audio_url?: string;
+
+  @Prop({ required: false })
+  example_audio_media_id?: string;
+
+  @Prop({ required: false })
+  example_audio_url?: string;
+
+  @Prop({ type: [String], default: [] })
+  related_symbols: string[];
+
+  @Prop({ required: false, default: 'A1' })
+  cefr_min_level?: string;
+
+  @Prop({ default: 'ACTIVE' })
+  status: string;
+
+  @Prop({ default: false })
+  isDeleted?: boolean;
+}
+
+export const IpaSymbolSchema = SchemaFactory.createForClass(IpaSymbol);
+IpaSymbolSchema.plugin(softDeletePlugin);

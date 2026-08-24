@@ -36,7 +36,7 @@ export class AuthServiceController {
 
   @Public()
   @ResponseMessage('Cấp mới Token thành công')
-  @Post('refresh')
+  @Post('refresh-token')
   async refreshToken(
     @Body() dto: RefreshTokenDto,
     @Ip() ip: string,
@@ -66,6 +66,7 @@ export class AuthServiceController {
     return this.authServiceService.resetPassword(dto, ip, userAgent);
   }
 
+  @Public()
   @ResponseMessage('Đăng xuất thành công')
   @Post('logout')
   async logout(

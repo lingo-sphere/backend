@@ -1,15 +1,75 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
-import { AiServiceController } from '@apps/ai-service/src/ai-service.controller';
-import { AiServiceService } from '@apps/ai-service/src/ai-service.service';
 import { configOptions } from '@libs/config/configuration';
 import { AI_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
+import { RedisModule } from '@libs/common/src';
 
+// Schemas
 import { AiModel, AiModelSchema } from '@apps/ai-service/src/schemas/ai-model.schema';
 import { AiPrompt, AiPromptSchema } from '@apps/ai-service/src/schemas/ai-prompt.schema';
-import { AiChatConversation, AiChatConversationSchema } from '@apps/ai-service/src/schemas/ai-chat-conversation.schema';
+import { AiEvaluationResult, AiEvaluationResultSchema } from '@apps/ai-service/src/schemas/ai-evaluation-result.schema';
+import { AiResponseFeedback, AiResponseFeedbackSchema } from '@apps/ai-service/src/schemas/ai-response-feedback.schema';
+import { AiRecommendation, AiRecommendationSchema } from '@apps/ai-service/src/schemas/ai-recommendation.schema';
+import {
+  AiTranslationMemory,
+  AiTranslationMemorySchema,
+  AiTranslationSession,
+  AiTranslationSessionSchema,
+} from '@apps/ai-service/src/schemas/ai-translation.schema';
+import { AiChatSession, AiChatSessionSchema } from '@apps/ai-service/src/schemas/ai-chat-session.schema';
+import { AiChatMessage, AiChatMessageSchema } from '@apps/ai-service/src/schemas/ai-chat-message.schema';
+import { UserLearningProfile, UserLearningProfileSchema } from '@apps/ai-service/src/schemas/user-learning-profile.schema';
+import { UserConversationContext, UserConversationContextSchema } from '@apps/ai-service/src/schemas/user-conversation-context.schema';
+import { AiCache, AiCacheSchema } from '@apps/ai-service/src/schemas/ai-cache.schema';
+import { AiUsageLog, AiUsageLogSchema, AiUsageSummary, AiUsageSummarySchema } from '@apps/ai-service/src/schemas/ai-usage.schema';
+import {
+  AiPremiumAccessLog,
+  AiPremiumAccessLogSchema,
+  AiQuotaAlert,
+  AiQuotaAlertSchema,
+  AiUserQuota,
+  AiUserQuotaSchema,
+} from '@apps/ai-service/src/schemas/ai-user-quota.schema';
+import {
+  AdminAiAudit,
+  AdminAiAuditSchema,
+  AiContentFlag,
+  AiContentFlagSchema,
+  AiError,
+  AiErrorSchema,
+  UserAiInteraction,
+  UserAiInteractionSchema,
+} from '@apps/ai-service/src/schemas/ai-moderation-audit.schema';
+import {
+  AiContextCorpus,
+  AiContextCorpusSchema,
+  AiTrainingBatch,
+  AiTrainingBatchSchema,
+  GrammarEmbedding,
+  GrammarEmbeddingSchema,
+  QdrantCollection,
+  QdrantCollectionSchema,
+  QdrantSyncStatus,
+  QdrantSyncStatusSchema,
+  ToeicEmbedding,
+  ToeicEmbeddingSchema,
+  VocabularyEmbedding,
+  VocabularyEmbeddingSchema,
+} from '@apps/ai-service/src/schemas/ai-rag-embedding.schema';
+
+// Services & Controllers
+import { AiServiceController } from './ai-service.controller';
+import { AiServiceService } from './ai-service.service';
+import { AiEngineService } from './services/ai-engine.service';
+import { AiQuotaService } from './services/ai-quota.service';
+import { AiCacheService } from './services/ai-cache.service';
+import { AiEvaluationService } from './services/ai-evaluation.service';
+import { AiRecommendationService } from './services/ai-recommendation.service';
+import { AiTranslationService } from './services/ai-translation.service';
+import { AiChatService } from './services/ai-chat.service';
+import { AiLearningProfileService } from './services/ai-learning-profile.service';
 
 @Module({
   imports: [
@@ -27,12 +87,46 @@ import { AiChatConversation, AiChatConversationSchema } from '@apps/ai-service/s
     MongooseModule.forFeature([
       { name: AiModel.name, schema: AiModelSchema },
       { name: AiPrompt.name, schema: AiPromptSchema },
-      { name: AiChatConversation.name, schema: AiChatConversationSchema },
+      { name: AiEvaluationResult.name, schema: AiEvaluationResultSchema },
+      { name: AiResponseFeedback.name, schema: AiResponseFeedbackSchema },
+      { name: AiRecommendation.name, schema: AiRecommendationSchema },
+      { name: AiTranslationSession.name, schema: AiTranslationSessionSchema },
+      { name: AiTranslationMemory.name, schema: AiTranslationMemorySchema },
+      { name: AiChatSession.name, schema: AiChatSessionSchema },
+      { name: AiChatMessage.name, schema: AiChatMessageSchema },
+      { name: UserLearningProfile.name, schema: UserLearningProfileSchema },
+      { name: UserConversationContext.name, schema: UserConversationContextSchema },
+      { name: AiCache.name, schema: AiCacheSchema },
+      { name: AiUsageLog.name, schema: AiUsageLogSchema },
+      { name: AiUsageSummary.name, schema: AiUsageSummarySchema },
+      { name: AiUserQuota.name, schema: AiUserQuotaSchema },
+      { name: AiPremiumAccessLog.name, schema: AiPremiumAccessLogSchema },
+      { name: AiQuotaAlert.name, schema: AiQuotaAlertSchema },
+      { name: UserAiInteraction.name, schema: UserAiInteractionSchema },
+      { name: AiContentFlag.name, schema: AiContentFlagSchema },
+      { name: AiError.name, schema: AiErrorSchema },
+      { name: AdminAiAudit.name, schema: AdminAiAuditSchema },
+      { name: QdrantCollection.name, schema: QdrantCollectionSchema },
+      { name: QdrantSyncStatus.name, schema: QdrantSyncStatusSchema },
+      { name: VocabularyEmbedding.name, schema: VocabularyEmbeddingSchema },
+      { name: GrammarEmbedding.name, schema: GrammarEmbeddingSchema },
+      { name: ToeicEmbedding.name, schema: ToeicEmbeddingSchema },
+      { name: AiContextCorpus.name, schema: AiContextCorpusSchema },
+      { name: AiTrainingBatch.name, schema: AiTrainingBatchSchema },
     ]),
+    RedisModule,
   ],
   controllers: [AiServiceController],
   providers: [
     AiServiceService,
+    AiEngineService,
+    AiQuotaService,
+    AiCacheService,
+    AiEvaluationService,
+    AiRecommendationService,
+    AiTranslationService,
+    AiChatService,
+    AiLearningProfileService,
     ConfigService,
     {
       provide: DiscoveryClientService,
@@ -40,6 +134,12 @@ import { AiChatConversation, AiChatConversationSchema } from '@apps/ai-service/s
       inject: [ConfigService],
     },
   ],
-  exports: [AiServiceService],
+  exports: [
+    AiServiceService,
+    AiEngineService,
+    AiQuotaService,
+    AiEvaluationService,
+    AiRecommendationService,
+  ],
 })
 export class AiServiceModule {}

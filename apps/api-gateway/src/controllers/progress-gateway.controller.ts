@@ -1,0 +1,100 @@
+import { Body, Controller, Get, Headers, Param, Post } from '@nestjs/common';
+import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
+import { ResponseMessage, User, IUser } from '@libs/common/src';
+
+@Controller('progress')
+export class ProgressGatewayController {
+  constructor(private readonly apiGatewayService: ApiGatewayService) {}
+
+  @ResponseMessage('Đăng ký khóa học thành công')
+  @Post('enroll')
+  async enrollCourse(
+    @User() user: IUser,
+    @Body() body: any,
+    @Headers() headers: any,
+  ) {
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/enroll/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Thiết lập mốc năng lực ban đầu (Baseline) thành công')
+  @Post('courses/:courseId/baseline')
+  async establishBaseline(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Body() body: any,
+    @Headers() headers: any,
+  ) {
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/baseline/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Lấy chi tiết tiến độ khóa học & các chương thành công')
+  @Get('courses/:courseId/detail')
+  async getCourseProgressDetail(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Headers() headers: any,
+  ) {
+    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${courseId}/detail/${user.user_id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Lấy biểu đồ tăng trưởng năng lực thành công')
+  @Get('courses/:courseId/growth-chart')
+  async getGrowthChart(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Headers() headers: any,
+  ) {
+    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${courseId}/growth-chart/${user.user_id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Nộp bài Challenge Test đầu chương thành công')
+  @Post('courses/:courseId/modules/:moduleId/challenge')
+  async submitModuleChallenge(
+    @Param('courseId') courseId: string,
+    @Param('moduleId') moduleId: string,
+    @User() user: IUser,
+    @Body() body: any,
+    @Headers() headers: any,
+  ) {
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/modules/${moduleId}/challenge/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Nộp bài Post-mini Test cuối chương thành công')
+  @Post('courses/:courseId/modules/:moduleId/post-mini')
+  async submitModulePostMini(
+    @Param('courseId') courseId: string,
+    @Param('moduleId') moduleId: string,
+    @User() user: IUser,
+    @Body() body: any,
+    @Headers() headers: any,
+  ) {
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/modules/${moduleId}/post-mini/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Nộp bài Final Test tốt nghiệp khóa học thành công')
+  @Post('courses/:courseId/final-test')
+  async submitCourseFinalTest(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Body() body: any,
+    @Headers() headers: any,
+  ) {
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/final-test/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Hoàn thành bài học thành công')
+  @Post('lessons/complete')
+  async completeLesson(
+    @User() user: IUser,
+    @Body() body: any,
+    @Headers() headers: any,
+  ) {
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/lessons/complete/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Lấy tiến độ học tập thành công')
+  @Get('courses')
+  async getMyProgress(@User() user: IUser, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${user.user_id}`, undefined, headers);
+  }
+}

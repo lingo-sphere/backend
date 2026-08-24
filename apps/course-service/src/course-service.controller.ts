@@ -2,11 +2,21 @@ import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/
 import { CourseServiceService } from '@apps/course-service/src/course-service.service';
 import { CreateCourseDto, UpdateCourseDto } from '@apps/course-service/src/dto/create-course.dto';
 import { CreateLessonDto, CreateModuleDto, UpdateLessonDto } from '@apps/course-service/src/dto/module-lesson.dto';
+import {
+  CompleteLessonDto,
+  CreateLessonQuestionDto,
+  SubmitLessonQuizDto,
+  UpdateLessonQuestionDto,
+} from '@apps/course-service/src/dto/lesson-question.dto';
 import { ResponseMessage, User, IUser } from '@libs/common/src';
 
 @Controller('courses')
 export class CourseServiceController {
   constructor(private readonly courseServiceService: CourseServiceService) {}
+
+  // =========================================================================
+  // COURSE ENDPOINTS
+  // =========================================================================
 
   @ResponseMessage('Tạo khóa học thành công')
   @Post()
@@ -102,5 +112,57 @@ export class CourseServiceController {
   @Delete('lessons/:lessonId')
   async deleteLesson(@Param('lessonId') lessonId: string) {
     return this.courseServiceService.deleteLesson(lessonId);
+  }
+
+  // =========================================================================
+  // LESSON QUESTIONS (CÂU HỎI BÀI HỌC) ENDPOINTS
+  // =========================================================================
+
+  @ResponseMessage('Tạo câu hỏi cho bài học thành công')
+  @Post('lessons/:lessonId/questions')
+  async createQuestion(@Param('lessonId') lessonId: string, @Body() dto: CreateLessonQuestionDto) {
+    return this.courseServiceService.createQuestion(lessonId, dto);
+  }
+
+  @ResponseMessage('Lấy danh sách câu hỏi của bài học thành công')
+  @Get('lessons/:lessonId/questions')
+  async getLessonQuestions(@Param('lessonId') lessonId: string) {
+    return this.courseServiceService.getLessonQuestions(lessonId);
+  }
+
+  @ResponseMessage('Cập nhật câu hỏi bài học thành công')
+  @Put('questions/:questionId')
+  async updateQuestion(@Param('questionId') questionId: string, @Body() dto: UpdateLessonQuestionDto) {
+    return this.courseServiceService.updateQuestion(questionId, dto);
+  }
+
+  @ResponseMessage('Xóa câu hỏi bài học thành công')
+  @Delete('questions/:questionId')
+  async deleteQuestion(@Param('questionId') questionId: string) {
+    return this.courseServiceService.deleteQuestion(questionId);
+  }
+
+  // =========================================================================
+  // LESSON COMPLETION & QUIZ SUBMISSION (HOÀN THÀNH & NỘP BÀI QUIZ)
+  // =========================================================================
+
+  @ResponseMessage('Xác nhận hoàn thành bài học thành công')
+  @Post('lessons/:lessonId/complete')
+  async completeLesson(
+    @Param('lessonId') lessonId: string,
+    @User() user: IUser,
+    @Body() dto?: CompleteLessonDto,
+  ) {
+    return this.courseServiceService.completeLesson(lessonId, user?.user_id, dto);
+  }
+
+  @ResponseMessage('Nộp bài trắc nghiệm bài học thành công')
+  @Post('lessons/:lessonId/quiz/submit')
+  async submitLessonQuiz(
+    @Param('lessonId') lessonId: string,
+    @User() user: IUser,
+    @Body() dto: SubmitLessonQuizDto,
+  ) {
+    return this.courseServiceService.submitLessonQuiz(lessonId, user?.user_id, dto);
   }
 }

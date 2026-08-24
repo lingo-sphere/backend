@@ -1,0 +1,55 @@
+import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+
+export class CreateGrammarPointDto {
+  @IsNotEmpty({ message: 'Tên tiếng Anh không được để trống' })
+  @IsString()
+  name_en: string;
+
+  @IsNotEmpty({ message: 'Tên tiếng Việt không được để trống' })
+  @IsString()
+  name_vi: string;
+
+  @IsOptional()
+  @IsString()
+  slug?: string;
+
+  @IsNotEmpty()
+  @IsString()
+  grammar_type: string; // TENSE, VOICE, CONDITIONAL...
+
+  @IsNotEmpty()
+  @IsString()
+  cefr_level: string;
+
+  @IsOptional()
+  @IsString()
+  description_en?: string;
+
+  @IsOptional()
+  @IsString()
+  description_vi?: string;
+
+  @IsOptional()
+  @IsString()
+  rule_en?: string;
+
+  @IsOptional()
+  @IsString()
+  rule_vi?: string;
+
+  @IsOptional()
+  @IsString()
+  structure_form?: string;
+
+  @IsOptional()
+  @IsString()
+  usage_notes?: string;
+
+  @IsOptional()
+  @IsString()
+  common_mistakes?: string;
+
+  @IsOptional()
+  @IsArray()
+  examples?: any[];
+}

@@ -1,20 +1,35 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Course, CourseCategory, CourseModel, SkillType } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleModel } from '@apps/course-service/src/schemas/course-module.schema';
 import { CourseLesson, CourseLessonModel, LessonType } from '@apps/course-service/src/schemas/course-lesson.schema';
+import { LessonQuestion, LessonQuestionModel } from '@apps/course-service/src/schemas/lesson-question.schema';
 import { CreateCourseDto, UpdateCourseDto } from '@apps/course-service/src/dto/create-course.dto';
 import { CreateLessonDto, CreateModuleDto, UpdateLessonDto } from '@apps/course-service/src/dto/module-lesson.dto';
-import { RedisService, ValidateObjectId } from '@libs/common/src';
+import {
+  CompleteLessonDto,
+  CreateLessonQuestionDto,
+  SubmitLessonQuizDto,
+  UpdateLessonQuestionDto,
+} from '@apps/course-service/src/dto/lesson-question.dto';
+import { RabbitMQService, RedisService, ValidateObjectId } from '@libs/common/src';
 
 @Injectable()
 export class CourseServiceService {
+  private readonly logger = new Logger(CourseServiceService.name);
+
   constructor(
     @InjectModel(Course.name) private readonly courseModel: CourseModel,
     @InjectModel(CourseModule.name) private readonly courseModuleModel: CourseModuleModel,
     @InjectModel(CourseLesson.name) private readonly courseLessonModel: CourseLessonModel,
+    @InjectModel(LessonQuestion.name) private readonly questionModel: LessonQuestionModel,
     private readonly redisService: RedisService,
+    private readonly rabbitMQService: RabbitMQService,
   ) {}
+
+  // =========================================================================
+  // COURSE ENDPOINTS
+  // =========================================================================
 
   async createCourse(dto: CreateCourseDto, authorId?: string) {
     const existing = await this.courseModel.findOne({ slug: dto.slug });
@@ -74,6 +89,10 @@ export class CourseServiceService {
     return { message: 'Đã xóa mềm khóa học thành công', result: deleted };
   }
 
+  // =========================================================================
+  // MODULE (CHƯƠNG HỌC) ENDPOINTS
+  // =========================================================================
+
   @ValidateObjectId()
   async createModule(courseId: string, dto: CreateModuleDto) {
     const course = await this.courseModel.findById(courseId);
@@ -119,6 +138,10 @@ export class CourseServiceService {
 
     return { message: 'Đã xóa mềm chương học và các bài học liên quan thành công' };
   }
+
+  // =========================================================================
+  // LESSON & VIDEO ENDPOINTS
+  // =========================================================================
 
   @ValidateObjectId()
   async createLesson(courseId: string, moduleId: string, dto: CreateLessonDto) {
@@ -186,6 +209,7 @@ export class CourseServiceService {
       throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
     }
 
+    await this.questionModel.softDelete({ lesson_id: lessonId });
     await this.courseLessonModel.softDelete({ _id: lessonId });
     await this.courseModel.findByIdAndUpdate(lesson.course_id, { $inc: { total_lessons: -1 } });
 
@@ -234,5 +258,174 @@ export class CourseServiceService {
     await this.redisService.set(cacheKey, result, 3600);
 
     return result;
+  }
+
+  // =========================================================================
+  // LESSON QUESTIONS & QUIZ EVALUATION (CÂU HỎI & CHẤM ĐIỂM BÀI HỌC)
+  // =========================================================================
+
+  @ValidateObjectId()
+  async createQuestion(lessonId: string, dto: CreateLessonQuestionDto) {
+    const lesson = await this.courseLessonModel.findById(lessonId);
+    if (!lesson) {
+      throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
+    }
+
+    const count = await this.questionModel.countDocuments({ lesson_id: lessonId });
+    return this.questionModel.create({
+      lesson_id: lessonId,
+      question_type: dto.question_type,
+      audio_url: dto.audio_url || '',
+      image_url: dto.image_url || '',
+      prompt: dto.prompt,
+      options: dto.options,
+      correct_option: dto.correct_option.trim().toUpperCase(),
+      explanation: dto.explanation || '',
+      order_index: dto.order_index || count + 1,
+    });
+  }
+
+  @ValidateObjectId()
+  async getLessonQuestions(lessonId: string) {
+    const lesson = await this.courseLessonModel.findById(lessonId);
+    if (!lesson) {
+      throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
+    }
+
+    return this.questionModel.find({ lesson_id: lessonId }).sort({ order_index: 1 }).exec();
+  }
+
+  @ValidateObjectId()
+  async updateQuestion(questionId: string, dto: UpdateLessonQuestionDto) {
+    const updated = await this.questionModel.findByIdAndUpdate(
+      questionId,
+      {
+        $set: {
+          ...dto,
+          ...(dto.correct_option ? { correct_option: dto.correct_option.trim().toUpperCase() } : {}),
+        },
+      },
+      { new: true },
+    );
+    if (!updated) {
+      throw new NotFoundException(`Không tìm thấy câu hỏi cho ID: ${questionId}`);
+    }
+    return updated;
+  }
+
+  @ValidateObjectId()
+  async deleteQuestion(questionId: string) {
+    const deleted = await this.questionModel.softDelete({ _id: questionId });
+    if (!deleted) {
+      throw new NotFoundException(`Không tìm thấy câu hỏi cho ID: ${questionId}`);
+    }
+    return { message: 'Đã xóa câu hỏi thành công', result: deleted };
+  }
+
+  // =========================================================================
+  // LESSON COMPLETION & RABBITMQ EVENT PUBLISHING
+  // =========================================================================
+
+  @ValidateObjectId()
+  async completeLesson(lessonId: string, userId: string, dto?: CompleteLessonDto) {
+    const lesson = await this.courseLessonModel.findById(lessonId);
+    if (!lesson) {
+      throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
+    }
+
+    const timeSpent = dto?.time_spent_seconds || lesson.duration_seconds || 60;
+
+    // Phát sự kiện qua RabbitMQ để Progress Service & Notification Service tiêu thụ
+    const eventPayload = {
+      event: 'LESSON_COMPLETED',
+      user_id: userId,
+      course_id: lesson.course_id.toString(),
+      module_id: lesson.module_id.toString(),
+      lesson_id: lessonId,
+      lesson_title: lesson.title,
+      is_completed: true,
+      score: 100,
+      time_spent_seconds: timeSpent,
+      timestamp: Date.now(),
+    };
+
+    try {
+      await this.rabbitMQService.publish('lingosphere_exchange', 'course.lesson.completed', eventPayload);
+      this.logger.log(`Đã phát sự kiện RabbitMQ [course.lesson.completed] cho user ${userId} - lesson ${lessonId}`);
+    } catch (err: any) {
+      this.logger.warn(`Không thể gửi sự kiện RabbitMQ: ${err.message}`);
+    }
+
+    return {
+      message: 'Hoàn thành bài học thành công',
+      data: eventPayload,
+    };
+  }
+
+  @ValidateObjectId()
+  async submitLessonQuiz(lessonId: string, userId: string, dto: SubmitLessonQuizDto) {
+    const lesson = await this.courseLessonModel.findById(lessonId);
+    if (!lesson) {
+      throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
+    }
+
+    const questions = await this.questionModel.find({ lesson_id: lessonId }).exec();
+    if (!questions || questions.length === 0) {
+      throw new BadRequestException('Bài học này chưa có câu hỏi trắc nghiệm để làm bài.');
+    }
+
+    let correctCount = 0;
+    const answerMap = new Map<string, string>();
+    dto.answers.forEach((ans) => answerMap.set(ans.question_id, ans.selected_option.trim().toUpperCase()));
+
+    const results = questions.map((q) => {
+      const selected = answerMap.get(q._id.toString()) || '';
+      const isCorrect = selected === q.correct_option.toUpperCase();
+      if (isCorrect) correctCount += 1;
+
+      return {
+        question_id: q._id,
+        prompt: q.prompt,
+        selected_option: selected,
+        correct_option: q.correct_option,
+        is_correct: isCorrect,
+        explanation: q.explanation,
+      };
+    });
+
+    const score = Math.round((correctCount / questions.length) * 100);
+    const isCompleted = score >= 50; // Đạt từ 50% trở lên là hoàn thành
+
+    // Phát sự kiện qua RabbitMQ
+    const eventPayload = {
+      event: 'LESSON_COMPLETED',
+      user_id: userId,
+      course_id: lesson.course_id.toString(),
+      module_id: lesson.module_id.toString(),
+      lesson_id: lessonId,
+      lesson_title: lesson.title,
+      is_completed: isCompleted,
+      score,
+      correct_count: correctCount,
+      total_questions: questions.length,
+      time_spent_seconds: dto.time_spent_seconds || 0,
+      timestamp: Date.now(),
+    };
+
+    try {
+      await this.rabbitMQService.publish('lingosphere_exchange', 'course.lesson.completed', eventPayload);
+      this.logger.log(`Đã phát sự kiện RabbitMQ Quiz [course.lesson.completed] cho user ${userId} - score ${score}%`);
+    } catch (err: any) {
+      this.logger.warn(`Không thể gửi sự kiện RabbitMQ Quiz: ${err.message}`);
+    }
+
+    return {
+      message: isCompleted ? 'Chúc mừng! Bạn đã hoàn thành bài Quiz!' : 'Bạn chưa đạt yêu cầu của bài Quiz, hãy xem lại lời giải nhé!',
+      score,
+      correct_count: correctCount,
+      total_questions: questions.length,
+      is_completed: isCompleted,
+      results,
+    };
   }
 }

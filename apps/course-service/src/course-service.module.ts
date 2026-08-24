@@ -6,11 +6,12 @@ import { CourseServiceService } from '@apps/course-service/src/course-service.se
 import { configOptions } from '@libs/config/configuration';
 import { COURSE_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { RedisModule } from '@libs/common/src';
+import { RabbitMQModule, RedisModule } from '@libs/common/src';
 
 import { Course, CourseSchema } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleSchema } from '@apps/course-service/src/schemas/course-module.schema';
 import { CourseLesson, CourseLessonSchema } from '@apps/course-service/src/schemas/course-lesson.schema';
+import { LessonQuestion, LessonQuestionSchema } from '@apps/course-service/src/schemas/lesson-question.schema';
 
 @Module({
   imports: [
@@ -29,8 +30,10 @@ import { CourseLesson, CourseLessonSchema } from '@apps/course-service/src/schem
       { name: Course.name, schema: CourseSchema },
       { name: CourseModule.name, schema: CourseModuleSchema },
       { name: CourseLesson.name, schema: CourseLessonSchema },
+      { name: LessonQuestion.name, schema: LessonQuestionSchema },
     ]),
     RedisModule,
+    RabbitMQModule,
   ],
   controllers: [CourseServiceController],
   providers: [

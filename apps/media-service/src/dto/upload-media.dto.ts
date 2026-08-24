@@ -1,10 +1,38 @@
 import { IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
-import { MediaOwnerType } from '@apps/media-service/src/schemas/media-file.schema';
+import { MediaContentType, MediaOwnerType } from '@apps/media-service/src/schemas/media-file.schema';
 
 export class UploadMediaDto {
   @IsEnum(MediaOwnerType, { message: 'Loại chủ sở hữu media không hợp lệ' })
   @IsOptional()
-  media_owner_type?: MediaOwnerType;
+  media_owner_type?: string;
+
+  @IsEnum(MediaContentType, { message: 'Loại nội dung không hợp lệ (AUDIO, IMAGE, VIDEO, DOCUMENT)' })
+  @IsOptional()
+  content_type?: string;
+
+  @IsOptional()
+  @IsString()
+  user_content_type?: string; // LOOPBACK, SPEAKING, LISTENING, VOCABULARY, TOEIC, COURSE
+
+  @IsOptional()
+  @IsString()
+  content_id?: string;
+
+  @IsOptional()
+  @IsInt()
+  meaning_index?: number;
+
+  @IsOptional()
+  @IsString()
+  alt_text_en?: string;
+
+  @IsOptional()
+  @IsString()
+  alt_text_vi?: string;
+
+  @IsOptional()
+  @IsString()
+  source_context?: string;
 }
 
 export class PresignedUploadDto {
@@ -23,5 +51,21 @@ export class PresignedUploadDto {
 
   @IsEnum(MediaOwnerType, { message: 'Loại chủ sở hữu media không hợp lệ' })
   @IsOptional()
-  media_owner_type?: MediaOwnerType;
+  media_owner_type?: string;
+
+  @IsEnum(MediaContentType)
+  @IsOptional()
+  content_type?: string;
+
+  @IsOptional()
+  @IsString()
+  user_content_type?: string;
+
+  @IsOptional()
+  @IsString()
+  content_id?: string;
+
+  @IsOptional()
+  @IsString()
+  source_context?: string;
 }
