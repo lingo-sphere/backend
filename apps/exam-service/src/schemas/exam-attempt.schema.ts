@@ -5,15 +5,22 @@ import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 export type ExamAttemptDocument = ExamAttempt & Document;
 export type ExamAttemptModel = SoftDeleteModel<ExamAttemptDocument>;
 
+export enum AttemptType {
+  FULL_TEST = 'FULL_TEST',
+  PART_PRACTICE = 'PART_PRACTICE',
+  SECTION_PRACTICE = 'SECTION_PRACTICE',
+}
+
 export enum AttemptStatus {
   IN_PROGRESS = 'IN_PROGRESS',
   SUBMITTED = 'SUBMITTED',
   EXPIRED = 'EXPIRED',
+  CANCELLED = 'CANCELLED',
 }
 
 @Schema({
-  collection: 'exam_attempts',
-  timestamps: { createdAt: false, updatedAt: false },
+  collection: 'toeic_exam_attempts',
+  timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class ExamAttempt {
   @Prop({ required: true, index: true })
@@ -22,32 +29,68 @@ export class ExamAttempt {
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'ToeicExam', index: true })
   exam_id: string;
 
-  @Prop({ default: AttemptStatus.IN_PROGRESS, index: true })
-  status: string;
+  @Prop({ required: true, enum: AttemptType, default: AttemptType.FULL_TEST })
+  attempt_type: string;
 
-  @Prop({ default: 0 })
-  listening_raw_score: number;
+  @Prop({ required: false })
+  target_part: number; // Nếu chỉ luyện 1 Part
 
-  @Prop({ default: 0 })
-  reading_raw_score: number;
-
-  @Prop({ default: 5 })
-  listening_scaled_score: number;
-
-  @Prop({ default: 5 })
-  reading_scaled_score: number;
-
-  @Prop({ default: 10 })
-  total_score: number;
-
-  @Prop({ default: 0 })
-  time_spent_seconds: number;
+  @Prop({ type: [Number], default: [] })
+  target_parts: number[]; // Nếu chọn nhiều Parts
 
   @Prop({ default: () => new Date() })
   started_at: Date;
 
   @Prop({ required: false })
   submitted_at: Date;
+
+  @Prop({ default: 0 })
+  total_time_seconds: number;
+
+  @Prop({ default: 0 })
+  total_questions: number;
+
+  @Prop({ default: 0 })
+  answered_questions: number;
+
+  @Prop({ default: 0 })
+  skipped_questions: number;
+
+  @Prop({ default: 0 })
+  correct_questions: number;
+
+  @Prop({ default: 0 })
+  incorrect_questions: number;
+
+  // Thang điểm thô (Raw Score: 0 - 100)
+  @Prop({ default: 0 })
+  listening_raw_score: number;
+
+  @Prop({ default: 0 })
+  reading_raw_score: number;
+
+  // Thang điểm quy đổi chuẩn ETS (Scaled Score: 5 - 495)
+  @Prop({ default: 5 })
+  listening_scaled_score: number;
+
+  @Prop({ default: 5 })
+  reading_scaled_score: number;
+
+  // Tổng điểm TOEIC (10 - 990)
+  @Prop({ default: 10 })
+  total_scaled_score: number;
+
+  @Prop({ required: false, default: 'ETS_2024' })
+  scoring_version: string;
+
+  @Prop({ required: true, enum: AttemptStatus, default: AttemptStatus.IN_PROGRESS, index: true })
+  status: string;
+
+  @Prop({ default: false, index: true })
+  is_best_attempt: boolean;
+
+  @Prop({ default: 0 })
+  improvement_vs_previous: number;
 
   @Prop({ default: false })
   isDeleted?: boolean;
@@ -58,3 +101,5 @@ export class ExamAttempt {
 
 export const ExamAttemptSchema = SchemaFactory.createForClass(ExamAttempt);
 ExamAttemptSchema.plugin(softDeletePlugin);
+ExamAttemptSchema.index({ user_id: 1, exam_id: 1 });
+ExamAttemptSchema.index({ user_id: 1, status: 1 });

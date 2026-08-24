@@ -1,8 +1,8 @@
 {
   "info": {
     "_postman_id": "lingosphere-microservices-api-collection",
-    "name": "LingoSphere API Collection (Full Microservices & Cloudflare R2)",
-    "description": "Bộ sưu tập đầy đủ tất cả API của hệ thống LingoSphere bao gồm Auth, User, Course (TOEIC 2 & 4 Skills), Media (Cloudflare R2), Exam, Progress và Gateway Health.",
+    "name": "LingoSphere API Collection (Full 10 Microservices & Cloudflare R2)",
+    "description": "Bộ sưu tập đầy đủ 100% tất cả API của hệ thống LingoSphere bao gồm Auth, User, Course, Progress, Practice, Vocabulary, Exam, Media (Cloudflare R2), Notification (FCM/Email), và AI Intelligence.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -40,6 +40,66 @@
       "key": "attempt_id",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "media_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "media_collection_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "notification_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "practice_set_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "practice_session_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "speaking_exercise_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "writing_exercise_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "lexical_item_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "deck_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "grammar_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "review_session_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "achievement_id",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -47,640 +107,3510 @@
       "name": "0. System & Health",
       "item": [
         {
-          "name": "Gateway & Microservices Health",
+          "name": "0.1 Gateway & Microservices Health Check",
           "request": {
             "method": "GET",
             "header": [],
             "url": {
               "raw": "{{base_url}}/system/health",
-              "host": ["{{base_url}}"],
-              "path": ["system", "health"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "system",
+                "health"
+              ]
             }
           }
         }
       ]
     },
     {
-      "name": "1. Authentication (Auth Service)",
+      "name": "1. Authentication & Security (Auth Service)",
       "item": [
         {
-          "name": "1.1 Đăng ký tài khoản (Register)",
+          "name": "1.1 Đăng Ký Tài Khoản (Local Register)",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"admin@lingosphere.com\",\n  \"password\": \"Admin@123456\",\n  \"full_name\": \"Quản Trị Viên\",\n  \"role\": \"ADMIN\"\n}"
+              "raw": "{\n  \"email\": \"student@lingosphere.com\",\n  \"password\": \"Password123@\",\n  \"full_name\": \"Nguyen Van A\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/auth/register",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "register"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "register"
+              ]
             }
-          }
-        },
-        {
-          "name": "1.2 Đăng nhập (Login - Tự động lưu Token)",
+          },
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "var jsonData = pm.response.json();",
-                  "if (jsonData.data && jsonData.data.access_token) {",
-                  "    pm.collectionVariables.set('access_token', jsonData.data.access_token);",
-                  "    console.log('Saved access_token to collection variables!');",
+                  "var response = pm.response.json();",
+                  "if (response && response.data) {",
+                  "    if (response.data.access_token) {",
+                  "        pm.collectionVariables.set('access_token', response.data.access_token);",
+                  "        console.log('Saved access_token to collection variable');",
+                  "    }",
+                  "    if (response.data.refresh_token) {",
+                  "        pm.collectionVariables.set('refresh_token', response.data.refresh_token);",
+                  "        console.log('Saved refresh_token to collection variable');",
+                  "    }",
                   "}"
                 ],
                 "type": "text/javascript"
               }
             }
-          ],
+          ]
+        },
+        {
+          "name": "1.2 Đăng Nhập Tài Khoản (Local Login)",
           "request": {
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"admin@lingosphere.com\",\n  \"password\": \"Admin@123456\"\n}"
+              "raw": "{\n  \"email\": \"student@lingosphere.com\",\n  \"password\": \"Password123@\"\n}"
             },
             "url": {
               "raw": "{{base_url}}/auth/login",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "login"]
-            }
-          }
-        },
-        {
-          "name": "1.3 Lấy thông tin tài khoản hiện tại (Auth Me)",
-          "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{base_url}}/auth/me",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "me"]
-            }
-          }
-        },
-        {
-          "name": "1.4 Cấp mới Token (Refresh Token Rotation)",
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refresh_token\": \"<dán_refresh_token_nếu_test_body>\"\n}"
-            },
-            "url": {
-              "raw": "{{base_url}}/auth/refresh",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "refresh"]
-            }
-          }
-        },
-        {
-          "name": "1.5 Yêu cầu đặt lại mật khẩu (Forgot Password - Gửi Email OTP)",
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"nguyentannghi5722@gmail.com\"\n}"
-            },
-            "url": {
-              "raw": "{{base_url}}/auth/forgot-password",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "forgot-password"]
-            }
-          }
-        },
-        {
-          "name": "1.6 Đặt lại mật khẩu bằng mã OTP (Reset Password)",
-          "request": {
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"email\": \"nguyentannghi5722@gmail.com\",\n  \"otp\": \"<nhập_mã_otp_nhận_trong_email>\",\n  \"new_password\": \"NewPassword@123456\"\n}"
-            },
-            "url": {
-              "raw": "{{base_url}}/auth/reset-password",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "reset-password"]
-            }
-          }
-        },
-        {
-          "name": "1.7 Đăng xuất (Logout)",
-          "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
-            "method": "POST",
-            "header": [],
-            "url": {
-              "raw": "{{base_url}}/auth/logout",
-              "host": ["{{base_url}}"],
-              "path": ["auth", "logout"]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "2. User Management (User Service)",
-      "item": [
-        {
-          "name": "2.1 Lấy thông tin cá nhân (Me)",
-          "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{base_url}}/users/me",
-              "host": ["{{base_url}}"],
-              "path": ["users", "me"]
-            }
-          }
-        },
-        {
-          "name": "2.2 Cập nhật thông tin cá nhân",
-          "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
-            "method": "PUT",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"full_name\": \"Nguyễn Văn A\",\n  \"bio\": \"Học viên TOEIC chăm chỉ\",\n  \"target_score\": 850\n}"
-            },
-            "url": {
-              "raw": "{{base_url}}/users/me",
-              "host": ["{{base_url}}"],
-              "path": ["users", "me"]
-            }
-          }
-        },
-        {
-          "name": "2.3 Lấy danh sách người dùng (Admin)",
-          "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{base_url}}/users?page=1&limit=10",
-              "host": ["{{base_url}}"],
-              "path": ["users"],
-              "query": [
-                { "key": "page", "value": "1" },
-                { "key": "limit", "value": "10" }
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "login"
               ]
             }
-          }
-        }
-      ]
-    },
-    {
-      "name": "3. Media Storage (Cloudflare R2)",
-      "item": [
-        {
-          "name": "3.1 Upload File lên Cloudflare R2",
-          "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
-            "method": "POST",
-            "header": [],
-            "body": {
-              "mode": "formdata",
-              "formdata": [
-                { "key": "file", "type": "file", "src": "" },
-                { "key": "media_owner_type", "value": "COURSE_VIDEO", "type": "text" }
-              ]
-            },
-            "url": {
-              "raw": "{{base_url}}/media/upload",
-              "host": ["{{base_url}}"],
-              "path": ["media", "upload"]
-            }
-          }
-        },
-        {
-          "name": "3.2 Tạo Presigned URL Tải Lên Trực Tiếp (Siêu Tốc)",
-          "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"filename\": \"toeic-listening-lesson1.mp4\",\n  \"mime_type\": \"video/mp4\",\n  \"file_size_bytes\": 52428800,\n  \"media_owner_type\": \"COURSE_VIDEO\"\n}"
-            },
-            "url": {
-              "raw": "{{base_url}}/media/presigned-url",
-              "host": ["{{base_url}}"],
-              "path": ["media", "presigned-url"]
-            }
-          }
-        },
-        {
-          "name": "3.3 Kiểm Tra Dung Lượng Sử Dụng (Hạn Mức 10GB)",
-          "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{base_url}}/media/storage-usage",
-              "host": ["{{base_url}}"],
-              "path": ["media", "storage-usage"]
-            }
-          }
-        }
-      ]
-    },
-    {
-      "name": "4. Courses & Curriculum (Course Service)",
-      "item": [
-        {
-          "name": "4.1 Tạo Khóa Học TOEIC 2 Kỹ Năng (Listening & Reading)",
+          },
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
-                  "var jsonData = pm.response.json();",
-                  "if (jsonData.data && jsonData.data._id) {",
-                  "    pm.collectionVariables.set('course_id', jsonData.data._id);",
+                  "var response = pm.response.json();",
+                  "if (response && response.data) {",
+                  "    if (response.data.access_token) {",
+                  "        pm.collectionVariables.set('access_token', response.data.access_token);",
+                  "        console.log('Saved access_token to collection variable');",
+                  "    }",
+                  "    if (response.data.refresh_token) {",
+                  "        pm.collectionVariables.set('refresh_token', response.data.refresh_token);",
+                  "        console.log('Saved refresh_token to collection variable');",
+                  "    }",
                   "}"
                 ],
                 "type": "text/javascript"
               }
             }
-          ],
+          ]
+        },
+        {
+          "name": "1.3 Làm Mới Token (Refresh Token)",
           "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Khóa Luyện Thi TOEIC 2 Kỹ Năng (Nghe - Đọc) Mục Tiêu 750+\",\n  \"category\": \"TOEIC_2_SKILLS\",\n  \"skills\": [\"LISTENING\", \"READING\"],\n  \"level\": \"INTERMEDIATE\",\n  \"target_score\": 750,\n  \"price\": 599000,\n  \"description\": \"Khóa học chuyên sâu luyện đề và phương pháp làm bài TOEIC Listening & Reading\",\n  \"thumbnail_url\": \"https://pub-a794580bc6064b75aa0f30b3543e24ca.r2.dev/course_thumbnail/sample.jpg\"\n}"
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
             },
             "url": {
-              "raw": "{{base_url}}/courses",
-              "host": ["{{base_url}}"],
-              "path": ["courses"]
+              "raw": "{{base_url}}/auth/refresh-token",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "refresh-token"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var response = pm.response.json();",
+                  "if (response && response.data) {",
+                  "    if (response.data.access_token) {",
+                  "        pm.collectionVariables.set('access_token', response.data.access_token);",
+                  "        console.log('Saved access_token to collection variable');",
+                  "    }",
+                  "    if (response.data.refresh_token) {",
+                  "        pm.collectionVariables.set('refresh_token', response.data.refresh_token);",
+                  "        console.log('Saved refresh_token to collection variable');",
+                  "    }",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "1.4 Đăng Xuất (Logout)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/logout",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}"
             }
           }
         },
         {
-          "name": "4.2 Tạo Khóa Học TOEIC 4 Kỹ Năng (Nghe - Nói - Đọc - Viết)",
+          "name": "1.5 Quên Mật Khẩu (Forgot Password Request)",
           "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Khóa Học TOEIC Toàn Diện 4 Kỹ Năng Master\",\n  \"category\": \"TOEIC_4_SKILLS\",\n  \"skills\": [\"LISTENING\", \"SPEAKING\", \"READING\", \"WRITING\"],\n  \"level\": \"ADVANCED\",\n  \"target_score\": 850,\n  \"price\": 1290000,\n  \"description\": \"Luyện phát âm, viết luận và các dạng đề chuẩn quốc tế\"\n}"
+              "raw": "{\n  \"email\": \"student@lingosphere.com\"\n}"
             },
             "url": {
-              "raw": "{{base_url}}/courses",
-              "host": ["{{base_url}}"],
-              "path": ["courses"]
-            }
-          }
-        },
-        {
-          "name": "4.3 Lấy Danh Sách Khóa Học (Public)",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{base_url}}/courses?page=1&limit=10",
-              "host": ["{{base_url}}"],
-              "path": ["courses"],
-              "query": [
-                { "key": "page", "value": "1" },
-                { "key": "limit", "value": "10" }
+              "raw": "{{base_url}}/auth/forgot-password",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "forgot-password"
               ]
             }
           }
         },
         {
-          "name": "4.4 Lấy Chi Tiết Khóa Học (Public)",
+          "name": "1.6 Đặt Lại Mật Khẩu (Reset Password)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"reset_token_from_email\",\n  \"new_password\": \"NewPassword123@\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/auth/reset-password",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "reset-password"
+              ]
+            }
+          }
+        },
+        {
+          "name": "1.7 Xác Thực Email (Verify Email Token)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/auth/verify-email?token=email_verification_token",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "verify-email"
+              ],
+              "query": [
+                {
+                  "key": "token",
+                  "value": "email_verification_token"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. User Management & Subscriptions (User Service)",
+      "item": [
+        {
+          "name": "2.1 Lấy Thông Tin Cá Nhân Của Tôi",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/profile",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "profile"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.2 Cập Nhật Hồ Sơ Người Dùng",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"full_name\": \"Nguyen Van B\",\n  \"target_toeic_score\": 750,\n  \"learning_goal_minutes_per_day\": 30,\n  \"bio\": \"Học viên TOEIC chăm chỉ\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/users/profile",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "profile"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.3 Lấy Cài Đặt Người Dùng (Settings)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/settings",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "settings"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.4 Cập Nhật Cài Đặt Người Dùng",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reminder_time\": \"20:00\",\n  \"dark_mode_enabled\": true,\n  \"sound_effects_enabled\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/users/settings",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "settings"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.5 Lấy Thông Tin Gamification (XP, Streak, Gems, League)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/gamification",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "gamification"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.6 Lấy Bảng Xếp Hạng Leaderboard (Tuần / Tháng)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/gamification/leaderboard?period=weekly",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "gamification",
+                "leaderboard"
+              ],
+              "query": [
+                {
+                  "key": "period",
+                  "value": "weekly"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.7 Lấy Lịch Sử Biến Động XP (XP Logs)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/gamification/xp-logs",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "gamification",
+                "xp-logs"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.8 Kích Hoạt Streak Freeze (Bảo Vệ Chuỗi Học)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/gamification/streak/freeze",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "gamification",
+                "streak",
+                "freeze"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.9 Lấy Thống Kê Hoạt Động Theo Ngày (Daily Activities)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/gamification/daily-activities",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "gamification",
+                "daily-activities"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.10 Thiết Lập Mục Tiêu Ngày (Daily Goals)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"goal_type\": \"XP\",\n  \"target_value\": 50\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/users/gamification/daily-goals",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "gamification",
+                "daily-goals"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.11 Lấy Danh Sách Mục Tiêu Ngày Của Tôi",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/gamification/daily-goals",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "gamification",
+                "daily-goals"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.12 Lấy Danh Sách Danh Hiệu (Achievements)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/achievements",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "achievements"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.13 Nhận Thưởng Danh Hiệu (Claim Reward)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/achievements/{{achievement_id}}/claim",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "achievements",
+                "{{achievement_id}}",
+                "claim"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.14 Lấy Danh Sách Gói Subscription & Quota AI",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/subscriptions/plans",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "subscriptions",
+                "plans"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.15 Đăng Ký Gói Dịch Vụ (Subscribe Plan)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"plan_slug\": \"premium\",\n  \"billing_cycle\": \"YEARLY\",\n  \"payment_method\": \"VNPAY\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/users/subscriptions/subscribe",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "subscriptions",
+                "subscribe"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.16 Lấy Thông Tin Gói Hiện Tại Của Tôi",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/subscriptions/my",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "subscriptions",
+                "my"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.17 Tạo Ghi Chú Cá Nhân (Cross-Service Note)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Ghi chú từ vựng quan trọng\",\n  \"content\": \"Từ này xuất hiện nhiều trong Part 7 TOEIC\",\n  \"target_type\": \"VOCABULARY\",\n  \"target_id\": \"lexical_item_123\",\n  \"is_pinned\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/users/notes",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "notes"
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.18 Lấy Danh Sách Ghi Chú Của Tôi",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/users/notes?target_type=VOCABULARY",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "notes"
+              ],
+              "query": [
+                {
+                  "key": "target_type",
+                  "value": "VOCABULARY"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "2.19 Ghi Nhận Sự Kiện Hành Vi (Behavior Telemetry)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"event_type\": \"VOCAB_LOOKUP\",\n  \"event_data\": {\n    \"word\": \"ubiquitous\"\n  },\n  \"platform\": \"WEB\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/users/behavior/track",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "behavior",
+                "track"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Course Management (Course Service)",
+      "item": [
+        {
+          "name": "3.1 Tạo Khóa Học Mới (Admin/Instructor)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Khóa Học TOEIC Chinh Phục 650+\",\n  \"slug\": \"toeic-chinh-phuc-650\",\n  \"description\": \"Khóa học toàn diện Nghe & Đọc TOEIC cho người mới bắt đầu\",\n  \"target_score\": 650,\n  \"category\": \"TOEIC_2_SKILLS\",\n  \"level\": \"INTERMEDIATE\",\n  \"price\": 599000,\n  \"is_published\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/courses",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "courses"
+              ]
+            }
+          }
+        },
+        {
+          "name": "3.2 Lấy Danh Sách Khóa Học (Public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/courses",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "courses"
+              ]
+            }
+          }
+        },
+        {
+          "name": "3.3 Lấy Chi Tiết Khóa Học (Public)",
           "request": {
             "method": "GET",
             "header": [],
             "url": {
               "raw": "{{base_url}}/courses/{{course_id}}",
-              "host": ["{{base_url}}"],
-              "path": ["courses", "{{course_id}}"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "courses",
+                "{{course_id}}"
+              ]
             }
           }
         },
         {
-          "name": "4.5 Lấy Khung Chương Trình (Syllabus Lazy-Loading)",
+          "name": "3.4 Cập Nhật Khóa Học (Admin/Instructor)",
           "request": {
-            "method": "GET",
-            "header": [],
-            "url": {
-              "raw": "{{base_url}}/courses/{{course_id}}/curriculum",
-              "host": ["{{base_url}}"],
-              "path": ["courses", "{{course_id}}", "curriculum"]
-            }
-          }
-        },
-        {
-          "name": "4.6 Tạo Chương Học (Module)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "var jsonData = pm.response.json();",
-                  "if (jsonData.data && jsonData.data._id) {",
-                  "    pm.collectionVariables.set('module_id', jsonData.data._id);",
-                  "}"
-                ],
-                "type": "text/javascript"
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
               }
-            }
-          ],
-          "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Chương 1: Chiến Thuật Xử Lý Part 1 - Mô Tả Tranh\",\n  \"description\": \"Các mẹo nhận biết bẫy thì và giới từ trong TOEIC Listening Part 1\",\n  \"order_index\": 1\n}"
+              "raw": "{\n  \"target_score\": 750\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/courses/{{course_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "courses",
+                "{{course_id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "3.5 Thêm Chương Học (Module) Vào Khóa Học",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Chương 1: Chiến Thuật TOEIC Part 1\",\n  \"description\": \"Bí kíp mô tả tranh chi tiết\",\n  \"order_index\": 1,\n  \"is_free_preview\": true\n}"
             },
             "url": {
               "raw": "{{base_url}}/courses/{{course_id}}/modules",
-              "host": ["{{base_url}}"],
-              "path": ["courses", "{{course_id}}", "modules"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "courses",
+                "{{course_id}}",
+                "modules"
+              ]
             }
           }
         },
         {
-          "name": "4.7 Tạo Bài Học Video (Course Lesson)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "var jsonData = pm.response.json();",
-                  "if (jsonData.data && jsonData.data._id) {",
-                  "    pm.collectionVariables.set('lesson_id', jsonData.data._id);",
-                  "}"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
-          "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
-            "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"title\": \"Bài 1: 5 Quy Tắc Vàng Nghe Part 1\",\n  \"lesson_type\": \"VIDEO\",\n  \"video_url\": \"https://pub-a794580bc6064b75aa0f30b3543e24ca.r2.dev/course_video/sample-lesson.mp4\",\n  \"duration_seconds\": 1200,\n  \"order_index\": 1,\n  \"is_free_preview\": true\n}"
-            },
-            "url": {
-              "raw": "{{base_url}}/courses/{{course_id}}/modules/{{module_id}}/lessons",
-              "host": ["{{base_url}}"],
-              "path": ["courses", "{{course_id}}", "modules", "{{module_id}}", "lessons"]
-            }
-          }
-        },
-        {
-          "name": "4.8 Lấy Chi Tiết Riêng 1 Bài Học & URL Video (On-Demand)",
+          "name": "3.6 Lấy Danh Sách Chương Học (Modules)",
           "request": {
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/courses/lessons/{{lesson_id}}",
-              "host": ["{{base_url}}"],
-              "path": ["courses", "lessons", "{{lesson_id}}"]
+              "raw": "{{base_url}}/courses/{{course_id}}/modules",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "courses",
+                "{{course_id}}",
+                "modules"
+              ]
+            }
+          }
+        },
+        {
+          "name": "3.7 Thêm Bài Học (Lesson) Vào Chương",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Bài 1: 10 Động Từ Hay Xuất Hiện Nhất Part 1\",\n  \"lesson_type\": \"VIDEO\",\n  \"video_url\": \"https://media.lingosphere.com/videos/lesson1.mp4\",\n  \"duration_seconds\": 600,\n  \"order_index\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/courses/{{course_id}}/modules/{{module_id}}/lessons",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "courses",
+                "{{course_id}}",
+                "modules",
+                "{{module_id}}",
+                "lessons"
+              ]
+            }
+          }
+        },
+        {
+          "name": "3.8 Lấy Danh Sách Bài Học (Lessons)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/courses/{{course_id}}/modules/{{module_id}}/lessons",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "courses",
+                "{{course_id}}",
+                "modules",
+                "{{module_id}}",
+                "lessons"
+              ]
+            }
+          }
+        },
+        {
+          "name": "3.9 Thêm Câu Hỏi Luyện Tập Vào Bài Học",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question_type\": \"MULTIPLE_CHOICE\",\n  \"prompt\": \"Look at the picture and choose the best description.\",\n  \"options\": [\n    {\n      \"key\": \"A\",\n      \"text\": \"The man is walking.\"\n    },\n    {\n      \"key\": \"B\",\n      \"text\": \"The woman is typing on a laptop.\"\n    },\n    {\n      \"key\": \"C\",\n      \"text\": \"They are eating.\"\n    },\n    {\n      \"key\": \"D\",\n      \"text\": \"The bus is arriving.\"\n    }\n  ],\n  \"correct_option\": \"B\",\n  \"explanation\": \"Người phụ nữ trong ảnh đang gõ bàn phím laptop.\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/courses/lessons/{{lesson_id}}/questions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "courses",
+                "lessons",
+                "{{lesson_id}}",
+                "questions"
+              ]
+            }
+          }
+        },
+        {
+          "name": "3.10 Lấy Danh Sách Câu Hỏi Của Bài Học",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/courses/lessons/{{lesson_id}}/questions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "courses",
+                "lessons",
+                "{{lesson_id}}",
+                "questions"
+              ]
             }
           }
         }
       ]
     },
     {
-      "name": "5. Exams & Tests (Exam Service)",
+      "name": "4. Learning Progress (Progress Service)",
       "item": [
         {
-          "name": "5.1 Tạo Đề Thi TOEIC Mini Test",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "var jsonData = pm.response.json();",
-                  "if (jsonData.data && jsonData.data._id) {",
-                  "    pm.collectionVariables.set('exam_id', jsonData.data._id);",
-                  "}"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
+          "name": "4.1 Đăng Ký Khóa Học (Enroll Course)",
           "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"TOEIC Mini Practice Test 01 (Listening & Reading)\",\n  \"type\": \"PRACTICE\",\n  \"duration_minutes\": 45,\n  \"total_questions\": 30,\n  \"passing_score\": 600,\n  \"sections\": [\n    {\n      \"title\": \"Part 1: Photographs\",\n      \"skill\": \"LISTENING\",\n      \"questions\": [\n        {\n          \"question_number\": 1,\n          \"audio_url\": \"https://pub-a794580bc6064b75aa0f30b3543e24ca.r2.dev/exam_audio/part1_q1.mp3\",\n          \"image_url\": \"https://pub-a794580bc6064b75aa0f30b3543e24ca.r2.dev/exam_image/part1_q1.jpg\",\n          \"options\": [\n            { \"label\": \"A\", \"content\": \"They are looking at the document\" },\n            { \"label\": \"B\", \"content\": \"They are closing the door\" },\n            { \"label\": \"C\", \"content\": \"They are sitting by the window\" },\n            { \"label\": \"D\", \"content\": \"They are walking outside\" }\n          ],\n          \"correct_answer\": \"A\",\n          \"score_weight\": 5\n        }\n      ]\n    }\n  ]\n}"
+              "raw": "{\n  \"course_id\": \"{{course_id}}\",\n  \"total_lessons_count\": 24,\n  \"total_modules_count\": 6\n}"
             },
             "url": {
-              "raw": "{{base_url}}/exams",
-              "host": ["{{base_url}}"],
-              "path": ["exams"]
+              "raw": "{{base_url}}/progress/enroll",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "enroll"
+              ]
             }
           }
         },
         {
-          "name": "5.2 Lấy Danh Sách Đề Thi (Public)",
+          "name": "4.2 Thiết Lập Mốc Năng Lực Ban Đầu (Establish Baseline)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"baseline_source\": \"PRE_TEST_2K\",\n  \"baseline_score\": 450,\n  \"baseline_skills\": {\n    \"listening\": 240,\n    \"reading\": 210\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/progress/courses/{{course_id}}/baseline",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "courses",
+                "{{course_id}}",
+                "baseline"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.3 Lấy Chi Tiết Tiến Độ Khóa Học & Từng Chương",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/progress/courses/{{course_id}}/detail",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "courses",
+                "{{course_id}}",
+                "detail"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.4 Nộp Bài Challenge Test Đầu Chương (Nhảy Cóc Chương)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challenge_attempt_id\": \"attempt_challenge_mod_1\",\n  \"score\": 85,\n  \"passing_score\": 80\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/progress/courses/{{course_id}}/modules/{{module_id}}/challenge",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "courses",
+                "{{course_id}}",
+                "modules",
+                "{{module_id}}",
+                "challenge"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.5 Đánh Dấu Hoàn Thành Bài Học Thường (Nhận +20 XP)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"course_id\": \"{{course_id}}\",\n  \"module_id\": \"{{module_id}}\",\n  \"lesson_id\": \"{{lesson_id}}\",\n  \"score\": 100,\n  \"time_spent_seconds\": 320\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/progress/lessons/complete",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "lessons",
+                "complete"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.6 Nộp Bài Post-mini Test Cuối Chương (So Sánh Cuốn Chiếu & Nhận +35 XP)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"post_mini_attempt_id\": \"attempt_post_mini_mod_1\",\n  \"score\": 520,\n  \"answers\": [\n    {\n      \"question_id\": \"q_1\",\n      \"user_answer\": \"B\",\n      \"correct_answer\": \"B\",\n      \"is_correct\": true\n    },\n    {\n      \"question_id\": \"q_2\",\n      \"user_answer\": \"C\",\n      \"correct_answer\": \"A\",\n      \"is_correct\": false\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/progress/courses/{{course_id}}/modules/{{module_id}}/post-mini",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "courses",
+                "{{course_id}}",
+                "modules",
+                "{{module_id}}",
+                "post-mini"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.7 Nộp Bài Final Test Tốt Nghiệp (Báo Cáo Tăng Trưởng Toàn Khóa & +100 XP)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"final_test_attempt_id\": \"attempt_final_course_123\",\n  \"score\": 680\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/progress/courses/{{course_id}}/final-test",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "courses",
+                "{{course_id}}",
+                "final-test"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.8 Lấy Biểu Đồ Tăng Trưởng Năng Lực Toàn Khóa (Growth Chart)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/progress/courses/{{course_id}}/growth-chart",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "courses",
+                "{{course_id}}",
+                "growth-chart"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.9 Lấy Danh Sách Tất Cả Khóa Học Đang Học Của Tôi",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/progress/courses",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "courses"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "5. Practice & Skills Mastery (Practice Service)",
+      "item": [
+        {
+          "name": "5.1 Tạo Bộ Luyện Tập (Practice Set)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Luyện Tập Thì Hiện Tại Hoàn Thành\",\n  \"domain\": \"GRAMMAR\",\n  \"target_score\": 650,\n  \"total_questions\": 10,\n  \"is_active\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/sets",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "practice",
+                "sets"
+              ]
+            }
+          }
+        },
+        {
+          "name": "5.2 Lấy Danh Sách Bộ Luyện Tập (Practice Sets)",
           "request": {
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/exams",
-              "host": ["{{base_url}}"],
-              "path": ["exams"]
+              "raw": "{{base_url}}/practice/sets?domain=GRAMMAR",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "practice",
+                "sets"
+              ],
+              "query": [
+                {
+                  "key": "domain",
+                  "value": "GRAMMAR"
+                }
+              ]
             }
           }
         },
         {
-          "name": "5.3 Lấy Chi Tiết Đề Thi (Public)",
+          "name": "5.3 Bắt Đầu Phiên Luyện Tập (Start Session)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_type\": \"GRAMMAR\",\n  \"domain\": \"GRAMMAR\",\n  \"source\": \"PRACTICE_SET\",\n  \"source_id\": \"{{practice_set_id}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/sessions/start",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "practice",
+                "sessions",
+                "start"
+              ]
+            }
+          }
+        },
+        {
+          "name": "5.4 Nộp Bài Phiên Luyện Tập & Chấm Điểm (Nhận XP)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"duration_seconds\": 120,\n  \"items\": [\n    {\n      \"question_id\": \"q_123\",\n      \"user_answer\": \"has been\",\n      \"is_correct\": true,\n      \"time_spent_seconds\": 15\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/sessions/{{practice_session_id}}/submit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "practice",
+                "sessions",
+                "{{practice_session_id}}",
+                "submit"
+              ]
+            }
+          }
+        },
+        {
+          "name": "5.5 Thêm Mục Vào Lịch Ôn Tập Spaced Repetition (SRS)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"item_type\": \"VOCABULARY\",\n  \"item_id\": \"lexical_item_apple\",\n  \"target_domain\": \"VOCABULARY\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/srs/items",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "practice",
+                "srs",
+                "items"
+              ]
+            }
+          }
+        },
+        {
+          "name": "5.6 Lấy Danh Sách Mục Cần Ôn Hôm Nay (SRS Due)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/practice/srs/due",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "practice",
+                "srs",
+                "due"
+              ]
+            }
+          }
+        },
+        {
+          "name": "5.7 Nộp Kết Quả Đánh Giá SRS (Thuật toán SM-2)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"item_id\": \"lexical_item_apple\",\n  \"quality_score\": 4\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/srs/review",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "practice",
+                "srs",
+                "review"
+              ]
+            }
+          }
+        },
+        {
+          "name": "5.8 Tạo Bài Nghe Luyện Tập (Listening Audio/Video)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Bài Nghe Chép Chính Tả Hội Thoại Công Sở\",\n  \"exercise_type\": \"DICTATION\",\n  \"audio_url\": \"https://media.lingosphere.com/audio/listening1.mp3\",\n  \"target_score\": 650\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/listening/exercises",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "practice",
+                "listening",
+                "exercises"
+              ]
+            }
+          }
+        },
+        {
+          "name": "5.9 Nộp Bài Nghe Chép Chính Tả (Dictation)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exercise_id\": \"listening_ex_123\",\n  \"raw_transcript_input\": \"Good morning, how can I help you today?\",\n  \"duration_seconds\": 45\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/listening/dictation/submit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "practice",
+                "listening",
+                "dictation",
+                "submit"
+              ]
+            }
+          }
+        },
+        {
+          "name": "5.10 Nộp Bài Thu Âm Luyện Nói & Chấm Điểm AI (Speaking)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exercise_id\": \"{{speaking_exercise_id}}\",\n  \"recording_media_id\": \"rec_123\",\n  \"transcription\": \"I usually spend my weekend reading books.\",\n  \"recording_duration_seconds\": 25\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/speaking/attempts/submit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "practice",
+                "speaking",
+                "attempts",
+                "submit"
+              ]
+            }
+          }
+        },
+        {
+          "name": "5.11 Nộp Bài Viết & Đánh Giá AI 4 Tiêu Chí (Writing)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exercise_id\": \"{{writing_exercise_id}}\",\n  \"content\": \"Technology plays a crucial role in modern education by providing instant access to knowledge.\",\n  \"writing_time_seconds\": 150\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/writing/submissions/submit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "practice",
+                "writing",
+                "submissions",
+                "submit"
+              ]
+            }
+          }
+        },
+        {
+          "name": "5.12 Lấy Hồ Sơ Năng Lực Luyện Tập Của Tôi",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/practice/profile/my",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "practice",
+                "profile",
+                "my"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "6. Vocabulary & Flashcards Engine (Vocabulary Service)",
+      "item": [
+        {
+          "name": "6.1 Tra Cứu Từ Vựng (Search Vocabulary)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/lexical-items/search?q=ubiquitous",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "vocabulary",
+                "lexical-items",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "ubiquitous"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.2 Lấy Chi Tiết Từ Vựng & Nghĩa & Quan Hệ",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/lexical-items/{{lexical_item_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "vocabulary",
+                "lexical-items",
+                "{{lexical_item_id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.3 Lấy Danh Sách 44 Âm IPA (IPA Symbols)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/ipa-symbols",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "vocabulary",
+                "ipa-symbols"
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.4 Lấy Danh Sách Chủ Đề Từ Vựng (Topics)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/topics",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "vocabulary",
+                "topics"
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.5 Lấy Danh Sách Chủ Điểm Ngữ Pháp (Grammar Points)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/grammar-points",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "vocabulary",
+                "grammar-points"
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.6 Lấy Chi Tiết Chủ Điểm Ngữ Pháp & Ví Dụ",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/grammar-points/{{grammar_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "vocabulary",
+                "grammar-points",
+                "{{grammar_id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.7 Lấy Danh Sách Bộ Thẻ Flashcard (Decks)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/flashcards/decks",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "vocabulary",
+                "flashcards",
+                "decks"
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.8 Lấy Chi Tiết Bộ Thẻ & Danh Sách Thẻ (Deck Detail)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/flashcards/decks/{{deck_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "vocabulary",
+                "flashcards",
+                "decks",
+                "{{deck_id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.9 Đăng Ký Học Bộ Thẻ Flashcard (Enroll Deck)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/flashcards/decks/{{deck_id}}/enroll",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "vocabulary",
+                "flashcards",
+                "decks",
+                "{{deck_id}}",
+                "enroll"
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.10 Lấy Danh Sách Bộ Thẻ Đã Đăng Ký Của Tôi",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/flashcards/enrollments/my",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "vocabulary",
+                "flashcards",
+                "enrollments",
+                "my"
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.11 Bắt Đầu Phiên Ôn Tập Thẻ (Start Review Session)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"deck_id\": \"{{deck_id}}\",\n  \"session_mode\": \"FLASHCARD\",\n  \"review_type\": \"ALL\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/vocabulary/reviews/start",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "vocabulary",
+                "reviews",
+                "start"
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.12 Nộp Kết Quả Ôn Tập & Nhận Điểm XP (Submit Review)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"items\": [\n    {\n      \"lexical_item_id\": \"{{lexical_item_id}}\",\n      \"is_correct\": true,\n      \"time_spent_seconds\": 5\n    }\n  ],\n  \"duration_seconds\": 45\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/vocabulary/reviews/{{review_session_id}}/submit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "vocabulary",
+                "reviews",
+                "{{review_session_id}}",
+                "submit"
+              ]
+            }
+          }
+        },
+        {
+          "name": "6.13 Lấy Tiến Độ Học Từ Vựng Của Tôi (Vocab Progress)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/progress/my",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "vocabulary",
+                "progress",
+                "my"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "7. Exam & TOEIC Testing (Exam Service)",
+      "item": [
+        {
+          "name": "7.1 Tạo Đề Thi TOEIC Mới (Admin)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"ETS TOEIC 2024 Test 01 (Full 2 Hours)\",\n  \"slug\": \"ets-toeic-2024-test-01\",\n  \"exam_type\": \"TOEIC_FULL\",\n  \"duration_minutes\": 120,\n  \"total_questions\": 200,\n  \"passing_score\": 450,\n  \"is_published\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/exams",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "exams"
+              ]
+            }
+          }
+        },
+        {
+          "name": "7.2 Lấy Danh Sách Đề Thi (Public)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/exams?exam_type=TOEIC_FULL",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "exams"
+              ],
+              "query": [
+                {
+                  "key": "exam_type",
+                  "value": "TOEIC_FULL"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "7.3 Lấy Danh Sách TOEIC Parts Metadata (Part 1 - Part 7)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/exams/parts",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "exams",
+                "parts"
+              ]
+            }
+          }
+        },
+        {
+          "name": "7.4 Thêm Đoạn Văn / Bài Nghe Nhóm (Passage)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"part_number\": 3,\n  \"title_en\": \"Questions 32 through 34 refer to the following conversation.\",\n  \"passage_text_en\": \"M: Hello, I would like to reserve a table...\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/exams/passages",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "exams",
+                "passages"
+              ]
+            }
+          }
+        },
+        {
+          "name": "7.5 Thêm Câu Hỏi Ngân Hàng Đề Thi TOEIC",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"part_number\": 5,\n  \"question_text_en\": \"Ms. Tanaka will lead the seminar on ----- resources.\",\n  \"options\": [\n    {\n      \"key\": \"A\",\n      \"text_en\": \"human\"\n    },\n    {\n      \"key\": \"B\",\n      \"text_en\": \"humane\"\n    },\n    {\n      \"key\": \"C\",\n      \"text_en\": \"humanity\"\n    },\n    {\n      \"key\": \"D\",\n      \"text_en\": \"humanize\"\n    }\n  ],\n  \"correct_option\": \"A\",\n  \"explanation_vi\": \"Cụm danh từ cố định 'human resources' (nguồn nhân lực).\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/exams/questions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "exams",
+                "questions"
+              ]
+            }
+          }
+        },
+        {
+          "name": "7.6 Lấy Chi Tiết Đề Thi (Public)",
           "request": {
             "method": "GET",
             "header": [],
             "url": {
               "raw": "{{base_url}}/exams/{{exam_id}}",
-              "host": ["{{base_url}}"],
-              "path": ["exams", "{{exam_id}}"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "exams",
+                "{{exam_id}}"
+              ]
             }
           }
         },
         {
-          "name": "5.4 Bắt Đầu Làm Bài Thi (Start Attempt)",
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "exec": [
-                  "var jsonData = pm.response.json();",
-                  "if (jsonData.data && jsonData.data._id) {",
-                  "    pm.collectionVariables.set('attempt_id', jsonData.data._id);",
-                  "}"
-                ],
-                "type": "text/javascript"
-              }
-            }
-          ],
+          "name": "7.7 Bắt Đầu Làm Bài Thi (Start Attempt)",
           "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
             "method": "POST",
             "header": [],
             "url": {
               "raw": "{{base_url}}/exams/{{exam_id}}/start",
-              "host": ["{{base_url}}"],
-              "path": ["exams", "{{exam_id}}", "start"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "exams",
+                "{{exam_id}}",
+                "start"
+              ]
             }
           }
         },
         {
-          "name": "5.5 Nộp Bài Thi (Submit Attempt)",
+          "name": "7.8 Nộp Bài Thi & Chấm Điểm Thang Chuẩn ETS 2024",
           "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"answers\": [\n    { \"question_id\": \"q1\", \"selected_option\": \"A\" }\n  ]\n}"
+              "raw": "{\n  \"duration_seconds\": 7100,\n  \"answers\": [\n    {\n      \"question_id\": \"q_toeic_101\",\n      \"selected_option\": \"A\"\n    }\n  ]\n}"
             },
             "url": {
               "raw": "{{base_url}}/exams/attempts/{{attempt_id}}/submit",
-              "host": ["{{base_url}}"],
-              "path": ["exams", "attempts", "{{attempt_id}}", "submit"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "exams",
+                "attempts",
+                "{{attempt_id}}",
+                "submit"
+              ]
             }
           }
         },
         {
-          "name": "5.6 Lấy Lịch Sử Làm Bài Của Tôi",
+          "name": "7.9 Lấy Chi Tiết Kết Quả & Phân Tích Từng Part",
           "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/exams/attempts/history",
-              "host": ["{{base_url}}"],
-              "path": ["exams", "attempts", "history"]
+              "raw": "{{base_url}}/exams/attempts/{{attempt_id}}/result",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "exams",
+                "attempts",
+                "{{attempt_id}}",
+                "result"
+              ]
+            }
+          }
+        },
+        {
+          "name": "7.10 Lấy Hồ Sơ Năng Lực TOEIC Của Tôi",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/exams/profile/my",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "exams",
+                "profile",
+                "my"
+              ]
             }
           }
         }
       ]
     },
     {
-      "name": "6. Learning Progress & Gamification (Progress Service)",
+      "name": "8. Media & Cloudflare R2 Storage (Media Service)",
       "item": [
         {
-          "name": "6.1 Đăng Ký Khóa Học (Enroll)",
+          "name": "8.1 Tải File Trực Tiếp Lên Cloudflare R2 (Form-Data Upload)",
           "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [],
             "body": {
-              "mode": "raw",
-              "raw": "{\n  \"course_id\": \"{{course_id}}\"\n}"
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": ""
+                },
+                {
+                  "key": "folder",
+                  "value": "avatars",
+                  "type": "text"
+                }
+              ]
             },
             "url": {
-              "raw": "{{base_url}}/progress/enroll",
-              "host": ["{{base_url}}"],
-              "path": ["progress", "enroll"]
+              "raw": "{{base_url}}/media/upload",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "media",
+                "upload"
+              ]
             }
           }
         },
         {
-          "name": "6.2 Đánh Dấu Hoàn Thành Bài Học (Nhận XP)",
+          "name": "8.2 Tạo URL Tải Lên Trực Tiếp (Presigned S3 URL)",
           "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
             "method": "POST",
-            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"course_id\": \"{{course_id}}\",\n  \"lesson_id\": \"{{lesson_id}}\"\n}"
+              "raw": "{\n  \"filename\": \"toeic_part1_audio.mp3\",\n  \"mime_type\": \"audio/mpeg\",\n  \"folder\": \"toeic_audio\"\n}"
             },
             "url": {
-              "raw": "{{base_url}}/progress/lessons/complete",
-              "host": ["{{base_url}}"],
-              "path": ["progress", "lessons", "complete"]
+              "raw": "{{base_url}}/media/presigned-url",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "media",
+                "presigned-url"
+              ]
             }
           }
         },
         {
-          "name": "6.3 Lấy Tiến Độ Các Khóa Học Của Tôi",
+          "name": "8.3 Lấy Chi Tiết Metadata File Media",
           "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/progress/courses",
-              "host": ["{{base_url}}"],
-              "path": ["progress", "courses"]
+              "raw": "{{base_url}}/media/files/{{media_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "media",
+                "files",
+                "{{media_id}}"
+              ]
             }
           }
         },
         {
-          "name": "6.4 Lấy Lịch Sử Điểm Kinh Nghiệm (XP Logs)",
+          "name": "8.4 Xóa File Media Trên Cloudflare R2",
           "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/media/files/{{media_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "media",
+                "files",
+                "{{media_id}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "8.5 Tạo Bản Ghi Audio Phát Âm (Pronunciation Audio)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"source_type\": \"LEXICAL_ITEM\",\n  \"source_id\": \"lex_apple_123\",\n  \"text\": \"apple\",\n  \"ipa_notation\": \"/ˈæp.əl/\",\n  \"voice_type\": \"US\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/media/pronunciations",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "media",
+                "pronunciations"
+              ]
+            }
+          }
+        },
+        {
+          "name": "8.6 Lấy Audio Phát Âm Theo Nguồn (Vocabulary / IPA)",
+          "request": {
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/progress/xp-logs",
-              "host": ["{{base_url}}"],
-              "path": ["progress", "xp-logs"]
+              "raw": "{{base_url}}/media/pronunciations/by-source?source_type=LEXICAL_ITEM&source_id=lex_apple_123",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "media",
+                "pronunciations",
+                "by-source"
+              ],
+              "query": [
+                {
+                  "key": "source_type",
+                  "value": "LEXICAL_ITEM"
+                },
+                {
+                  "key": "source_id",
+                  "value": "lex_apple_123"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "8.7 Tạo Yêu Cầu Sinh Giọng Đọc TTS",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"Welcome to LingoSphere English Learning Platform.\",\n  \"language_code\": \"en-US\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/media/tts/generate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "media",
+                "tts",
+                "generate"
+              ]
+            }
+          }
+        },
+        {
+          "name": "8.8 Tạo Bộ Sưu Tập Media (Media Collection)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Bộ Audio TOEIC ETS 2024\",\n  \"collection_type\": \"TOEIC\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/media/collections",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "media",
+                "collections"
+              ]
+            }
+          }
+        },
+        {
+          "name": "8.9 Lấy Danh Sách Bộ Sưu Tập Media",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/media/collections",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "media",
+                "collections"
+              ]
+            }
+          }
+        },
+        {
+          "name": "8.10 Thêm File Vào Bộ Sưu Tập Media",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"media_id\": \"{{media_id}}\",\n  \"order_index\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/media/collections/{{media_collection_id}}/files",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "media",
+                "collections",
+                "{{media_collection_id}}",
+                "files"
+              ]
+            }
+          }
+        },
+        {
+          "name": "8.11 Lấy Thống Kê Dung Lượng Sử Dụng R2 Toàn Hệ Thống",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/media/storage-usage",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "media",
+                "storage-usage"
+              ]
+            }
+          }
+        },
+        {
+          "name": "8.12 Lấy Hạn Mức Dung Lượng Cá Nhân Của Tôi",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/media/storage/quota",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "media",
+                "storage",
+                "quota"
+              ]
             }
           }
         }
       ]
     },
     {
-      "name": "7. Notifications (Notification Service)",
+      "name": "9. Notifications & Multi-Channel Communication (Notification Service)",
       "item": [
         {
-          "name": "7.1 Lấy Danh Sách Thông Báo Của Tôi",
+          "name": "9.1 Lấy Danh Sách Thông Báo Của Tôi (In-App)",
           "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
             "method": "GET",
             "header": [],
             "url": {
               "raw": "{{base_url}}/notifications/my",
-              "host": ["{{base_url}}"],
-              "path": ["notifications", "my"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "my"
+              ]
             }
           }
         },
         {
-          "name": "7.2 Đánh Dấu Thông Báo Đã Đọc",
+          "name": "9.2 Đánh Dấu Thông Báo Đã Đọc",
           "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
             "method": "PUT",
             "header": [],
             "url": {
-              "raw": "{{base_url}}/notifications/<nhập_id_thông_báo>/read",
-              "host": ["{{base_url}}"],
-              "path": ["notifications", "<nhập_id_thông_báo>", "read"]
+              "raw": "{{base_url}}/notifications/{{notification_id}}/read",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "{{notification_id}}",
+                "read"
+              ]
             }
           }
         },
         {
-          "name": "7.3 Đánh Dấu Tất Cả Đã Đọc",
+          "name": "9.3 Đánh Dấu Tất Cả Thông Báo Đã Đọc",
           "request": {
-            "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "{{access_token}}", "type": "string" }] },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
             "method": "PUT",
             "header": [],
             "url": {
               "raw": "{{base_url}}/notifications/my/read-all",
-              "host": ["{{base_url}}"],
-              "path": ["notifications", "my", "read-all"]
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "my",
+                "read-all"
+              ]
+            }
+          }
+        },
+        {
+          "name": "9.4 Lấy Cài Đặt Thông Báo & Giờ Yên Tĩnh Của Tôi",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/notifications/preferences/my",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "preferences",
+                "my"
+              ]
+            }
+          }
+        },
+        {
+          "name": "9.5 Cập Nhật Cài Đặt Thông Báo & Giờ Yên Tĩnh",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email_enabled\": true,\n  \"push_enabled\": true,\n  \"quiet_hours_enabled\": true,\n  \"quiet_hours_start\": \"22:00\",\n  \"quiet_hours_end\": \"07:00\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/notifications/preferences/my",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "preferences",
+                "my"
+              ]
+            }
+          }
+        },
+        {
+          "name": "9.6 Đăng Ký Thiết Bị Push Token (FCM / APNS)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"device_token\": \"fcm_token_example_12345\",\n  \"platform\": \"ANDROID\",\n  \"device_name\": \"Samsung Galaxy S24\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/notifications/devices/register",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "devices",
+                "register"
+              ]
+            }
+          }
+        },
+        {
+          "name": "9.7 Tạo Mẫu Thông Báo Mới (Admin Template)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"template_code\": \"DAILY_STREAK_REMINDER\",\n  \"title_template\": \"Nhắc nhở chuỗi học {{streak}} ngày!\",\n  \"content_template\": \"Bạn chỉ còn 2 tiếng để hoàn thành bài học hôm nay.\",\n  \"channels\": [\n    \"PUSH\",\n    \"IN_APP\"\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/notifications/templates",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "templates"
+              ]
+            }
+          }
+        },
+        {
+          "name": "9.8 Lấy Danh Sách Mẫu Thông Báo (Templates)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/notifications/templates",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "templates"
+              ]
+            }
+          }
+        },
+        {
+          "name": "9.9 Tạo Chiến Dịch Gửi Thông Báo Hàng Loạt (Campaign)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Chiến dịch ôn thi TOEIC tháng 9\",\n  \"template_code\": \"TOEIC_MONTHLY_ALERT\",\n  \"channels\": [\n    \"PUSH\",\n    \"EMAIL\"\n  ],\n  \"audience_filter\": {\n    \"target_score\": 650\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/notifications/campaigns",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "campaigns"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "10. AI Intelligence Engine (AI Service)",
+      "item": [
+        {
+          "name": "10.1 Đánh Giá Bài Làm Bằng AI (Speaking / Writing / TOEIC)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"evaluation_type\": \"WRITING\",\n  \"source_service\": \"PRACTICE\",\n  \"source_id\": \"writing_sub_123\",\n  \"input_data\": {\n    \"essay_prompt\": \"Discuss the advantages of remote work.\",\n    \"essay_content\": \"Remote working offers great flexibility for employees while reducing commute times...\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/ai/evaluations/evaluate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "ai",
+                "evaluations",
+                "evaluate"
+              ]
+            }
+          }
+        },
+        {
+          "name": "10.2 Lấy Lịch Sử Đánh Giá AI Của Tôi",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/ai/evaluations/my?page=1&limit=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "ai",
+                "evaluations",
+                "my"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "10.3 Tạo Gợi Ý Học Tập Thông Minh Bằng AI (Recommendations)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"context\": {\n    \"current_score\": 550,\n    \"target_score\": 750,\n    \"weak_skills\": [\n      \"PART_7_DOUBLE_PASSAGE\",\n      \"VOCABULARY_BUSINESS\"\n    ]\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/ai/recommendations/generate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "ai",
+                "recommendations",
+                "generate"
+              ]
+            }
+          }
+        },
+        {
+          "name": "10.4 Lấy Danh Sách Gợi Ý Học Tập AI Của Tôi",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/ai/recommendations/my",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "ai",
+                "recommendations",
+                "my"
+              ]
+            }
+          }
+        },
+        {
+          "name": "10.5 Dịch Thuật Văn Bản & Giải Thích Ngữ Cảnh AI",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"The board of directors approved the quarterly budget unanimously.\",\n  \"source_language\": \"en\",\n  \"target_language\": \"vi\",\n  \"context\": \"Business Meeting\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/ai/translations/translate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "ai",
+                "translations",
+                "translate"
+              ]
+            }
+          }
+        },
+        {
+          "name": "10.6 Lấy Lịch Sử Dịch Thuật Của Tôi",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/ai/translations/my",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "ai",
+                "translations",
+                "my"
+              ]
+            }
+          }
+        },
+        {
+          "name": "10.7 Tạo Phiên Trò Chuyện Gia Sư AI (AI Tutor Session)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"topic\": \"Giải thích mệnh đề quan hệ rút gọn trong TOEIC\",\n  \"mode\": \"TUTOR\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/ai/chat/sessions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "ai",
+                "chat",
+                "sessions"
+              ]
+            }
+          }
+        },
+        {
+          "name": "10.8 Gửi Tin Nhắn Tới Gia Sư AI",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": \"session_123\",\n  \"message\": \"Tại sao câu này dùng 'having done' thay vì 'doing'?\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/ai/chat/sessions/messages",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "ai",
+                "chat",
+                "sessions",
+                "messages"
+              ]
+            }
+          }
+        },
+        {
+          "name": "10.9 Lấy Hồ Sơ Năng Lực Phân Tích AI Của Tôi",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/ai/learning-profile/my",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "ai",
+                "learning-profile",
+                "my"
+              ]
+            }
+          }
+        },
+        {
+          "name": "10.10 Lấy Hạn Ngạch Sử Dụng AI Của Tôi (AI Quotas)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/ai/quotas/my",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "ai",
+                "quotas",
+                "my"
+              ]
+            }
+          }
+        },
+        {
+          "name": "10.11 Gửi Phản Hồi Đánh Giá AI (Response Feedback)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"response_id\": \"ai_eval_123\",\n  \"rating\": 5,\n  \"comment\": \"Giải thích rất dễ hiểu và chi tiết!\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/ai/feedback",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "ai",
+                "feedback"
+              ]
             }
           }
         }

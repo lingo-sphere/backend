@@ -1,48 +1,67 @@
-import { Injectable } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { AiModel, AiModelDocument } from '@apps/ai-service/src/schemas/ai-model.schema';
+import { AiPrompt, AiPromptDocument } from '@apps/ai-service/src/schemas/ai-prompt.schema';
+import { AiResponseFeedback, AiResponseFeedbackDocument } from '@apps/ai-service/src/schemas/ai-response-feedback.schema';
+import { CreateAiFeedbackDto } from '@apps/ai-service/src/dto/ai-feedback.dto';
+import { CreateAiModelDto, CreateAiPromptDto } from '@apps/ai-service/src/dto/ai-model-prompt.dto';
+import { AiEngineService } from './services/ai-engine.service';
+import { AiQuotaService } from './services/ai-quota.service';
 
 @Injectable()
 export class AiServiceService {
-  private readonly baseUrl: string;
-  private readonly model: string;
+  private readonly logger = new Logger(AiServiceService.name);
 
-  constructor(private readonly configService: ConfigService) {
-    this.baseUrl = this.configService.getOrThrow<string>('ollama.baseUrl');
-    this.model = this.configService.getOrThrow<string>('ollama.model');
-  }
+  constructor(
+    @InjectModel(AiModel.name) private readonly aiModelModel: Model<AiModelDocument>,
+    @InjectModel(AiPrompt.name) private readonly aiPromptModel: Model<AiPromptDocument>,
+    @InjectModel(AiResponseFeedback.name) private readonly feedbackModel: Model<AiResponseFeedbackDocument>,
+    private readonly aiEngineService: AiEngineService,
+    private readonly aiQuotaService: AiQuotaService,
+  ) {}
 
   getHello(): string {
-    return 'AI Service is running!';
+    return 'LingoSphere AI Intelligence Engine is running!';
   }
 
-  async generateText(prompt: string): Promise<{ model: string; response: string; success: boolean }> {
-    try {
-      const res = await fetch(`${this.baseUrl}/api/generate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: this.model,
-          prompt,
-          stream: false,
-        }),
-      });
+  async generateRawText(prompt: string) {
+    return this.aiEngineService.generateCompletion(prompt);
+  }
 
-      if (!res.ok) {
-        throw new Error(`Ollama returned status ${res.status}: ${res.statusText}`);
-      }
+  // ========== MODELS ==========
+  async createModel(dto: CreateAiModelDto) {
+    return this.aiModelModel.create(dto);
+  }
 
-      const data: any = await res.json();
-      return {
-        model: this.model,
-        response: data.response,
-        success: true,
-      };
-    } catch (error: any) {
-      return {
-        model: this.model,
-        response: `Error generating AI response: ${error.message}`,
-        success: false,
-      };
-    }
+  async getModels() {
+    return this.aiModelModel.find({ is_active: true }).exec();
+  }
+
+  // ========== PROMPTS ==========
+  async createPrompt(dto: CreateAiPromptDto) {
+    return this.aiPromptModel.create(dto);
+  }
+
+  async getPrompts() {
+    return this.aiPromptModel.find({ is_active: true }).exec();
+  }
+
+  // ========== FEEDBACK ==========
+  async submitFeedback(dto: CreateAiFeedbackDto, userId: string) {
+    const quota = await this.aiQuotaService.getOrCreateUserQuota(userId);
+    return this.feedbackModel.create({
+      user_id: userId,
+      is_premium_at_time: quota.is_premium,
+      plan_type_at_time: quota.plan_type,
+      source_service: dto.source_service || 'AI',
+      source_type: dto.source_type,
+      source_id: dto.source_id,
+      feedback_type: dto.feedback_type,
+      rating: dto.rating,
+      comment: dto.comment,
+      improvement_suggestion: dto.improvement_suggestion,
+      response_quality_tags: dto.response_quality_tags || [],
+    });
   }
 }

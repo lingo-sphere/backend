@@ -18,6 +18,24 @@ export class CreateModuleDto {
   @IsBoolean({ message: 'Cho phép học thử miễn phí phải là Boolean (true/false)' })
   @IsOptional()
   is_free_preview?: boolean;
+
+  @IsString({ message: 'ID bài thi Challenge Test phải là chuỗi' })
+  @IsOptional()
+  challenge_test_exam_id?: string;
+
+  @IsInt({ message: 'Điểm vượt qua Challenge Test phải là số nguyên' })
+  @Min(0, { message: 'Điểm tối thiểu là 0' })
+  @IsOptional()
+  challenge_passing_score?: number;
+
+  @IsString({ message: 'ID bài thi Post-mini Test phải là chuỗi' })
+  @IsOptional()
+  post_mini_test_exam_id?: string;
+
+  @IsInt({ message: 'Điểm vượt qua Post-mini Test phải là số nguyên' })
+  @Min(0, { message: 'Điểm tối thiểu là 0' })
+  @IsOptional()
+  post_mini_passing_score?: number;
 }
 
 export class CreateLessonDto {

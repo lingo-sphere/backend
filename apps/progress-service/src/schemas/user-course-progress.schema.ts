@@ -8,11 +8,32 @@ export type UserCourseProgressModel = SoftDeleteModel<UserCourseProgressDocument
 export enum ProgressStatus {
   IN_PROGRESS = 'IN_PROGRESS',
   COMPLETED = 'COMPLETED',
+  ARCHIVED = 'ARCHIVED',
+}
+
+export enum BaselineSource {
+  PRE_TEST_4K = 'PRE_TEST_4K',
+  PRE_TEST_2K = 'PRE_TEST_2K',
+  SELF_DECLARED = 'SELF_DECLARED',
+  POST_MINI_CH1 = 'POST_MINI_CH1',
+  NONE = 'NONE',
+}
+
+@Schema({ _id: false })
+export class GrowthChartPoint {
+  @Prop({ required: true })
+  stage: string; // "Baseline", "Chương 1", "Chương 2", ..., "Final Test"
+
+  @Prop({ required: true })
+  score: number;
+
+  @Prop({ default: () => new Date() })
+  timestamp?: Date;
 }
 
 @Schema({
   collection: 'user_course_progress',
-  timestamps: { createdAt: false, updatedAt: false },
+  timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class UserCourseProgress {
   @Prop({ required: true, index: true })
@@ -24,6 +45,20 @@ export class UserCourseProgress {
   @Prop({ default: () => new Date() })
   enrolled_at: Date;
 
+  // ========== BASELINE ASSESSMENT ==========
+  @Prop({ required: true, enum: BaselineSource, default: BaselineSource.NONE, index: true })
+  baseline_source: string;
+
+  @Prop({ default: 0 })
+  baseline_score: number;
+
+  @Prop({ type: Object, default: {} })
+  baseline_skills?: Record<string, number>; // { listening: 300, reading: 250, speaking: 120, writing: 130 }
+
+  @Prop({ default: false })
+  is_baseline_established: boolean;
+
+  // ========== LESSON & MODULE STATS ==========
   @Prop({ default: 0 })
   completed_lessons_count: number;
 
@@ -31,13 +66,38 @@ export class UserCourseProgress {
   total_lessons_count: number;
 
   @Prop({ default: 0 })
+  completed_modules_count: number;
+
+  @Prop({ default: 0 })
+  total_modules_count: number;
+
+  @Prop({ default: 0 })
   progress_percentage: number;
 
-  @Prop({ default: ProgressStatus.IN_PROGRESS })
+  @Prop({ default: ProgressStatus.IN_PROGRESS, index: true })
   status: string;
+
+  // ========== FINAL TEST & OVERALL GROWTH ==========
+  @Prop({ required: false })
+  final_test_attempt_id?: string;
+
+  @Prop({ default: 0 })
+  final_test_score: number;
+
+  @Prop({ default: 0 })
+  total_score_growth: number; // final_score - baseline_score
+
+  @Prop({ default: 0 })
+  total_growth_percentage: number;
+
+  @Prop({ type: [GrowthChartPoint], default: [] })
+  growth_chart_data: GrowthChartPoint[];
 
   @Prop({ default: () => new Date() })
   last_accessed_at: Date;
+
+  @Prop({ required: false })
+  completed_at?: Date;
 
   @Prop({ default: false })
   isDeleted?: boolean;

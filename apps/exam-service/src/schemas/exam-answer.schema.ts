@@ -1,24 +1,35 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Schema as MongooseSchema } from 'mongoose';
+import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 
 export type ExamAnswerDocument = ExamAnswer & Document;
+export type ExamAnswerModel = SoftDeleteModel<ExamAnswerDocument>;
 
 @Schema({
-  collection: 'exam_answers',
-  timestamps: { createdAt: false, updatedAt: false },
+  collection: 'toeic_exam_answers',
+  timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class ExamAnswer {
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'ExamAttempt', index: true })
   attempt_id: string;
 
-  @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'ExamQuestion' })
+  @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'ToeicQuestion', index: true })
   question_id: string;
+
+  @Prop({ required: false })
+  exam_question_id: string;
+
+  @Prop({ required: true, index: true })
+  part_number: number; // 1 - 7
 
   @Prop({ required: true })
   question_number: number;
 
   @Prop({ required: false })
-  user_choice: string;
+  group_index: number;
+
+  @Prop({ required: false })
+  selected_option: string; // "A", "B", "C", "D" hoặc rỗng nếu bỏ qua
 
   @Prop({ required: true })
   correct_option: string;
@@ -26,9 +37,26 @@ export class ExamAnswer {
   @Prop({ default: false })
   is_correct: boolean;
 
+  @Prop({ default: false })
+  is_skipped: boolean;
+
+  @Prop({ default: 3, min: 1, max: 5 })
+  confidence_level: number; // 1-5 độ chắc chắn
+
   @Prop({ default: 0 })
-  time_spent_seconds: number;
+  answer_time_seconds: number;
+
+  @Prop({ default: false })
+  flagged_for_review: boolean;
+
+  @Prop({ default: false })
+  isDeleted?: boolean;
+
+  @Prop({ required: false })
+  deletedAt?: Date;
 }
 
 export const ExamAnswerSchema = SchemaFactory.createForClass(ExamAnswer);
+ExamAnswerSchema.plugin(softDeletePlugin);
 ExamAnswerSchema.index({ attempt_id: 1, question_id: 1 }, { unique: true });
+ExamAnswerSchema.index({ attempt_id: 1, part_number: 1 });

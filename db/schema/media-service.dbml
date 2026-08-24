@@ -1,0 +1,453 @@
+// LINGOSPHERE - MEDIA SERVICE
+// ARCHITECTURE: Media Service chỉ quản lý FILE, không phụ thuộc cấu trúc nghiệp vụ
+// Các service khác chỉ lưu media_id để tham chiếu
+
+// ============================================================
+// CORE MEDIA TABLES
+// ============================================================
+
+Table media_files {
+  id varchar [pk]
+  filename varchar [not null]
+  storage_key varchar [not null]
+  file_path varchar [not null]
+  mime_type varchar [not null]
+  file_size_bytes bigint [not null]
+  width int
+  height int
+  duration_seconds float
+  thumbnail_storage_key varchar
+  thumbnail_file_path varchar
+  media_owner_type varchar [not null, note: 'SYSTEM, USER, ADMIN']
+  content_type varchar [note: 'AUDIO, IMAGE, VIDEO, DOCUMENT']
+  user_id varchar [note: 'User upload file này - reference tới User Service']
+  user_content_type varchar [note: 'LOOPBACK, SPEAKING, LISTENING, VOCABULARY, TOEIC']
+  content_id varchar [note: 'ID của content trong service tương ứng']
+  meaning_index int [note: 'Nếu là audio của một meaning cụ thể']
+  alt_text_en varchar
+  alt_text_vi varchar
+  is_high_quality boolean [default: false]
+  is_verified boolean [default: false]
+  is_active boolean [default: true]
+  usage_count int [default: 0]
+  source varchar
+  license varchar
+  uploaded_by varchar [note: 'User hoặc Admin upload']
+  original_uploaded_at timestamp
+  retention_days int
+  expires_at timestamp
+  is_marked_for_deletion boolean [default: false]
+  created_at timestamp
+  updated_at timestamp
+
+  Indexes {
+    user_id
+    content_type
+    mime_type
+    (user_content_type, content_id)
+  }
+}
+
+Table media_collections {
+  id varchar [pk]
+  name varchar [not null]
+  slug varchar
+  description text
+  collection_type varchar [not null, note: 'COURSE, VOCABULARY, TOEIC, PODCAST, etc.']
+  reference_id varchar [note: 'ID của entity sở hữu collection']
+  cover_media_id varchar
+  total_files int [default: 0]
+  total_size_bytes bigint [default: 0]
+  is_public boolean [default: true]
+  is_active boolean [default: true]
+  tags array
+  metadata json
+  created_at timestamp
+  updated_at timestamp
+  created_by varchar
+}
+
+Table media_collection_files {
+  id varchar [pk]
+  collection_id varchar [not null]
+  media_id varchar [not null]
+  order_index int [default: 0]
+  added_at timestamp
+  added_by varchar
+}
+
+// ============================================================
+// AUDIO GENERATION (TTS)
+// ============================================================
+
+Table audio_generations {
+  id varchar [pk]
+  text varchar [not null]
+  language_code varchar [not null]
+  voice_id varchar
+  media_file_id varchar [note: 'File audio đã tạo']
+  status varchar [not null, note: 'PENDING, PROCESSING, COMPLETED, FAILED']
+  tts_provider varchar
+  tts_cost float
+  error_message text
+  retry_count int [default: 0]
+  requested_by varchar
+  source_service varchar [note: 'Vocabulary, Practice, Exam, AI']
+  source_context varchar
+  created_at timestamp
+  completed_at timestamp
+
+  Indexes {
+    status
+    requested_by
+  }
+}
+
+// ============================================================
+// AUDIO PRONUNCIATIONS (ISSUE 12)
+// Tập trung quản lý audio pronunciations cho tất cả nội dung
+// ============================================================
+
+Table audio_pronunciations {
+  id varchar [pk]
+  source_type varchar [not null, note: 'LEXICAL_ITEM, IPA_SYMBOL, GRAMMAR_EXAMPLE, SENTENCE, LISTENING']
+  source_id varchar [note: 'ID của entity nguồn']
+  text varchar [not null]
+  ipa_notation varchar
+  language_code varchar [not null]
+  voice_id varchar
+  voice_type varchar [note: 'US, UK, FEMALE, MALE']
+  speed float [default: 1.0]
+  pitch float [default: 1.0]
+  media_file_id varchar
+  duration_ms int
+  file_size_bytes bigint
+  usage_count int [default: 0]
+  last_used_at timestamp
+  is_generated boolean [default: false]
+  generated_by varchar
+  generation_cost float
+  created_at timestamp
+  updated_at timestamp
+
+  Indexes {
+    (source_type, source_id) [unique]
+    source_id
+  }
+}
+
+// ============================================================
+// UPLOAD & USAGE LOGGING
+// ============================================================
+
+Table upload_logs {
+  id varchar [pk]
+  user_id varchar
+  filename varchar [not null]
+  file_size_bytes bigint
+  mime_type varchar
+  storage_key varchar
+  upload_method varchar
+  source_context varchar
+  media_owner_type varchar
+  status varchar [not null, note: 'SUCCESS, FAILED, REJECTED']
+  rejection_reason varchar
+  upload_duration_ms int
+  ip_address varchar
+  user_agent varchar
+  device_type varchar
+  batch_id varchar
+  created_at timestamp
+
+  Indexes {
+    user_id
+    status
+    created_at
+  }
+}
+
+Table media_usage_logs {
+  id varchar [pk]
+  media_id varchar [not null]
+  user_id varchar
+  request_type varchar [not null, note: 'STREAM, DOWNLOAD, EMBED']
+  source_service varchar [note: 'Vocabulary, Practice, Exam, Course, AI']
+  source_context varchar
+  content_id varchar
+  status_code int
+  response_time_ms int
+  cache_hit boolean [default: false]
+  country_code varchar
+  city varchar
+  device_type varchar
+  os varchar
+  browser varchar
+  created_at timestamp
+
+  Indexes {
+    media_id
+    user_id
+    created_at
+  }
+}
+
+// ============================================================
+// STORAGE MANAGEMENT
+// ============================================================
+
+Table storage_statistics {
+  id varchar [pk]
+  date date [not null]
+  period_type varchar [not null, note: 'DAILY, MONTHLY']
+  total_files int [default: 0]
+  total_size_bytes bigint [default: 0]
+  by_owner_type json
+  by_content_type json
+  by_user_content_type json
+  by_mime_type json
+  by_path_prefix json
+  new_files int [default: 0]
+  new_size_bytes bigint [default: 0]
+  deleted_files int [default: 0]
+  deleted_size_bytes bigint [default: 0]
+  total_requests int [default: 0]
+  total_bandwidth_bytes bigint [default: 0]
+  created_at timestamp
+}
+
+Table cdn_cache_status {
+  id varchar [pk]
+  media_id varchar [not null]
+  storage_key varchar [not null]
+  is_cached boolean [default: false]
+  cache_location varchar
+  cache_tier varchar
+  cached_at timestamp
+  cache_expires_at timestamp
+  last_cache_refresh_at timestamp
+  cache_hit_count int [default: 0]
+  last_accessed_at timestamp
+  is_preloaded boolean [default: false]
+  preload_priority int
+  preload_scheduled_at timestamp
+  preload_completed_at timestamp
+  cache_error varchar
+  updated_at timestamp
+
+  Indexes {
+    media_id [unique]
+    is_cached
+  }
+}
+
+Table media_audits {
+  id varchar [pk]
+  media_id varchar [not null]
+  audit_type varchar [not null, note: 'QUALITY, COPYRIGHT, SAFETY']
+  status varchar [not null, note: 'PENDING, PASSED, FAILED']
+  quality_score float
+  quality_issues array
+  copyright_verified boolean [default: false]
+  copyright_source varchar
+  copyright_confidence float
+  content_safe boolean
+  content_labels array
+  reviewed_by varchar
+  reviewed_at timestamp
+  review_notes text
+  next_review_at timestamp
+  review_frequency varchar
+  created_at timestamp
+
+  Indexes {
+    media_id
+    status
+  }
+}
+
+Table storage_quotas {
+  id varchar [pk]
+  owner_type varchar [not null, note: 'USER, SYSTEM']
+  owner_id varchar [not null, note: 'user_profiles.user_id khi owner_type=USER']
+  subscription_id varchar [note: 'Tham chiếu tới User Service: user_subscriptions.id']
+  subscription_plan_id varchar [note: 'Tham chiếu tới User Service: subscription_plans.id']
+  plan_max_storage_bytes bigint
+  plan_max_files int
+  override_max_storage_bytes bigint
+  override_expires_at timestamp
+  override_reason varchar
+  override_by varchar
+  current_storage_bytes bigint [default: 0]
+  current_files int [default: 0]
+  usage_by_type json
+  warning_threshold_percent int [default: 80]
+  last_warning_sent_at timestamp
+  is_active boolean [default: true]
+  last_synced_at timestamp
+  created_at timestamp
+  updated_at timestamp
+
+  Indexes {
+    (owner_type, owner_id) [unique]
+  }
+}
+
+Table storage_alerts {
+  id varchar [pk]
+  alert_type varchar [not null, note: 'QUOTA_WARNING, QUOTA_EXCEEDED, STORAGE_ERROR']
+  severity varchar [not null, note: 'LOW, MEDIUM, HIGH, CRITICAL']
+  owner_type varchar
+  owner_id varchar
+  threshold_percent float
+  current_percent float
+  message text
+  status varchar [not null, note: 'ACTIVE, ACKNOWLEDGED, RESOLVED']
+  acknowledged_by varchar
+  acknowledged_at timestamp
+  resolved_by varchar
+  resolved_at timestamp
+  resolution_notes text
+  created_at timestamp
+
+  Indexes {
+    owner_id
+    status
+  }
+}
+
+Table media_retention_schedule {
+  id varchar [pk]
+  owner_type varchar
+  content_type varchar
+  retention_category varchar
+  retention_days int [not null]
+  batch_size int
+  cron_expression varchar
+  last_run_at timestamp
+  next_run_at timestamp
+  is_active boolean [default: true]
+  dry_run_enabled boolean [default: true]
+  last_dry_run_at timestamp
+  created_at timestamp
+  updated_at timestamp
+}
+
+// ============================================================
+// SUBSCRIPTION & BILLING (CHUYỂN SANG USER SERVICE)
+// ============================================================
+// Xem User Service user.dbml cho:
+// - subscription_plans
+// - subscriptions
+// - subscription_history
+// - billing_alerts (đã xóa ở đây, chỉ giữ trong User Service)
+
+// ============================================================
+// BILLING ALERTS (CHUYỂN SANG USER SERVICE)
+// ============================================================
+
+Table billing_alerts {
+  id varchar [pk]
+  user_id varchar [not null]
+  subscription_id varchar
+  alert_type varchar [not null, note: 'EXPIRY_WARNING, PAYMENT_FAILED, QUOTA_WARNING']
+  severity varchar [not null]
+  days_until_expiry int
+  amount_due float
+  quota_percent_used float
+  message text
+  status varchar [not null, note: 'SENT, ACKNOWLEDGED, RESOLVED']
+  notification_sent_at timestamp
+  notification_channel varchar
+  notification_delivered boolean [default: false]
+  resolved_at timestamp
+  resolution_notes text
+  created_at timestamp
+
+  Indexes {
+    user_id
+    status
+  }
+}
+
+// ============================================================
+// ĐÃ CHUYỂN SANG USER SERVICE (Subscription)
+// ============================================================
+// Các bảng sau đã được chuyển sang User Service:
+// - subscription_plans: Định nghĩa gói Free/Premium
+// - subscriptions: Subscription của user
+// - subscription_history: Lịch sử thay đổi subscription
+//
+// Media Service chỉ quản lý:
+// - storage_quotas: Dung lượng lưu trữ (tham chiếu tới User Service subscription)
+// - billing_alerts: Cảnh báo thanh toán (cho hệ thống payment)
+
+// ============================================================
+// INTERNAL REFERENCES
+// ============================================================
+
+Ref: media_collections.id < media_collection_files.collection_id
+Ref: media_files.id < audio_generations.media_file_id
+Ref: media_files.id < cdn_cache_status.media_id
+Ref: media_files.id < media_audits.media_id
+Ref: media_files.id < media_usage_logs.media_id
+Ref: media_files.id < audio_pronunciations.media_file_id
+
+// ============================================================
+// CROSS-SERVICE REFERENCES (documentation only)
+// ============================================================
+
+// -> Vocabulary Service:
+//    audio_pronunciations.source_id -> lexical_items.id (LEXICAL_ITEM)
+//    audio_pronunciations.source_id -> ipa_symbols.id (IPA_SYMBOL)
+//    audio_pronunciations.source_id -> grammar_examples.id (GRAMMAR_EXAMPLE)
+//    media_files.user_content_type='VOCABULARY' -> media_files.content_id=lexical_items.id
+//
+// -> Practice Service:
+//    media_files.user_content_type='PRACTICE' -> media_files.content_id=practice_questions.id
+//    media_files.user_content_type='LISTENING' -> media_files.content_id=listening_exercises.id
+//    media_files.user_content_type='SPEAKING' -> media_files.content_id=speaking_exercises.id
+//    media_files.user_content_type='WRITING' -> media_files.content_id=writing_exercises.id
+//    media_files.user_content_type='FLASHCARD' -> media_files.content_id=flashcards.id
+//
+// -> Exam Service:
+//    media_files.user_content_type='TOEIC' -> media_files.content_id=toeic_questions.id
+//    audio_pronunciations.source_id -> toeic_passages.id (TOEIC)
+//    toeic_questions.audio_media_id -> media_files.id
+//    toeic_questions.image_media_id -> media_files.id
+//    toeic_passages.audio_media_id -> media_files.id
+//    toeic_passages.image_media_id -> media_files.id
+//
+// -> Course Service:
+//    media_files.user_content_type='COURSE' -> media_files.content_id=course_lessons.id
+//    courses.thumbnail_url -> media_files.id
+//    course_lessons.video_url -> media_files.id
+//
+// -> AI Service:
+//    audio_generations.source_service='AI' -> AI Service tạo TTS
+//    audio_pronunciations.generated_by='AI' -> AI Service tạo pronunciation audio
+//
+// -> User Service (external):
+//    media_files.user_id -> user_profiles.user_id
+//    media_files.uploaded_by -> user_profiles.user_id
+//    storage_quotas.owner_id -> user_profiles.user_id (owner_type='USER')
+//    storage_alerts.owner_id -> user_profiles.user_id
+//
+//    Subscription đã chuyển sang User Service:
+//    - user_subscriptions.user_id -> user_profiles.user_id
+//    - subscription_plans.id -> user_subscriptions.plan_id
+
+// ============================================================
+// ĐÃ CẬP NHẬT:
+// ============================================================
+// - Thêm audio_pronunciations để tập trung quản lý pronunciation audio
+// - Chuẩn hóa content_type và user_content_type
+// - Thêm indexes cho performance
+//
+// ĐÃ CHUYỂN SANG USER SERVICE:
+// ============================================================
+// - subscription_plans -> User Service (quản lý Free/Premium)
+// - subscriptions -> User Service (subscription của user)
+// - subscription_history -> User Service (lịch sử thay đổi)
+// - billing_alerts -> User Service (cảnh báo thanh toán)
+// ============================================================
+// ============================================================

@@ -1,15 +1,25 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { v4 as uuidv4 } from 'uuid';
-import { MediaFile, MediaFileModel, MediaOwnerType } from '@apps/media-service/src/schemas/media-file.schema';
+import { MediaFile, MediaFileModel, MediaOwnerType, MediaContentType } from '@apps/media-service/src/schemas/media-file.schema';
+import { MediaCollection, MediaCollectionModel } from '@apps/media-service/src/schemas/media-collection.schema';
+import { MediaCollectionFile, MediaCollectionFileModel } from '@apps/media-service/src/schemas/media-collection-file.schema';
+import { AudioPronunciation, AudioPronunciationModel } from '@apps/media-service/src/schemas/audio-pronunciation.schema';
+import { AudioGeneration, AudioGenerationModel, AudioGenStatus } from '@apps/media-service/src/schemas/audio-generation.schema';
+import { MediaUploadLog, MediaUploadLogModel } from '@apps/media-service/src/schemas/media-upload-log.schema';
+import { MediaUsageLog, MediaUsageLogModel, MediaRequestType } from '@apps/media-service/src/schemas/media-usage-log.schema';
+import { StorageQuota, StorageQuotaModel } from '@apps/media-service/src/schemas/storage-quota.schema';
 import { PresignedUploadDto, UploadMediaDto } from '@apps/media-service/src/dto/upload-media.dto';
+import { CreateAudioPronunciationDto, GenerateTtsDto } from '@apps/media-service/src/dto/audio-pronunciation.dto';
+import { AddFilesToCollectionDto, CreateMediaCollectionDto } from '@apps/media-service/src/dto/media-collection.dto';
 import { ValidateObjectId } from '@libs/common/src';
 
 @Injectable()
 export class MediaServiceService {
+  private readonly logger = new Logger(MediaServiceService.name);
   private readonly s3Client: S3Client;
   private readonly bucketName: string;
   private readonly publicUrl: string;
@@ -17,6 +27,13 @@ export class MediaServiceService {
 
   constructor(
     @InjectModel(MediaFile.name) private readonly mediaFileModel: MediaFileModel,
+    @InjectModel(MediaCollection.name) private readonly collectionModel: MediaCollectionModel,
+    @InjectModel(MediaCollectionFile.name) private readonly collectionFileModel: MediaCollectionFileModel,
+    @InjectModel(AudioPronunciation.name) private readonly pronunciationModel: AudioPronunciationModel,
+    @InjectModel(AudioGeneration.name) private readonly audioGenModel: AudioGenerationModel,
+    @InjectModel(MediaUploadLog.name) private readonly uploadLogModel: MediaUploadLogModel,
+    @InjectModel(MediaUsageLog.name) private readonly usageLogModel: MediaUsageLogModel,
+    @InjectModel(StorageQuota.name) private readonly storageQuotaModel: StorageQuotaModel,
     private readonly configService: ConfigService,
   ) {
     const accountId = this.configService.getOrThrow<string>('r2.accountId');
@@ -39,14 +56,20 @@ export class MediaServiceService {
     return 'Media Service is running!';
   }
 
+  // =========================================================================
+  // 1. CLOUDFLARE R2 FILE UPLOADS
+  // =========================================================================
+
   async uploadFile(file: Express.Multer.File, userId?: string, dto?: UploadMediaDto) {
     if (!file) {
       throw new BadRequestException('Vui lòng chọn file để tải lên');
     }
 
-    await this.checkStorageQuota(file.size);
+    const startTime = Date.now();
+    await this.checkStorageQuota(file.size, userId);
 
-    const ownerType = dto?.media_owner_type || MediaOwnerType.OTHER;
+    const ownerType = dto?.media_owner_type || (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
+    const contentType = dto?.content_type || this.detectContentType(file.mimetype);
     const sanitizedFilename = file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
     const storageKey = `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}_${sanitizedFilename}`;
 
@@ -57,7 +80,29 @@ export class MediaServiceService {
       ContentType: file.mimetype,
     });
 
-    await this.s3Client.send(command);
+    try {
+      await this.s3Client.send(command);
+    } catch (err: any) {
+      this.logger.error(`[R2 Upload Error] Lỗi tải lên Cloudflare R2: ${err?.message}`);
+      await this.uploadLogModel.create({
+        user_id: userId,
+        filename: file.originalname,
+        file_size_bytes: file.size,
+        mime_type: file.mimetype,
+        storage_key: storageKey,
+        upload_method: 'DIRECT',
+        status: 'FAILED',
+        rejection_reason: err?.message,
+        upload_duration_ms: Date.now() - startTime,
+      });
+
+      if (err?.message?.includes('SSL') || err?.code === 'EPROTO' || err?.message?.includes('handshake')) {
+        throw new BadRequestException(
+          'Lỗi kết nối SSL tới Cloudflare R2! Vui lòng kiểm tra R2 subscription và Account ID trên Cloudflare Dashboard.',
+        );
+      }
+      throw new BadRequestException(`Lỗi khi tải file lên Cloudflare R2: ${err?.message}`);
+    }
 
     const fileUrl = `${this.publicUrl}/${storageKey}`;
 
@@ -68,10 +113,35 @@ export class MediaServiceService {
       mime_type: file.mimetype,
       file_size_bytes: file.size,
       media_owner_type: ownerType,
+      content_type: contentType,
       user_id: userId,
+      user_content_type: dto?.user_content_type,
+      content_id: dto?.content_id,
+      meaning_index: dto?.meaning_index,
+      alt_text_en: dto?.alt_text_en,
+      alt_text_vi: dto?.alt_text_vi,
       is_active: true,
       is_verified: true,
     });
+
+    // Cập nhật log upload thành công
+    await this.uploadLogModel.create({
+      user_id: userId,
+      filename: file.originalname,
+      file_size_bytes: file.size,
+      mime_type: file.mimetype,
+      storage_key: storageKey,
+      upload_method: 'DIRECT',
+      media_owner_type: ownerType,
+      source_context: dto?.source_context,
+      status: 'SUCCESS',
+      upload_duration_ms: Date.now() - startTime,
+    });
+
+    // Cập nhật quota cho user
+    if (userId) {
+      await this.updateUserQuotaUsage(userId, file.size, 1);
+    }
 
     return {
       id: mediaDoc._id,
@@ -79,16 +149,17 @@ export class MediaServiceService {
       url: mediaDoc.file_path,
       storage_key: mediaDoc.storage_key,
       mime_type: mediaDoc.mime_type,
+      content_type: mediaDoc.content_type,
       file_size_bytes: mediaDoc.file_size_bytes,
       media_owner_type: mediaDoc.media_owner_type,
     };
   }
 
   async getPresignedUploadUrl(dto: PresignedUploadDto, userId?: string) {
-    const incomingSize = dto.file_size_bytes || 10 * 1024 * 1024; // Ước tính nếu không truyền
-    await this.checkStorageQuota(incomingSize);
+    const incomingSize = dto.file_size_bytes || 10 * 1024 * 1024;
+    await this.checkStorageQuota(incomingSize, userId);
 
-    const ownerType = dto.media_owner_type || MediaOwnerType.OTHER;
+    const ownerType = dto.media_owner_type || (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
     const sanitizedFilename = dto.filename.replace(/[^a-zA-Z0-9.-]/g, '_');
     const storageKey = `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}_${sanitizedFilename}`;
 
@@ -98,19 +169,55 @@ export class MediaServiceService {
       ContentType: dto.mime_type,
     });
 
-    const uploadUrl = await getSignedUrl(this.s3Client, command, { expiresIn: 3600 });
-    const publicFileUrl = `${this.publicUrl}/${storageKey}`;
+    try {
+      const uploadUrl = await getSignedUrl(this.s3Client, command, { expiresIn: 3600 });
+      const publicFileUrl = `${this.publicUrl}/${storageKey}`;
 
-    return {
-      upload_url: uploadUrl,
-      public_url: publicFileUrl,
-      storage_key: storageKey,
-      expires_in_seconds: 3600,
-    };
+      await this.uploadLogModel.create({
+        user_id: userId,
+        filename: dto.filename,
+        file_size_bytes: incomingSize,
+        mime_type: dto.mime_type,
+        storage_key: storageKey,
+        upload_method: 'PRESIGNED',
+        status: 'SUCCESS',
+      });
+
+      return {
+        upload_url: uploadUrl,
+        public_url: publicFileUrl,
+        storage_key: storageKey,
+        expires_in_seconds: 3600,
+      };
+    } catch (err: any) {
+      this.logger.error(`[R2 Presigned Error] ${err?.message}`);
+      throw new BadRequestException(`Lỗi tạo URL tải lên Cloudflare R2: ${err?.message}`);
+    }
   }
 
   @ValidateObjectId()
-  async deleteFile(id: string) {
+  async getFileById(id: string, userId?: string) {
+    const media = await this.mediaFileModel.findById(id);
+    if (!media) {
+      throw new NotFoundException(`Không tìm thấy file media cho ID: ${id}`);
+    }
+
+    media.usage_count += 1;
+    await media.save();
+
+    // Ghi nhật ký sử dụng
+    await this.usageLogModel.create({
+      media_id: id,
+      user_id: userId,
+      request_type: MediaRequestType.STREAM,
+      cache_hit: true,
+    });
+
+    return media;
+  }
+
+  @ValidateObjectId()
+  async deleteFile(id: string, userId?: string) {
     const media = await this.mediaFileModel.findById(id);
     if (!media) {
       throw new NotFoundException(`Không tìm thấy file media cho ID: ${id}`);
@@ -125,10 +232,127 @@ export class MediaServiceService {
     } catch {}
 
     await this.mediaFileModel.softDelete({ _id: id });
+
+    if (userId) {
+      await this.updateUserQuotaUsage(userId, -media.file_size_bytes, -1);
+    }
+
     return { message: 'Đã xóa file media thành công', id };
   }
 
-  async getStorageUsage() {
+  // =========================================================================
+  // 2. AUDIO PRONUNCIATIONS & TTS ENGINE (ISSUE 12)
+  // =========================================================================
+
+  async createAudioPronunciation(dto: CreateAudioPronunciationDto, userId?: string) {
+    const existing = await this.pronunciationModel.findOne({
+      source_type: dto.source_type,
+      source_id: dto.source_id,
+      voice_type: dto.voice_type || 'US',
+    });
+
+    if (existing) {
+      Object.assign(existing, dto);
+      return existing.save();
+    }
+
+    return this.pronunciationModel.create({
+      ...dto,
+      generated_by: userId,
+    });
+  }
+
+  async getPronunciationsBySource(sourceType: string, sourceId: string) {
+    return this.pronunciationModel
+      .find({ source_type: sourceType, source_id: sourceId })
+      .populate('media_file_id')
+      .exec();
+  }
+
+  async generateTts(dto: GenerateTtsDto, userId?: string) {
+    const task = await this.audioGenModel.create({
+      text: dto.text,
+      language_code: dto.language_code || 'en-US',
+      voice_id: dto.voice_id,
+      status: AudioGenStatus.PENDING,
+      requested_by: userId,
+      source_service: dto.source_service,
+      source_context: dto.source_context,
+    });
+
+    return {
+      message: 'Yêu cầu sinh giọng đọc TTS đã được tiếp nhận',
+      task_id: task._id,
+      status: task.status,
+    };
+  }
+
+  // =========================================================================
+  // 3. MEDIA COLLECTIONS
+  // =========================================================================
+
+  async createCollection(dto: CreateMediaCollectionDto, userId?: string) {
+    return this.collectionModel.create({
+      ...dto,
+      created_by: userId,
+    });
+  }
+
+  async getAllCollections(collectionType?: string) {
+    const filter: any = { is_active: true };
+    if (collectionType) filter.collection_type = collectionType;
+    return this.collectionModel.find(filter).sort({ created_at: -1 }).exec();
+  }
+
+  @ValidateObjectId()
+  async getCollectionById(id: string) {
+    const collection = await this.collectionModel.findById(id);
+    if (!collection) {
+      throw new NotFoundException(`Không tìm thấy bộ sưu tập cho ID: ${id}`);
+    }
+
+    const files = await this.collectionFileModel
+      .find({ collection_id: id })
+      .populate('media_id')
+      .sort({ order_index: 1 })
+      .exec();
+
+    return {
+      collection,
+      files,
+    };
+  }
+
+  @ValidateObjectId()
+  async addFilesToCollection(collectionId: string, dto: AddFilesToCollectionDto, userId?: string) {
+    const collection = await this.collectionModel.findById(collectionId);
+    if (!collection) {
+      throw new NotFoundException(`Không tìm thấy bộ sưu tập cho ID: ${collectionId}`);
+    }
+
+    for (const item of dto.files) {
+      await this.collectionFileModel.findOneAndUpdate(
+        { collection_id: collectionId, media_id: item.media_id },
+        { $set: { order_index: item.order_index || 0, added_by: userId } },
+        { upsert: true, new: true },
+      );
+    }
+
+    const count = await this.collectionFileModel.countDocuments({ collection_id: collectionId });
+    collection.total_files = count;
+    await collection.save();
+
+    return {
+      message: `Đã thêm ${dto.files.length} file vào bộ sưu tập thành công`,
+      total_files: count,
+    };
+  }
+
+  // =========================================================================
+  // 4. STORAGE USAGE & QUOTAS
+  // =========================================================================
+
+  async getStorageUsage(userId?: string) {
     const totalBytes = await this.getTotalStorageUsed();
     const usedMb = Number((totalBytes / (1024 * 1024)).toFixed(2));
     const usedGb = Number((totalBytes / (1024 * 1024 * 1024)).toFixed(3));
@@ -136,15 +360,51 @@ export class MediaServiceService {
     const usagePercent = Number(((totalBytes / this.maxStorageBytes) * 100).toFixed(2));
     const totalFiles = await this.mediaFileModel.countDocuments({ isDeleted: false });
 
+    let userQuota = null;
+    if (userId) {
+      userQuota = await this.getUserQuota(userId);
+    }
+
     return {
-      used_bytes: totalBytes,
-      used_mb: usedMb,
-      used_gb: usedGb,
-      max_gb: maxGb,
-      usage_percent: usagePercent,
-      total_files: totalFiles,
-      is_quota_exceeded: totalBytes >= this.maxStorageBytes,
+      system_storage: {
+        used_bytes: totalBytes,
+        used_mb: usedMb,
+        used_gb: usedGb,
+        max_gb: maxGb,
+        usage_percent: usagePercent,
+        total_files: totalFiles,
+        is_quota_exceeded: totalBytes >= this.maxStorageBytes,
+      },
+      user_quota: userQuota,
     };
+  }
+
+  async getUserQuota(userId: string) {
+    let quota = await this.storageQuotaModel.findOne({ owner_type: 'USER', owner_id: userId });
+    if (!quota) {
+      quota = await this.storageQuotaModel.create({
+        owner_type: 'USER',
+        owner_id: userId,
+        plan_max_storage_bytes: 100 * 1024 * 1024, // 100 MB free
+        plan_max_files: 50,
+        current_storage_bytes: 0,
+        current_files: 0,
+      });
+    }
+    return quota;
+  }
+
+  private async updateUserQuotaUsage(userId: string, deltaBytes: number, deltaFiles: number) {
+    await this.storageQuotaModel.findOneAndUpdate(
+      { owner_type: 'USER', owner_id: userId },
+      {
+        $inc: {
+          current_storage_bytes: deltaBytes,
+          current_files: deltaFiles,
+        },
+      },
+      { upsert: true },
+    );
   }
 
   private async getTotalStorageUsed(): Promise<number> {
@@ -155,12 +415,29 @@ export class MediaServiceService {
     return result[0]?.totalBytes || 0;
   }
 
-  private async checkStorageQuota(incomingBytes: number): Promise<void> {
+  private async checkStorageQuota(incomingBytes: number, userId?: string): Promise<void> {
     const currentTotal = await this.getTotalStorageUsed();
     if (currentTotal + incomingBytes > this.maxStorageBytes) {
       throw new BadRequestException(
         `KHÓA DUNG LƯỢNG: Kho lưu trữ Cloudflare R2 đã đạt giới hạn 10GB miễn phí! (Đang dùng: ${(currentTotal / (1024 * 1024 * 1024)).toFixed(2)}GB / 10GB). Vui lòng xóa bớt file cũ trước khi tải thêm.`,
       );
     }
+
+    if (userId) {
+      const userQuota = await this.getUserQuota(userId);
+      const limit = userQuota.override_max_storage_bytes || userQuota.plan_max_storage_bytes;
+      if (userQuota.current_storage_bytes + incomingBytes > limit) {
+        throw new BadRequestException(
+          `Vượt quá hạn mức lưu trữ cá nhân (${(limit / (1024 * 1024)).toFixed(0)}MB). Vui lòng nâng cấp gói cước hoặc xóa bớt file.`,
+        );
+      }
+    }
+  }
+
+  private detectContentType(mimeType: string): string {
+    if (mimeType.startsWith('audio/')) return MediaContentType.AUDIO;
+    if (mimeType.startsWith('image/')) return MediaContentType.IMAGE;
+    if (mimeType.startsWith('video/')) return MediaContentType.VIDEO;
+    return MediaContentType.DOCUMENT;
   }
 }

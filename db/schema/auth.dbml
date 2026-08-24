@@ -1,0 +1,57 @@
+Project Auth_Service_DB {
+  database_type: 'MongoDB'
+}
+
+Table auth_accounts {
+  id varchar [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, unique, note: 'ID liên kết User Service']
+  email varchar [not null]
+  password_hash varchar
+  provider varchar [not null, default: 'LOCAL', note: 'LOCAL, GOOGLE, FACEBOOK']
+  provider_id varchar
+  role varchar [not null, default: 'STUDENT', note: 'STUDENT, INSTRUCTOR, ADMIN']
+  status varchar [not null, default: 'ACTIVE', note: 'ACTIVE, BLOCKED']
+  is_two_factor_enabled boolean [default: false]
+  two_factor_secret varchar
+  last_login_at timestamp
+  last_login_ip varchar
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    (email, provider) [unique]
+    user_id
+    provider_id
+  }
+}
+
+Table auth_refresh_tokens {
+  id varchar [pk, note: 'BSON ObjectId']
+  account_id varchar [not null, ref: > auth_accounts.id]
+  token_hash varchar [not null]
+  device_info varchar
+  ip_address varchar
+  is_revoked boolean [default: false]
+  expires_at timestamp [not null]
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    account_id
+    expires_at
+    token_hash
+  }
+}
+
+Table auth_audit_logs {
+  id varchar [pk, note: 'BSON ObjectId']
+  account_id varchar [not null, ref: > auth_accounts.id]
+  action varchar [not null, note: 'LOGIN_SUCCESS, LOGIN_FAILED, PASSWORD_CHANGE']
+  ip_address varchar
+  user_agent varchar
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    account_id
+    created_at
+  }
+}

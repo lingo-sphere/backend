@@ -24,6 +24,12 @@ export class UserGamification {
   @Prop({ default: 0, index: -1 })
   total_xp: number;
 
+  @Prop({ default: 0 })
+  weekly_xp: number;
+
+  @Prop({ default: 0 })
+  monthly_xp: number;
+
   @Prop({ default: 1 })
   level: number;
 
@@ -33,11 +39,20 @@ export class UserGamification {
   @Prop({ default: 0 })
   longest_streak: number;
 
+  @Prop({ default: 2 })
+  streak_freezes_left: number;
+
   @Prop({ default: 0 })
   gems: number;
 
   @Prop({ required: false })
-  last_active_date: Date;
+  last_active_date?: Date;
+
+  @Prop({ required: false })
+  last_streak_date?: string; // YYYY-MM-DD để so sánh ngày chính xác
+
+  @Prop({ default: 'BRONZE' })
+  league: string; // BRONZE, SILVER, GOLD, PLATINUM, DIAMOND, MASTER
 
   @Prop({ type: [UnlockedBadge], default: [] })
   unlocked_badges: UnlockedBadge[];
@@ -51,3 +66,6 @@ export class UserGamification {
 
 export const UserGamificationSchema = SchemaFactory.createForClass(UserGamification);
 UserGamificationSchema.plugin(softDeletePlugin);
+UserGamificationSchema.index({ total_xp: -1 });
+UserGamificationSchema.index({ weekly_xp: -1 });
+UserGamificationSchema.index({ current_streak: -1 });

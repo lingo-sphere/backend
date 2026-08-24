@@ -1,30 +1,37 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
-import { softDeletePlugin } from 'soft-delete-plugin-mongoose';
+import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 
 export type PracticeSessionDocument = PracticeSession & Document;
+export type PracticeSessionModel = SoftDeleteModel<PracticeSessionDocument>;
 
 @Schema({
   collection: 'practice_sessions',
-  timestamps: { createdAt: 'created_at', updatedAt: false },
+  timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class PracticeSession {
   @Prop({ required: true, index: true })
   user_id: string;
 
-  @Prop({ required: true })
-  session_type: string;
+  @Prop({ required: true, default: 'GENERAL', index: true })
+  session_type: string; // GENERAL, GRAMMAR, VOCABULARY, LISTENING, SPEAKING, WRITING
 
-  @Prop({ required: true })
+  @Prop({ required: true, default: 'GRAMMAR', index: true })
   domain: string;
 
-  @Prop({ required: true })
+  @Prop({ required: false })
+  source?: string;
+
+  @Prop({ required: false, index: true })
+  source_id?: string; // ID của PracticeSet hoặc Lesson
+
+  @Prop({ required: true, default: () => new Date() })
   started_at: Date;
 
   @Prop({ required: false })
-  ended_at: Date;
+  ended_at?: Date;
 
-  @Prop({ required: false })
+  @Prop({ required: false, default: 0 })
   duration_seconds: number;
 
   @Prop({ default: 0 })
@@ -33,11 +40,17 @@ export class PracticeSession {
   @Prop({ default: 0 })
   correct_count: number;
 
-  @Prop({ required: false })
+  @Prop({ default: 0 })
   score_percent: number;
 
-  @Prop({ required: true })
-  status: string;
+  @Prop({ required: false })
+  device_type?: string;
+
+  @Prop({ required: false })
+  platform?: string;
+
+  @Prop({ required: true, default: 'IN_PROGRESS', index: true })
+  status: string; // IN_PROGRESS, COMPLETED, ABANDONED
 
   @Prop({ default: false })
   isDeleted?: boolean;
@@ -48,3 +61,5 @@ export class PracticeSession {
 
 export const PracticeSessionSchema = SchemaFactory.createForClass(PracticeSession);
 PracticeSessionSchema.plugin(softDeletePlugin);
+PracticeSessionSchema.index({ user_id: 1, status: 1 });
+PracticeSessionSchema.index({ user_id: 1, created_at: -1 });

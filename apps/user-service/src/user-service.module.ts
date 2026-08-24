@@ -6,11 +6,23 @@ import { UserServiceService } from '@apps/user-service/src/user-service.service'
 import { configOptions } from '@libs/config/configuration';
 import { USER_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { RabbitMQModule } from '@libs/common/src';
+import { RabbitMQModule, RedisModule } from '@libs/common/src';
 
+// Schemas
 import { UserProfile, UserProfileSchema } from '@apps/user-service/src/schemas/user-profile.schema';
 import { UserGamification, UserGamificationSchema } from '@apps/user-service/src/schemas/user-gamification.schema';
 import { UserSetting, UserSettingSchema } from '@apps/user-service/src/schemas/user-setting.schema';
+import { UserBehaviorTracking, UserBehaviorTrackingSchema } from '@apps/user-service/src/schemas/user-behavior-tracking.schema';
+import { UserXpLog, UserXpLogSchema } from '@apps/user-service/src/schemas/user-xp-log.schema';
+import { UserDailyActivity, UserDailyActivitySchema } from '@apps/user-service/src/schemas/user-daily-activity.schema';
+import { UserDailyGoal, UserDailyGoalSchema } from '@apps/user-service/src/schemas/user-daily-goal.schema';
+import { Achievement, AchievementSchema } from '@apps/user-service/src/schemas/achievement.schema';
+import { UserAchievement, UserAchievementSchema } from '@apps/user-service/src/schemas/user-achievement.schema';
+import { SubscriptionPlan, SubscriptionPlanSchema } from '@apps/user-service/src/schemas/subscription-plan.schema';
+import { UserSubscription, UserSubscriptionSchema } from '@apps/user-service/src/schemas/user-subscription.schema';
+import { SubscriptionHistory, SubscriptionHistorySchema } from '@apps/user-service/src/schemas/subscription-history.schema';
+import { SubscriptionEvent, SubscriptionEventSchema } from '@apps/user-service/src/schemas/subscription-event.schema';
+import { UserNote, UserNoteSchema } from '@apps/user-service/src/schemas/user-note.schema';
 
 @Module({
   imports: [
@@ -29,7 +41,19 @@ import { UserSetting, UserSettingSchema } from '@apps/user-service/src/schemas/u
       { name: UserProfile.name, schema: UserProfileSchema },
       { name: UserGamification.name, schema: UserGamificationSchema },
       { name: UserSetting.name, schema: UserSettingSchema },
+      { name: UserBehaviorTracking.name, schema: UserBehaviorTrackingSchema },
+      { name: UserXpLog.name, schema: UserXpLogSchema },
+      { name: UserDailyActivity.name, schema: UserDailyActivitySchema },
+      { name: UserDailyGoal.name, schema: UserDailyGoalSchema },
+      { name: Achievement.name, schema: AchievementSchema },
+      { name: UserAchievement.name, schema: UserAchievementSchema },
+      { name: SubscriptionPlan.name, schema: SubscriptionPlanSchema },
+      { name: UserSubscription.name, schema: UserSubscriptionSchema },
+      { name: SubscriptionHistory.name, schema: SubscriptionHistorySchema },
+      { name: SubscriptionEvent.name, schema: SubscriptionEventSchema },
+      { name: UserNote.name, schema: UserNoteSchema },
     ]),
+    RedisModule,
     RabbitMQModule,
   ],
   controllers: [UserServiceController],

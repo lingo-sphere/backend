@@ -1,0 +1,1052 @@
+// LINGOSPHERE - PRACTICE SERVICE
+// Phuc vu: Quiz, Practice, SRS, Listening, Speaking, Writing, Analytics
+// ARCHITECTURE: Practice = Practice + Attempts + SRS Schedule
+//               KHÔNG có TOEIC data (chuyển sang Exam Service)
+
+// ============================================================
+// CORE PRACTICE TABLES
+// ============================================================
+
+Table practice_sessions {
+  id varchar [pk]
+  user_id varchar [not null]
+  session_type varchar [not null, note: 'GENERAL, GRAMMAR, VOCABULARY, LISTENING, SPEAKING, WRITING']
+  domain varchar [not null]
+  source varchar
+  source_id varchar
+  started_at timestamp [not null]
+  ended_at timestamp
+  duration_seconds int
+  total_questions int [default: 0]
+  correct_count int [default: 0]
+  score_percent float
+  device_type vaarchar
+  platform varchar
+  status varchar [not null]
+  created_at timestamp
+}
+
+Table practice_sets {
+  id varchar [pk]
+  name varchar [not null]
+  name_vi varchar
+  description text
+  description_vi text
+  set_type varchar [not null, note: 'GENERAL, GRAMMAR, VOCABULARY, TOPIC, SKILL']
+  domain varchar [not null, note: 'LISTENING, READING, SPEAKING, WRITING, GRAMMAR, VOCABULARY']
+  creator_id varchar
+  creator_type varchar [note: 'SYSTEM, ADMIN, USER']
+  toeic_skill varchar [note: 'DEDUCTION, INFERENCE, DETAIL, VOCABULARY, GRAMMAR']
+  settings json
+  total_questions int [default: 0]
+  total_attempts int [default: 0]
+  avg_score float
+  difficulty_level varchar
+  cefr_level varchar
+  estimated_minutes int
+  visibility varchar [default: 'DRAFT', note: 'DRAFT, PUBLISHED, ARCHIVED']
+  share_type varchar
+  allow_copy boolean [default: true]
+  tags array
+  tags_vi array
+  source_type varchar
+  source_id varchar
+  is_featured boolean [default: false]
+  is_premium boolean [default: false]
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table practice_questions {
+  id varchar [pk]
+  set_id varchar [ref: > practice_sets.id]
+  question_type varchar [not null, note: 'MULTIPLE_CHOICE, TRUE_FALSE, FILL_BLANK, MATCHING, ORDERING']
+  domain varchar [not null, note: 'LISTENING, READING, SPEAKING, WRITING, GRAMMAR, VOCABULARY']
+  question_text_en text [not null]
+  question_text_vi text
+  instruction_en text
+  instruction_vi text
+  media_id varchar
+  media_type varchar
+  question_data json [note: 'Extended question data như images, audio, passages']
+  difficulty_level varchar
+  cefr_level varchar
+  lexical_item_id varchar [note: 'Liên kết tới Vocabulary Service lexical_items.id']
+  grammar_point_id varchar [note: 'Liên kết tới Vocabulary Service grammar_points.id']
+  topic_id varchar [note: 'Liên kết tới Vocabulary Service topics.id']
+  ipa_symbol_id varchar [note: 'Liên kết tới Vocabulary Service ipa_symbols.id']
+  toeic_skill varchar
+  toeic_part int [note: 'Part 1-7 nếu liên quan TOEIC']
+  listening_exercise_id varchar [note: 'Liên kết tới listening_exercises.id - xác định câu hỏi thuộc Listening Exercise nào']
+  speaking_exercise_id varchar [note: 'Liên kết tới speaking_exercises.id']
+  writing_exercise_id varchar [note: 'Liên kết tới writing_exercises.id']
+  total_attempts int [default: 0]
+  correct_count int [default: 0]
+  avg_time_seconds float
+  difficulty_rating float
+  status varchar [default: 'DRAFT', note: 'DRAFT, PUBLISHED, ARCHIVED']
+  source_info varchar
+  creator_id varchar
+  updated_by varchar
+  reviewed_by varchar
+  reviewed_at timestamp
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table practice_attempts {
+  id varchar [pk]
+  user_id varchar [not null]
+  session_id varchar [ref: > practice_sessions.id]
+  question_id varchar [not null, ref: > practice_questions.id]
+  practice_set_id varchar [ref: > practice_sets.id]
+  user_answer text [not null]
+  is_correct boolean [not null]
+  question_order int
+  time_spent_seconds int
+  attempt_number int [default: 1]
+  hints_used int [default: 0]
+  was_skipped boolean [default: false]
+  ai_feedback json
+  confidence_level int [note: '1-5, mức độ chắc chắn']
+  domain varchar [not null]
+  created_at timestamp
+}
+
+// ============================================================
+// SPACED REPETITION SCHEDULE (ISSUE 4)
+// Quản lý lịch ôn tập cho Vocabulary, Grammar, IPA
+// ============================================================
+
+Table spaced_repetition_schedule {
+  id varchar [pk]
+  user_id varchar [not null]
+  content_type varchar [not null, note: 'VOCABULARY, GRAMMAR, IPA']
+  content_id varchar [not null, note: 'lexical_item_id, grammar_point_id, ipa_symbol_id']
+  deck_id varchar
+  meaning_index int [default: 0]
+  due_at timestamp [not null]
+  due_type varchar [not null, note: 'NEW, LEARNING, REVIEW, RELEARNING']
+  interval_days int [default: 1]
+  repetitions int [default: 0]
+  ease_factor float [default: 2.5, note: 'Hệ số dễ (SM-2 algorithm)']
+  lapses int [default: 0, note: 'Số lần quên']
+  priority int [default: 0]
+  estimated_minutes int [default: 1]
+  status varchar [default: 'PENDING', note: 'PENDING, COMPLETED, SKIPPED']
+  completed_at timestamp
+  created_at timestamp
+
+  Indexes {
+    user_id
+    due_at
+    (user_id, status)
+    (user_id, content_type)
+    (user_id, content_type, content_id)
+  }
+}
+
+// ============================================================
+// LISTENING TABLES (ISSUE 8 - UPDATED)
+// Luyện Listening - thuộc Practice Service
+// Hỗ trợ Audio và Video
+// Adaptive Dictation/Fill-in-the-Blank với blank_config
+// ============================================================
+
+Table listening_exercises {
+  id varchar [pk]
+  title varchar [not null]
+  title_vi varchar
+  description text
+  description_vi text
+  domain varchar [not null, note: 'LISTENING']
+  toeic_part int [note: 'Part 1-4 nếu liên quan TOEIC']
+  media_id varchar [not null, ref: > media_files.id]
+  media_type varchar [not null, note: 'AUDIO, VIDEO']
+  duration_seconds float
+  transcript text [note: 'Transcript gốc đầy đủ']
+  settings json [note: 'Cấu hình chung bài luyện tập']
+  topic_id varchar [note: 'Liên kết tới Vocabulary Service topics.id']
+  difficulty_level varchar [note: 'EASY, MEDIUM, HARD - dùng để xác định mức độ ẩn ban đầu']
+  cefr_level varchar
+  target_lexical_item_ids array [note: 'Array of lexical_items.id - từ vựng mục tiêu cần luyện']
+  total_attempts int [default: 0]
+  avg_score float
+  avg_listening_score float
+  status varchar [default: 'DRAFT', note: 'DRAFT, PENDING_REVIEW, APPROVED, PUBLISHED, ARCHIVED']
+  source_info varchar
+  creator_id varchar
+  reviewed_by varchar
+  reviewed_at timestamp
+  created_at timestamp
+  updated_at timestamp
+
+  Indexes {
+    domain
+    toeic_part
+    difficulty_level
+    status
+  }
+}
+
+Table transcript_segments {
+  id varchar [pk]
+  exercise_id varchar [not null, ref: > listening_exercises.id]
+  segment_index int [not null, note: 'Thứ tự segment trong transcript']
+  start_time float [not null, note: 'Thời điểm bắt đầu (giây)']
+  end_time float [not null, note: 'Thời điểm kết thúc (giây)']
+  text_en text [not null, note: 'Nội dung transcript đoạn này']
+  text_vi text
+  speaker varchar [note: 'SPEAKER_A, SPEAKER_B, NARRATOR - cho dialogue']
+  sentence_start_time float [note: 'Thời điểm bắt đầu câu đầu tiên']
+  sentence_end_time float [note: 'Thời điểm kết thúc câu cuối cùng']
+  lexical_item_ids array [note: 'Các từ vựng xuất hiện trong đoạn này']
+  is_punctuation_only boolean [default: false, note: 'True nếu chỉ là dấu câu/dấu xuống dòng']
+  created_at timestamp
+  updated_at timestamp
+
+  Indexes {
+    exercise_id
+    (exercise_id, segment_index) [unique]
+  }
+}
+
+Table blank_configurations {
+  id varchar [pk]
+  exercise_id varchar [not null, ref: > listening_exercises.id]
+  config_type varchar [not null, note: 'DICTATION, FILL_BLANK']
+  blank_mode varchar [not null, note: 'NONE, WORD, MULTIPLE_WORDS, FULL_SENTENCE']
+  default_difficulty varchar [note: 'Mức độ ẩn mặc định khi bắt đầu bài']
+
+  // Adaptive difficulty settings - mức độ ẩn theo difficulty
+  easy_config json [note: '{ hide_ratio: 0.2, hide_important_only: true }']
+  medium_config json [note: '{ hide_ratio: 0.5, hide_content_words: true }']
+  hard_config json [note: '{ hide_ratio: 0.8, hide_most: true }']
+  full_sentence_config json [note: '{ entire_sentence: true }']
+
+  // Blank positions và answers - mảng blank definitions
+  blanks json [not null, note: 'Array of { segment_id, position, word_start, word_end, answer, lexical_item_id, hint_levels }']
+
+  // Hint configuration
+  hint_config json [note: 'Cấu hình hint: { enabled: true, max_hints: 3, hint_types: ["FIRST_LETTER", "LENGTH", "VOCABULARY"] }']
+
+  // Adaptive rules - cách chuyển độ khó
+  adaptive_rules json [note: 'Quy tắc thay đổi difficulty: { auto_adjust: true, correct_threshold: 0.8, fail_threshold: 0.5 }']
+
+  is_active boolean [default: true]
+  version int [default: 1]
+  created_at timestamp
+  updated_at timestamp
+
+  Indexes {
+    exercise_id [unique]
+  }
+}
+
+Table blank_definition {
+  id varchar [pk]
+  config_id varchar [not null, ref: > blank_configurations.id]
+  segment_id varchar [not null, ref: > transcript_segments.id]
+  blank_index int [not null, note: 'Thứ tự blank trong segment']
+  blank_type varchar [not null, note: 'WORD, PHRASE, SENTENCE']
+  word_start int [note: 'Vị trí từ bắt đầu (index trong câu)']
+  word_end int [note: 'Vị trí từ kết thúc (index trong câu)']
+  correct_answer varchar [not null, note: 'Đáp án đúng']
+  alternative_answers array [note: 'Các đáp án đúng thay thế (VD: "can\'t" = "cannot")']
+  lexical_item_id varchar [note: 'Link tới Vocabulary Service - xác định từ nào trong hệ thống từ vựng']
+  grammar_point_id varchar [note: 'Link tới Grammar nếu cần']
+  difficulty_weight int [default: 1, note: 'Trọng số khó - từ quan trọng hơn nên có weight cao hơn']
+
+  // Hint levels
+  hint_level_1 json [note: 'Hint 1: chữ cái đầu, VD: { type: "FIRST_LETTER", value: "b" }']
+  hint_level_2 json [note: 'Hint 2: số ký tự, VD: { type: "LENGTH", value: 5 }']
+  hint_level_3 json [note: 'Hint 3: gợi ý, VD: { type: "DEFINITION", lexical_item_id: "xxx" }']
+
+  is_required boolean [default: true, note: 'Có bắt buộc ẩn không - FULL_SENTENCE thường true']
+  created_at timestamp
+
+  Indexes {
+    config_id
+    segment_id
+    (config_id, blank_index) [unique]
+  }
+}
+
+Table listening_attempts {
+  id varchar [pk]
+  user_id varchar [not null]
+  exercise_id varchar [not null, ref: > listening_exercises.id]
+  config_id varchar [ref: > blank_configurations.id]
+  session_id varchar [ref: > practice_sessions.id]
+
+  // Difficulty level đang sử dụng
+  current_difficulty varchar [note: 'EASY, MEDIUM, HARD, FULL_SENTENCE']
+
+  // Result summary
+  total_questions int [default: 0]
+  total_correct int [default: 0]
+  total_incorrect int [default: 0]
+  total_skipped int [default: 0]
+  score_percent float
+
+  // Timing
+  total_time_seconds int
+  total_replays int
+  audio_skips int [default: 0]
+
+  // Detailed answers - lưu từng câu trả lời
+  answers json [not null, note: 'Array of { blank_id, user_answer, is_correct, is_skipped, time_spent, hints_used, replay_count }']
+
+  // For FULL_SENTENCE mode - lưu toàn bộ câu user nhập
+  full_sentence_answers json [note: 'Array of { segment_id, user_text, score, errors, missing_words }']
+
+  // AI Analysis
+  ai_analysis json [note: 'Phân tích AI: từ sai, từ thiếu, pronunciation issues, vocabulary links']
+
+  // Vocabulary learning signals - link kết quả với Vocabulary
+  vocabulary_results json [note: 'Array of { lexical_item_id, is_correct, attempt_count, needs_review }']
+
+  domain varchar [not null]
+  status varchar [not null, default: 'IN_PROGRESS', note: 'IN_PROGRESS, COMPLETED, EXPIRED']
+  started_at timestamp
+  completed_at timestamp
+  created_at timestamp
+
+  Indexes {
+    user_id
+    exercise_id
+    (user_id, exercise_id)
+    status
+  }
+}
+
+Table listening_blank_attempts {
+  id varchar [pk]
+  attempt_id varchar [not null, ref: > listening_attempts.id]
+  blank_id varchar [not null, ref: > blank_definition.id]
+  segment_id varchar [not null, ref: > transcript_segments.id]
+
+  user_answer text
+  correct_answer varchar
+  is_correct boolean [default: false]
+  is_skipped boolean [default: false]
+
+  // For FULL_SENTENCE mode
+  user_sentence text [note: 'Toàn bộ câu user nhập (FULL_SENTENCE mode)']
+  sentence_score float [note: 'Điểm câu: số từ đúng / tổng từ']
+  correct_words array [note: 'Các từ user đúng']
+  incorrect_words array [note: 'Các từ user sai']
+  missing_words array [note: 'Các từ thiếu']
+
+  hints_used int [default: 0]
+  time_spent_seconds int
+  replay_count int [default: 0]
+
+  lexical_item_id varchar [note: 'Link tới Vocabulary Service nếu blank này có lexical_item_id']
+  needs_vocabulary_review boolean [default: false]
+
+  created_at timestamp
+
+  Indexes {
+    attempt_id
+    blank_id
+    (attempt_id, blank_id) [unique]
+  }
+}
+
+// ============================================================
+// SPEAKING TABLES (ISSUE 7 - UPDATED)
+// Luyện Speaking - thuộc Practice Service
+// Admin có thể tạo, chỉnh sửa, preview, publish
+// ============================================================
+
+Table speaking_exercises {
+  id varchar [pk]
+  title varchar [not null]
+  title_vi varchar
+  description text
+  description_vi text
+  domain varchar [not null, note: 'SPEAKING']
+  toeic_part int [note: 'Part Speaking trong TOEIC']
+
+  // Exercise types
+  exercise_type varchar [not null, note: 'TOPIC, RESPOND_SITUATION, PRONUNCIATION, READ_ALOUD, SHADOWING']
+
+  // Prompt/Instruction
+  prompt_text_en text
+  prompt_text_vi text
+  prompt_media_id varchar [note: 'Media cho prompt - tham chiếu tới Media Service']
+
+  // Reference media
+  reference_media_id varchar [note: 'Audio/video mẫu - tham chiếu tới Media Service']
+
+  // Content cho READ_ALOUD, SHADOWING
+  source_text text [note: 'Câu/cụm từ mẫu để đọc hoặc shadow']
+  source_text_vi text
+
+  // Target vocabulary, IPA (chỉ lưu ID - reference tới Vocabulary Service)
+  target_lexical_item_ids array [note: 'Array of lexical_items.id']
+  target_ipa_symbol_ids array [note: 'Array of ipa_symbols.id - dùng cho PRONUNCIATION']
+  target_grammar_point_ids array [note: 'Array of grammar_points.id']
+
+  // Expected criteria
+  expected_keywords array [note: 'Từ khóa cần có trong câu trả lời']
+  expected_structure array [note: 'Cấu trúc mong đợi của câu trả lời']
+
+  // Rubric cho AI đánh giá (Admin nhập, không phải AI tạo)
+  rubric json [note: 'Rubric chấm điểm - Admin nhập cấu hình cho AI']
+  max_score int [default: 5]
+
+  // Configuration
+  preparation_time_seconds int [default: 30]
+  response_time_seconds int
+  topic_id varchar [note: 'Liên kết tới Vocabulary Service topics.id']
+
+  // Difficulty
+  difficulty_level varchar [note: 'EASY, MEDIUM, HARD']
+  cefr_level varchar
+  estimated_minutes int
+
+  // Audit fields
+  status varchar [not null, default: 'DRAFT', note: 'DRAFT, REVIEW, PUBLISHED, ARCHIVED']
+  created_by varchar [note: 'Admin/Teacher ID từ User Service']
+  updated_by varchar [note: 'Admin/Teacher ID từ User Service']
+  reviewed_by varchar
+  reviewed_at timestamp
+  source_info varchar
+  created_at timestamp
+  updated_at timestamp
+
+  Indexes {
+    status
+    exercise_type
+    difficulty_level
+    created_by
+  }
+}
+
+Table speaking_attempts {
+  id varchar [pk]
+  user_id varchar [not null]
+  exercise_id varchar [not null, ref: > speaking_exercises.id]
+  session_id varchar [ref: > practice_sessions.id]
+
+  // Recording (thông qua Media Service)
+  recording_media_id varchar [note: 'Tham chiếu tới Media Service']
+  recording_duration_seconds float
+
+  // Transcription (từ STT)
+  transcription text
+  transcription_confidence float
+
+  // AI Evaluation (CHỈ tạo SAU khi user nộp bài)
+  ai_evaluation json [note: 'Kết quả AI đánh giá']
+  pronunciation_score float
+  fluency_score float
+  grammar_score float
+  vocabulary_score float
+  coherence_score float
+  content_score float
+  overall_score float
+
+  // Timing
+  preparation_time_seconds int
+  speaking_time_seconds int
+  attempt_number int [default: 1]
+  is_best_attempt boolean [default: false]
+
+  // Status
+  domain varchar [not null]
+  status varchar [not null, default: 'IN_PROGRESS', note: 'IN_PROGRESS, COMPLETED, EXPIRED']
+  completed_at timestamp
+  created_at timestamp
+
+  Indexes {
+    user_id
+    exercise_id
+    (user_id, exercise_id)
+    is_best_attempt
+  }
+}
+
+// ============================================================
+// WRITING TABLES (UPDATED)
+// Luyện Writing - Admin tạo thủ công
+// Support: Basic (có đáp án) + Intermediate/Advanced (AI đánh giá)
+// ============================================================
+
+Table writing_exercises {
+  id varchar [pk]
+  title varchar [not null]
+  title_vi varchar
+  description text
+  description_vi text
+  domain varchar [not null, note: 'WRITING']
+  toeic_part int [note: 'Part Writing trong TOEIC']
+
+  // Exercise types
+  exercise_type varchar [not null, note: 'SENTENCE_ARRANGEMENT, SENTENCE_COMPLETION, PARAPHRASING, KEYWORD_WRITING, TOPIC_WRITING, DIARY']
+  writing_level varchar [not null, note: 'BASIC, INTERMEDIATE, ADVANCED']
+
+  // Prompt/Instruction
+  prompt_en text
+  prompt_vi text
+  instructions text [note: 'Hướng dẫn chi tiết cho người học']
+
+  // Reference media (optional)
+  reference_media_id varchar [note: 'Hình ảnh/tài liệu tham khảo - tham chiếu tới Media Service']
+
+  // Target vocabulary, grammar (chỉ lưu ID - reference tới Vocabulary Service)
+  target_lexical_item_ids array [note: 'Array of lexical_items.id']
+  target_grammar_point_ids array [note: 'Array of grammar_points.id']
+
+  // Expected answer (CHỈ cho BASIC: SENTENCE_ARRANGEMENT, SENTENCE_COMPLETION)
+  expected_answer text [note: 'Đáp án đúng - dùng cho bài tự động chấm']
+  alternative_answers array [note: 'Các đáp án đúng thay thế']
+
+  // Keywords
+  keywords array [note: 'Từ khóa cần có trong bài viết']
+  optional_keywords array [note: 'Từ khóa tùy chọn']
+
+  // Rubric cho AI đánh giá (Admin nhập)
+  rubric json [note: 'Rubric đánh giá - Admin nhập cho AI']
+  ai_hints array [note: 'Gợi ý từ AI (KHÔNG phải đáp án)']
+  requirements json [note: 'Yêu cầu bổ sung']
+
+  // Word limits
+  min_words int [note: 'Số từ tối thiểu']
+  max_words int [note: 'Số từ tối đa']
+
+  // Configuration
+  topic_id varchar [note: 'Liên kết tới Vocabulary Service topics.id']
+  difficulty_level varchar [note: 'EASY, MEDIUM, HARD']
+  cefr_level varchar
+  estimated_minutes int
+
+  // Audit fields
+  status varchar [not null, default: 'DRAFT', note: 'DRAFT, REVIEW, PUBLISHED, ARCHIVED']
+  created_by varchar [note: 'Admin/Teacher ID từ User Service']
+  updated_by varchar [note: 'Admin/Teacher ID từ User Service']
+  reviewed_by varchar
+  reviewed_at timestamp
+  source_info varchar
+  created_at timestamp
+  updated_at timestamp
+
+  Indexes {
+    status
+    exercise_type
+    writing_level
+    difficulty_level
+    created_by
+  }
+}
+
+Table writing_submissions {
+  id varchar [pk]
+  user_id varchar [not null]
+  exercise_id varchar [not null, ref: > writing_exercises.id]
+  session_id varchar [ref: > practice_sessions.id]
+
+  // Content
+  content text [not null]
+  word_count int
+
+  // Versioning - hỗ trợ rewrite
+  version_number int [default: 1]
+  drafts array [note: 'Array of { content, word_count, timestamp, version_number }']
+  is_draft boolean [default: false]
+
+  // AI Evaluation (CHỈ tạo SAU khi user nộp bài)
+  // Để null cho bài BASIC đã tự động chấm xong
+  // Cấu trúc chi tiết xem bảng writing_ai_evaluations
+  ai_evaluation json [note: 'Chi tiết xem writing_ai_evaluations - Lưu đầy đủ evaluation results']
+
+  // Summary scores - để query nhanh
+  overall_score float
+  task_achievement_score float
+  coherence_score float
+  lexical_resource_score float
+  grammatical_accuracy_score float
+
+  // Keyword analysis
+  keywords_included array [note: 'Từ khóa đã sử dụng']
+  keywords_missing array [note: 'Từ khóa còn thiếu']
+  keyword_score float [note: 'Điểm sử dụng từ khóa (0-10)']
+
+  // Self-check cho BASIC
+  is_correct boolean [note: 'Đúng/sai cho SENTENCE_ARRANGEMENT, SENTENCE_COMPLETION']
+  correct_answer text [note: 'Đáp án đúng - hiển thị sau khi user nộp']
+
+  // Timing
+  writing_time_seconds int
+  time_score float [note: 'Điểm quản lý thời gian (0-10)']
+
+  // CEFR estimation
+  estimated_cefr varchar [note: 'CEFR ước tính dựa trên bài viết: A1, A2, B1, B2, C1, C2']
+
+  // Status
+  domain varchar [not null]
+  status varchar [not null, default: 'IN_PROGRESS', note: 'IN_PROGRESS, COMPLETED, EXPIRED']
+  submitted_at timestamp
+  created_at timestamp
+
+  Indexes {
+    user_id
+    exercise_id
+    (user_id, exercise_id)
+    estimated_cefr
+  }
+}
+
+// ============================================================
+// WRITING AI EVALUATIONS (Chi tiết đánh giá AI)
+// ============================================================
+
+Table writing_ai_evaluations {
+  id varchar [pk]
+  submission_id varchar [not null, ref: > writing_submissions.id]
+
+  // Overall assessment
+  overall_feedback text [note: 'Nhận xét tổng quan về bài viết']
+  overall_strengths text [note: 'Điểm mạnh tổng quát']
+  overall_weaknesses text [note: 'Điểm yếu tổng quát']
+  recommended_level varchar [note: 'Cấp độ khuyến nghị dựa trên bài viết']
+
+  // Criterion scores
+  scores json [note: '{
+    task_achievement: { score: float, max_score: float, weight: float },
+    coherence: { score: float, max_score: float, weight: float },
+    lexical_resource: { score: float, max_score: float, weight: float },
+    grammatical_accuracy: { score: float, max_score: float, weight: float },
+    overall: { score: float, max_score: float }
+  }']
+
+  // Detailed feedback by criterion
+  task_achievement_feedback text [note: 'Feedback về việc hoàn thành yêu cầu bài tập']
+  coherence_feedback text [note: 'Feedback về tính liên kết, mạch lạc']
+  lexical_resource_feedback text [note: 'Feedback về sử dụng từ vựng']
+  grammatical_accuracy_feedback text [note: 'Feedback về ngữ pháp, độ chính xác']
+
+  // Error analysis
+  errors json [note: 'Array of {
+    type: GRAMMAR|SPELLING|PUNCTUATION|VOCABULARY|STYLE|FORMAT,
+    severity: LOW|MEDIUM|HIGH,
+    position: { start: int, end: int },
+    original: string,
+    correction: string,
+    explanation: string,
+    grammar_point_id: string (optional, link to grammar_points)
+  }']
+
+  // Vocabulary analysis
+  vocabulary_analysis json [note: '{
+    keywords_used: [{ word: string, is_correct: boolean, context: string }],
+    keywords_missing: [string],
+    advanced_vocabulary: [string],
+    inappropriate_words: [{ word: string, suggestion: string }],
+    collocation_issues: [{ phrase: string, suggestion: string }]
+  }']
+
+  // Grammar analysis
+  grammar_analysis json [note: '{
+    correct_structures: [string],
+    incorrect_structures: [{ original: string, correction: string, grammar_point_id: string }],
+    suggested_improvements: [string]
+  }']
+
+  // Sentence analysis
+  sentence_analysis json [note: '{
+    sentence_count: int,
+    avg_sentence_length: float,
+    complex_sentences: int,
+    simple_sentences: int,
+    sentence_variety_score: float
+  }']
+
+  // Suggested improvement
+  suggested_version text [note: 'Phiên bản cải thiện từ AI']
+  improvement_tips array [note: 'Mảng tips cải thiện']
+  alternative_phrases array [note: 'Các cách diễn đạt thay thế hay hơn']
+
+  // Paraphrase analysis (nếu là bài PARAPHRASING)
+  paraphrase_analysis json [note: '{
+    is_meaning_preserved: boolean,
+    similarity_score: float,
+    key_differences: [string],
+    suggested_paraphrases: [string]
+  }']
+
+  // AI model info
+  ai_model varchar [note: 'Model AI sử dụng: GPT-4, Claude, etc.']
+  ai_version varchar [note: 'Phiên bản model']
+  processing_time_ms int [note: 'Thời gian xử lý']
+
+  created_at timestamp
+
+  Indexes {
+    submission_id [unique]
+  }
+}
+
+// ============================================================
+// USER PROFILE & TRACKING
+// ============================================================
+
+Table user_practice_profile {
+  id varchar [pk]
+  user_id varchar [not null]
+  total_sessions int [default: 0]
+  total_time_minutes int [default: 0]
+  total_questions_attempted int [default: 0]
+  overall_accuracy float [default: 0]
+  skills json [note: 'Skill breakdown: grammar, vocabulary, listening, etc.']
+  estimated_cefr varchar
+  cefr_confidence float
+  strengths array [note: 'Những gì user giỏi']
+  weaknesses array [note: 'Những gì user yếu']
+  topic_performance json [note: 'Performance by topic']
+  vocabulary_stats json [note: 'Vocabulary learning stats']
+  toeic_profile json [note: 'Summary nhận từ Exam Service sau khi làm TOEIC']
+  last_activity_date date
+  last_updated timestamp
+  created_at timestamp
+}
+
+Table user_behavior_tracking {
+  id varchar [pk]
+  user_id varchar [not null]
+  event_type varchar [not null, note: 'PRACTICE_START, PRACTICE_COMPLETE, VIDEO_WATCH, SEARCH, etc.']
+  event_category varchar
+  event_name varchar [not null]
+  event_data json
+  session_id varchar
+  session_duration_seconds int
+  device_type varchar
+  platform varchar
+  country_code varchar
+  created_at timestamp
+}
+
+// ============================================================
+// PRACTICE ANALYTICS (CHỈ DÙNG CHO PHÂN TÍCH CHUYÊN MÔN)
+// ============================================================
+
+Table practice_content_stats {
+  id varchar [pk]
+  date date [not null]
+  total_questions int
+  active_questions int
+  questions_by_type json
+  questions_by_level json
+  questions_by_domain json
+  total_attempts int
+  total_correct int
+  avg_accuracy float
+  flagged_questions int
+  pending_review int
+  top_practice_sets array
+  created_at timestamp
+}
+
+// ============================================================
+// USER GENERATED CONTENT & MODERATION
+// ============================================================
+
+Table user_generated_content {
+  id varchar [pk]
+  content_type varchar [not null, note: 'PRACTICE_SET, QUESTION, DISCUSSION']
+  user_id varchar [not null]
+  content_data json [not null]
+  status varchar [not null, note: 'PENDING, APPROVED, REJECTED, FLAGGED']
+  moderation_id varchar
+  reviewed_by varchar
+  reviewed_at timestamp
+  rejection_reason varchar
+  is_public boolean [default: false]
+  is_shared boolean [default: false]
+  share_count int [default: 0]
+  views int [default: 0]
+  saves int [default: 0]
+  quality_score float
+  is_flagged boolean [default: false]
+  flag_reason varchar
+  flag_source varchar [note: 'USER, AI, ADMIN']
+  created_at timestamp
+  updated_at timestamp
+}
+
+Table content_moderation_log {
+  id varchar [pk]
+  content_type varchar [not null]
+  content_id varchar [not null]
+  content_preview text
+  created_by varchar [note: 'User tạo content']
+  moderation_action varchar [not null, note: 'APPROVE, REJECT, FLAG, REQUEST_EDIT']
+  reviewer varchar [note: 'Admin/Teacher review']
+  reviewed_at timestamp
+  rejection_reason varchar
+  quality_score float
+  feedback_sent boolean [default: false]
+  feedback_message text
+  ai_detection json [note: 'AI flagging results if any']
+  created_at timestamp
+}
+
+// ============================================================
+// SYSTEM & LOGGING (ISSUE 10)
+// ============================================================
+
+Table system_events {
+  id varchar [pk]
+  event_type varchar [not null, note: 'SERVICE_START, CONFIG_CHANGE, SCHEDULED_TASK']
+  severity varchar [not null, note: 'INFO, WARNING, ERROR, CRITICAL']
+  source_service varchar [not null]
+  source_module varchar
+  event_data json
+  status varchar
+  error_message text
+  user_id varchar
+  created_at timestamp
+}
+
+Table error_logs {
+  id varchar [pk]
+  error_type varchar [not null]
+  error_code varchar
+  error_message text [not null]
+  stack_trace text
+  source_service varchar [not null]
+  source_module varchar
+  request_id varchar
+  user_id varchar
+  environment varchar
+  status varchar [not null, note: 'NEW, IN_PROGRESS, RESOLVED']
+  resolved_by varchar
+  resolved_at timestamp
+  alert_sent boolean [default: false]
+  created_at timestamp
+}
+
+Table api_usage_stats {
+  id varchar [pk]
+  date date [not null]
+  hour int
+  endpoint_stats json [note: 'Aggregated: { "/api/practice": { calls, avg_latency, errors } }']
+  unique_users int
+  total_calls int
+  avg_response_time_ms int
+  total_errors int
+  error_rate_percent float
+  p95_latency_ms int
+  p99_latency_ms int
+  ai_calls int [note: 'Số calls tới AI Service']
+  ai_cost_usd float [note: 'Chi phí AI ước tính']
+  created_at timestamp
+
+  Indexes {
+    date
+    (date, hour)
+  }
+}
+
+Table scheduled_jobs_log {
+  id varchar [pk]
+  job_name varchar [not null]
+  status varchar [not null, note: 'STARTED, COMPLETED, FAILED, CANCELLED']
+  started_at timestamp [not null]
+  completed_at timestamp
+  duration_seconds int
+  job_type varchar
+  records_processed int
+  records_failed int
+  error_message text
+  retry_count int [default: 0]
+  next_retry_at timestamp
+  created_at timestamp
+}
+
+Table data_export_log {
+  id varchar [pk]
+  user_id varchar [not null]
+  user_role varchar [not null]
+  export_type varchar [not null, note: 'PRACTICE_HISTORY, PROGRESS, ACHIEVEMENTS']
+  filters json
+  format varchar [not null, note: 'JSON, CSV, PDF']
+  file_path varchar
+  file_size_bytes bigint
+  record_count int
+  status varchar [not null, note: 'PENDING, PROCESSING, COMPLETED, FAILED']
+  download_url varchar
+  ip_address varchar
+  created_at timestamp
+  completed_at timestamp
+}
+
+// ============================================================
+// INTERNAL REFERENCES
+// ============================================================
+
+Ref: practice_sessions.id < practice_attempts.session_id
+Ref: practice_sets.id < practice_questions.set_id
+Ref: practice_sets.id < practice_attempts.practice_set_id
+Ref: practice_questions.id < practice_attempts.question_id
+Ref: practice_questions.listening_exercise_id > listening_exercises.id
+Ref: practice_questions.speaking_exercise_id > speaking_exercises.id
+Ref: practice_questions.writing_exercise_id > writing_exercises.id
+
+Ref: listening_exercises.id < listening_attempts.exercise_id
+Ref: listening_exercises.id < transcript_segments.exercise_id
+Ref: listening_exercises.id < blank_configurations.exercise_id
+Ref: transcript_segments.id < blank_definition.segment_id
+Ref: blank_configurations.id < blank_definition.config_id
+Ref: blank_configurations.id < listening_attempts.config_id
+Ref: blank_definition.id < listening_blank_attempts.blank_id
+Ref: listening_attempts.id < listening_blank_attempts.attempt_id
+Ref: transcript_segments.id < listening_blank_attempts.segment_id
+
+Ref: speaking_exercises.id < speaking_attempts.exercise_id
+Ref: writing_exercises.id < writing_submissions.exercise_id
+
+// ============================================================
+// CROSS-SERVICE REFERENCES (documentation only)
+// ============================================================
+
+// -> Vocabulary Service:
+//    practice_questions.lexical_item_id -> lexical_items.id
+//    practice_questions.grammar_point_id -> grammar_points.id
+//    practice_questions.topic_id -> topics.id
+//    practice_questions.ipa_symbol_id -> ipa_symbols.id
+//
+//    // Listening
+//    listening_exercises.topic_id -> topics.id
+//    listening_exercises.target_lexical_item_ids -> lexical_items.id
+//    transcript_segments.lexical_item_ids -> lexical_items.id
+//    blank_definition.lexical_item_id -> lexical_items.id
+//    listening_blank_attempts.lexical_item_id -> lexical_items.id
+//
+//    // Speaking
+//    speaking_exercises.topic_id -> topics.id
+//    speaking_exercises.target_lexical_item_ids -> lexical_items.id
+//    speaking_exercises.target_ipa_symbol_ids -> ipa_symbols.id
+//    speaking_exercises.target_grammar_point_ids -> grammar_points.id
+//
+//    // Writing
+//    writing_exercises.topic_id -> topics.id
+//    writing_exercises.target_lexical_item_ids -> lexical_items.id
+//    writing_exercises.target_grammar_point_ids -> grammar_points.id
+//
+//    KHÔNG copy vocabulary data sang Practice:
+//      - Word, meaning, IPA, definition vẫn thuộc Vocabulary Service
+//      - Practice chỉ lưu lexical_item_id để link kết quả
+//      - Khi cần nghĩa/IPA → gọi Vocabulary Service
+//
+// -> Media Service:
+//    practice_questions.media_id -> media_files.id
+//
+//    // Listening
+//    listening_exercises.media_id -> media_files.id (AUDIO hoặc VIDEO)
+//
+//    // Speaking
+//    speaking_exercises.prompt_media_id -> media_files.id
+//    speaking_exercises.reference_media_id -> media_files.id
+//    speaking_attempts.recording_media_id -> media_files.id
+//
+//    // Writing
+//    writing_exercises.reference_media_id -> media_files.id
+//
+//    Media Service chỉ quản lý file, không biết nội dung nghiệp vụ
+//
+// -> AI Service:
+//    speaking_attempts.ai_evaluation -> Lưu kết quả AI đánh giá
+//    writing_submissions.ai_evaluation -> Lưu kết quả AI đánh giá
+//    listening_attempts.ai_analysis -> Lưu kết quả AI phân tích
+//
+//    KHI Practice hoàn thành attempt/submission:
+//      - AI Service thực hiện phân tích audio/text
+//      - Trả kết quả về Practice để lưu trữ
+//
+//    AI KHÔNG sở hữu Exercise/Attempt/Submission
+//
+// -> User Service (external):
+//    All user_id columns -> user_profiles.user_id
+//    speaking_exercises.created_by -> users.id
+//    speaking_exercises.updated_by -> users.id
+//    writing_exercises.created_by -> users.id
+//    writing_exercises.updated_by -> users.id
+//    listening_exercises.creator_id -> users.id
+//
+//    KHI HOÀN THÀNH PRACTICE:
+//      Gửi event về User Service để:
+//        - Cập nhật streak/XP (user_gamifications)
+//        - Cập nhật XP log (user_xp_logs)
+//        - Cập nhật daily activities (user_daily_activities)
+//        - Kiểm tra achievements (user_achievements)
+//
+// -> Exam Service:
+//    toeic_profile trong user_practice_profile:
+//      - Được cập nhật SAU KHI user làm TOEIC trong Exam Service
+//      - Exam Service gửi kết quả TOEIC về đây
+//      - Format: { last_toeic_score, weak_parts, weak_skills, weak_grammar, weak_vocabulary }
+//
+//    toeic_recommendations từ Exam Service:
+//      - Practice Service tiếp nhận recommendations
+//      - Tạo practice activities phù hợp với weakness
+
+// ============================================================
+// ĐÃ XÓA (ISSUE 6):
+// ============================================================
+// - toeic_tests (chuyển sang Exam Service)
+// - toeic_test_questions (chuyển sang Exam Service)
+// - toeic_attempts (chuyển sang Exam Service)
+// ============================================================
+
+// ============================================================
+// ĐÃ XÓA (ISSUE 2):
+// ============================================================
+// - achievements (chuyển sang User Service)
+// - user_achievements (chuyển sang User Service)
+// ============================================================
+
+// ============================================================
+// ĐÃ XÓA (ISSUE 3):
+// ============================================================
+// - ai_recommendations (chuyển sang AI Service)
+// ============================================================
+
+// ============================================================
+// ĐÃ XÓA (ISSUE 5):
+// ============================================================
+// - practice_analytics_summary (thay bằng practice_content_stats cho chuyên môn)
+// - current_streak, longest_streak (chuyển sang User Service)
+// ============================================================
+
+// ============================================================
+// ĐÃ XÓA (ISSUE 7, 8):
+// ============================================================
+// - pronunciation_recordings (chuyển sang Vocabulary - chỉ lưu metadata)
+// - shadowing_sessions (giữ trong Vocabulary - pronunciation practice)
+// - user_pronunciation_history (giữ trong Vocabulary)
+// - Listening Exercise data đã được chuẩn hóa
+// ============================================================
+
+// ============================================================
+// NOTIFICATION SERVICE (cross-service)
+// ============================================================
+// Practice Service gửi notification khi có các sự kiện:
+//   - PRACTICE_SESSION_REMINDER: Nhắc nhở luyện tập hàng ngày
+//   - PRACTICE_STREAK: Streak luyện tập
+//   - PRACTICE_COMPLETED: Hoàn thành buổi luyện tập
+//   - SPEAKING_EVALUATION_READY: Kết quả AI Speaking đã sẵn sàng
+//   - WRITING_EVALUATION_READY: Kết quả AI Writing đã sẵn sàng
+//   - LISTENING_EVALUATION_READY: Kết quả AI Listening đã sẵn sàng
+//   - SPEAKING_IMPROVEMENT: Cải thiện điểm Speaking
+//   - WRITING_IMPROVEMENT: Cải thiện điểm Writing
+//   - LISTENING_IMPROVEMENT: Cải thiện điểm Listening
+//   - PRACTICE_ACHIEVEMENT: Đạt thành tựu luyện tập
+//   - PRONUNCIATION_IMPROVED: Phát âm được cải thiện
+//
+// Notification types:
+//   notification_category = PRACTICE
+//   source_service = PRACTICE
+//   source_id = practice_session_id, speaking_attempt_id, writing_submission_id, listening_attempt_id

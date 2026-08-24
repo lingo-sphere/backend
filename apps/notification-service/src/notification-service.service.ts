@@ -1,17 +1,29 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import { RabbitMQService, ValidateObjectId } from '@libs/common/src';
-import { Notification, NotificationDocument } from './schemas/notification.schema';
-import { EmailService } from './email/email.service';
+import { Notification, NotificationDocument, NotificationModel, NotificationCategory } from '@apps/notification-service/src/schemas/notification.schema';
+import { NotificationTemplate, NotificationTemplateDocument, NotificationTemplateModel } from '@apps/notification-service/src/schemas/notification-template.schema';
+import { UserNotificationPreference, UserNotificationPreferenceDocument, UserNotificationPreferenceModel } from '@apps/notification-service/src/schemas/user-notification-preference.schema';
+import { DeviceRegistration, DeviceRegistrationDocument, DeviceRegistrationModel } from '@apps/notification-service/src/schemas/device-registration.schema';
+import { NotificationCampaign, NotificationCampaignDocument, NotificationCampaignModel } from '@apps/notification-service/src/schemas/notification-campaign.schema';
+import { NotificationDeliveryLog, NotificationDeliveryLogDocument, NotificationDeliveryLogModel } from '@apps/notification-service/src/schemas/notification-delivery-log.schema';
+import { EmailService } from '@apps/notification-service/src/email/email.service';
+import { CreateNotificationDto } from '@apps/notification-service/src/dto/notification.dto';
+import { UpdateUserPreferenceDto } from '@apps/notification-service/src/dto/user-preference.dto';
+import { RegisterDeviceDto } from '@apps/notification-service/src/dto/device-registration.dto';
+import { CreateCampaignDto, CreateNotificationTemplateDto } from '@apps/notification-service/src/dto/notification-campaign.dto';
 
 @Injectable()
 export class NotificationServiceService implements OnModuleInit {
   private readonly logger = new Logger(NotificationServiceService.name);
 
   constructor(
-    @InjectModel(Notification.name)
-    private readonly notificationModel: Model<NotificationDocument>,
+    @InjectModel(Notification.name) private readonly notificationModel: NotificationModel,
+    @InjectModel(NotificationTemplate.name) private readonly templateModel: NotificationTemplateModel,
+    @InjectModel(UserNotificationPreference.name) private readonly preferenceModel: UserNotificationPreferenceModel,
+    @InjectModel(DeviceRegistration.name) private readonly deviceModel: DeviceRegistrationModel,
+    @InjectModel(NotificationCampaign.name) private readonly campaignModel: NotificationCampaignModel,
+    @InjectModel(NotificationDeliveryLog.name) private readonly deliveryLogModel: NotificationDeliveryLogModel,
     private readonly rabbitMQService: RabbitMQService,
     private readonly emailService: EmailService,
   ) {}
@@ -20,9 +32,10 @@ export class NotificationServiceService implements OnModuleInit {
     this.listenToNotificationQueue();
   }
 
-  /**
-   * Lắng nghe các sự kiện gửi thông báo / email từ các microservices khác
-   */
+  // =========================================================================
+  // 1. RABBITMQ CONSUMER (CROSS-SERVICE EVENTS)
+  // =========================================================================
+
   private async listenToNotificationQueue() {
     await this.rabbitMQService.consume('notification_queue', async (data) => {
       if (!data || !data.event) return;
@@ -43,6 +56,18 @@ export class NotificationServiceService implements OnModuleInit {
             await this.handleForgotPassword(data);
             break;
 
+          case 'LESSON_COMPLETED':
+            await this.handleLessonCompleted(data);
+            break;
+
+          case 'TOEIC_ATTEMPT_SUBMITTED':
+            await this.handleToeicAttemptSubmitted(data);
+            break;
+
+          case 'STREAK_REMINDER':
+            await this.handleStreakReminder(data);
+            break;
+
           default:
             this.logger.warn(`[Notification Queue] Chưa hỗ trợ sự kiện: [${data.event}]`);
         }
@@ -52,47 +77,32 @@ export class NotificationServiceService implements OnModuleInit {
     });
   }
 
-  /**
-   * 1. Xử lý gửi email chào mừng và lưu thông báo In-App
-   */
   private async handleWelcomeEmail(data: any) {
-    if (!data.email) return;
-
-    // Gửi email qua EJS template
-    await this.emailService.sendWelcomeEmail(data.email, data.full_name || 'Học Viên Mới', data.app_url);
-
-    // Lưu thông báo In-App quả chuông
+    if (data.email) {
+      await this.emailService.sendWelcomeEmail(data.email, data.full_name || 'Học Viên Mới', data.app_url);
+    }
     if (data.user_id) {
-      await this.notificationModel.create({
+      await this.createNotification({
         recipient_id: data.user_id,
-        recipient_type: 'USER',
         notification_type: 'WELCOME_EMAIL',
-        channels: ['EMAIL', 'IN_APP'],
+        notification_category: NotificationCategory.AUTH,
         title: 'Chào mừng bạn đến với LingoSphere!',
         title_vi: 'Chào mừng bạn đến với LingoSphere!',
         content: `Xin chào ${data.full_name || ''}, chúc mừng bạn đã gia nhập LingoSphere Academy! Hãy bắt đầu làm bài test đầu tiên nhé.`,
         content_vi: `Xin chào ${data.full_name || ''}, chúc mừng bạn đã gia nhập LingoSphere Academy! Hãy bắt đầu làm bài test đầu tiên nhé.`,
         data: { email: data.email },
-        priority: 'NORMAL',
-        is_read: false,
+        source_service: 'AUTH',
       });
     }
   }
 
-  /**
-   * 2. Xử lý gửi mã OTP xác thực
-   */
   private async handleOtpVerification(data: any) {
     if (!data.email || !data.otp) return;
     await this.emailService.sendOtpEmail(data.email, data.full_name, data.otp, data.expire_minutes);
   }
 
-  /**
-   * 3. Xử lý gửi email quên mật khẩu
-   */
   private async handleForgotPassword(data: any) {
     if (!data.email || !data.otp) return;
-
     await this.emailService.sendForgotPasswordEmail(
       data.email,
       data.full_name,
@@ -102,57 +112,226 @@ export class NotificationServiceService implements OnModuleInit {
     );
 
     if (data.user_id) {
-      await this.notificationModel.create({
+      await this.createNotification({
         recipient_id: data.user_id,
-        recipient_type: 'USER',
         notification_type: 'SECURITY_ALERT',
-        channels: ['EMAIL', 'IN_APP'],
+        notification_category: NotificationCategory.AUTH,
         title: 'Yêu cầu đặt lại mật khẩu',
         title_vi: 'Yêu cầu đặt lại mật khẩu',
         content: `Một yêu cầu đổi mật khẩu đã được gửi cho tài khoản của bạn lúc ${new Date().toLocaleTimeString('vi-VN')}.`,
         content_vi: `Một yêu cầu đổi mật khẩu đã được gửi cho tài khoản của bạn lúc ${new Date().toLocaleTimeString('vi-VN')}.`,
         priority: 'HIGH',
-        is_read: false,
+        source_service: 'AUTH',
       });
     }
   }
 
-  getHello(): string {
-    return 'Notification Service Running!';
+  private async handleLessonCompleted(data: any) {
+    if (!data.user_id) return;
+    await this.createNotification({
+      recipient_id: data.user_id,
+      notification_type: 'LESSON_COMPLETED',
+      notification_category: NotificationCategory.COURSE,
+      title: 'Hoàn thành bài học xuất sắc! 🎉',
+      title_vi: 'Hoàn thành bài học xuất sắc! 🎉',
+      content: `Chúc mừng bạn đã hoàn thành bài học "${data.lesson_title || 'Bài học'}" và nhận được +${data.score || 100} XP!`,
+      content_vi: `Chúc mừng bạn đã hoàn thành bài học "${data.lesson_title || 'Bài học'}" và nhận được +${data.score || 100} XP!`,
+      source_service: 'COURSE',
+      source_id: data.lesson_id,
+      action_type: 'NAVIGATE',
+      action_url: `/courses/lessons/${data.lesson_id}`,
+    });
   }
 
-  /**
-   * Lấy danh sách thông báo của học viên
-   */
+  private async handleToeicAttemptSubmitted(data: any) {
+    if (!data.user_id) return;
+    await this.createNotification({
+      recipient_id: data.user_id,
+      notification_type: 'TOEIC_RESULT_READY',
+      notification_category: NotificationCategory.EXAM,
+      title: 'Kết quả thi thử TOEIC đã sẵn sàng! 📊',
+      title_vi: 'Kết quả thi thử TOEIC đã sẵn sàng! 📊',
+      content: `Bạn đã đạt ${data.total_scaled_score || 0}/990 điểm TOEIC (Listening: ${data.listening_scaled_score || 0}, Reading: ${data.reading_scaled_score || 0}). Nhấn để xem chi tiết!`,
+      content_vi: `Bạn đã đạt ${data.total_scaled_score || 0}/990 điểm TOEIC (Listening: ${data.listening_scaled_score || 0}, Reading: ${data.reading_scaled_score || 0}). Nhấn để xem chi tiết!`,
+      source_service: 'EXAM',
+      source_id: data.attempt_id,
+      action_type: 'NAVIGATE',
+      action_url: `/exams/attempts/${data.attempt_id}/result`,
+      priority: 'HIGH',
+    });
+  }
+
+  private async handleStreakReminder(data: any) {
+    if (!data.user_id) return;
+    await this.createNotification({
+      recipient_id: data.user_id,
+      notification_type: 'STREAK_REMINDER',
+      notification_category: NotificationCategory.GAMIFICATION,
+      title: 'Đừng để mất chuỗi Streak hôm nay! 🔥',
+      title_vi: 'Đừng để mất chuỗi Streak hôm nay! 🔥',
+      content: `Bạn đang giữ chuỗi Streak ${data.streak_days || 1} ngày liên tiếp. Hãy học ngay 5 phút để giữ phong độ nhé!`,
+      content_vi: `Bạn đang giữ chuỗi Streak ${data.streak_days || 1} ngày liên tiếp. Hãy học ngay 5 phút để giữ phong độ nhé!`,
+      source_service: 'USER',
+      priority: 'HIGH',
+    });
+  }
+
+  // =========================================================================
+  // 2. NOTIFICATION CRUD & ACTIONS
+  // =========================================================================
+
+  async createNotification(dto: CreateNotificationDto) {
+    const notif = await this.notificationModel.create({
+      recipient_id: dto.recipient_id,
+      recipient_type: dto.recipient_type || 'USER',
+      notification_type: dto.notification_type,
+      notification_category: dto.notification_category || NotificationCategory.SYSTEM,
+      channels: dto.channels || ['IN_APP'],
+      title: dto.title,
+      title_vi: dto.title_vi || dto.title,
+      content: dto.content,
+      content_vi: dto.content_vi || dto.content,
+      data: dto.data || {},
+      action_type: dto.action_type || 'NAVIGATE',
+      action_url: dto.action_url,
+      source_service: dto.source_service,
+      source_type: dto.source_type,
+      source_id: dto.source_id,
+      priority: dto.priority || 'NORMAL',
+      is_read: false,
+    });
+
+    // Log delivery
+    await this.deliveryLogModel.create({
+      notification_id: notif._id,
+      user_id: dto.recipient_id,
+      channel: 'IN_APP',
+      status: 'DELIVERED',
+    });
+
+    return notif;
+  }
+
   @ValidateObjectId()
-  async getUserNotifications(userId: string) {
+  async getUserNotifications(userId: string, isRead?: boolean, category?: string) {
+    const filter: any = { recipient_id: userId };
+    if (isRead !== undefined) filter.is_read = isRead;
+    if (category) filter.notification_category = category;
+
     return this.notificationModel
-      .find({ recipient_id: userId })
+      .find(filter)
       .sort({ created_at: -1 })
       .limit(50)
       .exec();
   }
 
-  /**
-   * Đánh dấu thông báo là đã đọc
-   */
   @ValidateObjectId()
-  async markAsRead(notificationId: string) {
-    return this.notificationModel.findByIdAndUpdate(
-      notificationId,
-      { is_read: true, read_at: new Date() },
+  async markAsRead(notificationId: string, userId?: string) {
+    const filter: any = { _id: notificationId };
+    if (userId) filter.recipient_id = userId;
+
+    return this.notificationModel.findOneAndUpdate(
+      filter,
+      { $set: { is_read: true, read_at: new Date() } },
       { new: true },
     );
   }
 
-  /**
-   * Đánh dấu tất cả thông báo của user là đã đọc
-   */
   @ValidateObjectId()
   async markAllAsRead(userId: string) {
     return this.notificationModel.updateMany(
       { recipient_id: userId, is_read: false },
-      { is_read: true, read_at: new Date() },
+      { $set: { is_read: true, read_at: new Date() } },
     );
+  }
+
+  // =========================================================================
+  // 3. USER NOTIFICATION PREFERENCES & QUIET HOURS
+  // =========================================================================
+
+  async getUserPreferences(userId: string) {
+    let pref = await this.preferenceModel.findOne({ user_id: userId });
+    if (!pref) {
+      pref = await this.preferenceModel.create({
+        user_id: userId,
+        all_notifications_enabled: true,
+        marketing_enabled: false,
+        quiet_hours_enabled: false,
+        quiet_hours_start: '22:00',
+        quiet_hours_end: '07:00',
+        timezone: 'Asia/Ho_Chi_Minh',
+        email_enabled: true,
+        push_enabled: true,
+      });
+    }
+    return pref;
+  }
+
+  async updateUserPreferences(userId: string, dto: UpdateUserPreferenceDto) {
+    return this.preferenceModel.findOneAndUpdate(
+      { user_id: userId },
+      { $set: dto },
+      { upsert: true, new: true },
+    );
+  }
+
+  // =========================================================================
+  // 4. DEVICE REGISTRATIONS (PUSH NOTIFICATIONS)
+  // =========================================================================
+
+  async registerDevice(userId: string, dto: RegisterDeviceDto) {
+    return this.deviceModel.findOneAndUpdate(
+      { device_id: dto.device_id },
+      {
+        $set: {
+          user_id: userId,
+          platform: dto.platform,
+          platform_version: dto.platform_version,
+          push_token: dto.push_token,
+          push_provider: dto.push_provider || 'FCM',
+          device_name: dto.device_name,
+          device_model: dto.device_model,
+          app_version: dto.app_version,
+          is_active: true,
+          last_active_at: new Date(),
+        },
+      },
+      { upsert: true, new: true },
+    );
+  }
+
+  async unregisterDevice(userId: string, deviceId: string) {
+    await this.deviceModel.findOneAndUpdate(
+      { device_id: deviceId, user_id: userId },
+      { $set: { is_active: false } },
+    );
+    return { message: 'Đã hủy đăng ký thiết bị thành công', device_id: deviceId };
+  }
+
+  // =========================================================================
+  // 5. TEMPLATES & CAMPAIGNS (ADMIN)
+  // =========================================================================
+
+  async createTemplate(dto: CreateNotificationTemplateDto, adminId?: string) {
+    return this.templateModel.create({
+      ...dto,
+      created_by: adminId,
+    });
+  }
+
+  async getAllTemplates() {
+    return this.templateModel.find({ is_active: true }).sort({ created_at: -1 }).exec();
+  }
+
+  async createCampaign(dto: CreateCampaignDto, adminId?: string) {
+    return this.campaignModel.create({
+      ...dto,
+      created_by: adminId,
+      status: 'READY',
+    });
+  }
+
+  getHello(): string {
+    return 'Notification Service Running!';
   }
 }

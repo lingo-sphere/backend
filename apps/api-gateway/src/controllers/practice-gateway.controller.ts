@@ -1,0 +1,210 @@
+import { Body, Controller, Get, Headers, Param, Post, Query } from '@nestjs/common';
+import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
+import { Public, ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src';
+
+@Controller('practice')
+export class PracticeGatewayController {
+  constructor(private readonly apiGatewayService: ApiGatewayService) {}
+
+  // =========================================================================
+  // 1. PRACTICE SETS & QUESTIONS
+  // =========================================================================
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo bộ luyện tập thành công')
+  @Post('sets')
+  async createPracticeSet(@Body() body: any, @User() user: IUser, @Headers() headers: any) {
+    const creatorIdQuery = user ? `?creatorId=${user.user_id}` : '';
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/sets${creatorIdQuery}`, body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách bộ luyện tập thành công')
+  @Get('sets')
+  async getAllPracticeSets(@Query() query: any, @Headers() headers: any) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/sets${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy chi tiết bộ luyện tập thành công')
+  @Get('sets/:id')
+  async getPracticeSetById(@Param('id') id: string, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/sets/${id}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo câu hỏi luyện tập thành công')
+  @Post('questions')
+  async createPracticeQuestion(@Body() body: any, @User() user: IUser, @Headers() headers: any) {
+    const creatorIdQuery = user ? `?creatorId=${user.user_id}` : '';
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/questions${creatorIdQuery}`, body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách câu hỏi của bộ luyện tập thành công')
+  @Get('sets/:setId/questions')
+  async getQuestionsBySetId(@Param('setId') setId: string, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/sets/${setId}/questions`, undefined, headers);
+  }
+
+  // =========================================================================
+  // 2. PRACTICE SESSIONS
+  // =========================================================================
+
+  @ResponseMessage('Bắt đầu phiên luyện tập thành công')
+  @Post('sessions/start')
+  async startPracticeSession(@Body() body: any, @User() user: IUser, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/sessions/start/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Nộp bài phiên luyện tập & chấm điểm thành công')
+  @Post('sessions/:sessionId/submit')
+  async submitPracticeSession(
+    @Param('sessionId') sessionId: string,
+    @Body() body: any,
+    @User() user: IUser,
+    @Headers() headers: any,
+  ) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/sessions/${sessionId}/submit/${user.user_id}`, body, headers);
+  }
+
+  // =========================================================================
+  // 3. SPACED REPETITION (SRS)
+  // =========================================================================
+
+  @ResponseMessage('Thêm mục vào lịch ôn tập ngắt quãng SRS thành công')
+  @Post('srs/items')
+  async createSrsItem(@Body() body: any, @User() user: IUser, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/srs/items/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Lấy danh sách mục cần ôn tập hôm nay thành công')
+  @Get('srs/due')
+  async getDueSrsItems(@Query() query: any, @User() user: IUser, @Headers() headers: any) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/srs/due/${user.user_id}${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @ResponseMessage('Nộp kết quả ôn tập SRS (SM-2) thành công')
+  @Post('srs/review')
+  async submitSrsReview(@Body() body: any, @User() user: IUser, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/srs/review/${user.user_id}`, body, headers);
+  }
+
+  // =========================================================================
+  // 4. LISTENING EXERCISES & DICTATION
+  // =========================================================================
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo bài nghe luyện tập thành công')
+  @Post('listening/exercises')
+  async createListeningExercise(@Body() body: any, @User() user: IUser, @Headers() headers: any) {
+    const creatorIdQuery = user ? `?creatorId=${user.user_id}` : '';
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/exercises${creatorIdQuery}`, body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách bài nghe luyện tập thành công')
+  @Get('listening/exercises')
+  async getAllListeningExercises(@Query() query: any, @Headers() headers: any) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/exercises${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy chi tiết bài nghe luyện tập thành công')
+  @Get('listening/exercises/:id')
+  async getListeningExerciseById(@Param('id') id: string, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/exercises/${id}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo đoạn câu transcript thành công')
+  @Post('listening/segments')
+  async createTranscriptSegment(@Body() body: any, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', '/practice/listening/segments', body, headers);
+  }
+
+  @ResponseMessage('Nộp bài nghe chép chính tả thành công')
+  @Post('listening/dictation/submit')
+  async submitListeningDictation(@Body() body: any, @User() user: IUser, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/dictation/submit/${user.user_id}`, body, headers);
+  }
+
+  // =========================================================================
+  // 5. SPEAKING EXERCISES & RECORDINGS
+  // =========================================================================
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo bài luyện nói thành công')
+  @Post('speaking/exercises')
+  async createSpeakingExercise(@Body() body: any, @User() user: IUser, @Headers() headers: any) {
+    const creatorIdQuery = user ? `?creatorId=${user.user_id}` : '';
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/speaking/exercises${creatorIdQuery}`, body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách bài luyện nói thành công')
+  @Get('speaking/exercises')
+  async getAllSpeakingExercises(@Query() query: any, @Headers() headers: any) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/speaking/exercises${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy chi tiết bài luyện nói thành công')
+  @Get('speaking/exercises/:id')
+  async getSpeakingExerciseById(@Param('id') id: string, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/speaking/exercises/${id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Nộp bài ghi âm luyện nói & chấm điểm AI thành công')
+  @Post('speaking/attempts/submit')
+  async submitSpeakingAttempt(@Body() body: any, @User() user: IUser, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/speaking/attempts/submit/${user.user_id}`, body, headers);
+  }
+
+  // =========================================================================
+  // 6. WRITING EXERCISES & SUBMISSIONS
+  // =========================================================================
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo bài luyện viết thành công')
+  @Post('writing/exercises')
+  async createWritingExercise(@Body() body: any, @User() user: IUser, @Headers() headers: any) {
+    const creatorIdQuery = user ? `?creatorId=${user.user_id}` : '';
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/writing/exercises${creatorIdQuery}`, body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách bài luyện viết thành công')
+  @Get('writing/exercises')
+  async getAllWritingExercises(@Query() query: any, @Headers() headers: any) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/writing/exercises${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy chi tiết bài luyện viết thành công')
+  @Get('writing/exercises/:id')
+  async getWritingExerciseById(@Param('id') id: string, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/writing/exercises/${id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Nộp bài viết & đánh giá AI thành công')
+  @Post('writing/submissions/submit')
+  async submitWritingSubmission(@Body() body: any, @User() user: IUser, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/writing/submissions/submit/${user.user_id}`, body, headers);
+  }
+
+  // =========================================================================
+  // 7. USER PRACTICE PROFILE
+  // =========================================================================
+
+  @ResponseMessage('Lấy hồ sơ năng lực luyện tập thành công')
+  @Get('profile/my')
+  async getMyPracticeProfile(@User() user: IUser, @Headers() headers: any) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/profile/my/${user.user_id}`, undefined, headers);
+  }
+}
