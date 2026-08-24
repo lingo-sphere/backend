@@ -41,6 +41,14 @@ export class CreateCourseDto {
   @Min(0, { message: 'Giá khóa học không được nhỏ hơn 0' })
   @IsOptional()
   price?: number;
+
+  @IsString({ message: 'ID bài thi Pre-test phải là chuỗi' })
+  @IsOptional()
+  pre_test_exam_id?: string;
+
+  @IsString({ message: 'ID bài thi Final-test phải là chuỗi' })
+  @IsOptional()
+  final_test_exam_id?: string;
 }
 
 export class UpdateCourseDto {
@@ -72,4 +80,12 @@ export class UpdateCourseDto {
   @IsInt({ message: 'Giá khóa học phải là số nguyên' })
   @IsOptional()
   price?: number;
+
+  @IsString({ message: 'ID bài thi Pre-test phải là chuỗi' })
+  @IsOptional()
+  pre_test_exam_id?: string;
+
+  @IsString({ message: 'ID bài thi Final-test phải là chuỗi' })
+  @IsOptional()
+  final_test_exam_id?: string;
 }

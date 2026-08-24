@@ -25,6 +25,18 @@ export class CourseModule {
   @Prop({ default: false })
   is_free_preview: boolean;
 
+  @Prop({ required: false })
+  challenge_test_exam_id?: string; // Đề thi Challenge Test đầu chương
+
+  @Prop({ default: 80 })
+  challenge_passing_score: number; // Điểm tối thiểu để pass chương
+
+  @Prop({ required: false })
+  post_mini_test_exam_id?: string; // Đề thi Post-mini Test cuối chương
+
+  @Prop({ default: 60 })
+  post_mini_passing_score: number; // Điểm tối thiểu hoàn thành Post-mini test
+
   @Prop({ default: false })
   isDeleted?: boolean;
 

@@ -1,9 +1,6 @@
 // LINGOSPHERE - PROGRESS SERVICE
-// Phuc vu: Theo doi tien do hoc tap, ghi danh khoa hoc, lich su hoan thanh bai hoc
-// ARCHITECTURE:
-//   - Progress Service chi quan ly tien do khoa hoc (Course Progress & Lesson Records)
-//   - KHONG luu XP hay Gamification truc tiep (User Service la Single Source of Truth)
-//   - Phat su kien RabbitMQ (user_queue) sang User Service khi hoan thanh bai hoc de cong XP & cap nhat Streak
+// Phục vụ: Theo dõi tiến độ học tập, ghi danh khóa học, quản lý Baseline, Challenge Test vượt chương,
+//          Post-mini Test so sánh cuốn chiếu từng giai đoạn, Final Test và vẽ biểu đồ phát triển năng lực toàn diện.
 
 Project Progress_Service_DB {
   database_type: 'MongoDB'
@@ -15,13 +12,31 @@ Project Progress_Service_DB {
 
 Table user_course_progress {
   id varchar [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ID nguoi dung tu User Service']
-  course_id varchar [not null, note: 'ID khoa hoc tu Course Service']
+  user_id varchar [not null, note: 'ID người dùng từ User Service']
+  course_id varchar [not null, note: 'ID khóa học từ Course Service']
   enrolled_at timestamp [default: `now()`]
+  
+  // Baseline Assessment (Mốc ban đầu)
+  baseline_source varchar [default: 'NONE', note: 'PRE_TEST_4K, PRE_TEST_2K, SELF_DECLARED, POST_MINI_CH1, NONE']
+  baseline_score int [default: 0, note: 'Điểm tổng mốc năng lực ban đầu']
+  baseline_skills json [note: 'Chi tiết từng kỹ năng: { listening, reading, speaking, writing }']
+  is_baseline_established boolean [default: false]
+  
+  // Course Level Stats
   completed_lessons_count int [default: 0]
   total_lessons_count int [not null]
+  completed_modules_count int [default: 0]
+  total_modules_count int [default: 0]
   progress_percentage int [default: 0, note: '(completed / total) * 100']
   status varchar [default: 'IN_PROGRESS', note: 'IN_PROGRESS, COMPLETED, ARCHIVED']
+  
+  // Final Test & Total Growth
+  final_test_attempt_id varchar
+  final_test_score int [default: 0]
+  total_score_growth int [default: 0, note: 'final_score - baseline_score']
+  total_growth_percentage decimal [default: 0]
+  growth_chart_data json [note: 'Array: [{ stage: "Baseline", score: 450 }, { stage: "Chương 1", score: 500 }, ..., { stage: "Final Test", score: 720 }]']
+  
   last_accessed_at timestamp [default: `now()`]
   completed_at timestamp
   created_at timestamp [default: `now()`]
@@ -35,13 +50,47 @@ Table user_course_progress {
   }
 }
 
+Table user_module_progress {
+  id varchar [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, note: 'ID người dùng từ User Service']
+  course_id varchar [not null, note: 'ID khóa học từ Course Service']
+  module_id varchar [not null, note: 'ID chương học từ Course Service']
+  order_index int [not null]
+  status varchar [default: 'LOCKED', note: 'LOCKED, IN_PROGRESS, COMPLETED, SKIPPED_BY_CHALLENGE']
+  
+  // Challenge Test (Vượt cấp đầu chương)
+  challenge_attempt_id varchar
+  challenge_score int [default: 0]
+  is_passed_by_challenge boolean [default: false]
+  
+  // Post-mini Test (Kiểm tra cuối chương)
+  post_mini_attempt_id varchar
+  post_mini_score int [default: 0]
+  
+  // So Sánh Cuốn Chiếu (Progression vs Previous Stage)
+  progression_comparison json [note: '{ previous_stage: "Chương 1", previous_score: 500, current_score: 550, score_diff: +50, percentage_improvement: 10, note: "Tiến bộ +50 điểm" }']
+  
+  completed_at timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    (user_id, module_id) [unique]
+    (user_id, course_id, order_index)
+    user_id
+    course_id
+    status
+  }
+}
+
 Table user_lesson_records {
   id varchar [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ID nguoi dung tu User Service']
-  course_id varchar [not null, note: 'ID khoa hoc tu Course Service']
-  lesson_id varchar [not null, note: 'ID bai hoc tu Course Service']
+  user_id varchar [not null, note: 'ID người dùng từ User Service']
+  course_id varchar [not null, note: 'ID khóa học từ Course Service']
+  module_id varchar [note: 'ID chương học từ Course Service']
+  lesson_id varchar [not null, note: 'ID bài học từ Course Service']
   is_completed boolean [default: false]
-  score int [default: 100, note: 'Diem so dat duoc trong bai quiz/lesson']
+  score int [default: 100, note: 'Điểm số đạt được trong bài quiz/lesson']
   time_spent_seconds int [default: 0]
   completed_at timestamp [default: `now()`]
   created_at timestamp [default: `now()`]
@@ -49,6 +98,7 @@ Table user_lesson_records {
   Indexes {
     (user_id, lesson_id) [unique]
     (user_id, course_id)
+    (user_id, module_id)
     user_id
     lesson_id
   }
@@ -58,6 +108,7 @@ Table user_lesson_records {
 // INTERNAL REFERENCES
 // ============================================================
 
+Ref: user_course_progress.user_id < user_module_progress.user_id
 Ref: user_course_progress.user_id < user_lesson_records.user_id
 
 // ============================================================
@@ -65,31 +116,16 @@ Ref: user_course_progress.user_id < user_lesson_records.user_id
 // ============================================================
 
 // -> User Service:
-//    user_course_progress.user_id -> user_profiles.user_id
-//    user_lesson_records.user_id -> user_profiles.user_id
-//
-//    KHI HOAN THANH BAI HOC (completeLesson):
-//      Phat event sang RabbitMQ `user_queue`:
-//        {
-//          "event": "LESSON_COMPLETED",
-//          "user_id": user_id,
-//          "course_id": course_id,
-//          "lesson_id": lesson_id,
-//          "xp_earned": 20,
-//          "duration_seconds": time_spent_seconds
-//        }
-//      User Service se tu dong:
-//        - Cong +20 XP vao user_xp_logs
-//        - Cap nhat chuoi Streak trong user_gamifications
-//        - Tang lessons_completed_count trong user_daily_activities
-//        - Kiem tra mo khoa Achievements
+//    - Lấy thông tin tự khai báo (target_toeic_score, current_estimated_score) làm Baseline dự phòng
+//    - Phát event RabbitMQ sang user_queue khi hoàn thành bài học / pass chương / hoàn thành khóa học để cộng XP & Streak
 //
 // -> Course Service:
 //    user_course_progress.course_id -> courses.id
-//    user_lesson_records.course_id -> courses.id
+//    user_module_progress.module_id -> course_modules.id
 //    user_lesson_records.lesson_id -> course_lessons.id
 //
-// -> Notification Service:
-//    Khi hoan thanh khoa hoc (progress = 100%), gui notification:
-//      - COURSE_COMPLETED: Chuc mung hoan thanh khoa hoc
-//      - COURSE_CERTIFICATE_READY: Cap chung chi khoa hoc
+// -> Exam Service:
+//    - Pre-test attempt, Challenge attempt, Post-mini attempt, Final-test attempt
+//
+// -> AI Service:
+//    - Gọi endpoint chẩn đoán /ai/evaluations/diagnostic khi hoàn thành Post-mini Test hoặc Final Test để phân tích từng câu sai và đưa lời khuyên ôn tập.

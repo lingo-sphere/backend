@@ -1264,7 +1264,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"course_id\": \"{{course_id}}\",\n  \"total_lessons_count\": 24\n}"
+              "raw": "{\n  \"course_id\": \"{{course_id}}\",\n  \"total_lessons_count\": 24,\n  \"total_modules_count\": 6\n}"
             },
             "url": {
               "raw": "{{base_url}}/progress/enroll",
@@ -1279,7 +1279,7 @@
           }
         },
         {
-          "name": "4.2 Đánh Dấu Hoàn Thành Bài Học (Nhận XP & Cập Nhật Streak)",
+          "name": "4.2 Thiết Lập Mốc Năng Lực Ban Đầu (Establish Baseline)",
           "request": {
             "auth": {
               "type": "bearer",
@@ -1300,7 +1300,114 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"course_id\": \"{{course_id}}\",\n  \"lesson_id\": \"{{lesson_id}}\",\n  \"score\": 100,\n  \"time_spent_seconds\": 320\n}"
+              "raw": "{\n  \"baseline_source\": \"PRE_TEST_2K\",\n  \"baseline_score\": 450,\n  \"baseline_skills\": {\n    \"listening\": 240,\n    \"reading\": 210\n  }\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/progress/courses/{{course_id}}/baseline",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "courses",
+                "{{course_id}}",
+                "baseline"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.3 Lấy Chi Tiết Tiến Độ Khóa Học & Từng Chương",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/progress/courses/{{course_id}}/detail",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "courses",
+                "{{course_id}}",
+                "detail"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.4 Nộp Bài Challenge Test Đầu Chương (Nhảy Cóc Chương)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"challenge_attempt_id\": \"attempt_challenge_mod_1\",\n  \"score\": 85,\n  \"passing_score\": 80\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/progress/courses/{{course_id}}/modules/{{module_id}}/challenge",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "courses",
+                "{{course_id}}",
+                "modules",
+                "{{module_id}}",
+                "challenge"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.5 Đánh Dấu Hoàn Thành Bài Học Thường (Nhận +20 XP)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"course_id\": \"{{course_id}}\",\n  \"module_id\": \"{{module_id}}\",\n  \"lesson_id\": \"{{lesson_id}}\",\n  \"score\": 100,\n  \"time_spent_seconds\": 320\n}"
             },
             "url": {
               "raw": "{{base_url}}/progress/lessons/complete",
@@ -1316,7 +1423,114 @@
           }
         },
         {
-          "name": "4.3 Lấy Tiến Độ Các Khóa Học Của Tôi",
+          "name": "4.6 Nộp Bài Post-mini Test Cuối Chương (So Sánh Cuốn Chiếu & Nhận +35 XP)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"post_mini_attempt_id\": \"attempt_post_mini_mod_1\",\n  \"score\": 520,\n  \"answers\": [\n    {\n      \"question_id\": \"q_1\",\n      \"user_answer\": \"B\",\n      \"correct_answer\": \"B\",\n      \"is_correct\": true\n    },\n    {\n      \"question_id\": \"q_2\",\n      \"user_answer\": \"C\",\n      \"correct_answer\": \"A\",\n      \"is_correct\": false\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/progress/courses/{{course_id}}/modules/{{module_id}}/post-mini",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "courses",
+                "{{course_id}}",
+                "modules",
+                "{{module_id}}",
+                "post-mini"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.7 Nộp Bài Final Test Tốt Nghiệp (Báo Cáo Tăng Trưởng Toàn Khóa & +100 XP)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"final_test_attempt_id\": \"attempt_final_course_123\",\n  \"score\": 680\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/progress/courses/{{course_id}}/final-test",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "courses",
+                "{{course_id}}",
+                "final-test"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.8 Lấy Biểu Đồ Tăng Trưởng Năng Lực Toàn Khóa (Growth Chart)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/progress/courses/{{course_id}}/growth-chart",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "courses",
+                "{{course_id}}",
+                "growth-chart"
+              ]
+            }
+          }
+        },
+        {
+          "name": "4.9 Lấy Danh Sách Tất Cả Khóa Học Đang Học Của Tôi",
           "request": {
             "auth": {
               "type": "bearer",

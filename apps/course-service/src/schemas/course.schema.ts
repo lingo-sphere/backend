@@ -69,6 +69,12 @@ export class Course {
   @Prop({ required: false })
   author_id: string;
 
+  @Prop({ required: false })
+  pre_test_exam_id?: string; // Pre-test toàn khóa (2K hoặc 4K)
+
+  @Prop({ required: false })
+  final_test_exam_id?: string; // Final-test tốt nghiệp toàn khóa
+
   @Prop({ default: false })
   isDeleted?: boolean;
 

@@ -13,13 +13,15 @@ Table courses {
   description text
   thumbnail_url varchar
   target_score int [note: '300, 500, 750, 900+']
-  category varchar [not null, note: 'TOEIC_LISTENING, TOEIC_READING, GRAMMAR, VOCABULARY']
+  category varchar [not null, note: 'TOEIC_LISTENING, TOEIC_READING, GRAMMAR, VOCABULARY, TOEIC_2_SKILLS, TOEIC_4_SKILLS']
   level varchar [note: 'BEGINNER, INTERMEDIATE, ADVANCED']
   total_modules int [default: 0]
   total_lessons int [default: 0]
   price decimal [default: 0]
   is_published boolean [default: false]
   author_id varchar [note: 'ID của Instructor/User Service']
+  pre_test_exam_id varchar [note: 'ID bài thi Pre-test đầu vào từ Exam Service (2K hoặc 4K)']
+  final_test_exam_id varchar [note: 'ID bài thi Final-test cuối khóa từ Exam Service']
   created_at timestamp [default: `now()`]
   updated_at timestamp [default: `now()`]
 
@@ -38,6 +40,10 @@ Table course_modules {
   description text
   order_index int [not null]
   is_free_preview boolean [default: false]
+  challenge_test_exam_id varchar [note: 'ID đề thi Challenge Test đầu chương từ Exam Service']
+  challenge_passing_score int [default: 80, note: 'Ngưỡng điểm để pass cả chương (thang 100 hoặc theo điểm TOEIC)']
+  post_mini_test_exam_id varchar [note: 'ID đề thi Post-mini Test cuối chương từ Exam Service']
+  post_mini_passing_score int [default: 60, note: 'Ngưỡng điểm tối thiểu hoàn thành Post-mini test']
   created_at timestamp [default: `now()`]
 
   Indexes {
@@ -50,7 +56,7 @@ Table course_lessons {
   module_id varchar [not null, ref: > course_modules.id]
   course_id varchar [not null, ref: > courses.id]
   title varchar [not null]
-  lesson_type varchar [not null, note: 'VIDEO, READING, FLASHCARD, PRACTICE_QUIZ']
+  lesson_type varchar [not null, note: 'VIDEO, READING, FLASHCARD, PRACTICE_QUIZ, EXAM_TEST']
   content_html text
   video_url varchar
   duration_seconds int [default: 0]
@@ -93,6 +99,12 @@ Ref: lesson_questions.lesson_id > course_lessons.id
 // CROSS-SERVICE REFERENCES (documentation only)
 // ============================================================
 
+// -> Exam Service:
+//    courses.pre_test_exam_id -> toeic_exams.id / toeic_skills_exams.id
+//    courses.final_test_exam_id -> toeic_exams.id / toeic_skills_exams.id
+//    course_modules.challenge_test_exam_id -> toeic_exams.id
+//    course_modules.post_mini_test_exam_id -> toeic_exams.id
+//
 // -> Media Service:
 //    courses.thumbnail_url -> media_files.id
 //    course_lessons.video_url -> media_files.id
@@ -100,13 +112,7 @@ Ref: lesson_questions.lesson_id > course_lessons.id
 //
 // -> Progress Service:
 //    Tiến độ học tập và ghi nhận bài học được quản lý độc lập bởi:
-//    - progress-service.dbml (user_course_progress, user_lesson_records)
+//    - progress-service.dbml (user_course_progress, user_module_progress, user_lesson_records)
 //
 // -> User Service:
 //    courses.author_id -> user_profiles.user_id
-//
-// -> Notification Service:
-//    Khi có các sự kiện sau, gửi notification:
-//      - COURSE_ENROLLED: Đã đăng ký khóa học
-//      - LESSON_AVAILABLE: Bài học mới đã sẵn sàng
-//      - COURSE_COMPLETED: Hoàn thành khóa học
