@@ -4,6 +4,8 @@
 
 **Lingo-Sphere** là nền tảng học tiếng Anh TOEIC với kiến trúc microservice, mỗi service sở hữu database riêng, giao tiếp đồng bộ qua TCP và bất đồng bộ qua RabbitMQ.
 
+> 📖 **Dành cho Thành viên Mới / Onboarding:** Xem ngay tài liệu [ONBOARDING_GUIDE.md](file:///d:/lingo-sphere/backend/ONBOARDING_GUIDE.md) để nắm toàn bộ luồng code chạy từ A-Z và hướng dẫn tạo feature mới.
+
 ---
 
 ## 1. Kiến trúc tổng thể
