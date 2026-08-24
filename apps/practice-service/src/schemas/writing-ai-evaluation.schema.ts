@@ -5,6 +5,22 @@ import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 export type WritingAiEvaluationDocument = WritingAiEvaluation & Document;
 export type WritingAiEvaluationModel = SoftDeleteModel<WritingAiEvaluationDocument>;
 
+export interface WritingErrorItem {
+  type: string;
+  severity?: 'LOW' | 'MEDIUM' | 'HIGH';
+  original: string;
+  correction: string;
+  explanation: string;
+}
+
+export interface WritingCriteriaScores {
+  task_achievement?: number;
+  coherence?: number;
+  lexical_resource?: number;
+  grammatical_accuracy?: number;
+  overall?: number;
+}
+
 @Schema({
   collection: 'writing_ai_evaluations',
   timestamps: { createdAt: 'created_at', updatedAt: false },
@@ -26,7 +42,7 @@ export class WritingAiEvaluation {
   recommended_level?: string;
 
   @Prop({ type: Object, default: {} })
-  scores: Record<string, any>; // { task_achievement, coherence, lexical_resource, grammatical_accuracy, overall }
+  scores: WritingCriteriaScores;
 
   @Prop({ required: false })
   task_achievement_feedback?: string;
@@ -41,13 +57,13 @@ export class WritingAiEvaluation {
   grammatical_accuracy_feedback?: string;
 
   @Prop({ type: [Object], default: [] })
-  errors: any[]; // [{ type, severity, original, correction, explanation }]
+  errors: WritingErrorItem[];
 
   @Prop({ type: Object, default: {} })
-  vocabulary_analysis: Record<string, any>;
+  vocabulary_analysis: Record<string, unknown>;
 
   @Prop({ type: Object, default: {} })
-  grammar_analysis: Record<string, any>;
+  grammar_analysis: Record<string, unknown>;
 
   @Prop({ required: false })
   suggested_version?: string;

@@ -4,15 +4,23 @@ import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 
 export type ReminderRuleDocument = ReminderRule & Document;
 export type ReminderRuleModel = SoftDeleteModel<ReminderRuleDocument>;
+
 export type ReminderInstanceDocument = ReminderInstance & Document;
 export type ReminderInstanceModel = SoftDeleteModel<ReminderInstanceDocument>;
 
 export enum ReminderType {
-  STREAK = 'STREAK',
-  PRACTICE = 'PRACTICE',
-  SRS = 'SRS',
-  GOAL = 'GOAL',
+  DAILY_STREAK = 'DAILY_STREAK',
+  INACTIVE_USER = 'INACTIVE_USER',
+  SRS_REVIEW_DUE = 'SRS_REVIEW_DUE',
+  COURSE_DEADLINE = 'COURSE_DEADLINE',
   CUSTOM = 'CUSTOM',
+}
+
+export interface EscalationStepItem {
+  step_number: number;
+  delay_minutes: number;
+  channel: string;
+  template_code: string;
 }
 
 @Schema({
@@ -30,19 +38,19 @@ export class ReminderRule {
   trigger_type: string; // TIME, ACTION, CONDITION, SCHEDULE
 
   @Prop({ type: Object, required: true })
-  conditions: Record<string, any>; // { time: '20:00', timezone: 'Asia/Ho_Chi_Minh' }
+  conditions: Record<string, unknown>; // { time: '20:00', timezone: 'Asia/Ho_Chi_Minh' }
 
   @Prop({ type: Object, required: true })
-  notification_data: Record<string, any>; // { title: 'Duy trì chuỗi Streak!', content: '...' }
+  notification_data: Record<string, unknown>; // { title: 'Duy trì chuỗi Streak!', content: '...' }
 
   @Prop({ type: Object, default: {} })
-  target_filters: Record<string, any>;
+  target_filters: Record<string, unknown>;
 
   @Prop({ default: false })
   escalation_enabled: boolean;
 
   @Prop({ type: [Object], default: [] })
-  escalation_steps: any[];
+  escalation_steps: EscalationStepItem[];
 
   @Prop({ default: 'ACTIVE', index: true })
   status: string;
@@ -65,29 +73,22 @@ export class ReminderInstance {
   rule_id: string;
 
   @Prop({ required: true, index: true })
-  reminder_type: string;
-
-  @Prop({ required: true, index: true })
   user_id: string;
 
-  @Prop({ required: false })
-  notification_id?: string;
-
-  @Prop({ required: true, default: () => new Date() })
-  trigger_at: Date;
-
-  @Prop({ required: true, default: 'SENT', index: true })
-  status: string; // PENDING, SENT, DELIVERED, ACKNOWLEDGED, DISMISSED, EXPIRED
+  @Prop({ required: true })
+  scheduled_at: Date;
 
   @Prop({ required: false })
-  responded_at?: Date;
+  executed_at?: Date;
+
+  @Prop({ default: 'PENDING', index: true })
+  status: string; // PENDING, EXECUTED, CANCELLED, FAILED
 
   @Prop({ required: false })
-  response_action?: string; // COMPLETED, SKIPPED, SNOOZED
+  failure_reason?: string;
 
   @Prop({ default: false })
   isDeleted?: boolean;
 }
 export const ReminderInstanceSchema = SchemaFactory.createForClass(ReminderInstance);
 ReminderInstanceSchema.plugin(softDeletePlugin);
-ReminderInstanceSchema.index({ user_id: 1, status: 1 });

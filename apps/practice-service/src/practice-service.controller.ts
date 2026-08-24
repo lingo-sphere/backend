@@ -7,7 +7,9 @@ import { CreateSrsItemDto, SubmitSrsReviewDto } from '@apps/practice-service/src
 import { CreateListeningExerciseDto, CreateTranscriptSegmentDto, SubmitListeningDictationDto } from '@apps/practice-service/src/dto/listening-exercise.dto';
 import { CreateSpeakingExerciseDto, SubmitSpeakingAttemptDto } from '@apps/practice-service/src/dto/speaking-exercise.dto';
 import { CreateWritingExerciseDto, SubmitWritingSubmissionDto } from '@apps/practice-service/src/dto/writing-exercise.dto';
+import { SubmitDailyJournalDto } from '@apps/practice-service/src/dto/daily-journal.dto';
 import { ResponseMessage } from '@libs/common/src';
+
 
 @Controller('practice')
 export class PracticeServiceController {
@@ -182,6 +184,29 @@ export class PracticeServiceController {
   @Post('writing/submissions/submit/:userId')
   async submitWritingSubmission(@Param('userId') userId: string, @Body() dto: SubmitWritingSubmissionDto) {
     return this.practiceService.submitWritingSubmission(userId, dto);
+  }
+
+  // =========================================================================
+  // 7. DAILY ENGLISH JOURNALING (NHẬT KÝ HẰNG NGÀY)
+  // =========================================================================
+
+  @ResponseMessage('Lấy chủ đề gợi ý nhật ký hôm nay thành công')
+  @Get('writing/journal/daily-prompt')
+  async getDailyJournalPrompt() {
+    return this.practiceService.getDailyJournalPrompt();
+  }
+
+  @ResponseMessage('Nộp bài viết nhật ký & chấm điểm AI thành công')
+  @Post('writing/journal/submit/:userId')
+  async submitDailyJournal(@Param('userId') userId: string, @Body() dto: SubmitDailyJournalDto) {
+    return this.practiceService.submitDailyJournal(userId, dto);
+  }
+
+
+  @ResponseMessage('Lấy lịch sử nhật ký tiếng Anh thành công')
+  @Get('writing/journal/history/:userId')
+  async getDailyJournalHistory(@Param('userId') userId: string, @Query('limit') limit?: number) {
+    return this.practiceService.getDailyJournalHistory(userId, limit ? Number(limit) : 30);
   }
 
   // =========================================================================

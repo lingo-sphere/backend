@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { Request } from 'express';
 import { UserServiceService } from '@apps/user-service/src/user-service.service';
 import { CreateUserProfileDto } from '@apps/user-service/src/dto/create-user-profile.dto';
 import { UpdateUserProfileDto } from '@apps/user-service/src/dto/update-user-profile.dto';
@@ -26,18 +27,18 @@ export class UserServiceController {
   // =========================================================================
 
   @ResponseMessage('Tạo hồ sơ người dùng thành công')
-  @Post('internal/create-profile')
-  async createProfile(@Body() dto: CreateUserProfileDto) {
-    return this.userServiceService.createProfile(dto);
+  @Post('profile/:userId')
+  async createProfile(@Param('userId') userId: string, @Body() dto: CreateUserProfileDto) {
+    return this.userServiceService.createProfile({ ...dto, user_id: userId });
   }
 
-  @ResponseMessage('Lấy thông tin hồ sơ người dùng thành công')
+  @ResponseMessage('Lấy thông tin hồ sơ và tiến độ thành công')
   @Get('profile/:userId')
-  async getProfile(@Param('userId') userId: string, @Headers('x-user-email') userEmail?: string) {
-    return this.userServiceService.getProfile(userId, userEmail);
+  async getProfile(@Param('userId') userId: string, @Headers('x-user-email') email?: string) {
+    return this.userServiceService.getProfile(userId, email);
   }
 
-  @ResponseMessage('Cập nhật hồ sơ người dùng thành công')
+  @ResponseMessage('Cập nhật hồ sơ thành công')
   @Put('profile/:userId')
   async updateProfile(@Param('userId') userId: string, @Body() dto: UpdateUserProfileDto) {
     return this.userServiceService.updateProfile(userId, dto);
@@ -56,25 +57,30 @@ export class UserServiceController {
   }
 
   // =========================================================================
-  // 2. GAMIFICATION & LEADERBOARDS
+  // 2. GAMIFICATION & LEADERBOARD
   // =========================================================================
 
-  @ResponseMessage('Lấy thông tin Gamification thành công')
+  @ResponseMessage('Lấy thông tin gamification thành công')
   @Get('gamification/:userId')
   async getGamification(@Param('userId') userId: string) {
     return this.userServiceService.getGamification(userId);
   }
 
-  @ResponseMessage('Cộng điểm XP thành công')
-  @Post('gamification/:userId/xp')
+  @ResponseMessage('Cộng điểm kinh nghiệm thành công')
+  @Post('gamification/add-xp/:userId')
   async addXp(@Param('userId') userId: string, @Body() dto: AddXpDto) {
-    return this.userServiceService.addXp(userId, dto.xp_amount);
+    const amount = dto.xp_amount || dto.amount || 10;
+    return this.userServiceService.addXp(userId, amount, dto.source, dto.source_id, dto.description);
   }
 
-  @ResponseMessage('Lấy bảng xếp hạng Leaderboard thành công')
+
+  @ResponseMessage('Lấy bảng xếp hạng thành công')
   @Get('gamification/leaderboard/top')
-  async getLeaderboard(@Query('period') period?: 'all' | 'weekly' | 'monthly', @Query('limit') limit?: number) {
-    return this.userServiceService.getLeaderboard(period, limit ? Number(limit) : 20);
+  async getLeaderboard(
+    @Query('timeframe') timeframe?: 'all' | 'weekly' | 'monthly',
+    @Query('limit') limit?: number,
+  ) {
+    return this.userServiceService.getLeaderboard(timeframe, limit ? Number(limit) : 20);
   }
 
   @ResponseMessage('Lấy lịch sử biến động XP thành công')
@@ -83,106 +89,103 @@ export class UserServiceController {
     return this.userServiceService.getXpLogs(userId, limit ? Number(limit) : 30);
   }
 
-  @ResponseMessage('Kích hoạt Streak Freeze bảo vệ chuỗi học thành công')
-  @Post('gamification/:userId/streak/freeze')
-  async useStreakFreeze(@Param('userId') userId: string) {
-    return this.userServiceService.useStreakFreeze(userId);
-  }
-
   // =========================================================================
-  // 3. DAILY ACTIVITIES & DAILY GOALS
+  // 3. ACHIEVEMENTS
   // =========================================================================
 
-  @ResponseMessage('Lấy lịch sử hoạt động học tập theo ngày thành công')
-  @Get('gamification/:userId/daily-activities')
-  async getDailyActivities(@Param('userId') userId: string, @Query('days') days?: number) {
-    return this.userServiceService.getDailyActivities(userId, days ? Number(days) : 30);
-  }
-
-  @ResponseMessage('Thiết lập mục tiêu ngày thành công')
-  @Post('gamification/:userId/daily-goals')
-  async setDailyGoal(@Param('userId') userId: string, @Body() dto: SetDailyGoalDto) {
-    return this.userServiceService.setDailyGoal(userId, dto);
-  }
-
-  @ResponseMessage('Lấy danh sách mục tiêu ngày thành công')
-  @Get('gamification/:userId/daily-goals')
-  async getDailyGoals(@Param('userId') userId: string, @Query('date') date?: string) {
-    return this.userServiceService.getDailyGoals(userId, date);
-  }
-
-  // =========================================================================
-  // 4. ACHIEVEMENTS
-  // =========================================================================
-
-  @ResponseMessage('Tạo danh hiệu thành tựu thành công')
-  @Post('achievements')
-  async createAchievement(@Body() dto: CreateAchievementDto) {
-    return this.userServiceService.createAchievement(dto);
-  }
-
-  @ResponseMessage('Lấy danh sách danh hiệu thành công')
+  @ResponseMessage('Lấy danh sách thành tựu của người dùng thành công')
   @Get('achievements')
-  async getAllAchievements(@Query('userId') userId?: string) {
+  async getUserAchievements(@Query('userId') userId?: string) {
     return this.userServiceService.getAllAchievements(userId);
   }
 
   @ResponseMessage('Nhận thưởng danh hiệu thành công')
   @Post('achievements/:userId/claim/:achievementId')
-  async claimAchievementReward(
-    @Param('userId') userId: string,
-    @Param('achievementId') achievementId: string,
-  ) {
+  async claimAchievementReward(@Param('userId') userId: string, @Param('achievementId') achievementId: string) {
     return this.userServiceService.claimAchievementReward(userId, achievementId);
   }
 
+  @ResponseMessage('Tạo thành tựu mới thành công')
+  @Post('achievements')
+  async createAchievement(@Body() dto: CreateAchievementDto) {
+    return this.userServiceService.createAchievement(dto);
+  }
+
   // =========================================================================
-  // 5. SUBSCRIPTIONS & BILLING (AI QUOTAS)
+  // 4. SUBSCRIPTION PLANS & USER SUBSCRIPTIONS
   // =========================================================================
 
-  @ResponseMessage('Tạo gói dịch vụ Subscription thành công')
+  @ResponseMessage('Tạo gói cước mới thành công')
   @Post('subscriptions/plans')
   async createSubscriptionPlan(@Body() dto: CreateSubscriptionPlanDto) {
     return this.userServiceService.createSubscriptionPlan(dto);
   }
 
-  @ResponseMessage('Lấy danh sách các gói dịch vụ Subscription thành công')
+  @ResponseMessage('Lấy danh sách gói cước thành công')
   @Get('subscriptions/plans')
-  async getAllSubscriptionPlans() {
+  async getSubscriptionPlans() {
     return this.userServiceService.getAllSubscriptionPlans();
   }
 
-  @ResponseMessage('Đăng ký gói dịch vụ thành công')
+  @ResponseMessage('Đăng ký gói cước thành công')
   @Post('subscriptions/:userId/subscribe')
   async subscribePlan(@Param('userId') userId: string, @Body() dto: SubscribePlanDto) {
     return this.userServiceService.subscribePlan(userId, dto);
   }
 
-  @ResponseMessage('Lấy thông tin gói đăng ký hiện tại thành công')
+  @ResponseMessage('Lấy thông tin gói cước người dùng thành công')
   @Get('subscriptions/:userId/my')
   async getUserSubscription(@Param('userId') userId: string) {
     return this.userServiceService.getUserSubscription(userId);
   }
 
-  @ResponseMessage('Hủy gói đăng ký thành công')
+  @ResponseMessage('Hủy gói cước thành công')
   @Post('subscriptions/:userId/cancel')
-  async cancelUserSubscription(@Param('userId') userId: string, @Body() dto: CancelSubscriptionDto) {
+  async cancelSubscription(@Param('userId') userId: string, @Body() dto: CancelSubscriptionDto) {
     return this.userServiceService.cancelUserSubscription(userId, dto);
   }
 
-  @ResponseMessage('Lấy lịch sử đăng ký gói thành công')
+  @ResponseMessage('Lấy lịch sử đăng ký gói cước thành công')
   @Get('subscriptions/:userId/history')
   async getSubscriptionHistory(@Param('userId') userId: string) {
     return this.userServiceService.getSubscriptionHistory(userId);
   }
 
   // =========================================================================
-  // 6. USER NOTES (CROSS-SERVICE)
+  // 5. DAILY GOALS & ACTIVITIES & STREAK FREEZE
   // =========================================================================
 
-  @ResponseMessage('Tạo ghi chú cá nhân thành công')
+  @ResponseMessage('Lấy hoạt động học tập hằng ngày thành công')
+  @Get('gamification/:userId/daily-activities')
+  async getDailyActivities(@Param('userId') userId: string, @Query('days') days?: number) {
+    return this.userServiceService.getDailyActivities(userId, days ? Number(days) : 30);
+  }
+
+  @ResponseMessage('Thiết lập mục tiêu hằng ngày thành công')
+  @Post('gamification/:userId/daily-goals')
+  async setDailyGoal(@Param('userId') userId: string, @Body() dto: SetDailyGoalDto) {
+    return this.userServiceService.setDailyGoal(userId, dto);
+  }
+
+  @ResponseMessage('Lấy danh sách mục tiêu hằng ngày thành công')
+  @Get('gamification/:userId/daily-goals')
+  async getDailyGoals(@Param('userId') userId: string, @Query('date') date?: string) {
+    return this.userServiceService.getDailyGoals(userId, date);
+  }
+
+  @ResponseMessage('Sử dụng đóng băng chuỗi ngày thành công')
+  @Post('gamification/:userId/streak/freeze')
+  async useStreakFreeze(@Param('userId') userId: string) {
+    return this.userServiceService.useStreakFreeze(userId);
+  }
+
+  // =========================================================================
+  // 6. USER STUDY NOTES
+  // =========================================================================
+
+  @ResponseMessage('Tạo ghi chú học tập thành công')
   @Post('notes/:userId')
-  async createUserNote(@Param('userId') userId: string, @Body() dto: CreateUserNoteDto) {
+  async createNote(@Param('userId') userId: string, @Body() dto: CreateUserNoteDto) {
     return this.userServiceService.createUserNote(userId, dto);
   }
 
@@ -198,7 +201,7 @@ export class UserServiceController {
 
   @ResponseMessage('Cập nhật ghi chú thành công')
   @Put('notes/:userId/:noteId')
-  async updateUserNote(
+  async updateNote(
     @Param('userId') userId: string,
     @Param('noteId') noteId: string,
     @Body() dto: UpdateUserNoteDto,
@@ -221,10 +224,30 @@ export class UserServiceController {
   async trackBehavior(
     @Param('userId') userId: string,
     @Body() dto: TrackBehaviorDto,
-    @Req() req: any,
+    @Req() req: Request,
   ) {
-    const ip = req.headers['x-forwarded-for'] || req.ip;
-    const userAgent = req.headers['user-agent'];
+    const forwardedHeader = req.headers['x-forwarded-for'];
+    const ip = (typeof forwardedHeader === 'string' ? forwardedHeader : Array.isArray(forwardedHeader) ? forwardedHeader[0] : req.ip) || '127.0.0.1';
+    const userAgent = req.headers['user-agent'] || 'Unknown Agent';
     return this.userServiceService.trackBehavior(userId, dto, ip, userAgent);
+  }
+
+  // =========================================================================
+  // 8. ADMIN MANAGEMENT & SYSTEM ANALYTICS
+  // =========================================================================
+
+  @ResponseMessage('Cập nhật trạng thái tài khoản người dùng thành công')
+  @Patch('admin/:id/status')
+  async updateUserAccountStatus(
+    @Param('id') id: string,
+    @Body() body: { status: 'ACTIVE' | 'BLOCKED' | 'SUSPENDED'; reason?: string },
+  ) {
+    return this.userServiceService.updateUserAccountStatus(id, body.status, body.reason);
+  }
+
+  @ResponseMessage('Lấy thống kê phân tích tổng quan hệ thống thành công')
+  @Get('admin/analytics/overview')
+  async getAdminSystemAnalytics() {
+    return this.userServiceService.getAdminSystemAnalytics();
   }
 }

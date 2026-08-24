@@ -1,5 +1,8 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { HttpService } from '@nestjs/axios';
+import { ConfigService } from '@nestjs/config';
+import { firstValueFrom } from 'rxjs';
 import { RabbitMQService, ValidateObjectId } from '@libs/common/src';
 import { PracticeSet, PracticeSetDocument, PracticeSetModel } from '@apps/practice-service/src/schemas/practice-set.schema';
 import { PracticeQuestion, PracticeQuestionDocument, PracticeQuestionModel } from '@apps/practice-service/src/schemas/practice-question.schema';
@@ -18,6 +21,7 @@ import { WritingExercise, WritingExerciseDocument, WritingExerciseModel } from '
 import { WritingSubmission, WritingSubmissionDocument, WritingSubmissionModel } from '@apps/practice-service/src/schemas/writing-submission.schema';
 import { WritingAiEvaluation, WritingAiEvaluationDocument, WritingAiEvaluationModel } from '@apps/practice-service/src/schemas/writing-ai-evaluation.schema';
 import { UserPracticeProfile, UserPracticeProfileDocument, UserPracticeProfileModel } from '@apps/practice-service/src/schemas/user-practice-profile.schema';
+import { UserDailyJournal, UserDailyJournalDocument, UserDailyJournalModel } from '@apps/practice-service/src/schemas/user-daily-journal.schema';
 
 // DTOs
 import { CreatePracticeSetDto } from '@apps/practice-service/src/dto/practice-set.dto';
@@ -27,9 +31,31 @@ import { CreateSrsItemDto, SubmitSrsReviewDto } from '@apps/practice-service/src
 import { CreateListeningExerciseDto, CreateTranscriptSegmentDto, SubmitListeningDictationDto } from '@apps/practice-service/src/dto/listening-exercise.dto';
 import { CreateSpeakingExerciseDto, SubmitSpeakingAttemptDto } from '@apps/practice-service/src/dto/speaking-exercise.dto';
 import { CreateWritingExerciseDto, SubmitWritingSubmissionDto } from '@apps/practice-service/src/dto/writing-exercise.dto';
+import { SubmitDailyJournalDto } from '@apps/practice-service/src/dto/daily-journal.dto';
+export interface AiWritingEvaluationPayload {
+
+  overall_score?: number;
+  detailed_feedback?: string;
+  strengths?: string[];
+  weaknesses?: string[];
+  grammar_errors?: Array<{
+    type?: string;
+    original?: string;
+    correction?: string;
+    explanation?: string;
+  }>;
+  criteria_scores?: {
+    task_achievement?: number;
+    coherence_cohesion?: number;
+    lexical_resource?: number;
+    grammatical_accuracy?: number;
+  };
+  improved_version?: string;
+}
 
 @Injectable()
 export class PracticeServiceService {
+
   private readonly logger = new Logger(PracticeServiceService.name);
 
   constructor(
@@ -50,7 +76,10 @@ export class PracticeServiceService {
     @InjectModel(WritingSubmission.name) private readonly writingSubmissionModel: WritingSubmissionModel,
     @InjectModel(WritingAiEvaluation.name) private readonly writingEvaluationModel: WritingAiEvaluationModel,
     @InjectModel(UserPracticeProfile.name) private readonly profileModel: UserPracticeProfileModel,
+    @InjectModel(UserDailyJournal.name) private readonly journalModel: UserDailyJournalModel,
     private readonly rabbitMQService: RabbitMQService,
+    private readonly httpService: HttpService,
+    private readonly configService: ConfigService,
   ) {}
 
   getHello(): string {
@@ -70,7 +99,7 @@ export class PracticeServiceService {
   }
 
   async getAllPracticeSets(domain?: string, cefrLevel?: string) {
-    const filter: any = { visibility: 'PUBLISHED' };
+    const filter: Record<string, unknown> = { visibility: 'PUBLISHED' };
     if (domain) filter.domain = domain;
     if (cefrLevel) filter.cefr_level = cefrLevel;
     return this.setModel.find(filter).sort({ created_at: -1 }).exec();
@@ -132,12 +161,14 @@ export class PracticeServiceService {
     for (let i = 0; i < dto.answers.length; i++) {
       const ans = dto.answers[i];
       const question = await this.questionModel.findById(ans.question_id);
+      const questionOptions = question?.question_data?.options as Array<{ text: string; is_correct: boolean }> | undefined;
       const isCorrect = question
         ? question.question_data?.correct_answer === ans.user_answer ||
-          question.question_data?.options?.some((o: any) => o.text === ans.user_answer && o.is_correct)
+          questionOptions?.some((o) => o.text === ans.user_answer && o.is_correct)
         : false;
 
       if (isCorrect) correctCount++;
+
 
       await this.attemptModel.create({
         user_id: userId,
@@ -228,7 +259,7 @@ export class PracticeServiceService {
   }
 
   async getDueSrsItems(userId: string, contentType?: string) {
-    const filter: any = {
+    const filter: Record<string, unknown> = {
       user_id: userId,
       due_at: { $lte: new Date() },
       status: 'PENDING',
@@ -293,7 +324,7 @@ export class PracticeServiceService {
   }
 
   async getAllListeningExercises(toeicPart?: number, difficulty?: string) {
-    const filter: any = { status: 'PUBLISHED' };
+    const filter: Record<string, unknown> = { status: 'PUBLISHED' };
     if (toeicPart) filter.toeic_part = Number(toeicPart);
     if (difficulty) filter.difficulty_level = difficulty;
     return this.listeningModel.find(filter).sort({ created_at: -1 }).exec();
@@ -395,7 +426,7 @@ export class PracticeServiceService {
   }
 
   async getAllSpeakingExercises(exerciseType?: string) {
-    const filter: any = { status: 'PUBLISHED' };
+    const filter: Record<string, unknown> = { status: 'PUBLISHED' };
     if (exerciseType) filter.exercise_type = exerciseType;
     return this.speakingModel.find(filter).sort({ created_at: -1 }).exec();
   }
@@ -454,7 +485,7 @@ export class PracticeServiceService {
   }
 
   async getAllWritingExercises(writingLevel?: string, exerciseType?: string) {
-    const filter: any = { status: 'PUBLISHED' };
+    const filter: Record<string, unknown> = { status: 'PUBLISHED' };
     if (writingLevel) filter.writing_level = writingLevel;
     if (exerciseType) filter.exercise_type = exerciseType;
     return this.writingModel.find(filter).sort({ created_at: -1 }).exec();
@@ -479,17 +510,52 @@ export class PracticeServiceService {
       isCorrect = exercise.expected_answer.toLowerCase().trim() === dto.content.toLowerCase().trim();
     }
 
+    // 1. Gọi AI Evaluation Service để chấm điểm và phân tích ngữ pháp thực tế
+    let aiEvaluation: AiWritingEvaluationPayload | null = null;
+
+    try {
+      const aiHost = this.configService.get('AI_SERVICE_HOST', 'localhost');
+      const aiPort = this.configService.get('AI_SERVICE_PORT', 3007);
+      const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/evaluate/${userId}`;
+
+      const aiResponse = await firstValueFrom(
+        this.httpService.post(aiUrl, {
+          source_service: 'practice',
+          source_type: 'WRITING_EXERCISE',
+          source_id: dto.exercise_id,
+          evaluation_type: 'WRITING',
+          input_data: {
+            task_prompt: exercise.prompt_en || exercise.title,
+            student_submission: dto.content,
+            writing_level: exercise.writing_level,
+            exercise_type: exercise.exercise_type,
+          },
+        }),
+      );
+      aiEvaluation = (aiResponse?.data?.output_data || aiResponse?.data) as AiWritingEvaluationPayload;
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.warn(`AI Service chưa phản hồi hoặc đang bận (${msg}). Áp dụng thuật toán đánh giá nội bộ.`);
+    }
+
+    const calculatedScore = aiEvaluation?.overall_score
+      ? (aiEvaluation.overall_score / 10).toFixed(1)
+      : (Math.min(9.0, Math.max(5.0, 6.0 + (wordCount / 50) * 0.5))).toFixed(1);
+
+    const overallScore = Number(calculatedScore);
+
+
     const submission = await this.writingSubmissionModel.create({
       user_id: userId,
       exercise_id: dto.exercise_id,
       session_id: dto.session_id,
       content: dto.content,
       word_count: wordCount,
-      overall_score: 8.0,
-      task_achievement_score: 8.0,
-      coherence_score: 7.5,
-      lexical_resource_score: 8.5,
-      grammatical_accuracy_score: 8.0,
+      overall_score: overallScore,
+      task_achievement_score: aiEvaluation?.criteria_scores?.task_achievement ? aiEvaluation.criteria_scores.task_achievement / 10 : overallScore,
+      coherence_score: aiEvaluation?.criteria_scores?.coherence_cohesion ? aiEvaluation.criteria_scores.coherence_cohesion / 10 : overallScore,
+      lexical_resource_score: aiEvaluation?.criteria_scores?.lexical_resource ? aiEvaluation.criteria_scores.lexical_resource / 10 : overallScore,
+      grammatical_accuracy_score: aiEvaluation?.criteria_scores?.grammatical_accuracy ? aiEvaluation.criteria_scores.grammatical_accuracy / 10 : overallScore,
       is_correct: isCorrect,
       correct_answer: exercise.expected_answer,
       writing_time_seconds: dto.writing_time_seconds || 120,
@@ -498,17 +564,131 @@ export class PracticeServiceService {
       submitted_at: new Date(),
     });
 
+    // Lưu chi tiết AI Evaluation vào schema nếu có
+    if (aiEvaluation) {
+      await this.writingEvaluationModel.create({
+        submission_id: String(submission._id),
+        user_id: userId,
+        feedback: aiEvaluation.detailed_feedback || 'Bài làm đạt yêu cầu',
+        strengths: aiEvaluation.strengths || [],
+        improvements: aiEvaluation.weaknesses || [],
+        grammar_errors: aiEvaluation.grammar_errors || [],
+        vocabulary_suggestions: aiEvaluation.improved_version ? [aiEvaluation.improved_version] : [],
+        raw_ai_response: aiEvaluation,
+      });
+    }
+
     await this.rabbitMQService.publish('user_queue', {
       event: 'WRITING_COMPLETED',
       user_id: userId,
       exercise_id: dto.exercise_id,
       domain: 'WRITING',
       xp_earned: 50,
-      overall_score: 8.0,
+      overall_score: overallScore,
     });
 
-    return submission;
+    return {
+      submission,
+      ai_evaluation: aiEvaluation,
+    };
   }
+
+  // =========================================================================
+  // 7. DAILY ENGLISH JOURNALING (NHẬT KÝ TIẾNG ANH HẰNG NGÀY - BR-43)
+  // =========================================================================
+
+  async getDailyJournalPrompt() {
+    try {
+      const aiHost = this.configService.get('AI_SERVICE_HOST', 'localhost');
+      const aiPort = this.configService.get('AI_SERVICE_PORT', 3007);
+      const aiUrl = `http://${aiHost}:${aiPort}/ai/writing/daily-prompt`;
+      const res = await firstValueFrom(this.httpService.get(aiUrl));
+      return res.data;
+    } catch {
+      return {
+        theme: 'Reflect on a Meaningful Moment Today',
+        theme_vi: 'Chia sẻ về một khoảnh khắc ý nghĩa trong ngày hôm nay',
+        prompt_question: 'What is one memorable thing that happened today and how did it make you feel?',
+        guiding_questions: ['What happened?', 'Who were you with?', 'What did you learn from it?'],
+        suggested_vocabulary: [
+          { word: 'memorable', meaning: 'đáng nhớ', example: 'It was a memorable day.' },
+          { word: 'gratitude', meaning: 'lòng biết ơn', example: 'I felt immense gratitude.' },
+        ],
+        min_words: 50,
+        max_words: 200,
+      };
+    }
+  }
+
+  async submitDailyJournal(userId: string, dto: SubmitDailyJournalDto) {
+    const today = new Date().toISOString().split('T')[0];
+    const words = dto.content.trim().split(/\s+/);
+    const wordCount = words.length;
+
+    // Gọi AI chấm bài nhật ký
+    let aiEvaluation: AiWritingEvaluationPayload | null = null;
+    try {
+      const aiHost = this.configService.get('AI_SERVICE_HOST', 'localhost');
+      const aiPort = this.configService.get('AI_SERVICE_PORT', 3007);
+      const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/evaluate/${userId}`;
+
+      const aiResponse = await firstValueFrom(
+        this.httpService.post(aiUrl, {
+          source_service: 'practice',
+          source_type: 'DAILY_JOURNAL',
+          source_id: today,
+          evaluation_type: 'WRITING',
+          input_data: {
+            task_prompt: dto.prompt_theme,
+            question_context: dto.prompt_question,
+            student_submission: dto.content,
+          },
+        }),
+      );
+      aiEvaluation = (aiResponse?.data?.output_data || aiResponse?.data) as AiWritingEvaluationPayload;
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.warn(`AI Service nhật ký: ${msg}`);
+    }
+
+
+    const journal = await this.journalModel.findOneAndUpdate(
+      { user_id: userId, date: today },
+      {
+        $set: {
+          user_id: userId,
+          date: today,
+          prompt_theme: dto.prompt_theme,
+          prompt_question: dto.prompt_question,
+          content: dto.content,
+          word_count: wordCount,
+          writing_time_seconds: dto.writing_time_seconds || 180,
+          overall_score: aiEvaluation?.overall_score ? aiEvaluation.overall_score / 10 : 8.5,
+          ai_feedback: aiEvaluation || {
+            detailed_feedback: 'Bài nhật ký được viết tốt, duy trì thói quen viết mỗi ngày nhé!',
+          },
+          is_streak_counted: true,
+        },
+      },
+      { upsert: true, new: true },
+    );
+
+    // Kích hoạt duy trì Streak học tập qua RabbitMQ
+    await this.rabbitMQService.publish('user_queue', {
+      event: 'JOURNAL_ENTRY_SUBMITTED',
+      user_id: userId,
+      date: today,
+      xp_earned: 40,
+      word_count: wordCount,
+    });
+
+    return journal;
+  }
+
+  async getDailyJournalHistory(userId: string, limit: number = 30) {
+    return this.journalModel.find({ user_id: userId }).sort({ date: -1 }).limit(limit).exec();
+  }
+
 
   // =========================================================================
   // 7. USER PRACTICE PROFILE

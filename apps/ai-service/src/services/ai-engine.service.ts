@@ -1,9 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
-export interface AiCompletionResult {
+export interface AiCompletionResult<T = Record<string, unknown>> {
   text: string;
-  json?: any;
+  json?: T | null;
   model: string;
   tokens_used: number;
   input_tokens: number;
@@ -12,6 +12,21 @@ export interface AiCompletionResult {
   processing_time_ms: number;
   success: boolean;
   error?: string;
+}
+
+export interface OllamaGenerateResponse {
+  response?: string;
+  eval_count?: number;
+  prompt_eval_count?: number;
+}
+
+export interface OllamaChatResponse {
+  message?: {
+    role: string;
+    content: string;
+  };
+  eval_count?: number;
+  prompt_eval_count?: number;
 }
 
 @Injectable()
@@ -25,7 +40,7 @@ export class AiEngineService {
     this.defaultModel = this.configService.get<string>('ollama.model') || 'gemma2:2b';
   }
 
-  interpolatePrompt(template: string, variables: Record<string, any>): string {
+  interpolatePrompt(template: string, variables: Record<string, unknown>): string {
     let result = template;
     for (const [key, value] of Object.entries(variables)) {
       const regex = new RegExp(`{{\\s*${key}\\s*}}`, 'g');
@@ -44,12 +59,12 @@ export class AiEngineService {
     return (inputTokens * 0.0000015) + (outputTokens * 0.000002);
   }
 
-  async generateCompletion(
+  async generateCompletion<T = Record<string, unknown>>(
     prompt: string,
     systemPrompt?: string,
     modelName?: string,
     options?: { temperature?: number; max_tokens?: number },
-  ): Promise<AiCompletionResult> {
+  ): Promise<AiCompletionResult<T>> {
     const startTime = Date.now();
     const model = modelName || this.defaultModel;
     const inputTokens = this.estimateTokens((systemPrompt || '') + prompt);
@@ -77,16 +92,16 @@ export class AiEngineService {
         throw new Error(`Ollama error [${response.status}]: ${response.statusText}`);
       }
 
-      const data: any = await response.json();
+      const data = (await response.json()) as OllamaGenerateResponse;
       const outputText = data.response || '';
       const outputTokens = data.eval_count || this.estimateTokens(outputText);
       const totalTokens = (data.prompt_eval_count || inputTokens) + outputTokens;
 
       // Cố gắng parse JSON nếu output dạng JSON
-      let parsedJson: any = null;
+      let parsedJson: T | null = null;
       try {
         const jsonMatch = outputText.match(/```(?:json)?\s*([\s\S]*?)\s*```/) || [null, outputText];
-        parsedJson = JSON.parse(jsonMatch[1] || outputText);
+        parsedJson = JSON.parse(jsonMatch[1] || outputText) as T;
       } catch {}
 
       return {
@@ -100,8 +115,9 @@ export class AiEngineService {
         processing_time_ms: processingTime,
         success: true,
       };
-    } catch (err: any) {
-      this.logger.error(`AI Completion Error: ${err.message}`);
+    } catch (err: unknown) {
+      const errorMessage = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.error(`AI Completion Error: ${errorMessage}`);
       const processingTime = Date.now() - startTime;
       return {
         text: '',
@@ -112,7 +128,7 @@ export class AiEngineService {
         cost_usd: 0,
         processing_time_ms: processingTime,
         success: false,
-        error: err.message,
+        error: errorMessage,
       };
     }
   }
@@ -143,7 +159,7 @@ export class AiEngineService {
         throw new Error(`Ollama Chat error [${response.status}]: ${response.statusText}`);
       }
 
-      const data: any = await response.json();
+      const data = (await response.json()) as OllamaChatResponse;
       const outputText = data.message?.content || '';
       const outputTokens = data.eval_count || this.estimateTokens(outputText);
       const totalTokens = (data.prompt_eval_count || inputTokens) + outputTokens;
@@ -158,8 +174,9 @@ export class AiEngineService {
         processing_time_ms: processingTime,
         success: true,
       };
-    } catch (err: any) {
-      this.logger.error(`AI Chat Error: ${err.message}`);
+    } catch (err: unknown) {
+      const errorMessage = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.error(`AI Chat Error: ${errorMessage}`);
       const processingTime = Date.now() - startTime;
       return {
         text: '',
@@ -170,7 +187,7 @@ export class AiEngineService {
         cost_usd: 0,
         processing_time_ms: processingTime,
         success: false,
-        error: err.message,
+        error: errorMessage,
       };
     }
   }

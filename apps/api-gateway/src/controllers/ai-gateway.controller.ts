@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
+import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src';
 
@@ -8,120 +9,139 @@ export class AiGatewayController {
 
   @ResponseMessage('Sinh nội dung AI thành công')
   @Post('generate')
-  async generateAiText(@Body() body: any, @Headers() headers: any) {
+  async generateAiText(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'POST', '/ai/generate', body, headers);
   }
 
   @ResponseMessage('Đánh giá bài làm bằng AI thành công')
   @Post('evaluations/evaluate')
-  async evaluateAiSubmission(@User() user: IUser, @Body() body: any, @Headers() headers: any) {
+  async evaluateAiSubmission(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/evaluations/evaluate/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Giải thích chi tiết câu sai bằng AI thành công')
+  @Post('evaluations/explain-test-errors')
+  async explainTestErrors(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/evaluations/explain-test-errors/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Lấy chủ đề gợi ý viết nhật ký hôm nay thành công')
+  @Get('writing/daily-prompt')
+  async getDailyJournalPrompt(@Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('ai', 'GET', '/ai/writing/daily-prompt', undefined, headers);
+  }
+
+  @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
+  @ResponseMessage('AI sinh câu hỏi trắc nghiệm cho giáo viên thành công')
+  @Post('teacher/generate-quiz')
+  async generateQuizForTeacher(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/teacher/generate-quiz/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Lấy lịch sử đánh giá AI thành công')
   @Get('evaluations/my')
-  async getMyAiEvaluations(@User() user: IUser, @Query() query: any, @Headers() headers: any) {
+  async getMyAiEvaluations(@User() user: IUser, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/evaluations/my/${user.user_id}${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
 
   @ResponseMessage('Tạo gợi ý học tập AI thành công')
   @Post('recommendations/generate')
-  async generateAiRecommendations(@User() user: IUser, @Body() body: any, @Headers() headers: any) {
+  async generateAiRecommendations(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/recommendations/generate/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Lấy danh sách gợi ý học tập AI thành công')
   @Get('recommendations/my')
-  async getMyAiRecommendations(@User() user: IUser, @Headers() headers: any) {
+  async getMyAiRecommendations(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/recommendations/my/${user.user_id}`, undefined, headers);
   }
 
   @ResponseMessage('Cập nhật trạng thái gợi ý AI thành công')
   @Put('recommendations/:id/action')
-  async actionAiRecommendation(@Param('id') id: string, @User() user: IUser, @Body() body: any, @Headers() headers: any) {
+  async actionAiRecommendation(@Param('id') id: string, @User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'PUT', `/ai/recommendations/${id}/action/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Dịch thuật văn bản bằng AI thành công')
   @Post('translations/translate')
-  async translateAiText(@User() user: IUser, @Body() body: any, @Headers() headers: any) {
+  async translateAiText(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/translations/translate/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Lấy lịch sử dịch thuật AI thành công')
   @Get('translations/my')
-  async getMyAiTranslations(@User() user: IUser, @Headers() headers: any) {
+  async getMyAiTranslations(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/translations/my/${user.user_id}`, undefined, headers);
   }
 
   @ResponseMessage('Tạo phiên trò chuyện Gia sư AI thành công')
   @Post('chat/sessions')
-  async createAiChatSession(@User() user: IUser, @Body() body: any, @Headers() headers: any) {
+  async createAiChatSession(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/chat/sessions/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Lấy danh sách phiên trò chuyện Gia sư AI thành công')
   @Get('chat/sessions/my')
-  async getMyAiChatSessions(@User() user: IUser, @Headers() headers: any) {
+  async getMyAiChatSessions(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/chat/sessions/my/${user.user_id}`, undefined, headers);
   }
 
   @ResponseMessage('Gửi tin nhắn tới Gia sư AI thành công')
   @Post('chat/sessions/messages')
-  async sendAiChatMessage(@User() user: IUser, @Body() body: any, @Headers() headers: any) {
+  async sendAiChatMessage(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/chat/sessions/messages/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Lấy tin nhắn trong phiên chat Gia sư AI thành công')
   @Get('chat/sessions/:id/messages')
-  async getAiSessionMessages(@Param('id') id: string, @User() user: IUser, @Headers() headers: any) {
+  async getAiSessionMessages(@Param('id') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/chat/sessions/${id}/messages/${user.user_id}`, undefined, headers);
   }
 
   @ResponseMessage('Lấy hồ sơ năng lực AI của tôi thành công')
   @Get('learning-profile/my')
-  async getMyAiLearningProfile(@User() user: IUser, @Headers() headers: any) {
+  async getMyAiLearningProfile(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/learning-profile/my/${user.user_id}`, undefined, headers);
   }
 
   @ResponseMessage('Lấy hạn ngạch AI của tôi thành công')
   @Get('quotas/my')
-  async getMyAiQuota(@User() user: IUser, @Headers() headers: any) {
+  async getMyAiQuota(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/quotas/my/${user.user_id}`, undefined, headers);
   }
 
   @ResponseMessage('Gửi đánh giá phản hồi AI thành công')
   @Post('feedback')
-  async submitAiFeedback(@User() user: IUser, @Body() body: any, @Headers() headers: any) {
+  async submitAiFeedback(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/feedback/${user.user_id}`, body, headers);
   }
 
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy danh sách AI Models thành công')
   @Get('models')
-  async getAiModels(@Headers() headers: any) {
+  async getAiModels(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'GET', '/ai/models', undefined, headers);
   }
 
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo AI Model mới thành công')
   @Post('models')
-  async createAiModel(@Body() body: any, @Headers() headers: any) {
+  async createAiModel(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'POST', '/ai/models', body, headers);
   }
 
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy danh sách AI Prompts thành công')
   @Get('prompts')
-  async getAiPrompts(@Headers() headers: any) {
+  async getAiPrompts(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'GET', '/ai/prompts', undefined, headers);
   }
 
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo AI Prompt mới thành công')
   @Post('prompts')
-  async createAiPrompt(@Body() body: any, @Headers() headers: any) {
+  async createAiPrompt(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'POST', '/ai/prompts', body, headers);
   }
 }

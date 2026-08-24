@@ -1,4 +1,4 @@
-import { IsEnum, IsNotEmpty, IsObject, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsEnum, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Max, Min } from 'class-validator';
 import {
   AiEvaluationType,
   AiSourceService,
@@ -30,8 +30,10 @@ export class EvaluateSubmissionDto {
     task_prompt?: string;
     question_context?: string;
     target_band?: string;
-    rubric?: Record<string, any>;
-    student_answers?: any[];
+    rubric?: Record<string, unknown>;
+    student_answers?: unknown[];
+    writing_level?: string;
+    exercise_type?: string;
   };
 
   @IsOptional()
@@ -41,4 +43,55 @@ export class EvaluateSubmissionDto {
   @IsOptional()
   @IsString()
   prompt_id?: string;
+}
+
+export class WrongQuestionDetailDto {
+  @IsOptional()
+  question_number?: number;
+
+  @IsNotEmpty()
+  @IsString()
+  question_text: string;
+
+  @IsNotEmpty()
+  @IsString()
+  user_selected_answer: string;
+
+  @IsNotEmpty()
+  @IsString()
+  correct_answer: string;
+
+  @IsOptional()
+  @IsString()
+  category?: string;
+}
+
+export class ExplainTestErrorsDto {
+  @IsOptional()
+  @IsString()
+  test_title?: string;
+
+  @IsOptional()
+  @IsString()
+  test_type?: string;
+
+  @IsArray()
+  @IsNotEmpty()
+  wrong_questions: WrongQuestionDetailDto[];
+}
+
+export class TeacherGenerateQuizDto {
+  @IsNotEmpty({ message: 'Nội dung hoặc chủ đề không được để trống' })
+  @IsString()
+  content_or_topic: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  @IsOptional()
+  question_count?: number;
+
+  @IsString()
+  @IsOptional()
+  cefr_level?: string;
 }

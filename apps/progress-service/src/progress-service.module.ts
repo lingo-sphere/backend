@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
+import { HttpModule } from '@nestjs/axios';
 import { ProgressServiceController } from '@apps/progress-service/src/progress-service.controller';
 import { ProgressServiceService } from '@apps/progress-service/src/progress-service.service';
 import { configOptions } from '@libs/config/configuration';
@@ -14,6 +15,7 @@ import { UserLessonRecord, UserLessonRecordSchema } from '@apps/progress-service
 
 @Module({
   imports: [
+    HttpModule,
     ConfigModule.forRoot({
       ...configOptions,
       load: [PROGRESS_SERVICE_CONFIG],

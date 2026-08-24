@@ -10,6 +10,12 @@ import { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER } from '../middlewares/correlation-id.middleware';
 import { BetterStackService } from '../logger/better-stack.service';
 
+interface ExceptionResponseObject {
+  message?: string | string[];
+  error?: string;
+  statusCode?: number;
+}
+
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
@@ -30,18 +36,19 @@ export class AllExceptionsFilter implements ExceptionFilter {
         ? exception.getResponse()
         : null;
 
-    let message = 'Internal Server Error';
+    let message: string | string[] = 'Internal Server Error';
     if (typeof exceptionResponse === 'string') {
       message = exceptionResponse;
     } else if (typeof exceptionResponse === 'object' && exceptionResponse !== null) {
-      message = (exceptionResponse as any).message || (exceptionResponse as any).error || message;
+      const obj = exceptionResponse as ExceptionResponseObject;
+      message = obj.message || obj.error || message;
     } else if (exception instanceof Error) {
       message = exception.message;
     }
 
     const correlationId =
       (request.headers[CORRELATION_ID_HEADER] as string) ||
-      (request as any).correlationId ||
+      (request as Request & { correlationId?: string }).correlationId ||
       'N/A';
 
     this.logger.error(
@@ -59,15 +66,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
         url: request.url,
         ip: request.ip,
         userAgent: request.headers['user-agent'],
-        error: message,
+        errorMessage: message,
       },
     });
 
     response.status(status).json({
       statusCode: status,
-      error: HttpStatus[status] || 'Error',
-      message: Array.isArray(message) ? message[0] : message,
-      correlation_id: correlationId !== 'N/A' ? correlationId : undefined,
+      message,
+      correlationId,
       timestamp: new Date().toISOString(),
       path: request.url,
     });

@@ -54,12 +54,40 @@ export class CourseServiceService {
     });
   }
 
-  async getAllCourses(category?: string, targetScore?: number) {
-    const filter: any = {};
+  async getAllCourses(category?: string, targetScore?: number, approvalStatus?: string) {
+    const filter: Record<string, unknown> = {};
     if (category) filter.category = category;
     if (targetScore) filter.target_score = { $lte: targetScore };
+    if (approvalStatus) filter.approval_status = approvalStatus;
 
     return this.courseModel.find(filter).exec();
+  }
+
+
+  async getTeacherCourses(teacherId: string) {
+    return this.courseModel.find({ author_id: teacherId }).sort({ created_at: -1 }).exec();
+  }
+
+  @ValidateObjectId()
+  async updateCourseApprovalStatus(courseId: string, status: string, rejectionReason?: string) {
+    const course = await this.courseModel.findById(courseId);
+    if (!course) {
+      throw new NotFoundException(`Không tìm thấy khóa học cho ID: ${courseId}`);
+    }
+
+    course.approval_status = status;
+    course.is_published = status === 'PUBLISHED';
+    if (rejectionReason) {
+      course.rejection_reason = rejectionReason;
+    }
+
+    await course.save();
+    await this.redisService.del(`course:curriculum:${courseId}`);
+
+    return {
+      message: `Khóa học đã được cập nhật trạng thái phê duyệt: ${status}`,
+      course,
+    };
   }
 
   @ValidateObjectId()
@@ -222,10 +250,11 @@ export class CourseServiceService {
   async getCourseCurriculum(courseId: string) {
     const cacheKey = `course:curriculum:${courseId}`;
 
-    const cachedData = await this.redisService.get<any>(cacheKey);
+    const cachedData = await this.redisService.get<Record<string, unknown>>(cacheKey);
     if (cachedData) {
       return cachedData;
     }
+
 
     const course = await this.courseModel.findById(courseId);
     if (!course) {
@@ -352,8 +381,9 @@ export class CourseServiceService {
     try {
       await this.rabbitMQService.publish('lingosphere_exchange', 'course.lesson.completed', eventPayload);
       this.logger.log(`Đã phát sự kiện RabbitMQ [course.lesson.completed] cho user ${userId} - lesson ${lessonId}`);
-    } catch (err: any) {
-      this.logger.warn(`Không thể gửi sự kiện RabbitMQ: ${err.message}`);
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.warn(`Không thể gửi sự kiện RabbitMQ: ${msg}`);
     }
 
     return {
@@ -415,9 +445,11 @@ export class CourseServiceService {
     try {
       await this.rabbitMQService.publish('lingosphere_exchange', 'course.lesson.completed', eventPayload);
       this.logger.log(`Đã phát sự kiện RabbitMQ Quiz [course.lesson.completed] cho user ${userId} - score ${score}%`);
-    } catch (err: any) {
-      this.logger.warn(`Không thể gửi sự kiện RabbitMQ Quiz: ${err.message}`);
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.warn(`Không thể gửi sự kiện RabbitMQ Quiz: ${msg}`);
     }
+
 
     return {
       message: isCompleted ? 'Chúc mừng! Bạn đã hoàn thành bài Quiz!' : 'Bạn chưa đạt yêu cầu của bài Quiz, hãy xem lại lời giải nhé!',

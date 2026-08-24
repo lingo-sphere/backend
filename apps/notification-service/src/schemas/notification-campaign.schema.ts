@@ -26,13 +26,13 @@ export class NotificationCampaign {
   notification_category?: string;
 
   @Prop({ type: Object, default: {} })
-  segment_criteria: Record<string, any>;
+  segment_criteria: Record<string, unknown>;
 
   @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'NotificationTemplate' })
   template_id?: string;
 
   @Prop({ type: Object, default: {} })
-  custom_content?: Record<string, any>;
+  custom_content?: Record<string, unknown>;
 
   @Prop({ type: [String], default: ['IN_APP'] })
   channels: string[];

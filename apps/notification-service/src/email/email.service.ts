@@ -83,10 +83,12 @@ export class EmailService {
 
       this.logger.log(`✉️ [Email Sent] ✅ Đã gửi thành công tới [${options.to}] - MessageId: ${info.messageId}`);
       return true;
-    } catch (error: any) {
-      this.logger.error(`❌ [Email Error] Gửi mail thất bại tới [${options.to}]: ${error?.message}`);
+    } catch (error: unknown) {
+      const msg = (error as Error)?.message || 'Lỗi không xác định';
+      this.logger.error(`❌ [Email Error] Gửi mail thất bại tới [${options.to}]: ${msg}`);
       return false;
     }
+
   }
 
   /**
