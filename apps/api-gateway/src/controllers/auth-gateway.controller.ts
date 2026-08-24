@@ -49,14 +49,15 @@ export class AuthGatewayController {
 
   @Public()
   @ResponseMessage('Cấp mới Token thành công')
-  @Post('refresh')
+  @Post('refresh-token')
   async refreshToken(
+    @Body() body: any,
     @Req() req: Request,
     @Headers() headers: any,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const refreshToken = req.cookies?.refresh_token;
-    const result = await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/refresh', { refresh_token: refreshToken }, headers);
+    const refreshToken = req.cookies?.refresh_token || body?.refresh_token;
+    const result = await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/refresh-token', { refresh_token: refreshToken }, headers);
     if (result && result.refresh_token) {
       res.cookie('refresh_token', result.refresh_token, {
         httpOnly: true,
@@ -68,14 +69,16 @@ export class AuthGatewayController {
     return result;
   }
 
+  @Public()
   @ResponseMessage('Đăng xuất thành công')
   @Post('logout')
   async logout(
+    @Body() body: any,
     @Req() req: Request,
     @Headers() headers: any,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const refreshToken = req.cookies?.refresh_token;
+    const refreshToken = req.cookies?.refresh_token || body?.refresh_token;
     const result = await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/logout', { refresh_token: refreshToken }, headers);
     res.clearCookie('refresh_token');
     return result;
@@ -102,7 +105,7 @@ export class AuthGatewayController {
   }
 
   @ResponseMessage('Lấy thông tin tài khoản thành công')
-  @Get(['me', 'account'])
+  @Get('me')
   async getMe(@User() user: IUser, @Headers() headers: any) {
     return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/me/${user.user_id}`, undefined, headers);
   }

@@ -18,7 +18,7 @@ export class GatewayRootController {
 
   @Public()
   @ResponseMessage('Kiểm tra trạng thái sức khỏe toàn bộ Microservices thành công')
-  @Get('health')
+  @Get('system/health')
   async healthCheck() {
     return this.apiGatewayService.getSystemHealth();
   }
