@@ -31,7 +31,7 @@ export class AiServiceService {
 
   async chat(message: string, history: Array<{ role: string; content: string }> = []) {
     const systemPrompt =
-      'Bạn là Gia sư AI LingoSphere - trợ lý học tiếng Anh thông minh và nhiệt tình. Hãy luôn giải thích ngữ pháp, từ vựng, sửa lỗi câu và luyện giao tiếp bằng tiếng Việt súc tích, dễ hiểu kèm ví dụ tiếng Anh minh họa sinh động.';
+      'Bạn là Gia sư AI LingoSphere - trợ lý học tiếng Anh thông minh và nhiệt tình. Hãy giải thích ngữ pháp, từ vựng, sửa lỗi câu và luyện giao tiếp bằng tiếng Việt súc tích, dễ hiểu và trả lời ngắn gọn kèm ví dụ tiếng Anh minh họa trực quan.';
     let dialogue = '';
     if (Array.isArray(history) && history.length > 0) {
       const validHistory = history
@@ -42,14 +42,14 @@ export class AiServiceService {
         validHistory
           .map((m) => {
             const role = m.role === 'user' ? 'Học viên' : 'Gia sư AI';
-            const text = m.content.length > 200 ? m.content.substring(0, 200) + '...' : m.content;
+            const text = m.content.length > 150 ? m.content.substring(0, 150) + '...' : m.content;
             return `${role}: ${text}`;
           })
           .join('\n') + '\n';
     }
     const fullPrompt = dialogue ? `${dialogue}Học viên: ${message}\nGia sư AI:` : message;
     return this.aiEngineService.generateCompletion(fullPrompt, systemPrompt, undefined, {
-      max_tokens: 512,
+      max_tokens: 380,
       temperature: 0.7,
     });
   }

@@ -194,6 +194,11 @@ export const AI_SERVICE_CONFIG = () => ({
         baseUrl: process.env.OLLAMA_BASE_URL,
         model: process.env.OLLAMA_MODEL,
     },
+    gemini: {
+        apiKey: process.env.GEMINI_API_KEY,
+        model: process.env.GEMINI_MODEL,
+        provider: process.env.AI_PROVIDER,
+    },
     redis: {
         host: process.env.REDIS_HOST,
         port: parseInt(process.env.REDIS_PORT, 10),

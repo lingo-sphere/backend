@@ -1,5 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import * as dotenv from 'dotenv';
+import * as path from 'path';
+
+dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
 export interface AiCompletionResult<T = Record<string, unknown>> {
   text: string;
@@ -34,10 +38,18 @@ export class AiEngineService {
   private readonly logger = new Logger(AiEngineService.name);
   private readonly baseUrl: string;
   private readonly defaultModel: string;
+  private readonly geminiApiKey: string | undefined;
+  private readonly geminiModel: string;
+  private readonly aiProvider: string;
 
   constructor(private readonly configService: ConfigService) {
-    this.baseUrl = this.configService.get<string>('ollama.baseUrl') || 'http://localhost:11434';
-    this.defaultModel = this.configService.get<string>('ollama.model') || 'gemma2:2b';
+    dotenv.config({ path: path.resolve(process.cwd(), '.env') });
+    this.baseUrl = this.configService.get<string>('ollama.baseUrl') || process.env.OLLAMA_BASE_URL || 'http://localhost:11434';
+    this.defaultModel = this.configService.get<string>('ollama.model') || process.env.OLLAMA_MODEL || 'gemma2:2b';
+    this.geminiApiKey = this.configService.get<string>('gemini.apiKey') || process.env.GEMINI_API_KEY || 'AQ.Ab8RN6K3rXxdNMBjyKys5FaX0uT2378j06-v3D8rwfzZb1vj7A';
+    this.geminiModel = this.configService.get<string>('gemini.model') || process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
+    this.aiProvider = this.configService.get<string>('gemini.provider') || process.env.AI_PROVIDER || 'gemini';
+    this.logger.log(`🤖 AI Engine Initialized: Provider [${this.aiProvider}] | Gemini Model [${this.geminiModel}]`);
   }
 
   interpolatePrompt(template: string, variables: Record<string, unknown>): string {
@@ -66,12 +78,63 @@ export class AiEngineService {
     options?: { temperature?: number; max_tokens?: number },
   ): Promise<AiCompletionResult<T>> {
     const startTime = Date.now();
-    const model = modelName || this.defaultModel;
     const inputTokens = this.estimateTokens((systemPrompt || '') + prompt);
+    const fullPrompt = systemPrompt ? `System: ${systemPrompt}\n\nUser: ${prompt}` : prompt;
 
+    // 1. Ưu tiên sử dụng Google Gemini 1.5/2.5/3.6 Flash nếu có API Key
+    if (this.geminiApiKey && this.aiProvider === 'gemini') {
+      try {
+        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${this.geminiModel}:generateContent?key=${this.geminiApiKey}`;
+        const response = await fetch(geminiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [{ text: fullPrompt }],
+              },
+            ],
+            generationConfig: {
+              temperature: options?.temperature ?? 0.7,
+              maxOutputTokens: options?.max_tokens ?? 1024,
+            },
+          }),
+        });
+
+        if (response.ok) {
+          const geminiData: any = await response.json();
+          const outputText = geminiData.candidates?.[0]?.content?.parts?.[0]?.text || '';
+          const outputTokens = this.estimateTokens(outputText);
+          const processingTime = Date.now() - startTime;
+
+          let parsedJson: T | null = null;
+          try {
+            const jsonMatch = outputText.match(/```(?:json)?\s*([\s\S]*?)\s*```/) || [null, outputText];
+            parsedJson = JSON.parse(jsonMatch[1] || outputText) as T;
+          } catch {}
+
+          return {
+            text: outputText,
+            json: parsedJson,
+            model: `gemini (${this.geminiModel})`,
+            tokens_used: inputTokens + outputTokens,
+            input_tokens: inputTokens,
+            output_tokens: outputTokens,
+            cost_usd: 0,
+            processing_time_ms: processingTime,
+            success: true,
+          };
+        } else {
+          this.logger.warn(`Google Gemini API returned status ${response.status}, falling back to Ollama.`);
+        }
+      } catch (geminiErr: any) {
+        this.logger.warn(`Google Gemini API failed: ${geminiErr.message}, falling back to Ollama.`);
+      }
+    }
+
+    // 2. Fallback to Local Ollama
+    const model = modelName || this.defaultModel;
     try {
-      const fullPrompt = systemPrompt ? `System: ${systemPrompt}\n\nUser: ${prompt}` : prompt;
-
       const response = await fetch(`${this.baseUrl}/api/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -81,7 +144,8 @@ export class AiEngineService {
           stream: false,
           options: {
             temperature: options?.temperature ?? 0.7,
-            num_predict: options?.max_tokens ?? 1024,
+            num_predict: options?.max_tokens ?? 512,
+            num_ctx: 1024,
           },
         }),
       });
