@@ -39,7 +39,7 @@ export class AiServiceController {
   @Post('chat')
   async chatWithAi(@Body() body: { message?: string; prompt?: string; history?: any[] }) {
     const promptText = body.message || body.prompt || 'Hello';
-    const result = await this.aiServiceService.generateRawText(promptText);
+    const result = await this.aiServiceService.chat(promptText, body.history);
     return {
       response: result.text,
       model: result.model,

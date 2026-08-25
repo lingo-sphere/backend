@@ -29,6 +29,31 @@ export class AiServiceService {
     return this.aiEngineService.generateCompletion(prompt);
   }
 
+  async chat(message: string, history: Array<{ role: string; content: string }> = []) {
+    const systemPrompt =
+      'Bạn là Gia sư AI LingoSphere - trợ lý học tiếng Anh thông minh và nhiệt tình. Hãy luôn giải thích ngữ pháp, từ vựng, sửa lỗi câu và luyện giao tiếp bằng tiếng Việt súc tích, dễ hiểu kèm ví dụ tiếng Anh minh họa sinh động.';
+    let dialogue = '';
+    if (Array.isArray(history) && history.length > 0) {
+      const validHistory = history
+        .filter((m) => m.content && !m.content.includes('Hệ thống AI đang khởi động') && !m.content.includes('Xin lỗi, tôi gặp trục trặc'))
+        .slice(-2);
+
+      dialogue =
+        validHistory
+          .map((m) => {
+            const role = m.role === 'user' ? 'Học viên' : 'Gia sư AI';
+            const text = m.content.length > 200 ? m.content.substring(0, 200) + '...' : m.content;
+            return `${role}: ${text}`;
+          })
+          .join('\n') + '\n';
+    }
+    const fullPrompt = dialogue ? `${dialogue}Học viên: ${message}\nGia sư AI:` : message;
+    return this.aiEngineService.generateCompletion(fullPrompt, systemPrompt, undefined, {
+      max_tokens: 512,
+      temperature: 0.7,
+    });
+  }
+
   // ========== MODELS ==========
   async createModel(dto: CreateAiModelDto) {
     return this.aiModelModel.create(dto);

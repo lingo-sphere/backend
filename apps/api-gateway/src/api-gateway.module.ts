@@ -41,7 +41,7 @@ import {
       load: [API_GATEWAY_CONFIG],
     }),
     HttpModule.register({
-      timeout: 10000,
+      timeout: 60000,
       maxRedirects: 5,
     }),
     PassportModule,

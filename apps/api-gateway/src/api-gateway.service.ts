@@ -53,8 +53,9 @@ export class ApiGatewayService {
   ) {}
 
   private getServiceUrl(serviceName: MicroserviceName): string {
-    const host = this.configService.getOrThrow<string>(`${serviceName}.host`);
+    const rawHost = this.configService.getOrThrow<string>(`${serviceName}.host`);
     const port = this.configService.getOrThrow<number>(`${serviceName}.port`);
+    const host = rawHost === '0.0.0.0' ? '127.0.0.1' : rawHost;
     return `http://${host}:${port}`;
   }
 
@@ -118,6 +119,7 @@ export class ApiGatewayService {
       method,
       url: targetUrl,
       data: body,
+      timeout: serviceName === 'ai' || serviceName === 'practice' ? 120000 : 30000,
       headers: {
         'content-type': 'application/json',
         'x-correlation-id': correlationId,
@@ -131,6 +133,7 @@ export class ApiGatewayService {
       return response.data;
     } catch (error: unknown) {
       const axiosError = error as AxiosError;
+      this.logger.error(`Forward failed [${method}] ${targetUrl}: ${axiosError.message}`, axiosError.stack);
       if (axiosError.response) {
         throw new HttpException(
           axiosError.response.data as Record<string, unknown>,
@@ -138,7 +141,7 @@ export class ApiGatewayService {
         );
       }
       throw new HttpException(
-        `Service ${serviceName} is unavailable`,
+        `Service ${serviceName} is unavailable: ${axiosError.message}`,
         HttpStatus.SERVICE_UNAVAILABLE,
       );
     }
