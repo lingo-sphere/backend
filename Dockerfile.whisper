@@ -1,0 +1,24 @@
+# Multi-stage build for whisper.cpp server (Ultra-lightweight & CPU-compatible)
+FROM alpine:3.19 AS builder
+
+RUN apk add --no-cache git make g++ cmake ffmpeg-dev bash curl
+
+WORKDIR /build
+
+RUN git clone --depth 1 https://github.com/ggml-org/whisper.cpp.git . && \
+    cmake -B build -DWHISPER_BUILD_SERVER=ON -DGGML_AVX512=OFF -DGGML_CUDA=OFF -DBUILD_SHARED_LIBS=OFF && \
+    cmake --build build --config Release -j$(nproc)
+
+# Runtime image (Only ~60MB)
+FROM alpine:3.19
+
+RUN apk add --no-cache libstdc++ libgomp ffmpeg curl bash
+
+WORKDIR /app
+
+COPY --from=builder /build/build/bin/whisper-server /usr/local/bin/whisper-server
+COPY --from=builder /build/models/download-ggml-model.sh /app/download-ggml-model.sh
+
+EXPOSE 8080
+
+CMD ["/bin/sh", "-c", "if [ ! -f /models/ggml-base.en.bin ]; then echo 'Đang tải model Whisper base.en...'; /app/download-ggml-model.sh base.en /models; fi && echo 'Khởi động Whisper.cpp HTTP Server...' && whisper-server -m /models/ggml-base.en.bin --port 8080 --host 0.0.0.0 --convert"]

@@ -5,6 +5,22 @@ import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 export type BlankConfigurationDocument = BlankConfiguration & Document;
 export type BlankConfigurationModel = SoftDeleteModel<BlankConfigurationDocument>;
 
+export interface BlankItem {
+  index: number;
+  word: string;
+  start_char?: number;
+  end_char?: number;
+  hint?: string;
+  is_key_word?: boolean;
+}
+
+export interface DifficultyConfig {
+  hide_ratio: number;
+  hide_important_only?: boolean;
+  hide_content_words?: boolean;
+  hide_most?: boolean;
+}
+
 @Schema({
   collection: 'blank_configurations',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -24,25 +40,25 @@ export class BlankConfiguration {
 
   // Adaptive difficulty configs
   @Prop({ type: Object, default: { hide_ratio: 0.2, hide_important_only: true } })
-  easy_config: Record<string, any>;
+  easy_config: DifficultyConfig;
 
   @Prop({ type: Object, default: { hide_ratio: 0.5, hide_content_words: true } })
-  medium_config: Record<string, any>;
+  medium_config: DifficultyConfig;
 
   @Prop({ type: Object, default: { hide_ratio: 0.8, hide_most: true } })
-  hard_config: Record<string, any>;
+  hard_config: DifficultyConfig;
 
   @Prop({ type: Object, default: { entire_sentence: true } })
-  full_sentence_config: Record<string, any>;
+  full_sentence_config: Record<string, boolean>;
 
   @Prop({ type: [Object], default: [] })
-  blanks: any[];
+  blanks: BlankItem[];
 
   @Prop({ type: Object, default: { enabled: true, max_hints: 3, hint_types: ['FIRST_LETTER', 'LENGTH', 'VOCABULARY'] } })
-  hint_config: Record<string, any>;
+  hint_config: { enabled: boolean; max_hints: number; hint_types: string[] };
 
   @Prop({ type: Object, default: { auto_adjust: true, correct_threshold: 0.8, fail_threshold: 0.5 } })
-  adaptive_rules: Record<string, any>;
+  adaptive_rules: { auto_adjust: boolean; correct_threshold: number; fail_threshold: number };
 
   @Prop({ default: true })
   is_active: boolean;

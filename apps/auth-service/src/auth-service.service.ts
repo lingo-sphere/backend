@@ -19,13 +19,17 @@ import {
   AuthAuditLogDocument,
   AuthAuditAction,
 } from '@apps/auth-service/src/schemas/auth-audit-log.schema';
+import { Role, RoleDocument, RoleModel } from '@apps/auth-service/src/schemas/role.schema';
+import { Permission, PermissionDocument, PermissionModel } from '@apps/auth-service/src/schemas/permission.schema';
 
 import { RegisterDto } from '@apps/auth-service/src/dto/register.dto';
 import { RefreshTokenDto } from '@apps/auth-service/src/dto/refresh-token.dto';
 import { ChangePasswordDto } from '@apps/auth-service/src/dto/change-password.dto';
 import { ForgotPasswordDto } from '@apps/auth-service/src/dto/forgot-password.dto';
 import { ResetPasswordDto } from '@apps/auth-service/src/dto/reset-password.dto';
-import { OutboxService, RabbitMQService, RedisService } from '@libs/common/src';
+import { CreatePermissionDto, UpdatePermissionDto } from '@apps/auth-service/src/dto/permission.dto';
+import { CreateRoleDto, UpdateRoleDto } from '@apps/auth-service/src/dto/role.dto';
+import { OutboxService, RabbitMQService, RedisService, ValidateObjectId } from '@libs/common/src';
 
 @Injectable()
 export class AuthServiceService {
@@ -33,6 +37,8 @@ export class AuthServiceService {
     @InjectModel(AuthAccount.name) private authAccountModel: Model<AuthAccountDocument>,
     @InjectModel(AuthRefreshToken.name) private authRefreshTokenModel: Model<AuthRefreshTokenDocument>,
     @InjectModel(AuthAuditLog.name) private authAuditLogModel: Model<AuthAuditLogDocument>,
+    @InjectModel(Role.name) private roleModel: RoleModel,
+    @InjectModel(Permission.name) private permissionModel: PermissionModel,
     private jwtService: JwtService,
     private configService: ConfigService,
     private rabbitMQService: RabbitMQService,
@@ -115,7 +121,17 @@ export class AuthServiceService {
 
     await this.logAudit(account._id.toString(), AuthAuditAction.LOGIN_SUCCESS, ipAddress, userAgent);
 
-    const tokens = await this.generateTokens(account._id.toString(), account.user_id, account.email, account.role);
+    let roleId = account.role_id;
+    if (!roleId) {
+      const foundRole = await this.roleModel.findOne({ name: account.role });
+      if (foundRole) {
+        roleId = String(foundRole._id);
+        account.role_id = roleId;
+        await account.save();
+      }
+    }
+
+    const tokens = await this.generateTokens(account._id.toString(), account.user_id, account.email, account.role, roleId);
     await this.saveRefreshToken(account._id.toString(), tokens.refresh_token, ipAddress);
 
     return {
@@ -123,6 +139,7 @@ export class AuthServiceService {
         user_id: account.user_id,
         email: account.email,
         role: account.role,
+        role_id: roleId,
       },
       ...tokens,
     };
@@ -311,8 +328,10 @@ export class AuthServiceService {
     userId: string,
     email: string,
     role: string,
+    roleId?: string,
   ) {
-    const payload = { sub: accountId, user_id: userId, email, role };
+    const payload: any = { sub: accountId, user_id: userId, email, role };
+    if (roleId) payload.role_id = roleId;
 
     const accessSecret = this.configService.getOrThrow<string>('jwt.accessSecret');
     const refreshSecret = this.configService.getOrThrow<string>('jwt.refreshSecret');
@@ -356,4 +375,344 @@ export class AuthServiceService {
       user_agent: userAgent,
     });
   }
+
+  // =========================================================================
+  // DYNAMIC RBAC: PERMISSION CRUD
+  // =========================================================================
+
+  async createPermission(dto: CreatePermissionDto) {
+    const existing = await this.permissionModel.findOne({
+      api_path: dto.api_path,
+      method: dto.method.toUpperCase(),
+    });
+    if (existing) {
+      throw new ConflictException(`Quyền cho endpoint [${dto.method} ${dto.api_path}] đã tồn tại`);
+    }
+
+    return this.permissionModel.create({
+      ...dto,
+      method: dto.method.toUpperCase(),
+      module: dto.module.toUpperCase(),
+    });
+  }
+
+  async getAllPermissions(module?: string) {
+    const filter: any = {};
+    if (module) filter.module = module.toUpperCase();
+    return this.permissionModel.find(filter).sort({ module: 1, api_path: 1 }).exec();
+  }
+
+  @ValidateObjectId()
+  async getPermissionById(id: string) {
+    const permission = await this.permissionModel.findById(id).exec();
+    if (!permission) throw new NotFoundException(`Không tìm thấy Permission [${id}]`);
+    return permission;
+  }
+
+  @ValidateObjectId()
+  async updatePermission(id: string, dto: UpdatePermissionDto) {
+    const updated = await this.permissionModel.findByIdAndUpdate(
+      id,
+      {
+        $set: {
+          ...dto,
+          method: dto.method ? dto.method.toUpperCase() : undefined,
+          module: dto.module ? dto.module.toUpperCase() : undefined,
+        },
+      },
+      { new: true },
+    );
+    if (!updated) throw new NotFoundException(`Không tìm thấy Permission [${id}]`);
+    return updated;
+  }
+
+  @ValidateObjectId()
+  async deletePermission(id: string) {
+    const deleted = await this.permissionModel.softDelete({ _id: id });
+    return { message: 'Đã xóa quyền thành công', result: deleted };
+  }
+
+  // =========================================================================
+  // DYNAMIC RBAC: ROLE CRUD & REDIS CACHE INVALIDATION
+  // =========================================================================
+
+  async createRole(dto: CreateRoleDto) {
+    const existing = await this.roleModel.findOne({ name: dto.name.toUpperCase() });
+    if (existing) {
+      throw new ConflictException(`Vai trò (Role) [${dto.name}] đã tồn tại`);
+    }
+
+    return this.roleModel.create({
+      ...dto,
+      name: dto.name.toUpperCase(),
+      is_active: dto.is_active !== undefined ? dto.is_active : true,
+    });
+  }
+
+  async getAllRoles() {
+    return this.roleModel.find().populate('permissions').sort({ created_at: -1 }).exec();
+  }
+
+  @ValidateObjectId()
+  async getRoleById(id: string) {
+    const role = await this.roleModel.findById(id).populate('permissions').exec();
+    if (!role) throw new NotFoundException(`Không tìm thấy Role [${id}]`);
+    return role;
+  }
+
+  @ValidateObjectId()
+  async updateRole(id: string, dto: UpdateRoleDto) {
+    const role = await this.roleModel.findById(id);
+    if (!role) throw new NotFoundException(`Không tìm thấy Role [${id}]`);
+
+    const oldName = role.name;
+    if (dto.name) role.name = dto.name.toUpperCase();
+    if (dto.description !== undefined) role.description = dto.description;
+    if (dto.is_active !== undefined) role.is_active = dto.is_active;
+    if (dto.permissions) role.permissions = dto.permissions as any;
+
+    await role.save();
+
+    // XÓA CACHE REDIS TỨC THÌ ĐỂ QUYỀN MỚI CÓ HIỆU LỰC NGAY
+    await this.redisService.del(`role:permissions:${role._id}`);
+    await this.redisService.del(`role:permissions:${role.name}`);
+    if (oldName && oldName !== role.name) {
+      await this.redisService.del(`role:permissions:${oldName}`);
+    }
+
+    return {
+      message: 'Cập nhật vai trò & phân quyền thành công (Cache Redis đã được làm mới)',
+      role,
+    };
+  }
+
+  @ValidateObjectId()
+  async deleteRole(id: string) {
+    const role = await this.roleModel.findById(id);
+    if (!role) throw new NotFoundException(`Không tìm thấy Role [${id}]`);
+
+    await this.roleModel.softDelete({ _id: id });
+    await this.redisService.del(`role:permissions:${role._id}`);
+    await this.redisService.del(`role:permissions:${role.name}`);
+
+    return { message: 'Đã xóa vai trò thành công', role_id: id };
+  }
+
+  /**
+   * Lấy danh sách Permissions của Role (được gọi bởi API Gateway và lưu vào Redis)
+   */
+  async getRolePermissions(roleIdOrName: string) {
+    let role = null;
+    if (roleIdOrName.match(/^[0-9a-fA-F]{24}$/)) {
+      role = await this.roleModel.findById(roleIdOrName).populate('permissions').exec();
+    }
+    if (!role) {
+      role = await this.roleModel.findOne({ name: roleIdOrName.toUpperCase() }).populate('permissions').exec();
+    }
+
+    if (!role) {
+      return [];
+    }
+
+    return role.permissions || [];
+  }
+
+  /**
+   * Gán Role cho tài khoản người dùng
+   */
+  async assignUserRole(userId: string, roleIdOrName: string) {
+    let role = null;
+    if (roleIdOrName.match(/^[0-9a-fA-F]{24}$/)) {
+      role = await this.roleModel.findById(roleIdOrName);
+    }
+    if (!role) {
+      role = await this.roleModel.findOne({ name: roleIdOrName.toUpperCase() });
+    }
+
+    if (!role) {
+      throw new NotFoundException(`Không tìm thấy Role [${roleIdOrName}]`);
+    }
+
+    const account = await this.authAccountModel.findOneAndUpdate(
+      { user_id: userId },
+      { $set: { role: role.name, role_id: String(role._id) } },
+      { new: true },
+    );
+    if (!account) {
+      throw new NotFoundException(`Không tìm thấy tài khoản người dùng [${userId}]`);
+    }
+
+    return {
+      message: `Đã gán vai trò [${role.name}] cho người dùng thành công`,
+      user_id: userId,
+      role: account.role,
+      role_id: account.role_id,
+    };
+  }
+
+  // =========================================================================
+  // SEEDER: TỰ ĐỘNG KHỞI TẠO CÁC ENDPOINT PERMISSION VÀ ROLES MẪU
+  // =========================================================================
+
+  async seedDefaultRolesAndPermissions() {
+    const defaultPermissions = [
+      // AUTH
+      { name: 'Đăng ký tài khoản', api_path: '/auth/register', method: 'POST', module: 'AUTH' },
+      { name: 'Đăng nhập hệ thống', api_path: '/auth/login', method: 'POST', module: 'AUTH' },
+      { name: 'Làm mới Access Token', api_path: '/auth/refresh-token', method: 'POST', module: 'AUTH' },
+      { name: 'Đổi mật khẩu', api_path: '/auth/change-password', method: 'POST', module: 'AUTH' },
+      { name: 'Quên mật khẩu', api_path: '/auth/forgot-password', method: 'POST', module: 'AUTH' },
+      { name: 'Lấy thông tin tài khoản', api_path: '/auth/me', method: 'GET', module: 'AUTH' },
+
+      // COURSES
+      { name: 'Xem danh sách khóa học', api_path: '/courses', method: 'GET', module: 'COURSES' },
+      { name: 'Xem chi tiết khóa học', api_path: '/courses/:id', method: 'GET', module: 'COURSES' },
+      { name: 'Xem khung chương trình', api_path: '/courses/:id/curriculum', method: 'GET', module: 'COURSES' },
+      { name: 'Tạo khóa học mới', api_path: '/courses', method: 'POST', module: 'COURSES' },
+      { name: 'Cập nhật khóa học', api_path: '/courses/:id', method: 'PUT', module: 'COURSES' },
+      { name: 'Xóa khóa học', api_path: '/courses/:id', method: 'DELETE', module: 'COURSES' },
+      { name: 'Duyệt khóa học', api_path: '/courses/:id/approval-status', method: 'PATCH', module: 'COURSES' },
+      { name: 'Khóa học của giáo viên', api_path: '/courses/teacher/my-courses', method: 'GET', module: 'COURSES' },
+
+      // PROGRESS
+      { name: 'Ghi danh khóa học', api_path: '/progress/enroll', method: 'POST', module: 'PROGRESS' },
+      { name: 'Lấy tiến độ khóa học', api_path: '/progress/courses', method: 'GET', module: 'PROGRESS' },
+      { name: 'Lấy biểu đồ tăng trưởng', api_path: '/progress/courses/:courseId/growth-chart', method: 'GET', module: 'PROGRESS' },
+      { name: 'Nộp bài Challenge Test', api_path: '/progress/courses/:courseId/modules/:moduleId/challenge', method: 'POST', module: 'PROGRESS' },
+      { name: 'Nộp bài Post-mini Test', api_path: '/progress/courses/:courseId/modules/:moduleId/post-mini', method: 'POST', module: 'PROGRESS' },
+      { name: 'Nộp bài Final Test', api_path: '/progress/courses/:courseId/final-test', method: 'POST', module: 'PROGRESS' },
+      { name: 'Hoàn thành bài học', api_path: '/progress/lessons/complete', method: 'POST', module: 'PROGRESS' },
+      { name: 'Xem tiến độ học viên cả lớp', api_path: '/progress/teacher/courses/:courseId/students', method: 'GET', module: 'PROGRESS' },
+      { name: 'AI giải thích câu sai', api_path: '/progress/courses/:courseId/explain-errors', method: 'POST', module: 'PROGRESS' },
+
+      // PRACTICE
+      { name: 'Xem bài luyện viết', api_path: '/practice/writing/exercises', method: 'GET', module: 'PRACTICE' },
+      { name: 'Nộp bài luyện viết', api_path: '/practice/writing/submissions/submit', method: 'POST', module: 'PRACTICE' },
+      { name: 'Gợi ý chủ đề nhật ký', api_path: '/practice/writing/journal/daily-prompt', method: 'GET', module: 'PRACTICE' },
+      { name: 'Nộp nhật ký tiếng Anh', api_path: '/practice/writing/journal/submit', method: 'POST', module: 'PRACTICE' },
+      { name: 'Lịch sử nhật ký', api_path: '/practice/writing/journal/history', method: 'GET', module: 'PRACTICE' },
+      { name: 'Nộp bài luyện nói', api_path: '/practice/speaking/attempts/submit', method: 'POST', module: 'PRACTICE' },
+
+      // VOCABULARY
+      { name: 'Khám phá bộ thẻ công khai', api_path: '/vocabulary/flashcards/decks/public/explore', method: 'GET', module: 'VOCABULARY' },
+      { name: 'Tạo bộ thẻ flashcard', api_path: '/vocabulary/flashcards/decks', method: 'POST', module: 'VOCABULARY' },
+      { name: 'Đăng ký học bộ thẻ', api_path: '/vocabulary/flashcards/decks/:deckId/enroll', method: 'POST', module: 'VOCABULARY' },
+      { name: 'Đánh giá sao bộ thẻ', api_path: '/vocabulary/flashcards/decks/:deckId/rate', method: 'POST', module: 'VOCABULARY' },
+      { name: 'Fork bộ thẻ cá nhân', api_path: '/vocabulary/flashcards/decks/:deckId/fork', method: 'POST', module: 'VOCABULARY' },
+      { name: 'Bắt đầu phiên ôn tập SRS', api_path: '/vocabulary/reviews/start', method: 'POST', module: 'VOCABULARY' },
+      { name: 'Nộp kết quả ôn tập SRS', api_path: '/vocabulary/reviews/:sessionId/submit', method: 'POST', module: 'VOCABULARY' },
+
+      // EXAMS
+      { name: 'Xem danh sách đề thi', api_path: '/exams', method: 'GET', module: 'EXAMS' },
+      { name: 'Tạo đề thi TOEIC', api_path: '/exams', method: 'POST', module: 'EXAMS' },
+      { name: 'Nộp bài thi TOEIC', api_path: '/exams/:id/submit', method: 'POST', module: 'EXAMS' },
+
+      // AI
+      { name: 'Trò chuyện Gia sư AI', api_path: '/ai/chat/sessions', method: 'POST', module: 'AI' },
+      { name: 'AI sinh câu hỏi cho giáo viên', api_path: '/ai/teacher/generate-quiz', method: 'POST', module: 'AI' },
+
+      // USERS & ADMIN
+      { name: 'Xem thông tin cá nhân', api_path: '/users/profile', method: 'GET', module: 'USERS' },
+      { name: 'Cập nhật thông tin cá nhân', api_path: '/users/profile', method: 'PUT', module: 'USERS' },
+      { name: 'Khóa / Mở tài khoản', api_path: '/users/admin/:userId/status', method: 'PATCH', module: 'USERS' },
+      { name: 'Thống kê Analytics Dashboard', api_path: '/users/admin/analytics/overview', method: 'GET', module: 'USERS' },
+      { name: 'Kích hoạt Cron nhắc học', api_path: '/notifications/cron/run-daily-reminders', method: 'POST', module: 'NOTIFICATIONS' },
+
+      // ROLES & PERMISSIONS MANAGEMENT
+      { name: 'Quản lý Permissions', api_path: '/permissions', method: 'GET', module: 'PERMISSIONS' },
+      { name: 'Quản lý Roles', api_path: '/roles', method: 'GET', module: 'ROLES' },
+      { name: 'Tạo Role mới', api_path: '/roles', method: 'POST', module: 'ROLES' },
+      { name: 'Cập nhật Role', api_path: '/roles/:id', method: 'PUT', module: 'ROLES' },
+      { name: 'Gán Role cho User', api_path: '/roles/assign', method: 'POST', module: 'ROLES' },
+    ];
+
+    const permissionDocs: any[] = [];
+    for (const p of defaultPermissions) {
+      const doc = await this.permissionModel.findOneAndUpdate(
+        { api_path: p.api_path, method: p.method },
+        { $set: p },
+        { upsert: true, new: true },
+      );
+      permissionDocs.push(doc);
+    }
+
+    const allPermissionIds = permissionDocs.map(p => p._id);
+
+    // 1. SUPER_ADMIN Role (Full permissions)
+    const superAdminRole = await this.roleModel.findOneAndUpdate(
+      { name: 'SUPER_ADMIN' },
+      {
+        $set: {
+          name: 'SUPER_ADMIN',
+          description: 'Quản trị viên tối cao toàn quyền hệ thống',
+          is_active: true,
+          permissions: allPermissionIds,
+        },
+      },
+      { upsert: true, new: true },
+    );
+
+    // 2. ADMIN Role
+    const adminRole = await this.roleModel.findOneAndUpdate(
+      { name: 'ADMIN' },
+      {
+        $set: {
+          name: 'ADMIN',
+          description: 'Quản trị viên vận hành hệ thống và phê duyệt nội dung',
+          is_active: true,
+          permissions: allPermissionIds,
+        },
+      },
+      { upsert: true, new: true },
+    );
+
+    // 3. INSTRUCTOR Role
+    const instructorPerms = permissionDocs.filter(p =>
+      ['COURSES', 'EXAMS', 'PRACTICE', 'AI', 'PROGRESS'].includes(p.module) ||
+      p.api_path.includes('/teacher') ||
+      p.api_path === '/auth/me' ||
+      p.api_path.startsWith('/users/profile'),
+    ).map(p => p._id);
+
+    const instructorRole = await this.roleModel.findOneAndUpdate(
+      { name: 'INSTRUCTOR' },
+      {
+        $set: {
+          name: 'INSTRUCTOR',
+          description: 'Giáo viên giảng dạy, biên soạn khóa học và theo dõi học viên',
+          is_active: true,
+          permissions: instructorPerms,
+        },
+      },
+      { upsert: true, new: true },
+    );
+
+    // 4. STUDENT Role
+    const studentPerms = permissionDocs.filter(p =>
+      !p.api_path.includes('/admin') &&
+      !p.api_path.includes('/teacher') &&
+      !['ROLES', 'PERMISSIONS'].includes(p.module) &&
+      p.api_path !== '/courses/:id/approval-status',
+    ).map(p => p._id);
+
+    const studentRole = await this.roleModel.findOneAndUpdate(
+      { name: 'STUDENT' },
+      {
+        $set: {
+          name: 'STUDENT',
+          description: 'Học viên tham gia học tập, luyện tập và thi thử TOEIC',
+          is_active: true,
+          permissions: studentPerms,
+        },
+      },
+      { upsert: true, new: true },
+    );
+
+    return {
+      message: 'Khởi tạo thành công danh mục Permission và các Role mặc định!',
+      total_permissions: permissionDocs.length,
+      roles: [superAdminRole.name, adminRole.name, instructorRole.name, studentRole.name],
+    };
+  }
 }
+

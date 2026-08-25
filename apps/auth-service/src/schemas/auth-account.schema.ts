@@ -40,8 +40,11 @@ export class AuthAccount {
   @Prop({ required: false })
   provider_id: string;
 
-  @Prop({ required: true, enum: UserRole, default: UserRole.STUDENT })
+  @Prop({ required: true, default: 'STUDENT', index: true })
   role: string;
+
+  @Prop({ required: false, type: String, index: true })
+  role_id?: string;
 
   @Prop({ required: true, enum: AccountStatus, default: AccountStatus.ACTIVE })
   status: string;

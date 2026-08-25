@@ -66,6 +66,12 @@ export class Course {
   @Prop({ default: false })
   is_published: boolean;
 
+  @Prop({ default: 'PUBLISHED', index: true })
+  approval_status: string; // DRAFT, PENDING_APPROVAL, PUBLISHED, REJECTED
+
+  @Prop({ required: false })
+  rejection_reason?: string;
+
   @Prop({ required: false })
   author_id: string;
 
@@ -83,4 +89,5 @@ export class Course {
 }
 
 export const CourseSchema = SchemaFactory.createForClass(Course);
+
 CourseSchema.plugin(softDeletePlugin);

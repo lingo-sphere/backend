@@ -6,6 +6,7 @@ import { CreateTopicDto } from '@apps/vocabulary-service/src/dto/topic.dto';
 import { CreateGrammarPointDto } from '@apps/vocabulary-service/src/dto/grammar-point.dto';
 import { AddFlashcardDto, CreateFlashcardDeckDto } from '@apps/vocabulary-service/src/dto/flashcard-deck.dto';
 import { StartReviewSessionDto, SubmitReviewSessionDto } from '@apps/vocabulary-service/src/dto/review-session.dto';
+import { UpdateLearningSettingsDto } from '@apps/vocabulary-service/src/dto/learning-settings.dto';
 import { ResponseMessage } from '@libs/common/src';
 
 @Controller('vocabulary')
@@ -87,22 +88,32 @@ export class VocabularyServiceController {
   // 4. GRAMMAR POINTS
   // =========================================================================
 
-  @ResponseMessage('Tạo chủ điểm ngữ pháp thành công')
+  @ResponseMessage('Tạo điểm ngữ pháp thành công')
   @Post('grammar-points')
   async createGrammarPoint(@Body() dto: CreateGrammarPointDto) {
     return this.vocabularyService.createGrammarPoint(dto);
   }
 
-  @ResponseMessage('Lấy danh sách chủ điểm ngữ pháp thành công')
+  @ResponseMessage('Lấy danh sách điểm ngữ pháp thành công')
   @Get('grammar-points')
-  async getAllGrammarPoints(@Query('grammar_type') grammarType?: string, @Query('cefr_level') cefrLevel?: string) {
-    return this.vocabularyService.getAllGrammarPoints(grammarType, cefrLevel);
+  async getAllGrammarPoints(
+    @Query('category') category?: string,
+    @Query('cefr_level') cefrLevel?: string,
+    @Query('is_featured') isFeatured?: boolean,
+  ) {
+    return this.vocabularyService.getAllGrammarPoints(category, cefrLevel, isFeatured);
   }
 
-  @ResponseMessage('Lấy chi tiết chủ điểm ngữ pháp thành công')
+  @ResponseMessage('Lấy chi tiết điểm ngữ pháp thành công')
   @Get('grammar-points/:id')
   async getGrammarPointById(@Param('id') id: string) {
     return this.vocabularyService.getGrammarPointById(id);
+  }
+
+  @ResponseMessage('Lấy điểm ngữ pháp theo slug thành công')
+  @Get('grammar-points/slug/:slug')
+  async getGrammarPointBySlug(@Param('slug') slug: string) {
+    return this.vocabularyService.getGrammarPointBySlug(slug);
   }
 
   // =========================================================================
@@ -121,6 +132,17 @@ export class VocabularyServiceController {
     return this.vocabularyService.getAllFlashcardDecks(topicId, cefrLevel);
   }
 
+  @ResponseMessage('Khám phá bộ thẻ Flashcard công khai thành công')
+  @Get('flashcards/decks/public/explore')
+  async explorePublicDecks(
+    @Query('search') search?: string,
+    @Query('topic_id') topicId?: string,
+    @Query('cefr_level') cefrLevel?: string,
+    @Query('sort_by') sortBy?: 'rating' | 'popular' | 'newest',
+  ) {
+    return this.vocabularyService.explorePublicDecks(search, topicId, cefrLevel, sortBy);
+  }
+
   @ResponseMessage('Lấy chi tiết bộ thẻ Flashcard thành công')
   @Get('flashcards/decks/:id')
   async getFlashcardDeckById(@Param('id') id: string) {
@@ -131,6 +153,22 @@ export class VocabularyServiceController {
   @Post('flashcards/decks/:deckId/cards')
   async addCardToDeck(@Param('deckId') deckId: string, @Body() dto: AddFlashcardDto) {
     return this.vocabularyService.addCardToDeck(deckId, dto);
+  }
+
+  @ResponseMessage('Đánh giá sao cho bộ thẻ Flashcard thành công')
+  @Post('flashcards/decks/:deckId/rate/:userId')
+  async rateFlashcardDeck(
+    @Param('deckId') deckId: string,
+    @Param('userId') userId: string,
+    @Body() dto: { rating: number; review?: string },
+  ) {
+    return this.vocabularyService.rateFlashcardDeck(userId, deckId, dto.rating, dto.review);
+  }
+
+  @ResponseMessage('Sao chép bộ thẻ về thư viện cá nhân thành công')
+  @Post('flashcards/decks/:deckId/fork/:userId')
+  async forkFlashcardDeck(@Param('deckId') deckId: string, @Param('userId') userId: string) {
+    return this.vocabularyService.forkFlashcardDeck(userId, deckId);
   }
 
   @ResponseMessage('Đăng ký học bộ thẻ Flashcard thành công')
@@ -183,7 +221,7 @@ export class VocabularyServiceController {
 
   @ResponseMessage('Cập nhật cài đặt học từ vựng thành công')
   @Put('settings/:userId')
-  async updateLearningSettings(@Param('userId') userId: string, @Body() dto: any) {
+  async updateLearningSettings(@Param('userId') userId: string, @Body() dto: UpdateLearningSettingsDto) {
     return this.vocabularyService.updateLearningSettings(userId, dto);
   }
 }

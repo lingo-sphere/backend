@@ -5,43 +5,44 @@ import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 export type NotificationTemplateDocument = NotificationTemplate & Document;
 export type NotificationTemplateModel = SoftDeleteModel<NotificationTemplateDocument>;
 
+export interface AbVariantItem {
+  variant_key: string;
+  title_template: string;
+  body_template: string;
+  traffic_percentage: number;
+}
+
 @Schema({
   collection: 'notification_templates',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class NotificationTemplate {
+  @Prop({ required: true, unique: true, index: true })
+  code: string; // e.g. STREAK_REMINDER_EVENING, INACTIVE_3_DAYS
+
   @Prop({ required: true })
   name: string;
 
-  @Prop({ required: true, unique: true, index: true })
-  template_code: string;
-
-  @Prop({ required: true, index: true })
-  notification_type: string;
-
-  @Prop({ required: true, default: 'SYSTEM', index: true })
-  notification_category: string;
-
-  @Prop({ required: true, default: 'USER' })
-  recipient_type: string; // USER, ADMIN
-
   @Prop({ required: true })
-  title_template_en: string;
+  category: string; // PRACTICE, SYSTEM, MARKETING, ACCOUNT
 
   @Prop({ required: false })
-  title_template_vi?: string;
+  description?: string;
 
   @Prop({ required: true })
-  content_template_en: string;
+  title_template: string; // "Đừng để mất chuỗi {{streak}} ngày!"
+
+  @Prop({ required: true })
+  body_template: string; // "Bạn chỉ cần 5 phút để hoàn thành mục tiêu hôm nay."
 
   @Prop({ required: false })
-  content_template_vi?: string;
+  html_template?: string; // Dùng cho Email
 
   @Prop({ type: [String], default: [] })
   variables: string[]; // ['name', 'streak_days', 'score']
 
   @Prop({ type: Object, default: {} })
-  example_data: Record<string, any>;
+  example_data: Record<string, string | number>;
 
   @Prop({ type: [String], default: ['IN_APP'] })
   default_channels: string[]; // IN_APP, PUSH, EMAIL, SMS
@@ -53,7 +54,7 @@ export class NotificationTemplate {
   is_active: boolean;
 
   @Prop({ type: Object, default: {} })
-  filter_conditions: Record<string, any>;
+  filter_conditions: Record<string, unknown>;
 
   @Prop({ required: false })
   cron_expression?: string;
@@ -65,7 +66,7 @@ export class NotificationTemplate {
   ab_test_enabled: boolean;
 
   @Prop({ type: [Object], default: [] })
-  ab_variants: any[];
+  ab_variants: AbVariantItem[];
 
   @Prop({ required: false })
   created_by?: string;

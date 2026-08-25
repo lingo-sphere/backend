@@ -50,7 +50,7 @@ Dựa vào thông tin điểm mạnh/yếu của học viên, hãy đề xuất 
 - Điểm thi gần nhất: ${dto?.toeic_score || 620}`;
 
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
-    const recsList: any[] = completion.json?.recommendations || [
+    const recsList = ((completion.json as Record<string, unknown>)?.recommendations as Array<Record<string, unknown>>) || [
       {
         recommendation_type: dto?.recommendation_type || AiRecommendationType.TOEIC,
         title: 'Cải thiện từ vựng TOEIC chủ đề Business & Marketing',
@@ -65,6 +65,7 @@ Dựa vào thông tin điểm mạnh/yếu của học viên, hãy đề xuất 
         estimated_minutes: 20,
       },
     ];
+
 
     const savedDocs = [];
     for (const item of recsList) {

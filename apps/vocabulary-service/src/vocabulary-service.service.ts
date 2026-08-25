@@ -28,6 +28,8 @@ import { CreateTopicDto } from '@apps/vocabulary-service/src/dto/topic.dto';
 import { CreateGrammarPointDto } from '@apps/vocabulary-service/src/dto/grammar-point.dto';
 import { AddFlashcardDto, CreateFlashcardDeckDto } from '@apps/vocabulary-service/src/dto/flashcard-deck.dto';
 import { StartReviewSessionDto, SubmitReviewSessionDto } from '@apps/vocabulary-service/src/dto/review-session.dto';
+import { UpdateLearningSettingsDto } from '@apps/vocabulary-service/src/dto/learning-settings.dto';
+
 
 @Injectable()
 export class VocabularyServiceService {
@@ -120,16 +122,20 @@ export class VocabularyServiceService {
   }
 
   async searchVocabulary(dto: SearchVocabularyDto, userId?: string) {
-    const query = dto.q.toLowerCase().trim();
-    const filter: any = {
+    const filter: Record<string, unknown> = {
       is_active: true,
-      word_lowercase: { $regex: query, $options: 'i' },
     };
-    if (dto.cefr_level) filter.cefr_level = dto.cefr_level;
+    if (dto.q && dto.q.trim()) {
+      const query = dto.q.toLowerCase().trim();
+      filter.word_lowercase = { $regex: query, $options: 'i' };
+    }
+    if (dto.cefr_level && dto.cefr_level !== 'ALL') {
+      filter.cefr_level = dto.cefr_level;
+    }
 
-    const items = await this.lexicalModel.find(filter).limit(20).exec();
+    const items = await this.lexicalModel.find(filter).sort({ created_at: -1 }).limit(100).exec();
 
-    if (userId) {
+    if (userId && dto.q) {
       await this.searchHistoryModel.create({
         user_id: userId,
         search_query: dto.q,
@@ -149,7 +155,7 @@ export class VocabularyServiceService {
   }
 
   async getAllIpaSymbols(symbolType?: string) {
-    const filter: any = { status: 'ACTIVE' };
+    const filter: Record<string, unknown> = { status: 'ACTIVE' };
     if (symbolType) filter.symbol_type = symbolType;
     return this.ipaModel.find(filter).sort({ symbol_type: 1 }).exec();
   }
@@ -171,10 +177,11 @@ export class VocabularyServiceService {
   }
 
   async getAllTopics(cefrLevel?: string) {
-    const filter: any = { status: 'ACTIVE' };
+    const filter: Record<string, unknown> = { status: 'ACTIVE' };
     if (cefrLevel) filter.cefr_level = cefrLevel;
     return this.topicModel.find(filter).sort({ display_order: 1 }).exec();
   }
+
 
   @ValidateObjectId()
   async getTopicById(id: string) {
@@ -200,10 +207,11 @@ export class VocabularyServiceService {
     return this.grammarModel.create({ ...dto, slug });
   }
 
-  async getAllGrammarPoints(grammarType?: string, cefrLevel?: string) {
-    const filter: any = { status: 'ACTIVE' };
+  async getAllGrammarPoints(grammarType?: string, cefrLevel?: string, isFeatured?: boolean) {
+    const filter: Record<string, unknown> = { status: 'ACTIVE' };
     if (grammarType) filter.grammar_type = grammarType;
     if (cefrLevel) filter.cefr_level = cefrLevel;
+    if (isFeatured !== undefined) filter.is_featured = isFeatured;
     return this.grammarModel.find(filter).sort({ display_order: 1 }).exec();
   }
 
@@ -214,6 +222,14 @@ export class VocabularyServiceService {
     const examples = await this.grammarExampleModel.find({ grammar_point_id: id }).exec();
     return { ...point.toObject(), grammar_examples: examples };
   }
+
+  async getGrammarPointBySlug(slug: string) {
+    const point = await this.grammarModel.findOne({ slug }).exec();
+    if (!point) throw new NotFoundException(`Không tìm thấy chủ điểm ngữ pháp với slug ${slug}`);
+    const examples = await this.grammarExampleModel.find({ grammar_point_id: point._id }).exec();
+    return { ...point.toObject(), grammar_examples: examples };
+  }
+
 
   // =========================================================================
   // 5. FLASHCARD DECKS & CARDS
@@ -228,7 +244,7 @@ export class VocabularyServiceService {
   }
 
   async getAllFlashcardDecks(topicId?: string, cefrLevel?: string) {
-    const filter: any = { visibility: 'PUBLIC' };
+    const filter: Record<string, unknown> = { visibility: 'PUBLIC' };
     if (topicId) filter.topic_id = topicId;
     if (cefrLevel) filter.cefr_level = cefrLevel;
     return this.deckModel.find(filter).sort({ created_at: -1 }).exec();
@@ -282,6 +298,103 @@ export class VocabularyServiceService {
   @ValidateObjectId()
   async getUserDeckEnrollments(userId: string) {
     return this.enrollmentModel.find({ user_id: userId, status: 'ACTIVE' }).populate('deck_id').exec();
+  }
+
+  // =========================================================================
+  // PUBLIC DECK MARKETPLACE & COMMUNITY SHARING (BR-26, BR-27)
+  // =========================================================================
+
+  async explorePublicDecks(search?: string, topicId?: string, cefrLevel?: string, sortBy: 'rating' | 'popular' | 'newest' = 'popular') {
+    const filter: Record<string, unknown> = { visibility: 'PUBLIC' };
+    if (topicId) filter.topic_id = topicId;
+    if (cefrLevel) filter.cefr_level = cefrLevel;
+    if (search) {
+      filter.$or = [
+        { name: { $regex: search, $options: 'i' } },
+        { name_vi: { $regex: search, $options: 'i' } },
+        { description: { $regex: search, $options: 'i' } },
+      ];
+    }
+
+    let sort: Record<string, 1 | -1> = { created_at: -1 };
+    if (sortBy === 'rating') sort = { rating_average: -1, rating_count: -1 };
+    if (sortBy === 'popular') sort = { total_users: -1, save_count: -1 };
+
+    return this.deckModel.find(filter).sort(sort).exec();
+  }
+
+
+  @ValidateObjectId()
+  async rateFlashcardDeck(userId: string, deckId: string, rating: number, review?: string) {
+    const deck = await this.deckModel.findById(deckId);
+    if (!deck) throw new NotFoundException('Không tìm thấy bộ thẻ');
+
+    const validRating = Math.max(1, Math.min(5, Number(rating)));
+    const currentTotal = deck.rating_average * deck.rating_count;
+    const newCount = deck.rating_count + 1;
+    const newAverage = Number(((currentTotal + validRating) / newCount).toFixed(1));
+
+    deck.rating_average = newAverage;
+    deck.rating_count = newCount;
+    await deck.save();
+
+    return {
+      message: 'Đánh giá bộ thẻ thành công',
+      deck_id: deckId,
+      rating_average: deck.rating_average,
+      rating_count: deck.rating_count,
+    };
+  }
+
+  @ValidateObjectId()
+  async forkFlashcardDeck(userId: string, deckId: string) {
+    const sourceDeck = await this.deckModel.findById(deckId);
+    if (!sourceDeck) throw new NotFoundException('Không tìm thấy bộ thẻ gốc');
+
+    const sourceCards = await this.flashcardModel.find({ deck_id: deckId, status: 'ACTIVE' }).exec();
+
+    // Tạo bản sao bộ thẻ mới cho User
+    const forkedDeck = await this.deckModel.create({
+      name: `${sourceDeck.name} (Bản sao)`,
+      name_vi: sourceDeck.name_vi ? `${sourceDeck.name_vi} (Bản sao)` : undefined,
+      description: sourceDeck.description,
+      creator_id: userId,
+      creator_type: 'USER',
+      topic_id: sourceDeck.topic_id,
+      cefr_level: sourceDeck.cefr_level,
+      tags: sourceDeck.tags,
+      visibility: 'PRIVATE',
+      card_count: sourceCards.length,
+      rating_average: 5.0,
+      rating_count: 0,
+      total_users: 1,
+    });
+
+    // Sao chép toàn bộ thẻ con
+    for (const card of sourceCards) {
+      await this.flashcardModel.create({
+        deck_id: String(forkedDeck._id),
+        lexical_item_id: card.lexical_item_id,
+        meaning_index: card.meaning_index,
+        front_text: card.front_text,
+        back_text: card.back_text,
+        front_media_id: card.front_media_id,
+        back_media_id: card.back_media_id,
+        user_notes: card.user_notes,
+        order_index: card.order_index,
+      });
+    }
+
+    // Tăng số lượt save của bộ thẻ gốc
+    await this.deckModel.findByIdAndUpdate(deckId, { $inc: { save_count: 1 } });
+
+    // Tự động kích hoạt enrollment cho user với bộ thẻ vừa fork
+    await this.enrollDeck(userId, String(forkedDeck._id));
+
+    return {
+      message: 'Đã sao chép bộ thẻ về thư viện cá nhân thành công',
+      forked_deck: forkedDeck,
+    };
   }
 
   // =========================================================================
@@ -388,10 +501,11 @@ export class VocabularyServiceService {
 
   @ValidateObjectId()
   async getUserVocabProgress(userId: string, status?: string) {
-    const filter: any = { user_id: userId };
+    const filter: Record<string, unknown> = { user_id: userId };
     if (status) filter.status = status;
     return this.progressModel.find(filter).populate('lexical_item_id').exec();
   }
+
 
   // =========================================================================
   // 7. USER LEARNING SETTINGS
@@ -407,7 +521,7 @@ export class VocabularyServiceService {
   }
 
   @ValidateObjectId()
-  async updateLearningSettings(userId: string, dto: any) {
+  async updateLearningSettings(userId: string, dto: UpdateLearningSettingsDto) {
     return this.settingModel.findOneAndUpdate(
       { user_id: userId },
       { $set: dto },
@@ -415,3 +529,4 @@ export class VocabularyServiceService {
     );
   }
 }
+

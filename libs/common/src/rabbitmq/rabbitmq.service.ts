@@ -2,6 +2,8 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import { ConfigService } from '@nestjs/config';
 import * as amqp from 'amqplib';
 
+export type RabbitMQConsumerHandler<T = unknown> = (data: T) => Promise<void>;
+
 @Injectable()
 export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RabbitMQService.name);
@@ -9,7 +11,7 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
   private channel: amqp.Channel | null = null;
   private reconnectDelay = 2000;
   private reconnectTimer: NodeJS.Timeout | null = null;
-  private readonly consumers = new Map<string, (data: any) => Promise<void>>();
+  private readonly consumers = new Map<string, RabbitMQConsumerHandler<unknown>>();
   private readonly reconnectListeners: Array<() => void> = [];
 
   constructor(private readonly configService: ConfigService) {}
@@ -72,34 +74,71 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
     return !!(this.connection && this.channel);
   }
 
-  async publish(queue: string, message: any, options?: amqp.Options.Publish): Promise<boolean> {
+  /**
+   * Publish tin nhắn tới Direct Queue hoặc Exchange Topic
+   */
+  async publish<T = unknown>(
+    queueOrExchange: string,
+    messageOrRoutingKey: T | string,
+    messageOrOptions?: T | amqp.Options.Publish,
+    options?: amqp.Options.Publish,
+  ): Promise<boolean> {
     try {
       const ch = this.channel || (await this.connect());
       if (!ch) return false;
 
-      await ch.assertQueue(queue, { durable: true });
-      return ch.sendToQueue(queue, Buffer.from(JSON.stringify(message)), { persistent: true, ...options });
+      const isTopicExchange =
+        typeof messageOrRoutingKey === 'string' &&
+        messageOrOptions !== undefined &&
+        (typeof messageOrOptions === 'object' ||
+          typeof messageOrOptions === 'number' ||
+          typeof messageOrOptions === 'boolean');
+
+      if (isTopicExchange) {
+        const exchange = queueOrExchange;
+        const routingKey = messageOrRoutingKey as string;
+        const message = messageOrOptions as T;
+        const opts = options;
+
+        await ch.assertExchange(exchange, 'topic', { durable: true });
+        return ch.publish(exchange, routingKey, Buffer.from(JSON.stringify(message)), {
+          persistent: true,
+          ...opts,
+        });
+      } else {
+        const queue = queueOrExchange;
+        const message = messageOrRoutingKey as T;
+        const opts = messageOrOptions as amqp.Options.Publish | undefined;
+
+        await ch.assertQueue(queue, { durable: true });
+        return ch.sendToQueue(queue, Buffer.from(JSON.stringify(message)), {
+          persistent: true,
+          ...opts,
+        });
+      }
     } catch {
       this.handleDisconnect();
       return false;
     }
   }
 
-  async consume(queue: string, onMessage: (data: any) => Promise<void>): Promise<void> {
-    this.consumers.set(queue, onMessage);
-    await this.bindConsumer(queue, onMessage);
+  async consume<T = unknown>(queue: string, onMessage: RabbitMQConsumerHandler<T>): Promise<void> {
+    const genericHandler = onMessage as RabbitMQConsumerHandler<unknown>;
+    this.consumers.set(queue, genericHandler);
+    await this.bindConsumer(queue, genericHandler);
   }
 
-  private async bindConsumer(queue: string, onMessage: (data: any) => Promise<void>) {
+  private async bindConsumer(queue: string, onMessage: RabbitMQConsumerHandler<unknown>): Promise<void> {
     try {
       const ch = this.channel || (await this.connect());
       if (!ch) return;
 
       await ch.assertQueue(queue, { durable: true });
-      ch.consume(queue, async (msg) => {
+      await ch.consume(queue, async (msg) => {
         if (!msg) return;
         try {
-          await onMessage(JSON.parse(msg.content.toString()));
+          const parsed = JSON.parse(msg.content.toString()) as unknown;
+          await onMessage(parsed);
           ch.ack(msg);
         } catch {
           ch.nack(msg, false, false);

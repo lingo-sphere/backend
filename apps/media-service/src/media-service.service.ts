@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
-import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { v4 as uuidv4 } from 'uuid';
 import { MediaFile, MediaFileModel, MediaOwnerType, MediaContentType } from '@apps/media-service/src/schemas/media-file.schema';
@@ -353,12 +353,35 @@ export class MediaServiceService {
   // =========================================================================
 
   async getStorageUsage(userId?: string) {
-    const totalBytes = await this.getTotalStorageUsed();
-    const usedMb = Number((totalBytes / (1024 * 1024)).toFixed(2));
-    const usedGb = Number((totalBytes / (1024 * 1024 * 1024)).toFixed(3));
+    let totalBytes = 0;
+    let totalFiles = 0;
+
+    try {
+      // Query live Cloudflare R2 bucket objects
+      const r2Response = await this.s3Client.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucketName,
+        }),
+      );
+
+      if (r2Response.Contents && r2Response.Contents.length > 0) {
+        totalFiles = r2Response.KeyCount || r2Response.Contents.length;
+        totalBytes = r2Response.Contents.reduce((acc, item) => acc + (item.Size || 0), 0);
+      } else {
+        totalBytes = await this.getTotalStorageUsed();
+        totalFiles = await this.mediaFileModel.countDocuments({ isDeleted: false });
+      }
+    } catch (err: any) {
+      this.logger.warn(`Could not list R2 bucket objects: ${err?.message}. Falling back to DB stats.`);
+      totalBytes = await this.getTotalStorageUsed();
+      totalFiles = await this.mediaFileModel.countDocuments({ isDeleted: false });
+    }
+
+    // Calculate size matching Cloudflare R2 SI decimal units (1 MB = 1,000,000 bytes)
+    const usedMb = Number((totalBytes / (1000 * 1000)).toFixed(2));
+    const usedGb = Number((totalBytes / (1000 * 1000 * 1000)).toFixed(3));
     const maxGb = 10;
     const usagePercent = Number(((totalBytes / this.maxStorageBytes) * 100).toFixed(2));
-    const totalFiles = await this.mediaFileModel.countDocuments({ isDeleted: false });
 
     let userQuota = null;
     if (userId) {

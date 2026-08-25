@@ -1,4 +1,5 @@
 import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { GrammarExample } from '@apps/vocabulary-service/src/schemas/grammar-point.schema';
 
 export class CreateGrammarPointDto {
   @IsNotEmpty({ message: 'Tên tiếng Anh không được để trống' })
@@ -51,5 +52,5 @@ export class CreateGrammarPointDto {
 
   @IsOptional()
   @IsArray()
-  examples?: any[];
+  examples?: GrammarExample[];
 }

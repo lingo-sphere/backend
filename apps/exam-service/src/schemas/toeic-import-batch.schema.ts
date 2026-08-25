@@ -4,8 +4,24 @@ import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 
 export type ToeicImportBatchDocument = ToeicImportBatch & Document;
 export type ToeicImportBatchModel = SoftDeleteModel<ToeicImportBatchDocument>;
+
 export type ToeicImportQuestionDocument = ToeicImportQuestion & Document;
 export type ToeicImportQuestionModel = SoftDeleteModel<ToeicImportQuestionDocument>;
+
+export enum ImportStatus {
+  PENDING = 'PENDING',
+  PARSING = 'PARSING',
+  REVIEWING = 'REVIEWING',
+  IMPORTING = 'IMPORTING',
+  COMPLETED = 'COMPLETED',
+  FAILED = 'FAILED',
+}
+
+export interface ToeicImportOptionItem {
+  key: string;
+  text_en: string;
+  text_vi?: string;
+}
 
 @Schema({
   collection: 'toeic_import_batches',
@@ -13,34 +29,37 @@ export type ToeicImportQuestionModel = SoftDeleteModel<ToeicImportQuestionDocume
 })
 export class ToeicImportBatch {
   @Prop({ required: true })
-  name: string;
+  file_name: string;
+
+  @Prop({ required: true })
+  file_url: string;
 
   @Prop({ required: true, default: 'PDF' })
-  source_type: string; // IMAGE, PDF, DOCX, EXCEL, MANUAL
+  file_type: string; // PDF, WORD, EXCEL, AUDIO_ZIP
+
+  @Prop({ required: true, default: 'AUTO_PARSER' })
+  ai_parser_type: string;
+
+  @Prop({ default: 0 })
+  total_questions_detected: number;
+
+  @Prop({ default: 0 })
+  total_questions_imported: number;
+
+  @Prop({ default: 0 })
+  total_errors: number;
+
+  @Prop({ required: true, enum: ImportStatus, default: ImportStatus.PENDING, index: true })
+  status: string;
 
   @Prop({ required: false })
-  source_file_id: string;
+  error_log?: string;
 
   @Prop({ required: false })
-  source_file_name: string;
+  target_exam_id?: string;
 
-  @Prop({ required: true, default: 'OCR' })
-  extraction_method: string; // OCR, AI, MANUAL
-
-  @Prop({ required: true, default: 'PENDING', index: true })
-  status: string; // PENDING, EXTRACTING, EXTRACTED, REVIEWING, APPROVED, REJECTED
-
-  @Prop({ default: 0 })
-  total_questions: number;
-
-  @Prop({ default: 0 })
-  extracted_questions: number;
-
-  @Prop({ default: 0 })
-  approved_count: number;
-
-  @Prop({ required: false, index: true })
-  imported_by: string;
+  @Prop({ required: true })
+  created_by: string;
 
   @Prop({ default: false })
   isDeleted?: boolean;
@@ -69,7 +88,7 @@ export class ToeicImportQuestion {
   question_text_vi: string;
 
   @Prop({ type: [Object], default: [] })
-  options_json: any[];
+  options_json: ToeicImportOptionItem[];
 
   @Prop({ required: true })
   correct_option: string;
@@ -84,7 +103,7 @@ export class ToeicImportQuestion {
   extraction_status: string; // SUCCESS, FAILED, NEEDS_REVIEW
 
   @Prop({ required: false })
-  mapped_question_id: string;
+  confidence_score?: number;
 
   @Prop({ default: false })
   isDeleted?: boolean;

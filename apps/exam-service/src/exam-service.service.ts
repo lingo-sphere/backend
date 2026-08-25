@@ -14,7 +14,7 @@ import {
 import { ToeicPartAnalysis, ToeicPartAnalysisModel } from '@apps/exam-service/src/schemas/toeic-part-analysis.schema';
 import { ToeicPart, ToeicPartModel } from '@apps/exam-service/src/schemas/toeic-part.schema';
 import { ToeicPassage, ToeicPassageModel } from '@apps/exam-service/src/schemas/toeic-passage.schema';
-import { ToeicQuestion, ToeicQuestionModel } from '@apps/exam-service/src/schemas/toeic-question.schema';
+import { ToeicQuestion, ToeicQuestionDocument, ToeicQuestionModel, ToeicQuestionOption } from '@apps/exam-service/src/schemas/toeic-question.schema';
 import { ToeicScoringUtil } from '@apps/exam-service/src/utils/toeic-scoring.util';
 import { RabbitMQService, RedisService, ValidateObjectId } from '@libs/common/src';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
@@ -56,7 +56,7 @@ export class ExamServiceService {
   }
 
   async getAllExams(category?: string, examType?: string, releaseYear?: number, isOfficial?: boolean) {
-    const filter: any = { is_published: true };
+    const filter: Record<string, unknown> = { is_published: true };
     if (category) filter.category = category;
     if (examType) filter.exam_type = examType;
     if (releaseYear) filter.release_year = Number(releaseYear);
@@ -64,6 +64,7 @@ export class ExamServiceService {
 
     return this.examModel.find(filter).sort({ release_year: -1, code: 1 }).exec();
   }
+
 
   @ValidateObjectId()
   async getExamById(id: string) {
@@ -174,7 +175,7 @@ export class ExamServiceService {
     }
 
     // 1. Lọc danh sách câu hỏi trong đề
-    const filter: any = { exam_id: examId };
+    const filter: Record<string, unknown> = { exam_id: examId };
     if (dto?.target_part) {
       filter.part_number = dto.target_part;
     } else if (dto?.target_parts && dto.target_parts.length > 0) {
@@ -184,7 +185,7 @@ export class ExamServiceService {
     const examQuestions = await this.examQuestionModel
       .find(filter)
       .sort({ question_number: 1 })
-      .populate('question_id')
+      .populate<{ question_id: ToeicQuestionDocument }>('question_id')
       .exec();
 
     if (!examQuestions || examQuestions.length === 0) {
@@ -208,8 +209,10 @@ export class ExamServiceService {
 
     // 3. Chuẩn bị danh sách câu hỏi (ẩn đáp án đúng khi đang làm bài)
     const questionsPayload = examQuestions.map((eq) => {
-      const q: any = eq.question_id;
+      const q = eq.question_id as unknown as ToeicQuestionDocument;
       if (!q) return null;
+
+      const questionOptions = (q.options || []) as ToeicQuestionOption[];
 
       return {
         exam_question_id: eq._id,
@@ -224,13 +227,14 @@ export class ExamServiceService {
         audio_media_id: q.audio_media_id,
         image_media_id: q.image_media_id,
         passage_id: q.passage_id,
-        options: q.options?.map((opt: any) => ({
+        options: questionOptions.map((opt) => ({
           key: opt.key,
           text_en: opt.text_en,
           text_vi: opt.text_vi,
         })),
       };
     }).filter(Boolean);
+
 
     return {
       attempt_id: attempt._id,
@@ -278,7 +282,7 @@ export class ExamServiceService {
     const savedAnswers = [];
 
     for (const eq of examQuestions) {
-      const q: any = eq.question_id;
+      const q = eq.question_id as unknown as ToeicQuestionDocument;
       if (!q) continue;
 
       const partNum = eq.part_number;
@@ -386,9 +390,11 @@ export class ExamServiceService {
     try {
       await this.rabbitMQService.publish('lingosphere_exchange', 'exam.attempt.completed', eventPayload);
       this.logger.log(`Đã phát sự kiện RabbitMQ [exam.attempt.completed] cho user ${userId} - score ${scaledScores.total_scaled}`);
-    } catch (err: any) {
-      this.logger.warn(`Lỗi phát sự kiện RabbitMQ: ${err.message}`);
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.warn(`Lỗi phát sự kiện RabbitMQ: ${msg}`);
     }
+
 
     return {
       attempt_id: attemptId,

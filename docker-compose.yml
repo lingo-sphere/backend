@@ -1,13 +1,11 @@
-version: '3.8'
-
 services:
   # Service 1: Redis Cache & Session
   redis:
     image: redis:alpine
     container_name: lingo_redis
-    command: redis-server --requirepass ${REDIS_PASSWORD:-lingosphere_redis_secret}
+    command: redis-server --requirepass ${REDIS_PASSWORD}
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "${REDIS_PORT}:6379"
     volumes:
       - redis_data:/data
     restart: always
@@ -20,8 +18,8 @@ services:
       - "5672:5672"    # AMQP port kết nối NestJS
       - "15672:15672"  # Web Dashboard UI (http://localhost:15672)
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-admin}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-lingosphere_rabbitmq_secret}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     restart: always
@@ -38,15 +36,32 @@ services:
     command: >
       "
       /bin/ollama serve &
+      PID=$$!
       echo 'Đang chờ Ollama server khởi động...' &&
-      sleep 5 &&
+      sleep 4 &&
       echo 'Đang tự động kiểm tra và tải model gemma2:2b...' &&
       ollama pull gemma2:2b &&
-      wait
+      echo 'Ollama sẵn sàng phục vụ!' &&
+      wait $$PID
       "
+    restart: always
+
+  # Service 4: Máy chủ Whisper.cpp (Speech-to-Text siêu nhẹ trên CPU cho Chấm Điểm Nói)
+  whisper:
+    build:
+      context: .
+      dockerfile: Dockerfile.whisper
+    container_name: lingo_whisper
+    ports:
+      - "8081:8080"
+    volumes:
+      - whisper_data:/models
     restart: always
 
 volumes:
   redis_data:
   rabbitmq_data:
   ollama_data:
+  whisper_data:
+
+

@@ -11,6 +11,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { Public, ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src';
 
@@ -24,9 +25,9 @@ export class MediaGatewayController {
   @UseInterceptors(FileInterceptor('file'))
   async uploadMedia(
     @UploadedFile() file: Express.Multer.File,
-    @Body() body: any,
+    @Body() body: Record<string, unknown>,
     @User() user: IUser,
-    @Headers() headers: any,
+    @Headers() headers: IncomingHttpHeaders,
   ) {
     const userIdQuery = user ? `?userId=${user.user_id}` : '';
     return this.apiGatewayService.forwardUpload('media', `/media/upload${userIdQuery}`, file, body, headers);
@@ -35,7 +36,7 @@ export class MediaGatewayController {
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo URL tải lên trực tiếp Cloudflare R2 thành công')
   @Post('presigned-url')
-  async getPresignedUploadUrl(@Body() body: any, @User() user: IUser, @Headers() headers: any) {
+  async getPresignedUploadUrl(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     const userIdQuery = user ? `?userId=${user.user_id}` : '';
     return this.apiGatewayService.forwardRequest('media', 'POST', `/media/presigned-url${userIdQuery}`, body, headers);
   }
@@ -43,14 +44,14 @@ export class MediaGatewayController {
   @Public()
   @ResponseMessage('Lấy thông tin file media thành công')
   @Get('files/:id')
-  async getMediaFileById(@Param('id') id: string, @Headers() headers: any) {
+  async getMediaFileById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('media', 'GET', `/media/files/${id}`, undefined, headers);
   }
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Xóa file media thành công')
   @Delete('files/:id')
-  async deleteMediaFile(@Param('id') id: string, @User() user: IUser, @Headers() headers: any) {
+  async deleteMediaFile(@Param('id') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     const userIdQuery = user ? `?userId=${user.user_id}` : '';
     return this.apiGatewayService.forwardRequest('media', 'DELETE', `/media/files/${id}${userIdQuery}`, undefined, headers);
   }
@@ -58,7 +59,7 @@ export class MediaGatewayController {
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bản ghi audio phát âm thành công')
   @Post('pronunciations')
-  async createAudioPronunciation(@Body() body: any, @User() user: IUser, @Headers() headers: any) {
+  async createAudioPronunciation(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     const userIdQuery = user ? `?userId=${user.user_id}` : '';
     return this.apiGatewayService.forwardRequest('media', 'POST', `/media/pronunciations${userIdQuery}`, body, headers);
   }
@@ -66,14 +67,14 @@ export class MediaGatewayController {
   @Public()
   @ResponseMessage('Lấy audio phát âm theo nguồn thành công')
   @Get('pronunciations/by-source')
-  async getPronunciationsBySource(@Query() query: any, @Headers() headers: any) {
+  async getPronunciationsBySource(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('media', 'GET', `/media/pronunciations/by-source${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
 
   @ResponseMessage('Tạo yêu cầu sinh giọng đọc TTS thành công')
   @Post('tts/generate')
-  async generateTts(@Body() body: any, @User() user: IUser, @Headers() headers: any) {
+  async generateTts(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     const userIdQuery = user ? `?userId=${user.user_id}` : '';
     return this.apiGatewayService.forwardRequest('media', 'POST', `/media/tts/generate${userIdQuery}`, body, headers);
   }
@@ -81,7 +82,7 @@ export class MediaGatewayController {
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bộ sưu tập media thành công')
   @Post('collections')
-  async createMediaCollection(@Body() body: any, @User() user: IUser, @Headers() headers: any) {
+  async createMediaCollection(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     const userIdQuery = user ? `?userId=${user.user_id}` : '';
     return this.apiGatewayService.forwardRequest('media', 'POST', `/media/collections${userIdQuery}`, body, headers);
   }
@@ -89,7 +90,7 @@ export class MediaGatewayController {
   @Public()
   @ResponseMessage('Lấy danh sách bộ sưu tập media thành công')
   @Get('collections')
-  async getAllMediaCollections(@Query() query: any, @Headers() headers: any) {
+  async getAllMediaCollections(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('media', 'GET', `/media/collections${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
@@ -97,14 +98,14 @@ export class MediaGatewayController {
   @Public()
   @ResponseMessage('Lấy chi tiết bộ sưu tập media thành công')
   @Get('collections/:id')
-  async getMediaCollectionById(@Param('id') id: string, @Headers() headers: any) {
+  async getMediaCollectionById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('media', 'GET', `/media/collections/${id}`, undefined, headers);
   }
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Thêm file vào bộ sưu tập thành công')
   @Post('collections/:id/files')
-  async addFilesToMediaCollection(@Param('id') id: string, @Body() body: any, @User() user: IUser, @Headers() headers: any) {
+  async addFilesToMediaCollection(@Param('id') id: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     const userIdQuery = user ? `?userId=${user.user_id}` : '';
     return this.apiGatewayService.forwardRequest('media', 'POST', `/media/collections/${id}/files${userIdQuery}`, body, headers);
   }
@@ -112,13 +113,13 @@ export class MediaGatewayController {
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Lấy thông tin dung lượng sử dụng Cloudflare R2 thành công')
   @Get('storage-usage')
-  async getMediaStorageUsage(@Headers() headers: any) {
+  async getMediaStorageUsage(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('media', 'GET', '/media/storage/usage', undefined, headers);
   }
 
   @ResponseMessage('Lấy hạn mức dung lượng cá nhân thành công')
   @Get('storage/quota')
-  async getMyStorageQuota(@User() user: IUser, @Headers() headers: any) {
+  async getMyStorageQuota(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('media', 'GET', `/media/storage/quota/${user.user_id}`, undefined, headers);
   }
 }

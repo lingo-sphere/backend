@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
+import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src';
 
@@ -16,7 +17,7 @@ export class NotificationGatewayController {
     @User() user: IUser,
     @Query('is_read') isRead: boolean,
     @Query('category') category: string,
-    @Headers() headers: any,
+    @Headers() headers: IncomingHttpHeaders,
   ) {
     const queryParams = new URLSearchParams();
     if (isRead !== undefined) queryParams.append('is_read', String(isRead));
@@ -35,20 +36,20 @@ export class NotificationGatewayController {
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo thông báo mới thành công')
   @Post()
-  async createNotification(@Body() body: any, @Headers() headers: any) {
+  async createNotification(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('notification', 'POST', '/notifications', body, headers);
   }
 
   @ResponseMessage('Đánh dấu thông báo đã đọc thành công')
   @Put(':id/read')
-  async markNotificationAsRead(@Param('id') id: string, @User() user: IUser, @Headers() headers: any) {
+  async markNotificationAsRead(@Param('id') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     const userIdQuery = user ? `?userId=${user.user_id}` : '';
     return this.apiGatewayService.forwardRequest('notification', 'PUT', `/notifications/${id}/read${userIdQuery}`, undefined, headers);
   }
 
   @ResponseMessage('Đánh dấu tất cả thông báo đã đọc thành công')
   @Put('my/read-all')
-  async markAllNotificationsAsRead(@User() user: IUser, @Headers() headers: any) {
+  async markAllNotificationsAsRead(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('notification', 'PUT', `/notifications/my/${user.user_id}/read-all`, undefined, headers);
   }
 
@@ -58,13 +59,13 @@ export class NotificationGatewayController {
 
   @ResponseMessage('Lấy cài đặt thông báo của tôi thành công')
   @Get('preferences/my')
-  async getMyPreferences(@User() user: IUser, @Headers() headers: any) {
+  async getMyPreferences(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('notification', 'GET', `/notifications/preferences/my/${user.user_id}`, undefined, headers);
   }
 
   @ResponseMessage('Cập nhật cài đặt thông báo của tôi thành công')
   @Put('preferences/my')
-  async updateMyPreferences(@User() user: IUser, @Body() body: any, @Headers() headers: any) {
+  async updateMyPreferences(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('notification', 'PUT', `/notifications/preferences/my/${user.user_id}`, body, headers);
   }
 
@@ -74,13 +75,13 @@ export class NotificationGatewayController {
 
   @ResponseMessage('Đăng ký thiết bị push token thành công')
   @Post('devices/register')
-  async registerDevice(@User() user: IUser, @Body() body: any, @Headers() headers: any) {
+  async registerDevice(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('notification', 'POST', `/notifications/devices/register/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Hủy đăng ký thiết bị thành công')
   @Delete('devices/:deviceId')
-  async unregisterDevice(@Param('deviceId') deviceId: string, @User() user: IUser, @Headers() headers: any) {
+  async unregisterDevice(@Param('deviceId') deviceId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('notification', 'DELETE', `/notifications/devices/${deviceId}/${user.user_id}`, undefined, headers);
   }
 
@@ -91,7 +92,7 @@ export class NotificationGatewayController {
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo template thông báo thành công')
   @Post('templates')
-  async createTemplate(@User() user: IUser, @Body() body: any, @Headers() headers: any) {
+  async createTemplate(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     const adminIdQuery = user ? `?adminId=${user.user_id}` : '';
     return this.apiGatewayService.forwardRequest('notification', 'POST', `/notifications/templates${adminIdQuery}`, body, headers);
   }
@@ -99,15 +100,26 @@ export class NotificationGatewayController {
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy danh sách template thông báo thành công')
   @Get('templates')
-  async getAllTemplates(@Headers() headers: any) {
+  async getAllTemplates(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('notification', 'GET', '/notifications/templates', undefined, headers);
   }
 
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo chiến dịch thông báo thành công')
   @Post('campaigns')
-  async createCampaign(@User() user: IUser, @Body() body: any, @Headers() headers: any) {
+  async createCampaign(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     const adminIdQuery = user ? `?adminId=${user.user_id}` : '';
     return this.apiGatewayService.forwardRequest('notification', 'POST', `/notifications/campaigns${adminIdQuery}`, body, headers);
+  }
+
+  // =========================================================================
+  // 5. CRON TRIGGER (ADMIN)
+  // =========================================================================
+
+  @Roles(UserRole.ADMIN)
+  @ResponseMessage('Kích hoạt gửi thông báo nhắc học thành công')
+  @Post('cron/run-daily-reminders')
+  async triggerDailyReminders(@Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('notification', 'POST', '/notifications/cron/run-daily-reminders', undefined, headers);
   }
 }

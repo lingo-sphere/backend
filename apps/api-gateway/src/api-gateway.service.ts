@@ -2,7 +2,8 @@ import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
-import { AxiosRequestConfig } from 'axios';
+import { AxiosError, AxiosRequestConfig } from 'axios';
+import { IncomingHttpHeaders } from 'http';
 import { v4 as uuidv4 } from 'uuid';
 import { BetterStackService, RabbitMQService, RedisService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -21,6 +22,23 @@ export type MicroserviceName =
   | 'practice'
   | 'notification';
 
+export interface MicroserviceStatusItem {
+  status: 'UP' | 'OFFLINE';
+  instances: number;
+  details: unknown[];
+}
+
+export interface SystemHealthReport {
+  status: 'UP' | 'DEGRADED';
+  service: string;
+  timestamp: string;
+  infrastructure: {
+    redis_cache: 'UP' | 'OFFLINE';
+    rabbitmq_event_bus: 'UP' | 'OFFLINE';
+  };
+  microservices: Record<string, MicroserviceStatusItem>;
+}
+
 @Injectable()
 export class ApiGatewayService {
   private readonly logger = new Logger(ApiGatewayService.name);
@@ -35,12 +53,13 @@ export class ApiGatewayService {
   ) {}
 
   private getServiceUrl(serviceName: MicroserviceName): string {
-    const host = this.configService.getOrThrow<string>(`${serviceName}.host`);
+    const rawHost = this.configService.getOrThrow<string>(`${serviceName}.host`);
     const port = this.configService.getOrThrow<number>(`${serviceName}.port`);
+    const host = rawHost === '0.0.0.0' ? '127.0.0.1' : rawHost;
     return `http://${host}:${port}`;
   }
 
-  async getSystemHealth() {
+  async getSystemHealth(): Promise<SystemHealthReport> {
     const isRedisOk = await this.redisService.ping();
     const isRabbitOk = await this.rabbitMQService.checkConnection();
     const registeredServices = await this.discoveryClientService.getAllDiscoveredServices();
@@ -50,9 +69,9 @@ export class ApiGatewayService {
       ...Object.keys(registeredServices),
     ]));
 
-    const microservicesStatus: Record<string, any> = {};
+    const microservicesStatus: Record<string, MicroserviceStatusItem> = {};
     for (const serviceName of allExpectedServices) {
-      const instances = registeredServices[serviceName] || [];
+      const instances = (registeredServices[serviceName] || []) as unknown[];
       microservicesStatus[serviceName] = {
         status: instances.length > 0 ? 'UP' : 'OFFLINE',
         instances: instances.length,
@@ -76,13 +95,14 @@ export class ApiGatewayService {
     serviceName: MicroserviceName,
     method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH',
     path: string,
-    body?: any,
-    headers?: Record<string, any>,
-  ) {
+    body?: unknown,
+    headers?: IncomingHttpHeaders | Record<string, string | string[] | undefined>,
+  ): Promise<unknown> {
     const baseUrl = this.getServiceUrl(serviceName);
     const targetUrl = `${baseUrl}${path}`;
 
-    const correlationId = headers?.['x-correlation-id'] || `trace_${uuidv4()}`;
+    const rawTraceId = headers?.['x-correlation-id'];
+    const correlationId = (typeof rawTraceId === 'string' ? rawTraceId : Array.isArray(rawTraceId) ? rawTraceId[0] : undefined) || `trace_${uuidv4()}`;
 
     this.logger.log(`[Trace: ${correlationId}] 🔀 Chuyển tiếp [${method}] ${path} ➔ [${serviceName}-service]`);
 
@@ -99,26 +119,29 @@ export class ApiGatewayService {
       method,
       url: targetUrl,
       data: body,
+      timeout: serviceName === 'ai' || serviceName === 'practice' ? 120000 : 30000,
       headers: {
         'content-type': 'application/json',
         'x-correlation-id': correlationId,
-        ...(headers?.authorization ? { authorization: headers.authorization } : {}),
-        ...(headers?.['user-agent'] ? { 'user-agent': headers['user-agent'] } : {}),
+        ...(headers?.authorization ? { authorization: String(headers.authorization) } : {}),
+        ...(headers?.['user-agent'] ? { 'user-agent': String(headers['user-agent']) } : {}),
       },
     };
 
     try {
       const response = await firstValueFrom(this.httpService.request(config));
       return response.data;
-    } catch (error: any) {
-      if (error.response) {
+    } catch (error: unknown) {
+      const axiosError = error as AxiosError;
+      this.logger.error(`Forward failed [${method}] ${targetUrl}: ${axiosError.message}`, axiosError.stack);
+      if (axiosError.response) {
         throw new HttpException(
-          error.response.data,
-          error.response.status,
+          axiosError.response.data as Record<string, unknown>,
+          axiosError.response.status,
         );
       }
       throw new HttpException(
-        `Service ${serviceName} is unavailable`,
+        `Service ${serviceName} is unavailable: ${axiosError.message}`,
         HttpStatus.SERVICE_UNAVAILABLE,
       );
     }
@@ -128,12 +151,13 @@ export class ApiGatewayService {
     serviceName: MicroserviceName,
     path: string,
     file: Express.Multer.File,
-    body?: any,
-    headers?: Record<string, any>,
-  ) {
+    body?: Record<string, unknown>,
+    headers?: IncomingHttpHeaders | Record<string, string | string[] | undefined>,
+  ): Promise<unknown> {
     const baseUrl = this.getServiceUrl(serviceName);
     const targetUrl = `${baseUrl}${path}`;
-    const correlationId = headers?.['x-correlation-id'] || `trace_${uuidv4()}`;
+    const rawTraceId = headers?.['x-correlation-id'];
+    const correlationId = (typeof rawTraceId === 'string' ? rawTraceId : Array.isArray(rawTraceId) ? rawTraceId[0] : undefined) || `trace_${uuidv4()}`;
 
     const formData = new FormData();
     const blob = new Blob([new Uint8Array(file.buffer)], { type: file.mimetype });
@@ -152,14 +176,15 @@ export class ApiGatewayService {
         this.httpService.post(targetUrl, formData, {
           headers: {
             'x-correlation-id': correlationId,
-            ...(headers?.authorization ? { authorization: headers.authorization } : {}),
+            ...(headers?.authorization ? { authorization: String(headers.authorization) } : {}),
           },
         }),
       );
       return response.data;
-    } catch (error: any) {
-      if (error.response) {
-        throw new HttpException(error.response.data, error.response.status);
+    } catch (error: unknown) {
+      const axiosError = error as AxiosError;
+      if (axiosError.response) {
+        throw new HttpException(axiosError.response.data as Record<string, unknown>, axiosError.response.status);
       }
       throw new HttpException(
         `Service ${serviceName} is unavailable`,

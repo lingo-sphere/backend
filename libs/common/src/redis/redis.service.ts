@@ -16,7 +16,7 @@ export class RedisService {
     }
   }
 
-  async get<T>(key: string): Promise<T | null> {
+  async get<T = unknown>(key: string): Promise<T | null> {
     try {
       const data = await this.client.get(key);
       if (!data) return null;
@@ -25,13 +25,14 @@ export class RedisService {
       } catch {
         return data as unknown as T;
       }
-    } catch (err: any) {
-      this.logger.error(`[Redis Get Error] Lỗi đọc key [${key}]: ${err?.message}`);
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.error(`[Redis Get Error] Lỗi đọc key [${key}]: ${msg}`);
       return null;
     }
   }
 
-  async set(key: string, value: any, ttlSeconds: number = 3600): Promise<void> {
+  async set<T = unknown>(key: string, value: T, ttlSeconds: number = 3600): Promise<void> {
     try {
       const payload = typeof value === 'string' ? value : JSON.stringify(value);
       if (ttlSeconds > 0) {
@@ -39,8 +40,9 @@ export class RedisService {
       } else {
         await this.client.set(key, payload);
       }
-    } catch (err: any) {
-      this.logger.error(`[Redis Set Error] Lỗi ghi key [${key}]: ${err?.message}`);
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.error(`[Redis Set Error] Lỗi ghi key [${key}]: ${msg}`);
     }
   }
 
@@ -49,8 +51,9 @@ export class RedisService {
       if (keys.length > 0) {
         await this.client.del(...keys);
       }
-    } catch (err: any) {
-      this.logger.error(`[Redis Del Error] Lỗi xóa key: ${err?.message}`);
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.error(`[Redis Del Error] Lỗi xóa key: ${msg}`);
     }
   }
 
@@ -64,8 +67,9 @@ export class RedisService {
           await pipeline.exec();
         }
       });
-    } catch (err: any) {
-      this.logger.error(`[Redis Scan Error] Lỗi xóa pattern [${pattern}]: ${err?.message}`);
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.error(`[Redis Scan Error] Lỗi xóa pattern [${pattern}]: ${msg}`);
     }
   }
 }

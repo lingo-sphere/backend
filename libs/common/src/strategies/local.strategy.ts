@@ -9,11 +9,11 @@ export class LocalStrategy extends PassportStrategy(Strategy) {
     super({ usernameField: 'email' });
   }
 
-  async validate(username: string, password: string): Promise<any> {
+  async validate(username: string, password: string): Promise<Record<string, unknown>> {
     const user = await this.authService.validateUser(username, password);
     if (!user) {
       throw new UnauthorizedException('Tên đăng nhập hoặc mật khẩu không đúng');
     }
-    return user;
+    return user as unknown as Record<string, unknown>;
   }
 }

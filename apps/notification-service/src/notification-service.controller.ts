@@ -100,4 +100,15 @@ export class NotificationServiceController {
   async createCampaign(@Body() dto: CreateCampaignDto, @Query('adminId') adminId?: string) {
     return this.notificationServiceService.createCampaign(dto, adminId);
   }
+
+  // =========================================================================
+  // 5. CRON TRIGGER
+  // =========================================================================
+
+  @ResponseMessage('Kích hoạt gửi thông báo nhắc học thành công')
+  @Post('cron/run-daily-reminders')
+  async triggerDailyReminders() {
+    return this.notificationServiceService.triggerDailyReminders();
+  }
 }
+
