@@ -979,5 +979,84 @@ export class UserServiceService implements OnModuleInit {
       timestamp: new Date(),
     };
   }
+
+  async getAllUsers(query: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    role?: string;
+    status?: string;
+    plan?: string;
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
+  }) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
+    const skip = (page - 1) * limit;
+
+    const filter: Record<string, unknown> = {};
+
+    if (query.search && query.search.trim()) {
+      const searchRegex = new RegExp(query.search.trim(), 'i');
+      filter.$or = [
+        { full_name: searchRegex },
+        { email: searchRegex },
+        { user_id: searchRegex },
+      ];
+    }
+
+    if (query.role && query.role !== 'ALL') {
+      filter.role = query.role.toUpperCase();
+    }
+
+    if (query.status && query.status !== 'ALL') {
+      filter.status = query.status.toUpperCase();
+    }
+
+    if (query.plan && query.plan !== 'ALL') {
+      if (query.plan.toLowerCase() === 'vip' || query.plan.toLowerCase() === 'premium') {
+        filter.is_premium = true;
+      } else if (query.plan.toLowerCase() === 'free') {
+        filter.is_premium = false;
+      } else {
+        filter.current_plan_slug = query.plan.toLowerCase();
+      }
+    }
+
+    const sortField = query.sortBy || 'created_at';
+    const sortDirection = query.sortOrder === 'asc' ? 1 : -1;
+    const sort: Record<string, 1 | -1> = { [sortField]: sortDirection };
+
+    const [total, profiles] = await Promise.all([
+      this.userProfileModel.countDocuments(filter),
+      this.userProfileModel.find(filter).sort(sort).skip(skip).limit(limit).exec(),
+    ]);
+
+    const userIds = profiles.map((p) => p.user_id);
+    const gamifications = await this.userGamificationModel.find({ user_id: { $in: userIds } }).exec();
+    const gamificationMap = new Map(gamifications.map((g) => [g.user_id, g]));
+
+    const items = profiles.map((p) => {
+      const g = gamificationMap.get(p.user_id);
+      return {
+        ...p.toObject(),
+        total_xp: g?.total_xp || 0,
+        current_streak: g?.current_streak || 0,
+        level: g?.level || 1,
+        gems: g?.gems || 0,
+        league: g?.league || 'BRONZE',
+      };
+    });
+
+    return {
+      items,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit) || 1,
+      },
+    };
+  }
 }
 

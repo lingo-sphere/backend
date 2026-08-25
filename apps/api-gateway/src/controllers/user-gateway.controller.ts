@@ -239,4 +239,12 @@ export class UserGatewayController {
   async getAdminSystemAnalytics(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('user', 'GET', '/users/admin/analytics/overview', undefined, headers);
   }
+
+  @Roles(UserRole.ADMIN)
+  @ResponseMessage('Lấy danh sách người dùng hệ thống thành công')
+  @Get('admin/users')
+  async getAllUsers(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('user', 'GET', `/users/admin/users${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
 }

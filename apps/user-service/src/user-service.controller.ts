@@ -250,4 +250,28 @@ export class UserServiceController {
   async getAdminSystemAnalytics() {
     return this.userServiceService.getAdminSystemAnalytics();
   }
+
+  @ResponseMessage('Lấy danh sách người dùng hệ thống thành công')
+  @Get('admin/users')
+  async getAllUsers(
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+    @Query('search') search?: string,
+    @Query('role') role?: string,
+    @Query('status') status?: string,
+    @Query('plan') plan?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: 'asc' | 'desc',
+  ) {
+    return this.userServiceService.getAllUsers({
+      page,
+      limit,
+      search,
+      role,
+      status,
+      plan,
+      sortBy,
+      sortOrder,
+    });
+  }
 }

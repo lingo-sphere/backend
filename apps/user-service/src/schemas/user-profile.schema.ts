@@ -52,6 +52,9 @@ export class UserProfile {
   @Prop({ default: 'ACTIVE', index: true })
   status: string;
 
+  @Prop({ default: 'LEARNER', index: true })
+  role: string;
+
   // Subscription shortcuts (denormalized for quick access)
   @Prop({ default: false, index: true })
   is_premium: boolean;

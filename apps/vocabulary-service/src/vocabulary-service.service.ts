@@ -122,16 +122,20 @@ export class VocabularyServiceService {
   }
 
   async searchVocabulary(dto: SearchVocabularyDto, userId?: string) {
-    const query = dto.q.toLowerCase().trim();
     const filter: Record<string, unknown> = {
       is_active: true,
-      word_lowercase: { $regex: query, $options: 'i' },
     };
-    if (dto.cefr_level) filter.cefr_level = dto.cefr_level;
+    if (dto.q && dto.q.trim()) {
+      const query = dto.q.toLowerCase().trim();
+      filter.word_lowercase = { $regex: query, $options: 'i' };
+    }
+    if (dto.cefr_level && dto.cefr_level !== 'ALL') {
+      filter.cefr_level = dto.cefr_level;
+    }
 
-    const items = await this.lexicalModel.find(filter).limit(20).exec();
+    const items = await this.lexicalModel.find(filter).sort({ created_at: -1 }).limit(100).exec();
 
-    if (userId) {
+    if (userId && dto.q) {
       await this.searchHistoryModel.create({
         user_id: userId,
         search_query: dto.q,

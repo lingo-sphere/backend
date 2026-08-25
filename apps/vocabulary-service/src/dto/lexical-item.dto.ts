@@ -51,9 +51,9 @@ export class CreateLexicalItemDto {
 }
 
 export class SearchVocabularyDto {
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  q: string;
+  q?: string;
 
   @IsOptional()
   @IsString()
