@@ -36,6 +36,17 @@ export class AiServiceController {
     return this.aiServiceService.generateRawText(dto.prompt);
   }
 
+  @Post('chat')
+  async chatWithAi(@Body() body: { message?: string; prompt?: string; history?: any[] }) {
+    const promptText = body.message || body.prompt || 'Hello';
+    const result = await this.aiServiceService.generateRawText(promptText);
+    return {
+      response: result.text,
+      model: result.model,
+      tokens_used: result.tokens_used,
+    };
+  }
+
   // ========== 1. EVALUATIONS (SPEAKING, WRITING, TOEIC) ==========
   @Post('evaluations/evaluate/:userId')
   async evaluateSubmission(@Param('userId') userId: string, @Body() dto: EvaluateSubmissionDto) {

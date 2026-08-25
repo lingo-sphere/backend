@@ -1,11 +1,18 @@
 import { Body, Controller, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src';
+import { ResponseMessage, Roles, User, UserRole, IUser, Public } from '@libs/common/src';
 
 @Controller('ai')
 export class AiGatewayController {
   constructor(private readonly apiGatewayService: ApiGatewayService) {}
+
+  @Public()
+  @ResponseMessage('Trò chuyện với Gia sư AI thành công')
+  @Post('chat')
+  async chatWithAi(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('ai', 'POST', '/ai/chat', body, headers);
+  }
 
   @ResponseMessage('Sinh nội dung AI thành công')
   @Post('generate')
