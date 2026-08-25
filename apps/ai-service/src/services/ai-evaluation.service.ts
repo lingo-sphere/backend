@@ -8,8 +8,9 @@ import {
 } from '@apps/ai-service/src/schemas/ai-evaluation-result.schema';
 import { AiPrompt, AiPromptDocument } from '@apps/ai-service/src/schemas/ai-prompt.schema';
 import { AiUsageLog, AiUsageLogDocument } from '@apps/ai-service/src/schemas/ai-usage.schema';
-import { EvaluateSubmissionDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
+import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
 import { AiEngineService } from './ai-engine.service';
+
 import { AiQuotaService } from './ai-quota.service';
 import { AiCacheService } from './ai-cache.service';
 import { AiCacheType } from '@apps/ai-service/src/schemas/ai-cache.schema';
@@ -171,4 +172,129 @@ ${dto.input_data.student_submission || dto.input_data.audio_transcription || JSO
       total_pages: Math.ceil(total / limit),
     };
   }
+
+  // =========================================================================
+  // 2. AI GIẢI THÍCH LỖI SAI SAU BÀI TEST (POST-MINI & FINAL TEST)
+  // =========================================================================
+  async explainTestErrors(dto: ExplainTestErrorsDto, userId: string) {
+    const systemPrompt = `Bạn là trợ lý AI sư phạm tiếng Anh cao cấp của LingoSphere.
+Nhiệm vụ của bạn là phân tích sâu từng câu hỏi mà học viên làm sai trong bài kiểm tra, chỉ ra đáp án đúng, giải thích cặn kẽ tại sao sai, bẫy ngữ pháp/từ vựng ở đâu và đưa ra lời khuyên ôn tập ngắn gọn.
+Trả về định dạng JSON thuần túy theo cấu trúc:
+{
+  "summary": "Lời nhận xét tổng quan về các lỗi học viên hay mắc phải...",
+  "overall_advice": "Lời khuyên cải thiện kỹ năng...",
+  "explanations": [
+    {
+      "question_number": 1,
+      "question_text": "...",
+      "user_selected": "...",
+      "correct_answer": "...",
+      "why_wrong": "Giải thích vì sao lựa chọn của học viên chưa chính xác...",
+      "why_correct": "Giải thích tại sao đáp án đúng lại đúng và quy tắc ngữ pháp liên quan...",
+      "trap_identified": "Bẫy đề bài (nếu có)...",
+      "recommended_topic": "Chủ đề kiến thức cần ôn lại..."
+    }
+  ]
+}`;
+
+    const userPrompt = `Hãy giải thích chi tiết các câu sai trong bài kiểm tra "${dto.test_title}" (Loại: ${dto.test_type || 'TEST'}):
+${JSON.stringify(dto.wrong_questions, null, 2)}`;
+
+    const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
+    return (
+      completion.json || {
+        summary: 'Đã hoàn thành phân tích các câu sai trong bài kiểm tra.',
+        overall_advice: 'Hãy chú ý ôn tập lại các chủ điểm ngữ pháp và từ vựng liên quan.',
+        raw_analysis: completion.text,
+      }
+    );
+  }
+
+  // =========================================================================
+  // 3. AI GỢI Ý CHỦ ĐỀ NHẬT KÝ TIẾNG ANH THEO NGÀY (DAILY JOURNAL PROMPT)
+  // =========================================================================
+  async generateDailyJournalPrompt() {
+    const systemPrompt = `Bạn là chuyên gia khơi gợi cảm hứng viết tiếng Anh hàng ngày (Daily English Journaling Coach).
+Hãy tạo 1 chủ đề viết nhật ký tiếng Anh thú vị cho ngày hôm nay, phù hợp cho người học từ trình độ cơ bản đến trung cấp.
+Trả về định dạng JSON thuần túy:
+{
+  "theme": "Tên chủ đề ngắn gọn (VD: A memorable childhood memory / My favorite productivity habit)",
+  "theme_vi": "Tên chủ đề tiếng Việt",
+  "prompt_question": "Câu hỏi gợi mở chính bằng tiếng Anh (VD: Describe a small habit that significantly improved your daily life...)",
+  "guiding_questions": [
+    "Câu hỏi phụ 1 để học viên dễ triển khai ý...",
+    "Câu hỏi phụ 2...",
+    "Câu hỏi phụ 3..."
+  ],
+  "suggested_vocabulary": [
+    { "word": "habitual", "meaning": "thuộc về thói quen", "example": "It became a habitual action." },
+    { "word": "consistency", "meaning": "sự kiên trì, nhất quán", "example": "Consistency is key." }
+  ],
+  "min_words": 50,
+  "max_words": 200
+}`;
+
+    const userPrompt = `Hãy tạo một chủ đề viết nhật ký tiếng Anh sáng tạo cho ngày hôm nay: ${new Date().toDateString()}`;
+    const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
+
+    return (
+      completion.json || {
+        theme: 'Reflect on a Small Achievement Today',
+        theme_vi: 'Chia sẻ về một thành tựu nhỏ trong ngày hôm nay',
+        prompt_question: 'What is one thing you accomplished today that you are proud of?',
+        guiding_questions: [
+          'What did you do?',
+          'Why was it meaningful to you?',
+          'How did you feel afterwards?',
+        ],
+        suggested_vocabulary: [
+          { word: 'accomplish', meaning: 'hoàn thành', example: 'I managed to accomplish my task.' },
+        ],
+        min_words: 50,
+        max_words: 200,
+      }
+    );
+  }
+
+  // =========================================================================
+  // 4. AI HỖ TRỢ GIÁO VIÊN TẠO NHANH CÂU HỎI TRẮC NGHIỆM (TEACHER QUIZ GENERATOR)
+  // =========================================================================
+  async generateQuizForTeacher(dto: TeacherGenerateQuizDto, userId: string) {
+
+    const questionCount = dto.question_count || 5;
+    const systemPrompt = `Bạn là chuyên gia biên soạn đề thi tiếng Anh TOEIC chuyên nghiệp dành cho giảng viên.
+Nhiệm vụ của bạn là đọc đoạn văn hoặc chủ đề do giáo viên cung cấp, và tự động tạo ${questionCount} câu hỏi trắc nghiệm chất lượng cao kèm 4 đáp án (A, B, C, D), chỉ rõ đáp án đúng và giải thích chi tiết.
+Trả về định dạng JSON thuần túy:
+{
+  "passage_summary": "Tóm tắt ngắn gọn nội dung bài đọc...",
+  "target_cefr": "${dto.cefr_level || 'B1-B2'}",
+  "questions": [
+    {
+      "question_number": 1,
+      "question_text": "Nội dung câu hỏi...",
+      "options": {
+        "A": "Lựa chọn A",
+        "B": "Lựa chọn B",
+        "C": "Lựa chọn C",
+        "D": "Lựa chọn D"
+      },
+      "correct_answer": "A",
+      "explanation": "Giải thích chi tiết tại sao A đúng và các đáp án khác sai..."
+    }
+  ]
+}`;
+
+    const userPrompt = `Hãy tạo ${questionCount} câu hỏi trắc nghiệm từ nội dung sau:\n${dto.content_or_topic}`;
+    const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
+
+    return (
+      completion.json || {
+        passage_summary: 'Đoạn văn được cung cấp bởi giáo viên.',
+        target_cefr: dto.cefr_level || 'B1',
+        questions: [],
+        raw_output: completion.text,
+      }
+    );
+  }
 }
+

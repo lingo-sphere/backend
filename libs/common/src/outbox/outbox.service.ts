@@ -6,7 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ClientSession, Model } from 'mongoose';
+import { ClientSession, FilterQuery, Model } from 'mongoose';
 import {
   OutboxEvent,
   OutboxEventDocument,
@@ -53,7 +53,7 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
   async createEvent(
     queueName: string,
     eventType: string,
-    payload: Record<string, any>,
+    payload: Record<string, unknown>,
     session?: ClientSession,
   ): Promise<OutboxEventDocument> {
     const event = new this.outboxModel({
@@ -90,8 +90,9 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
       for (const event of pendingEvents) {
         await this.dispatchEvent(event);
       }
-    } catch (error: any) {
-      this.logger.error(`[Outbox] Lỗi quét sự kiện: ${error?.message}`);
+    } catch (error: unknown) {
+      const msg = (error as Error)?.message || 'Lỗi không xác định';
+      this.logger.error(`[Outbox] Lỗi quét sự kiện: ${msg}`);
     } finally {
       this.isProcessing = false;
     }
@@ -114,8 +115,9 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
       await event.save();
 
       this.logger.log(`[Outbox ➔ RabbitMQ] ✅ Gửi thành công: [${event.event_type}] ➔ [${event.queue_name}]`);
-    } catch (err: any) {
-      await this.handleDispatchError(event, err?.message || 'Unknown RabbitMQ error');
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || 'Unknown RabbitMQ error';
+      await this.handleDispatchError(event, msg);
     }
   }
 
@@ -147,7 +149,7 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
    */
   async reconcileFailedEvents(forceImmediate: boolean = false): Promise<void> {
     try {
-      const filter: any = { status: OutboxStatus.FAILED };
+      const filter: FilterQuery<OutboxEventDocument> = { status: OutboxStatus.FAILED };
       if (!forceImmediate) {
         filter.updated_at = { $lte: new Date(Date.now() - 10 * 60 * 1000) }; // Đã fail > 10 phút
       }
@@ -160,8 +162,9 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
         this.logger.log(`[Outbox Reconciliation] 🔄 Đã hồi sinh ${result.modifiedCount} sự kiện FAILED để gửi bù!`);
         await this.processPendingEvents();
       }
-    } catch (err: any) {
-      this.logger.warn(`[Outbox Reconciliation] Lỗi đối soát: ${err?.message}`);
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.warn(`[Outbox Reconciliation] Lỗi đối soát: ${msg}`);
     }
   }
 }

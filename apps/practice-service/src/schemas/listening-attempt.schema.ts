@@ -5,6 +5,29 @@ import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 export type ListeningAttemptDocument = ListeningAttempt & Document;
 export type ListeningAttemptModel = SoftDeleteModel<ListeningAttemptDocument>;
 
+export interface DictationBlankAnswer {
+  blank_index: number;
+  expected_word: string;
+  user_input: string;
+  is_correct: boolean;
+  attempt_count?: number;
+}
+
+export interface DictationSentenceAnswer {
+  segment_id: string;
+  expected_sentence: string;
+  user_input: string;
+  accuracy_percentage: number;
+  word_matches?: number;
+  total_words?: number;
+}
+
+export interface DictationVocabResult {
+  word: string;
+  meaning_vi?: string;
+  is_learned: boolean;
+}
+
 @Schema({
   collection: 'listening_attempts',
   timestamps: { createdAt: 'created_at', updatedAt: false },
@@ -16,17 +39,8 @@ export class ListeningAttempt {
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'ListeningExercise', index: true })
   exercise_id: string;
 
-  @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'BlankConfiguration' })
-  config_id?: string;
-
-  @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'PracticeSession' })
-  session_id?: string;
-
-  @Prop({ required: false, default: 'MEDIUM' })
-  current_difficulty: string; // EASY, MEDIUM, HARD, FULL_SENTENCE
-
-  @Prop({ default: 0 })
-  total_questions: number;
+  @Prop({ required: true })
+  mode: string; // BLANK_FILL, FULL_SENTENCE, TIMED_DICTATION
 
   @Prop({ default: 0 })
   total_correct: number;
@@ -47,16 +61,16 @@ export class ListeningAttempt {
   total_replays: number;
 
   @Prop({ type: [Object], default: [] })
-  answers: any[];
+  answers: DictationBlankAnswer[];
 
   @Prop({ type: [Object], default: [] })
-  full_sentence_answers: any[];
+  full_sentence_answers: DictationSentenceAnswer[];
 
   @Prop({ type: Object, default: {} })
-  ai_analysis: Record<string, any>;
+  ai_analysis: Record<string, unknown>;
 
   @Prop({ type: [Object], default: [] })
-  vocabulary_results: any[];
+  vocabulary_results: DictationVocabResult[];
 
   @Prop({ required: true, default: 'LISTENING' })
   domain: string;
@@ -76,4 +90,3 @@ export class ListeningAttempt {
 
 export const ListeningAttemptSchema = SchemaFactory.createForClass(ListeningAttempt);
 ListeningAttemptSchema.plugin(softDeletePlugin);
-ListeningAttemptSchema.index({ user_id: 1, exercise_id: 1 });

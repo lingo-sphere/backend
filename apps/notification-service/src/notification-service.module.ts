@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
+import { ScheduleModule } from '@nestjs/schedule';
 import { NotificationServiceController } from '@apps/notification-service/src/notification-service.controller';
 import { NotificationServiceService } from '@apps/notification-service/src/notification-service.service';
 import { configOptions } from '@libs/config/configuration';
@@ -31,6 +32,7 @@ import { NotificationQueue, NotificationQueueSchema } from '@apps/notification-s
 
 @Module({
   imports: [
+    ScheduleModule.forRoot(),
     ConfigModule.forRoot({
       ...configOptions,
       load: [NOTIFICATION_SERVICE_CONFIG],

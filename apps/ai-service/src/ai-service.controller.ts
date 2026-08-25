@@ -7,7 +7,7 @@ import { AiChatService } from '@apps/ai-service/src/services/ai-chat.service';
 import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learning-profile.service';
 import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 import { GenerateAiDto } from '@apps/ai-service/src/dto/generate-ai.dto';
-import { EvaluateSubmissionDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
+import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
 import { GenerateRecommendationDto, ActionRecommendationDto } from '@apps/ai-service/src/dto/ai-recommendation.dto';
 import { TranslateTextDto } from '@apps/ai-service/src/dto/ai-translation.dto';
 import { CreateChatSessionDto, SendChatMessageDto } from '@apps/ai-service/src/dto/ai-chat.dto';
@@ -36,11 +36,38 @@ export class AiServiceController {
     return this.aiServiceService.generateRawText(dto.prompt);
   }
 
+  @Post('chat')
+  async chatWithAi(@Body() body: { message?: string; prompt?: string; history?: any[] }) {
+    const promptText = body.message || body.prompt || 'Hello';
+    const result = await this.aiServiceService.chat(promptText, body.history);
+    return {
+      response: result.text,
+      model: result.model,
+      tokens_used: result.tokens_used,
+    };
+  }
+
   // ========== 1. EVALUATIONS (SPEAKING, WRITING, TOEIC) ==========
   @Post('evaluations/evaluate/:userId')
   async evaluateSubmission(@Param('userId') userId: string, @Body() dto: EvaluateSubmissionDto) {
     return this.evaluationService.evaluateSubmission(dto, userId);
   }
+
+  @Post('evaluations/explain-test-errors/:userId')
+  async explainTestErrors(@Param('userId') userId: string, @Body() dto: ExplainTestErrorsDto) {
+    return this.evaluationService.explainTestErrors(dto, userId);
+  }
+
+  @Get('writing/daily-prompt')
+  async getDailyJournalPrompt() {
+    return this.evaluationService.generateDailyJournalPrompt();
+  }
+
+  @Post('teacher/generate-quiz/:userId')
+  async generateQuizForTeacher(@Param('userId') userId: string, @Body() dto: TeacherGenerateQuizDto) {
+    return this.evaluationService.generateQuizForTeacher(dto, userId);
+  }
+
 
   @Get('evaluations/my/:userId')
   async getMyEvaluations(

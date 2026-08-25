@@ -1,7 +1,14 @@
 import { Body, Controller, Get, Headers, Param, Post, Req, Res } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
+
+interface AuthResponsePayload {
+  access_token?: string;
+  refresh_token?: string;
+  [key: string]: unknown;
+}
 
 @Controller('auth')
 export class AuthGatewayController {
@@ -11,11 +18,11 @@ export class AuthGatewayController {
   @ResponseMessage('Đăng ký tài khoản thành công')
   @Post('register')
   async register(
-    @Body() body: any,
-    @Headers() headers: any,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/register', body, headers);
+    const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/register', body, headers)) as AuthResponsePayload;
     if (result && result.refresh_token) {
       res.cookie('refresh_token', result.refresh_token, {
         httpOnly: true,
@@ -31,11 +38,11 @@ export class AuthGatewayController {
   @ResponseMessage('Đăng nhập thành công')
   @Post('login')
   async login(
-    @Body() body: any,
-    @Headers() headers: any,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/login', body, headers);
+    const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/login', body, headers)) as AuthResponsePayload;
     if (result && result.refresh_token) {
       res.cookie('refresh_token', result.refresh_token, {
         httpOnly: true,
@@ -51,13 +58,13 @@ export class AuthGatewayController {
   @ResponseMessage('Cấp mới Token thành công')
   @Post('refresh-token')
   async refreshToken(
-    @Body() body: any,
+    @Body() body: Record<string, unknown>,
     @Req() req: Request,
-    @Headers() headers: any,
+    @Headers() headers: IncomingHttpHeaders,
     @Res({ passthrough: true }) res: Response,
   ) {
     const refreshToken = req.cookies?.refresh_token || body?.refresh_token;
-    const result = await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/refresh-token', { refresh_token: refreshToken }, headers);
+    const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/refresh-token', { refresh_token: refreshToken }, headers)) as AuthResponsePayload;
     if (result && result.refresh_token) {
       res.cookie('refresh_token', result.refresh_token, {
         httpOnly: true,
@@ -73,9 +80,9 @@ export class AuthGatewayController {
   @ResponseMessage('Đăng xuất thành công')
   @Post('logout')
   async logout(
-    @Body() body: any,
+    @Body() body: Record<string, unknown>,
     @Req() req: Request,
-    @Headers() headers: any,
+    @Headers() headers: IncomingHttpHeaders,
     @Res({ passthrough: true }) res: Response,
   ) {
     const refreshToken = req.cookies?.refresh_token || body?.refresh_token;
@@ -87,26 +94,26 @@ export class AuthGatewayController {
   @Public()
   @ResponseMessage('Gửi yêu cầu đặt lại mật khẩu thành công')
   @Post('forgot-password')
-  async forgotPassword(@Body() body: any, @Headers() headers: any) {
+  async forgotPassword(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/forgot-password', body, headers);
   }
 
   @Public()
   @ResponseMessage('Đặt lại mật khẩu thành công')
   @Post('reset-password')
-  async resetPassword(@Body() body: any, @Headers() headers: any) {
+  async resetPassword(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/reset-password', body, headers);
   }
 
   @ResponseMessage('Đổi mật khẩu thành công')
   @Post('change-password/:userId')
-  async changePassword(@Param('userId') userId: string, @Body() body: any, @Headers() headers: any) {
+  async changePassword(@Param('userId') userId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('auth', 'POST', `/auth/change-password/${userId}`, body, headers);
   }
 
   @ResponseMessage('Lấy thông tin tài khoản thành công')
   @Get('me')
-  async getMe(@User() user: IUser, @Headers() headers: any) {
+  async getMe(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/me/${user.user_id}`, undefined, headers);
   }
 }

@@ -17,6 +17,8 @@ import { NotificationGatewayController } from '@apps/api-gateway/src/controllers
 import { AiGatewayController } from '@apps/api-gateway/src/controllers/ai-gateway.controller';
 import { PracticeGatewayController } from '@apps/api-gateway/src/controllers/practice-gateway.controller';
 import { VocabularyGatewayController } from '@apps/api-gateway/src/controllers/vocabulary-gateway.controller';
+import { RoleGatewayController } from '@apps/api-gateway/src/controllers/role-gateway.controller';
+import { PermissionGatewayController } from '@apps/api-gateway/src/controllers/permission-gateway.controller';
 
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { configOptions } from '@libs/config/configuration';
@@ -39,7 +41,7 @@ import {
       load: [API_GATEWAY_CONFIG],
     }),
     HttpModule.register({
-      timeout: 10000,
+      timeout: 60000,
       maxRedirects: 5,
     }),
     PassportModule,
@@ -69,6 +71,8 @@ import {
     AiGatewayController,
     PracticeGatewayController,
     VocabularyGatewayController,
+    RoleGatewayController,
+    PermissionGatewayController,
   ],
   providers: [
     ApiGatewayService,

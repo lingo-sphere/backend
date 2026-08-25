@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Types } from 'mongoose';
+import { Document } from 'mongoose';
 
 export type OutboxEventDocument = OutboxEvent & Document;
 
@@ -22,7 +22,7 @@ export class OutboxEvent {
   event_type: string;
 
   @Prop({ type: Object, required: true })
-  payload: Record<string, any>;
+  payload: Record<string, unknown>;
 
   @Prop({
     type: String,

@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { CourseServiceService } from '@apps/course-service/src/course-service.service';
 import { CreateCourseDto, UpdateCourseDto } from '@apps/course-service/src/dto/create-course.dto';
 import { CreateLessonDto, CreateModuleDto, UpdateLessonDto } from '@apps/course-service/src/dto/module-lesson.dto';
@@ -26,8 +26,27 @@ export class CourseServiceController {
 
   @ResponseMessage('Lấy danh sách khóa học thành công')
   @Get()
-  async getAllCourses(@Query('category') category?: string, @Query('targetScore') targetScore?: number) {
-    return this.courseServiceService.getAllCourses(category, targetScore);
+  async getAllCourses(
+    @Query('category') category?: string,
+    @Query('targetScore') targetScore?: number,
+    @Query('approval_status') approvalStatus?: string,
+  ) {
+    return this.courseServiceService.getAllCourses(category, targetScore, approvalStatus);
+  }
+
+  @ResponseMessage('Lấy danh sách khóa học do giáo viên phụ trách thành công')
+  @Get('teacher/my-courses/:teacherId')
+  async getTeacherCourses(@Param('teacherId') teacherId: string) {
+    return this.courseServiceService.getTeacherCourses(teacherId);
+  }
+
+  @ResponseMessage('Cập nhật trạng thái phê duyệt khóa học thành công')
+  @Patch(':id/approval-status')
+  async updateCourseApprovalStatus(
+    @Param('id') id: string,
+    @Body() dto: { approval_status: string; rejection_reason?: string },
+  ) {
+    return this.courseServiceService.updateCourseApprovalStatus(id, dto.approval_status, dto.rejection_reason);
   }
 
   @ResponseMessage('Lấy chi tiết khóa học thành công')

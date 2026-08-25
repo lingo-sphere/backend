@@ -1,10 +1,16 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { HttpService } from '@nestjs/axios';
+import { ConfigService } from '@nestjs/config';
+import { firstValueFrom } from 'rxjs';
 import { RabbitMQService } from '@libs/common/src';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserModuleProgress, UserModuleProgressModel, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { UserLessonRecord, UserLessonRecordModel } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
 import { CompleteLessonDto, EnrollCourseDto, EstablishBaselineDto, SubmitChallengeDto, SubmitFinalTestDto, SubmitPostMiniDto } from '@apps/progress-service/src/dto/progress.dto';
+
+import { ExplainTestMistakesDto, WrongQuestionItemDto } from '@apps/progress-service/src/dto/explain-mistakes.dto';
+
 
 @Injectable()
 export class ProgressServiceService {
@@ -15,6 +21,8 @@ export class ProgressServiceService {
     @InjectModel(UserModuleProgress.name) private readonly moduleProgressModel: UserModuleProgressModel,
     @InjectModel(UserLessonRecord.name) private readonly lessonRecordModel: UserLessonRecordModel,
     private readonly rabbitMQService: RabbitMQService,
+    private readonly httpService: HttpService,
+    private readonly configService: ConfigService,
   ) {}
 
   // =========================================================================
@@ -449,4 +457,80 @@ export class ProgressServiceService {
   async getUserProgress(userId: string) {
     return this.courseProgressModel.find({ user_id: userId }).exec();
   }
+
+  // =========================================================================
+  // 8. TEACHER PORTAL: THEO DÕI TIẾN ĐỘ TOÀN BỘ HỌC VIÊN TRONG KHÓA
+  // =========================================================================
+
+  async getCourseStudentsProgress(courseId: string) {
+    const enrollments = await this.courseProgressModel.find({ course_id: courseId }).exec();
+
+    const totalStudents = enrollments.length;
+    const completedStudents = enrollments.filter(e => e.status === ProgressStatus.COMPLETED).length;
+    const avgProgress = totalStudents > 0
+      ? Math.round(enrollments.reduce((acc, curr) => acc + (curr.progress_percentage || 0), 0) / totalStudents)
+      : 0;
+
+    return {
+      course_id: courseId,
+      total_students: totalStudents,
+      completed_students: completedStudents,
+      average_progress_percentage: avgProgress,
+      students: enrollments.map(e => ({
+        user_id: e.user_id,
+        status: e.status,
+        progress_percentage: e.progress_percentage,
+        completed_lessons: e.completed_lessons_count,
+        total_lessons: e.total_lessons_count,
+        baseline_score: e.baseline_score,
+        baseline_source: e.baseline_source,
+        final_test_score: e.final_test_score,
+        total_score_growth: e.total_score_growth,
+        growth_chart_data: e.growth_chart_data,
+        last_accessed_at: e.last_accessed_at,
+        created_at: e.created_at,
+      })),
+    };
+
+  }
+
+  // =========================================================================
+  // 9. AI GIẢI THÍCH CHI TIẾT CÂU SAI SAU BÀI TEST (BR-10, MỤC 655)
+  // =========================================================================
+
+  async explainTestMistakes(userId: string, courseId: string, dto: ExplainTestMistakesDto) {
+    try {
+      const aiHost = this.configService.get('AI_SERVICE_HOST', 'localhost');
+      const aiPort = this.configService.get('AI_SERVICE_PORT', 3007);
+      const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/explain-test-errors/${userId}`;
+
+      const res = await firstValueFrom(
+        this.httpService.post(aiUrl, {
+          test_title: dto.test_title || `Bài kiểm tra khóa học ${courseId}`,
+          test_type: dto.test_type || 'POST_MINI_TEST',
+          wrong_questions: dto.wrong_questions || [],
+        }),
+      );
+
+      return res.data;
+    } catch (err: unknown) {
+      const errorMessage = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.warn(`Không thể kết nối AI Service để giải thích câu sai: ${errorMessage}`);
+      return {
+        summary: 'Đã tổng hợp các câu hỏi cần cải thiện.',
+        overall_advice: 'Hãy chú ý kiểm tra lại các từ vựng và chủ điểm ngữ pháp trong bài học liên quan.',
+        explanations: (dto.wrong_questions || []).map((q: WrongQuestionItemDto, idx: number) => ({
+          question_number: q.question_number || idx + 1,
+          question_text: q.question_text,
+          user_selected: q.user_selected_answer,
+          correct_answer: q.correct_answer,
+          why_wrong: `Bạn đã chọn đáp án ${q.user_selected_answer}, chưa chính xác với ngữ cảnh câu hỏi.`,
+          why_correct: `Đáp án đúng là ${q.correct_answer}. Hãy chú ý các từ khóa chính trong câu.`,
+          recommended_topic: q.category || 'Ngữ pháp cơ bản',
+        })),
+      };
+    }
+  }
 }
+
+

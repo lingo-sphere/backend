@@ -1,7 +1,9 @@
 import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import { ProgressServiceService } from '@apps/progress-service/src/progress-service.service';
 import { CompleteLessonDto, EnrollCourseDto, EstablishBaselineDto, SubmitChallengeDto, SubmitFinalTestDto, SubmitPostMiniDto } from '@apps/progress-service/src/dto/progress.dto';
+import { ExplainTestMistakesDto } from '@apps/progress-service/src/dto/explain-mistakes.dto';
 import { ResponseMessage } from '@libs/common/src';
+
 
 @Controller('progress')
 export class ProgressServiceController {
@@ -84,4 +86,26 @@ export class ProgressServiceController {
   async getUserProgress(@Param('userId') userId: string) {
     return this.progressServiceService.getUserProgress(userId);
   }
+
+  // =========================================================================
+  // TEACHER PORTAL & AI ERROR EXPLANATION
+  // =========================================================================
+
+  @ResponseMessage('Lấy danh sách tiến độ toàn bộ học viên trong khóa học thành công')
+  @Get('teacher/courses/:courseId/students')
+  async getCourseStudentsProgress(@Param('courseId') courseId: string) {
+    return this.progressServiceService.getCourseStudentsProgress(courseId);
+  }
+
+  @ResponseMessage('AI phân tích và giải thích chi tiết câu sai thành công')
+  @Post('courses/:courseId/explain-errors/:userId')
+  async explainTestMistakes(
+    @Param('userId') userId: string,
+    @Param('courseId') courseId: string,
+    @Body() dto: ExplainTestMistakesDto,
+  ) {
+    return this.progressServiceService.explainTestMistakes(userId, courseId, dto);
+  }
 }
+
+

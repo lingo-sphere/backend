@@ -15,6 +15,8 @@ import { LocalStrategy } from '@apps/auth-service/src/strategies/local.strategy'
 import { AuthAccount, AuthAccountSchema } from '@apps/auth-service/src/schemas/auth-account.schema';
 import { AuthRefreshToken, AuthRefreshTokenSchema } from '@apps/auth-service/src/schemas/auth-refresh-token.schema';
 import { AuthAuditLog, AuthAuditLogSchema } from '@apps/auth-service/src/schemas/auth-audit-log.schema';
+import { Role, RoleSchema } from '@apps/auth-service/src/schemas/role.schema';
+import { Permission, PermissionSchema } from '@apps/auth-service/src/schemas/permission.schema';
 
 @Module({
   imports: [
@@ -33,6 +35,8 @@ import { AuthAuditLog, AuthAuditLogSchema } from '@apps/auth-service/src/schemas
       { name: AuthAccount.name, schema: AuthAccountSchema },
       { name: AuthRefreshToken.name, schema: AuthRefreshTokenSchema },
       { name: AuthAuditLog.name, schema: AuthAuditLogSchema },
+      { name: Role.name, schema: RoleSchema },
+      { name: Permission.name, schema: PermissionSchema },
     ]),
     PassportModule,
     JwtModule.registerAsync({

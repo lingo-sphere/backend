@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Headers, Param, Post } from '@nestjs/common';
+import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { ResponseMessage, User, IUser } from '@libs/common/src';
+import { ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src';
 
 @Controller('progress')
 export class ProgressGatewayController {
@@ -10,8 +11,8 @@ export class ProgressGatewayController {
   @Post('enroll')
   async enrollCourse(
     @User() user: IUser,
-    @Body() body: any,
-    @Headers() headers: any,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
   ) {
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/enroll/${user.user_id}`, body, headers);
   }
@@ -21,8 +22,8 @@ export class ProgressGatewayController {
   async establishBaseline(
     @Param('courseId') courseId: string,
     @User() user: IUser,
-    @Body() body: any,
-    @Headers() headers: any,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
   ) {
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/baseline/${user.user_id}`, body, headers);
   }
@@ -32,7 +33,7 @@ export class ProgressGatewayController {
   async getCourseProgressDetail(
     @Param('courseId') courseId: string,
     @User() user: IUser,
-    @Headers() headers: any,
+    @Headers() headers: IncomingHttpHeaders,
   ) {
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${courseId}/detail/${user.user_id}`, undefined, headers);
   }
@@ -42,7 +43,7 @@ export class ProgressGatewayController {
   async getGrowthChart(
     @Param('courseId') courseId: string,
     @User() user: IUser,
-    @Headers() headers: any,
+    @Headers() headers: IncomingHttpHeaders,
   ) {
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${courseId}/growth-chart/${user.user_id}`, undefined, headers);
   }
@@ -53,8 +54,8 @@ export class ProgressGatewayController {
     @Param('courseId') courseId: string,
     @Param('moduleId') moduleId: string,
     @User() user: IUser,
-    @Body() body: any,
-    @Headers() headers: any,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
   ) {
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/modules/${moduleId}/challenge/${user.user_id}`, body, headers);
   }
@@ -65,8 +66,8 @@ export class ProgressGatewayController {
     @Param('courseId') courseId: string,
     @Param('moduleId') moduleId: string,
     @User() user: IUser,
-    @Body() body: any,
-    @Headers() headers: any,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
   ) {
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/modules/${moduleId}/post-mini/${user.user_id}`, body, headers);
   }
@@ -76,8 +77,8 @@ export class ProgressGatewayController {
   async submitCourseFinalTest(
     @Param('courseId') courseId: string,
     @User() user: IUser,
-    @Body() body: any,
-    @Headers() headers: any,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
   ) {
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/final-test/${user.user_id}`, body, headers);
   }
@@ -86,15 +87,38 @@ export class ProgressGatewayController {
   @Post('lessons/complete')
   async completeLesson(
     @User() user: IUser,
-    @Body() body: any,
-    @Headers() headers: any,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
   ) {
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/lessons/complete/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Lấy tiến độ học tập thành công')
   @Get('courses')
-  async getMyProgress(@User() user: IUser, @Headers() headers: any) {
+  async getMyProgress(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${user.user_id}`, undefined, headers);
+  }
+
+  // ==================== TEACHER & AI ERROR EXPLANATION ====================
+
+  @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
+  @ResponseMessage('Lấy danh sách tiến độ toàn bộ học viên trong khóa học thành công')
+  @Get('teacher/courses/:courseId/students')
+  async getCourseStudentsProgress(
+    @Param('courseId') courseId: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/teacher/courses/${courseId}/students`, undefined, headers);
+  }
+
+  @ResponseMessage('AI phân tích và giải thích chi tiết câu sai thành công')
+  @Post('courses/:courseId/explain-errors')
+  async explainTestMistakes(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/explain-errors/${user.user_id}`, body, headers);
   }
 }

@@ -99,12 +99,16 @@ export class UserCourseProgress {
   @Prop({ required: false })
   completed_at?: Date;
 
+  created_at?: Date;
+  updated_at?: Date;
+
   @Prop({ default: false })
   isDeleted?: boolean;
 
   @Prop({ required: false })
   deletedAt?: Date;
 }
+
 
 export const UserCourseProgressSchema = SchemaFactory.createForClass(UserCourseProgress);
 UserCourseProgressSchema.index({ user_id: 1, course_id: 1 }, { unique: true });

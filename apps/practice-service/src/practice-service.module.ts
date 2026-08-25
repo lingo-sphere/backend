@@ -29,8 +29,12 @@ import { UserPracticeProfile, UserPracticeProfileSchema } from '@apps/practice-s
 import { UserGeneratedContent, UserGeneratedContentSchema } from '@apps/practice-service/src/schemas/user-generated-content.schema';
 import { PracticeContentStat, PracticeContentStatSchema } from '@apps/practice-service/src/schemas/practice-content-stat.schema';
 
+import { HttpModule } from '@nestjs/axios';
+import { UserDailyJournal, UserDailyJournalSchema } from '@apps/practice-service/src/schemas/user-daily-journal.schema';
+
 @Module({
   imports: [
+    HttpModule,
     ConfigModule.forRoot({
       ...configOptions,
       load: [PRACTICE_SERVICE_CONFIG],
@@ -62,6 +66,7 @@ import { PracticeContentStat, PracticeContentStatSchema } from '@apps/practice-s
       { name: UserPracticeProfile.name, schema: UserPracticeProfileSchema },
       { name: UserGeneratedContent.name, schema: UserGeneratedContentSchema },
       { name: PracticeContentStat.name, schema: PracticeContentStatSchema },
+      { name: UserDailyJournal.name, schema: UserDailyJournalSchema },
     ]),
     RedisModule,
     RabbitMQModule,

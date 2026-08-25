@@ -1,9 +1,30 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import { Document, Schema as MongooseSchema } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 
 export type GrammarPointDocument = GrammarPoint & Document;
 export type GrammarPointModel = SoftDeleteModel<GrammarPointDocument>;
+
+export enum GrammarCategory {
+  TENSES = 'TENSES',
+  PARTS_OF_SPEECH = 'PARTS_OF_SPEECH',
+  CLAUSES = 'CLAUSES',
+  MODALS = 'MODALS',
+  PASSIVE_VOICE = 'PASSIVE_VOICE',
+  CONDITIONALS = 'CONDITIONALS',
+  REPORTED_SPEECH = 'REPORTED_SPEECH',
+  COMPARISONS = 'COMPARISONS',
+  PREPOSITIONS = 'PREPOSITIONS',
+  CONJUNCTIONS = 'CONJUNCTIONS',
+  OTHER = 'OTHER',
+}
+
+export interface GrammarExample {
+  sentence_en: string;
+  sentence_vi: string;
+  audio_url?: string;
+  explanation?: string;
+}
 
 @Schema({
   collection: 'grammar_points',
@@ -11,22 +32,19 @@ export type GrammarPointModel = SoftDeleteModel<GrammarPointDocument>;
 })
 export class GrammarPoint {
   @Prop({ required: true })
-  name_en: string;
+  title_en: string;
 
   @Prop({ required: true })
-  name_vi: string;
+  title_vi: string;
 
-  @Prop({ required: false, unique: true, sparse: true, index: true })
-  slug?: string;
+  @Prop({ required: true, unique: true, index: true })
+  slug: string;
 
-  @Prop({ required: true, default: 'TENSE' })
-  grammar_type: string; // TENSE, VOICE, CONDITIONAL, CLAUSE, MODAL_VERB, COMPARISON
+  @Prop({ required: true, enum: GrammarCategory, index: true })
+  category: string;
 
-  @Prop({ required: false })
-  category?: string;
-
-  @Prop({ required: true, default: 'A1', index: true })
-  cefr_level: string; // A1, A2, B1, B2, C1, C2
+  @Prop({ default: 'B1', index: true })
+  cefr_level: string;
 
   @Prop({ required: false })
   description_en?: string;
@@ -50,7 +68,7 @@ export class GrammarPoint {
   common_mistakes?: string;
 
   @Prop({ type: [Object], default: [] })
-  examples: any[];
+  examples: GrammarExample[];
 
   @Prop({ type: [String], default: [] })
   related_grammar_ids: string[];
@@ -64,11 +82,8 @@ export class GrammarPoint {
   @Prop({ default: false })
   is_featured: boolean;
 
-  @Prop({ default: 0 })
-  display_order: number;
-
-  @Prop({ default: 'ACTIVE', index: true })
-  status: string;
+  @Prop({ default: true, index: true })
+  is_published: boolean;
 
   @Prop({ default: false })
   isDeleted?: boolean;

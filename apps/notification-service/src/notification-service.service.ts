@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { RabbitMQService, ValidateObjectId } from '@libs/common/src';
 import { Notification, NotificationDocument, NotificationModel, NotificationCategory } from '@apps/notification-service/src/schemas/notification.schema';
 import { NotificationTemplate, NotificationTemplateDocument, NotificationTemplateModel } from '@apps/notification-service/src/schemas/notification-template.schema';
@@ -13,8 +14,29 @@ import { UpdateUserPreferenceDto } from '@apps/notification-service/src/dto/user
 import { RegisterDeviceDto } from '@apps/notification-service/src/dto/device-registration.dto';
 import { CreateCampaignDto, CreateNotificationTemplateDto } from '@apps/notification-service/src/dto/notification-campaign.dto';
 
+export interface NotificationEventData {
+  event: string;
+  email?: string;
+  user_id?: string;
+  full_name?: string;
+  app_url?: string;
+  otp?: string;
+  expire_minutes?: number;
+  reset_url?: string;
+  lesson_id?: string;
+  lesson_title?: string;
+  score?: number;
+  attempt_id?: string;
+  total_scaled_score?: number;
+  listening_scaled_score?: number;
+  reading_scaled_score?: number;
+  streak_days?: number;
+  due_count?: number;
+}
+
 @Injectable()
 export class NotificationServiceService implements OnModuleInit {
+
   private readonly logger = new Logger(NotificationServiceService.name);
 
   constructor(
@@ -37,8 +59,9 @@ export class NotificationServiceService implements OnModuleInit {
   // =========================================================================
 
   private async listenToNotificationQueue() {
-    await this.rabbitMQService.consume('notification_queue', async (data) => {
+    await this.rabbitMQService.consume<NotificationEventData>('notification_queue', async (data) => {
       if (!data || !data.event) return;
+
 
       this.logger.log(`📥 [Notification Queue] Đang xử lý sự kiện: [${data.event}] cho [${data.email || data.user_id}]`);
 
@@ -68,16 +91,21 @@ export class NotificationServiceService implements OnModuleInit {
             await this.handleStreakReminder(data);
             break;
 
+          case 'SRS_DUE_REMINDER':
+            await this.handleSrsDueReminder(data);
+            break;
+
           default:
-            this.logger.warn(`[Notification Queue] Chưa hỗ trợ sự kiện: [${data.event}]`);
+            this.logger.warn(`[Notification Queue] Sự kiện chưa được hỗ trợ: ${data.event}`);
         }
-      } catch (err: any) {
-        this.logger.error(`[Notification Queue] Lỗi khi xử lý sự kiện [${data.event}]: ${err?.message}`);
+      } catch (err: unknown) {
+        const msg = (err as Error)?.message || 'Lỗi không xác định';
+        this.logger.error(`[Notification Queue] Lỗi khi xử lý sự kiện [${data.event}]: ${msg}`);
       }
     });
   }
 
-  private async handleWelcomeEmail(data: any) {
+  private async handleWelcomeEmail(data: NotificationEventData) {
     if (data.email) {
       await this.emailService.sendWelcomeEmail(data.email, data.full_name || 'Học Viên Mới', data.app_url);
     }
@@ -96,12 +124,12 @@ export class NotificationServiceService implements OnModuleInit {
     }
   }
 
-  private async handleOtpVerification(data: any) {
+  private async handleOtpVerification(data: NotificationEventData) {
     if (!data.email || !data.otp) return;
     await this.emailService.sendOtpEmail(data.email, data.full_name, data.otp, data.expire_minutes);
   }
 
-  private async handleForgotPassword(data: any) {
+  private async handleForgotPassword(data: NotificationEventData) {
     if (!data.email || !data.otp) return;
     await this.emailService.sendForgotPasswordEmail(
       data.email,
@@ -126,7 +154,7 @@ export class NotificationServiceService implements OnModuleInit {
     }
   }
 
-  private async handleLessonCompleted(data: any) {
+  private async handleLessonCompleted(data: NotificationEventData) {
     if (!data.user_id) return;
     await this.createNotification({
       recipient_id: data.user_id,
@@ -143,7 +171,7 @@ export class NotificationServiceService implements OnModuleInit {
     });
   }
 
-  private async handleToeicAttemptSubmitted(data: any) {
+  private async handleToeicAttemptSubmitted(data: NotificationEventData) {
     if (!data.user_id) return;
     await this.createNotification({
       recipient_id: data.user_id,
@@ -161,7 +189,7 @@ export class NotificationServiceService implements OnModuleInit {
     });
   }
 
-  private async handleStreakReminder(data: any) {
+  private async handleStreakReminder(data: NotificationEventData) {
     if (!data.user_id) return;
     await this.createNotification({
       recipient_id: data.user_id,
@@ -214,7 +242,7 @@ export class NotificationServiceService implements OnModuleInit {
 
   @ValidateObjectId()
   async getUserNotifications(userId: string, isRead?: boolean, category?: string) {
-    const filter: any = { recipient_id: userId };
+    const filter: Record<string, unknown> = { recipient_id: userId };
     if (isRead !== undefined) filter.is_read = isRead;
     if (category) filter.notification_category = category;
 
@@ -227,7 +255,7 @@ export class NotificationServiceService implements OnModuleInit {
 
   @ValidateObjectId()
   async markAsRead(notificationId: string, userId?: string) {
-    const filter: any = { _id: notificationId };
+    const filter: Record<string, unknown> = { _id: notificationId };
     if (userId) filter.recipient_id = userId;
 
     return this.notificationModel.findOneAndUpdate(
@@ -236,6 +264,7 @@ export class NotificationServiceService implements OnModuleInit {
       { new: true },
     );
   }
+
 
   @ValidateObjectId()
   async markAllAsRead(userId: string) {
@@ -331,7 +360,68 @@ export class NotificationServiceService implements OnModuleInit {
     });
   }
 
+  private async handleSrsDueReminder(data: NotificationEventData) {
+    if (!data.user_id) return;
+    await this.createNotification({
+      recipient_id: data.user_id,
+      notification_type: 'SRS_DUE_REMINDER',
+      notification_category: NotificationCategory.VOCABULARY,
+      title: 'Đã đến giờ ôn tập từ vựng Spaced Repetition! 🧠',
+      title_vi: 'Đã đến giờ ôn tập từ vựng Spaced Repetition! 🧠',
+      content: `Bạn có ${data.due_count || 'một số'} từ vựng cần ôn tập hôm nay để củng cố trí nhớ dài hạn. Hãy vào ôn ngay nhé!`,
+      content_vi: `Bạn có ${data.due_count || 'một số'} từ vựng cần ôn tập hôm nay để củng cố trí nhớ dài hạn. Hãy vào ôn ngay nhé!`,
+      source_service: 'VOCABULARY',
+      action_type: 'NAVIGATE',
+      action_url: '/vocabulary/reviews',
+      priority: 'HIGH',
+    });
+  }
+
+  // =========================================================================
+  // 6. AUTOMATED DAILY LEARNING REMINDERS CRONJOB (BR-22, BR-23)
+  // =========================================================================
+
+  @Cron('0 8 * * *', { name: 'daily-study-reminders' })
+  async handleDailyScheduledCron() {
+    this.logger.log('⏰ [Cronjob] Bắt đầu quét và gửi thông báo nhắc nhở học tập buổi sáng (08:00 AM)...');
+    return this.triggerDailyReminders();
+  }
+
+  async triggerDailyReminders() {
+    this.logger.log('🔔 Đang gửi thông báo nhắc nhở giữ chuỗi Streak và ôn tập Spaced Repetition...');
+
+    // Lấy danh sách token thiết bị đang hoạt động để gửi nhắc nhở
+    const activeDevices = await this.deviceModel.find({ is_active: true }).distinct('user_id').exec();
+
+    let sentCount = 0;
+    for (const userId of activeDevices) {
+      await this.createNotification({
+        recipient_id: userId,
+        notification_type: 'DAILY_STUDY_REMINDER',
+        notification_category: NotificationCategory.SYSTEM,
+        title: 'Mục tiêu học tiếng Anh hôm nay đang chờ bạn! 🎯',
+        title_vi: 'Mục tiêu học tiếng Anh hôm nay đang chờ bạn! 🎯',
+        content: 'Dành ra 15 phút luyện tập hôm nay để giữ vững phong độ và không bị gián đoạn chuỗi Streak nhé!',
+        content_vi: 'Dành ra 15 phút luyện tập hôm nay để giữ vững phong độ và không bị gián đoạn chuỗi Streak nhé!',
+        source_service: 'SYSTEM',
+        action_type: 'NAVIGATE',
+        action_url: '/dashboard',
+        priority: 'MEDIUM',
+      });
+      sentCount++;
+    }
+
+    this.logger.log(`✅ [Cronjob] Đã phát thành công ${sentCount} thông báo nhắc học.`);
+    return {
+      success: true,
+      message: `Đã gửi thành công ${sentCount} thông báo nhắc nhở học tập`,
+      sent_count: sentCount,
+      triggered_at: new Date(),
+    };
+  }
+
   getHello(): string {
     return 'Notification Service Running!';
   }
 }
+

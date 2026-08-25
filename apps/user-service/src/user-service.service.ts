@@ -29,6 +29,29 @@ import { CancelSubscriptionDto, SubscribePlanDto } from '@apps/user-service/src/
 import { SetDailyGoalDto } from '@apps/user-service/src/dto/user-daily-goal.dto';
 import { CreateUserNoteDto, UpdateUserNoteDto } from '@apps/user-service/src/dto/user-note.dto';
 
+interface UserProfileQueueData {
+  user_id: string;
+  email: string;
+  full_name: string;
+}
+
+interface UserLearningActivityQueueData {
+  user_id: string;
+  xp_earned?: number;
+  event?: string;
+  session_id?: string;
+  exercise_id?: string;
+  lesson_id?: string;
+  duration_seconds?: number;
+}
+
+interface UserXpQueueData {
+  user_id: string;
+  xp_gained: number;
+  source_id?: string;
+  description?: string;
+}
+
 @Injectable()
 export class UserServiceService implements OnModuleInit {
   private readonly logger = new Logger(UserServiceService.name);
@@ -57,8 +80,9 @@ export class UserServiceService implements OnModuleInit {
   }
 
   private async listenToUserQueues() {
+
     // 1. Profile Creation Sync from Auth Service
-    await this.rabbitMQService.consume('user_profile_queue', async (data) => {
+    await this.rabbitMQService.consume<UserProfileQueueData>('user_profile_queue', async (data) => {
       if (data && data.user_id && data.email && data.full_name) {
         try {
           await this.createProfile({
@@ -66,14 +90,15 @@ export class UserServiceService implements OnModuleInit {
             email: data.email,
             full_name: data.full_name,
           });
-        } catch (err: any) {
-          this.logger.error(`Error processing user_profile_queue: ${err.message}`);
+        } catch (err: unknown) {
+          const msg = (err as Error)?.message || 'Lỗi không xác định';
+          this.logger.error(`Error processing user_profile_queue: ${msg}`);
         }
       }
     });
 
     // 2. Global Event Listener for Learning Activities (Practice, Course, Exam)
-    await this.rabbitMQService.consume('user_queue', async (data) => {
+    await this.rabbitMQService.consume<UserLearningActivityQueueData>('user_queue', async (data) => {
       if (!data || !data.user_id) return;
       try {
         const userId = data.user_id;
@@ -102,13 +127,14 @@ export class UserServiceService implements OnModuleInit {
 
         // Kiểm tra mở khóa thành tựu
         await this.checkAndUnlockAchievements(userId);
-      } catch (err: any) {
-        this.logger.error(`Error processing user_queue: ${err.message}`);
+      } catch (err: unknown) {
+        const msg = (err as Error)?.message || 'Lỗi không xác định';
+        this.logger.error(`Error processing user_queue: ${msg}`);
       }
     });
 
     // 3. Fallback XP queue
-    await this.rabbitMQService.consume('user_xp_queue', async (data) => {
+    await this.rabbitMQService.consume<UserXpQueueData>('user_xp_queue', async (data) => {
       if (data && data.user_id && data.xp_gained) {
         try {
           await this.addXp(data.user_id, data.xp_gained, XpSourceType.PRACTICE_COMPLETE, data.source_id, data.description);
@@ -116,6 +142,7 @@ export class UserServiceService implements OnModuleInit {
       }
     });
   }
+
 
   getHello(): string {
     return 'User Service Running with Complete Subscriptions, Gamification, and AI Quota Sync!';
@@ -843,11 +870,12 @@ export class UserServiceService implements OnModuleInit {
   }
 
   async getUserNotes(userId: string, targetType?: string, targetId?: string) {
-    const filter: any = { user_id: userId, status: { $ne: 'DELETED' } };
+    const filter: Record<string, unknown> = { user_id: userId, status: { $ne: 'DELETED' } };
     if (targetType) filter.target_type = targetType;
     if (targetId) filter.target_id = targetId;
     return this.noteModel.find(filter).sort({ is_pinned: -1, created_at: -1 }).exec();
   }
+
 
   @ValidateObjectId()
   async updateUserNote(userId: string, noteId: string, dto: UpdateUserNoteDto) {
@@ -887,4 +915,148 @@ export class UserServiceService implements OnModuleInit {
       user_agent: userAgent,
     });
   }
+
+  // =========================================================================
+  // 8. ADMIN MANAGEMENT & SYSTEM ANALYTICS (UC-A41, UC-A56, UC-A57)
+  // =========================================================================
+
+  async updateUserAccountStatus(userId: string, status: string, reason?: string) {
+    const profile = await this.userProfileModel.findOneAndUpdate(
+      { user_id: userId },
+      { $set: { status } },
+      { new: true },
+    );
+    if (!profile) throw new NotFoundException('Không tìm thấy tài khoản người dùng');
+
+    this.logger.log(`🛡️ Admin đã cập nhật trạng thái tài khoản User [${userId}] -> ${status} (Lý do: ${reason || 'Không có'})`);
+    return {
+      message: `Cập nhật trạng thái tài khoản thành ${status} thành công`,
+      user_id: userId,
+      status: profile.status,
+      reason,
+    };
+  }
+
+  async getAdminSystemAnalytics() {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const [
+      totalUsers,
+      totalVipUsers,
+      activeTodayBehaviors,
+      gamificationStats,
+      totalSubscriptions,
+    ] = await Promise.all([
+      this.userProfileModel.countDocuments(),
+      this.userProfileModel.countDocuments({ is_premium: true }),
+      this.behaviorModel.distinct('user_id', { created_at: { $gte: today } }),
+      this.userGamificationModel.aggregate([
+        {
+          $group: {
+            _id: null,
+            total_xp: { $sum: '$total_xp' },
+            avg_streak: { $avg: '$current_streak' },
+            max_streak: { $max: '$longest_streak' },
+          },
+        },
+      ]),
+      this.subscriptionModel.countDocuments({ status: 'ACTIVE' }),
+    ]);
+
+    const gamification = gamificationStats[0] || { total_xp: 0, avg_streak: 0, max_streak: 0 };
+
+    return {
+      overview: {
+        total_users: totalUsers,
+        total_vip_users: totalVipUsers,
+        active_users_today: activeTodayBehaviors.length,
+        active_subscriptions: totalSubscriptions,
+        total_system_xp: gamification.total_xp || 0,
+        avg_user_streak: Math.round(gamification.avg_streak || 0),
+        max_user_streak: gamification.max_streak || 0,
+      },
+      timestamp: new Date(),
+    };
+  }
+
+  async getAllUsers(query: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    role?: string;
+    status?: string;
+    plan?: string;
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
+  }) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
+    const skip = (page - 1) * limit;
+
+    const filter: Record<string, unknown> = {};
+
+    if (query.search && query.search.trim()) {
+      const searchRegex = new RegExp(query.search.trim(), 'i');
+      filter.$or = [
+        { full_name: searchRegex },
+        { email: searchRegex },
+        { user_id: searchRegex },
+      ];
+    }
+
+    if (query.role && query.role !== 'ALL') {
+      filter.role = query.role.toUpperCase();
+    }
+
+    if (query.status && query.status !== 'ALL') {
+      filter.status = query.status.toUpperCase();
+    }
+
+    if (query.plan && query.plan !== 'ALL') {
+      if (query.plan.toLowerCase() === 'vip' || query.plan.toLowerCase() === 'premium') {
+        filter.is_premium = true;
+      } else if (query.plan.toLowerCase() === 'free') {
+        filter.is_premium = false;
+      } else {
+        filter.current_plan_slug = query.plan.toLowerCase();
+      }
+    }
+
+    const sortField = query.sortBy || 'created_at';
+    const sortDirection = query.sortOrder === 'asc' ? 1 : -1;
+    const sort: Record<string, 1 | -1> = { [sortField]: sortDirection };
+
+    const [total, profiles] = await Promise.all([
+      this.userProfileModel.countDocuments(filter),
+      this.userProfileModel.find(filter).sort(sort).skip(skip).limit(limit).exec(),
+    ]);
+
+    const userIds = profiles.map((p) => p.user_id);
+    const gamifications = await this.userGamificationModel.find({ user_id: { $in: userIds } }).exec();
+    const gamificationMap = new Map(gamifications.map((g) => [g.user_id, g]));
+
+    const items = profiles.map((p) => {
+      const g = gamificationMap.get(p.user_id);
+      return {
+        ...p.toObject(),
+        total_xp: g?.total_xp || 0,
+        current_streak: g?.current_streak || 0,
+        level: g?.level || 1,
+        gems: g?.gems || 0,
+        league: g?.league || 'BRONZE',
+      };
+    });
+
+    return {
+      items,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit) || 1,
+      },
+    };
+  }
 }
+
