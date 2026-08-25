@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # Service 1: Redis Cache & Session
   redis:
@@ -44,9 +42,11 @@ services:
       ollama pull gemma2:2b &&
       wait
       "
+    restart: always
+
   # Service 4: Máy chủ Whisper.cpp (Speech-to-Text siêu nhẹ trên CPU cho Chấm Điểm Nói)
   whisper:
-    image: ghcr.io/ggerganov/whisper.cpp:main-server
+    image: ghcr.io/ggml-org/whisper.cpp:main
     container_name: lingo_whisper
     ports:
       - "${WHISPER_PORT:-8081}:8080"
@@ -57,10 +57,10 @@ services:
       "
       if [ ! -f /models/ggml-base.en.bin ]; then
         echo 'Đang tự động tải model Whisper ggml-base.en (~140MB)...' &&
-        wget -q --show-progress -O /models/ggml-base.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
+        ./models/download-ggml-model.sh base.en /models
       fi &&
       echo 'Khởi động Whisper.cpp HTTP Server tại port 8080...' &&
-      ./server -m /models/ggml-base.en.bin --port 8080 --host 0.0.0.0 --convert
+      whisper-server -m /models/ggml-base.en.bin --port 8080 --host 0.0.0.0 --convert
       "
     restart: always
 
@@ -69,4 +69,5 @@ volumes:
   rabbitmq_data:
   ollama_data:
   whisper_data:
+
 
