@@ -36,32 +36,26 @@ services:
     command: >
       "
       /bin/ollama serve &
+      PID=$$!
       echo 'Đang chờ Ollama server khởi động...' &&
-      sleep 5 &&
+      sleep 4 &&
       echo 'Đang tự động kiểm tra và tải model gemma2:2b...' &&
       ollama pull gemma2:2b &&
-      wait
+      echo 'Ollama sẵn sàng phục vụ!' &&
+      wait $$PID
       "
     restart: always
 
   # Service 4: Máy chủ Whisper.cpp (Speech-to-Text siêu nhẹ trên CPU cho Chấm Điểm Nói)
   whisper:
-    image: ghcr.io/ggml-org/whisper.cpp:main
+    build:
+      context: .
+      dockerfile: Dockerfile.whisper
     container_name: lingo_whisper
     ports:
-      - "${WHISPER_PORT:-8081}:8080"
+      - "8081:8080"
     volumes:
       - whisper_data:/models
-    entrypoint: [ "/bin/sh", "-c" ]
-    command: >
-      "
-      if [ ! -f /models/ggml-base.en.bin ]; then
-        echo 'Đang tự động tải model Whisper ggml-base.en (~140MB)...' &&
-        ./models/download-ggml-model.sh base.en /models
-      fi &&
-      echo 'Khởi động Whisper.cpp HTTP Server tại port 8080...' &&
-      whisper-server -m /models/ggml-base.en.bin --port 8080 --host 0.0.0.0 --convert
-      "
     restart: always
 
 volumes:
