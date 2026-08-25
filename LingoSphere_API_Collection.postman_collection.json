@@ -8314,6 +8314,726 @@
           "response": []
         }
       ]
+    },
+    {
+      "name": "12. Dynamic RBAC & Permission Management (Phân Quyền Động)",
+      "item": [
+        {
+          "name": "12.1 [QUAN TRỌNG] Seed Quyền & Vai Trò Mặc Định",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/roles/seed-default",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "roles",
+                "seed-default"
+              ]
+            },
+            "description": "Khởi tạo toàn bộ danh mục Permission của hệ thống và 4 Role chuẩn (SUPER_ADMIN, ADMIN, INSTRUCTOR, STUDENT)."
+          },
+          "response": []
+        },
+        {
+          "name": "12.2 Lấy danh sách tất cả Permissions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/permissions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "permissions"
+              ]
+            },
+            "description": "Lấy danh sách tất cả các quyền trong hệ thống."
+          },
+          "response": []
+        },
+        {
+          "name": "12.3 Lọc Permissions theo Module (VD: COURSES)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/permissions?module=COURSES",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "permissions"
+              ],
+              "query": [
+                {
+                  "key": "module",
+                  "value": "COURSES"
+                }
+              ]
+            },
+            "description": "Lọc quyền theo tên module."
+          },
+          "response": []
+        },
+        {
+          "name": "12.4 Thêm Permission mới",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Xuất báo cáo PDF học viên\",\n  \"api_path\": \"/progress/export/pdf\",\n  \"method\": \"GET\",\n  \"module\": \"PROGRESS\",\n  \"description\": \"Cho phép xuất bảng điểm ra file PDF\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/permissions",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "permissions"
+              ]
+            },
+            "description": "Tạo quyền truy cập mới."
+          },
+          "response": []
+        },
+        {
+          "name": "12.5 Lấy danh sách Roles kèm Permissions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/roles",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "roles"
+              ]
+            },
+            "description": "Lấy danh sách vai trò và quyền hạn tương ứng."
+          },
+          "response": []
+        },
+        {
+          "name": "12.6 Tạo Role mới (VD: TEACHING_ASSISTANT)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"TEACHING_ASSISTANT\",\n  \"description\": \"Trợ giảng hỗ trợ chấm bài viết và theo dõi học viên\",\n  \"is_active\": true,\n  \"permissions\": []\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/roles",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "roles"
+              ]
+            },
+            "description": "Tạo vai trò mới trong hệ thống."
+          },
+          "response": []
+        },
+        {
+          "name": "12.7 Sửa Role & Gán Permissions (Xóa Redis Cache tự động)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Trợ giảng khóa học TOEIC (Đã cập nhật)\",\n  \"permissions\": []\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/roles/{{role_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "roles",
+                "{{role_id}}"
+              ]
+            },
+            "description": "Cập nhật vai trò và tự động làm mới bộ đệm Redis."
+          },
+          "response": []
+        },
+        {
+          "name": "12.8 Gán Role mới cho User",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"TEACHING_ASSISTANT\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/roles/assign/{{user_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "roles",
+                "assign",
+                "{{user_id}}"
+              ]
+            },
+            "description": "Gán vai trò mới cho tài khoản người dùng."
+          },
+          "response": []
+        },
+        {
+          "name": "12.9 [CHẶN 403] Student gọi API Quản Trị (Duyệt Khóa Học)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"approval_status\": \"PUBLISHED\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/courses/{{course_id}}/approval-status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "courses",
+                "{{course_id}}",
+                "approval-status"
+              ]
+            },
+            "description": "Kỳ vọng trả về 403 Forbidden nếu tài khoản mang quyền STUDENT."
+          },
+          "response": []
+        },
+        {
+          "name": "12.10 [CHẶN 403] Student gọi Kích Hoạt Cron Nhắc Học",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/notifications/cron/run-daily-reminders",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "cron",
+                "run-daily-reminders"
+              ]
+            },
+            "description": "Kỳ vọng trả về 403 Forbidden nếu tài khoản mang quyền STUDENT."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "13. Advanced AI Journaling, Public Flashcards & Teacher Portal (Khóa Luận)",
+      "item": [
+        {
+          "name": "13.1 AI Gợi Ý Chủ Đề Nhật Ký Hôm Nay (Daily Prompt)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/practice/writing/journal/daily-prompt",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "practice",
+                "writing",
+                "journal",
+                "daily-prompt"
+              ]
+            },
+            "description": "AI sinh chủ đề viết nhật ký tiếng Anh theo ngày kèm từ vựng gợi ý."
+          },
+          "response": []
+        },
+        {
+          "name": "13.2 Nộp Bài Viết Nhật Ký & AI Chấm Điểm Thật",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"prompt_theme\": \"Describe your favorite hobby and why you love it.\",\n  \"content\": \"Today I want to write about reading books. Reading helps me relax after working hours and improves my vocabulary significantly. I usually spend 30 minutes reading English novels every evening before sleeping.\",\n  \"mood\": \"HAPPY\",\n  \"word_count\": 38\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/practice/writing/journal/submit",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "practice",
+                "writing",
+                "journal",
+                "submit"
+              ]
+            },
+            "description": "Nộp bài viết nhật ký -> AI chấm điểm theo 4 tiêu chí quốc tế và lưu giữ chuỗi Streak."
+          },
+          "response": []
+        },
+        {
+          "name": "13.3 Xem Lịch Sử Nhật Ký Tiếng Anh",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/practice/writing/journal/history",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "practice",
+                "writing",
+                "journal",
+                "history"
+              ]
+            },
+            "description": "Xem lại danh sách các bài viết nhật ký đã nộp."
+          },
+          "response": []
+        },
+        {
+          "name": "13.4 Khám Phá Bộ Thẻ Công Khai (Public Flashcard Marketplace)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/flashcards/decks/public/explore?sort=downloads",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "vocabulary",
+                "flashcards",
+                "decks",
+                "public",
+                "explore"
+              ],
+              "query": [
+                {
+                  "key": "sort",
+                  "value": "downloads"
+                }
+              ]
+            },
+            "description": "Tìm kiếm bộ thẻ Flashcard công khai của cộng đồng theo lượt tải hoặc rating."
+          },
+          "response": []
+        },
+        {
+          "name": "13.5 Đánh Giá Sao Bộ Thẻ Flashcard",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rating\": 5\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/vocabulary/flashcards/decks/{{deck_id}}/rate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "vocabulary",
+                "flashcards",
+                "decks",
+                "{{deck_id}}",
+                "rate"
+              ]
+            },
+            "description": "Học viên đánh giá 1-5 sao cho bộ thẻ Flashcard."
+          },
+          "response": []
+        },
+        {
+          "name": "13.6 Fork Bộ Thẻ Về Thư Viện Cá Nhân",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/vocabulary/flashcards/decks/{{deck_id}}/fork",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "vocabulary",
+                "flashcards",
+                "decks",
+                "{{deck_id}}",
+                "fork"
+              ]
+            },
+            "description": "Sao chép toàn bộ thẻ của bộ thẻ cộng đồng về học Spaced Repetition độc lập."
+          },
+          "response": []
+        },
+        {
+          "name": "13.7 AI Giải Thích Chi Tiết Câu Sai Sau Test (BR-10, Mục 655)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"test_type\": \"POST_MINI_TEST\",\n  \"wrong_answers\": [\n    {\n      \"question_id\": \"q_101\",\n      \"question_text\": \"The marketing manager suggested _____ the product launch until next quarter.\",\n      \"selected_answer\": \"to postpone\",\n      \"correct_answer\": \"postponing\",\n      \"explanation\": \"Verb suggest requires V-ing (gerund).\"\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/progress/courses/{{course_id}}/explain-errors",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "courses",
+                "{{course_id}}",
+                "explain-errors"
+              ]
+            },
+            "description": "AI phân tích chi tiết các câu sai sau Post-mini hoặc Final Test."
+          },
+          "response": []
+        },
+        {
+          "name": "13.8 Giáo Viên Xem Bảng Điểm & Biểu Đồ Cả Lớp",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/progress/teacher/courses/{{course_id}}/students",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "progress",
+                "teacher",
+                "courses",
+                "{{course_id}}",
+                "students"
+              ]
+            },
+            "description": "Giáo viên xem danh sách học viên, tỷ lệ hoàn thành %, điểm số và biểu đồ tăng trưởng."
+          },
+          "response": []
+        },
+        {
+          "name": "13.9 AI Sinh 5 Câu Trắc Nghiệm Cho Giáo Viên (UC-T31)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reading_passage\": \"Artificial intelligence (AI) is transforming education by enabling personalized learning experiences. Adaptive learning platforms analyze student performance in real-time, tailoring lessons to individual needs and pacing.\",\n  \"topic\": \"AI in Education\",\n  \"difficulty\": \"INTERMEDIATE\",\n  \"question_count\": 5\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/ai/teacher/generate-quiz",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "ai",
+                "teacher",
+                "generate-quiz"
+              ]
+            },
+            "description": "AI sinh tự động 5 câu trắc nghiệm kèm 4 đáp án và lời giải chi tiết cho giáo viên."
+          },
+          "response": []
+        },
+        {
+          "name": "13.10 Admin Duyệt Khóa Học (Approval Workflow)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"approval_status\": \"PUBLISHED\",\n  \"rejection_reason\": \"\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/courses/{{course_id}}/approval-status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "courses",
+                "{{course_id}}",
+                "approval-status"
+              ]
+            },
+            "description": "Admin duyệt hoặc từ chối khóa học (DRAFT -> PUBLISHED / REJECTED)."
+          },
+          "response": []
+        },
+        {
+          "name": "13.11 Admin Khóa / Mở Khóa Tài Khoản (Ban/Unban)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"BLOCKED\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/users/admin/{{user_id}}/status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "admin",
+                "{{user_id}}",
+                "status"
+              ]
+            },
+            "description": "Admin khóa hoặc mở khóa tài khoản người dùng."
+          },
+          "response": []
+        },
+        {
+          "name": "13.12 Admin Xem Thống Kê Tổng Quan Analytics Dashboard",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/users/admin/analytics/overview",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "users",
+                "admin",
+                "analytics",
+                "overview"
+              ]
+            },
+            "description": "Admin xem các chỉ số thống kê toàn hệ thống."
+          },
+          "response": []
+        },
+        {
+          "name": "13.13 Admin Kích Hoạt Cronjob Nhắc Nhở Học Tập & SRS",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{access_token}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/notifications/cron/run-daily-reminders",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "notifications",
+                "cron",
+                "run-daily-reminders"
+              ]
+            },
+            "description": "Kích hoạt gửi thông báo nhắc nhở giữ chuỗi Streak và ôn Spaced Repetition."
+          },
+          "response": []
+        }
+      ]
     }
   ]
 }
