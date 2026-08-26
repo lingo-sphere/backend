@@ -1,35 +1,35 @@
-import { ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
-import { JwtService } from '@nestjs/jwt';
-import { ConfigService } from '@nestjs/config';
-import * as bcrypt from 'bcrypt';
-import { v4 as uuidv4 } from 'uuid';
 import {
+  AccountStatus,
   AuthAccount,
   AuthAccountDocument,
-  AccountStatus,
 } from '@apps/auth-service/src/schemas/auth-account.schema';
+import {
+  AuthAuditAction,
+  AuthAuditLog,
+  AuthAuditLogDocument,
+} from '@apps/auth-service/src/schemas/auth-audit-log.schema';
 import {
   AuthRefreshToken,
   AuthRefreshTokenDocument,
 } from '@apps/auth-service/src/schemas/auth-refresh-token.schema';
-import {
-  AuthAuditLog,
-  AuthAuditLogDocument,
-  AuthAuditAction,
-} from '@apps/auth-service/src/schemas/auth-audit-log.schema';
-import { Role, RoleDocument, RoleModel } from '@apps/auth-service/src/schemas/role.schema';
-import { Permission, PermissionDocument, PermissionModel } from '@apps/auth-service/src/schemas/permission.schema';
+import { Permission, PermissionModel } from '@apps/auth-service/src/schemas/permission.schema';
+import { Role, RoleModel } from '@apps/auth-service/src/schemas/role.schema';
+import { ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtService } from '@nestjs/jwt';
+import { InjectModel } from '@nestjs/mongoose';
+import * as bcrypt from 'bcrypt';
+import { Model } from 'mongoose';
+import { v4 as uuidv4 } from 'uuid';
 
-import { RegisterDto } from '@apps/auth-service/src/dto/register.dto';
-import { RefreshTokenDto } from '@apps/auth-service/src/dto/refresh-token.dto';
 import { ChangePasswordDto } from '@apps/auth-service/src/dto/change-password.dto';
 import { ForgotPasswordDto } from '@apps/auth-service/src/dto/forgot-password.dto';
-import { ResetPasswordDto } from '@apps/auth-service/src/dto/reset-password.dto';
 import { CreatePermissionDto, UpdatePermissionDto } from '@apps/auth-service/src/dto/permission.dto';
+import { RefreshTokenDto } from '@apps/auth-service/src/dto/refresh-token.dto';
+import { RegisterDto } from '@apps/auth-service/src/dto/register.dto';
+import { ResetPasswordDto } from '@apps/auth-service/src/dto/reset-password.dto';
 import { CreateRoleDto, UpdateRoleDto } from '@apps/auth-service/src/dto/role.dto';
-import { OutboxService, RabbitMQService, RedisService, ValidateObjectId } from '@libs/common/src';
+import { OutboxService, RedisService, ValidateObjectId } from '@libs/common/src';
 
 @Injectable()
 export class AuthServiceService {
@@ -41,7 +41,6 @@ export class AuthServiceService {
     @InjectModel(Permission.name) private permissionModel: PermissionModel,
     private jwtService: JwtService,
     private configService: ConfigService,
-    private rabbitMQService: RabbitMQService,
     private outboxService: OutboxService,
     private redisService: RedisService,
   ) {}
