@@ -68,13 +68,14 @@ export class ExamServiceService {
 
   @ValidateObjectId()
   async getExamById(id: string) {
-    const exam = await this.examModel.findById(id);
+    const [exam, totalQuestionsLinked] = await Promise.all([
+      this.examModel.findById(id),
+      this.examQuestionModel.countDocuments({ exam_id: id }),
+    ]);
+
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi cho ID: ${id}`);
     }
-
-    // Đếm tổng số câu hỏi đã được gắn vào đề
-    const totalQuestionsLinked = await this.examQuestionModel.countDocuments({ exam_id: id });
 
     return {
       ...exam.toObject(),

@@ -119,9 +119,6 @@ export class AuthServiceService {
 
     account.last_login_at = new Date();
     if (ipAddress) account.last_login_ip = ipAddress;
-    await account.save();
-
-    await this.logAudit(account._id.toString(), AuthAuditAction.LOGIN_SUCCESS, ipAddress, userAgent);
 
     let roleId = account.role_id;
     if (!roleId) {
@@ -129,12 +126,16 @@ export class AuthServiceService {
       if (foundRole) {
         roleId = String(foundRole._id);
         account.role_id = roleId;
-        await account.save();
       }
     }
 
     const tokens = await this.generateTokens(account._id.toString(), account.user_id, account.email, account.role, roleId);
-    await this.saveRefreshToken(account._id.toString(), tokens.refresh_token, ipAddress);
+
+    await Promise.all([
+      account.save(),
+      this.logAudit(account._id.toString(), AuthAuditAction.LOGIN_SUCCESS, ipAddress, userAgent),
+      this.saveRefreshToken(account._id.toString(), tokens.refresh_token, ipAddress),
+    ]);
 
     return {
       user: {
@@ -183,10 +184,13 @@ export class AuthServiceService {
     }
 
     storedToken.is_revoked = true;
-    await storedToken.save();
 
     const tokens = await this.generateTokens(account._id.toString(), account.user_id, account.email, account.role);
-    await this.saveRefreshToken(account._id.toString(), tokens.refresh_token, ipAddress);
+
+    await Promise.all([
+      storedToken.save(),
+      this.saveRefreshToken(account._id.toString(), tokens.refresh_token, ipAddress),
+    ]);
 
     return tokens;
   }
@@ -198,11 +202,13 @@ export class AuthServiceService {
       payload = await this.jwtService.verifyAsync(dto.refresh_token, { secret });
 
       if (payload && payload.sub) {
-        await this.authRefreshTokenModel.updateMany(
-          { account_id: payload.sub, is_revoked: false },
-          { $set: { is_revoked: true } },
-        );
-        await this.logAudit(payload.sub, AuthAuditAction.LOGOUT, ipAddress, userAgent);
+        await Promise.all([
+          this.authRefreshTokenModel.updateMany(
+            { account_id: payload.sub, is_revoked: false },
+            { $set: { is_revoked: true } },
+          ),
+          this.logAudit(payload.sub, AuthAuditAction.LOGOUT, ipAddress, userAgent),
+        ]);
       }
     } catch (e) {
     }
@@ -222,21 +228,19 @@ export class AuthServiceService {
     }
 
     account.password_hash = await bcrypt.hash(dto.new_password, 10);
-    await account.save();
 
-    await this.authRefreshTokenModel.updateMany(
-      { account_id: account._id.toString(), is_revoked: false },
-      { $set: { is_revoked: true } },
-    );
-
-    await this.logAudit(account._id.toString(), AuthAuditAction.PASSWORD_CHANGE, ipAddress);
+    await Promise.all([
+      account.save(),
+      this.authRefreshTokenModel.updateMany(
+        { account_id: account._id.toString(), is_revoked: false },
+        { $set: { is_revoked: true } },
+      ),
+      this.logAudit(account._id.toString(), AuthAuditAction.PASSWORD_CHANGE, ipAddress),
+    ]);
 
     return { message: 'Password changed successfully' };
   }
 
-  /**
-   * Yêu cầu đặt lại mật khẩu: Sinh mã OTP 6 số, lưu vào Redis (5 phút), bắn Event gửi Email
-   */
   async forgotPassword(dto: ForgotPasswordDto, ipAddress?: string, userAgent?: string) {
     const email = dto.email.trim().toLowerCase();
     const account = await this.authAccountModel.findOne({
@@ -248,25 +252,21 @@ export class AuthServiceService {
       throw new NotFoundException(`Email [${dto.email}] chưa được đăng ký trong hệ thống. Vui lòng đăng ký tài khoản trước!`);
     }
 
-    // 1. Sinh mã OTP ngẫu nhiên 6 chữ số
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
 
-    // 2. Lưu OTP vào Redis với TTL = 300 giây (5 phút)
-    await this.redisService.set(`forgot_pwd:${email}`, otp, 300);
-
-    // 3. Ghi log audit
-    await this.logAudit(account._id.toString(), AuthAuditAction.FORGOT_PASSWORD_REQUEST, ipAddress, userAgent);
-
-    // 4. Bắn sự kiện sang Outbox -> Notification Service gửi Email bằng EJS
-    await this.outboxService.createEvent('notification_queue', 'FORGOT_PASSWORD', {
-      event: 'FORGOT_PASSWORD',
-      user_id: account.user_id,
-      email: account.email,
-      full_name: account.email.split('@')[0],
-      otp,
-      expire_minutes: 5,
-      timestamp: new Date().toISOString(),
-    });
+    await Promise.all([
+      this.redisService.set(`forgot_pwd:${email}`, otp, 300),
+      this.logAudit(account._id.toString(), AuthAuditAction.FORGOT_PASSWORD_REQUEST, ipAddress, userAgent),
+      this.outboxService.createEvent('notification_queue', 'FORGOT_PASSWORD', {
+        event: 'FORGOT_PASSWORD',
+        user_id: account.user_id,
+        email: account.email,
+        full_name: account.email.split('@')[0],
+        otp,
+        expire_minutes: 5,
+        timestamp: new Date().toISOString(),
+      }),
+    ]);
 
     return {
       message: `Mã OTP xác thực đã được gửi tới email ${email}. Mã có hiệu lực trong 5 phút.`,

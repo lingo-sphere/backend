@@ -180,30 +180,31 @@ export class UserServiceService implements OnModuleInit {
       current_plan_slug: 'free',
     });
 
-    await this.userGamificationModel.findOneAndUpdate(
-      { user_id: dto.user_id },
-      {
-        $setOnInsert: {
-          user_id: dto.user_id,
-          total_xp: 0,
-          weekly_xp: 0,
-          monthly_xp: 0,
-          level: 1,
-          current_streak: 0,
-          longest_streak: 0,
-          streak_freezes_left: 2,
-          gems: 50,
-          league: 'BRONZE',
+    await Promise.all([
+      this.userGamificationModel.findOneAndUpdate(
+        { user_id: dto.user_id },
+        {
+          $setOnInsert: {
+            user_id: dto.user_id,
+            total_xp: 0,
+            weekly_xp: 0,
+            monthly_xp: 0,
+            level: 1,
+            current_streak: 0,
+            longest_streak: 0,
+            streak_freezes_left: 2,
+            gems: 50,
+            league: 'BRONZE',
+          },
         },
-      },
-      { upsert: true, new: true },
-    );
-
-    await this.userSettingModel.findOneAndUpdate(
-      { user_id: dto.user_id },
-      { $setOnInsert: { user_id: dto.user_id } },
-      { upsert: true, new: true },
-    );
+        { upsert: true, new: true },
+      ),
+      this.userSettingModel.findOneAndUpdate(
+        { user_id: dto.user_id },
+        { $setOnInsert: { user_id: dto.user_id } },
+        { upsert: true, new: true },
+      ),
+    ]);
 
     this.logger.log(`👤 Đã tạo hồ sơ cho user: [${dto.user_id}] - [${dto.email}]`);
     return profile;
@@ -211,8 +212,14 @@ export class UserServiceService implements OnModuleInit {
 
   @ValidateObjectId()
   async getProfile(userId: string, userEmail?: string) {
-    let profile = await this.userProfileModel.findOne({ user_id: userId });
+    const [foundProfile, foundGamification, foundSettings, subscription] = await Promise.all([
+      this.userProfileModel.findOne({ user_id: userId }),
+      this.userGamificationModel.findOne({ user_id: userId }),
+      this.userSettingModel.findOne({ user_id: userId }),
+      this.subscriptionModel.findOne({ user_id: userId, status: 'ACTIVE' }),
+    ]);
 
+    let profile = foundProfile;
     if (!profile) {
       this.logger.warn(`[Self-Healing] 🛡️ Phát hiện thiếu Profile cho [${userId}] -> Đang tự động tạo bù ngay lập tức!`);
       profile = await this.createProfile({
@@ -222,7 +229,7 @@ export class UserServiceService implements OnModuleInit {
       });
     }
 
-    let gamification = await this.userGamificationModel.findOne({ user_id: userId });
+    let gamification = foundGamification;
     if (!gamification) {
       gamification = await this.userGamificationModel.create({
         user_id: userId,
@@ -238,12 +245,10 @@ export class UserServiceService implements OnModuleInit {
       });
     }
 
-    let settings = await this.userSettingModel.findOne({ user_id: userId });
+    let settings = foundSettings;
     if (!settings) {
       settings = await this.userSettingModel.create({ user_id: userId });
     }
-
-    const subscription = await this.subscriptionModel.findOne({ user_id: userId, status: 'ACTIVE' });
 
     return {
       profile,

@@ -217,9 +217,11 @@ export class VocabularyServiceService {
 
   @ValidateObjectId()
   async getGrammarPointById(id: string) {
-    const point = await this.grammarModel.findById(id).exec();
+    const [point, examples] = await Promise.all([
+      this.grammarModel.findById(id).exec(),
+      this.grammarExampleModel.find({ grammar_point_id: id }).exec(),
+    ]);
     if (!point) throw new NotFoundException(`Không tìm thấy chủ điểm ngữ pháp ${id}`);
-    const examples = await this.grammarExampleModel.find({ grammar_point_id: id }).exec();
     return { ...point.toObject(), grammar_examples: examples };
   }
 
@@ -229,11 +231,6 @@ export class VocabularyServiceService {
     const examples = await this.grammarExampleModel.find({ grammar_point_id: point._id }).exec();
     return { ...point.toObject(), grammar_examples: examples };
   }
-
-
-  // =========================================================================
-  // 5. FLASHCARD DECKS & CARDS
-  // =========================================================================
 
   async createFlashcardDeck(dto: CreateFlashcardDeckDto, creatorId?: string) {
     return this.deckModel.create({
@@ -252,9 +249,11 @@ export class VocabularyServiceService {
 
   @ValidateObjectId()
   async getFlashcardDeckById(id: string) {
-    const deck = await this.deckModel.findById(id).exec();
+    const [deck, cards] = await Promise.all([
+      this.deckModel.findById(id).exec(),
+      this.flashcardModel.find({ deck_id: id, status: 'ACTIVE' }).populate('lexical_item_id').sort({ order_index: 1 }).exec(),
+    ]);
     if (!deck) throw new NotFoundException(`Không tìm thấy bộ thẻ ${id}`);
-    const cards = await this.flashcardModel.find({ deck_id: id, status: 'ACTIVE' }).populate('lexical_item_id').sort({ order_index: 1 }).exec();
     return { ...deck.toObject(), cards };
   }
 

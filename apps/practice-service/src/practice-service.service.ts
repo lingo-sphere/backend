@@ -107,9 +107,11 @@ export class PracticeServiceService {
 
   @ValidateObjectId()
   async getPracticeSetById(id: string) {
-    const set = await this.setModel.findById(id).exec();
+    const [set, questions] = await Promise.all([
+      this.setModel.findById(id).exec(),
+      this.questionModel.find({ set_id: id, status: 'PUBLISHED' }).exec(),
+    ]);
     if (!set) throw new NotFoundException(`Không tìm thấy bộ luyện tập ${id}`);
-    const questions = await this.questionModel.find({ set_id: id, status: 'PUBLISHED' }).exec();
     return { ...set.toObject(), questions };
   }
 

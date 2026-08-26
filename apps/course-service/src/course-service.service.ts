@@ -256,12 +256,15 @@ export class CourseServiceService {
     }
 
 
-    const course = await this.courseModel.findById(courseId);
+    const [course, modules] = await Promise.all([
+      this.courseModel.findById(courseId),
+      this.courseModuleModel.find({ course_id: courseId }).sort({ order_index: 1 }).exec(),
+    ]);
+
     if (!course) {
       throw new NotFoundException(`Không tìm thấy khóa học cho ID: ${courseId}`);
     }
 
-    const modules = await this.courseModuleModel.find({ course_id: courseId }).sort({ order_index: 1 }).exec();
     const moduleIds = modules.map((m) => m._id);
 
     const lessons = await this.courseLessonModel
