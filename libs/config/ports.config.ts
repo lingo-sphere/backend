@@ -46,6 +46,7 @@ export const AUTH_SERVICE_CONFIG = () => ({
         accessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN,
         refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN,
     },
+    frontendUrl: process.env.FRONTEND_URL,
 });
 
 export const USER_SERVICE_CONFIG = () => ({

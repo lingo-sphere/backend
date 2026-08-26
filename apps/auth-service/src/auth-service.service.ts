@@ -14,7 +14,7 @@ import {
 } from '@apps/auth-service/src/schemas/auth-refresh-token.schema';
 import { Permission, PermissionModel } from '@apps/auth-service/src/schemas/permission.schema';
 import { Role, RoleModel } from '@apps/auth-service/src/schemas/role.schema';
-import { ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { InjectModel } from '@nestjs/mongoose';
@@ -29,7 +29,17 @@ import { RefreshTokenDto } from '@apps/auth-service/src/dto/refresh-token.dto';
 import { RegisterDto } from '@apps/auth-service/src/dto/register.dto';
 import { ResetPasswordDto } from '@apps/auth-service/src/dto/reset-password.dto';
 import { CreateRoleDto, UpdateRoleDto } from '@apps/auth-service/src/dto/role.dto';
+import { ResendVerificationOtpDto, VerifyEmailOtpDto, VerifyEmailTokenDto } from '@apps/auth-service/src/dto/verify-email.dto';
 import { OutboxService, RedisService, ValidateObjectId } from '@libs/common/src';
+
+interface PendingRegistrationData {
+  email: string;
+  password_hash: string;
+  full_name: string;
+  role: string;
+  otp: string;
+  token: string;
+}
 
 @Injectable()
 export class AuthServiceService {
@@ -45,23 +55,153 @@ export class AuthServiceService {
     private redisService: RedisService,
   ) {}
 
-  async register(dto: RegisterDto, ipAddress: string, userAgent: string) {
+  async register(dto: RegisterDto) {
+    const email = dto.email.toLowerCase().trim();
+
     const [existing, passwordHash] = await Promise.all([
-      this.authAccountModel.findOne({ email: dto.email.toLowerCase() }),
+      this.authAccountModel.findOne({ email }),
       bcrypt.hash(dto.password, 10),
     ]);
 
     if (existing) {
-      throw new ConflictException('Email already registered');
+      throw new ConflictException('Email đã được đăng ký trong hệ thống');
+    }
+
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const token = uuidv4();
+    const frontendUrl = this.configService.get<string>('FRONTEND_URL') || process.env.FRONTEND_URL || 'http://localhost:5174';
+    const verificationUrl = `${frontendUrl}/verify-email?token=${token}&email=${encodeURIComponent(email)}`;
+
+    const pendingData: PendingRegistrationData = {
+      email,
+      password_hash: passwordHash,
+      full_name: dto.full_name,
+      role: dto.role,
+      otp,
+      token,
+    };
+
+    await Promise.all([
+      this.redisService.set(`register_pending:${email}`, JSON.stringify(pendingData), 300),
+      this.redisService.set(`register_token:${token}`, email, 900),
+      this.outboxService.createEvent('notification_queue', 'OTP_VERIFICATION', {
+        event: 'OTP_VERIFICATION',
+        email,
+        full_name: dto.full_name,
+        otp,
+        expire_minutes: 5,
+        verification_url: verificationUrl,
+        timestamp: new Date().toISOString(),
+      }),
+    ]);
+
+    return {
+      message: 'Mã OTP và liên kết kích hoạt đã được gửi tới email của bạn. Vui lòng kiểm tra hộp thư.',
+      email,
+      expire_minutes: 5,
+    };
+  }
+
+  async verifyEmailOtp(dto: VerifyEmailOtpDto, ipAddress?: string, userAgent?: string) {
+    const email = dto.email.toLowerCase().trim();
+    const cachedRaw = await this.redisService.get<string | PendingRegistrationData>(`register_pending:${email}`);
+
+    if (!cachedRaw) {
+      throw new BadRequestException('Mã OTP không tồn tại hoặc đã hết hạn. Vui lòng gửi lại mã mới.');
+    }
+
+    const cached: PendingRegistrationData = typeof cachedRaw === 'string' ? JSON.parse(cachedRaw) : cachedRaw;
+
+    if (cached.otp !== dto.otp.trim()) {
+      throw new BadRequestException('Mã OTP không chính xác. Vui lòng thử lại.');
+    }
+
+    const result = await this.completeRegistration(cached, ipAddress, userAgent);
+
+    await Promise.all([
+      this.redisService.del(`register_pending:${email}`),
+      this.redisService.del(`register_token:${cached.token}`),
+    ]);
+
+    return result;
+  }
+
+  async verifyEmailToken(dto: VerifyEmailTokenDto, ipAddress?: string, userAgent?: string) {
+    const token = dto.token.trim();
+    const email = await this.redisService.get<string>(`register_token:${token}`);
+
+    if (!email) {
+      throw new BadRequestException('Đường dẫn kích hoạt không hợp lệ hoặc đã hết hạn.');
+    }
+
+    const cachedRaw = await this.redisService.get<string | PendingRegistrationData>(`register_pending:${email.toLowerCase()}`);
+    if (!cachedRaw) {
+      throw new BadRequestException('Thông tin phiên đăng ký đã hết hạn. Vui lòng thực hiện đăng ký lại.');
+    }
+
+    const cached: PendingRegistrationData = typeof cachedRaw === 'string' ? JSON.parse(cachedRaw) : cachedRaw;
+    const result = await this.completeRegistration(cached, ipAddress, userAgent);
+
+    await Promise.all([
+      this.redisService.del(`register_pending:${email.toLowerCase()}`),
+      this.redisService.del(`register_token:${token}`),
+    ]);
+
+    return result;
+  }
+
+  async resendVerificationOtp(dto: ResendVerificationOtpDto) {
+    const email = dto.email.toLowerCase().trim();
+    const cachedRaw = await this.redisService.get<string | PendingRegistrationData>(`register_pending:${email}`);
+
+    if (!cachedRaw) {
+      throw new BadRequestException('Phiên đăng ký đã hết hạn. Vui lòng thực hiện đăng ký lại.');
+    }
+
+    const cached: PendingRegistrationData = typeof cachedRaw === 'string' ? JSON.parse(cachedRaw) : cachedRaw;
+    const newOtp = Math.floor(100000 + Math.random() * 900000).toString();
+    const newToken = uuidv4();
+
+    cached.otp = newOtp;
+    cached.token = newToken;
+
+    const frontendUrl = this.configService.get<string>('FRONTEND_URL') || 'http://localhost:5174';
+    const verificationUrl = `${frontendUrl}/verify-email?token=${newToken}&email=${encodeURIComponent(email)}`;
+
+    await Promise.all([
+      this.redisService.set(`register_pending:${email}`, JSON.stringify(cached), 300),
+      this.redisService.set(`register_token:${newToken}`, email, 900),
+      this.outboxService.createEvent('notification_queue', 'OTP_VERIFICATION', {
+        event: 'OTP_VERIFICATION',
+        email,
+        full_name: cached.full_name,
+        otp: newOtp,
+        expire_minutes: 5,
+        verification_url: verificationUrl,
+        timestamp: new Date().toISOString(),
+      }),
+    ]);
+
+    return {
+      message: 'Mã OTP mới và liên kết kích hoạt đã được gửi tới email của bạn.',
+      email,
+      expire_minutes: 5,
+    };
+  }
+
+  private async completeRegistration(data: PendingRegistrationData, ipAddress?: string, userAgent?: string) {
+    const existing = await this.authAccountModel.findOne({ email: data.email });
+    if (existing) {
+      throw new ConflictException('Tài khoản này đã được kích hoạt trước đó');
     }
 
     const userId = `usr_${uuidv4()}`;
 
     const account = await this.authAccountModel.create({
       user_id: userId,
-      email: dto.email.toLowerCase(),
-      password_hash: passwordHash,
-      role: dto.role,
+      email: data.email,
+      password_hash: data.password_hash,
+      role: data.role,
       status: AccountStatus.ACTIVE,
     });
 
@@ -75,14 +215,14 @@ export class AuthServiceService {
         event: 'WELCOME_EMAIL',
         user_id: account.user_id,
         email: account.email,
-        full_name: dto.full_name,
+        full_name: data.full_name,
         timestamp: new Date().toISOString(),
       }),
       this.outboxService.createEvent('user_profile_queue', 'USER_REGISTERED', {
         event: 'USER_REGISTERED',
         user_id: account.user_id,
         email: account.email,
-        full_name: dto.full_name,
+        full_name: data.full_name,
         timestamp: new Date().toISOString(),
       }),
     ]);

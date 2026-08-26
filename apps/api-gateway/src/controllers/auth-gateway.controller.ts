@@ -32,16 +32,43 @@ export class AuthGatewayController {
   }
 
   @Public()
-  @ResponseMessage('Đăng ký tài khoản thành công')
+  @ResponseMessage('Mã xác thực đã được gửi tới email của bạn')
   @Post('register')
-  async register(
+  async register(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/register', body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Xác thực email và kích hoạt tài khoản thành công')
+  @Post('verify-email-otp')
+  async verifyEmailOtp(
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/register', body, headers)) as AuthResponsePayload;
+    const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/verify-email-otp', body, headers)) as AuthResponsePayload;
     this.setRefreshTokenCookie(res, result?.refresh_token);
     return result;
+  }
+
+  @Public()
+  @ResponseMessage('Xác thực email và kích hoạt tài khoản thành công')
+  @Post('verify-email-token')
+  async verifyEmailToken(
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/verify-email-token', body, headers)) as AuthResponsePayload;
+    this.setRefreshTokenCookie(res, result?.refresh_token);
+    return result;
+  }
+
+  @Public()
+  @ResponseMessage('Gửi lại mã xác thực thành công')
+  @Post('resend-verification-otp')
+  async resendVerificationOtp(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/resend-verification-otp', body, headers);
   }
 
   @Public()

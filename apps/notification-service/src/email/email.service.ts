@@ -19,10 +19,10 @@ export class EmailService {
   private readonly fromAddress: string;
 
   constructor(private readonly configService: ConfigService) {
-    const host = this.configService.get<string>('MAIL_HOST');
-    const port = Number(this.configService.get<number>('MAIL_PORT'));
-    const user = this.configService.get<string>('MAIL_USER');
-    const pass = this.configService.get<string>('MAIL_PASS');
+    const host = this.configService.get<string>('MAIL_HOST') || process.env.MAIL_HOST || 'smtp.gmail.com';
+    const port = Number(this.configService.get<number>('MAIL_PORT') || process.env.MAIL_PORT || 587);
+    const user = this.configService.get<string>('MAIL_USER') || process.env.MAIL_USER;
+    const pass = this.configService.get<string>('MAIL_PASS') || process.env.MAIL_PASS;
     this.fromAddress =
       this.configService.get<string>('MAIL_FROM') ||
       process.env.MAIL_FROM ||
@@ -107,19 +107,17 @@ export class EmailService {
     });
   }
 
-  /**
-   * 2. Gửi mã OTP xác thực
-   */
-  async sendOtpEmail(email: string, fullName: string, otp: string, expireMinutes: number = 5): Promise<boolean> {
+  async sendOtpEmail(email: string, fullName: string, otp: string, expireMinutes: number = 5, verificationUrl?: string): Promise<boolean> {
     return this.sendMail({
       to: email,
-      subject: '🔐 Mã xác thực OTP của bạn - LingoSphere',
+      subject: '🔐 Kích hoạt tài khoản LingoSphere của bạn',
       templateName: 'otp-verification',
       context: {
         email,
         full_name: fullName,
         otp,
         expire_minutes: expireMinutes,
+        verification_url: verificationUrl,
       },
     });
   }

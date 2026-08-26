@@ -22,6 +22,7 @@ export interface NotificationEventData {
   app_url?: string;
   otp?: string;
   expire_minutes?: number;
+  verification_url?: string;
   reset_url?: string;
   lesson_id?: string;
   lesson_title?: string;
@@ -126,7 +127,7 @@ export class NotificationServiceService implements OnModuleInit {
 
   private async handleOtpVerification(data: NotificationEventData) {
     if (!data.email || !data.otp) return;
-    await this.emailService.sendOtpEmail(data.email, data.full_name, data.otp, data.expire_minutes);
+    await this.emailService.sendOtpEmail(data.email, data.full_name, data.otp, data.expire_minutes, data.verification_url);
   }
 
   private async handleForgotPassword(data: NotificationEventData) {

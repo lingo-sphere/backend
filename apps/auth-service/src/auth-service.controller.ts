@@ -4,6 +4,7 @@ import { RefreshTokenDto } from '@apps/auth-service/src/dto/refresh-token.dto';
 import { RegisterDto } from '@apps/auth-service/src/dto/register.dto';
 import { ForgotPasswordDto } from '@apps/auth-service/src/dto/forgot-password.dto';
 import { ResetPasswordDto } from '@apps/auth-service/src/dto/reset-password.dto';
+import { ResendVerificationOtpDto, VerifyEmailOtpDto, VerifyEmailTokenDto } from '@apps/auth-service/src/dto/verify-email.dto';
 import { LocalAuthGuard, Public, User, IUser } from '@libs/common/src';
 import { Body, Controller, Get, Headers, Ip, Param, Post, UseGuards } from '@nestjs/common';
 
@@ -13,12 +14,34 @@ export class AuthServiceController {
 
   @Public()
   @Post('register')
-  async register(
-    @Body() dto: RegisterDto,
+  async register(@Body() dto: RegisterDto) {
+    return this.authServiceService.register(dto);
+  }
+
+  @Public()
+  @Post('verify-email-otp')
+  async verifyEmailOtp(
+    @Body() dto: VerifyEmailOtpDto,
     @Ip() ip: string,
     @Headers('user-agent') userAgent: string,
   ) {
-    return this.authServiceService.register(dto, ip, userAgent);
+    return this.authServiceService.verifyEmailOtp(dto, ip, userAgent);
+  }
+
+  @Public()
+  @Post('verify-email-token')
+  async verifyEmailToken(
+    @Body() dto: VerifyEmailTokenDto,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent: string,
+  ) {
+    return this.authServiceService.verifyEmailToken(dto, ip, userAgent);
+  }
+
+  @Public()
+  @Post('resend-verification-otp')
+  async resendVerificationOtp(@Body() dto: ResendVerificationOtpDto) {
+    return this.authServiceService.resendVerificationOtp(dto);
   }
 
   @Public()
