@@ -46,13 +46,16 @@ export class AuthServiceService {
   ) {}
 
   async register(dto: RegisterDto, ipAddress: string, userAgent: string) {
-    const existing = await this.authAccountModel.findOne({ email: dto.email.toLowerCase() });
+    const [existing, passwordHash] = await Promise.all([
+      this.authAccountModel.findOne({ email: dto.email.toLowerCase() }),
+      bcrypt.hash(dto.password, 10),
+    ]);
+
     if (existing) {
       throw new ConflictException('Email already registered');
     }
 
     const userId = `usr_${uuidv4()}`;
-    const passwordHash = await bcrypt.hash(dto.password, 10);
 
     const account = await this.authAccountModel.create({
       user_id: userId,
@@ -62,27 +65,27 @@ export class AuthServiceService {
       status: AccountStatus.ACTIVE,
     });
 
-    await this.logAudit(account._id.toString(), AuthAuditAction.REGISTER, ipAddress, userAgent);
+    const accountId = account._id.toString();
+    const tokens = await this.generateTokens(accountId, account.user_id, account.email, account.role);
 
-    // 🛡️ TRANSACTIONAL OUTBOX PATTERN: Đảm bảo 100% không bao giờ mất Event khi RabbitMQ sập
-    await this.outboxService.createEvent('notification_queue', 'WELCOME_EMAIL', {
-      event: 'WELCOME_EMAIL',
-      user_id: account.user_id,
-      email: account.email,
-      full_name: dto.full_name,
-      timestamp: new Date().toISOString(),
-    });
-
-    await this.outboxService.createEvent('user_profile_queue', 'USER_REGISTERED', {
-      event: 'USER_REGISTERED',
-      user_id: account.user_id,
-      email: account.email,
-      full_name: dto.full_name,
-      timestamp: new Date().toISOString(),
-    });
-
-    const tokens = await this.generateTokens(account._id.toString(), account.user_id, account.email, account.role);
-    await this.saveRefreshToken(account._id.toString(), tokens.refresh_token, ipAddress);
+    await Promise.all([
+      this.logAudit(accountId, AuthAuditAction.REGISTER, ipAddress, userAgent),
+      this.saveRefreshToken(accountId, tokens.refresh_token, ipAddress),
+      this.outboxService.createEvent('notification_queue', 'WELCOME_EMAIL', {
+        event: 'WELCOME_EMAIL',
+        user_id: account.user_id,
+        email: account.email,
+        full_name: dto.full_name,
+        timestamp: new Date().toISOString(),
+      }),
+      this.outboxService.createEvent('user_profile_queue', 'USER_REGISTERED', {
+        event: 'USER_REGISTERED',
+        user_id: account.user_id,
+        email: account.email,
+        full_name: dto.full_name,
+        timestamp: new Date().toISOString(),
+      }),
+    ]);
 
     return {
       user: {
