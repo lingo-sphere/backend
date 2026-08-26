@@ -67,39 +67,14 @@ export class AuthServiceService {
       throw new ConflictException('Email đã được đăng ký trong hệ thống');
     }
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    const token = uuidv4();
-    const frontendUrl = this.configService.get<string>('FRONTEND_URL');
-    const verificationUrl = `${frontendUrl}/verify-email?token=${token}&email=${encodeURIComponent(email)}`;
-
-    const pendingData: PendingRegistrationData = {
+    return this.sendVerificationOtp({
       email,
       password_hash: passwordHash,
       full_name: dto.full_name,
       role: dto.role,
-      otp,
-      token,
-    };
-
-    await Promise.all([
-      this.redisService.set(`register_pending:${email}`, JSON.stringify(pendingData), 300),
-      this.redisService.set(`register_token:${token}`, email, 900),
-      this.outboxService.createEvent('notification_queue', 'OTP_VERIFICATION', {
-        event: 'OTP_VERIFICATION',
-        email,
-        full_name: dto.full_name,
-        otp,
-        expire_minutes: 5,
-        verification_url: verificationUrl,
-        timestamp: new Date().toISOString(),
-      }),
-    ]);
-
-    return {
-      message: 'Mã OTP và liên kết kích hoạt đã được gửi tới email của bạn. Vui lòng kiểm tra hộp thư.',
-      email,
-      expire_minutes: 5,
-    };
+      otp: '',
+      token: '',
+    });
   }
 
   async verifyEmailOtp(dto: VerifyEmailOtpDto, ipAddress?: string, userAgent?: string) {
@@ -159,23 +134,26 @@ export class AuthServiceService {
     }
 
     const cached: PendingRegistrationData = typeof cachedRaw === 'string' ? JSON.parse(cachedRaw) : cachedRaw;
-    const newOtp = Math.floor(100000 + Math.random() * 900000).toString();
-    const newToken = uuidv4();
+    return this.sendVerificationOtp(cached);
+  }
 
-    cached.otp = newOtp;
-    cached.token = newToken;
+  private async sendVerificationOtp(data: PendingRegistrationData) {
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const token = uuidv4();
+    const frontendUrl = this.configService.get<string>('FRONTEND_URL') || process.env.FRONTEND_URL || 'http://localhost:5174';
+    const verificationUrl = `${frontendUrl}/verify-email?token=${token}&email=${encodeURIComponent(data.email)}`;
 
-    const frontendUrl = this.configService.get<string>('FRONTEND_URL');
-    const verificationUrl = `${frontendUrl}/verify-email?token=${newToken}&email=${encodeURIComponent(email)}`;
+    data.otp = otp;
+    data.token = token;
 
     await Promise.all([
-      this.redisService.set(`register_pending:${email}`, JSON.stringify(cached), 300),
-      this.redisService.set(`register_token:${newToken}`, email, 900),
+      this.redisService.set(`register_pending:${data.email}`, JSON.stringify(data), 300),
+      this.redisService.set(`register_token:${token}`, data.email, 900),
       this.outboxService.createEvent('notification_queue', 'OTP_VERIFICATION', {
         event: 'OTP_VERIFICATION',
-        email,
-        full_name: cached.full_name,
-        otp: newOtp,
+        email: data.email,
+        full_name: data.full_name,
+        otp,
         expire_minutes: 5,
         verification_url: verificationUrl,
         timestamp: new Date().toISOString(),
@@ -183,8 +161,8 @@ export class AuthServiceService {
     ]);
 
     return {
-      message: 'Mã OTP mới và liên kết kích hoạt đã được gửi tới email của bạn.',
-      email,
+      message: 'Mã OTP và liên kết kích hoạt đã được gửi tới email của bạn. Vui lòng kiểm tra hộp thư.',
+      email: data.email,
       expire_minutes: 5,
     };
   }
