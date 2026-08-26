@@ -8,7 +8,7 @@
   "variable": [
     {
       "key": "base_url",
-      "value": "http://localhost:8080/api/v1",
+      "value": "http://localhost:8080",
       "type": "string"
     },
     {
@@ -7277,6 +7277,43 @@
     {
       "name": "10. AI Intelligence, Chat Tutor & RAG Engine (AI Service)",
       "item": [
+        {
+          "name": "10.0 Trò Chuyện Trực Tiếp Với Gia Sư AI (Chat with AI Tutor - Google Gemini Flash Lite)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/ai/chat",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "ai",
+                "chat"
+              ]
+            },
+            "description": "Endpoint gửi tin nhắn hội thoại trực tiếp tới Gia sư AI LingoSphere (tích hợp Google Gemini 3.1 Flash Lite với fallback Ollama), hỗ trợ kèm ngữ cảnh hội thoại đa lượt (multi-turn history).",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"message\": \"Hãy giải thích cho tôi cấu trúc câu điều kiện loại 3 kèm 3 ví dụ dễ hiểu.\",\n  \"history\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
         {
           "name": "10.1 Sinh Nội Dung Văn Bản Bằng AI (Generate AI Text)",
           "request": {
