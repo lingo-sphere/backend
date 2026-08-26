@@ -69,7 +69,7 @@ export class AuthServiceService {
 
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
     const token = uuidv4();
-    const frontendUrl = this.configService.get<string>('FRONTEND_URL') || process.env.FRONTEND_URL || 'http://localhost:5174';
+    const frontendUrl = this.configService.get<string>('FRONTEND_URL');
     const verificationUrl = `${frontendUrl}/verify-email?token=${token}&email=${encodeURIComponent(email)}`;
 
     const pendingData: PendingRegistrationData = {
@@ -165,7 +165,7 @@ export class AuthServiceService {
     cached.otp = newOtp;
     cached.token = newToken;
 
-    const frontendUrl = this.configService.get<string>('FRONTEND_URL') || 'http://localhost:5174';
+    const frontendUrl = this.configService.get<string>('FRONTEND_URL');
     const verificationUrl = `${frontendUrl}/verify-email?token=${newToken}&email=${encodeURIComponent(email)}`;
 
     await Promise.all([
@@ -200,6 +200,7 @@ export class AuthServiceService {
     const account = await this.authAccountModel.create({
       user_id: userId,
       email: data.email,
+      full_name: data.full_name,
       password_hash: data.password_hash,
       role: data.role,
       status: AccountStatus.ACTIVE,
@@ -401,7 +402,7 @@ export class AuthServiceService {
         event: 'FORGOT_PASSWORD',
         user_id: account.user_id,
         email: account.email,
-        full_name: account.email.split('@')[0],
+        full_name: account.full_name,
         otp,
         expire_minutes: 5,
         timestamp: new Date().toISOString(),
