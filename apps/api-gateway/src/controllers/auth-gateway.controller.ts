@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Headers, Param, Post, Req, Res } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { Request, Response } from 'express';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
@@ -12,7 +13,23 @@ interface AuthResponsePayload {
 
 @Controller('auth')
 export class AuthGatewayController {
-  constructor(private readonly apiGatewayService: ApiGatewayService) {}
+  constructor(
+    private readonly apiGatewayService: ApiGatewayService,
+    private readonly jwtService: JwtService,
+  ) {}
+
+  private setRefreshTokenCookie(res: Response, token?: string) {
+    if (!token) return;
+    const exp = this.jwtService.decode<{ exp?: number }>(token)?.exp;
+    const maxAge = exp ? exp * 1000 - Date.now() : 7 * 24 * 60 * 60 * 1000;
+
+    res.cookie('refresh_token', token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      maxAge: maxAge > 0 ? maxAge : 7 * 24 * 60 * 60 * 1000,
+    });
+  }
 
   @Public()
   @ResponseMessage('Đăng ký tài khoản thành công')
@@ -23,14 +40,7 @@ export class AuthGatewayController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/register', body, headers)) as AuthResponsePayload;
-    if (result && result.refresh_token) {
-      res.cookie('refresh_token', result.refresh_token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 7 * 24 * 60 * 60 * 1000,
-      });
-    }
+    this.setRefreshTokenCookie(res, result?.refresh_token);
     return result;
   }
 
@@ -43,14 +53,7 @@ export class AuthGatewayController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/login', body, headers)) as AuthResponsePayload;
-    if (result && result.refresh_token) {
-      res.cookie('refresh_token', result.refresh_token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 7 * 24 * 60 * 60 * 1000,
-      });
-    }
+    this.setRefreshTokenCookie(res, result?.refresh_token);
     return result;
   }
 
@@ -63,16 +66,9 @@ export class AuthGatewayController {
     @Headers() headers: IncomingHttpHeaders,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const refreshToken = req.cookies?.refresh_token || body?.refresh_token;
+    const refreshToken = req.cookies?.refresh_token;
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/refresh-token', { refresh_token: refreshToken }, headers)) as AuthResponsePayload;
-    if (result && result.refresh_token) {
-      res.cookie('refresh_token', result.refresh_token, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 7 * 24 * 60 * 60 * 1000,
-      });
-    }
+    this.setRefreshTokenCookie(res, result?.refresh_token);
     return result;
   }
 
@@ -85,7 +81,7 @@ export class AuthGatewayController {
     @Headers() headers: IncomingHttpHeaders,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const refreshToken = req.cookies?.refresh_token || body?.refresh_token;
+    const refreshToken = req.cookies?.refresh_token;
     const result = await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/logout', { refresh_token: refreshToken }, headers);
     res.clearCookie('refresh_token');
     return result;
