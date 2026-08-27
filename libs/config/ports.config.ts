@@ -215,6 +215,10 @@ export const AI_SERVICE_CONFIG = () => ({
         model: process.env.GEMINI_MODEL,
         provider: process.env.AI_PROVIDER,
     },
+    groq: {
+        apiKey: process.env.GROQ_API_KEY,
+        model: process.env.GROQ_MODEL,
+    },
     redis: {
         host: process.env.REDIS_HOST,
         port: parseInt(process.env.REDIS_PORT, 10),
