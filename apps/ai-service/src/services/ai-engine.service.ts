@@ -79,10 +79,10 @@ export class AiEngineService {
     this.baseUrl = this.configService.getOrThrow<string>('ollama.baseUrl');
     this.defaultModel = this.configService.getOrThrow<string>('ollama.model');
     this.geminiApiKey = this.configService.get<string>('gemini.apiKey');
-    this.geminiModel = this.configService.get<string>('gemini.model') || 'gemini-3.1-flash-lite';
-    this.aiProvider = this.configService.get<string>('gemini.provider') || 'gemini';
+    this.geminiModel = this.configService.get<string>('gemini.model');
+    this.aiProvider = this.configService.get<string>('gemini.provider');
     this.groqApiKey = this.configService.get<string>('groq.apiKey');
-    this.groqModel = this.configService.get<string>('groq.model') || 'llama-3.3-70b-versatile';
+    this.groqModel = this.configService.get<string>('groq.model');
     this.logger.log(`🤖 AI Engine Initialized: Provider [${this.aiProvider}] | Gemini [${this.geminiModel}] | Groq [${this.groqModel}]`);
   }
 
