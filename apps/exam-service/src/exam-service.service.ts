@@ -40,14 +40,27 @@ export class ExamServiceService {
   ) {}
 
   async createExam(dto: CreateToeicExamDto) {
-    const { code } = dto;
+    const { title, code, description, exam_type, skills_enabled, release_year, exam_series, is_official, listening_duration_minutes, reading_duration_minutes, duration_minutes, total_questions, target_score, thumbnail_url } = dto;
     const existing = await this.examModel.findOne({ code });
     if (existing) {
       throw new ConflictException(`Mã đề thi "${code}" đã tồn tại.`);
     }
 
     return this.examModel.create({
-      ...dto,
+      title,
+      code,
+      description,
+      exam_type,
+      skills_enabled,
+      release_year,
+      exam_series,
+      is_official,
+      listening_duration_minutes,
+      reading_duration_minutes,
+      duration_minutes,
+      total_questions,
+      target_score,
+      thumbnail_url,
       is_published: true,
     });
   }
@@ -81,7 +94,21 @@ export class ExamServiceService {
 
   @ValidateObjectId()
   async updateExam(id: string, dto: UpdateToeicExamDto) {
-    const updated = await this.examModel.findByIdAndUpdate(id, { $set: dto }, { new: true });
+    const { title, description, exam_type, target_score, is_published, thumbnail_url } = dto;
+    const updated = await this.examModel.findByIdAndUpdate(
+      id,
+      {
+        $set: {
+          title,
+          description,
+          exam_type,
+          target_score,
+          is_published,
+          thumbnail_url,
+        },
+      },
+      { new: true },
+    );
     if (!updated) {
       throw new NotFoundException(`Không tìm thấy đề thi cho ID: ${id}`);
     }
@@ -97,12 +124,26 @@ export class ExamServiceService {
   }
 
   async createPart(dto: CreateToeicPartDto) {
-    const { part_number } = dto;
+    const { part_number, section, name_en, name_vi, description_en, description_vi, question_type, standard_question_count, has_audio, has_image, has_passage, display_order } = dto;
     const existing = await this.partModel.findOne({ part_number });
     if (existing) {
       throw new ConflictException(`Part số ${part_number} đã tồn tại.`);
     }
-    return this.partModel.create(dto);
+    return this.partModel.create({
+      part_number,
+      section,
+      name_en,
+      name_vi,
+      description_en,
+      description_vi,
+      question_type,
+      standard_question_count,
+      has_audio,
+      has_image,
+      has_passage,
+      display_order: display_order || 0,
+      is_active: true,
+    });
   }
 
   async getAllParts() {
@@ -110,14 +151,42 @@ export class ExamServiceService {
   }
 
   async createPassage(dto: CreateToeicPassageDto) {
-    return this.passageModel.create(dto);
+    const { part_id, passage_type, title, content_en, content_vi, transcript_en, transcript_vi, audio_media_id, image_media_id, question_count } = dto;
+    return this.passageModel.create({
+      part_id,
+      passage_type,
+      title,
+      content_en,
+      content_vi,
+      transcript_en,
+      transcript_vi,
+      audio_media_id,
+      image_media_id,
+      question_count,
+    });
   }
 
   async createQuestion(dto: CreateToeicQuestionDto) {
-    const { correct_option } = dto;
+    const { part_id, part_number, question_type, question_text_en, question_text_vi, instruction_en, options, correct_option, explanation_en, explanation_vi, difficulty_level, skill_type, topic_id, grammar_point_id, lexical_item_ids, audio_media_id, image_media_id, passage_id } = dto;
     return this.questionModel.create({
-      ...dto,
+      part_id,
+      part_number,
+      question_type,
+      question_text_en,
+      question_text_vi,
+      instruction_en,
+      options,
       correct_option: correct_option.trim().toUpperCase(),
+      explanation_en,
+      explanation_vi,
+      difficulty_level,
+      skill_type,
+      topic_id,
+      grammar_point_id,
+      lexical_item_ids,
+      audio_media_id,
+      image_media_id,
+      passage_id,
     });
   }
 
@@ -203,6 +272,7 @@ export class ExamServiceService {
 
   @ValidateObjectId()
   async startExamAttempt(examId: string, userId: string, dto?: StartExamAttemptDto) {
+    const { attempt_type, target_part, target_parts } = dto || {};
     const exam = await this.examModel.findById(examId);
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${examId}`);
@@ -213,9 +283,9 @@ export class ExamServiceService {
       user_id: userId,
       status: AttemptStatus.IN_PROGRESS,
       started_at: new Date(),
-      attempt_type: dto?.attempt_type || AttemptType.FULL_TEST,
-      target_part: dto?.target_part,
-      target_parts: dto?.target_parts || [],
+      attempt_type: attempt_type || AttemptType.FULL_TEST,
+      target_part,
+      target_parts: target_parts || [],
     });
 
     const structure = await this.getExamStructure(examId);

@@ -85,10 +85,22 @@ export class PracticeServiceService {
   }
 
   async createPracticeSet(dto: CreatePracticeSetDto, creatorId?: string) {
+    const { name, name_vi, description, description_vi, set_type, domain, toeic_skill, difficulty_level, cefr_level, tags } = dto;
     return this.setModel.create({
-      ...dto,
+      name,
+      name_vi,
+      description,
+      description_vi,
+      set_type,
+      domain,
+      toeic_skill,
+      difficulty_level,
+      cefr_level,
+      tags: tags || [],
+      total_questions: 0,
       creator_id: creatorId,
       creator_type: creatorId ? 'USER' : 'SYSTEM',
+      visibility: 'PUBLISHED',
     });
   }
 
@@ -110,14 +122,30 @@ export class PracticeServiceService {
   }
 
   async createPracticeQuestion(dto: CreatePracticeQuestionDto, creatorId?: string) {
+    const { set_id, question_type, domain, question_text_en, question_text_vi, instruction_en, instruction_vi, media_id, media_type, question_data, difficulty_level, cefr_level, lexical_item_id, grammar_point_id, topic_id, ipa_symbol_id } = dto;
     const question = await this.questionModel.create({
-      ...dto,
+      set_id,
+      question_type,
+      domain,
+      question_text_en,
+      question_text_vi,
+      instruction_en,
+      instruction_vi,
+      media_id,
+      media_type,
+      question_data,
+      difficulty_level,
+      cefr_level,
+      lexical_item_id,
+      grammar_point_id,
+      topic_id,
+      ipa_symbol_id,
       creator_id: creatorId,
       status: 'PUBLISHED',
     });
 
-    if (dto.set_id) {
-      await this.setModel.findByIdAndUpdate(dto.set_id, {
+    if (set_id) {
+      await this.setModel.findByIdAndUpdate(set_id, {
         $inc: { total_questions: 1 },
       });
     }
@@ -300,8 +328,18 @@ export class PracticeServiceService {
   }
 
   async createListeningExercise(dto: CreateListeningExerciseDto, creatorId?: string) {
+    const { title, title_vi, description, media_id, media_type, duration_seconds, transcript, toeic_part, difficulty_level, target_lexical_item_ids } = dto;
     return this.listeningModel.create({
-      ...dto,
+      title,
+      title_vi,
+      description,
+      media_id,
+      media_type,
+      duration_seconds,
+      transcript,
+      toeic_part,
+      difficulty_level,
+      target_lexical_item_ids: target_lexical_item_ids || [],
       creator_id: creatorId,
       status: 'PUBLISHED',
     });
@@ -324,7 +362,16 @@ export class PracticeServiceService {
   }
 
   async createTranscriptSegment(dto: CreateTranscriptSegmentDto) {
-    return this.segmentModel.create(dto);
+    const { exercise_id, segment_index, start_time, end_time, text_en, text_vi, speaker } = dto;
+    return this.segmentModel.create({
+      exercise_id,
+      segment_index,
+      start_time,
+      end_time,
+      text_en,
+      text_vi,
+      speaker: speaker || 'SPEAKER_A',
+    });
   }
 
   async submitListeningDictation(userId: string, dto: SubmitListeningDictationDto) {
@@ -398,8 +445,21 @@ export class PracticeServiceService {
   }
 
   async createSpeakingExercise(dto: CreateSpeakingExerciseDto, creatorId?: string) {
+    const { title, title_vi, description, exercise_type, prompt_text_en, prompt_text_vi, prompt_media_id, reference_media_id, source_text, target_lexical_item_ids, expected_keywords, preparation_time_seconds, response_time_seconds } = dto;
     return this.speakingModel.create({
-      ...dto,
+      title,
+      title_vi,
+      description,
+      exercise_type,
+      prompt_text_en,
+      prompt_text_vi,
+      prompt_media_id,
+      reference_media_id,
+      source_text,
+      target_lexical_item_ids: target_lexical_item_ids || [],
+      expected_keywords: expected_keywords || [],
+      preparation_time_seconds: preparation_time_seconds || 0,
+      response_time_seconds: response_time_seconds || 0,
       created_by: creatorId,
       status: 'PUBLISHED',
     });
@@ -453,8 +513,21 @@ export class PracticeServiceService {
   }
 
   async createWritingExercise(dto: CreateWritingExerciseDto, creatorId?: string) {
+    const { title, title_vi, description, exercise_type, writing_level, prompt_en, prompt_vi, instructions, reference_media_id, expected_answer, keywords, min_words, max_words } = dto;
     return this.writingModel.create({
-      ...dto,
+      title,
+      title_vi,
+      description,
+      exercise_type,
+      writing_level,
+      prompt_en,
+      prompt_vi,
+      instructions,
+      reference_media_id,
+      expected_answer,
+      keywords: keywords || [],
+      min_words: min_words || 0,
+      max_words: max_words || 0,
       created_by: creatorId,
       status: 'PUBLISHED',
     });

@@ -98,7 +98,24 @@ export class CourseServiceService {
 
   @ValidateObjectId()
   async updateCourse(id: string, dto: UpdateCourseDto) {
-    const updated = await this.courseModel.findByIdAndUpdate(id, { $set: dto }, { new: true });
+    const { title, description, thumbnail_url, category, skills, level, price, pre_test_exam_id, final_test_exam_id } = dto;
+    const updated = await this.courseModel.findByIdAndUpdate(
+      id,
+      {
+        $set: {
+          title,
+          description,
+          thumbnail_url,
+          category,
+          skills,
+          level,
+          price,
+          pre_test_exam_id,
+          final_test_exam_id,
+        },
+      },
+      { new: true },
+    );
     if (!updated) {
       throw new NotFoundException(`Không tìm thấy khóa học cho ID: ${id}`);
     }
@@ -210,7 +227,21 @@ export class CourseServiceService {
 
   @ValidateObjectId()
   async updateLesson(lessonId: string, dto: UpdateLessonDto) {
-    const updated = await this.courseLessonModel.findByIdAndUpdate(lessonId, { $set: dto }, { new: true });
+    const { title, video_url, content_html, exam_id, duration_seconds, order_index } = dto;
+    const updated = await this.courseLessonModel.findByIdAndUpdate(
+      lessonId,
+      {
+        $set: {
+          title,
+          video_url,
+          content_html,
+          exam_id,
+          duration_seconds,
+          order_index,
+        },
+      },
+      { new: true },
+    );
     if (!updated) {
       throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
     }
@@ -343,12 +374,13 @@ export class CourseServiceService {
 
   @ValidateObjectId()
   async completeLesson(lessonId: string, userId: string, dto?: CompleteLessonDto) {
+    const { time_spent_seconds } = dto || {};
     const lesson = await this.courseLessonModel.findById(lessonId);
     if (!lesson) {
       throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
     }
 
-    const timeSpent = dto?.time_spent_seconds || lesson.duration_seconds || 60;
+    const timeSpent = time_spent_seconds || lesson.duration_seconds || 60;
 
     const eventPayload = {
       event: 'LESSON_COMPLETED',

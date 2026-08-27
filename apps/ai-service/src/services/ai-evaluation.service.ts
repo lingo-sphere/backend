@@ -30,19 +30,20 @@ export class AiEvaluationService {
   ) {}
 
   async evaluateSubmission(dto: EvaluateSubmissionDto, userId: string) {
-    // 1. Kiểm tra Quota
+    const { source_service, source_type, source_id, evaluation_type, input_data } = dto;
+    const { task_prompt, question_context, student_submission, audio_transcription, student_answers, target_band } = input_data || {};
+
     const quotaCheck = await this.aiQuotaService.checkAndDeductQuota(
       userId,
       'EVALUATION',
       0.003,
-      dto.source_service,
-      dto.source_id,
+      source_service,
+      source_id,
     );
 
-    // 2. Kiểm tra Cache
     const cached = await this.aiCacheService.getCachedResponse(AiCacheType.EVALUATION, {
-      type: dto.evaluation_type,
-      input: dto.input_data,
+      type: evaluation_type,
+      input: input_data,
     });
 
     if (cached) {
@@ -50,11 +51,11 @@ export class AiEvaluationService {
         user_id: userId,
         is_premium_at_time: quotaCheck.isPremium,
         plan_type_at_time: quotaCheck.planType,
-        source_service: dto.source_service,
-        source_type: dto.source_type,
-        source_id: dto.source_id,
-        evaluation_type: dto.evaluation_type,
-        input_data: dto.input_data,
+        source_service,
+        source_type,
+        source_id,
+        evaluation_type,
+        input_data,
         output_data: cached,
         is_cached: true,
         status: AiEvaluationStatus.COMPLETED,
@@ -62,7 +63,6 @@ export class AiEvaluationService {
       return doc;
     }
 
-    // 3. Xây dựng Prompt chấm bài chuyên sâu
     const systemPrompt = `Bạn là chuyên gia khảo thí Tiếng Anh TOEIC & IELTS hàng đầu của LingoSphere Academy.
 Nhiệm vụ của bạn là đánh giá bài làm của học viên theo tiêu chuẩn quốc tế và trả về kết quả định dạng JSON thuần túy (không thêm văn bản ngoài markdown json block).
 
@@ -89,14 +89,14 @@ Cấu trúc JSON đầu ra bắt buộc:
   "detailed_feedback": "Lời nhận xét chi tiết dành cho học viên..."
 }`;
 
+    const studentContent = student_submission || audio_transcription || JSON.stringify(student_answers || '');
     const userPrompt = `Đánh giá bài làm sau:
-- Thể loại: ${dto.evaluation_type}
-- Đề bài: ${dto.input_data.task_prompt || dto.input_data.question_context || 'Không có đề bài cụ thể'}
+- Thể loại: ${evaluation_type}
+- Đề bài: ${task_prompt || question_context || 'Không có đề bài cụ thể'}
 - Bài làm của học sinh:
-${dto.input_data.student_submission || dto.input_data.audio_transcription || JSON.stringify(dto.input_data.student_answers || '')}
-- Mục tiêu điểm: ${dto.input_data.target_band || 'TOEIC 750+'}`;
+${studentContent}
+- Mục tiêu điểm: ${target_band || 'TOEIC 750+'}`;
 
-    // 4. Gọi LLM
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
 
     const outputData = completion.json || {
@@ -105,16 +105,15 @@ ${dto.input_data.student_submission || dto.input_data.audio_transcription || JSO
       detailed_feedback: completion.text || 'Bài làm đạt yêu cầu cơ bản, cần rèn luyện thêm ngữ pháp.',
     };
 
-    // 5. Lưu vào MongoDB
     const evalDoc = await this.evaluationModel.create({
       user_id: userId,
       is_premium_at_time: quotaCheck.isPremium,
       plan_type_at_time: quotaCheck.planType,
-      source_service: dto.source_service,
-      source_type: dto.source_type,
-      source_id: dto.source_id,
-      evaluation_type: dto.evaluation_type,
-      input_data: dto.input_data,
+      source_service,
+      source_type,
+      source_id,
+      evaluation_type,
+      input_data,
       output_data: outputData,
       model_id: completion.model,
       tokens_used: completion.tokens_used,
@@ -126,13 +125,12 @@ ${dto.input_data.student_submission || dto.input_data.audio_transcription || JSO
       error_message: completion.error,
     });
 
-    // 6. Ghi Usage Log
     await this.usageLogModel.create({
       user_id: userId,
       request_id: `eval_${uuidv4()}`,
       is_premium_at_time: quotaCheck.isPremium,
       plan_type_at_time: quotaCheck.planType,
-      service_type: dto.source_service,
+      service_type: source_service,
       model_id: completion.model,
       request_prompt: userPrompt,
       request_tokens: completion.input_tokens,
@@ -144,11 +142,10 @@ ${dto.input_data.student_submission || dto.input_data.audio_transcription || JSO
       status: completion.success ? 'SUCCESS' : 'FAILED',
     });
 
-    // 7. Lưu Cache nếu thành công
     if (completion.success && outputData) {
       await this.aiCacheService.setCachedResponse(
         AiCacheType.EVALUATION,
-        { type: dto.evaluation_type, input: dto.input_data },
+        { type: evaluation_type, input: input_data },
         outputData,
         86400,
       );
@@ -173,10 +170,8 @@ ${dto.input_data.student_submission || dto.input_data.audio_transcription || JSO
     };
   }
 
-  // =========================================================================
-  // 2. AI GIẢI THÍCH LỖI SAI SAU BÀI TEST (POST-MINI & FINAL TEST)
-  // =========================================================================
   async explainTestErrors(dto: ExplainTestErrorsDto, userId: string) {
+    const { test_title, test_type, wrong_questions } = dto;
     const systemPrompt = `Bạn là trợ lý AI sư phạm tiếng Anh cao cấp của LingoSphere.
 Nhiệm vụ của bạn là phân tích sâu từng câu hỏi mà học viên làm sai trong bài kiểm tra, chỉ ra đáp án đúng, giải thích cặn kẽ tại sao sai, bẫy ngữ pháp/từ vựng ở đâu và đưa ra lời khuyên ôn tập ngắn gọn.
 Trả về định dạng JSON thuần túy theo cấu trúc:
@@ -197,8 +192,7 @@ Trả về định dạng JSON thuần túy theo cấu trúc:
   ]
 }`;
 
-    const userPrompt = `Hãy giải thích chi tiết các câu sai trong bài kiểm tra "${dto.test_title}" (Loại: ${dto.test_type || 'TEST'}):
-${JSON.stringify(dto.wrong_questions, null, 2)}`;
+    const userPrompt = `Hãy giải thích chi tiết các câu sai trong bài kiểm tra "${test_title}" (Loại: ${test_type || 'TEST'}):\n${JSON.stringify(wrong_questions, null, 2)}`;
 
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
     return (
@@ -210,9 +204,6 @@ ${JSON.stringify(dto.wrong_questions, null, 2)}`;
     );
   }
 
-  // =========================================================================
-  // 3. AI GỢI Ý CHỦ ĐỀ NHẬT KÝ TIẾNG ANH THEO NGÀY (DAILY JOURNAL PROMPT)
-  // =========================================================================
   async generateDailyJournalPrompt() {
     const systemPrompt = `Bạn là chuyên gia khơi gợi cảm hứng viết tiếng Anh hàng ngày (Daily English Journaling Coach).
 Hãy tạo 1 chủ đề viết nhật ký tiếng Anh thú vị cho ngày hôm nay, phù hợp cho người học từ trình độ cơ bản đến trung cấp.
@@ -256,18 +247,15 @@ Trả về định dạng JSON thuần túy:
     );
   }
 
-  // =========================================================================
-  // 4. AI HỖ TRỢ GIÁO VIÊN TẠO NHANH CÂU HỎI TRẮC NGHIỆM (TEACHER QUIZ GENERATOR)
-  // =========================================================================
   async generateQuizForTeacher(dto: TeacherGenerateQuizDto, userId: string) {
-
-    const questionCount = dto.question_count || 5;
+    const { question_count, cefr_level, content_or_topic } = dto;
+    const questionCount = question_count || 5;
     const systemPrompt = `Bạn là chuyên gia biên soạn đề thi tiếng Anh TOEIC chuyên nghiệp dành cho giảng viên.
 Nhiệm vụ của bạn là đọc đoạn văn hoặc chủ đề do giáo viên cung cấp, và tự động tạo ${questionCount} câu hỏi trắc nghiệm chất lượng cao kèm 4 đáp án (A, B, C, D), chỉ rõ đáp án đúng và giải thích chi tiết.
 Trả về định dạng JSON thuần túy:
 {
   "passage_summary": "Tóm tắt ngắn gọn nội dung bài đọc...",
-  "target_cefr": "${dto.cefr_level || 'B1-B2'}",
+  "target_cefr": "${cefr_level || 'B1-B2'}",
   "questions": [
     {
       "question_number": 1,
@@ -284,13 +272,13 @@ Trả về định dạng JSON thuần túy:
   ]
 }`;
 
-    const userPrompt = `Hãy tạo ${questionCount} câu hỏi trắc nghiệm từ nội dung sau:\n${dto.content_or_topic}`;
+    const userPrompt = `Hãy tạo ${questionCount} câu hỏi trắc nghiệm từ nội dung sau:\n${content_or_topic}`;
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
 
     return (
       completion.json || {
         passage_summary: 'Đoạn văn được cung cấp bởi giáo viên.',
-        target_cefr: dto.cefr_level || 'B1',
+        target_cefr: cefr_level || 'B1',
         questions: [],
         raw_output: completion.text,
       }

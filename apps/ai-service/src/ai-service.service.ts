@@ -55,7 +55,17 @@ export class AiServiceService {
   }
 
   async createModel(dto: CreateAiModelDto) {
-    return this.aiModelModel.create(dto);
+    const { model_name, provider, capabilities, pricing, default_settings, rate_limit_per_minute, is_primary } = dto;
+    return this.aiModelModel.create({
+      model_name,
+      provider,
+      capabilities,
+      pricing: pricing || {},
+      default_settings: default_settings || {},
+      rate_limit_per_minute: rate_limit_per_minute || 60,
+      is_primary: is_primary || false,
+      is_active: true,
+    });
   }
 
   async getModels() {
@@ -63,7 +73,18 @@ export class AiServiceService {
   }
 
   async createPrompt(dto: CreateAiPromptDto) {
-    return this.aiPromptModel.create(dto);
+    const { name, prompt_code, category, system_prompt, user_template, example_input, example_output, variables } = dto;
+    return this.aiPromptModel.create({
+      name,
+      prompt_code,
+      category,
+      system_prompt,
+      user_template,
+      example_input,
+      example_output,
+      variables: variables || [],
+      is_active: true,
+    });
   }
 
   async getPrompts() {

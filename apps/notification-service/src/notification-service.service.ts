@@ -210,30 +210,48 @@ export class NotificationServiceService implements OnModuleInit {
   // =========================================================================
 
   async createNotification(dto: CreateNotificationDto) {
+    const {
+      recipient_id,
+      recipient_type,
+      notification_type,
+      notification_category,
+      channels,
+      title,
+      title_vi,
+      content,
+      content_vi,
+      data,
+      action_type,
+      action_url,
+      source_service,
+      source_type,
+      source_id,
+      priority,
+    } = dto;
+
     const notif = await this.notificationModel.create({
-      recipient_id: dto.recipient_id,
-      recipient_type: dto.recipient_type || 'USER',
-      notification_type: dto.notification_type,
-      notification_category: dto.notification_category || NotificationCategory.SYSTEM,
-      channels: dto.channels || ['IN_APP'],
-      title: dto.title,
-      title_vi: dto.title_vi || dto.title,
-      content: dto.content,
-      content_vi: dto.content_vi || dto.content,
-      data: dto.data || {},
-      action_type: dto.action_type || 'NAVIGATE',
-      action_url: dto.action_url,
-      source_service: dto.source_service,
-      source_type: dto.source_type,
-      source_id: dto.source_id,
-      priority: dto.priority || 'NORMAL',
+      recipient_id,
+      recipient_type: recipient_type || 'USER',
+      notification_type,
+      notification_category: notification_category || NotificationCategory.SYSTEM,
+      channels: channels || ['IN_APP'],
+      title,
+      title_vi: title_vi || title,
+      content,
+      content_vi: content_vi || content,
+      data: data || {},
+      action_type: action_type || 'NAVIGATE',
+      action_url,
+      source_service,
+      source_type,
+      source_id,
+      priority: priority || 'NORMAL',
       is_read: false,
     });
 
-    // Log delivery
     await this.deliveryLogModel.create({
       notification_id: notif._id,
-      user_id: dto.recipient_id,
+      user_id: recipient_id,
       channel: 'IN_APP',
       status: 'DELIVERED',
     });
@@ -298,9 +316,37 @@ export class NotificationServiceService implements OnModuleInit {
   }
 
   async updateUserPreferences(userId: string, dto: UpdateUserPreferenceDto) {
+    const {
+      all_notifications_enabled,
+      marketing_enabled,
+      category_settings,
+      quiet_hours_enabled,
+      quiet_hours_start,
+      quiet_hours_end,
+      timezone,
+      disable_weekends,
+      preferred_language,
+      email_enabled,
+      push_enabled,
+    } = dto;
+
     return this.preferenceModel.findOneAndUpdate(
       { user_id: userId },
-      { $set: dto },
+      {
+        $set: {
+          all_notifications_enabled,
+          marketing_enabled,
+          category_settings,
+          quiet_hours_enabled,
+          quiet_hours_start,
+          quiet_hours_end,
+          timezone,
+          disable_weekends,
+          preferred_language,
+          email_enabled,
+          push_enabled,
+        },
+      },
       { upsert: true, new: true },
     );
   }
@@ -344,9 +390,32 @@ export class NotificationServiceService implements OnModuleInit {
   // =========================================================================
 
   async createTemplate(dto: CreateNotificationTemplateDto, adminId?: string) {
+    const {
+      name,
+      template_code,
+      notification_type,
+      notification_category,
+      title_template_en,
+      title_template_vi,
+      content_template_en,
+      content_template_vi,
+      variables,
+      default_channels,
+    } = dto;
+
     return this.templateModel.create({
-      ...dto,
+      name,
+      template_code,
+      notification_type,
+      notification_category: notification_category || 'SYSTEM',
+      title_template_en,
+      title_template_vi,
+      content_template_en,
+      content_template_vi,
+      variables: variables || [],
+      default_channels: default_channels || ['IN_APP'],
       created_by: adminId,
+      is_active: true,
     });
   }
 
@@ -355,8 +424,26 @@ export class NotificationServiceService implements OnModuleInit {
   }
 
   async createCampaign(dto: CreateCampaignDto, adminId?: string) {
+    const {
+      name,
+      description,
+      campaign_type,
+      notification_category,
+      segment_criteria,
+      template_id,
+      custom_content,
+      channels,
+    } = dto;
+
     return this.campaignModel.create({
-      ...dto,
+      name,
+      description,
+      campaign_type: campaign_type || 'ONE_TIME',
+      notification_category: notification_category || 'MARKETING',
+      segment_criteria: segment_criteria || {},
+      template_id,
+      custom_content: custom_content || {},
+      channels: channels || ['IN_APP'],
       created_by: adminId,
       status: 'READY',
     });

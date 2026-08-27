@@ -138,21 +138,28 @@ export class AuthServiceService {
   }
 
   private async sendVerificationOtp(data: PendingRegistrationData) {
+    const { email, full_name, password_hash, role } = data;
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
     const token = uuidv4();
     const frontendUrl = this.configService.get<string>('FRONTEND_URL') || process.env.FRONTEND_URL || 'http://localhost:5174';
-    const verificationUrl = `${frontendUrl}/verify-email?token=${token}&email=${encodeURIComponent(data.email)}`;
+    const verificationUrl = `${frontendUrl}/verify-email?token=${token}&email=${encodeURIComponent(email)}`;
 
-    data.otp = otp;
-    data.token = token;
+    const pendingData: PendingRegistrationData = {
+      email,
+      full_name,
+      password_hash,
+      role,
+      otp,
+      token,
+    };
 
     await Promise.all([
-      this.redisService.set(`register_pending:${data.email}`, JSON.stringify(data), 300),
-      this.redisService.set(`register_token:${token}`, data.email, 900),
+      this.redisService.set(`register_pending:${email}`, JSON.stringify(pendingData), 300),
+      this.redisService.set(`register_token:${token}`, email, 900),
       this.outboxService.createEvent('notification_queue', 'OTP_VERIFICATION', {
         event: 'OTP_VERIFICATION',
-        email: data.email,
-        full_name: data.full_name,
+        email,
+        full_name,
         otp,
         expire_minutes: 5,
         verification_url: verificationUrl,
@@ -162,13 +169,14 @@ export class AuthServiceService {
 
     return {
       message: 'Mã OTP và liên kết kích hoạt đã được gửi tới email của bạn. Vui lòng kiểm tra hộp thư.',
-      email: data.email,
+      email,
       expire_minutes: 5,
     };
   }
 
   private async completeRegistration(data: PendingRegistrationData, ipAddress?: string, userAgent?: string) {
-    const existing = await this.authAccountModel.findOne({ email: data.email });
+    const { email, full_name, password_hash, role } = data;
+    const existing = await this.authAccountModel.findOne({ email });
     if (existing) {
       throw new ConflictException('Tài khoản này đã được kích hoạt trước đó');
     }
@@ -177,10 +185,10 @@ export class AuthServiceService {
 
     const account = await this.authAccountModel.create({
       user_id: userId,
-      email: data.email,
-      full_name: data.full_name,
-      password_hash: data.password_hash,
-      role: data.role,
+      email,
+      full_name,
+      password_hash,
+      role,
       status: AccountStatus.ACTIVE,
     });
 
@@ -194,14 +202,14 @@ export class AuthServiceService {
         event: 'WELCOME_EMAIL',
         user_id: account.user_id,
         email: account.email,
-        full_name: data.full_name,
+        full_name,
         timestamp: new Date().toISOString(),
       }),
       this.outboxService.createEvent('user_profile_queue', 'USER_REGISTERED', {
         event: 'USER_REGISTERED',
         user_id: account.user_id,
         email: account.email,
-        full_name: data.full_name,
+        full_name,
         timestamp: new Date().toISOString(),
       }),
     ]);
@@ -231,7 +239,8 @@ export class AuthServiceService {
   }
 
   async login(user: any, ipAddress?: string, userAgent?: string) {
-    const account = await this.authAccountModel.findById(user._id);
+    const { _id } = user;
+    const account = await this.authAccountModel.findById(_id);
     if (!account || account.status === AccountStatus.BLOCKED) {
       throw new UnauthorizedException('Account is blocked or invalid');
     }

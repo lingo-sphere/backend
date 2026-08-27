@@ -18,7 +18,7 @@ export class RbacService {
   ) {}
 
   async createPermission(dto: CreatePermissionDto) {
-    const { api_path, method, module } = dto;
+    const { name, api_path, method, module, description } = dto;
     const cleanMethod = method.toUpperCase();
     const cleanModule = module.toUpperCase();
 
@@ -31,9 +31,11 @@ export class RbacService {
     }
 
     return this.permissionModel.create({
-      ...dto,
+      name,
+      api_path,
       method: cleanMethod,
       module: cleanModule,
+      description,
     });
   }
 
@@ -52,14 +54,16 @@ export class RbacService {
 
   @ValidateObjectId()
   async updatePermission(id: string, dto: UpdatePermissionDto) {
-    const { method, module } = dto;
+    const { name, api_path, method, module, description } = dto;
     const updated = await this.permissionModel.findByIdAndUpdate(
       id,
       {
         $set: {
-          ...dto,
+          name,
+          api_path,
           method: method ? method.toUpperCase() : undefined,
           module: module ? module.toUpperCase() : undefined,
+          description,
         },
       },
       { new: true },
@@ -75,7 +79,7 @@ export class RbacService {
   }
 
   async createRole(dto: CreateRoleDto) {
-    const { name, is_active } = dto;
+    const { name, description, is_active, permissions } = dto;
     const cleanName = name.toUpperCase();
 
     const existing = await this.roleModel.findOne({ name: cleanName });
@@ -84,9 +88,10 @@ export class RbacService {
     }
 
     return this.roleModel.create({
-      ...dto,
       name: cleanName,
+      description,
       is_active: is_active !== undefined ? is_active : true,
+      permissions,
     });
   }
 

@@ -103,16 +103,17 @@ Dựa vào thông tin điểm mạnh/yếu của học viên, hãy đề xuất 
   }
 
   async actionRecommendation(id: string, userId: string, dto: ActionRecommendationDto) {
+    const { user_feedback } = dto;
     const doc = await this.recommendationModel.findOne({ _id: id, user_id: userId });
     if (!doc) {
       throw new NotFoundException(`Không tìm thấy gợi ý học tập cho ID: ${id}`);
     }
 
-    doc.user_feedback = dto.user_feedback;
-    if (dto.user_feedback === 'COMPLETED') {
+    doc.user_feedback = user_feedback;
+    if (user_feedback === 'COMPLETED') {
       doc.status = AiRecommendationStatus.COMPLETED;
       doc.completed_at = new Date();
-    } else if (dto.user_feedback === 'DISMISSED') {
+    } else if (user_feedback === 'DISMISSED') {
       doc.status = AiRecommendationStatus.DISMISSED;
     } else {
       doc.status = AiRecommendationStatus.SHOWN;

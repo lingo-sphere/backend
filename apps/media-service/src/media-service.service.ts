@@ -61,11 +61,22 @@ export class MediaServiceService {
       throw new BadRequestException('Vui lòng chọn file để tải lên');
     }
 
+    const {
+      media_owner_type,
+      content_type: customContentType,
+      user_content_type,
+      content_id,
+      meaning_index,
+      alt_text_en,
+      alt_text_vi,
+      source_context,
+    } = dto || {};
+
     const startTime = Date.now();
     await this.checkStorageQuota(file.size, userId);
 
-    const ownerType = dto?.media_owner_type || (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
-    const contentType = dto?.content_type || this.detectContentType(file.mimetype);
+    const ownerType = media_owner_type || (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
+    const contentType = customContentType || this.detectContentType(file.mimetype);
     const sanitizedFilename = file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
     const storageKey = `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}_${sanitizedFilename}`;
 
@@ -111,11 +122,11 @@ export class MediaServiceService {
       media_owner_type: ownerType,
       content_type: contentType,
       user_id: userId,
-      user_content_type: dto?.user_content_type,
-      content_id: dto?.content_id,
-      meaning_index: dto?.meaning_index,
-      alt_text_en: dto?.alt_text_en,
-      alt_text_vi: dto?.alt_text_vi,
+      user_content_type,
+      content_id,
+      meaning_index,
+      alt_text_en,
+      alt_text_vi,
       is_active: true,
       is_verified: true,
     });
@@ -128,7 +139,7 @@ export class MediaServiceService {
       storage_key: storageKey,
       upload_method: 'DIRECT',
       media_owner_type: ownerType,
-      source_context: dto?.source_context,
+      source_context,
       status: 'SUCCESS',
       upload_duration_ms: Date.now() - startTime,
     });
@@ -235,7 +246,7 @@ export class MediaServiceService {
   }
 
   async createAudioPronunciation(dto: CreateAudioPronunciationDto, userId?: string) {
-    const { source_type, source_id, voice_type } = dto;
+    const { source_type, source_id, text, ipa_notation, language_code, voice_id, voice_type, speed, pitch, media_file_id } = dto;
     const existing = await this.pronunciationModel.findOne({
       source_type,
       source_id,
@@ -243,12 +254,27 @@ export class MediaServiceService {
     });
 
     if (existing) {
-      Object.assign(existing, dto);
+      existing.text = text;
+      existing.ipa_notation = ipa_notation;
+      existing.language_code = language_code;
+      existing.voice_id = voice_id;
+      existing.speed = speed;
+      existing.pitch = pitch;
+      existing.media_file_id = media_file_id;
       return existing.save();
     }
 
     return this.pronunciationModel.create({
-      ...dto,
+      source_type,
+      source_id,
+      text,
+      ipa_notation,
+      language_code,
+      voice_id,
+      voice_type: voice_type || 'US',
+      speed,
+      pitch,
+      media_file_id,
       generated_by: userId,
     });
   }
@@ -280,9 +306,17 @@ export class MediaServiceService {
   }
 
   async createCollection(dto: CreateMediaCollectionDto, userId?: string) {
+    const { name, description, collection_type, reference_id, cover_media_id, is_public, tags } = dto;
     return this.collectionModel.create({
-      ...dto,
+      name,
+      description,
+      collection_type,
+      reference_id,
+      cover_media_id,
+      is_public: is_public !== undefined ? is_public : true,
+      tags: tags || [],
       created_by: userId,
+      is_active: true,
     });
   }
 

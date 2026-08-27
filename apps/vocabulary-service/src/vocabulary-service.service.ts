@@ -142,7 +142,18 @@ export class VocabularyServiceService {
   }
 
   async createIpaSymbol(dto: CreateIpaSymbolDto) {
-    return this.ipaModel.create(dto);
+    const { symbol, symbol_type, description_en, description_vi, example_word, example_word_ipa, audio_url, example_audio_url } = dto;
+    return this.ipaModel.create({
+      symbol,
+      symbol_type,
+      description_en,
+      description_vi,
+      example_word,
+      example_word_ipa,
+      audio_url,
+      example_audio_url,
+      status: 'ACTIVE',
+    });
   }
 
   async getAllIpaSymbols(symbolType?: string) {
@@ -159,9 +170,20 @@ export class VocabularyServiceService {
   }
 
   async createTopic(dto: CreateTopicDto) {
-    const { slug, name_en } = dto;
+    const { name_en, name_vi, slug, description_en, description_vi, parent_topic_id, cefr_level, icon_url, cover_image_url } = dto;
     const cleanSlug = slug || name_en.toLowerCase().replace(/\s+/g, '-');
-    return this.topicModel.create({ ...dto, slug: cleanSlug });
+    return this.topicModel.create({
+      name_en,
+      name_vi,
+      slug: cleanSlug,
+      description_en,
+      description_vi,
+      parent_topic_id,
+      cefr_level,
+      icon_url,
+      cover_image_url,
+      status: 'ACTIVE',
+    });
   }
 
   async getAllTopics(cefrLevel?: string) {
@@ -186,9 +208,25 @@ export class VocabularyServiceService {
   }
 
   async createGrammarPoint(dto: CreateGrammarPointDto) {
-    const { slug, name_en } = dto;
+    const { name_en, name_vi, slug, grammar_type, cefr_level, description_en, description_vi, rule_en, rule_vi, structure_form, usage_notes, common_mistakes } = dto;
     const cleanSlug = slug || name_en.toLowerCase().replace(/\s+/g, '-');
-    return this.grammarModel.create({ ...dto, slug: cleanSlug });
+    return this.grammarModel.create({
+      name_en,
+      name_vi,
+      slug: cleanSlug,
+      grammar_type,
+      cefr_level,
+      description_en,
+      description_vi,
+      rule_en,
+      rule_vi,
+      structure_form,
+      usage_notes,
+      common_mistakes: common_mistakes || '',
+      display_order: 0,
+      is_featured: false,
+      status: 'ACTIVE',
+    });
   }
 
   async getAllGrammarPoints(grammarType?: string, cefrLevel?: string, isFeatured?: boolean) {
@@ -217,8 +255,16 @@ export class VocabularyServiceService {
   }
 
   async createFlashcardDeck(dto: CreateFlashcardDeckDto, creatorId?: string) {
+    const { name, name_vi, description, description_vi, topic_id, cefr_level, tags, visibility } = dto;
     return this.deckModel.create({
-      ...dto,
+      name,
+      name_vi,
+      description,
+      description_vi,
+      topic_id,
+      cefr_level,
+      tags: tags || [],
+      visibility: visibility || 'PUBLIC',
       creator_id: creatorId,
       creator_type: creatorId ? 'USER' : 'SYSTEM',
     });
@@ -243,13 +289,21 @@ export class VocabularyServiceService {
 
   @ValidateObjectId()
   async addCardToDeck(deckId: string, dto: AddFlashcardDto) {
+    const { lexical_item_id, meaning_index, front_text, back_text, front_media_id, back_media_id, user_notes } = dto;
     const deck = await this.deckModel.findById(deckId);
     if (!deck) throw new NotFoundException('Không tìm thấy bộ thẻ');
 
     const card = await this.flashcardModel.create({
       deck_id: deckId,
-      ...dto,
+      lexical_item_id,
+      meaning_index,
+      front_text,
+      back_text,
+      front_media_id,
+      back_media_id,
+      user_notes,
       order_index: deck.card_count + 1,
+      status: 'ACTIVE',
     });
 
     await this.deckModel.findByIdAndUpdate(deckId, { $inc: { card_count: 1 } });
@@ -485,9 +539,20 @@ export class VocabularyServiceService {
 
   @ValidateObjectId()
   async updateLearningSettings(userId: string, dto: UpdateLearningSettingsDto) {
+    const { daily_new_words_target, daily_review_target, audio_autoplay, preferred_accent, enable_spaced_repetition, show_ipa, show_example_sentence } = dto;
     return this.settingModel.findOneAndUpdate(
       { user_id: userId },
-      { $set: dto },
+      {
+        $set: {
+          daily_new_words_target,
+          daily_review_target,
+          audio_autoplay,
+          preferred_accent,
+          enable_spaced_repetition,
+          show_ipa,
+          show_example_sentence,
+        },
+      },
       { new: true, upsert: true },
     );
   }

@@ -261,9 +261,21 @@ export class UserServiceService implements OnModuleInit {
 
   @ValidateObjectId()
   async updateProfile(userId: string, dto: UpdateUserProfileDto) {
+    const { full_name, avatar_url, phone_number, gender, date_of_birth, target_toeic_score, learning_goal_minutes_per_day, bio } = dto;
     return this.userProfileModel.findOneAndUpdate(
       { user_id: userId },
-      { $set: dto },
+      {
+        $set: {
+          full_name,
+          avatar_url,
+          phone_number,
+          gender,
+          date_of_birth,
+          target_toeic_score,
+          learning_goal_minutes_per_day,
+          bio,
+        },
+      },
       { new: true, upsert: true },
     );
   }
@@ -279,9 +291,18 @@ export class UserServiceService implements OnModuleInit {
 
   @ValidateObjectId()
   async updateSettings(userId: string, dto: UpdateUserSettingsDto) {
+    const { reminder_time, is_email_notification_enabled, is_push_notification_enabled, sound_effects_enabled, dark_mode_enabled } = dto;
     return this.userSettingModel.findOneAndUpdate(
       { user_id: userId },
-      { $set: dto },
+      {
+        $set: {
+          reminder_time,
+          is_email_notification_enabled,
+          is_push_notification_enabled,
+          sound_effects_enabled,
+          dark_mode_enabled,
+        },
+      },
       { new: true, upsert: true },
     );
   }
@@ -481,12 +502,13 @@ export class UserServiceService implements OnModuleInit {
   }
 
   async setDailyGoal(userId: string, dto: SetDailyGoalDto) {
-    const date = dto.date || new Date().toISOString().split('T')[0];
+    const { date, goal_type, target_value } = dto;
+    const targetDate = date || new Date().toISOString().split('T')[0];
     return this.dailyGoalModel.findOneAndUpdate(
-      { user_id: userId, date, goal_type: dto.goal_type },
+      { user_id: userId, date: targetDate, goal_type },
       {
         $set: {
-          target_value: dto.target_value,
+          target_value,
         },
       },
       { upsert: true, new: true },
@@ -524,12 +546,24 @@ export class UserServiceService implements OnModuleInit {
     }
   }
 
-  // =========================================================================
-  // 4. ACHIEVEMENTS & BADGES
-  // =========================================================================
-
   async createAchievement(dto: CreateAchievementDto) {
-    return this.achievementModel.create(dto);
+    const { code, name_en, name_vi, description_en, description_vi, icon_url, badge_color, achievement_type, rarity, xp_reward, gem_reward, display_order, criteria } = dto;
+    return this.achievementModel.create({
+      code,
+      name_en,
+      name_vi,
+      description_en,
+      description_vi,
+      icon_url,
+      badge_color,
+      achievement_type,
+      rarity: rarity || 'COMMON',
+      xp_reward: xp_reward || 0,
+      gem_reward: gem_reward || 0,
+      display_order: display_order || 0,
+      criteria,
+      is_active: true,
+    });
   }
 
   async getAllAchievements(userId?: string) {
@@ -715,7 +749,44 @@ export class UserServiceService implements OnModuleInit {
   }
 
   async createSubscriptionPlan(dto: CreateSubscriptionPlanDto) {
-    return this.planModel.create(dto);
+    const {
+      name_en,
+      name_vi,
+      slug,
+      plan_type,
+      tier,
+      price_monthly,
+      price_yearly,
+      ai_evaluation_quota_monthly,
+      ai_evaluation_unlimited,
+      ai_translation_quota_monthly,
+      ai_translation_unlimited,
+      ai_chat_quota_monthly,
+      ai_chat_unlimited,
+      is_premium,
+      has_full_toeic_access,
+      has_full_grammar_access,
+    } = dto;
+
+    return this.planModel.create({
+      name_en,
+      name_vi,
+      slug,
+      plan_type,
+      tier: tier || 1,
+      price_monthly: price_monthly || 0,
+      price_yearly: price_yearly || 0,
+      ai_evaluation_quota_monthly: ai_evaluation_quota_monthly || 10,
+      ai_evaluation_unlimited: ai_evaluation_unlimited || false,
+      ai_translation_quota_monthly: ai_translation_quota_monthly || 50,
+      ai_translation_unlimited: ai_translation_unlimited || false,
+      ai_chat_quota_monthly: ai_chat_quota_monthly || 20,
+      ai_chat_unlimited: ai_chat_unlimited || false,
+      is_premium: is_premium || false,
+      has_full_toeic_access: has_full_toeic_access || false,
+      has_full_grammar_access: has_full_grammar_access || false,
+      is_active: true,
+    });
   }
 
   async getAllSubscriptionPlans() {
@@ -861,9 +932,14 @@ export class UserServiceService implements OnModuleInit {
   // =========================================================================
 
   async createUserNote(userId: string, dto: CreateUserNoteDto) {
+    const { title, content, target_type, target_id, is_pinned } = dto;
     return this.noteModel.create({
       user_id: userId,
-      ...dto,
+      title,
+      content,
+      target_type,
+      target_id,
+      is_pinned: is_pinned || false,
     });
   }
 
@@ -874,12 +950,19 @@ export class UserServiceService implements OnModuleInit {
     return this.noteModel.find(filter).sort({ is_pinned: -1, created_at: -1 }).exec();
   }
 
-
   @ValidateObjectId()
   async updateUserNote(userId: string, noteId: string, dto: UpdateUserNoteDto) {
+    const { title, content, is_pinned, status } = dto;
     const note = await this.noteModel.findOneAndUpdate(
       { _id: noteId, user_id: userId },
-      { $set: dto },
+      {
+        $set: {
+          title,
+          content,
+          is_pinned,
+          status,
+        },
+      },
       { new: true },
     );
     if (!note) throw new NotFoundException('Không tìm thấy ghi chú');
