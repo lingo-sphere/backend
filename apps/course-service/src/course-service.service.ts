@@ -27,28 +27,25 @@ export class CourseServiceService {
     private readonly rabbitMQService: RabbitMQService,
   ) {}
 
-  // =========================================================================
-  // COURSE ENDPOINTS
-  // =========================================================================
-
   async createCourse(dto: CreateCourseDto, authorId?: string) {
-    const existing = await this.courseModel.findOne({ slug: dto.slug });
+    const { slug, category, skills } = dto;
+    const existing = await this.courseModel.findOne({ slug });
     if (existing) {
       throw new ConflictException('Slug khóa học đã tồn tại');
     }
 
-    let skills = dto.skills;
-    if (!skills || skills.length === 0) {
-      if (dto.category === CourseCategory.TOEIC_4_SKILLS) {
-        skills = [SkillType.LISTENING, SkillType.SPEAKING, SkillType.READING, SkillType.WRITING];
+    let courseSkills = skills;
+    if (!courseSkills || courseSkills.length === 0) {
+      if (category === CourseCategory.TOEIC_4_SKILLS) {
+        courseSkills = [SkillType.LISTENING, SkillType.SPEAKING, SkillType.READING, SkillType.WRITING];
       } else {
-        skills = [SkillType.LISTENING, SkillType.READING];
+        courseSkills = [SkillType.LISTENING, SkillType.READING];
       }
     }
 
     return this.courseModel.create({
       ...dto,
-      skills,
+      skills: courseSkills,
       author_id: authorId,
       is_published: false,
     });
@@ -62,7 +59,6 @@ export class CourseServiceService {
 
     return this.courseModel.find(filter).exec();
   }
-
 
   async getTeacherCourses(teacherId: string) {
     return this.courseModel.find({ author_id: teacherId }).sort({ created_at: -1 }).exec();
@@ -117,12 +113,9 @@ export class CourseServiceService {
     return { message: 'Đã xóa mềm khóa học thành công', result: deleted };
   }
 
-  // =========================================================================
-  // MODULE (CHƯƠNG HỌC) ENDPOINTS
-  // =========================================================================
-
   @ValidateObjectId()
   async createModule(courseId: string, dto: CreateModuleDto) {
+    const { title, description, order_index, is_free_preview } = dto;
     const course = await this.courseModel.findById(courseId);
     if (!course) {
       throw new NotFoundException(`Không tìm thấy khóa học cho ID: ${courseId}`);
@@ -131,10 +124,10 @@ export class CourseServiceService {
     const count = await this.courseModuleModel.countDocuments({ course_id: courseId });
     const module = await this.courseModuleModel.create({
       course_id: courseId,
-      title: dto.title,
-      description: dto.description || '',
-      order_index: dto.order_index || count + 1,
-      is_free_preview: dto.is_free_preview || false,
+      title,
+      description: description || '',
+      order_index: order_index || count + 1,
+      is_free_preview: is_free_preview || false,
     });
 
     course.total_modules = count + 1;
@@ -167,12 +160,9 @@ export class CourseServiceService {
     return { message: 'Đã xóa mềm chương học và các bài học liên quan thành công' };
   }
 
-  // =========================================================================
-  // LESSON & VIDEO ENDPOINTS
-  // =========================================================================
-
   @ValidateObjectId()
   async createLesson(courseId: string, moduleId: string, dto: CreateLessonDto) {
+    const { title, lesson_type, video_url, content_html, exam_id, duration_seconds, order_index } = dto;
     const course = await this.courseModel.findById(courseId);
     if (!course) {
       throw new NotFoundException(`Không tìm thấy khóa học cho ID: ${courseId}`);
@@ -187,13 +177,13 @@ export class CourseServiceService {
     const lesson = await this.courseLessonModel.create({
       course_id: courseId,
       module_id: moduleId,
-      title: dto.title,
-      lesson_type: dto.lesson_type || LessonType.VIDEO,
-      video_url: dto.video_url || '',
-      content_html: dto.content_html || '',
-      exam_id: dto.exam_id || null,
-      duration_seconds: dto.duration_seconds || 0,
-      order_index: dto.order_index || count + 1,
+      title,
+      lesson_type: lesson_type || LessonType.VIDEO,
+      video_url: video_url || '',
+      content_html: content_html || '',
+      exam_id: exam_id || null,
+      duration_seconds: duration_seconds || 0,
+      order_index: order_index || count + 1,
     });
 
     course.total_lessons += 1;
@@ -255,7 +245,6 @@ export class CourseServiceService {
       return cachedData;
     }
 
-
     const [course, modules] = await Promise.all([
       this.courseModel.findById(courseId),
       this.courseModuleModel.find({ course_id: courseId }).sort({ order_index: 1 }).exec(),
@@ -292,12 +281,9 @@ export class CourseServiceService {
     return result;
   }
 
-  // =========================================================================
-  // LESSON QUESTIONS & QUIZ EVALUATION (CÂU HỎI & CHẤM ĐIỂM BÀI HỌC)
-  // =========================================================================
-
   @ValidateObjectId()
   async createQuestion(lessonId: string, dto: CreateLessonQuestionDto) {
+    const { question_type, audio_url, image_url, prompt, options, correct_option, explanation, order_index } = dto;
     const lesson = await this.courseLessonModel.findById(lessonId);
     if (!lesson) {
       throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
@@ -306,14 +292,14 @@ export class CourseServiceService {
     const count = await this.questionModel.countDocuments({ lesson_id: lessonId });
     return this.questionModel.create({
       lesson_id: lessonId,
-      question_type: dto.question_type,
-      audio_url: dto.audio_url || '',
-      image_url: dto.image_url || '',
-      prompt: dto.prompt,
-      options: dto.options,
-      correct_option: dto.correct_option.trim().toUpperCase(),
-      explanation: dto.explanation || '',
-      order_index: dto.order_index || count + 1,
+      question_type,
+      audio_url: audio_url || '',
+      image_url: image_url || '',
+      prompt,
+      options,
+      correct_option: correct_option.trim().toUpperCase(),
+      explanation: explanation || '',
+      order_index: order_index || count + 1,
     });
   }
 
@@ -329,12 +315,13 @@ export class CourseServiceService {
 
   @ValidateObjectId()
   async updateQuestion(questionId: string, dto: UpdateLessonQuestionDto) {
+    const { correct_option } = dto;
     const updated = await this.questionModel.findByIdAndUpdate(
       questionId,
       {
         $set: {
           ...dto,
-          ...(dto.correct_option ? { correct_option: dto.correct_option.trim().toUpperCase() } : {}),
+          ...(correct_option ? { correct_option: correct_option.trim().toUpperCase() } : {}),
         },
       },
       { new: true },
@@ -354,10 +341,6 @@ export class CourseServiceService {
     return { message: 'Đã xóa câu hỏi thành công', result: deleted };
   }
 
-  // =========================================================================
-  // LESSON COMPLETION & RABBITMQ EVENT PUBLISHING
-  // =========================================================================
-
   @ValidateObjectId()
   async completeLesson(lessonId: string, userId: string, dto?: CompleteLessonDto) {
     const lesson = await this.courseLessonModel.findById(lessonId);
@@ -367,7 +350,6 @@ export class CourseServiceService {
 
     const timeSpent = dto?.time_spent_seconds || lesson.duration_seconds || 60;
 
-    // Phát sự kiện qua RabbitMQ để Progress Service & Notification Service tiêu thụ
     const eventPayload = {
       event: 'LESSON_COMPLETED',
       user_id: userId,
@@ -397,6 +379,7 @@ export class CourseServiceService {
 
   @ValidateObjectId()
   async submitLessonQuiz(lessonId: string, userId: string, dto: SubmitLessonQuizDto) {
+    const { answers, time_spent_seconds } = dto;
     const lesson = await this.courseLessonModel.findById(lessonId);
     if (!lesson) {
       throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
@@ -409,7 +392,7 @@ export class CourseServiceService {
 
     let correctCount = 0;
     const answerMap = new Map<string, string>();
-    dto.answers.forEach((ans) => answerMap.set(ans.question_id, ans.selected_option.trim().toUpperCase()));
+    answers.forEach((ans) => answerMap.set(ans.question_id, ans.selected_option.trim().toUpperCase()));
 
     const results = questions.map((q) => {
       const selected = answerMap.get(q._id.toString()) || '';
@@ -427,9 +410,8 @@ export class CourseServiceService {
     });
 
     const score = Math.round((correctCount / questions.length) * 100);
-    const isCompleted = score >= 50; // Đạt từ 50% trở lên là hoàn thành
+    const isCompleted = score >= 50;
 
-    // Phát sự kiện qua RabbitMQ
     const eventPayload = {
       event: 'LESSON_COMPLETED',
       user_id: userId,
@@ -441,7 +423,7 @@ export class CourseServiceService {
       score,
       correct_count: correctCount,
       total_questions: questions.length,
-      time_spent_seconds: dto.time_spent_seconds || 0,
+      time_spent_seconds: time_spent_seconds || 0,
       timestamp: Date.now(),
     };
 
@@ -452,7 +434,6 @@ export class CourseServiceService {
       const msg = (err as Error)?.message || 'Lỗi không xác định';
       this.logger.warn(`Không thể gửi sự kiện RabbitMQ Quiz: ${msg}`);
     }
-
 
     return {
       message: isCompleted ? 'Chúc mừng! Bạn đã hoàn thành bài Quiz!' : 'Bạn chưa đạt yêu cầu của bài Quiz, hãy xem lại lời giải nhé!',

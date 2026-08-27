@@ -23,7 +23,7 @@ export class MediaServiceService {
   private readonly s3Client: S3Client;
   private readonly bucketName: string;
   private readonly publicUrl: string;
-  private readonly maxStorageBytes: number = 10 * 1024 * 1024 * 1024; // 10 GB Hard Quota Lock
+  private readonly maxStorageBytes: number = 10 * 1024 * 1024 * 1024;
 
   constructor(
     @InjectModel(MediaFile.name) private readonly mediaFileModel: MediaFileModel,
@@ -55,10 +55,6 @@ export class MediaServiceService {
   getHello(): string {
     return 'Media Service is running!';
   }
-
-  // =========================================================================
-  // 1. CLOUDFLARE R2 FILE UPLOADS
-  // =========================================================================
 
   async uploadFile(file: Express.Multer.File, userId?: string, dto?: UploadMediaDto) {
     if (!file) {
@@ -124,7 +120,6 @@ export class MediaServiceService {
       is_verified: true,
     });
 
-    // Cập nhật log upload thành công
     await this.uploadLogModel.create({
       user_id: userId,
       filename: file.originalname,
@@ -138,7 +133,6 @@ export class MediaServiceService {
       upload_duration_ms: Date.now() - startTime,
     });
 
-    // Cập nhật quota cho user
     if (userId) {
       await this.updateUserQuotaUsage(userId, file.size, 1);
     }
@@ -156,17 +150,18 @@ export class MediaServiceService {
   }
 
   async getPresignedUploadUrl(dto: PresignedUploadDto, userId?: string) {
-    const incomingSize = dto.file_size_bytes || 10 * 1024 * 1024;
+    const { file_size_bytes, media_owner_type, filename, mime_type } = dto;
+    const incomingSize = file_size_bytes || 10 * 1024 * 1024;
     await this.checkStorageQuota(incomingSize, userId);
 
-    const ownerType = dto.media_owner_type || (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
-    const sanitizedFilename = dto.filename.replace(/[^a-zA-Z0-9.-]/g, '_');
+    const ownerType = media_owner_type || (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
+    const sanitizedFilename = filename.replace(/[^a-zA-Z0-9.-]/g, '_');
     const storageKey = `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}_${sanitizedFilename}`;
 
     const command = new PutObjectCommand({
       Bucket: this.bucketName,
       Key: storageKey,
-      ContentType: dto.mime_type,
+      ContentType: mime_type,
     });
 
     try {
@@ -175,9 +170,9 @@ export class MediaServiceService {
 
       await this.uploadLogModel.create({
         user_id: userId,
-        filename: dto.filename,
+        filename,
         file_size_bytes: incomingSize,
-        mime_type: dto.mime_type,
+        mime_type,
         storage_key: storageKey,
         upload_method: 'PRESIGNED',
         status: 'SUCCESS',
@@ -205,7 +200,6 @@ export class MediaServiceService {
     media.usage_count += 1;
     await media.save();
 
-    // Ghi nhật ký sử dụng
     await this.usageLogModel.create({
       media_id: id,
       user_id: userId,
@@ -240,15 +234,12 @@ export class MediaServiceService {
     return { message: 'Đã xóa file media thành công', id };
   }
 
-  // =========================================================================
-  // 2. AUDIO PRONUNCIATIONS & TTS ENGINE (ISSUE 12)
-  // =========================================================================
-
   async createAudioPronunciation(dto: CreateAudioPronunciationDto, userId?: string) {
+    const { source_type, source_id, voice_type } = dto;
     const existing = await this.pronunciationModel.findOne({
-      source_type: dto.source_type,
-      source_id: dto.source_id,
-      voice_type: dto.voice_type || 'US',
+      source_type,
+      source_id,
+      voice_type: voice_type || 'US',
     });
 
     if (existing) {
@@ -270,14 +261,15 @@ export class MediaServiceService {
   }
 
   async generateTts(dto: GenerateTtsDto, userId?: string) {
+    const { text, language_code, voice_id, source_service, source_context } = dto;
     const task = await this.audioGenModel.create({
-      text: dto.text,
-      language_code: dto.language_code || 'en-US',
-      voice_id: dto.voice_id,
+      text,
+      language_code: language_code || 'en-US',
+      voice_id,
       status: AudioGenStatus.PENDING,
       requested_by: userId,
-      source_service: dto.source_service,
-      source_context: dto.source_context,
+      source_service,
+      source_context,
     });
 
     return {
@@ -286,10 +278,6 @@ export class MediaServiceService {
       status: task.status,
     };
   }
-
-  // =========================================================================
-  // 3. MEDIA COLLECTIONS
-  // =========================================================================
 
   async createCollection(dto: CreateMediaCollectionDto, userId?: string) {
     return this.collectionModel.create({
@@ -325,12 +313,13 @@ export class MediaServiceService {
 
   @ValidateObjectId()
   async addFilesToCollection(collectionId: string, dto: AddFilesToCollectionDto, userId?: string) {
+    const { files } = dto;
     const collection = await this.collectionModel.findById(collectionId);
     if (!collection) {
       throw new NotFoundException(`Không tìm thấy bộ sưu tập cho ID: ${collectionId}`);
     }
 
-    for (const item of dto.files) {
+    for (const item of files) {
       await this.collectionFileModel.findOneAndUpdate(
         { collection_id: collectionId, media_id: item.media_id },
         { $set: { order_index: item.order_index || 0, added_by: userId } },
@@ -343,21 +332,16 @@ export class MediaServiceService {
     await collection.save();
 
     return {
-      message: `Đã thêm ${dto.files.length} file vào bộ sưu tập thành công`,
+      message: `Đã thêm ${files.length} file vào bộ sưu tập thành công`,
       total_files: count,
     };
   }
-
-  // =========================================================================
-  // 4. STORAGE USAGE & QUOTAS
-  // =========================================================================
 
   async getStorageUsage(userId?: string) {
     let totalBytes = 0;
     let totalFiles = 0;
 
     try {
-      // Query live Cloudflare R2 bucket objects
       const r2Response = await this.s3Client.send(
         new ListObjectsV2Command({
           Bucket: this.bucketName,
@@ -377,7 +361,6 @@ export class MediaServiceService {
       totalFiles = await this.mediaFileModel.countDocuments({ isDeleted: false });
     }
 
-    // Calculate size matching Cloudflare R2 SI decimal units (1 MB = 1,000,000 bytes)
     const usedMb = Number((totalBytes / (1000 * 1000)).toFixed(2));
     const usedGb = Number((totalBytes / (1000 * 1000 * 1000)).toFixed(3));
     const maxGb = 10;
@@ -408,7 +391,7 @@ export class MediaServiceService {
       quota = await this.storageQuotaModel.create({
         owner_type: 'USER',
         owner_id: userId,
-        plan_max_storage_bytes: 100 * 1024 * 1024, // 100 MB free
+        plan_max_storage_bytes: 100 * 1024 * 1024,
         plan_max_files: 50,
         current_storage_bytes: 0,
         current_files: 0,

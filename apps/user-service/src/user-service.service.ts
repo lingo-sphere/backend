@@ -153,39 +153,40 @@ export class UserServiceService implements OnModuleInit {
   // =========================================================================
 
   async createProfile(dto: CreateUserProfileDto) {
-    const existing = await this.userProfileModel.findOne({ user_id: dto.user_id });
+    const { user_id, email, full_name } = dto;
+    const existing = await this.userProfileModel.findOne({ user_id });
 
     if (existing) {
       let isChanged = false;
-      if (dto.email && existing.email !== dto.email) {
-        existing.email = dto.email;
+      if (email && existing.email !== email) {
+        existing.email = email;
         isChanged = true;
       }
-      if (dto.full_name && existing.full_name !== dto.full_name) {
-        existing.full_name = dto.full_name;
+      if (full_name && existing.full_name !== full_name) {
+        existing.full_name = full_name;
         isChanged = true;
       }
       if (isChanged) {
         await existing.save();
-        this.logger.log(`🔄 Đã đồng bộ thông tin chính xác từ Auth sang User Profile: [${dto.user_id}] - [${dto.full_name}]`);
+        this.logger.log(`🔄 Đã đồng bộ thông tin chính xác từ Auth sang User Profile: [${user_id}] - [${full_name}]`);
       }
       return existing;
     }
 
     const profile = await this.userProfileModel.create({
-      user_id: dto.user_id,
-      email: dto.email,
-      full_name: dto.full_name,
+      user_id,
+      email,
+      full_name,
       is_premium: false,
       current_plan_slug: 'free',
     });
 
     await Promise.all([
       this.userGamificationModel.findOneAndUpdate(
-        { user_id: dto.user_id },
+        { user_id },
         {
           $setOnInsert: {
-            user_id: dto.user_id,
+            user_id,
             total_xp: 0,
             weekly_xp: 0,
             monthly_xp: 0,
@@ -200,13 +201,13 @@ export class UserServiceService implements OnModuleInit {
         { upsert: true, new: true },
       ),
       this.userSettingModel.findOneAndUpdate(
-        { user_id: dto.user_id },
-        { $setOnInsert: { user_id: dto.user_id } },
+        { user_id },
+        { $setOnInsert: { user_id } },
         { upsert: true, new: true },
       ),
     ]);
 
-    this.logger.log(`👤 Đã tạo hồ sơ cho user: [${dto.user_id}] - [${dto.email}]`);
+    this.logger.log(`👤 Đã tạo hồ sơ cho user: [${user_id}] - [${email}]`);
     return profile;
   }
 
@@ -728,25 +729,19 @@ export class UserServiceService implements OnModuleInit {
   }
 
   async subscribePlan(userId: string, dto: SubscribePlanDto) {
-    const plan = await this.getSubscriptionPlanBySlug(dto.plan_slug);
+    const { plan_slug, billing_cycle, payment_method, payment_id } = dto;
+    const plan = await this.planModel.findOne({ slug: plan_slug.toLowerCase(), is_active: true });
+    if (!plan) throw new NotFoundException('Không tìm thấy gói Subscription hợp lệ');
 
-    // Tính ngày hết hạn
-    let expiresAt: Date | undefined = new Date();
-    if (dto.billing_cycle === 'MONTHLY') {
-      expiresAt.setMonth(expiresAt.getMonth() + 1);
-    } else if (dto.billing_cycle === 'QUARTERLY') {
-      expiresAt.setMonth(expiresAt.getMonth() + 3);
-    } else if (dto.billing_cycle === 'SEMI_ANNUAL') {
-      expiresAt.setMonth(expiresAt.getMonth() + 6);
-    } else if (dto.billing_cycle === 'YEARLY') {
-      expiresAt.setFullYear(expiresAt.getFullYear() + 1);
-    } else if (dto.billing_cycle === 'LIFETIME') {
-      expiresAt = undefined;
-    }
-
-    const price = dto.billing_cycle === 'YEARLY' ? plan.price_yearly : plan.price_monthly;
+    const isYearly = billing_cycle === 'YEARLY';
+    const price = isYearly ? plan.price_yearly : plan.price_monthly;
+    const durationDays = isYearly ? 365 : 30;
+    const expiresAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000);
 
     const quotaSnapshot = {
+      plan_slug: plan.slug,
+      plan_name: plan.name_vi,
+      tier: plan.tier,
       ai_evaluation_quota_monthly: plan.ai_evaluation_quota_monthly,
       ai_evaluation_unlimited: plan.ai_evaluation_unlimited,
       ai_translation_quota_monthly: plan.ai_translation_quota_monthly,
@@ -761,14 +756,14 @@ export class UserServiceService implements OnModuleInit {
       {
         $set: {
           plan_id: plan._id,
-          billing_cycle: dto.billing_cycle,
+          billing_cycle,
           price_paid: price,
           status: 'ACTIVE',
           started_at: new Date(),
           expires_at: expiresAt,
           auto_renew: true,
-          payment_method: dto.payment_method || 'VNPAY',
-          payment_id: dto.payment_id || `PAY_${Date.now()}`,
+          payment_method: payment_method || 'VNPAY',
+          payment_id: payment_id || `PAY_${Date.now()}`,
           ai_evaluation_quota_period: plan.ai_evaluation_quota_monthly,
           ai_evaluation_unlimited: plan.ai_evaluation_unlimited,
           ai_translation_quota_period: plan.ai_translation_quota_monthly,
@@ -781,7 +776,6 @@ export class UserServiceService implements OnModuleInit {
       { upsert: true, new: true },
     );
 
-    // Cập nhật Profile Shortcut
     await this.userProfileModel.findOneAndUpdate(
       { user_id: userId },
       {
@@ -793,7 +787,6 @@ export class UserServiceService implements OnModuleInit {
       },
     );
 
-    // Ghi nhận Subscription History
     await this.subscriptionHistoryModel.create({
       user_id: userId,
       subscription_id: subscription._id,
@@ -801,13 +794,12 @@ export class UserServiceService implements OnModuleInit {
       to_plan_id: plan._id.toString(),
       to_plan_type: plan.plan_type,
       price_paid: price,
-      billing_cycle: dto.billing_cycle,
+      billing_cycle,
       quota_after: quotaSnapshot,
-      payment_id: dto.payment_id,
+      payment_id,
       payment_status: 'PAID',
     });
 
-    // Phát Subscription Event để sync sang AI Service
     const event = await this.subscriptionEventModel.create({
       user_id: userId,
       subscription_id: subscription._id.toString(),
@@ -841,6 +833,7 @@ export class UserServiceService implements OnModuleInit {
   }
 
   async cancelUserSubscription(userId: string, dto: CancelSubscriptionDto) {
+    const { reason } = dto;
     const sub = await this.subscriptionModel.findOne({ user_id: userId, status: 'ACTIVE' });
     if (!sub) throw new NotFoundException('Không tìm thấy gói đăng ký đang hoạt động');
 
@@ -853,7 +846,7 @@ export class UserServiceService implements OnModuleInit {
       user_id: userId,
       subscription_id: sub._id,
       action_type: 'CANCEL',
-      reason: dto.reason || 'User requested cancellation',
+      reason: reason || 'User requested cancellation',
     });
 
     return sub;
@@ -909,13 +902,14 @@ export class UserServiceService implements OnModuleInit {
   // =========================================================================
 
   async trackBehavior(userId: string, dto: TrackBehaviorDto, ip?: string, userAgent?: string) {
+    const { event_type, event_data, session_duration_seconds, platform, device_type } = dto;
     return this.behaviorModel.create({
       user_id: userId,
-      event_type: dto.event_type,
-      event_data: dto.event_data || {},
-      session_duration_seconds: dto.session_duration_seconds || 0,
-      platform: dto.platform || 'WEB',
-      device_type: dto.device_type,
+      event_type,
+      event_data: event_data || {},
+      session_duration_seconds: session_duration_seconds || 0,
+      platform: platform || 'WEB',
+      device_type,
       ip_address: ip,
       user_agent: userAgent,
     });

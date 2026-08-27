@@ -4,26 +4,25 @@ import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
 import { RabbitMQService, ValidateObjectId } from '@libs/common/src';
-import { PracticeSet, PracticeSetDocument, PracticeSetModel } from '@apps/practice-service/src/schemas/practice-set.schema';
-import { PracticeQuestion, PracticeQuestionDocument, PracticeQuestionModel } from '@apps/practice-service/src/schemas/practice-question.schema';
-import { PracticeSession, PracticeSessionDocument, PracticeSessionModel } from '@apps/practice-service/src/schemas/practice-session.schema';
-import { PracticeAttempt, PracticeAttemptDocument, PracticeAttemptModel } from '@apps/practice-service/src/schemas/practice-attempt.schema';
-import { SpacedRepetitionSchedule, SpacedRepetitionScheduleDocument, SpacedRepetitionScheduleModel } from '@apps/practice-service/src/schemas/spaced-repetition-schedule.schema';
-import { ListeningExercise, ListeningExerciseDocument, ListeningExerciseModel } from '@apps/practice-service/src/schemas/listening-exercise.schema';
-import { TranscriptSegment, TranscriptSegmentDocument, TranscriptSegmentModel } from '@apps/practice-service/src/schemas/transcript-segment.schema';
-import { BlankConfiguration, BlankConfigurationDocument, BlankConfigurationModel } from '@apps/practice-service/src/schemas/blank-configuration.schema';
-import { BlankDefinition, BlankDefinitionDocument, BlankDefinitionModel } from '@apps/practice-service/src/schemas/blank-definition.schema';
-import { ListeningAttempt, ListeningAttemptDocument, ListeningAttemptModel } from '@apps/practice-service/src/schemas/listening-attempt.schema';
-import { ListeningBlankAttempt, ListeningBlankAttemptDocument, ListeningBlankAttemptModel } from '@apps/practice-service/src/schemas/listening-blank-attempt.schema';
-import { SpeakingExercise, SpeakingExerciseDocument, SpeakingExerciseModel } from '@apps/practice-service/src/schemas/speaking-exercise.schema';
-import { SpeakingAttempt, SpeakingAttemptDocument, SpeakingAttemptModel } from '@apps/practice-service/src/schemas/speaking-attempt.schema';
-import { WritingExercise, WritingExerciseDocument, WritingExerciseModel } from '@apps/practice-service/src/schemas/writing-exercise.schema';
-import { WritingSubmission, WritingSubmissionDocument, WritingSubmissionModel } from '@apps/practice-service/src/schemas/writing-submission.schema';
-import { WritingAiEvaluation, WritingAiEvaluationDocument, WritingAiEvaluationModel } from '@apps/practice-service/src/schemas/writing-ai-evaluation.schema';
-import { UserPracticeProfile, UserPracticeProfileDocument, UserPracticeProfileModel } from '@apps/practice-service/src/schemas/user-practice-profile.schema';
-import { UserDailyJournal, UserDailyJournalDocument, UserDailyJournalModel } from '@apps/practice-service/src/schemas/user-daily-journal.schema';
+import { PracticeSet, PracticeSetModel } from '@apps/practice-service/src/schemas/practice-set.schema';
+import { PracticeQuestion, PracticeQuestionModel } from '@apps/practice-service/src/schemas/practice-question.schema';
+import { PracticeSession, PracticeSessionModel } from '@apps/practice-service/src/schemas/practice-session.schema';
+import { PracticeAttempt, PracticeAttemptModel } from '@apps/practice-service/src/schemas/practice-attempt.schema';
+import { SpacedRepetitionSchedule, SpacedRepetitionScheduleModel } from '@apps/practice-service/src/schemas/spaced-repetition-schedule.schema';
+import { ListeningExercise, ListeningExerciseModel } from '@apps/practice-service/src/schemas/listening-exercise.schema';
+import { TranscriptSegment, TranscriptSegmentModel } from '@apps/practice-service/src/schemas/transcript-segment.schema';
+import { BlankConfiguration, BlankConfigurationModel } from '@apps/practice-service/src/schemas/blank-configuration.schema';
+import { BlankDefinition, BlankDefinitionModel } from '@apps/practice-service/src/schemas/blank-definition.schema';
+import { ListeningAttempt, ListeningAttemptModel } from '@apps/practice-service/src/schemas/listening-attempt.schema';
+import { ListeningBlankAttempt, ListeningBlankAttemptModel } from '@apps/practice-service/src/schemas/listening-blank-attempt.schema';
+import { SpeakingExercise, SpeakingExerciseModel } from '@apps/practice-service/src/schemas/speaking-exercise.schema';
+import { SpeakingAttempt, SpeakingAttemptModel } from '@apps/practice-service/src/schemas/speaking-attempt.schema';
+import { WritingExercise, WritingExerciseModel } from '@apps/practice-service/src/schemas/writing-exercise.schema';
+import { WritingSubmission, WritingSubmissionModel } from '@apps/practice-service/src/schemas/writing-submission.schema';
+import { WritingAiEvaluation, WritingAiEvaluationModel } from '@apps/practice-service/src/schemas/writing-ai-evaluation.schema';
+import { UserPracticeProfile, UserPracticeProfileModel } from '@apps/practice-service/src/schemas/user-practice-profile.schema';
+import { UserDailyJournal, UserDailyJournalModel } from '@apps/practice-service/src/schemas/user-daily-journal.schema';
 
-// DTOs
 import { CreatePracticeSetDto } from '@apps/practice-service/src/dto/practice-set.dto';
 import { CreatePracticeQuestionDto } from '@apps/practice-service/src/dto/practice-question.dto';
 import { StartPracticeSessionDto, SubmitPracticeSessionDto } from '@apps/practice-service/src/dto/practice-session.dto';
@@ -32,8 +31,8 @@ import { CreateListeningExerciseDto, CreateTranscriptSegmentDto, SubmitListening
 import { CreateSpeakingExerciseDto, SubmitSpeakingAttemptDto } from '@apps/practice-service/src/dto/speaking-exercise.dto';
 import { CreateWritingExerciseDto, SubmitWritingSubmissionDto } from '@apps/practice-service/src/dto/writing-exercise.dto';
 import { SubmitDailyJournalDto } from '@apps/practice-service/src/dto/daily-journal.dto';
-export interface AiWritingEvaluationPayload {
 
+export interface AiWritingEvaluationPayload {
   overall_score?: number;
   detailed_feedback?: string;
   strengths?: string[];
@@ -55,7 +54,6 @@ export interface AiWritingEvaluationPayload {
 
 @Injectable()
 export class PracticeServiceService {
-
   private readonly logger = new Logger(PracticeServiceService.name);
 
   constructor(
@@ -85,10 +83,6 @@ export class PracticeServiceService {
   getHello(): string {
     return 'Practice Service Running!';
   }
-
-  // =========================================================================
-  // 1. PRACTICE SETS & QUESTIONS
-  // =========================================================================
 
   async createPracticeSet(dto: CreatePracticeSetDto, creatorId?: string) {
     return this.setModel.create({
@@ -136,17 +130,14 @@ export class PracticeServiceService {
     return this.questionModel.find({ set_id: setId, status: 'PUBLISHED' }).exec();
   }
 
-  // =========================================================================
-  // 2. PRACTICE SESSIONS & ATTEMPTS
-  // =========================================================================
-
   async startPracticeSession(userId: string, dto: StartPracticeSessionDto) {
+    const { session_type, domain, source, source_id } = dto;
     return this.sessionModel.create({
       user_id: userId,
-      session_type: dto.session_type,
-      domain: dto.domain,
-      source: dto.source,
-      source_id: dto.source_id,
+      session_type,
+      domain,
+      source,
+      source_id,
       started_at: new Date(),
       status: 'IN_PROGRESS',
     });
@@ -154,14 +145,15 @@ export class PracticeServiceService {
 
   @ValidateObjectId()
   async submitPracticeSession(userId: string, sessionId: string, dto: SubmitPracticeSessionDto) {
+    const { answers, duration_seconds } = dto;
     const session = await this.sessionModel.findById(sessionId);
     if (!session) throw new NotFoundException('Không tìm thấy phiên luyện tập');
 
     let correctCount = 0;
-    const totalQuestions = dto.answers.length;
+    const totalQuestions = answers.length;
 
-    for (let i = 0; i < dto.answers.length; i++) {
-      const ans = dto.answers[i];
+    for (let i = 0; i < answers.length; i++) {
+      const ans = answers[i];
       const question = await this.questionModel.findById(ans.question_id);
       const questionOptions = question?.question_data?.options as Array<{ text: string; is_correct: boolean }> | undefined;
       const isCorrect = question
@@ -170,7 +162,6 @@ export class PracticeServiceService {
         : false;
 
       if (isCorrect) correctCount++;
-
 
       await this.attemptModel.create({
         user_id: userId,
@@ -194,14 +185,14 @@ export class PracticeServiceService {
 
     const scorePercent = totalQuestions > 0 ? (correctCount / totalQuestions) * 100 : 0;
     const endedAt = new Date();
-    const durationSeconds = dto.duration_seconds || Math.round((endedAt.getTime() - session.started_at.getTime()) / 1000);
+    const totalDurationSeconds = duration_seconds || Math.round((endedAt.getTime() - session.started_at.getTime()) / 1000);
 
     const updatedSession = await this.sessionModel.findByIdAndUpdate(
       sessionId,
       {
         $set: {
           ended_at: endedAt,
-          duration_seconds: durationSeconds,
+          duration_seconds: totalDurationSeconds,
           total_questions: totalQuestions,
           correct_count: correctCount,
           score_percent: scorePercent,
@@ -211,10 +202,8 @@ export class PracticeServiceService {
       { new: true },
     );
 
-    // Cập nhật profile luyện tập
-    await this.updateUserPracticeProfile(userId, session.domain, totalQuestions, correctCount, Math.round(durationSeconds / 60));
+    await this.updateUserPracticeProfile(userId, session.domain, totalQuestions, correctCount, Math.round(totalDurationSeconds / 60));
 
-    // Bắn event RabbitMQ sang User Service (cộng XP) và Notification Service
     const xpEarned = correctCount * 10;
     await this.rabbitMQService.publish('user_queue', {
       event: 'PRACTICE_COMPLETED',
@@ -231,25 +220,22 @@ export class PracticeServiceService {
     return updatedSession;
   }
 
-  // =========================================================================
-  // 3. SPACED REPETITION SCHEDULE (SM-2 ALGORITHM)
-  // =========================================================================
-
   async createSrsItem(userId: string, dto: CreateSrsItemDto) {
+    const { content_type, content_id, deck_id, meaning_index } = dto;
     const existing = await this.srsModel.findOne({
       user_id: userId,
-      content_type: dto.content_type,
-      content_id: dto.content_id,
+      content_type,
+      content_id,
     });
 
     if (existing) return existing;
 
     return this.srsModel.create({
       user_id: userId,
-      content_type: dto.content_type,
-      content_id: dto.content_id,
-      deck_id: dto.deck_id,
-      meaning_index: dto.meaning_index || 0,
+      content_type,
+      content_id,
+      deck_id,
+      meaning_index: meaning_index || 0,
       due_at: new Date(),
       due_type: 'NEW',
       interval_days: 1,
@@ -271,11 +257,11 @@ export class PracticeServiceService {
   }
 
   async submitSrsReview(userId: string, dto: SubmitSrsReviewDto) {
-    const srsItem = await this.srsModel.findOne({ _id: dto.srs_id, user_id: userId });
+    const { srs_id, grade } = dto;
+    const srsItem = await this.srsModel.findOne({ _id: srs_id, user_id: userId });
     if (!srsItem) throw new NotFoundException('Không tìm thấy mục ôn tập');
 
     let { interval_days, repetitions, ease_factor, lapses } = srsItem;
-    const grade = dto.grade; // 0-5 (SM-2)
 
     if (grade >= 3) {
       if (repetitions === 0) {
@@ -296,7 +282,7 @@ export class PracticeServiceService {
     const nextDueAt = new Date(Date.now() + interval_days * 24 * 60 * 60 * 1000);
 
     return this.srsModel.findByIdAndUpdate(
-      dto.srs_id,
+      srs_id,
       {
         $set: {
           interval_days,
@@ -312,10 +298,6 @@ export class PracticeServiceService {
       { new: true },
     );
   }
-
-  // =========================================================================
-  // 4. LISTENING EXERCISES & DICTATION
-  // =========================================================================
 
   async createListeningExercise(dto: CreateListeningExerciseDto, creatorId?: string) {
     return this.listeningModel.create({
@@ -346,28 +328,29 @@ export class PracticeServiceService {
   }
 
   async submitListeningDictation(userId: string, dto: SubmitListeningDictationDto) {
-    const exercise = await this.listeningModel.findById(dto.exercise_id);
+    const { exercise_id, config_id, current_difficulty, answers } = dto;
+    const exercise = await this.listeningModel.findById(exercise_id);
     if (!exercise) throw new NotFoundException('Không tìm thấy bài nghe');
 
     let correctCount = 0;
-    const totalBlanks = dto.answers.length;
+    const totalBlanks = answers.length;
 
     const attempt = await this.listeningAttemptModel.create({
       user_id: userId,
-      exercise_id: dto.exercise_id,
-      config_id: dto.config_id,
-      current_difficulty: dto.current_difficulty || 'MEDIUM',
+      exercise_id,
+      config_id,
+      current_difficulty: current_difficulty || 'MEDIUM',
       total_questions: totalBlanks,
       total_correct: 0,
       total_incorrect: 0,
       score_percent: 0,
-      answers: dto.answers,
+      answers,
       domain: 'LISTENING',
       status: 'COMPLETED',
       completed_at: new Date(),
     });
 
-    for (const ans of dto.answers) {
+    for (const ans of answers) {
       const blankDef = await this.blankDefModel.findById(ans.blank_id);
       const isCorrect = blankDef
         ? blankDef.correct_answer.toLowerCase().trim() === ans.user_answer.toLowerCase().trim() ||
@@ -402,11 +385,10 @@ export class PracticeServiceService {
       { new: true },
     );
 
-    // Bắn event XP
     await this.rabbitMQService.publish('user_queue', {
       event: 'LISTENING_COMPLETED',
       user_id: userId,
-      exercise_id: dto.exercise_id,
+      exercise_id,
       domain: 'LISTENING',
       xp_earned: correctCount * 15,
       score_percent: scorePercent,
@@ -414,10 +396,6 @@ export class PracticeServiceService {
 
     return updatedAttempt;
   }
-
-  // =========================================================================
-  // 5. SPEAKING EXERCISES & RECORDINGS
-  // =========================================================================
 
   async createSpeakingExercise(dto: CreateSpeakingExerciseDto, creatorId?: string) {
     return this.speakingModel.create({
@@ -441,17 +419,17 @@ export class PracticeServiceService {
   }
 
   async submitSpeakingAttempt(userId: string, dto: SubmitSpeakingAttemptDto) {
-    const exercise = await this.speakingModel.findById(dto.exercise_id);
+    const { exercise_id, session_id, recording_media_id, recording_duration_seconds, transcription } = dto;
+    const exercise = await this.speakingModel.findById(exercise_id);
     if (!exercise) throw new NotFoundException('Không tìm thấy bài luyện nói');
 
-    // Chấm điểm Speaking mặc định / AI analysis
     const attempt = await this.speakingAttemptModel.create({
       user_id: userId,
-      exercise_id: dto.exercise_id,
-      session_id: dto.session_id,
-      recording_media_id: dto.recording_media_id,
-      recording_duration_seconds: dto.recording_duration_seconds || 30,
-      transcription: dto.transcription || 'Sample STT transcription result',
+      exercise_id,
+      session_id,
+      recording_media_id,
+      recording_duration_seconds: recording_duration_seconds || 30,
+      transcription: transcription || 'Sample STT transcription result',
       pronunciation_score: 8.0,
       fluency_score: 7.5,
       grammar_score: 8.0,
@@ -465,7 +443,7 @@ export class PracticeServiceService {
     await this.rabbitMQService.publish('user_queue', {
       event: 'SPEAKING_COMPLETED',
       user_id: userId,
-      exercise_id: dto.exercise_id,
+      exercise_id,
       domain: 'SPEAKING',
       xp_earned: 50,
       overall_score: 8.0,
@@ -473,10 +451,6 @@ export class PracticeServiceService {
 
     return attempt;
   }
-
-  // =========================================================================
-  // 6. WRITING EXERCISES & SUBMISSIONS
-  // =========================================================================
 
   async createWritingExercise(dto: CreateWritingExerciseDto, creatorId?: string) {
     return this.writingModel.create({
@@ -501,18 +475,18 @@ export class PracticeServiceService {
   }
 
   async submitWritingSubmission(userId: string, dto: SubmitWritingSubmissionDto) {
-    const exercise = await this.writingModel.findById(dto.exercise_id);
+    const { exercise_id, session_id, content, writing_time_seconds } = dto;
+    const exercise = await this.writingModel.findById(exercise_id);
     if (!exercise) throw new NotFoundException('Không tìm thấy bài viết');
 
-    const words = dto.content.trim().split(/\s+/);
+    const words = content.trim().split(/\s+/);
     const wordCount = words.length;
 
     let isCorrect = undefined;
     if (exercise.writing_level === 'BASIC' && exercise.expected_answer) {
-      isCorrect = exercise.expected_answer.toLowerCase().trim() === dto.content.toLowerCase().trim();
+      isCorrect = exercise.expected_answer.toLowerCase().trim() === content.toLowerCase().trim();
     }
 
-    // 1. Gọi AI Evaluation Service để chấm điểm và phân tích ngữ pháp thực tế
     let aiEvaluation: AiWritingEvaluationPayload | null = null;
 
     try {
@@ -524,11 +498,11 @@ export class PracticeServiceService {
         this.httpService.post(aiUrl, {
           source_service: 'practice',
           source_type: 'WRITING_EXERCISE',
-          source_id: dto.exercise_id,
+          source_id: exercise_id,
           evaluation_type: 'WRITING',
           input_data: {
             task_prompt: exercise.prompt_en || exercise.title,
-            student_submission: dto.content,
+            student_submission: content,
             writing_level: exercise.writing_level,
             exercise_type: exercise.exercise_type,
           },
@@ -546,12 +520,11 @@ export class PracticeServiceService {
 
     const overallScore = Number(calculatedScore);
 
-
     const submission = await this.writingSubmissionModel.create({
       user_id: userId,
-      exercise_id: dto.exercise_id,
-      session_id: dto.session_id,
-      content: dto.content,
+      exercise_id,
+      session_id,
+      content,
       word_count: wordCount,
       overall_score: overallScore,
       task_achievement_score: aiEvaluation?.criteria_scores?.task_achievement ? aiEvaluation.criteria_scores.task_achievement / 10 : overallScore,
@@ -560,13 +533,12 @@ export class PracticeServiceService {
       grammatical_accuracy_score: aiEvaluation?.criteria_scores?.grammatical_accuracy ? aiEvaluation.criteria_scores.grammatical_accuracy / 10 : overallScore,
       is_correct: isCorrect,
       correct_answer: exercise.expected_answer,
-      writing_time_seconds: dto.writing_time_seconds || 120,
+      writing_time_seconds: writing_time_seconds || 120,
       domain: 'WRITING',
       status: 'COMPLETED',
       submitted_at: new Date(),
     });
 
-    // Lưu chi tiết AI Evaluation vào schema nếu có
     if (aiEvaluation) {
       await this.writingEvaluationModel.create({
         submission_id: String(submission._id),
@@ -583,7 +555,7 @@ export class PracticeServiceService {
     await this.rabbitMQService.publish('user_queue', {
       event: 'WRITING_COMPLETED',
       user_id: userId,
-      exercise_id: dto.exercise_id,
+      exercise_id,
       domain: 'WRITING',
       xp_earned: 50,
       overall_score: overallScore,
@@ -594,10 +566,6 @@ export class PracticeServiceService {
       ai_evaluation: aiEvaluation,
     };
   }
-
-  // =========================================================================
-  // 7. DAILY ENGLISH JOURNALING (NHẬT KÝ TIẾNG ANH HẰNG NGÀY - BR-43)
-  // =========================================================================
 
   async getDailyJournalPrompt() {
     try {
@@ -623,11 +591,11 @@ export class PracticeServiceService {
   }
 
   async submitDailyJournal(userId: string, dto: SubmitDailyJournalDto) {
+    const { content, prompt_theme, prompt_question, writing_time_seconds } = dto;
     const today = new Date().toISOString().split('T')[0];
-    const words = dto.content.trim().split(/\s+/);
+    const words = content.trim().split(/\s+/);
     const wordCount = words.length;
 
-    // Gọi AI chấm bài nhật ký
     let aiEvaluation: AiWritingEvaluationPayload | null = null;
     try {
       const aiHost = this.configService.get('AI_SERVICE_HOST', 'localhost');
@@ -641,9 +609,9 @@ export class PracticeServiceService {
           source_id: today,
           evaluation_type: 'WRITING',
           input_data: {
-            task_prompt: dto.prompt_theme,
-            question_context: dto.prompt_question,
-            student_submission: dto.content,
+            task_prompt: prompt_theme,
+            question_context: prompt_question,
+            student_submission: content,
           },
         }),
       );
@@ -653,18 +621,17 @@ export class PracticeServiceService {
       this.logger.warn(`AI Service nhật ký: ${msg}`);
     }
 
-
     const journal = await this.journalModel.findOneAndUpdate(
       { user_id: userId, date: today },
       {
         $set: {
           user_id: userId,
           date: today,
-          prompt_theme: dto.prompt_theme,
-          prompt_question: dto.prompt_question,
-          content: dto.content,
+          prompt_theme,
+          prompt_question,
+          content,
           word_count: wordCount,
-          writing_time_seconds: dto.writing_time_seconds || 180,
+          writing_time_seconds: writing_time_seconds || 180,
           overall_score: aiEvaluation?.overall_score ? aiEvaluation.overall_score / 10 : 8.5,
           ai_feedback: aiEvaluation || {
             detailed_feedback: 'Bài nhật ký được viết tốt, duy trì thói quen viết mỗi ngày nhé!',
@@ -675,7 +642,6 @@ export class PracticeServiceService {
       { upsert: true, new: true },
     );
 
-    // Kích hoạt duy trì Streak học tập qua RabbitMQ
     await this.rabbitMQService.publish('user_queue', {
       event: 'JOURNAL_ENTRY_SUBMITTED',
       user_id: userId,
@@ -690,11 +656,6 @@ export class PracticeServiceService {
   async getDailyJournalHistory(userId: string, limit: number = 30) {
     return this.journalModel.find({ user_id: userId }).sort({ date: -1 }).limit(limit).exec();
   }
-
-
-  // =========================================================================
-  // 7. USER PRACTICE PROFILE
-  // =========================================================================
 
   async getUserPracticeProfile(userId: string) {
     let profile = await this.profileModel.findOne({ user_id: userId });

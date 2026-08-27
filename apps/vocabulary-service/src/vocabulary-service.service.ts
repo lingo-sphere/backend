@@ -2,7 +2,6 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import { InjectModel } from '@nestjs/mongoose';
 import { RabbitMQService, ValidateObjectId } from '@libs/common/src';
 
-// Schemas
 import { LexicalItem, LexicalItemModel } from '@apps/vocabulary-service/src/schemas/lexical-item.schema';
 import { Meaning, MeaningModel } from '@apps/vocabulary-service/src/schemas/meaning.schema';
 import { ExampleSentence, ExampleSentenceModel } from '@apps/vocabulary-service/src/schemas/example-sentence.schema';
@@ -21,7 +20,6 @@ import { LexicalItemRelation, LexicalItemRelationModel } from '@apps/vocabulary-
 import { VocabularySearchHistory, VocabularySearchHistoryModel } from '@apps/vocabulary-service/src/schemas/vocabulary-search-history.schema';
 import { UserLearningSetting, UserLearningSettingModel } from '@apps/vocabulary-service/src/schemas/user-learning-setting.schema';
 
-// DTOs
 import { CreateLexicalItemDto, SearchVocabularyDto } from '@apps/vocabulary-service/src/dto/lexical-item.dto';
 import { CreateIpaSymbolDto } from '@apps/vocabulary-service/src/dto/ipa-symbol.dto';
 import { CreateTopicDto } from '@apps/vocabulary-service/src/dto/topic.dto';
@@ -29,7 +27,6 @@ import { CreateGrammarPointDto } from '@apps/vocabulary-service/src/dto/grammar-
 import { AddFlashcardDto, CreateFlashcardDeckDto } from '@apps/vocabulary-service/src/dto/flashcard-deck.dto';
 import { StartReviewSessionDto, SubmitReviewSessionDto } from '@apps/vocabulary-service/src/dto/review-session.dto';
 import { UpdateLearningSettingsDto } from '@apps/vocabulary-service/src/dto/learning-settings.dto';
-
 
 @Injectable()
 export class VocabularyServiceService {
@@ -60,34 +57,31 @@ export class VocabularyServiceService {
     return 'Vocabulary & Flashcards Knowledge Engine Running!';
   }
 
-  // =========================================================================
-  // 1. LEXICAL ITEMS & MEANINGS
-  // =========================================================================
-
   async createLexicalItem(dto: CreateLexicalItemDto) {
-    const wordLowercase = dto.word.toLowerCase().trim();
+    const { word, word_type, cefr_level, pronunciation_us, pronunciation_uk, audio_url_us, audio_url_uk, syllables, stress_pattern, meanings } = dto;
+    const wordLowercase = word.toLowerCase().trim();
     const item = await this.lexicalModel.create({
-      word: dto.word,
+      word,
       word_lowercase: wordLowercase,
       slug: wordLowercase.replace(/\s+/g, '-'),
-      word_type: dto.word_type,
-      cefr_level: dto.cefr_level || 'A1',
-      pronunciation_us: dto.pronunciation_us,
-      pronunciation_uk: dto.pronunciation_uk,
-      audio_url_us: dto.audio_url_us,
-      audio_url_uk: dto.audio_url_uk,
-      syllables: dto.syllables || 1,
-      stress_pattern: dto.stress_pattern,
+      word_type,
+      cefr_level: cefr_level || 'A1',
+      pronunciation_us,
+      pronunciation_uk,
+      audio_url_us,
+      audio_url_uk,
+      syllables: syllables || 1,
+      stress_pattern,
       is_active: true,
     });
 
-    if (dto.meanings && dto.meanings.length > 0) {
-      for (let i = 0; i < dto.meanings.length; i++) {
-        const m = dto.meanings[i];
+    if (meanings && meanings.length > 0) {
+      for (let i = 0; i < meanings.length; i++) {
+        const m = meanings[i];
         await this.meaningModel.create({
           lexical_item_id: item._id,
           meaning_order: i + 1,
-          part_of_speech: m.part_of_speech || dto.word_type,
+          part_of_speech: m.part_of_speech || word_type,
           definition_en: m.definition_en,
           definition_vi: m.definition_vi,
           short_meaning_vi: m.short_meaning_vi,
@@ -122,33 +116,30 @@ export class VocabularyServiceService {
   }
 
   async searchVocabulary(dto: SearchVocabularyDto, userId?: string) {
+    const { q, cefr_level } = dto;
     const filter: Record<string, unknown> = {
       is_active: true,
     };
-    if (dto.q && dto.q.trim()) {
-      const query = dto.q.toLowerCase().trim();
+    if (q && q.trim()) {
+      const query = q.toLowerCase().trim();
       filter.word_lowercase = { $regex: query, $options: 'i' };
     }
-    if (dto.cefr_level && dto.cefr_level !== 'ALL') {
-      filter.cefr_level = dto.cefr_level;
+    if (cefr_level && cefr_level !== 'ALL') {
+      filter.cefr_level = cefr_level;
     }
 
     const items = await this.lexicalModel.find(filter).sort({ created_at: -1 }).limit(100).exec();
 
-    if (userId && dto.q) {
+    if (userId && q) {
       await this.searchHistoryModel.create({
         user_id: userId,
-        search_query: dto.q,
+        search_query: q,
         results_count: items.length,
       });
     }
 
     return items;
   }
-
-  // =========================================================================
-  // 2. 44 IPA SYMBOLS
-  // =========================================================================
 
   async createIpaSymbol(dto: CreateIpaSymbolDto) {
     return this.ipaModel.create(dto);
@@ -167,13 +158,10 @@ export class VocabularyServiceService {
     return ipa;
   }
 
-  // =========================================================================
-  // 3. TOPICS
-  // =========================================================================
-
   async createTopic(dto: CreateTopicDto) {
-    const slug = dto.slug || dto.name_en.toLowerCase().replace(/\s+/g, '-');
-    return this.topicModel.create({ ...dto, slug });
+    const { slug, name_en } = dto;
+    const cleanSlug = slug || name_en.toLowerCase().replace(/\s+/g, '-');
+    return this.topicModel.create({ ...dto, slug: cleanSlug });
   }
 
   async getAllTopics(cefrLevel?: string) {
@@ -181,7 +169,6 @@ export class VocabularyServiceService {
     if (cefrLevel) filter.cefr_level = cefrLevel;
     return this.topicModel.find(filter).sort({ display_order: 1 }).exec();
   }
-
 
   @ValidateObjectId()
   async getTopicById(id: string) {
@@ -198,13 +185,10 @@ export class VocabularyServiceService {
     };
   }
 
-  // =========================================================================
-  // 4. GRAMMAR POINTS & EXAMPLES
-  // =========================================================================
-
   async createGrammarPoint(dto: CreateGrammarPointDto) {
-    const slug = dto.slug || dto.name_en.toLowerCase().replace(/\s+/g, '-');
-    return this.grammarModel.create({ ...dto, slug });
+    const { slug, name_en } = dto;
+    const cleanSlug = slug || name_en.toLowerCase().replace(/\s+/g, '-');
+    return this.grammarModel.create({ ...dto, slug: cleanSlug });
   }
 
   async getAllGrammarPoints(grammarType?: string, cefrLevel?: string, isFeatured?: boolean) {
@@ -299,10 +283,6 @@ export class VocabularyServiceService {
     return this.enrollmentModel.find({ user_id: userId, status: 'ACTIVE' }).populate('deck_id').exec();
   }
 
-  // =========================================================================
-  // PUBLIC DECK MARKETPLACE & COMMUNITY SHARING (BR-26, BR-27)
-  // =========================================================================
-
   async explorePublicDecks(search?: string, topicId?: string, cefrLevel?: string, sortBy: 'rating' | 'popular' | 'newest' = 'popular') {
     const filter: Record<string, unknown> = { visibility: 'PUBLIC' };
     if (topicId) filter.topic_id = topicId;
@@ -321,7 +301,6 @@ export class VocabularyServiceService {
 
     return this.deckModel.find(filter).sort(sort).exec();
   }
-
 
   @ValidateObjectId()
   async rateFlashcardDeck(userId: string, deckId: string, rating: number, review?: string) {
@@ -352,7 +331,6 @@ export class VocabularyServiceService {
 
     const sourceCards = await this.flashcardModel.find({ deck_id: deckId, status: 'ACTIVE' }).exec();
 
-    // Tạo bản sao bộ thẻ mới cho User
     const forkedDeck = await this.deckModel.create({
       name: `${sourceDeck.name} (Bản sao)`,
       name_vi: sourceDeck.name_vi ? `${sourceDeck.name_vi} (Bản sao)` : undefined,
@@ -369,7 +347,6 @@ export class VocabularyServiceService {
       total_users: 1,
     });
 
-    // Sao chép toàn bộ thẻ con
     for (const card of sourceCards) {
       await this.flashcardModel.create({
         deck_id: String(forkedDeck._id),
@@ -384,10 +361,7 @@ export class VocabularyServiceService {
       });
     }
 
-    // Tăng số lượt save của bộ thẻ gốc
     await this.deckModel.findByIdAndUpdate(deckId, { $inc: { save_count: 1 } });
-
-    // Tự động kích hoạt enrollment cho user với bộ thẻ vừa fork
     await this.enrollDeck(userId, String(forkedDeck._id));
 
     return {
@@ -396,16 +370,13 @@ export class VocabularyServiceService {
     };
   }
 
-  // =========================================================================
-  // 6. PROGRESS & REVIEW SESSIONS
-  // =========================================================================
-
   async startReviewSession(userId: string, dto: StartReviewSessionDto) {
+    const { deck_id, session_mode, review_type } = dto;
     return this.sessionModel.create({
       user_id: userId,
-      deck_id: dto.deck_id,
-      session_mode: dto.session_mode,
-      review_type: dto.review_type || 'ALL',
+      deck_id,
+      session_mode,
+      review_type: review_type || 'ALL',
       started_at: new Date(),
       status: 'IN_PROGRESS',
     });
@@ -413,14 +384,15 @@ export class VocabularyServiceService {
 
   @ValidateObjectId()
   async submitReviewSession(userId: string, sessionId: string, dto: SubmitReviewSessionDto) {
+    const { items, duration_seconds } = dto;
     const session = await this.sessionModel.findById(sessionId);
     if (!session) throw new NotFoundException('Không tìm thấy phiên ôn tập');
 
     let correctCount = 0;
-    const totalCards = dto.items.length;
+    const totalCards = items.length;
 
-    for (let i = 0; i < dto.items.length; i++) {
-      const item = dto.items[i];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
       if (item.is_correct) correctCount++;
 
       await this.sessionItemModel.create({
@@ -434,7 +406,6 @@ export class VocabularyServiceService {
         time_spent_seconds: item.time_spent_seconds || 0,
       });
 
-      // Cập nhật tiến độ từng từ vựng
       await this.progressModel.findOneAndUpdate(
         { user_id: userId, lexical_item_id: item.lexical_item_id },
         {
@@ -454,14 +425,14 @@ export class VocabularyServiceService {
 
     const accuracy = totalCards > 0 ? (correctCount / totalCards) * 100 : 0;
     const endedAt = new Date();
-    const durationSeconds = dto.duration_seconds || Math.round((endedAt.getTime() - session.started_at.getTime()) / 1000);
+    const totalDurationSeconds = duration_seconds || Math.round((endedAt.getTime() - session.started_at.getTime()) / 1000);
 
     const updatedSession = await this.sessionModel.findByIdAndUpdate(
       sessionId,
       {
         $set: {
           ended_at: endedAt,
-          duration_seconds: durationSeconds,
+          duration_seconds: totalDurationSeconds,
           total_cards: totalCards,
           cards_reviewed: totalCards,
           correct_count: correctCount,
@@ -473,7 +444,6 @@ export class VocabularyServiceService {
       { new: true },
     );
 
-    // Cập nhật tiến độ bộ thẻ enrollment
     if (session.deck_id) {
       await this.enrollmentModel.findOneAndUpdate(
         { user_id: userId, deck_id: session.deck_id },
@@ -484,7 +454,6 @@ export class VocabularyServiceService {
       );
     }
 
-    // Bắn event RabbitMQ sang User Service (cộng XP, cập nhật Streak và số từ đã ôn trong ngày)
     const xpEarned = correctCount * 5;
     await this.rabbitMQService.publish('user_queue', {
       event: 'VOCABULARY_REVIEW_COMPLETED',
@@ -492,7 +461,7 @@ export class VocabularyServiceService {
       session_id: sessionId,
       xp_earned: xpEarned,
       vocab_reviewed: totalCards,
-      duration_seconds: durationSeconds,
+      duration_seconds: totalDurationSeconds,
     });
 
     return updatedSession;
@@ -504,11 +473,6 @@ export class VocabularyServiceService {
     if (status) filter.status = status;
     return this.progressModel.find(filter).populate('lexical_item_id').exec();
   }
-
-
-  // =========================================================================
-  // 7. USER LEARNING SETTINGS
-  // =========================================================================
 
   @ValidateObjectId()
   async getLearningSettings(userId: string) {
@@ -528,4 +492,3 @@ export class VocabularyServiceService {
     );
   }
 }
-

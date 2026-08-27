@@ -310,18 +310,19 @@ export class NotificationServiceService implements OnModuleInit {
   // =========================================================================
 
   async registerDevice(userId: string, dto: RegisterDeviceDto) {
+    const { device_id, platform, platform_version, push_token, push_provider, device_name, device_model, app_version } = dto;
     return this.deviceModel.findOneAndUpdate(
-      { device_id: dto.device_id },
+      { device_id },
       {
         $set: {
           user_id: userId,
-          platform: dto.platform,
-          platform_version: dto.platform_version,
-          push_token: dto.push_token,
-          push_provider: dto.push_provider || 'FCM',
-          device_name: dto.device_name,
-          device_model: dto.device_model,
-          app_version: dto.app_version,
+          platform,
+          platform_version,
+          push_token,
+          push_provider: push_provider || 'FCM',
+          device_name,
+          device_model,
+          app_version,
           is_active: true,
           last_active_at: new Date(),
         },

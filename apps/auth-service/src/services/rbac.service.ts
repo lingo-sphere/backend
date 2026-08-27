@@ -18,18 +18,22 @@ export class RbacService {
   ) {}
 
   async createPermission(dto: CreatePermissionDto) {
+    const { api_path, method, module } = dto;
+    const cleanMethod = method.toUpperCase();
+    const cleanModule = module.toUpperCase();
+
     const existing = await this.permissionModel.findOne({
-      api_path: dto.api_path,
-      method: dto.method.toUpperCase(),
+      api_path,
+      method: cleanMethod,
     });
     if (existing) {
-      throw new ConflictException(`Quyền cho endpoint [${dto.method} ${dto.api_path}] đã tồn tại`);
+      throw new ConflictException(`Quyền cho endpoint [${cleanMethod} ${api_path}] đã tồn tại`);
     }
 
     return this.permissionModel.create({
       ...dto,
-      method: dto.method.toUpperCase(),
-      module: dto.module.toUpperCase(),
+      method: cleanMethod,
+      module: cleanModule,
     });
   }
 
@@ -48,13 +52,14 @@ export class RbacService {
 
   @ValidateObjectId()
   async updatePermission(id: string, dto: UpdatePermissionDto) {
+    const { method, module } = dto;
     const updated = await this.permissionModel.findByIdAndUpdate(
       id,
       {
         $set: {
           ...dto,
-          method: dto.method ? dto.method.toUpperCase() : undefined,
-          module: dto.module ? dto.module.toUpperCase() : undefined,
+          method: method ? method.toUpperCase() : undefined,
+          module: module ? module.toUpperCase() : undefined,
         },
       },
       { new: true },
@@ -70,15 +75,18 @@ export class RbacService {
   }
 
   async createRole(dto: CreateRoleDto) {
-    const existing = await this.roleModel.findOne({ name: dto.name.toUpperCase() });
+    const { name, is_active } = dto;
+    const cleanName = name.toUpperCase();
+
+    const existing = await this.roleModel.findOne({ name: cleanName });
     if (existing) {
-      throw new ConflictException(`Vai trò (Role) [${dto.name}] đã tồn tại`);
+      throw new ConflictException(`Vai trò (Role) [${name}] đã tồn tại`);
     }
 
     return this.roleModel.create({
       ...dto,
-      name: dto.name.toUpperCase(),
-      is_active: dto.is_active !== undefined ? dto.is_active : true,
+      name: cleanName,
+      is_active: is_active !== undefined ? is_active : true,
     });
   }
 
@@ -95,14 +103,15 @@ export class RbacService {
 
   @ValidateObjectId()
   async updateRole(id: string, dto: UpdateRoleDto) {
+    const { name, description, is_active, permissions } = dto;
     const role = await this.roleModel.findById(id);
     if (!role) throw new NotFoundException(`Không tìm thấy Role [${id}]`);
 
     const oldName = role.name;
-    if (dto.name) role.name = dto.name.toUpperCase();
-    if (dto.description !== undefined) role.description = dto.description;
-    if (dto.is_active !== undefined) role.is_active = dto.is_active;
-    if (dto.permissions) role.permissions = dto.permissions as any;
+    if (name) role.name = name.toUpperCase();
+    if (description !== undefined) role.description = description;
+    if (is_active !== undefined) role.is_active = is_active;
+    if (permissions) role.permissions = permissions as any;
 
     await role.save();
 

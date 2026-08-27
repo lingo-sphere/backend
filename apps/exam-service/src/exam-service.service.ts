@@ -2,14 +2,14 @@ import { CreateToeicExamDto, StartExamAttemptDto, SubmitExamAttemptDto, UpdateTo
 import { CreateToeicPartDto } from '@apps/exam-service/src/dto/toeic-part.dto';
 import { AddQuestionsToExamDto, CreateToeicPassageDto, CreateToeicQuestionDto } from '@apps/exam-service/src/dto/toeic-question.dto';
 import { ExamAnswer, ExamAnswerModel } from '@apps/exam-service/src/schemas/exam-answer.schema';
-import { AttemptStatus, ExamAttempt, ExamAttemptModel } from '@apps/exam-service/src/schemas/exam-attempt.schema';
+import { AttemptStatus, AttemptType, ExamAttempt, ExamAttemptModel } from '@apps/exam-service/src/schemas/exam-attempt.schema';
 import { ToeicExamQuestion, ToeicExamQuestionModel } from '@apps/exam-service/src/schemas/toeic-exam-question.schema';
 import { ToeicExam, ToeicExamModel } from '@apps/exam-service/src/schemas/toeic-exam.schema';
 import {
   ToeicLearningProfile,
   ToeicLearningProfileModel,
   ToeicProfilePart,
-  ToeicProfilePartModel
+  ToeicProfilePartModel,
 } from '@apps/exam-service/src/schemas/toeic-learning-profile.schema';
 import { ToeicPartAnalysis, ToeicPartAnalysisModel } from '@apps/exam-service/src/schemas/toeic-part-analysis.schema';
 import { ToeicPart, ToeicPartModel } from '@apps/exam-service/src/schemas/toeic-part.schema';
@@ -39,14 +39,11 @@ export class ExamServiceService {
     private readonly rabbitMQService: RabbitMQService,
   ) {}
 
-  // =========================================================================
-  // 1. TOEIC EXAMS CRUD & STRUCTURE
-  // =========================================================================
-
   async createExam(dto: CreateToeicExamDto) {
-    const existing = await this.examModel.findOne({ code: dto.code });
+    const { code } = dto;
+    const existing = await this.examModel.findOne({ code });
     if (existing) {
-      throw new ConflictException(`Mã đề thi "${dto.code}" đã tồn tại.`);
+      throw new ConflictException(`Mã đề thi "${code}" đã tồn tại.`);
     }
 
     return this.examModel.create({
@@ -64,7 +61,6 @@ export class ExamServiceService {
 
     return this.examModel.find(filter).sort({ release_year: -1, code: 1 }).exec();
   }
-
 
   @ValidateObjectId()
   async getExamById(id: string) {
@@ -100,14 +96,11 @@ export class ExamServiceService {
     return { message: 'Đã xóa mềm đề thi thành công', result: deleted };
   }
 
-  // =========================================================================
-  // 2. TOEIC PARTS, PASSAGES & QUESTION BANK
-  // =========================================================================
-
   async createPart(dto: CreateToeicPartDto) {
-    const existing = await this.partModel.findOne({ part_number: dto.part_number });
+    const { part_number } = dto;
+    const existing = await this.partModel.findOne({ part_number });
     if (existing) {
-      throw new ConflictException(`Part số ${dto.part_number} đã tồn tại.`);
+      throw new ConflictException(`Part số ${part_number} đã tồn tại.`);
     }
     return this.partModel.create(dto);
   }
@@ -121,21 +114,23 @@ export class ExamServiceService {
   }
 
   async createQuestion(dto: CreateToeicQuestionDto) {
+    const { correct_option } = dto;
     return this.questionModel.create({
       ...dto,
-      correct_option: dto.correct_option.trim().toUpperCase(),
+      correct_option: correct_option.trim().toUpperCase(),
     });
   }
 
   @ValidateObjectId()
   async addQuestionsToExam(examId: string, dto: AddQuestionsToExamDto) {
+    const { items } = dto;
     const exam = await this.examModel.findById(examId);
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${examId}`);
     }
 
     const createdList = [];
-    for (const item of dto.items) {
+    for (const item of items) {
       const doc = await this.examQuestionModel.findOneAndUpdate(
         { exam_id: examId, question_number: item.question_number },
         {
@@ -151,22 +146,60 @@ export class ExamServiceService {
       createdList.push(doc);
     }
 
-    // Cập nhật tổng số câu trong đề
-    const totalCount = await this.examQuestionModel.countDocuments({ exam_id: examId });
-    exam.total_questions = totalCount;
-    await exam.save();
-
     await this.redisService.del(`exam:structure:${examId}`);
 
     return {
-      message: `Đã gắn ${createdList.length} câu hỏi vào đề thi thành công`,
-      total_questions: totalCount,
+      message: `Đã liên kết ${createdList.length} câu hỏi vào đề thi ${exam.code}`,
+      items: createdList,
     };
   }
 
-  // =========================================================================
-  // 3. EXAM TAKING (BẮT ĐẦU LÀM BÀI & NỘP BÀI)
-  // =========================================================================
+  @ValidateObjectId()
+  async getExamStructure(examId: string) {
+    const cacheKey = `exam:structure:${examId}`;
+    const cached = await this.redisService.get<Record<string, unknown>>(cacheKey);
+    if (cached) return cached;
+
+    const exam = await this.examModel.findById(examId);
+    if (!exam) {
+      throw new NotFoundException(`Không tìm thấy đề thi: ${examId}`);
+    }
+
+    const examQuestions = await this.examQuestionModel
+      .find({ exam_id: examId })
+      .populate('question_id')
+      .sort({ question_number: 1 })
+      .exec();
+
+    const parts = await this.partModel.find({ is_active: true }).sort({ part_number: 1 }).exec();
+
+    const structuredParts = parts.map((part) => {
+      const questionsInPart = examQuestions.filter((eq) => eq.part_number === part.part_number);
+      return {
+        part_number: part.part_number,
+        name_en: part.name_en,
+        name_vi: part.name_vi,
+        section: part.section,
+        total_questions: questionsInPart.length,
+        questions: questionsInPart.map((eq) => ({
+          exam_question_id: eq._id,
+          question_number: eq.question_number,
+          order_index: eq.order_index,
+          group_index: eq.group_index,
+          question: eq.question_id,
+        })),
+      };
+    });
+
+    const result = {
+      exam,
+      total_questions: examQuestions.length,
+      parts: structuredParts,
+    };
+
+    await this.redisService.set(cacheKey, result, 3600);
+    return result;
+  }
 
   @ValidateObjectId()
   async startExamAttempt(examId: string, userId: string, dto?: StartExamAttemptDto) {
@@ -175,83 +208,29 @@ export class ExamServiceService {
       throw new NotFoundException(`Không tìm thấy đề thi: ${examId}`);
     }
 
-    // 1. Lọc danh sách câu hỏi trong đề
-    const filter: Record<string, unknown> = { exam_id: examId };
-    if (dto?.target_part) {
-      filter.part_number = dto.target_part;
-    } else if (dto?.target_parts && dto.target_parts.length > 0) {
-      filter.part_number = { $in: dto.target_parts };
-    }
-
-    const examQuestions = await this.examQuestionModel
-      .find(filter)
-      .sort({ question_number: 1 })
-      .populate<{ question_id: ToeicQuestionDocument }>('question_id')
-      .exec();
-
-    if (!examQuestions || examQuestions.length === 0) {
-      throw new BadRequestException('Đề thi này chưa có câu hỏi nào để làm bài.');
-    }
-
-    // 2. Tạo phiên thi Attempt
     const attempt = await this.attemptModel.create({
-      user_id: userId,
       exam_id: examId,
-      attempt_type: dto?.attempt_type || (dto?.target_part ? 'PART_PRACTICE' : 'FULL_TEST'),
-      target_part: dto?.target_part,
-      target_parts: dto?.target_parts || [],
-      total_questions: examQuestions.length,
+      user_id: userId,
       status: AttemptStatus.IN_PROGRESS,
       started_at: new Date(),
+      attempt_type: dto?.attempt_type || AttemptType.FULL_TEST,
+      target_part: dto?.target_part,
+      target_parts: dto?.target_parts || [],
     });
 
-    exam.total_attempts += 1;
-    await exam.save();
-
-    // 3. Chuẩn bị danh sách câu hỏi (ẩn đáp án đúng khi đang làm bài)
-    const questionsPayload = examQuestions.map((eq) => {
-      const q = eq.question_id as unknown as ToeicQuestionDocument;
-      if (!q) return null;
-
-      const questionOptions = (q.options || []) as ToeicQuestionOption[];
-
-      return {
-        exam_question_id: eq._id,
-        question_id: q._id,
-        question_number: eq.question_number,
-        part_number: eq.part_number,
-        group_index: eq.group_index,
-        question_type: q.question_type,
-        question_text_en: q.question_text_en,
-        question_text_vi: q.question_text_vi,
-        instruction_en: q.instruction_en,
-        audio_media_id: q.audio_media_id,
-        image_media_id: q.image_media_id,
-        passage_id: q.passage_id,
-        options: questionOptions.map((opt) => ({
-          key: opt.key,
-          text_en: opt.text_en,
-          text_vi: opt.text_vi,
-        })),
-      };
-    }).filter(Boolean);
-
+    const structure = await this.getExamStructure(examId);
 
     return {
       attempt_id: attempt._id,
-      exam: {
-        _id: exam._id,
-        title: exam.title,
-        code: exam.code,
-        duration_minutes: exam.duration_minutes,
-        total_questions: questionsPayload.length,
-      },
-      questions: questionsPayload,
+      exam,
+      structure,
+      started_at: attempt.started_at,
     };
   }
 
   @ValidateObjectId()
   async submitExamAttempt(attemptId: string, userId: string, dto: SubmitExamAttemptDto) {
+    const { answers, time_spent_seconds } = dto;
     const attempt = await this.attemptModel.findOne({ _id: attemptId, user_id: userId });
     if (!attempt) {
       throw new NotFoundException(`Không tìm thấy bài thi cho ID: ${attemptId}`);
@@ -267,7 +246,7 @@ export class ExamServiceService {
       .exec();
 
     const userAnswersMap = new Map<string, string>();
-    dto.answers.forEach((ans) => {
+    answers.forEach((ans) => {
       if (ans.selected_option) {
         userAnswersMap.set(ans.question_id, ans.selected_option.trim().toUpperCase());
       }
@@ -279,7 +258,6 @@ export class ExamServiceService {
     let skippedCount = 0;
 
     const partStats: Record<number, { total: number; correct: number; skipped: number; section: string }> = {};
-
     const savedAnswers = [];
 
     for (const eq of examQuestions) {
@@ -328,19 +306,16 @@ export class ExamServiceService {
       });
     }
 
-    // Lưu từng câu trả lời của học viên
     if (savedAnswers.length > 0) {
       await this.answerModel.insertMany(savedAnswers);
     }
 
-    // Tính điểm thang ETS 2024 (5 - 495 mỗi kỹ năng, Tổng 10 - 990)
     const scaledScores = ToeicScoringUtil.calculateTotalScore(listeningRawScore, readingRawScore);
 
-    // Cập nhật Attempt
     attempt.status = AttemptStatus.SUBMITTED;
     attempt.submitted_at = new Date();
-    attempt.total_time_seconds = dto.time_spent_seconds || 0;
-    attempt.answered_questions = dto.answers.length;
+    attempt.total_time_seconds = time_spent_seconds || 0;
+    attempt.answered_questions = answers.length;
     attempt.skipped_questions = skippedCount;
     attempt.correct_questions = correctCount;
     attempt.incorrect_questions = examQuestions.length - correctCount - skippedCount;
@@ -351,7 +326,6 @@ export class ExamServiceService {
     attempt.total_scaled_score = scaledScores.total_scaled;
     await attempt.save();
 
-    // Phân tích từng Part (ToeicPartAnalysis)
     const partAnalysisList = [];
     for (const [partNumStr, stats] of Object.entries(partStats)) {
       const partNum = Number(partNumStr);
@@ -371,10 +345,8 @@ export class ExamServiceService {
       partAnalysisList.push(partAnalysis);
     }
 
-    // Cập nhật Profile TOEIC của user
     await this.updateUserLearningProfile(userId, scaledScores.total_scaled, scaledScores.listening_scaled, scaledScores.reading_scaled);
 
-    // Phát sự kiện RabbitMQ để User Service & Notification Service tiêu thụ
     const eventPayload = {
       event: 'TOEIC_ATTEMPT_SUBMITTED',
       user_id: userId,
@@ -395,7 +367,6 @@ export class ExamServiceService {
       const msg = (err as Error)?.message || 'Lỗi không xác định';
       this.logger.warn(`Lỗi phát sự kiện RabbitMQ: ${msg}`);
     }
-
 
     return {
       attempt_id: attemptId,
@@ -436,10 +407,6 @@ export class ExamServiceService {
     };
   }
 
-  // =========================================================================
-  // 4. LEARNING PROFILE & HISTORY
-  // =========================================================================
-
   async getMyLearningProfile(userId: string) {
     let profile = await this.profileModel.findOne({ user_id: userId });
     if (!profile) {
@@ -449,46 +416,58 @@ export class ExamServiceService {
         best_score: 0,
         best_listening_score: 0,
         best_reading_score: 0,
-        avg_score: 0,
-        recent_trend: 'STABLE',
+        latest_score: 0,
+        average_score: 0,
+        target_score: 750,
       });
     }
 
-    const recentAttempts = await this.attemptModel
+    const parts = await this.profilePartModel.find({ user_id: userId }).sort({ part_number: 1 }).exec();
+    const history = await this.attemptModel
       .find({ user_id: userId, status: AttemptStatus.SUBMITTED })
+      .populate('exam_id')
       .sort({ submitted_at: -1 })
-      .limit(5)
+      .limit(10)
       .exec();
 
     return {
       profile,
-      recent_attempts: recentAttempts,
+      part_statistics: parts,
+      recent_attempts: history,
     };
   }
 
-  private async updateUserLearningProfile(userId: string, totalScore: number, listeningScore: number, readingScore: number) {
-    let profile = await this.profileModel.findOne({ user_id: userId });
-    if (!profile) {
-      profile = await this.profileModel.create({
-        user_id: userId,
-        total_tests_taken: 1,
-        best_score: totalScore,
-        best_listening_score: listeningScore,
-        best_reading_score: readingScore,
-        avg_score: totalScore,
-        avg_listening_score: listeningScore,
-        avg_reading_score: readingScore,
-        last_test_date: new Date(),
-        recent_trend: 'IMPROVING',
-      });
-    } else {
-      profile.total_tests_taken += 1;
-      profile.best_score = Math.max(profile.best_score, totalScore);
-      profile.best_listening_score = Math.max(profile.best_listening_score, listeningScore);
-      profile.best_reading_score = Math.max(profile.best_reading_score, readingScore);
-      profile.avg_score = Math.round((profile.avg_score * (profile.total_tests_taken - 1) + totalScore) / profile.total_tests_taken);
-      profile.last_test_date = new Date();
-      await profile.save();
-    }
+  private async updateUserLearningProfile(
+    userId: string,
+    totalScore: number,
+    listeningScore: number,
+    readingScore: number,
+  ) {
+    const profile = await this.getMyLearningProfile(userId);
+    const p = profile.profile;
+
+    const newTotalTests = p.total_tests_taken + 1;
+    const newBestScore = Math.max(p.best_score, totalScore);
+    const newBestListening = Math.max(p.best_listening_score, listeningScore);
+    const newBestReading = Math.max(p.best_reading_score, readingScore);
+    const newAvgScore = Math.round(((p.avg_score || 0) * p.total_tests_taken + totalScore) / newTotalTests);
+
+    await this.profileModel.findOneAndUpdate(
+      { user_id: userId },
+      {
+        $set: {
+          total_tests_taken: newTotalTests,
+          best_score: newBestScore,
+          best_listening_score: newBestListening,
+          best_reading_score: newBestReading,
+          latest_score: totalScore,
+          latest_listening_score: listeningScore,
+          latest_reading_score: readingScore,
+          avg_score: newAvgScore,
+          last_test_date: new Date(),
+        },
+      },
+      { upsert: true },
+    );
   }
 }

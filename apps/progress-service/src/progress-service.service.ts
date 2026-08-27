@@ -8,9 +8,7 @@ import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSo
 import { UserModuleProgress, UserModuleProgressModel, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { UserLessonRecord, UserLessonRecordModel } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
 import { CompleteLessonDto, EnrollCourseDto, EstablishBaselineDto, SubmitChallengeDto, SubmitFinalTestDto, SubmitPostMiniDto } from '@apps/progress-service/src/dto/progress.dto';
-
 import { ExplainTestMistakesDto, WrongQuestionItemDto } from '@apps/progress-service/src/dto/explain-mistakes.dto';
-
 
 @Injectable()
 export class ProgressServiceService {
@@ -25,21 +23,18 @@ export class ProgressServiceService {
     private readonly configService: ConfigService,
   ) {}
 
-  // =========================================================================
-  // 1. GHI DANH KHÓA HỌC & KHỞI TẠO TIẾN ĐỘ
-  // =========================================================================
-
   async enrollCourse(userId: string, dto: EnrollCourseDto) {
-    let progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: dto.course_id });
+    const { course_id, total_lessons_count, total_modules_count } = dto;
+    let progress = await this.courseProgressModel.findOne({ user_id: userId, course_id });
     if (progress) {
       return progress;
     }
 
     progress = await this.courseProgressModel.create({
       user_id: userId,
-      course_id: dto.course_id,
-      total_lessons_count: dto.total_lessons_count,
-      total_modules_count: dto.total_modules_count || 1,
+      course_id,
+      total_lessons_count,
+      total_modules_count: total_modules_count || 1,
       completed_lessons_count: 0,
       completed_modules_count: 0,
       progress_percentage: 0,
@@ -50,15 +45,14 @@ export class ProgressServiceService {
       growth_chart_data: [],
     });
 
-    // Khởi tạo tiến độ cho các Module (Chương 1 mở trước, các chương sau bị khóa)
-    const totalModules = dto.total_modules_count || 1;
+    const totalModules = total_modules_count || 1;
     for (let i = 1; i <= totalModules; i++) {
-      const existingModule = await this.moduleProgressModel.findOne({ user_id: userId, course_id: dto.course_id, order_index: i });
+      const existingModule = await this.moduleProgressModel.findOne({ user_id: userId, course_id, order_index: i });
       if (!existingModule) {
         await this.moduleProgressModel.create({
           user_id: userId,
-          course_id: dto.course_id,
-          module_id: `mod_${dto.course_id}_${i}`,
+          course_id,
+          module_id: `mod_${course_id}_${i}`,
           order_index: i,
           status: i === 1 ? ModuleProgressStatus.IN_PROGRESS : ModuleProgressStatus.LOCKED,
         });
@@ -68,31 +62,27 @@ export class ProgressServiceService {
     return progress;
   }
 
-  // =========================================================================
-  // 2. THIẾT LẬP MỐC NĂNG LỰC BAN ĐẦU (BASELINE ASSESSMENT)
-  // =========================================================================
-
   async establishBaseline(userId: string, courseId: string, dto: EstablishBaselineDto) {
+    const { baseline_source, baseline_score, baseline_skills } = dto;
     const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
     if (!progress) {
       throw new NotFoundException('Học viên chưa ghi danh khóa học này');
     }
 
-    progress.baseline_source = dto.baseline_source;
-    progress.baseline_score = dto.baseline_score;
-    progress.baseline_skills = dto.baseline_skills || {};
+    progress.baseline_source = baseline_source;
+    progress.baseline_score = baseline_score;
+    progress.baseline_skills = baseline_skills || {};
     progress.is_baseline_established = true;
 
-    // Cập nhật điểm đầu tiên vào biểu đồ tăng trưởng
     const existingChart = progress.growth_chart_data || [];
     const filteredChart = existingChart.filter(p => p.stage !== 'Baseline');
     progress.growth_chart_data = [
-      { stage: 'Baseline', score: dto.baseline_score, timestamp: new Date() },
+      { stage: 'Baseline', score: baseline_score, timestamp: new Date() },
       ...filteredChart,
     ];
 
     await progress.save();
-    this.logger.log(`🎯 Đã thiết lập Baseline cho User [${userId}], Course [${courseId}]: ${dto.baseline_score} điểm (${dto.baseline_source})`);
+    this.logger.log(`🎯 Đã thiết lập Baseline cho User [${userId}], Course [${courseId}]: ${baseline_score} điểm (${baseline_source})`);
 
     return {
       message: 'Thiết lập mốc năng lực ban đầu thành công',
@@ -105,11 +95,8 @@ export class ProgressServiceService {
     };
   }
 
-  // =========================================================================
-  // 3. THỰC HIỆN CHALLENGE TEST ĐẦU CHƯƠNG (NHẢY CÓC CHƯƠNG)
-  // =========================================================================
-
   async submitModuleChallenge(userId: string, courseId: string, moduleId: string, dto: SubmitChallengeDto) {
+    const { score, passing_score, challenge_attempt_id } = dto;
     let moduleProgress = await this.moduleProgressModel.findOne({ user_id: userId, module_id: moduleId });
     if (!moduleProgress) {
       moduleProgress = await this.moduleProgressModel.create({
@@ -121,11 +108,11 @@ export class ProgressServiceService {
       });
     }
 
-    const passingScore = dto.passing_score !== undefined ? dto.passing_score : 80;
-    const isPassed = dto.score >= passingScore;
+    const minPassingScore = passing_score !== undefined ? passing_score : 80;
+    const isPassed = score >= minPassingScore;
 
-    moduleProgress.challenge_attempt_id = dto.challenge_attempt_id;
-    moduleProgress.challenge_score = dto.score;
+    moduleProgress.challenge_attempt_id = challenge_attempt_id;
+    moduleProgress.challenge_score = score;
     moduleProgress.is_passed_by_challenge = isPassed;
 
     if (isPassed) {
@@ -133,7 +120,6 @@ export class ProgressServiceService {
       moduleProgress.completed_at = new Date();
       await moduleProgress.save();
 
-      // Mở khóa chương kế tiếp
       const nextModule = await this.moduleProgressModel.findOne({
         user_id: userId,
         course_id: courseId,
@@ -144,7 +130,6 @@ export class ProgressServiceService {
         await nextModule.save();
       }
 
-      // Cập nhật tiến độ khóa học
       const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
       if (courseProgress) {
         courseProgress.completed_modules_count += 1;
@@ -152,7 +137,6 @@ export class ProgressServiceService {
         await courseProgress.save();
       }
 
-      // Phát sự kiện thưởng XP vì vượt qua Challenge Test
       await this.rabbitMQService.publish('user_queue', {
         event: 'CHALLENGE_TEST_PASSED',
         user_id: userId,
@@ -161,12 +145,12 @@ export class ProgressServiceService {
         xp_earned: 50,
       });
 
-      this.logger.log(`⚡ Học viên [${userId}] đã pass Challenge Test Chương [${moduleId}] với ${dto.score} điểm -> Nhảy cóc chương thành công!`);
+      this.logger.log(`⚡ Học viên [${userId}] đã pass Challenge Test Chương [${moduleId}] với ${score} điểm -> Nhảy cóc chương thành công!`);
 
       return {
         is_passed: true,
-        score: dto.score,
-        passing_score: passingScore,
+        score,
+        passing_score: minPassingScore,
         status: moduleProgress.status,
         message: 'Chúc mừng! Bạn đã vượt qua bài Challenge Test và mở khóa chương tiếp theo!',
       };
@@ -176,19 +160,16 @@ export class ProgressServiceService {
 
       return {
         is_passed: false,
-        score: dto.score,
-        passing_score: passingScore,
+        score,
+        passing_score: minPassingScore,
         status: moduleProgress.status,
         message: 'Bạn chưa đạt điểm chuẩn Challenge Test. Hãy tiếp tục học theo lộ trình bài giảng của chương nhé!',
       };
     }
   }
 
-  // =========================================================================
-  // 4. THỰC HIỆN POST-MINI TEST CUỐI CHƯƠNG & SO SÁNH CUỐN CHIẾU
-  // =========================================================================
-
   async submitModulePostMini(userId: string, courseId: string, moduleId: string, dto: SubmitPostMiniDto) {
+    const { score, post_mini_attempt_id } = dto;
     let moduleProgress = await this.moduleProgressModel.findOne({ user_id: userId, module_id: moduleId });
     if (!moduleProgress) {
       moduleProgress = await this.moduleProgressModel.create({
@@ -200,14 +181,13 @@ export class ProgressServiceService {
       });
     }
 
-    moduleProgress.post_mini_attempt_id = dto.post_mini_attempt_id;
-    moduleProgress.post_mini_score = dto.score;
+    moduleProgress.post_mini_attempt_id = post_mini_attempt_id;
+    moduleProgress.post_mini_score = score;
     moduleProgress.status = ModuleProgressStatus.COMPLETED;
     moduleProgress.completed_at = new Date();
 
     const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
 
-    // TÍNH TOÁN SO SÁNH TIẾN BỘ CUỐN CHIẾU (CHAINING COMPARISON)
     let previousStage = 'Chưa có mốc tham chiếu';
     let previousScore = 0;
     let comparisonNote = 'Hoàn thành bài kiểm tra chương đầu tiên';
@@ -216,20 +196,18 @@ export class ProgressServiceService {
       if (courseProgress && courseProgress.is_baseline_established && courseProgress.baseline_score > 0) {
         previousStage = 'Baseline';
         previousScore = courseProgress.baseline_score;
-        const diff = dto.score - previousScore;
+        const diff = score - previousScore;
         const percent = Math.round((diff / (previousScore || 1)) * 100);
         comparisonNote = diff >= 0 ? `Tiến bộ +${diff} điểm (${percent}%) so với Baseline ban đầu` : `Giảm ${Math.abs(diff)} điểm so với Baseline`;
       } else {
-        // Nếu chưa có Baseline trước đó -> Lấy Post-mini Test Ch.1 làm Baseline mới!
         if (courseProgress) {
           courseProgress.baseline_source = BaselineSource.POST_MINI_CH1;
-          courseProgress.baseline_score = dto.score;
+          courseProgress.baseline_score = score;
           courseProgress.is_baseline_established = true;
         }
         comparisonNote = 'Chưa có dữ liệu tham chiếu trước đó. Kết quả này được lưu làm mốc Baseline ban đầu.';
       }
     } else {
-      // Từ Chương 2 trở đi -> Lấy kết quả Post-mini Test của Chương (N - 1)
       const prevModule = await this.moduleProgressModel.findOne({
         user_id: userId,
         course_id: courseId,
@@ -239,19 +217,19 @@ export class ProgressServiceService {
       if (prevModule && (prevModule.post_mini_score > 0 || prevModule.challenge_score > 0)) {
         previousStage = `Chương ${moduleProgress.order_index - 1}`;
         previousScore = prevModule.post_mini_score || prevModule.challenge_score;
-        const diff = dto.score - previousScore;
+        const diff = score - previousScore;
         const percent = Math.round((diff / (previousScore || 1)) * 100);
         comparisonNote = diff >= 0 ? `Tiến bộ +${diff} điểm (+${percent}%) so với ${previousStage}` : `Giảm ${Math.abs(diff)} điểm so với ${previousStage}`;
       }
     }
 
-    const scoreDiff = previousScore > 0 ? dto.score - previousScore : 0;
+    const scoreDiff = previousScore > 0 ? score - previousScore : 0;
     const percentageImprovement = previousScore > 0 ? Math.round((scoreDiff / previousScore) * 100) : 0;
 
     moduleProgress.progression_comparison = {
       previous_stage: previousStage,
       previous_score: previousScore,
-      current_score: dto.score,
+      current_score: score,
       score_diff: scoreDiff,
       percentage_improvement: percentageImprovement,
       comparison_note: comparisonNote,
@@ -259,7 +237,6 @@ export class ProgressServiceService {
 
     await moduleProgress.save();
 
-    // Mở khóa chương tiếp theo
     const nextModule = await this.moduleProgressModel.findOne({
       user_id: userId,
       course_id: courseId,
@@ -270,12 +247,11 @@ export class ProgressServiceService {
       await nextModule.save();
     }
 
-    // Cập nhật biểu đồ tăng trưởng trong Course Progress
     if (courseProgress) {
       courseProgress.completed_modules_count += 1;
       const chartPoint = {
         stage: `Chương ${moduleProgress.order_index}`,
-        score: dto.score,
+        score,
         timestamp: new Date(),
       };
       courseProgress.growth_chart_data = [
@@ -286,44 +262,39 @@ export class ProgressServiceService {
       await courseProgress.save();
     }
 
-    // Phát sự kiện RabbitMQ thưởng XP
     await this.rabbitMQService.publish('user_queue', {
       event: 'POST_MINI_TEST_COMPLETED',
       user_id: userId,
       course_id: courseId,
       module_id: moduleId,
-      score: dto.score,
+      score,
       xp_earned: 35,
     });
 
     return {
       message: 'Hoàn thành bài kiểm tra cuối chương thành công',
       module_id: moduleId,
-      score: dto.score,
+      score,
       progression_comparison: moduleProgress.progression_comparison,
       next_module_unlocked: nextModule ? nextModule.module_id : null,
     };
   }
 
-  // =========================================================================
-  // 5. THỰC HIỆN FINAL TEST TOÀN KHÓA & BÁO CÁO TIẾN BỘ TỔNG THỂ
-  // =========================================================================
-
   async submitCourseFinalTest(userId: string, courseId: string, dto: SubmitFinalTestDto) {
+    const { score, final_test_attempt_id } = dto;
     const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
     if (!courseProgress) {
       throw new NotFoundException('Học viên chưa ghi danh khóa học này');
     }
 
-    courseProgress.final_test_attempt_id = dto.final_test_attempt_id;
-    courseProgress.final_test_score = dto.score;
+    courseProgress.final_test_attempt_id = final_test_attempt_id;
+    courseProgress.final_test_score = score;
     courseProgress.status = ProgressStatus.COMPLETED;
     courseProgress.completed_at = new Date();
     courseProgress.progress_percentage = 100;
 
-    // So sánh tổng thể với Baseline ban đầu
     if (courseProgress.is_baseline_established && courseProgress.baseline_score > 0) {
-      courseProgress.total_score_growth = dto.score - courseProgress.baseline_score;
+      courseProgress.total_score_growth = score - courseProgress.baseline_score;
       courseProgress.total_growth_percentage = Math.round(
         (courseProgress.total_score_growth / courseProgress.baseline_score) * 100,
       );
@@ -332,10 +303,9 @@ export class ProgressServiceService {
       courseProgress.total_growth_percentage = 0;
     }
 
-    // Thêm điểm Final Test vào biểu đồ tăng trưởng
     const finalChartPoint = {
       stage: 'Final Test',
-      score: dto.score,
+      score,
       timestamp: new Date(),
     };
     courseProgress.growth_chart_data = [
@@ -345,21 +315,20 @@ export class ProgressServiceService {
 
     await courseProgress.save();
 
-    // Phát sự kiện RabbitMQ hoàn thành khóa học (+100 XP)
     await this.rabbitMQService.publish('user_queue', {
       event: 'COURSE_COMPLETED',
       user_id: userId,
       course_id: courseId,
-      final_score: dto.score,
+      final_score: score,
       xp_earned: 100,
     });
 
-    this.logger.log(`🎓 Học viên [${userId}] đã TỐT NGHIỆP khóa học [${courseId}] với Final Score: ${dto.score} (Tăng trưởng: +${courseProgress.total_score_growth} điểm)`);
+    this.logger.log(`🎓 Học viên [${userId}] đã TỐT NGHIỆP khóa học [${courseId}] với Final Score: ${score} (Tăng trưởng: +${courseProgress.total_score_growth} điểm)`);
 
     return {
       message: 'Chúc mừng bạn đã hoàn thành toàn bộ khóa học!',
       course_id: courseId,
-      final_test_score: dto.score,
+      final_test_score: score,
       baseline_score: courseProgress.baseline_score,
       total_score_growth: courseProgress.total_score_growth,
       total_growth_percentage: courseProgress.total_growth_percentage,
@@ -367,10 +336,6 @@ export class ProgressServiceService {
       status: courseProgress.status,
     };
   }
-
-  // =========================================================================
-  // 6. LẤY TIẾN ĐỘ CHI TIẾT & BIỂU ĐỒ TĂNG TRƯỞNG
-  // =========================================================================
 
   async getCourseProgressDetail(userId: string, courseId: string) {
     const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
@@ -402,34 +367,31 @@ export class ProgressServiceService {
     };
   }
 
-  // =========================================================================
-  // 7. HOÀN THÀNH BÀI HỌC THƯỜNG (LESSON)
-  // =========================================================================
-
   async completeLesson(userId: string, dto: CompleteLessonDto) {
-    let record = await this.lessonRecordModel.findOne({ user_id: userId, lesson_id: dto.lesson_id });
+    const { course_id, module_id, lesson_id, score, time_spent_seconds } = dto;
+    let record = await this.lessonRecordModel.findOne({ user_id: userId, lesson_id });
     const isFirstTime = !record || !record.is_completed;
 
     if (!record) {
       record = await this.lessonRecordModel.create({
         user_id: userId,
-        course_id: dto.course_id,
-        module_id: dto.module_id,
-        lesson_id: dto.lesson_id,
+        course_id,
+        module_id,
+        lesson_id,
         is_completed: true,
-        score: dto.score || 100,
-        time_spent_seconds: dto.time_spent_seconds || 0,
+        score: score || 100,
+        time_spent_seconds: time_spent_seconds || 0,
         completed_at: new Date(),
       });
     } else {
       record.is_completed = true;
-      record.score = dto.score || record.score;
+      record.score = score || record.score;
       record.completed_at = new Date();
       await record.save();
     }
 
     if (isFirstTime) {
-      const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: dto.course_id });
+      const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id });
       if (progress) {
         progress.completed_lessons_count += 1;
         progress.progress_percentage = Math.round(
@@ -442,13 +404,13 @@ export class ProgressServiceService {
       await this.rabbitMQService.publish('user_queue', {
         event: 'LESSON_COMPLETED',
         user_id: userId,
-        course_id: dto.course_id,
-        lesson_id: dto.lesson_id,
+        course_id,
+        lesson_id,
         xp_earned: 20,
-        duration_seconds: dto.time_spent_seconds || 0,
+        duration_seconds: time_spent_seconds || 0,
       });
 
-      this.logger.log(`📢 Đã gửi sự kiện hoàn thành bài học: User [${userId}], Lesson [${dto.lesson_id}], +20 XP`);
+      this.logger.log(`📢 Đã gửi sự kiện hoàn thành bài học: User [${userId}], Lesson [${lesson_id}], +20 XP`);
     }
 
     return record;
@@ -457,10 +419,6 @@ export class ProgressServiceService {
   async getUserProgress(userId: string) {
     return this.courseProgressModel.find({ user_id: userId }).exec();
   }
-
-  // =========================================================================
-  // 8. TEACHER PORTAL: THEO DÕI TIẾN ĐỘ TOÀN BỘ HỌC VIÊN TRONG KHÓA
-  // =========================================================================
 
   async getCourseStudentsProgress(courseId: string) {
     const enrollments = await this.courseProgressModel.find({ course_id: courseId }).exec();
@@ -491,14 +449,10 @@ export class ProgressServiceService {
         created_at: e.created_at,
       })),
     };
-
   }
 
-  // =========================================================================
-  // 9. AI GIẢI THÍCH CHI TIẾT CÂU SAI SAU BÀI TEST (BR-10, MỤC 655)
-  // =========================================================================
-
   async explainTestMistakes(userId: string, courseId: string, dto: ExplainTestMistakesDto) {
+    const { test_title, test_type, wrong_questions } = dto;
     try {
       const aiHost = this.configService.get('AI_SERVICE_HOST', 'localhost');
       const aiPort = this.configService.get('AI_SERVICE_PORT', 3007);
@@ -506,9 +460,9 @@ export class ProgressServiceService {
 
       const res = await firstValueFrom(
         this.httpService.post(aiUrl, {
-          test_title: dto.test_title || `Bài kiểm tra khóa học ${courseId}`,
-          test_type: dto.test_type || 'POST_MINI_TEST',
-          wrong_questions: dto.wrong_questions || [],
+          test_title: test_title || `Bài kiểm tra khóa học ${courseId}`,
+          test_type: test_type || 'POST_MINI_TEST',
+          wrong_questions: wrong_questions || [],
         }),
       );
 
@@ -519,7 +473,7 @@ export class ProgressServiceService {
       return {
         summary: 'Đã tổng hợp các câu hỏi cần cải thiện.',
         overall_advice: 'Hãy chú ý kiểm tra lại các từ vựng và chủ điểm ngữ pháp trong bài học liên quan.',
-        explanations: (dto.wrong_questions || []).map((q: WrongQuestionItemDto, idx: number) => ({
+        explanations: (wrong_questions || []).map((q: WrongQuestionItemDto, idx: number) => ({
           question_number: q.question_number || idx + 1,
           question_text: q.question_text,
           user_selected: q.user_selected_answer,
@@ -532,5 +486,3 @@ export class ProgressServiceService {
     }
   }
 }
-
-

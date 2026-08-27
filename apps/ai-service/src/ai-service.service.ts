@@ -54,7 +54,6 @@ export class AiServiceService {
     });
   }
 
-  // ========== MODELS ==========
   async createModel(dto: CreateAiModelDto) {
     return this.aiModelModel.create(dto);
   }
@@ -63,7 +62,6 @@ export class AiServiceService {
     return this.aiModelModel.find({ is_active: true }).exec();
   }
 
-  // ========== PROMPTS ==========
   async createPrompt(dto: CreateAiPromptDto) {
     return this.aiPromptModel.create(dto);
   }
@@ -72,21 +70,21 @@ export class AiServiceService {
     return this.aiPromptModel.find({ is_active: true }).exec();
   }
 
-  // ========== FEEDBACK ==========
   async submitFeedback(dto: CreateAiFeedbackDto, userId: string) {
+    const { source_service, source_type, source_id, feedback_type, rating, comment, improvement_suggestion, response_quality_tags } = dto;
     const quota = await this.aiQuotaService.getOrCreateUserQuota(userId);
     return this.feedbackModel.create({
       user_id: userId,
       is_premium_at_time: quota.is_premium,
       plan_type_at_time: quota.plan_type,
-      source_service: dto.source_service || 'AI',
-      source_type: dto.source_type,
-      source_id: dto.source_id,
-      feedback_type: dto.feedback_type,
-      rating: dto.rating,
-      comment: dto.comment,
-      improvement_suggestion: dto.improvement_suggestion,
-      response_quality_tags: dto.response_quality_tags || [],
+      source_service: source_service || 'AI',
+      source_type,
+      source_id,
+      feedback_type,
+      rating,
+      comment,
+      improvement_suggestion,
+      response_quality_tags: response_quality_tags || [],
     });
   }
 }

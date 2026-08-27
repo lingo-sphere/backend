@@ -52,11 +52,12 @@ export class AuthServiceService {
   ) {}
 
   async register(dto: RegisterDto) {
-    const email = dto.email.toLowerCase().trim();
+    const { email, password, full_name, role } = dto;
+    const normalizedEmail = email.toLowerCase().trim();
 
     const [existing, passwordHash] = await Promise.all([
-      this.authAccountModel.findOne({ email }),
-      bcrypt.hash(dto.password, 10),
+      this.authAccountModel.findOne({ email: normalizedEmail }),
+      bcrypt.hash(password, 10),
     ]);
 
     if (existing) {
@@ -64,18 +65,19 @@ export class AuthServiceService {
     }
 
     return this.sendVerificationOtp({
-      email,
+      email: normalizedEmail,
       password_hash: passwordHash,
-      full_name: dto.full_name,
-      role: dto.role,
+      full_name,
+      role,
       otp: '',
       token: '',
     });
   }
 
   async verifyEmailOtp(dto: VerifyEmailOtpDto, ipAddress?: string, userAgent?: string) {
-    const email = dto.email.toLowerCase().trim();
-    const cachedRaw = await this.redisService.get<string | PendingRegistrationData>(`register_pending:${email}`);
+    const { email, otp } = dto;
+    const normalizedEmail = email.toLowerCase().trim();
+    const cachedRaw = await this.redisService.get<string | PendingRegistrationData>(`register_pending:${normalizedEmail}`);
 
     if (!cachedRaw) {
       throw new BadRequestException('Mã OTP không tồn tại hoặc đã hết hạn. Vui lòng gửi lại mã mới.');
@@ -83,14 +85,14 @@ export class AuthServiceService {
 
     const cached: PendingRegistrationData = typeof cachedRaw === 'string' ? JSON.parse(cachedRaw) : cachedRaw;
 
-    if (cached.otp !== dto.otp.trim()) {
+    if (cached.otp !== otp.trim()) {
       throw new BadRequestException('Mã OTP không chính xác. Vui lòng thử lại.');
     }
 
     const result = await this.completeRegistration(cached, ipAddress, userAgent);
 
     await Promise.all([
-      this.redisService.del(`register_pending:${email}`),
+      this.redisService.del(`register_pending:${normalizedEmail}`),
       this.redisService.del(`register_token:${cached.token}`),
     ]);
 
@@ -98,8 +100,9 @@ export class AuthServiceService {
   }
 
   async verifyEmailToken(dto: VerifyEmailTokenDto, ipAddress?: string, userAgent?: string) {
-    const token = dto.token.trim();
-    const email = await this.redisService.get<string>(`register_token:${token}`);
+    const { token } = dto;
+    const cleanToken = token.trim();
+    const email = await this.redisService.get<string>(`register_token:${cleanToken}`);
 
     if (!email) {
       throw new BadRequestException('Đường dẫn kích hoạt không hợp lệ hoặc đã hết hạn.');
@@ -115,15 +118,16 @@ export class AuthServiceService {
 
     await Promise.all([
       this.redisService.del(`register_pending:${email.toLowerCase()}`),
-      this.redisService.del(`register_token:${token}`),
+      this.redisService.del(`register_token:${cleanToken}`),
     ]);
 
     return result;
   }
 
   async resendVerificationOtp(dto: ResendVerificationOtpDto) {
-    const email = dto.email.toLowerCase().trim();
-    const cachedRaw = await this.redisService.get<string | PendingRegistrationData>(`register_pending:${email}`);
+    const { email } = dto;
+    const normalizedEmail = email.toLowerCase().trim();
+    const cachedRaw = await this.redisService.get<string | PendingRegistrationData>(`register_pending:${normalizedEmail}`);
 
     if (!cachedRaw) {
       throw new BadRequestException('Phiên đăng ký đã hết hạn. Vui lòng thực hiện đăng ký lại.');
@@ -264,17 +268,18 @@ export class AuthServiceService {
   }
 
   async refreshToken(dto: RefreshTokenDto, ipAddress?: string) {
+    const { refresh_token } = dto;
     let payload: any;
     try {
       const secret = this.configService.getOrThrow<string>('jwt.refreshSecret');
-      payload = await this.jwtService.verifyAsync(dto.refresh_token, { secret });
+      payload = await this.jwtService.verifyAsync(refresh_token, { secret });
     } catch (e) {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
     const storedToken = await this.authRefreshTokenModel.findOne({
       account_id: payload.sub,
-      token_hash: dto.refresh_token,
+      token_hash: refresh_token,
     });
 
     if (!storedToken) {
@@ -311,10 +316,11 @@ export class AuthServiceService {
   }
 
   async logout(dto: RefreshTokenDto, ipAddress?: string, userAgent?: string) {
+    const { refresh_token } = dto;
     let payload: any;
     try {
       const secret = this.configService.getOrThrow<string>('jwt.refreshSecret');
-      payload = await this.jwtService.verifyAsync(dto.refresh_token, { secret });
+      payload = await this.jwtService.verifyAsync(refresh_token, { secret });
 
       if (payload && payload.sub) {
         await Promise.all([
@@ -332,17 +338,18 @@ export class AuthServiceService {
   }
 
   async changePassword(userId: string, dto: ChangePasswordDto, ipAddress?: string) {
+    const { old_password, new_password } = dto;
     const account = await this.authAccountModel.findOne({ user_id: userId });
     if (!account) {
       throw new UnauthorizedException('User not found');
     }
 
-    const isMatch = await bcrypt.compare(dto.old_password, account.password_hash);
+    const isMatch = await bcrypt.compare(old_password, account.password_hash);
     if (!isMatch) {
       throw new UnauthorizedException('Incorrect old password');
     }
 
-    account.password_hash = await bcrypt.hash(dto.new_password, 10);
+    account.password_hash = await bcrypt.hash(new_password, 10);
 
     await Promise.all([
       account.save(),
@@ -357,20 +364,21 @@ export class AuthServiceService {
   }
 
   async forgotPassword(dto: ForgotPasswordDto, ipAddress?: string, userAgent?: string) {
-    const email = dto.email.trim().toLowerCase();
+    const { email } = dto;
+    const normalizedEmail = email.trim().toLowerCase();
     const account = await this.authAccountModel.findOne({
-      email,
+      email: normalizedEmail,
       status: AccountStatus.ACTIVE,
     });
 
     if (!account) {
-      throw new NotFoundException(`Email [${dto.email}] chưa được đăng ký trong hệ thống. Vui lòng đăng ký tài khoản trước!`);
+      throw new NotFoundException(`Email [${email}] chưa được đăng ký trong hệ thống. Vui lòng đăng ký tài khoản trước!`);
     }
 
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
 
     await Promise.all([
-      this.redisService.set(`forgot_pwd:${email}`, otp, 300),
+      this.redisService.set(`forgot_pwd:${normalizedEmail}`, otp, 300),
       this.logAudit(account._id.toString(), AuthAuditAction.FORGOT_PASSWORD_REQUEST, ipAddress, userAgent),
       this.outboxService.createEvent('notification_queue', 'FORGOT_PASSWORD', {
         event: 'FORGOT_PASSWORD',
@@ -384,37 +392,38 @@ export class AuthServiceService {
     ]);
 
     return {
-      message: `Mã OTP xác thực đã được gửi tới email ${email}. Mã có hiệu lực trong 5 phút.`,
-      email,
+      message: `Mã OTP xác thực đã được gửi tới email ${normalizedEmail}. Mã có hiệu lực trong 5 phút.`,
+      email: normalizedEmail,
     };
   }
 
   async resetPassword(dto: ResetPasswordDto, ipAddress?: string, userAgent?: string) {
-    const email = dto.email.trim().toLowerCase();
+    const { email, otp, new_password } = dto;
+    const normalizedEmail = email.trim().toLowerCase();
     const account = await this.authAccountModel.findOne({
-      email,
+      email: normalizedEmail,
       status: AccountStatus.ACTIVE,
     });
 
     if (!account) {
-      throw new NotFoundException(`Tài khoản với email [${dto.email}] không tồn tại hoặc đã bị khóa.`);
+      throw new NotFoundException(`Tài khoản với email [${email}] không tồn tại hoặc đã bị khóa.`);
     }
 
-    const cachedOtp = await this.redisService.get<string>(`forgot_pwd:${email}`);
+    const cachedOtp = await this.redisService.get<string>(`forgot_pwd:${normalizedEmail}`);
     if (!cachedOtp) {
       throw new UnauthorizedException('Mã OTP đã hết hạn hoặc bạn chưa yêu cầu mã mới. Vui lòng gọi POST /auth/forgot-password để lấy mã!');
     }
 
-    if (cachedOtp.toString() !== dto.otp.trim()) {
+    if (cachedOtp.toString() !== otp.trim()) {
       throw new UnauthorizedException('Mã OTP không chính xác. Vui lòng kiểm tra lại mã 6 số trong email của bạn!');
     }
 
-    const passwordHash = await bcrypt.hash(dto.new_password, 10);
+    const passwordHash = await bcrypt.hash(new_password, 10);
     account.password_hash = passwordHash;
     await account.save();
 
     await Promise.all([
-      this.redisService.del(`forgot_pwd:${email}`),
+      this.redisService.del(`forgot_pwd:${normalizedEmail}`),
       this.authRefreshTokenModel.deleteMany({ account_id: account._id }),
       this.logAudit(account._id.toString(), AuthAuditAction.PASSWORD_RESET_SUCCESS, ipAddress, userAgent),
     ]);
