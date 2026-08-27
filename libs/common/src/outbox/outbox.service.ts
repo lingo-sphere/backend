@@ -37,6 +37,12 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
       await this.processPendingEvents();
     });
 
+    // 🚀 Khi ứng dụng vừa khởi động: Tự động hồi sinh các sự kiện FAILED từ phiên trước để bắn bù ngay!
+    setTimeout(async () => {
+      await this.reconcileFailedEvents(true);
+      await this.processPendingEvents();
+    }, 3000);
+
     // 🛡️ 2. VÒNG QUÉT BẢO HIỂM (30s / lần) & ĐỐI SOÁT CỨU HỘ (60 phút / lần)
     this.pollerTimer = setInterval(() => this.processPendingEvents(), 30000);
     this.reconcileTimer = setInterval(() => this.reconcileFailedEvents(false), 60 * 60 * 1000);
