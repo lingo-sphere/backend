@@ -12,20 +12,31 @@ export const REDIS_CLIENT = 'REDIS_CLIENT';
     {
       provide: REDIS_CLIENT,
       useFactory: (configService: ConfigService) => {
-        const host = configService.getOrThrow<string>('redis.host');
-        const port = Number(configService.getOrThrow<number>('redis.port'));
-        const password = configService.get<string>('redis.password');
+        const redisUrl = configService.get<string>('redis.url');
+        let client: Redis;
 
-        const client = new Redis({
-          host,
-          port,
-          password: password || undefined,
-          lazyConnect: false,
-          enableOfflineQueue: true,
-          retryStrategy: (times) => Math.min(times * 1000, 3000),
-        });
+        if (redisUrl) {
+          client = new Redis(redisUrl, {
+            lazyConnect: false,
+            enableOfflineQueue: true,
+            retryStrategy: (times) => Math.min(times * 1000, 3000),
+          });
+        } else {
+          const host = configService.get<string>('redis.host');
+          const port = Number(configService.get<number>('redis.port'));
+          const password = configService.get<string>('redis.password');
 
-        client.on('error', (err) => {
+          client = new Redis({
+            host,
+            port,
+            password: password || undefined,
+            lazyConnect: false,
+            enableOfflineQueue: true,
+            retryStrategy: (times) => Math.min(times * 1000, 3000),
+          });
+        }
+
+        client.on('error', () => {
           // Ghi nhận lỗi kết nối Redis mà không làm sập ứng dụng
         });
 
