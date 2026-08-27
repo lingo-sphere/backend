@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "lingosphere-api-v1-collection-full",
     "name": "LingoSphere - Online English Learning Ecosystem API Collection (Full 100%)",
-    "description": "Bộ sưu tập API hoàn chỉnh 100% của toàn bộ hệ thống Học Tiếng Anh Trực Tuyến LingoSphere.\nBao gồm 10 Microservices + API Gateway + Discovery Service + AI Intelligence + ETS 2024 Scoring + Spaced Repetition SM-2 + Cloudflare R2 Media Storage.",
+    "description": "Bộ sưu tập API hoàn chỉnh 100% của toàn bộ hệ thống Học Tiếng Anh Trực Tuyến LingoSphere.\nBao gồm 10 Microservices + API Gateway (Port 8080) + Discovery Service + Cloud AI (Groq & Gemini) + ETS Scoring + Spaced Repetition SM-2 + Cloudflare R2.\nTài khoản học viên mẫu: nguyennamtinh9999@gmail.com / Password123!",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -227,7 +227,110 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"student@lingosphere.com\",\n  \"password\": \"Password123!\",\n  \"full_name\": \"Nguyễn Văn Học\",\n  \"phone_number\": \"0901234567\"\n}",
+              "raw": "{\n  \"email\": \"nguyennamtinh9999@gmail.com\",\n  \"password\": \"Password123!\",\n  \"full_name\": \"Nguyễn Nam Tính\",\n  \"phone_number\": \"0901234567\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "1.1.b Xác Thực Email Bằng Mã OTP (Verify Email OTP)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "// Tự động lưu biến môi trường sau khi kích hoạt tài khoản",
+                  "try {",
+                  "    var res = pm.response.json();",
+                  "    var data = res.data || res;",
+                  "    if (data.access_token) {",
+                  "        pm.collectionVariables.set(\"access_token\", data.access_token);",
+                  "        console.log(\"💾 [Auto-Save] access_token =\", data.access_token);",
+                  "    }",
+                  "    if (data.refresh_token) {",
+                  "        pm.collectionVariables.set(\"refresh_token\", data.refresh_token);",
+                  "        console.log(\"💾 [Auto-Save] refresh_token =\", data.refresh_token);",
+                  "    }",
+                  "    if (data.user && data.user.id) {",
+                  "        pm.collectionVariables.set(\"user_id\", data.user.id);",
+                  "        console.log(\"💾 [Auto-Save] user_id =\", data.user.id);",
+                  "    }",
+                  "} catch (e) {",
+                  "    console.log(\"Auto-save error:\", e);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/verify-email-otp",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "verify-email-otp"
+              ]
+            },
+            "description": "Nhập mã OTP 6 số nhận từ email để kích hoạt tài khoản học viên và tự động đăng nhập nhận Access Token.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nguyennamtinh9999@gmail.com\",\n  \"otp\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "1.1.c Gửi Lại Mã OTP Kích Hoạt (Resend Verification OTP)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/auth/resend-verification-otp",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "auth",
+                "resend-verification-otp"
+              ]
+            },
+            "description": "Gửi lại mã OTP 6 số mới tới email của học viên nếu mã cũ hết hạn.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nguyennamtinh9999@gmail.com\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -293,7 +396,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"student@lingosphere.com\",\n  \"password\": \"Password123!\"\n}",
+              "raw": "{\n  \"email\": \"nguyennamtinh9999@gmail.com\",\n  \"password\": \"Password123!\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -538,7 +641,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"student@lingosphere.com\"\n}",
+              "raw": "{\n  \"email\": \"nguyennamtinh9999@gmail.com\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -575,7 +678,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": \"student@lingosphere.com\",\n  \"otp\": \"123456\",\n  \"new_password\": \"Password123!\"\n}",
+              "raw": "{\n  \"email\": \"nguyennamtinh9999@gmail.com\",\n  \"otp\": \"123456\",\n  \"new_password\": \"Password123!\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -739,7 +842,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"full_name\": \"Nguyễn Văn Học (TOEIC 800+ Target)\",\n  \"avatar_url\": \"https://cdn.lingosphere.com/avatars/user_01.png\",\n  \"bio\": \"Quyết tâm đạt 800 điểm TOEIC trong 3 tháng tới!\",\n  \"target_band\": \"800+\",\n  \"target_exam_date\": \"2026-12-31\",\n  \"daily_target_minutes\": 30\n}",
+              "raw": "{\n  \"full_name\": \"Nguyễn Nam Tính (TOEIC 800+ Target)\",\n  \"avatar_url\": \"https://cdn.lingosphere.com/avatars/user_01.png\",\n  \"bio\": \"Quyết tâm đạt 800 điểm TOEIC trong 3 tháng tới!\",\n  \"target_band\": \"800+\",\n  \"target_exam_date\": \"2026-12-31\",\n  \"daily_target_minutes\": 30\n}",
               "options": {
                 "raw": {
                   "language": "json"
