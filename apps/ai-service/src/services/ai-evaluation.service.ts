@@ -9,10 +9,9 @@ import {
 import { AiPrompt, AiPromptDocument } from '@apps/ai-service/src/schemas/ai-prompt.schema';
 import { AiUsageLog, AiUsageLogDocument } from '@apps/ai-service/src/schemas/ai-usage.schema';
 import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
-import { AiEngineService } from './ai-engine.service';
-
-import { AiQuotaService } from './ai-quota.service';
-import { AiCacheService } from './ai-cache.service';
+import { AiEngineService } from '@apps/ai-service/src/services/ai-engine.service';
+import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
+import { AiCacheService } from '@apps/ai-service/src/services/ai-cache.service';
 import { AiCacheType } from '@apps/ai-service/src/schemas/ai-cache.schema';
 import { v4 as uuidv4 } from 'uuid';
 

@@ -6,8 +6,8 @@ import { AiPrompt, AiPromptDocument } from '@apps/ai-service/src/schemas/ai-prom
 import { AiResponseFeedback, AiResponseFeedbackDocument } from '@apps/ai-service/src/schemas/ai-response-feedback.schema';
 import { CreateAiFeedbackDto } from '@apps/ai-service/src/dto/ai-feedback.dto';
 import { CreateAiModelDto, CreateAiPromptDto } from '@apps/ai-service/src/dto/ai-model-prompt.dto';
-import { AiEngineService } from './services/ai-engine.service';
-import { AiQuotaService } from './services/ai-quota.service';
+import { AiEngineService } from '@apps/ai-service/src/services/ai-engine.service';
+import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 
 @Injectable()
 export class AiServiceService {

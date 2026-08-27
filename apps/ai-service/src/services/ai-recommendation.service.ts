@@ -8,8 +8,8 @@ import {
   AiRecommendationType,
 } from '@apps/ai-service/src/schemas/ai-recommendation.schema';
 import { GenerateRecommendationDto, ActionRecommendationDto } from '@apps/ai-service/src/dto/ai-recommendation.dto';
-import { AiEngineService } from './ai-engine.service';
-import { AiQuotaService } from './ai-quota.service';
+import { AiEngineService } from '@apps/ai-service/src/services/ai-engine.service';
+import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 
 @Injectable()
 export class AiRecommendationService {

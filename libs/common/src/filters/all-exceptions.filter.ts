@@ -7,8 +7,8 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
-import { CORRELATION_ID_HEADER } from '../middlewares/correlation-id.middleware';
-import { BetterStackService } from '../logger/better-stack.service';
+import { CORRELATION_ID_HEADER } from '@libs/common/src/middlewares/correlation-id.middleware';
+import { BetterStackService } from '@libs/common/src/logger/better-stack.service';
 
 interface ExceptionResponseObject {
   message?: string | string[];

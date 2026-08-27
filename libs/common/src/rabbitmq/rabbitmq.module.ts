@@ -1,6 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { RabbitMQService } from './rabbitmq.service';
+import { RabbitMQService } from '@libs/common/src/rabbitmq/rabbitmq.service';
 
 @Global()
 @Module({

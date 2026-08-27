@@ -9,9 +9,9 @@ import {
   AiTranslationStatus,
 } from '@apps/ai-service/src/schemas/ai-translation.schema';
 import { TranslateTextDto } from '@apps/ai-service/src/dto/ai-translation.dto';
-import { AiEngineService } from './ai-engine.service';
-import { AiQuotaService } from './ai-quota.service';
-import { AiCacheService } from './ai-cache.service';
+import { AiEngineService } from '@apps/ai-service/src/services/ai-engine.service';
+import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
+import { AiCacheService } from '@apps/ai-service/src/services/ai-cache.service';
 import { AiCacheType } from '@apps/ai-service/src/schemas/ai-cache.schema';
 
 @Injectable()

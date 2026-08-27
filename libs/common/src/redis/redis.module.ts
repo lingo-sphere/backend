@@ -1,7 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
-import { RedisService } from './redis.service';
+import { RedisService } from '@libs/common/src/redis/redis.service';
 
 export const REDIS_CLIENT = 'REDIS_CLIENT';
 
