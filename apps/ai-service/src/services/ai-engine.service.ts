@@ -115,17 +115,30 @@ export class AiEngineService {
     const inputTokens = this.estimateTokens(systemPromptText + prompt);
     const fullPrompt = systemPrompt ? `System: ${systemPrompt}\n\nUser: ${prompt}` : prompt;
 
-    if (this.geminiApiKey && this.aiProvider === 'gemini') {
-      const geminiText = await this.executeGemini(fullPrompt, options);
-      if (geminiText) {
-        return this.buildCompletionResult<T>(geminiText, `gemini (${this.geminiModel})`, inputTokens, startTime);
-      }
-    }
-
-    if (this.groqApiKey) {
+    if (this.aiProvider === 'groq' && this.groqApiKey) {
       const groqText = await this.executeGroq(prompt, systemPrompt, options);
       if (groqText) {
         return this.buildCompletionResult<T>(groqText, `groq (${this.groqModel})`, inputTokens, startTime);
+      }
+      if (this.geminiApiKey) {
+        const geminiText = await this.executeGemini(fullPrompt, options);
+        if (geminiText) {
+          return this.buildCompletionResult<T>(geminiText, `gemini (${this.geminiModel})`, inputTokens, startTime);
+        }
+      }
+    } else {
+      if (this.geminiApiKey && this.aiProvider === 'gemini') {
+        const geminiText = await this.executeGemini(fullPrompt, options);
+        if (geminiText) {
+          return this.buildCompletionResult<T>(geminiText, `gemini (${this.geminiModel})`, inputTokens, startTime);
+        }
+      }
+
+      if (this.groqApiKey) {
+        const groqText = await this.executeGroq(prompt, systemPrompt, options);
+        if (groqText) {
+          return this.buildCompletionResult<T>(groqText, `groq (${this.groqModel})`, inputTokens, startTime);
+        }
       }
     }
 
@@ -215,7 +228,8 @@ export class AiEngineService {
       });
 
       if (!groqResponse.ok) {
-        this.logger.warn(`Groq API returned status ${groqResponse.status}, falling back to Ollama.`);
+        const errText = await groqResponse.text();
+        this.logger.warn(`Groq API returned status ${groqResponse.status}: ${errText}`);
         return null;
       }
 
@@ -329,6 +343,8 @@ export class AiEngineService {
     const outputTokens = this.estimateTokens(text);
     const processingTime = Date.now() - startTime;
     const json = this.parseJsonSafely<T>(text);
+
+    this.logger.log(`⚡ [AI Execution] Provider/Model: [${model}] | Time: ${processingTime}ms | Tokens: ${inputTokens + outputTokens}`);
 
     return {
       text,

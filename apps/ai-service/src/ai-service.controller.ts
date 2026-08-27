@@ -38,12 +38,13 @@ export class AiServiceController {
 
   @Post('chat')
   async chatWithAi(@Body() body: { message?: string; prompt?: string; history?: any[] }) {
-    const promptText = body.message;
+    const promptText = body.message ? body.message : (body.prompt ? body.prompt : '');
     const result = await this.aiServiceService.chat(promptText, body.history);
     return {
       response: result.text,
       model: result.model,
       tokens_used: result.tokens_used,
+      processing_time_ms: result.processing_time_ms,
     };
   }
 
