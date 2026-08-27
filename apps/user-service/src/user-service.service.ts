@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { RabbitMQService, ValidateObjectId } from '@libs/common/src';
+import { OutboxService, RabbitMQService, ValidateObjectId } from '@libs/common/src';
 
 // Schemas
 import { UserProfile, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
@@ -72,6 +72,7 @@ export class UserServiceService implements OnModuleInit {
     @InjectModel(SubscriptionEvent.name) private readonly subscriptionEventModel: SubscriptionEventModel,
     @InjectModel(UserNote.name) private readonly noteModel: UserNoteModel,
     private readonly rabbitMQService: RabbitMQService,
+    private readonly outboxService: OutboxService,
   ) {}
 
   async onModuleInit() {
@@ -102,8 +103,8 @@ export class UserServiceService implements OnModuleInit {
       if (!data || !data.user_id) return;
       try {
         const userId = data.user_id;
-        const xp = data.xp_earned || 0;
-        const event = data.event || 'PRACTICE_COMPLETED';
+        const xp = data.xp_earned;
+        const event = data.event ? data.event : 'PRACTICE_COMPLETED';
 
         this.logger.log(`📥 Nhận sự kiện [${event}] cho User: ${userId}, XP: +${xp}`);
 
@@ -112,7 +113,8 @@ export class UserServiceService implements OnModuleInit {
           if (event === 'LESSON_COMPLETED') sourceType = XpSourceType.LESSON_COMPLETE;
           else if (event === 'TOEIC_ATTEMPT_SUBMITTED') sourceType = XpSourceType.EXAM_PASS;
 
-          await this.addXp(userId, xp, sourceType, data.session_id || data.exercise_id || data.lesson_id, `Hoàn thành ${event}`);
+          const sourceId = data.session_id ? data.session_id : (data.exercise_id ? data.exercise_id : (data.lesson_id ? data.lesson_id : ''));
+          await this.addXp(userId, xp, sourceType, sourceId, `Hoàn thành ${event}`);
         }
 
         // Cập nhật Streak và hoạt động trong ngày
@@ -153,76 +155,84 @@ export class UserServiceService implements OnModuleInit {
   // =========================================================================
 
   async createProfile(dto: CreateUserProfileDto) {
-    const existing = await this.userProfileModel.findOne({ user_id: dto.user_id });
+    const { user_id, email, full_name } = dto;
+    const existing = await this.userProfileModel.findOne({ user_id });
 
     if (existing) {
       let isChanged = false;
-      if (dto.email && existing.email !== dto.email) {
-        existing.email = dto.email;
+      if (email && existing.email !== email) {
+        existing.email = email;
         isChanged = true;
       }
-      if (dto.full_name && existing.full_name !== dto.full_name) {
-        existing.full_name = dto.full_name;
+      if (full_name && existing.full_name !== full_name) {
+        existing.full_name = full_name;
         isChanged = true;
       }
       if (isChanged) {
         await existing.save();
-        this.logger.log(`🔄 Đã đồng bộ thông tin chính xác từ Auth sang User Profile: [${dto.user_id}] - [${dto.full_name}]`);
+        this.logger.log(`🔄 Đã đồng bộ thông tin chính xác từ Auth sang User Profile: [${user_id}] - [${full_name}]`);
       }
       return existing;
     }
 
     const profile = await this.userProfileModel.create({
-      user_id: dto.user_id,
-      email: dto.email,
-      full_name: dto.full_name,
+      user_id,
+      email,
+      full_name,
       is_premium: false,
       current_plan_slug: 'free',
     });
 
-    await this.userGamificationModel.findOneAndUpdate(
-      { user_id: dto.user_id },
-      {
-        $setOnInsert: {
-          user_id: dto.user_id,
-          total_xp: 0,
-          weekly_xp: 0,
-          monthly_xp: 0,
-          level: 1,
-          current_streak: 0,
-          longest_streak: 0,
-          streak_freezes_left: 2,
-          gems: 50,
-          league: 'BRONZE',
+    await Promise.all([
+      this.userGamificationModel.findOneAndUpdate(
+        { user_id },
+        {
+          $setOnInsert: {
+            user_id,
+            total_xp: 0,
+            weekly_xp: 0,
+            monthly_xp: 0,
+            level: 1,
+            current_streak: 0,
+            longest_streak: 0,
+            streak_freezes_left: 2,
+            gems: 50,
+            league: 'BRONZE',
+          },
         },
-      },
-      { upsert: true, new: true },
-    );
+        { upsert: true, new: true },
+      ),
+      this.userSettingModel.findOneAndUpdate(
+        { user_id },
+        { $setOnInsert: { user_id } },
+        { upsert: true, new: true },
+      ),
+    ]);
 
-    await this.userSettingModel.findOneAndUpdate(
-      { user_id: dto.user_id },
-      { $setOnInsert: { user_id: dto.user_id } },
-      { upsert: true, new: true },
-    );
-
-    this.logger.log(`👤 Đã tạo hồ sơ cho user: [${dto.user_id}] - [${dto.email}]`);
+    this.logger.log(`👤 Đã tạo hồ sơ cho user: [${user_id}] - [${email}]`);
     return profile;
   }
 
   @ValidateObjectId()
   async getProfile(userId: string, userEmail?: string) {
-    let profile = await this.userProfileModel.findOne({ user_id: userId });
+    const [foundProfile, foundGamification, foundSettings, subscription] = await Promise.all([
+      this.userProfileModel.findOne({ user_id: userId }),
+      this.userGamificationModel.findOne({ user_id: userId }),
+      this.userSettingModel.findOne({ user_id: userId }),
+      this.subscriptionModel.findOne({ user_id: userId, status: 'ACTIVE' }),
+    ]);
 
+    let profile = foundProfile;
     if (!profile) {
       this.logger.warn(`[Self-Healing] 🛡️ Phát hiện thiếu Profile cho [${userId}] -> Đang tự động tạo bù ngay lập tức!`);
       profile = await this.createProfile({
         user_id: userId,
-        email: userEmail || `${userId}@lingosphere.local`,
+        email: userEmail ? userEmail : `${userId}@lingosphere.local`,
         full_name: userEmail ? userEmail.split('@')[0] : 'Học Viên Mới',
       });
     }
 
-    let gamification = await this.userGamificationModel.findOne({ user_id: userId });
+    let gamification = foundGamification;
     if (!gamification) {
       gamification = await this.userGamificationModel.create({
         user_id: userId,
@@ -238,12 +248,10 @@ export class UserServiceService implements OnModuleInit {
       });
     }
 
-    let settings = await this.userSettingModel.findOne({ user_id: userId });
+    let settings = foundSettings;
     if (!settings) {
       settings = await this.userSettingModel.create({ user_id: userId });
     }
-
-    const subscription = await this.subscriptionModel.findOne({ user_id: userId, status: 'ACTIVE' });
 
     return {
       profile,
@@ -255,9 +263,21 @@ export class UserServiceService implements OnModuleInit {
 
   @ValidateObjectId()
   async updateProfile(userId: string, dto: UpdateUserProfileDto) {
+    const { full_name, avatar_url, phone_number, gender, date_of_birth, target_toeic_score, learning_goal_minutes_per_day, bio } = dto;
     return this.userProfileModel.findOneAndUpdate(
       { user_id: userId },
-      { $set: dto },
+      {
+        $set: {
+          full_name,
+          avatar_url,
+          phone_number,
+          gender,
+          date_of_birth,
+          target_toeic_score,
+          learning_goal_minutes_per_day,
+          bio,
+        },
+      },
       { new: true, upsert: true },
     );
   }
@@ -273,9 +293,18 @@ export class UserServiceService implements OnModuleInit {
 
   @ValidateObjectId()
   async updateSettings(userId: string, dto: UpdateUserSettingsDto) {
+    const { reminder_time, is_email_notification_enabled, is_push_notification_enabled, sound_effects_enabled, dark_mode_enabled } = dto;
     return this.userSettingModel.findOneAndUpdate(
       { user_id: userId },
-      { $set: dto },
+      {
+        $set: {
+          reminder_time,
+          is_email_notification_enabled,
+          is_push_notification_enabled,
+          sound_effects_enabled,
+          dark_mode_enabled,
+        },
+      },
       { new: true, upsert: true },
     );
   }
@@ -329,8 +358,8 @@ export class UserServiceService implements OnModuleInit {
     }
 
     const newTotalXp = gamification.total_xp + amount;
-    const newWeeklyXp = (gamification.weekly_xp || 0) + amount;
-    const newMonthlyXp = (gamification.monthly_xp || 0) + amount;
+    const newWeeklyXp = (gamification.weekly_xp !== undefined ? gamification.weekly_xp : 0) + amount;
+    const newMonthlyXp = (gamification.monthly_xp !== undefined ? gamification.monthly_xp : 0) + amount;
     const newLevel = Math.floor(newTotalXp / 100) + 1;
 
     gamification.total_xp = newTotalXp;
@@ -346,7 +375,7 @@ export class UserServiceService implements OnModuleInit {
       amount: amount,
       source: source,
       source_id: sourceId,
-      description: description || `Nhận ${amount} XP từ ${source}`,
+      description: description ? description : `Nhận ${amount} XP từ ${source}`,
       balance_after: newTotalXp,
     });
 
@@ -413,9 +442,9 @@ export class UserServiceService implements OnModuleInit {
       result.push({
         rank: i + 1,
         user_id: g.user_id,
-        full_name: profile?.full_name || 'Học viên ẩn danh',
+        full_name: profile?.full_name ? profile.full_name : 'Học viên ẩn danh',
         avatar_url: profile?.avatar_url,
-        xp: g[sortField] || 0,
+        xp: g[sortField] !== undefined ? g[sortField] : 0,
         level: g.level,
         current_streak: g.current_streak,
         league: g.league,
@@ -451,12 +480,12 @@ export class UserServiceService implements OnModuleInit {
       { user_id: userId, activity_date: today },
       {
         $inc: {
-          xp_gained: data.xpEarned || 0,
-          minutes_spent: data.minutesSpent || 0,
-          practice_questions_count: data.practicesCompleted || 0,
-          lessons_completed_count: data.lessonsCompleted || 0,
-          exams_completed_count: data.examsCompleted || 0,
-          vocabulary_reviewed_count: data.vocabReviewed || 0,
+          xp_gained: data.xpEarned,
+          minutes_spent: data.minutesSpent,
+          practice_questions_count: data.practicesCompleted,
+          lessons_completed_count: data.lessonsCompleted,
+          exams_completed_count: data.examsCompleted,
+          vocabulary_reviewed_count: data.vocabReviewed,
         },
         $set: { streak_updated: true },
       },
@@ -475,12 +504,13 @@ export class UserServiceService implements OnModuleInit {
   }
 
   async setDailyGoal(userId: string, dto: SetDailyGoalDto) {
-    const date = dto.date || new Date().toISOString().split('T')[0];
+    const { date, goal_type, target_value } = dto;
+    const targetDate = date ? date : new Date().toISOString().split('T')[0];
     return this.dailyGoalModel.findOneAndUpdate(
-      { user_id: userId, date, goal_type: dto.goal_type },
+      { user_id: userId, date: targetDate, goal_type },
       {
         $set: {
-          target_value: dto.target_value,
+          target_value,
         },
       },
       { upsert: true, new: true },
@@ -488,7 +518,7 @@ export class UserServiceService implements OnModuleInit {
   }
 
   async getDailyGoals(userId: string, date?: string) {
-    const targetDate = date || new Date().toISOString().split('T')[0];
+    const targetDate = date ? date : new Date().toISOString().split('T')[0];
     return this.dailyGoalModel.find({ user_id: userId, date: targetDate }).exec();
   }
 
@@ -518,12 +548,24 @@ export class UserServiceService implements OnModuleInit {
     }
   }
 
-  // =========================================================================
-  // 4. ACHIEVEMENTS & BADGES
-  // =========================================================================
-
   async createAchievement(dto: CreateAchievementDto) {
-    return this.achievementModel.create(dto);
+    const { code, name_en, name_vi, description_en, description_vi, icon_url, badge_color, achievement_type, rarity, xp_reward, gem_reward, display_order, criteria } = dto;
+    return this.achievementModel.create({
+      code,
+      name_en,
+      name_vi,
+      description_en,
+      description_vi,
+      icon_url,
+      badge_color,
+      achievement_type,
+      rarity: rarity ? rarity : 'COMMON',
+      xp_reward: xp_reward,
+      gem_reward: gem_reward,
+      display_order: display_order,
+      criteria,
+      is_active: true,
+    });
   }
 
   async getAllAchievements(userId?: string) {
@@ -577,7 +619,8 @@ export class UserServiceService implements OnModuleInit {
         userAch.status = 'UNLOCKED';
         userAch.unlocked_at = new Date();
         await userAch.save();
-        this.logger.log(`🏆 Chúc mừng User ${userId} đã mở khóa danh hiệu: [${ach.name_vi || ach.name_en}]!`);
+        const achName = ach.name_vi ? ach.name_vi : ach.name_en;
+        this.logger.log(`🏆 Chúc mừng User ${userId} đã mở khóa danh hiệu: [${achName}]!`);
       }
     }
   }
@@ -709,7 +752,44 @@ export class UserServiceService implements OnModuleInit {
   }
 
   async createSubscriptionPlan(dto: CreateSubscriptionPlanDto) {
-    return this.planModel.create(dto);
+    const {
+      name_en,
+      name_vi,
+      slug,
+      plan_type,
+      tier,
+      price_monthly,
+      price_yearly,
+      ai_evaluation_quota_monthly,
+      ai_evaluation_unlimited,
+      ai_translation_quota_monthly,
+      ai_translation_unlimited,
+      ai_chat_quota_monthly,
+      ai_chat_unlimited,
+      is_premium,
+      has_full_toeic_access,
+      has_full_grammar_access,
+    } = dto;
+
+    return this.planModel.create({
+      name_en,
+      name_vi,
+      slug,
+      plan_type,
+      tier: tier !== undefined ? tier : 1,
+      price_monthly: price_monthly,
+      price_yearly: price_yearly,
+      ai_evaluation_quota_monthly: ai_evaluation_quota_monthly !== undefined ? ai_evaluation_quota_monthly : 10,
+      ai_evaluation_unlimited: ai_evaluation_unlimited,
+      ai_translation_quota_monthly: ai_translation_quota_monthly !== undefined ? ai_translation_quota_monthly : 50,
+      ai_translation_unlimited: ai_translation_unlimited,
+      ai_chat_quota_monthly: ai_chat_quota_monthly !== undefined ? ai_chat_quota_monthly : 20,
+      ai_chat_unlimited: ai_chat_unlimited,
+      is_premium: is_premium,
+      has_full_toeic_access: has_full_toeic_access,
+      has_full_grammar_access: has_full_grammar_access,
+      is_active: true,
+    });
   }
 
   async getAllSubscriptionPlans() {
@@ -723,25 +803,19 @@ export class UserServiceService implements OnModuleInit {
   }
 
   async subscribePlan(userId: string, dto: SubscribePlanDto) {
-    const plan = await this.getSubscriptionPlanBySlug(dto.plan_slug);
+    const { plan_slug, billing_cycle, payment_method, payment_id } = dto;
+    const plan = await this.planModel.findOne({ slug: plan_slug.toLowerCase(), is_active: true });
+    if (!plan) throw new NotFoundException('Không tìm thấy gói Subscription hợp lệ');
 
-    // Tính ngày hết hạn
-    let expiresAt: Date | undefined = new Date();
-    if (dto.billing_cycle === 'MONTHLY') {
-      expiresAt.setMonth(expiresAt.getMonth() + 1);
-    } else if (dto.billing_cycle === 'QUARTERLY') {
-      expiresAt.setMonth(expiresAt.getMonth() + 3);
-    } else if (dto.billing_cycle === 'SEMI_ANNUAL') {
-      expiresAt.setMonth(expiresAt.getMonth() + 6);
-    } else if (dto.billing_cycle === 'YEARLY') {
-      expiresAt.setFullYear(expiresAt.getFullYear() + 1);
-    } else if (dto.billing_cycle === 'LIFETIME') {
-      expiresAt = undefined;
-    }
-
-    const price = dto.billing_cycle === 'YEARLY' ? plan.price_yearly : plan.price_monthly;
+    const isYearly = billing_cycle === 'YEARLY';
+    const price = isYearly ? plan.price_yearly : plan.price_monthly;
+    const durationDays = isYearly ? 365 : 30;
+    const expiresAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000);
 
     const quotaSnapshot = {
+      plan_slug: plan.slug,
+      plan_name: plan.name_vi,
+      tier: plan.tier,
       ai_evaluation_quota_monthly: plan.ai_evaluation_quota_monthly,
       ai_evaluation_unlimited: plan.ai_evaluation_unlimited,
       ai_translation_quota_monthly: plan.ai_translation_quota_monthly,
@@ -756,14 +830,14 @@ export class UserServiceService implements OnModuleInit {
       {
         $set: {
           plan_id: plan._id,
-          billing_cycle: dto.billing_cycle,
+          billing_cycle,
           price_paid: price,
           status: 'ACTIVE',
           started_at: new Date(),
           expires_at: expiresAt,
           auto_renew: true,
-          payment_method: dto.payment_method || 'VNPAY',
-          payment_id: dto.payment_id || `PAY_${Date.now()}`,
+          payment_method: payment_method ? payment_method : 'VNPAY',
+          payment_id: payment_id ? payment_id : `PAY_${Date.now()}`,
           ai_evaluation_quota_period: plan.ai_evaluation_quota_monthly,
           ai_evaluation_unlimited: plan.ai_evaluation_unlimited,
           ai_translation_quota_period: plan.ai_translation_quota_monthly,
@@ -776,7 +850,6 @@ export class UserServiceService implements OnModuleInit {
       { upsert: true, new: true },
     );
 
-    // Cập nhật Profile Shortcut
     await this.userProfileModel.findOneAndUpdate(
       { user_id: userId },
       {
@@ -788,7 +861,6 @@ export class UserServiceService implements OnModuleInit {
       },
     );
 
-    // Ghi nhận Subscription History
     await this.subscriptionHistoryModel.create({
       user_id: userId,
       subscription_id: subscription._id,
@@ -796,13 +868,12 @@ export class UserServiceService implements OnModuleInit {
       to_plan_id: plan._id.toString(),
       to_plan_type: plan.plan_type,
       price_paid: price,
-      billing_cycle: dto.billing_cycle,
+      billing_cycle,
       quota_after: quotaSnapshot,
-      payment_id: dto.payment_id,
+      payment_id,
       payment_status: 'PAID',
     });
 
-    // Phát Subscription Event để sync sang AI Service
     const event = await this.subscriptionEventModel.create({
       user_id: userId,
       subscription_id: subscription._id.toString(),
@@ -818,12 +889,13 @@ export class UserServiceService implements OnModuleInit {
       synced_to_ai_at: new Date(),
     });
 
-    await this.rabbitMQService.publish('ai_quota_queue', {
+    await this.outboxService.createEvent('ai_quota_queue', 'SUBSCRIPTION_UPDATED', {
       event: 'SUBSCRIPTION_UPDATED',
       user_id: userId,
       plan_slug: plan.slug,
       is_premium: plan.is_premium,
       ai_quotas: quotaSnapshot,
+      timestamp: new Date().toISOString(),
     });
 
     return { subscription, plan };
@@ -836,6 +908,7 @@ export class UserServiceService implements OnModuleInit {
   }
 
   async cancelUserSubscription(userId: string, dto: CancelSubscriptionDto) {
+    const { reason } = dto;
     const sub = await this.subscriptionModel.findOne({ user_id: userId, status: 'ACTIVE' });
     if (!sub) throw new NotFoundException('Không tìm thấy gói đăng ký đang hoạt động');
 
@@ -848,7 +921,7 @@ export class UserServiceService implements OnModuleInit {
       user_id: userId,
       subscription_id: sub._id,
       action_type: 'CANCEL',
-      reason: dto.reason || 'User requested cancellation',
+      reason: reason ? reason : 'User requested cancellation',
     });
 
     return sub;
@@ -863,9 +936,14 @@ export class UserServiceService implements OnModuleInit {
   // =========================================================================
 
   async createUserNote(userId: string, dto: CreateUserNoteDto) {
+    const { title, content, target_type, target_id, is_pinned } = dto;
     return this.noteModel.create({
       user_id: userId,
-      ...dto,
+      title,
+      content,
+      target_type,
+      target_id,
+      is_pinned: is_pinned,
     });
   }
 
@@ -876,12 +954,19 @@ export class UserServiceService implements OnModuleInit {
     return this.noteModel.find(filter).sort({ is_pinned: -1, created_at: -1 }).exec();
   }
 
-
   @ValidateObjectId()
   async updateUserNote(userId: string, noteId: string, dto: UpdateUserNoteDto) {
+    const { title, content, is_pinned, status } = dto;
     const note = await this.noteModel.findOneAndUpdate(
       { _id: noteId, user_id: userId },
-      { $set: dto },
+      {
+        $set: {
+          title,
+          content,
+          is_pinned,
+          status,
+        },
+      },
       { new: true },
     );
     if (!note) throw new NotFoundException('Không tìm thấy ghi chú');
@@ -904,13 +989,14 @@ export class UserServiceService implements OnModuleInit {
   // =========================================================================
 
   async trackBehavior(userId: string, dto: TrackBehaviorDto, ip?: string, userAgent?: string) {
+    const { event_type, event_data, session_duration_seconds, platform, device_type } = dto;
     return this.behaviorModel.create({
       user_id: userId,
-      event_type: dto.event_type,
-      event_data: dto.event_data || {},
-      session_duration_seconds: dto.session_duration_seconds || 0,
-      platform: dto.platform || 'WEB',
-      device_type: dto.device_type,
+      event_type,
+      event_data: event_data,
+      session_duration_seconds: session_duration_seconds,
+      platform: platform ? platform : 'WEB',
+      device_type,
       ip_address: ip,
       user_agent: userAgent,
     });
@@ -928,7 +1014,8 @@ export class UserServiceService implements OnModuleInit {
     );
     if (!profile) throw new NotFoundException('Không tìm thấy tài khoản người dùng');
 
-    this.logger.log(`🛡️ Admin đã cập nhật trạng thái tài khoản User [${userId}] -> ${status} (Lý do: ${reason || 'Không có'})`);
+    const reasonText = reason ? reason : 'Không có';
+    this.logger.log(`🛡️ Admin đã cập nhật trạng thái tài khoản User [${userId}] -> ${status} (Lý do: ${reasonText})`);
     return {
       message: `Cập nhật trạng thái tài khoản thành ${status} thành công`,
       user_id: userId,
@@ -964,7 +1051,7 @@ export class UserServiceService implements OnModuleInit {
       this.subscriptionModel.countDocuments({ status: 'ACTIVE' }),
     ]);
 
-    const gamification = gamificationStats[0] || { total_xp: 0, avg_streak: 0, max_streak: 0 };
+    const gamification = gamificationStats[0] ? gamificationStats[0] : { total_xp: 0, avg_streak: 0, max_streak: 0 };
 
     return {
       overview: {
@@ -972,9 +1059,9 @@ export class UserServiceService implements OnModuleInit {
         total_vip_users: totalVipUsers,
         active_users_today: activeTodayBehaviors.length,
         active_subscriptions: totalSubscriptions,
-        total_system_xp: gamification.total_xp || 0,
-        avg_user_streak: Math.round(gamification.avg_streak || 0),
-        max_user_streak: gamification.max_streak || 0,
+        total_system_xp: gamification.total_xp,
+        avg_user_streak: Math.round(gamification.avg_streak !== undefined ? gamification.avg_streak : 0),
+        max_user_streak: gamification.max_streak,
       },
       timestamp: new Date(),
     };
@@ -990,8 +1077,8 @@ export class UserServiceService implements OnModuleInit {
     sortBy?: string;
     sortOrder?: 'asc' | 'desc';
   }) {
-    const page = Math.max(1, Number(query.page) || 1);
-    const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
+    const page = query.page && Number(query.page) > 0 ? Number(query.page) : 1;
+    const limit = query.limit && Number(query.limit) > 0 ? Math.min(100, Number(query.limit)) : 20;
     const skip = (page - 1) * limit;
 
     const filter: Record<string, unknown> = {};
@@ -1023,7 +1110,7 @@ export class UserServiceService implements OnModuleInit {
       }
     }
 
-    const sortField = query.sortBy || 'created_at';
+    const sortField = query.sortBy ? query.sortBy : 'created_at';
     const sortDirection = query.sortOrder === 'asc' ? 1 : -1;
     const sort: Record<string, 1 | -1> = { [sortField]: sortDirection };
 
@@ -1040,11 +1127,11 @@ export class UserServiceService implements OnModuleInit {
       const g = gamificationMap.get(p.user_id);
       return {
         ...p.toObject(),
-        total_xp: g?.total_xp || 0,
-        current_streak: g?.current_streak || 0,
-        level: g?.level || 1,
-        gems: g?.gems || 0,
-        league: g?.league || 'BRONZE',
+        total_xp: g?.total_xp !== undefined ? g.total_xp : 0,
+        current_streak: g?.current_streak !== undefined ? g.current_streak : 0,
+        level: g?.level !== undefined ? g.level : 1,
+        gems: g?.gems !== undefined ? g.gems : 0,
+        league: g?.league ? g.league : 'BRONZE',
       };
     });
 
@@ -1054,7 +1141,7 @@ export class UserServiceService implements OnModuleInit {
         total,
         page,
         limit,
-        totalPages: Math.ceil(total / limit) || 1,
+        totalPages: total > 0 ? Math.ceil(total / limit) : 1,
       },
     };
   }

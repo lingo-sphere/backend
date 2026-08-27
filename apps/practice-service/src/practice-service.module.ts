@@ -6,7 +6,7 @@ import { PracticeServiceService } from '@apps/practice-service/src/practice-serv
 import { configOptions } from '@libs/config/configuration';
 import { PRACTICE_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { RabbitMQModule, RedisModule } from '@libs/common/src';
+import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
 
 // Schemas
 import { PracticeSet, PracticeSetSchema } from '@apps/practice-service/src/schemas/practice-set.schema';
@@ -70,6 +70,7 @@ import { UserDailyJournal, UserDailyJournalSchema } from '@apps/practice-service
     ]),
     RedisModule,
     RabbitMQModule,
+    OutboxModule,
   ],
   controllers: [PracticeServiceController],
   providers: [

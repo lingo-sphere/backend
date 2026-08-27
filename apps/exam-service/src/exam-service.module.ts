@@ -6,7 +6,7 @@ import { ExamServiceService } from '@apps/exam-service/src/exam-service.service'
 import { configOptions } from '@libs/config/configuration';
 import { EXAM_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { RabbitMQModule, RedisModule } from '@libs/common/src';
+import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
 
 // Schemas
 import { ToeicExam, ToeicExamSchema } from '@apps/exam-service/src/schemas/toeic-exam.schema';
@@ -104,6 +104,7 @@ import {
     ]),
     RedisModule,
     RabbitMQModule,
+    OutboxModule,
   ],
   controllers: [ExamServiceController],
   providers: [

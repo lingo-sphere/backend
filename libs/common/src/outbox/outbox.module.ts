@@ -1,8 +1,8 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
-import { OutboxEvent, OutboxEventSchema } from './schemas/outbox-event.schema';
-import { OutboxService } from './outbox.service';
-import { RabbitMQModule } from '../rabbitmq/rabbitmq.module';
+import { OutboxEvent, OutboxEventSchema } from '@libs/common/src/outbox/schemas/outbox-event.schema';
+import { OutboxService } from '@libs/common/src/outbox/outbox.service';
+import { RabbitMQModule } from '@libs/common/src/rabbitmq/rabbitmq.module';
 
 @Module({
   imports: [

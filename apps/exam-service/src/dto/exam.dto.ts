@@ -1,3 +1,3 @@
-export * from './toeic-exam.dto';
-export * from './toeic-question.dto';
-export * from './toeic-part.dto';
+export * from '@apps/exam-service/src/dto/toeic-exam.dto';
+export * from '@apps/exam-service/src/dto/toeic-question.dto';
+export * from '@apps/exam-service/src/dto/toeic-part.dto';

@@ -1,2 +1,2 @@
-export * from './env.validator';
-export * from './discovery-client.service';
+export * from '@libs/config/src/env.validator';
+export * from '@libs/config/src/discovery-client.service';

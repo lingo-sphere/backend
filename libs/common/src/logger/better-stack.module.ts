@@ -1,5 +1,5 @@
 import { Global, Module } from '@nestjs/common';
-import { BetterStackService } from './better-stack.service';
+import { BetterStackService } from '@libs/common/src/logger/better-stack.service';
 
 @Global()
 @Module({

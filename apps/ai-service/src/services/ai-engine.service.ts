@@ -1,9 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import * as dotenv from 'dotenv';
-import * as path from 'path';
-
-dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 
 export interface AiCompletionResult<T = Record<string, unknown>> {
   text: string;
@@ -16,6 +12,41 @@ export interface AiCompletionResult<T = Record<string, unknown>> {
   processing_time_ms: number;
   success: boolean;
   error?: string;
+}
+
+export interface AiExecutionOptions {
+  temperature?: number;
+  max_tokens?: number;
+}
+
+export interface ChatMessagePayload {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}
+
+export interface GeminiCandidate {
+  content?: {
+    parts?: Array<{ text?: string }>;
+    role?: string;
+  };
+  finishReason?: string;
+}
+
+export interface GeminiGenerateResponse {
+  candidates?: GeminiCandidate[];
+}
+
+export interface GroqChoice {
+  message?: {
+    role: string;
+    content: string;
+  };
+  finish_reason?: string;
+}
+
+export interface GroqChatResponse {
+  id?: string;
+  choices?: GroqChoice[];
 }
 
 export interface OllamaGenerateResponse {
@@ -41,15 +72,18 @@ export class AiEngineService {
   private readonly geminiApiKey: string | undefined;
   private readonly geminiModel: string;
   private readonly aiProvider: string;
+  private readonly groqApiKey: string | undefined;
+  private readonly groqModel: string;
 
   constructor(private readonly configService: ConfigService) {
-    dotenv.config({ path: path.resolve(process.cwd(), '.env') });
-    this.baseUrl = this.configService.get<string>('ollama.baseUrl') || process.env.OLLAMA_BASE_URL || 'http://localhost:11434';
-    this.defaultModel = this.configService.get<string>('ollama.model') || process.env.OLLAMA_MODEL || 'gemma2:2b';
-    this.geminiApiKey = this.configService.get<string>('gemini.apiKey') || process.env.GEMINI_API_KEY || 'AQ.Ab8RN6K3rXxdNMBjyKys5FaX0uT2378j06-v3D8rwfzZb1vj7A';
-    this.geminiModel = this.configService.get<string>('gemini.model') || process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
-    this.aiProvider = this.configService.get<string>('gemini.provider') || process.env.AI_PROVIDER || 'gemini';
-    this.logger.log(`🤖 AI Engine Initialized: Provider [${this.aiProvider}] | Gemini Model [${this.geminiModel}]`);
+    this.baseUrl = this.configService.getOrThrow<string>('ollama.baseUrl');
+    this.defaultModel = this.configService.getOrThrow<string>('ollama.model');
+    this.geminiApiKey = this.configService.get<string>('gemini.apiKey');
+    this.geminiModel = this.configService.getOrThrow<string>('gemini.model');
+    this.aiProvider = this.configService.getOrThrow<string>('gemini.provider');
+    this.groqApiKey = this.configService.get<string>('groq.apiKey');
+    this.groqModel = this.configService.getOrThrow<string>('groq.model');
+    this.logger.log(`🤖 AI Engine Initialized: Provider [${this.aiProvider}] | Gemini [${this.geminiModel}] | Groq [${this.groqModel}]`);
   }
 
   interpolatePrompt(template: string, variables: Record<string, unknown>): string {
@@ -67,7 +101,6 @@ export class AiEngineService {
   }
 
   calculateCostUsd(inputTokens: number, outputTokens: number): number {
-    // Ước tính chi phí quy đổi: $0.0015 / 1k input, $0.002 / 1k output
     return (inputTokens * 0.0000015) + (outputTokens * 0.000002);
   }
 
@@ -75,65 +108,156 @@ export class AiEngineService {
     prompt: string,
     systemPrompt?: string,
     modelName?: string,
-    options?: { temperature?: number; max_tokens?: number },
+    options?: AiExecutionOptions,
   ): Promise<AiCompletionResult<T>> {
     const startTime = Date.now();
-    const inputTokens = this.estimateTokens((systemPrompt || '') + prompt);
+    const systemPromptText = systemPrompt ? systemPrompt : '';
+    const inputTokens = this.estimateTokens(systemPromptText + prompt);
     const fullPrompt = systemPrompt ? `System: ${systemPrompt}\n\nUser: ${prompt}` : prompt;
 
-    // 1. Ưu tiên sử dụng Google Gemini 1.5/2.5/3.6 Flash nếu có API Key
     if (this.geminiApiKey && this.aiProvider === 'gemini') {
-      try {
-        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${this.geminiModel}:generateContent?key=${this.geminiApiKey}`;
-        const response = await fetch(geminiUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [{ text: fullPrompt }],
-              },
-            ],
-            generationConfig: {
-              temperature: options?.temperature ?? 0.7,
-              maxOutputTokens: options?.max_tokens ?? 1024,
-            },
-          }),
-        });
-
-        if (response.ok) {
-          const geminiData: any = await response.json();
-          const outputText = geminiData.candidates?.[0]?.content?.parts?.[0]?.text || '';
-          const outputTokens = this.estimateTokens(outputText);
-          const processingTime = Date.now() - startTime;
-
-          let parsedJson: T | null = null;
-          try {
-            const jsonMatch = outputText.match(/```(?:json)?\s*([\s\S]*?)\s*```/) || [null, outputText];
-            parsedJson = JSON.parse(jsonMatch[1] || outputText) as T;
-          } catch {}
-
-          return {
-            text: outputText,
-            json: parsedJson,
-            model: `gemini (${this.geminiModel})`,
-            tokens_used: inputTokens + outputTokens,
-            input_tokens: inputTokens,
-            output_tokens: outputTokens,
-            cost_usd: 0,
-            processing_time_ms: processingTime,
-            success: true,
-          };
-        } else {
-          this.logger.warn(`Google Gemini API returned status ${response.status}, falling back to Ollama.`);
-        }
-      } catch (geminiErr: any) {
-        this.logger.warn(`Google Gemini API failed: ${geminiErr.message}, falling back to Ollama.`);
+      const geminiText = await this.executeGemini(fullPrompt, options);
+      if (geminiText) {
+        return this.buildCompletionResult<T>(geminiText, `gemini (${this.geminiModel})`, inputTokens, startTime);
       }
     }
 
-    // 2. Fallback to Local Ollama
-    const model = modelName || this.defaultModel;
+    if (this.groqApiKey) {
+      const groqText = await this.executeGroq(prompt, systemPrompt, options);
+      if (groqText) {
+        return this.buildCompletionResult<T>(groqText, `groq (${this.groqModel})`, inputTokens, startTime);
+      }
+    }
+
+    const targetModel = modelName ? modelName : this.defaultModel;
+    const ollamaText = await this.executeOllama(fullPrompt, targetModel, options);
+    if (ollamaText) {
+      return this.buildCompletionResult<T>(ollamaText, targetModel, inputTokens, startTime);
+    }
+
+    return this.buildFailureResult<T>(targetModel, inputTokens, startTime, 'Toàn bộ AI Providers (Gemini, Groq, Ollama) đều không phản hồi');
+  }
+
+  async generateChatResponse(
+    messages: ChatMessagePayload[],
+    modelName?: string,
+  ): Promise<AiCompletionResult> {
+    const startTime = Date.now();
+    const inputText = messages.map((m) => m.content).join(' ');
+    const inputTokens = this.estimateTokens(inputText);
+
+    if (this.groqApiKey) {
+      const groqText = await this.executeGroqChat(messages);
+      if (groqText) {
+        return this.buildCompletionResult(groqText, `groq (${this.groqModel})`, inputTokens, startTime);
+      }
+    }
+
+    const targetModel = modelName ? modelName : this.defaultModel;
+    const ollamaText = await this.executeOllamaChat(messages, targetModel);
+    if (ollamaText) {
+      return this.buildCompletionResult(ollamaText, targetModel, inputTokens, startTime);
+    }
+
+    return this.buildFailureResult(targetModel, inputTokens, startTime, 'Toàn bộ AI Chat Providers đều không phản hồi');
+  }
+
+  private async executeGemini(fullPrompt: string, options?: AiExecutionOptions): Promise<string | null> {
+    try {
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${this.geminiModel}:generateContent?key=${this.geminiApiKey}`;
+      const response = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: fullPrompt }] }],
+          generationConfig: {
+            temperature: options?.temperature ?? 0.7,
+            maxOutputTokens: options?.max_tokens ?? 1024,
+          },
+        }),
+      });
+
+      if (!response.ok) {
+        this.logger.warn(`Google Gemini API returned status ${response.status}, falling back to Groq / Ollama.`);
+        return null;
+      }
+
+      const geminiData = (await response.json()) as GeminiGenerateResponse;
+      return geminiData.candidates?.[0]?.content?.parts?.[0]?.text;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unknown error';
+      this.logger.warn(`Google Gemini API failed: ${msg}, falling back to Groq / Ollama.`);
+      return null;
+    }
+  }
+
+  private async executeGroq(
+    prompt: string,
+    systemPrompt?: string,
+    options?: AiExecutionOptions,
+  ): Promise<string | null> {
+    try {
+      const groqResponse = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.groqApiKey}`,
+        },
+        body: JSON.stringify({
+          model: this.groqModel,
+          messages: [
+            ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
+            { role: 'user', content: prompt },
+          ],
+          temperature: options?.temperature ?? 0.7,
+          max_tokens: options?.max_tokens ?? 1024,
+        }),
+      });
+
+      if (!groqResponse.ok) {
+        this.logger.warn(`Groq API returned status ${groqResponse.status}, falling back to Ollama.`);
+        return null;
+      }
+
+      const groqData = (await groqResponse.json()) as GroqChatResponse;
+      return groqData.choices?.[0]?.message?.content;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unknown error';
+      this.logger.warn(`Groq API failed: ${msg}, falling back to Ollama.`);
+      return null;
+    }
+  }
+
+  private async executeGroqChat(messages: ChatMessagePayload[]): Promise<string | null> {
+    try {
+      const groqResponse = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.groqApiKey}`,
+        },
+        body: JSON.stringify({
+          model: this.groqModel,
+          messages,
+          temperature: 0.7,
+          max_tokens: 1024,
+        }),
+      });
+
+      if (!groqResponse.ok) return null;
+
+      const groqData = (await groqResponse.json()) as GroqChatResponse;
+      return groqData.choices?.[0]?.message?.content;
+    } catch {
+      return null;
+    }
+  }
+
+  private async executeOllama(
+    fullPrompt: string,
+    model: string,
+    options?: AiExecutionOptions,
+  ): Promise<string | null> {
     try {
       const response = await fetch(`${this.baseUrl}/api/generate`, {
         method: 'POST',
@@ -150,62 +274,21 @@ export class AiEngineService {
         }),
       });
 
-      const processingTime = Date.now() - startTime;
-
-      if (!response.ok) {
-        throw new Error(`Ollama error [${response.status}]: ${response.statusText}`);
-      }
+      if (!response.ok) return null;
 
       const data = (await response.json()) as OllamaGenerateResponse;
-      const outputText = data.response || '';
-      const outputTokens = data.eval_count || this.estimateTokens(outputText);
-      const totalTokens = (data.prompt_eval_count || inputTokens) + outputTokens;
-
-      // Cố gắng parse JSON nếu output dạng JSON
-      let parsedJson: T | null = null;
-      try {
-        const jsonMatch = outputText.match(/```(?:json)?\s*([\s\S]*?)\s*```/) || [null, outputText];
-        parsedJson = JSON.parse(jsonMatch[1] || outputText) as T;
-      } catch {}
-
-      return {
-        text: outputText,
-        json: parsedJson,
-        model,
-        tokens_used: totalTokens,
-        input_tokens: data.prompt_eval_count || inputTokens,
-        output_tokens: outputTokens,
-        cost_usd: this.calculateCostUsd(inputTokens, outputTokens),
-        processing_time_ms: processingTime,
-        success: true,
-      };
+      return data.response;
     } catch (err: unknown) {
-      const errorMessage = (err as Error)?.message || 'Lỗi không xác định';
-      this.logger.error(`AI Completion Error: ${errorMessage}`);
-      const processingTime = Date.now() - startTime;
-      return {
-        text: '',
-        model,
-        tokens_used: inputTokens,
-        input_tokens: inputTokens,
-        output_tokens: 0,
-        cost_usd: 0,
-        processing_time_ms: processingTime,
-        success: false,
-        error: errorMessage,
-      };
+      const msg = err instanceof Error ? err.message : 'Unknown error';
+      this.logger.error(`Ollama Error: ${msg}`);
+      return null;
     }
   }
 
-  async generateChatResponse(
-    messages: { role: 'system' | 'user' | 'assistant'; content: string }[],
-    modelName?: string,
-  ): Promise<AiCompletionResult> {
-    const startTime = Date.now();
-    const model = modelName || this.defaultModel;
-    const inputText = messages.map(m => m.content).join(' ');
-    const inputTokens = this.estimateTokens(inputText);
-
+  private async executeOllamaChat(
+    messages: ChatMessagePayload[],
+    model: string,
+  ): Promise<string | null> {
     try {
       const response = await fetch(`${this.baseUrl}/api/chat`, {
         method: 'POST',
@@ -217,42 +300,66 @@ export class AiEngineService {
         }),
       });
 
-      const processingTime = Date.now() - startTime;
-
-      if (!response.ok) {
-        throw new Error(`Ollama Chat error [${response.status}]: ${response.statusText}`);
-      }
+      if (!response.ok) return null;
 
       const data = (await response.json()) as OllamaChatResponse;
-      const outputText = data.message?.content || '';
-      const outputTokens = data.eval_count || this.estimateTokens(outputText);
-      const totalTokens = (data.prompt_eval_count || inputTokens) + outputTokens;
-
-      return {
-        text: outputText,
-        model,
-        tokens_used: totalTokens,
-        input_tokens: data.prompt_eval_count || inputTokens,
-        output_tokens: outputTokens,
-        cost_usd: this.calculateCostUsd(inputTokens, outputTokens),
-        processing_time_ms: processingTime,
-        success: true,
-      };
+      return data.message?.content;
     } catch (err: unknown) {
-      const errorMessage = (err as Error)?.message || 'Lỗi không xác định';
-      this.logger.error(`AI Chat Error: ${errorMessage}`);
-      const processingTime = Date.now() - startTime;
-      return {
-        text: '',
-        model,
-        tokens_used: inputTokens,
-        input_tokens: inputTokens,
-        output_tokens: 0,
-        cost_usd: 0,
-        processing_time_ms: processingTime,
-        success: false,
-        error: errorMessage,
-      };
+      const msg = err instanceof Error ? err.message : 'Unknown error';
+      this.logger.error(`Ollama Chat Error: ${msg}`);
+      return null;
     }
+  }
+
+  private parseJsonSafely<T>(text: string): T | null {
+    try {
+      const jsonMatch = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
+      return JSON.parse(jsonMatch[1]) as T;
+    } catch {
+      return null;
+    }
+  }
+
+  private buildCompletionResult<T>(
+    text: string,
+    model: string,
+    inputTokens: number,
+    startTime: number,
+  ): AiCompletionResult<T> {
+    const outputTokens = this.estimateTokens(text);
+    const processingTime = Date.now() - startTime;
+    const json = this.parseJsonSafely<T>(text);
+
+    return {
+      text,
+      json,
+      model,
+      tokens_used: inputTokens + outputTokens,
+      input_tokens: inputTokens,
+      output_tokens: outputTokens,
+      cost_usd: this.calculateCostUsd(inputTokens, outputTokens),
+      processing_time_ms: processingTime,
+      success: true,
+    };
+  }
+
+  private buildFailureResult<T>(
+    model: string,
+    inputTokens: number,
+    startTime: number,
+    errorMessage: string,
+  ): AiCompletionResult<T> {
+    const processingTime = Date.now() - startTime;
+    return {
+      text: '',
+      model,
+      tokens_used: inputTokens,
+      input_tokens: inputTokens,
+      output_tokens: 0,
+      cost_usd: 0,
+      processing_time_ms: processingTime,
+      success: false,
+      error: errorMessage,
+    };
   }
 }

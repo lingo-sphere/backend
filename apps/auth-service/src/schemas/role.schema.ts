@@ -1,7 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import mongoose, { Document } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
-import { Permission } from './permission.schema';
+import { Permission } from '@apps/auth-service/src/schemas/permission.schema';
 
 export type RoleDocument = Role & Document;
 export type RoleModel = SoftDeleteModel<RoleDocument>;

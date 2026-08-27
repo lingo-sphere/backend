@@ -11,9 +11,9 @@ import {
   OutboxEvent,
   OutboxEventDocument,
   OutboxStatus,
-} from './schemas/outbox-event.schema';
-import { RabbitMQService } from '../rabbitmq/rabbitmq.service';
-import { BetterStackService } from '../logger/better-stack.service';
+} from '@libs/common/src/outbox/schemas/outbox-event.schema';
+import { RabbitMQService } from '@libs/common/src/rabbitmq/rabbitmq.service';
+import { BetterStackService } from '@libs/common/src/logger/better-stack.service';
 
 @Injectable()
 export class OutboxService implements OnApplicationBootstrap, OnApplicationShutdown {

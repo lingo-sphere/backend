@@ -19,14 +19,11 @@ export class EmailService {
   private readonly fromAddress: string;
 
   constructor(private readonly configService: ConfigService) {
-    const host = this.configService.get<string>('MAIL_HOST');
-    const port = Number(this.configService.get<number>('MAIL_PORT'));
-    const user = this.configService.get<string>('MAIL_USER');
-    const pass = this.configService.get<string>('MAIL_PASS');
-    this.fromAddress =
-      this.configService.get<string>('MAIL_FROM') ||
-      process.env.MAIL_FROM ||
-      `"LingoSphere Academy" <${user}>`;
+    const host = this.configService.get<string>('mail.host');
+    const port = this.configService.get<number>('mail.port');
+    const user = this.configService.get<string>('mail.user');
+    const pass = this.configService.get<string>('mail.pass');
+    this.fromAddress = this.configService.get<string>('mail.from');
 
     if (user && pass) {
       this.transporter = nodemailer.createTransport({
@@ -84,7 +81,7 @@ export class EmailService {
       this.logger.log(`✉️ [Email Sent] ✅ Đã gửi thành công tới [${options.to}] - MessageId: ${info.messageId}`);
       return true;
     } catch (error: unknown) {
-      const msg = (error as Error)?.message || 'Lỗi không xác định';
+      const msg = error instanceof Error ? error.message : 'Lỗi không xác định';
       this.logger.error(`❌ [Email Error] Gửi mail thất bại tới [${options.to}]: ${msg}`);
       return false;
     }
@@ -102,24 +99,22 @@ export class EmailService {
       context: {
         email,
         full_name: fullName,
-        app_url: appUrl || 'http://localhost:3000',
+        app_url: appUrl,
       },
     });
   }
 
-  /**
-   * 2. Gửi mã OTP xác thực
-   */
-  async sendOtpEmail(email: string, fullName: string, otp: string, expireMinutes: number = 5): Promise<boolean> {
+  async sendOtpEmail(email: string, fullName: string, otp: string, expireMinutes: number = 5, verificationUrl?: string): Promise<boolean> {
     return this.sendMail({
       to: email,
-      subject: '🔐 Mã xác thực OTP của bạn - LingoSphere',
+      subject: '🔐 Kích hoạt tài khoản LingoSphere của bạn',
       templateName: 'otp-verification',
       context: {
         email,
         full_name: fullName,
         otp,
         expire_minutes: expireMinutes,
+        verification_url: verificationUrl,
       },
     });
   }

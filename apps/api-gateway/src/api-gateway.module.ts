@@ -21,6 +21,7 @@ import { RoleGatewayController } from '@apps/api-gateway/src/controllers/role-ga
 import { PermissionGatewayController } from '@apps/api-gateway/src/controllers/permission-gateway.controller';
 
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
+import { DatabaseSeederService } from '@apps/api-gateway/src/services/database-seeder.service';
 import { configOptions } from '@libs/config/configuration';
 import { API_GATEWAY_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -76,6 +77,7 @@ import {
   ],
   providers: [
     ApiGatewayService,
+    DatabaseSeederService,
     ConfigService,
     JwtStrategy,
     {

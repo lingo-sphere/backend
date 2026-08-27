@@ -69,4 +69,13 @@ export class SubmitSpeakingAttemptDto {
   @IsOptional()
   @IsString()
   transcription?: string;
+
+  @IsOptional()
+  pronunciation_score?: number;
+
+  @IsOptional()
+  fluency_score?: number;
+
+  @IsOptional()
+  overall_score?: number;
 }

@@ -32,6 +32,9 @@ export class AuthAccount {
   email: string;
 
   @Prop({ required: false })
+  full_name?: string;
+
+  @Prop({ required: false })
   password_hash: string;
 
   @Prop({ required: true, enum: AuthProvider, default: AuthProvider.LOCAL })

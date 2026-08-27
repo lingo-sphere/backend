@@ -23,7 +23,7 @@ export class MediaServiceService {
   private readonly s3Client: S3Client;
   private readonly bucketName: string;
   private readonly publicUrl: string;
-  private readonly maxStorageBytes: number = 10 * 1024 * 1024 * 1024; // 10 GB Hard Quota Lock
+  private readonly maxStorageBytes: number = 10 * 1024 * 1024 * 1024;
 
   constructor(
     @InjectModel(MediaFile.name) private readonly mediaFileModel: MediaFileModel,
@@ -56,20 +56,27 @@ export class MediaServiceService {
     return 'Media Service is running!';
   }
 
-  // =========================================================================
-  // 1. CLOUDFLARE R2 FILE UPLOADS
-  // =========================================================================
-
   async uploadFile(file: Express.Multer.File, userId?: string, dto?: UploadMediaDto) {
     if (!file) {
       throw new BadRequestException('Vui lòng chọn file để tải lên');
     }
 
+    const {
+      media_owner_type,
+      content_type: customContentType,
+      user_content_type,
+      content_id,
+      meaning_index,
+      alt_text_en,
+      alt_text_vi,
+      source_context,
+    } = dto ? dto : ({} as UploadMediaDto);
+
     const startTime = Date.now();
     await this.checkStorageQuota(file.size, userId);
 
-    const ownerType = dto?.media_owner_type || (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
-    const contentType = dto?.content_type || this.detectContentType(file.mimetype);
+    const ownerType = media_owner_type ? media_owner_type : (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
+    const contentType = customContentType ? customContentType : this.detectContentType(file.mimetype);
     const sanitizedFilename = file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
     const storageKey = `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}_${sanitizedFilename}`;
 
@@ -115,16 +122,15 @@ export class MediaServiceService {
       media_owner_type: ownerType,
       content_type: contentType,
       user_id: userId,
-      user_content_type: dto?.user_content_type,
-      content_id: dto?.content_id,
-      meaning_index: dto?.meaning_index,
-      alt_text_en: dto?.alt_text_en,
-      alt_text_vi: dto?.alt_text_vi,
+      user_content_type,
+      content_id,
+      meaning_index,
+      alt_text_en,
+      alt_text_vi,
       is_active: true,
       is_verified: true,
     });
 
-    // Cập nhật log upload thành công
     await this.uploadLogModel.create({
       user_id: userId,
       filename: file.originalname,
@@ -133,12 +139,11 @@ export class MediaServiceService {
       storage_key: storageKey,
       upload_method: 'DIRECT',
       media_owner_type: ownerType,
-      source_context: dto?.source_context,
+      source_context,
       status: 'SUCCESS',
       upload_duration_ms: Date.now() - startTime,
     });
 
-    // Cập nhật quota cho user
     if (userId) {
       await this.updateUserQuotaUsage(userId, file.size, 1);
     }
@@ -156,17 +161,18 @@ export class MediaServiceService {
   }
 
   async getPresignedUploadUrl(dto: PresignedUploadDto, userId?: string) {
-    const incomingSize = dto.file_size_bytes || 10 * 1024 * 1024;
+    const { file_size_bytes, media_owner_type, filename, mime_type } = dto;
+    const incomingSize = file_size_bytes !== undefined ? file_size_bytes : 10 * 1024 * 1024;
     await this.checkStorageQuota(incomingSize, userId);
 
-    const ownerType = dto.media_owner_type || (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
-    const sanitizedFilename = dto.filename.replace(/[^a-zA-Z0-9.-]/g, '_');
+    const ownerType = media_owner_type ? media_owner_type : (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
+    const sanitizedFilename = filename.replace(/[^a-zA-Z0-9.-]/g, '_');
     const storageKey = `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}_${sanitizedFilename}`;
 
     const command = new PutObjectCommand({
       Bucket: this.bucketName,
       Key: storageKey,
-      ContentType: dto.mime_type,
+      ContentType: mime_type,
     });
 
     try {
@@ -175,9 +181,9 @@ export class MediaServiceService {
 
       await this.uploadLogModel.create({
         user_id: userId,
-        filename: dto.filename,
+        filename,
         file_size_bytes: incomingSize,
-        mime_type: dto.mime_type,
+        mime_type,
         storage_key: storageKey,
         upload_method: 'PRESIGNED',
         status: 'SUCCESS',
@@ -205,7 +211,6 @@ export class MediaServiceService {
     media.usage_count += 1;
     await media.save();
 
-    // Ghi nhật ký sử dụng
     await this.usageLogModel.create({
       media_id: id,
       user_id: userId,
@@ -240,24 +245,36 @@ export class MediaServiceService {
     return { message: 'Đã xóa file media thành công', id };
   }
 
-  // =========================================================================
-  // 2. AUDIO PRONUNCIATIONS & TTS ENGINE (ISSUE 12)
-  // =========================================================================
-
   async createAudioPronunciation(dto: CreateAudioPronunciationDto, userId?: string) {
+    const { source_type, source_id, text, ipa_notation, language_code, voice_id, voice_type, speed, pitch, media_file_id } = dto;
     const existing = await this.pronunciationModel.findOne({
-      source_type: dto.source_type,
-      source_id: dto.source_id,
-      voice_type: dto.voice_type || 'US',
+      source_type,
+      source_id,
+      voice_type: voice_type,
     });
 
     if (existing) {
-      Object.assign(existing, dto);
+      existing.text = text;
+      existing.ipa_notation = ipa_notation;
+      existing.language_code = language_code;
+      existing.voice_id = voice_id;
+      existing.speed = speed;
+      existing.pitch = pitch;
+      existing.media_file_id = media_file_id;
       return existing.save();
     }
 
     return this.pronunciationModel.create({
-      ...dto,
+      source_type,
+      source_id,
+      text,
+      ipa_notation,
+      language_code,
+      voice_id,
+      voice_type: voice_type,
+      speed,
+      pitch,
+      media_file_id,
       generated_by: userId,
     });
   }
@@ -270,14 +287,15 @@ export class MediaServiceService {
   }
 
   async generateTts(dto: GenerateTtsDto, userId?: string) {
+    const { text, language_code, voice_id, source_service, source_context } = dto;
     const task = await this.audioGenModel.create({
-      text: dto.text,
-      language_code: dto.language_code || 'en-US',
-      voice_id: dto.voice_id,
+      text,
+      language_code: language_code,
+      voice_id,
       status: AudioGenStatus.PENDING,
       requested_by: userId,
-      source_service: dto.source_service,
-      source_context: dto.source_context,
+      source_service,
+      source_context,
     });
 
     return {
@@ -287,14 +305,18 @@ export class MediaServiceService {
     };
   }
 
-  // =========================================================================
-  // 3. MEDIA COLLECTIONS
-  // =========================================================================
-
   async createCollection(dto: CreateMediaCollectionDto, userId?: string) {
+    const { name, description, collection_type, reference_id, cover_media_id, is_public, tags } = dto;
     return this.collectionModel.create({
-      ...dto,
+      name,
+      description,
+      collection_type,
+      reference_id,
+      cover_media_id,
+      is_public: is_public !== undefined ? is_public : true,
+      tags: tags,
       created_by: userId,
+      is_active: true,
     });
   }
 
@@ -325,15 +347,16 @@ export class MediaServiceService {
 
   @ValidateObjectId()
   async addFilesToCollection(collectionId: string, dto: AddFilesToCollectionDto, userId?: string) {
+    const { files } = dto;
     const collection = await this.collectionModel.findById(collectionId);
     if (!collection) {
       throw new NotFoundException(`Không tìm thấy bộ sưu tập cho ID: ${collectionId}`);
     }
 
-    for (const item of dto.files) {
+    for (const item of files) {
       await this.collectionFileModel.findOneAndUpdate(
         { collection_id: collectionId, media_id: item.media_id },
-        { $set: { order_index: item.order_index || 0, added_by: userId } },
+        { $set: { order_index: item.order_index, added_by: userId } },
         { upsert: true, new: true },
       );
     }
@@ -343,21 +366,16 @@ export class MediaServiceService {
     await collection.save();
 
     return {
-      message: `Đã thêm ${dto.files.length} file vào bộ sưu tập thành công`,
+      message: `Đã thêm ${files.length} file vào bộ sưu tập thành công`,
       total_files: count,
     };
   }
-
-  // =========================================================================
-  // 4. STORAGE USAGE & QUOTAS
-  // =========================================================================
 
   async getStorageUsage(userId?: string) {
     let totalBytes = 0;
     let totalFiles = 0;
 
     try {
-      // Query live Cloudflare R2 bucket objects
       const r2Response = await this.s3Client.send(
         new ListObjectsV2Command({
           Bucket: this.bucketName,
@@ -365,8 +383,8 @@ export class MediaServiceService {
       );
 
       if (r2Response.Contents && r2Response.Contents.length > 0) {
-        totalFiles = r2Response.KeyCount || r2Response.Contents.length;
-        totalBytes = r2Response.Contents.reduce((acc, item) => acc + (item.Size || 0), 0);
+        totalFiles = r2Response.KeyCount !== undefined ? r2Response.KeyCount : r2Response.Contents.length;
+        totalBytes = r2Response.Contents.reduce((acc, item) => acc + (item.Size !== undefined ? item.Size : 0), 0);
       } else {
         totalBytes = await this.getTotalStorageUsed();
         totalFiles = await this.mediaFileModel.countDocuments({ isDeleted: false });
@@ -377,7 +395,6 @@ export class MediaServiceService {
       totalFiles = await this.mediaFileModel.countDocuments({ isDeleted: false });
     }
 
-    // Calculate size matching Cloudflare R2 SI decimal units (1 MB = 1,000,000 bytes)
     const usedMb = Number((totalBytes / (1000 * 1000)).toFixed(2));
     const usedGb = Number((totalBytes / (1000 * 1000 * 1000)).toFixed(3));
     const maxGb = 10;
@@ -408,7 +425,7 @@ export class MediaServiceService {
       quota = await this.storageQuotaModel.create({
         owner_type: 'USER',
         owner_id: userId,
-        plan_max_storage_bytes: 100 * 1024 * 1024, // 100 MB free
+        plan_max_storage_bytes: 100 * 1024 * 1024,
         plan_max_files: 50,
         current_storage_bytes: 0,
         current_files: 0,
@@ -435,7 +452,7 @@ export class MediaServiceService {
       { $match: { isDeleted: { $ne: true } } },
       { $group: { _id: null, totalBytes: { $sum: '$file_size_bytes' } } },
     ]);
-    return result[0]?.totalBytes || 0;
+    return result[0]?.totalBytes !== undefined ? result[0].totalBytes : 0;
   }
 
   private async checkStorageQuota(incomingBytes: number, userId?: string): Promise<void> {
@@ -448,7 +465,7 @@ export class MediaServiceService {
 
     if (userId) {
       const userQuota = await this.getUserQuota(userId);
-      const limit = userQuota.override_max_storage_bytes || userQuota.plan_max_storage_bytes;
+      const limit = userQuota.override_max_storage_bytes ? userQuota.override_max_storage_bytes : userQuota.plan_max_storage_bytes;
       if (userQuota.current_storage_bytes + incomingBytes > limit) {
         throw new BadRequestException(
           `Vượt quá hạn mức lưu trữ cá nhân (${(limit / (1024 * 1024)).toFixed(0)}MB). Vui lòng nâng cấp gói cước hoặc xóa bớt file.`,

@@ -18,8 +18,8 @@ import {
   UserConversationContextDocument,
 } from '@apps/ai-service/src/schemas/user-conversation-context.schema';
 import { CreateChatSessionDto, SendChatMessageDto } from '@apps/ai-service/src/dto/ai-chat.dto';
-import { AiEngineService } from './ai-engine.service';
-import { AiQuotaService } from './ai-quota.service';
+import { AiEngineService } from '@apps/ai-service/src/services/ai-engine.service';
+import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 
 @Injectable()
 export class AiChatService {
@@ -34,27 +34,26 @@ export class AiChatService {
   ) {}
 
   async createSession(dto: CreateChatSessionDto, userId: string) {
+    const { title, session_type, context } = dto;
     const quota = await this.aiQuotaService.getOrCreateUserQuota(userId);
 
     const session = await this.sessionModel.create({
       user_id: userId,
       is_premium_at_time: quota.is_premium,
       plan_type_at_time: quota.plan_type,
-      title: dto.title || `Phiên trò chuyện ${dto.session_type}`,
-      session_type: dto.session_type || AiChatSessionType.TUTOR,
-      context: dto.context || {},
+      title: title,
+      session_type,
+      context: context,
       status: AiChatSessionStatus.ACTIVE,
     });
 
-    // Khởi tạo ngữ cảnh
     await this.contextModel.create({
       user_id: userId,
       session_id: session._id.toString(),
-      conversation_type: dto.session_type,
-      topic_context: dto.context || {},
+      conversation_type: session_type,
+      topic_context: context,
     });
 
-    // Tin nhắn chào mừng ban đầu từ Gia sư AI
     const welcomeMsg = await this.messageModel.create({
       session_id: session._id.toString(),
       user_id: userId,
@@ -72,32 +71,30 @@ export class AiChatService {
   }
 
   async sendMessage(dto: SendChatMessageDto, userId: string) {
-    const session = await this.sessionModel.findOne({ _id: dto.session_id, user_id: userId });
+    const { session_id, message, message_type } = dto;
+    const session = await this.sessionModel.findOne({ _id: session_id, user_id: userId });
     if (!session) {
-      throw new NotFoundException(`Không tìm thấy phiên trò chuyện cho ID: ${dto.session_id}`);
+      throw new NotFoundException(`Không tìm thấy phiên trò chuyện cho ID: ${session_id}`);
     }
 
-    // 1. Kiểm tra Quota
     const quota = await this.aiQuotaService.checkAndDeductQuota(
       userId,
       session.session_type === 'TUTOR' ? 'TUTOR' : 'CHAT',
       0.0015,
       'CHAT',
-      dto.session_id,
+      session_id,
     );
 
-    // 2. Lưu tin nhắn của User
     const userMsg = await this.messageModel.create({
       session_id: session._id.toString(),
       user_id: userId,
       is_premium_at_time: quota.isPremium,
       plan_type_at_time: quota.planType,
       sender_type: AiChatSenderType.USER,
-      message: dto.message,
-      message_type: dto.message_type || AiChatMessageType.TEXT,
+      message,
+      message_type,
     });
 
-    // 3. Lấy lịch sử 5 tin nhắn gần nhất để đưa vào ngữ cảnh
     const recentMsgs = await this.messageModel
       .find({ session_id: session._id.toString() })
       .sort({ created_at: -1 })
@@ -129,7 +126,7 @@ Phong cách giảng dạy: Thân thiện, giải thích cặn kẽ, đưa ví d�
       is_premium_at_time: quota.isPremium,
       plan_type_at_time: quota.planType,
       sender_type: AiChatSenderType.AI,
-      message: completion.text || 'Xin lỗi, tôi gặp sự cố kết nối. Bạn vui lòng gửi lại câu hỏi nhé!',
+      message: completion.text,
       message_type: AiChatMessageType.TEXT,
       ai_metadata: {
         model: completion.model,

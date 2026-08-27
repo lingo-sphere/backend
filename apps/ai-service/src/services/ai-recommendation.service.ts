@@ -8,8 +8,8 @@ import {
   AiRecommendationType,
 } from '@apps/ai-service/src/schemas/ai-recommendation.schema';
 import { GenerateRecommendationDto, ActionRecommendationDto } from '@apps/ai-service/src/dto/ai-recommendation.dto';
-import { AiEngineService } from './ai-engine.service';
-import { AiQuotaService } from './ai-quota.service';
+import { AiEngineService } from '@apps/ai-service/src/services/ai-engine.service';
+import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 
 @Injectable()
 export class AiRecommendationService {
@@ -45,9 +45,9 @@ Dựa vào thông tin điểm mạnh/yếu của học viên, hãy đề xuất 
 }`;
 
     const userPrompt = `Học viên có thông tin:
-- Điểm yếu cần cải thiện: ${dto?.weak_areas?.join(', ') || 'Từ vựng chuyên ngành Nhân sự, Ngữ pháp Mệnh đề quan hệ, TOEIC Part 7'}
-- Mục tiêu điểm TOEIC: ${dto?.target_band || '750+'}
-- Điểm thi gần nhất: ${dto?.toeic_score || 620}`;
+- Điểm yếu cần cải thiện: ${dto?.weak_areas?.join(', ')}
+- Mục tiêu điểm TOEIC: ${dto?.target_band}
+- Điểm thi gần nhất: ${dto?.toeic_score}`;
 
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
     const recsList = ((completion.json as Record<string, unknown>)?.recommendations as Array<Record<string, unknown>>) || [
@@ -73,17 +73,17 @@ Dựa vào thông tin điểm mạnh/yếu của học viên, hãy đề xuất 
         user_id: userId,
         is_premium_at_time: quota.is_premium,
         plan_type_at_time: quota.plan_type,
-        recommendation_type: item.recommendation_type || AiRecommendationType.GENERAL,
+        recommendation_type: item.recommendation_type,
         title: item.title,
-        title_vi: item.title_vi || item.title,
+        title_vi: item.title_vi,
         content: item.content,
-        content_vi: item.content_vi || item.content,
+        content_vi: item.content_vi,
         target_content_type: item.target_content_type,
         target_content_id: item.target_content_id,
         reason_code: item.reason_code,
         reason_detail: item.reason_detail,
-        priority: item.priority || 5,
-        estimated_minutes: item.estimated_minutes || 15,
+        priority: item.priority,
+        estimated_minutes: item.estimated_minutes,
         ai_confidence: 0.95,
         status: AiRecommendationStatus.PENDING,
         expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // Hết hạn sau 7 ngày
@@ -103,16 +103,17 @@ Dựa vào thông tin điểm mạnh/yếu của học viên, hãy đề xuất 
   }
 
   async actionRecommendation(id: string, userId: string, dto: ActionRecommendationDto) {
+    const { user_feedback } = dto;
     const doc = await this.recommendationModel.findOne({ _id: id, user_id: userId });
     if (!doc) {
       throw new NotFoundException(`Không tìm thấy gợi ý học tập cho ID: ${id}`);
     }
 
-    doc.user_feedback = dto.user_feedback;
-    if (dto.user_feedback === 'COMPLETED') {
+    doc.user_feedback = user_feedback;
+    if (user_feedback === 'COMPLETED') {
       doc.status = AiRecommendationStatus.COMPLETED;
       doc.completed_at = new Date();
-    } else if (dto.user_feedback === 'DISMISSED') {
+    } else if (user_feedback === 'DISMISSED') {
       doc.status = AiRecommendationStatus.DISMISSED;
     } else {
       doc.status = AiRecommendationStatus.SHOWN;
