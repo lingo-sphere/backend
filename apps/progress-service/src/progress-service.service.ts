@@ -35,7 +35,7 @@ export class ProgressServiceService {
       user_id: userId,
       course_id,
       total_lessons_count,
-      total_modules_count: total_modules_count || 1,
+      total_modules_count: total_modules_count ? total_modules_count : 1,
       completed_lessons_count: 0,
       completed_modules_count: 0,
       progress_percentage: 0,
@@ -46,7 +46,7 @@ export class ProgressServiceService {
       growth_chart_data: [],
     });
 
-    const totalModules = total_modules_count || 1;
+    const totalModules = total_modules_count ? total_modules_count : 1;
     for (let i = 1; i <= totalModules; i++) {
       const existingModule = await this.moduleProgressModel.findOne({ user_id: userId, course_id, order_index: i });
       if (!existingModule) {
@@ -72,10 +72,10 @@ export class ProgressServiceService {
 
     progress.baseline_source = baseline_source;
     progress.baseline_score = baseline_score;
-    progress.baseline_skills = baseline_skills || {};
+    progress.baseline_skills = baseline_skills ? baseline_skills : {};
     progress.is_baseline_established = true;
 
-    const existingChart = progress.growth_chart_data || [];
+    const existingChart = progress.growth_chart_data;
     const filteredChart = existingChart.filter(p => p.stage !== 'Baseline');
     progress.growth_chart_data = [
       { stage: 'Baseline', score: baseline_score, timestamp: new Date() },
@@ -199,7 +199,7 @@ export class ProgressServiceService {
         previousStage = 'Baseline';
         previousScore = courseProgress.baseline_score;
         const diff = score - previousScore;
-        const percent = Math.round((diff / (previousScore || 1)) * 100);
+        const percent = previousScore > 0 ? Math.round((diff / previousScore) * 100) : 0;
         comparisonNote = diff >= 0 ? `Tiến bộ +${diff} điểm (${percent}%) so với Baseline ban đầu` : `Giảm ${Math.abs(diff)} điểm so với Baseline`;
       } else {
         if (courseProgress) {
@@ -218,9 +218,9 @@ export class ProgressServiceService {
 
       if (prevModule && (prevModule.post_mini_score > 0 || prevModule.challenge_score > 0)) {
         previousStage = `Chương ${moduleProgress.order_index - 1}`;
-        previousScore = prevModule.post_mini_score || prevModule.challenge_score;
+        previousScore = prevModule.post_mini_score > 0 ? prevModule.post_mini_score : prevModule.challenge_score;
         const diff = score - previousScore;
-        const percent = Math.round((diff / (previousScore || 1)) * 100);
+        const percent = previousScore > 0 ? Math.round((diff / previousScore) * 100) : 0;
         comparisonNote = diff >= 0 ? `Tiến bộ +${diff} điểm (+${percent}%) so với ${previousStage}` : `Giảm ${Math.abs(diff)} điểm so với ${previousStage}`;
       }
     }
@@ -367,14 +367,14 @@ export class ProgressServiceService {
       is_baseline_established: progress.is_baseline_established,
       total_score_growth: progress.total_score_growth,
       total_growth_percentage: progress.total_growth_percentage,
-      growth_chart_data: progress.growth_chart_data || [],
+      growth_chart_data: progress.growth_chart_data,
     };
   }
 
   async completeLesson(userId: string, dto: CompleteLessonDto) {
     const { course_id, module_id, lesson_id, score, time_spent_seconds } = dto;
     let record = await this.lessonRecordModel.findOne({ user_id: userId, lesson_id });
-    const isFirstTime = !record || !record.is_completed;
+    const isFirstTime = !record ? true : !record.is_completed;
 
     if (!record) {
       record = await this.lessonRecordModel.create({
@@ -383,13 +383,13 @@ export class ProgressServiceService {
         module_id,
         lesson_id,
         is_completed: true,
-        score: score || 100,
-        time_spent_seconds: time_spent_seconds || 0,
+        score: score !== undefined ? score : 100,
+        time_spent_seconds: time_spent_seconds,
         completed_at: new Date(),
       });
     } else {
       record.is_completed = true;
-      record.score = score || record.score;
+      record.score = score !== undefined ? score : record.score;
       record.completed_at = new Date();
       await record.save();
     }
@@ -411,7 +411,7 @@ export class ProgressServiceService {
         course_id,
         lesson_id,
         xp_earned: 20,
-        duration_seconds: time_spent_seconds || 0,
+        duration_seconds: time_spent_seconds,
         timestamp: new Date().toISOString(),
       });
 
@@ -465,27 +465,27 @@ export class ProgressServiceService {
 
       const res = await firstValueFrom(
         this.httpService.post(aiUrl, {
-          test_title: test_title || `Bài kiểm tra khóa học ${courseId}`,
-          test_type: test_type || 'POST_MINI_TEST',
-          wrong_questions: wrong_questions || [],
+          test_title: test_title ? test_title : `Bài kiểm tra khóa học ${courseId}`,
+          test_type: test_type ? test_type : 'POST_MINI_TEST',
+          wrong_questions: wrong_questions,
         }),
       );
 
       return res.data;
     } catch (err: unknown) {
-      const errorMessage = (err as Error)?.message || 'Lỗi không xác định';
+      const errorMessage = err instanceof Error ? err.message : 'Lỗi không xác định';
       this.logger.warn(`Không thể kết nối AI Service để giải thích câu sai: ${errorMessage}`);
       return {
         summary: 'Đã tổng hợp các câu hỏi cần cải thiện.',
         overall_advice: 'Hãy chú ý kiểm tra lại các từ vựng và chủ điểm ngữ pháp trong bài học liên quan.',
-        explanations: (wrong_questions || []).map((q: WrongQuestionItemDto, idx: number) => ({
-          question_number: q.question_number || idx + 1,
+        explanations: (wrong_questions ? wrong_questions : []).map((q: WrongQuestionItemDto, idx: number) => ({
+          question_number: q.question_number !== undefined ? q.question_number : idx + 1,
           question_text: q.question_text,
           user_selected: q.user_selected_answer,
           correct_answer: q.correct_answer,
           why_wrong: `Bạn đã chọn đáp án ${q.user_selected_answer}, chưa chính xác với ngữ cảnh câu hỏi.`,
           why_correct: `Đáp án đúng là ${q.correct_answer}. Hãy chú ý các từ khóa chính trong câu.`,
-          recommended_topic: q.category || 'Ngữ pháp cơ bản',
+          recommended_topic: q.category ? q.category : 'Ngữ pháp cơ bản',
         })),
       };
     }

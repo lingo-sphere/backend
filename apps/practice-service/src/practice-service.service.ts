@@ -97,7 +97,7 @@ export class PracticeServiceService {
       toeic_skill,
       difficulty_level,
       cefr_level,
-      tags: tags || [],
+      tags: tags,
       total_questions: 0,
       creator_id: creatorId,
       creator_type: creatorId ? 'USER' : 'SYSTEM',
@@ -199,9 +199,9 @@ export class PracticeServiceService {
         user_answer: ans.user_answer,
         is_correct: !!isCorrect,
         question_order: i + 1,
-        time_spent_seconds: ans.time_spent_seconds || 0,
-        hints_used: ans.hints_used || 0,
-        confidence_level: ans.confidence_level || 3,
+        time_spent_seconds: ans.time_spent_seconds,
+        hints_used: ans.hints_used,
+        confidence_level: ans.confidence_level !== undefined ? ans.confidence_level : 0,
         domain: session.domain,
       });
 
@@ -214,7 +214,7 @@ export class PracticeServiceService {
 
     const scorePercent = totalQuestions > 0 ? (correctCount / totalQuestions) * 100 : 0;
     const endedAt = new Date();
-    const totalDurationSeconds = duration_seconds || Math.round((endedAt.getTime() - session.started_at.getTime()) / 1000);
+    const totalDurationSeconds = duration_seconds !== undefined ? duration_seconds : Math.round((endedAt.getTime() - session.started_at.getTime()) / 1000);
 
     const updatedSession = await this.sessionModel.findByIdAndUpdate(
       sessionId,
@@ -264,7 +264,7 @@ export class PracticeServiceService {
       content_type,
       content_id,
       deck_id,
-      meaning_index: meaning_index || 0,
+      meaning_index: meaning_index,
       due_at: new Date(),
       due_type: 'NEW',
       interval_days: 1,
@@ -340,7 +340,7 @@ export class PracticeServiceService {
       transcript,
       toeic_part,
       difficulty_level,
-      target_lexical_item_ids: target_lexical_item_ids || [],
+      target_lexical_item_ids: target_lexical_item_ids,
       creator_id: creatorId,
       status: 'PUBLISHED',
     });
@@ -371,7 +371,7 @@ export class PracticeServiceService {
       end_time,
       text_en,
       text_vi,
-      speaker: speaker || 'SPEAKER_A',
+      speaker: speaker,
     });
   }
 
@@ -387,7 +387,7 @@ export class PracticeServiceService {
       user_id: userId,
       exercise_id,
       config_id,
-      current_difficulty: current_difficulty || 'MEDIUM',
+      current_difficulty: current_difficulty,
       total_questions: totalBlanks,
       total_correct: 0,
       total_incorrect: 0,
@@ -414,8 +414,8 @@ export class PracticeServiceService {
         user_answer: ans.user_answer,
         correct_answer: blankDef?.correct_answer,
         is_correct: !!isCorrect,
-        hints_used: ans.hints_used || 0,
-        time_spent_seconds: ans.time_spent || 0,
+        hints_used: ans.hints_used,
+        time_spent_seconds: ans.time_spent,
         lexical_item_id: blankDef?.lexical_item_id,
       });
     }
@@ -457,10 +457,10 @@ export class PracticeServiceService {
       prompt_media_id,
       reference_media_id,
       source_text,
-      target_lexical_item_ids: target_lexical_item_ids || [],
-      expected_keywords: expected_keywords || [],
-      preparation_time_seconds: preparation_time_seconds || 0,
-      response_time_seconds: response_time_seconds || 0,
+      target_lexical_item_ids: target_lexical_item_ids,
+      expected_keywords: expected_keywords,
+      preparation_time_seconds: preparation_time_seconds,
+      response_time_seconds: response_time_seconds,
       created_by: creatorId,
       status: 'PUBLISHED',
     });
@@ -480,22 +480,26 @@ export class PracticeServiceService {
   }
 
   async submitSpeakingAttempt(userId: string, dto: SubmitSpeakingAttemptDto) {
-    const { exercise_id, session_id, recording_media_id, recording_duration_seconds, transcription } = dto;
+    const { exercise_id, session_id, recording_media_id, recording_duration_seconds, transcription, pronunciation_score, fluency_score, overall_score } = dto;
     const exercise = await this.speakingModel.findById(exercise_id);
     if (!exercise) throw new NotFoundException('Không tìm thấy bài luyện nói');
+
+    const exactPronunciation = pronunciation_score !== undefined ? pronunciation_score : 0;
+    const exactFluency = fluency_score !== undefined ? fluency_score : 0;
+    const exactOverall = overall_score !== undefined ? overall_score : 0;
 
     const attempt = await this.speakingAttemptModel.create({
       user_id: userId,
       exercise_id,
       session_id,
       recording_media_id,
-      recording_duration_seconds: recording_duration_seconds || 30,
-      transcription: transcription || 'Sample STT transcription result',
-      pronunciation_score: 8.0,
-      fluency_score: 7.5,
-      grammar_score: 8.0,
-      vocabulary_score: 8.5,
-      overall_score: 8.0,
+      recording_duration_seconds: recording_duration_seconds ? recording_duration_seconds : 0,
+      transcription: transcription ? transcription : '',
+      pronunciation_score: exactPronunciation,
+      fluency_score: exactFluency,
+      grammar_score: exactOverall,
+      vocabulary_score: exactOverall,
+      overall_score: exactOverall,
       domain: 'SPEAKING',
       status: 'COMPLETED',
       completed_at: new Date(),
@@ -507,7 +511,8 @@ export class PracticeServiceService {
       exercise_id,
       domain: 'SPEAKING',
       xp_earned: 50,
-      overall_score: 8.0,
+      overall_score: exactOverall,
+      timestamp: new Date().toISOString(),
     });
 
     return attempt;
@@ -526,9 +531,9 @@ export class PracticeServiceService {
       instructions,
       reference_media_id,
       expected_answer,
-      keywords: keywords || [],
-      min_words: min_words || 0,
-      max_words: max_words || 0,
+      keywords: keywords,
+      min_words: min_words,
+      max_words: max_words,
       created_by: creatorId,
       status: 'PUBLISHED',
     });
@@ -575,24 +580,22 @@ export class PracticeServiceService {
           source_id: exercise_id,
           evaluation_type: 'WRITING',
           input_data: {
-            task_prompt: exercise.prompt_en || exercise.title,
+            task_prompt: exercise.prompt_en ? exercise.prompt_en : exercise.title,
             student_submission: content,
             writing_level: exercise.writing_level,
             exercise_type: exercise.exercise_type,
           },
         }),
       );
-      aiEvaluation = (aiResponse?.data?.output_data || aiResponse?.data) as AiWritingEvaluationPayload;
+      aiEvaluation = (aiResponse?.data?.output_data ? aiResponse.data.output_data : aiResponse?.data) as AiWritingEvaluationPayload;
     } catch (err: unknown) {
-      const msg = (err as Error)?.message || 'Lỗi không xác định';
-      this.logger.warn(`AI Service chưa phản hồi hoặc đang bận (${msg}). Áp dụng thuật toán đánh giá nội bộ.`);
+      const msg = err instanceof Error ? err.message : 'Lỗi không xác định';
+      this.logger.warn(`AI Service chưa phản hồi (${msg}).`);
     }
 
-    const calculatedScore = aiEvaluation?.overall_score
-      ? (aiEvaluation.overall_score / 10).toFixed(1)
-      : (Math.min(9.0, Math.max(5.0, 6.0 + (wordCount / 50) * 0.5))).toFixed(1);
-
-    const overallScore = Number(calculatedScore);
+    const overallScore = aiEvaluation && aiEvaluation.overall_score !== undefined
+      ? Number((aiEvaluation.overall_score / 10).toFixed(1))
+      : 0;
 
     const submission = await this.writingSubmissionModel.create({
       user_id: userId,
@@ -607,7 +610,7 @@ export class PracticeServiceService {
       grammatical_accuracy_score: aiEvaluation?.criteria_scores?.grammatical_accuracy ? aiEvaluation.criteria_scores.grammatical_accuracy / 10 : overallScore,
       is_correct: isCorrect,
       correct_answer: exercise.expected_answer,
-      writing_time_seconds: writing_time_seconds || 120,
+      writing_time_seconds: writing_time_seconds ? writing_time_seconds : 0,
       domain: 'WRITING',
       status: 'COMPLETED',
       submitted_at: new Date(),
@@ -617,10 +620,10 @@ export class PracticeServiceService {
       await this.writingEvaluationModel.create({
         submission_id: String(submission._id),
         user_id: userId,
-        feedback: aiEvaluation.detailed_feedback || 'Bài làm đạt yêu cầu',
-        strengths: aiEvaluation.strengths || [],
-        improvements: aiEvaluation.weaknesses || [],
-        grammar_errors: aiEvaluation.grammar_errors || [],
+        feedback: aiEvaluation.detailed_feedback ? aiEvaluation.detailed_feedback : '',
+        strengths: aiEvaluation.strengths ? aiEvaluation.strengths : [],
+        improvements: aiEvaluation.weaknesses ? aiEvaluation.weaknesses : [],
+        grammar_errors: aiEvaluation.grammar_errors ? aiEvaluation.grammar_errors : [],
         vocabulary_suggestions: aiEvaluation.improved_version ? [aiEvaluation.improved_version] : [],
         raw_ai_response: aiEvaluation,
       });
@@ -689,11 +692,15 @@ export class PracticeServiceService {
           },
         }),
       );
-      aiEvaluation = (aiResponse?.data?.output_data || aiResponse?.data) as AiWritingEvaluationPayload;
+      aiEvaluation = (aiResponse?.data?.output_data ? aiResponse.data.output_data : aiResponse?.data) as AiWritingEvaluationPayload;
     } catch (err: unknown) {
-      const msg = (err as Error)?.message || 'Lỗi không xác định';
+      const msg = err instanceof Error ? err.message : 'Lỗi không xác định';
       this.logger.warn(`AI Service nhật ký: ${msg}`);
     }
+
+    const journalOverallScore = aiEvaluation && aiEvaluation.overall_score !== undefined
+      ? Number((aiEvaluation.overall_score / 10).toFixed(1))
+      : 0;
 
     const journal = await this.journalModel.findOneAndUpdate(
       { user_id: userId, date: today },
@@ -705,11 +712,9 @@ export class PracticeServiceService {
           prompt_question,
           content,
           word_count: wordCount,
-          writing_time_seconds: writing_time_seconds || 180,
-          overall_score: aiEvaluation?.overall_score ? aiEvaluation.overall_score / 10 : 8.5,
-          ai_feedback: aiEvaluation || {
-            detailed_feedback: 'Bài nhật ký được viết tốt, duy trì thói quen viết mỗi ngày nhé!',
-          },
+          writing_time_seconds: writing_time_seconds ? writing_time_seconds : 0,
+          overall_score: journalOverallScore,
+          ai_feedback: aiEvaluation ? aiEvaluation : null,
           is_streak_counted: true,
         },
       },
@@ -760,7 +765,7 @@ export class PracticeServiceService {
     const newTotalCorrect = oldCorrect + correctCount;
     const newAccuracy = newTotalQuestions > 0 ? (newTotalCorrect / newTotalQuestions) * 100 : 0;
 
-    const skills = profile.skills || {};
+    const skills = profile.skills;
     skills[domain.toLowerCase()] = Math.min(100, (skills[domain.toLowerCase()] || 50) + (correctCount > 0 ? 5 : -2));
 
     await this.profileModel.findOneAndUpdate(

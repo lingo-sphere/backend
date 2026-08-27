@@ -143,9 +143,9 @@ export class CourseServiceService {
     const module = await this.courseModuleModel.create({
       course_id: courseId,
       title,
-      description: description || '',
-      order_index: order_index || count + 1,
-      is_free_preview: is_free_preview || false,
+      description: description,
+      order_index: order_index,
+      is_free_preview: is_free_preview,
     });
 
     course.total_modules = count + 1;
@@ -196,12 +196,12 @@ export class CourseServiceService {
       course_id: courseId,
       module_id: moduleId,
       title,
-      lesson_type: lesson_type || LessonType.VIDEO,
-      video_url: video_url || '',
-      content_html: content_html || '',
-      exam_id: exam_id || null,
-      duration_seconds: duration_seconds || 0,
-      order_index: order_index || count + 1,
+      lesson_type,
+      video_url: video_url,
+      content_html: content_html,
+      exam_id: exam_id,
+      duration_seconds: duration_seconds,
+      order_index: order_index,
     });
 
     course.total_lessons += 1;
@@ -325,13 +325,13 @@ export class CourseServiceService {
     return this.questionModel.create({
       lesson_id: lessonId,
       question_type,
-      audio_url: audio_url || '',
-      image_url: image_url || '',
+      audio_url: audio_url,
+      image_url: image_url,
       prompt,
       options,
       correct_option: correct_option.trim().toUpperCase(),
-      explanation: explanation || '',
-      order_index: order_index || count + 1,
+      explanation: explanation,
+      order_index: order_index,
     });
   }
 
@@ -375,13 +375,13 @@ export class CourseServiceService {
 
   @ValidateObjectId()
   async completeLesson(lessonId: string, userId: string, dto?: CompleteLessonDto) {
-    const { time_spent_seconds } = dto || {};
+    const { time_spent_seconds } = dto;
     const lesson = await this.courseLessonModel.findById(lessonId);
     if (!lesson) {
       throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
     }
 
-    const timeSpent = time_spent_seconds || lesson.duration_seconds || 60;
+    const timeSpent = time_spent_seconds;
 
     const eventPayload = {
       event: 'LESSON_COMPLETED',
@@ -424,7 +424,7 @@ export class CourseServiceService {
     answers.forEach((ans) => answerMap.set(ans.question_id, ans.selected_option.trim().toUpperCase()));
 
     const results = questions.map((q) => {
-      const selected = answerMap.get(q._id.toString()) || '';
+      const selected = answerMap.get(q._id.toString());
       const isCorrect = selected === q.correct_option.toUpperCase();
       if (isCorrect) correctCount += 1;
 
@@ -453,8 +453,8 @@ export class CourseServiceService {
       xp_earned: isCompleted ? 50 : 0,
       correct_count: correctCount,
       total_questions: questions.length,
-      duration_seconds: time_spent_seconds || 0,
-      time_spent_seconds: time_spent_seconds || 0,
+      duration_seconds: time_spent_seconds,
+      time_spent_seconds: time_spent_seconds,
       timestamp: new Date().toISOString(),
     };
 

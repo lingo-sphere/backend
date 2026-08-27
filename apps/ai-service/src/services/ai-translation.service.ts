@@ -24,12 +24,12 @@ export class AiTranslationService {
     private readonly aiEngineService: AiEngineService,
     private readonly aiQuotaService: AiQuotaService,
     private readonly aiCacheService: AiCacheService,
-  ) {}
+  ) { }
 
   async translateText(dto: TranslateTextDto, userId: string) {
     const { source_text, source_language, target_language, requested_tone } = dto;
-    const srcLang = source_language || 'en';
-    const tgtLang = target_language || 'vi';
+    const srcLang = source_language;
+    const tgtLang = target_language;
     const cleanSourceText = source_text.trim();
     const wordCount = source_text.split(/\s+/).length;
     const charCount = source_text.length;
@@ -87,7 +87,7 @@ export class AiTranslationService {
     }
 
     const systemPrompt = `Bạn là dịch giả Tiếng Anh & Tiếng Việt chuyên nghiệp.
-Hãy dịch đoạn văn bản được cung cấp với phong cách ${requested_tone || 'tự nhiên, chuẩn ngữ cảnh học tập'}.
+Hãy dịch đoạn văn bản được cung cấp với phong cách ${requested_tone}.
 Định dạng đầu ra bắt buộc là JSON:
 {
   "translated_text": "Bản dịch tiếng Việt chính xác và mượt mà",
@@ -97,10 +97,7 @@ Hãy dịch đoạn văn bản được cung cấp với phong cách ${requested
     const userPrompt = `Dịch từ ${srcLang} sang ${tgtLang}:\n"${source_text}"`;
 
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
-    const transResult = completion.json || {
-      translated_text: completion.text,
-      context_explanation: 'Dịch thuật tự động bởi LingoSphere AI',
-    };
+    const transResult = completion.json
 
     const session = await this.sessionModel.create({
       user_id: userId,

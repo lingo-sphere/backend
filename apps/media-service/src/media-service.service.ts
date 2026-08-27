@@ -70,13 +70,13 @@ export class MediaServiceService {
       alt_text_en,
       alt_text_vi,
       source_context,
-    } = dto || {};
+    } = dto ? dto : ({} as UploadMediaDto);
 
     const startTime = Date.now();
     await this.checkStorageQuota(file.size, userId);
 
-    const ownerType = media_owner_type || (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
-    const contentType = customContentType || this.detectContentType(file.mimetype);
+    const ownerType = media_owner_type ? media_owner_type : (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
+    const contentType = customContentType ? customContentType : this.detectContentType(file.mimetype);
     const sanitizedFilename = file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
     const storageKey = `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}_${sanitizedFilename}`;
 
@@ -162,10 +162,10 @@ export class MediaServiceService {
 
   async getPresignedUploadUrl(dto: PresignedUploadDto, userId?: string) {
     const { file_size_bytes, media_owner_type, filename, mime_type } = dto;
-    const incomingSize = file_size_bytes || 10 * 1024 * 1024;
+    const incomingSize = file_size_bytes !== undefined ? file_size_bytes : 10 * 1024 * 1024;
     await this.checkStorageQuota(incomingSize, userId);
 
-    const ownerType = media_owner_type || (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
+    const ownerType = media_owner_type ? media_owner_type : (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
     const sanitizedFilename = filename.replace(/[^a-zA-Z0-9.-]/g, '_');
     const storageKey = `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}_${sanitizedFilename}`;
 
@@ -250,7 +250,7 @@ export class MediaServiceService {
     const existing = await this.pronunciationModel.findOne({
       source_type,
       source_id,
-      voice_type: voice_type || 'US',
+      voice_type: voice_type,
     });
 
     if (existing) {
@@ -271,7 +271,7 @@ export class MediaServiceService {
       ipa_notation,
       language_code,
       voice_id,
-      voice_type: voice_type || 'US',
+      voice_type: voice_type,
       speed,
       pitch,
       media_file_id,
@@ -290,7 +290,7 @@ export class MediaServiceService {
     const { text, language_code, voice_id, source_service, source_context } = dto;
     const task = await this.audioGenModel.create({
       text,
-      language_code: language_code || 'en-US',
+      language_code: language_code,
       voice_id,
       status: AudioGenStatus.PENDING,
       requested_by: userId,
@@ -314,7 +314,7 @@ export class MediaServiceService {
       reference_id,
       cover_media_id,
       is_public: is_public !== undefined ? is_public : true,
-      tags: tags || [],
+      tags: tags,
       created_by: userId,
       is_active: true,
     });
@@ -356,7 +356,7 @@ export class MediaServiceService {
     for (const item of files) {
       await this.collectionFileModel.findOneAndUpdate(
         { collection_id: collectionId, media_id: item.media_id },
-        { $set: { order_index: item.order_index || 0, added_by: userId } },
+        { $set: { order_index: item.order_index, added_by: userId } },
         { upsert: true, new: true },
       );
     }
@@ -383,8 +383,8 @@ export class MediaServiceService {
       );
 
       if (r2Response.Contents && r2Response.Contents.length > 0) {
-        totalFiles = r2Response.KeyCount || r2Response.Contents.length;
-        totalBytes = r2Response.Contents.reduce((acc, item) => acc + (item.Size || 0), 0);
+        totalFiles = r2Response.KeyCount !== undefined ? r2Response.KeyCount : r2Response.Contents.length;
+        totalBytes = r2Response.Contents.reduce((acc, item) => acc + (item.Size !== undefined ? item.Size : 0), 0);
       } else {
         totalBytes = await this.getTotalStorageUsed();
         totalFiles = await this.mediaFileModel.countDocuments({ isDeleted: false });
@@ -452,7 +452,7 @@ export class MediaServiceService {
       { $match: { isDeleted: { $ne: true } } },
       { $group: { _id: null, totalBytes: { $sum: '$file_size_bytes' } } },
     ]);
-    return result[0]?.totalBytes || 0;
+    return result[0]?.totalBytes !== undefined ? result[0].totalBytes : 0;
   }
 
   private async checkStorageQuota(incomingBytes: number, userId?: string): Promise<void> {
@@ -465,7 +465,7 @@ export class MediaServiceService {
 
     if (userId) {
       const userQuota = await this.getUserQuota(userId);
-      const limit = userQuota.override_max_storage_bytes || userQuota.plan_max_storage_bytes;
+      const limit = userQuota.override_max_storage_bytes ? userQuota.override_max_storage_bytes : userQuota.plan_max_storage_bytes;
       if (userQuota.current_storage_bytes + incomingBytes > limit) {
         throw new BadRequestException(
           `Vượt quá hạn mức lưu trữ cá nhân (${(limit / (1024 * 1024)).toFixed(0)}MB). Vui lòng nâng cấp gói cước hoặc xóa bớt file.`,

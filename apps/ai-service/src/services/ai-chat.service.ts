@@ -41,9 +41,9 @@ export class AiChatService {
       user_id: userId,
       is_premium_at_time: quota.is_premium,
       plan_type_at_time: quota.plan_type,
-      title: title || `Phiên trò chuyện ${session_type}`,
-      session_type: session_type || AiChatSessionType.TUTOR,
-      context: context || {},
+      title: title,
+      session_type,
+      context: context,
       status: AiChatSessionStatus.ACTIVE,
     });
 
@@ -51,7 +51,7 @@ export class AiChatService {
       user_id: userId,
       session_id: session._id.toString(),
       conversation_type: session_type,
-      topic_context: context || {},
+      topic_context: context,
     });
 
     const welcomeMsg = await this.messageModel.create({
@@ -92,7 +92,7 @@ export class AiChatService {
       plan_type_at_time: quota.planType,
       sender_type: AiChatSenderType.USER,
       message,
-      message_type: message_type || AiChatMessageType.TEXT,
+      message_type,
     });
 
     const recentMsgs = await this.messageModel
@@ -126,7 +126,7 @@ Phong cách giảng dạy: Thân thiện, giải thích cặn kẽ, đưa ví d�
       is_premium_at_time: quota.isPremium,
       plan_type_at_time: quota.planType,
       sender_type: AiChatSenderType.AI,
-      message: completion.text || 'Xin lỗi, tôi gặp sự cố kết nối. Bạn vui lòng gửi lại câu hỏi nhé!',
+      message: completion.text,
       message_type: AiChatMessageType.TEXT,
       ai_metadata: {
         model: completion.model,

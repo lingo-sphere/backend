@@ -81,7 +81,7 @@ export class EmailService {
       this.logger.log(`✉️ [Email Sent] ✅ Đã gửi thành công tới [${options.to}] - MessageId: ${info.messageId}`);
       return true;
     } catch (error: unknown) {
-      const msg = (error as Error)?.message || 'Lỗi không xác định';
+      const msg = error instanceof Error ? error.message : 'Lỗi không xác định';
       this.logger.error(`❌ [Email Error] Gửi mail thất bại tới [${options.to}]: ${msg}`);
       return false;
     }
@@ -99,7 +99,7 @@ export class EmailService {
       context: {
         email,
         full_name: fullName,
-        app_url: appUrl || 'http://localhost:3000',
+        app_url: appUrl,
       },
     });
   }

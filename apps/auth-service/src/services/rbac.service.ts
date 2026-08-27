@@ -159,7 +159,7 @@ export class RbacService {
       return [];
     }
 
-    return role.permissions || [];
+    return role.permissions ? role.permissions : [];
   }
 
   async assignUserRole(userId: string, roleIdOrName: string) {

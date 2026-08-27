@@ -61,7 +61,7 @@ export class UserServiceController {
 
   @Post('gamification/add-xp/:userId')
   async addXp(@Param('userId') userId: string, @Body() dto: AddXpDto) {
-    const amount = dto.xp_amount || dto.amount || 10;
+    const amount = dto.xp_amount !== undefined ? dto.xp_amount : (dto.amount !== undefined ? dto.amount : 10);
     return this.userServiceService.addXp(userId, amount, dto.source, dto.source_id, dto.description);
   }
 
@@ -199,8 +199,8 @@ export class UserServiceController {
     @Req() req: Request,
   ) {
     const forwardedHeader = req.headers['x-forwarded-for'];
-    const ip = (typeof forwardedHeader === 'string' ? forwardedHeader : Array.isArray(forwardedHeader) ? forwardedHeader[0] : req.ip) || '127.0.0.1';
-    const userAgent = req.headers['user-agent'] || 'Unknown Agent';
+    const ip = typeof forwardedHeader === 'string' ? forwardedHeader : (Array.isArray(forwardedHeader) ? forwardedHeader[0] : (req.ip ? req.ip : '127.0.0.1'));
+    const userAgent = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : 'Unknown Agent';
     return this.userServiceService.trackBehavior(userId, dto, ip, userAgent);
   }
 

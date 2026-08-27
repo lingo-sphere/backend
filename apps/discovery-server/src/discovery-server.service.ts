@@ -26,7 +26,7 @@ export class DiscoveryServerService implements OnModuleInit, OnModuleDestroy {
   }
 
   register(name: string, host: string, port: number): ServiceInstance {
-    const instances = this.registry.get(name) || [];
+    const instances = this.registry.get(name);
     const existingIndex = instances.findIndex(inst => inst.host === host && inst.port === port);
 
     const instance: ServiceInstance = {
@@ -88,7 +88,7 @@ export class DiscoveryServerService implements OnModuleInit, OnModuleDestroy {
   }
 
   getService(name: string): ServiceInstance[] {
-    return this.registry.get(name) || [];
+    return this.registry.get(name);
   }
 
   private evictStaleServices() {

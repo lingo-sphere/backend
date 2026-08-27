@@ -30,7 +30,7 @@ export class AiEvaluationService {
 
   async evaluateSubmission(dto: EvaluateSubmissionDto, userId: string) {
     const { source_service, source_type, source_id, evaluation_type, input_data } = dto;
-    const { task_prompt, question_context, student_submission, audio_transcription, student_answers, target_band } = input_data || {};
+    const { task_prompt, question_context, student_submission, audio_transcription, student_answers, target_band } = input_data;
 
     const quotaCheck = await this.aiQuotaService.checkAndDeductQuota(
       userId,
@@ -88,21 +88,17 @@ Cấu trúc JSON đầu ra bắt buộc:
   "detailed_feedback": "Lời nhận xét chi tiết dành cho học viên..."
 }`;
 
-    const studentContent = student_submission || audio_transcription || JSON.stringify(student_answers || '');
+    const studentContent = student_submission;
     const userPrompt = `Đánh giá bài làm sau:
 - Thể loại: ${evaluation_type}
-- Đề bài: ${task_prompt || question_context || 'Không có đề bài cụ thể'}
+- Đề bài: ${task_prompt}
 - Bài làm của học sinh:
 ${studentContent}
-- Mục tiêu điểm: ${target_band || 'TOEIC 750+'}`;
+- Mục tiêu điểm: ${target_band}`;
 
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
 
-    const outputData = completion.json || {
-      overall_score: 75,
-      estimated_band: 'B2 (TOEIC 650-750)',
-      detailed_feedback: completion.text || 'Bài làm đạt yêu cầu cơ bản, cần rèn luyện thêm ngữ pháp.',
-    };
+    const outputData = completion.json
 
     const evalDoc = await this.evaluationModel.create({
       user_id: userId,
@@ -191,15 +187,11 @@ Trả về định dạng JSON thuần túy theo cấu trúc:
   ]
 }`;
 
-    const userPrompt = `Hãy giải thích chi tiết các câu sai trong bài kiểm tra "${test_title}" (Loại: ${test_type || 'TEST'}):\n${JSON.stringify(wrong_questions, null, 2)}`;
+    const userPrompt = `Hãy giải thích chi tiết các câu sai trong bài kiểm tra "${test_title}" (Loại: ${test_type}):\n${JSON.stringify(wrong_questions, null, 2)}`;
 
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
     return (
-      completion.json || {
-        summary: 'Đã hoàn thành phân tích các câu sai trong bài kiểm tra.',
-        overall_advice: 'Hãy chú ý ôn tập lại các chủ điểm ngữ pháp và từ vựng liên quan.',
-        raw_analysis: completion.text,
-      }
+      completion.json
     );
   }
 
@@ -228,33 +220,19 @@ Trả về định dạng JSON thuần túy:
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
 
     return (
-      completion.json || {
-        theme: 'Reflect on a Small Achievement Today',
-        theme_vi: 'Chia sẻ về một thành tựu nhỏ trong ngày hôm nay',
-        prompt_question: 'What is one thing you accomplished today that you are proud of?',
-        guiding_questions: [
-          'What did you do?',
-          'Why was it meaningful to you?',
-          'How did you feel afterwards?',
-        ],
-        suggested_vocabulary: [
-          { word: 'accomplish', meaning: 'hoàn thành', example: 'I managed to accomplish my task.' },
-        ],
-        min_words: 50,
-        max_words: 200,
-      }
+      completion.json
     );
   }
 
   async generateQuizForTeacher(dto: TeacherGenerateQuizDto, userId: string) {
     const { question_count, cefr_level, content_or_topic } = dto;
-    const questionCount = question_count || 5;
+    const questionCount = question_count;
     const systemPrompt = `Bạn là chuyên gia biên soạn đề thi tiếng Anh TOEIC chuyên nghiệp dành cho giảng viên.
 Nhiệm vụ của bạn là đọc đoạn văn hoặc chủ đề do giáo viên cung cấp, và tự động tạo ${questionCount} câu hỏi trắc nghiệm chất lượng cao kèm 4 đáp án (A, B, C, D), chỉ rõ đáp án đúng và giải thích chi tiết.
 Trả về định dạng JSON thuần túy:
 {
   "passage_summary": "Tóm tắt ngắn gọn nội dung bài đọc...",
-  "target_cefr": "${cefr_level || 'B1-B2'}",
+  "target_cefr": "${cefr_level}",
   "questions": [
     {
       "question_number": 1,
@@ -275,12 +253,7 @@ Trả về định dạng JSON thuần túy:
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
 
     return (
-      completion.json || {
-        passage_summary: 'Đoạn văn được cung cấp bởi giáo viên.',
-        target_cefr: cefr_level || 'B1',
-        questions: [],
-        raw_output: completion.text,
-      }
+      completion.json
     );
   }
 }

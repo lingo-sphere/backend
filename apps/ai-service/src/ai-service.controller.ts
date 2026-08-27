@@ -38,7 +38,7 @@ export class AiServiceController {
 
   @Post('chat')
   async chatWithAi(@Body() body: { message?: string; prompt?: string; history?: any[] }) {
-    const promptText = body.message || body.prompt || 'Hello';
+    const promptText = body.message;
     const result = await this.aiServiceService.chat(promptText, body.history);
     return {
       response: result.text,
@@ -75,7 +75,7 @@ export class AiServiceController {
     @Query('limit') limit?: number,
     @Query('page') page?: number,
   ) {
-    return this.evaluationService.getMyEvaluations(userId, Number(limit) || 10, Number(page) || 1);
+    return this.evaluationService.getMyEvaluations(userId, Number(limit), Number(page));
   }
 
   // ========== 2. RECOMMENDATIONS (SSOT) ==========

@@ -142,7 +142,7 @@ export class ExamServiceService {
       has_audio,
       has_image,
       has_passage,
-      display_order: display_order || 0,
+      display_order: display_order,
       is_active: true,
     });
   }
@@ -207,7 +207,7 @@ export class ExamServiceService {
           $set: {
             question_id: item.question_id,
             part_number: item.part_number,
-            order_index: item.order_index || item.question_number,
+            order_index: item.order_index,
             group_index: item.group_index,
           },
         },
@@ -273,7 +273,7 @@ export class ExamServiceService {
 
   @ValidateObjectId()
   async startExamAttempt(examId: string, userId: string, dto?: StartExamAttemptDto) {
-    const { attempt_type, target_part, target_parts } = dto || {};
+    const { attempt_type, target_part, target_parts } = dto;
     const exam = await this.examModel.findById(examId);
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${examId}`);
@@ -284,9 +284,9 @@ export class ExamServiceService {
       user_id: userId,
       status: AttemptStatus.IN_PROGRESS,
       started_at: new Date(),
-      attempt_type: attempt_type || AttemptType.FULL_TEST,
+      attempt_type,
       target_part,
-      target_parts: target_parts || [],
+      target_parts: target_parts,
     });
 
     const structure = await this.getExamStructure(examId);
@@ -346,7 +346,7 @@ export class ExamServiceService {
       }
       partStats[partNum].total += 1;
 
-      const selected = userAnswersMap.get(q._id.toString()) || '';
+      const selected = userAnswersMap.get(q._id.toString());
       const isSkipped = !selected;
       const isCorrect = !isSkipped && selected === q.correct_option.toUpperCase();
 
@@ -369,7 +369,7 @@ export class ExamServiceService {
         exam_question_id: eq._id.toString(),
         part_number: partNum,
         question_number: eq.question_number,
-        selected_option: selected || null,
+        selected_option: selected,
         correct_option: q.correct_option,
         is_correct: isCorrect,
         is_skipped: isSkipped,
@@ -385,7 +385,7 @@ export class ExamServiceService {
 
     attempt.status = AttemptStatus.SUBMITTED;
     attempt.submitted_at = new Date();
-    attempt.total_time_seconds = time_spent_seconds || 0;
+    attempt.total_time_seconds = time_spent_seconds;
     attempt.answered_questions = answers.length;
     attempt.skipped_questions = skippedCount;
     attempt.correct_questions = correctCount;
@@ -429,7 +429,7 @@ export class ExamServiceService {
       correct_questions: correctCount,
       total_questions: examQuestions.length,
       xp_earned: Math.max(50, Math.round(scaledScores.total_scaled / 5)),
-      duration_seconds: attempt.total_time_seconds || 120,
+      duration_seconds: attempt.total_time_seconds,
       timestamp: new Date().toISOString(),
     };
 
@@ -517,7 +517,7 @@ export class ExamServiceService {
     const newBestScore = Math.max(p.best_score, totalScore);
     const newBestListening = Math.max(p.best_listening_score, listeningScore);
     const newBestReading = Math.max(p.best_reading_score, readingScore);
-    const newAvgScore = Math.round(((p.avg_score || 0) * p.total_tests_taken + totalScore) / newTotalTests);
+    const newAvgScore = Math.round(((p.avg_score) * p.total_tests_taken + totalScore) / newTotalTests);
 
     await this.profileModel.findOneAndUpdate(
       { user_id: userId },

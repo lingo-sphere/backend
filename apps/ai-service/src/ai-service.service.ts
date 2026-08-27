@@ -60,10 +60,10 @@ export class AiServiceService {
       model_name,
       provider,
       capabilities,
-      pricing: pricing || {},
-      default_settings: default_settings || {},
-      rate_limit_per_minute: rate_limit_per_minute || 60,
-      is_primary: is_primary || false,
+      pricing: pricing,
+      default_settings: default_settings,
+      rate_limit_per_minute: rate_limit_per_minute,
+      is_primary: is_primary,
       is_active: true,
     });
   }
@@ -82,7 +82,7 @@ export class AiServiceService {
       user_template,
       example_input,
       example_output,
-      variables: variables || [],
+      variables: variables,
       is_active: true,
     });
   }
@@ -98,14 +98,14 @@ export class AiServiceService {
       user_id: userId,
       is_premium_at_time: quota.is_premium,
       plan_type_at_time: quota.plan_type,
-      source_service: source_service || 'AI',
+      source_service: source_service,
       source_type,
       source_id,
       feedback_type,
       rating,
       comment,
       improvement_suggestion,
-      response_quality_tags: response_quality_tags || [],
+      response_quality_tags: response_quality_tags,
     });
   }
 }

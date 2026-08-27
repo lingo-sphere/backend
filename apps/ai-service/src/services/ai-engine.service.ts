@@ -79,10 +79,10 @@ export class AiEngineService {
     this.baseUrl = this.configService.getOrThrow<string>('ollama.baseUrl');
     this.defaultModel = this.configService.getOrThrow<string>('ollama.model');
     this.geminiApiKey = this.configService.get<string>('gemini.apiKey');
-    this.geminiModel = this.configService.get<string>('gemini.model');
-    this.aiProvider = this.configService.get<string>('gemini.provider');
+    this.geminiModel = this.configService.getOrThrow<string>('gemini.model');
+    this.aiProvider = this.configService.getOrThrow<string>('gemini.provider');
     this.groqApiKey = this.configService.get<string>('groq.apiKey');
-    this.groqModel = this.configService.get<string>('groq.model');
+    this.groqModel = this.configService.getOrThrow<string>('groq.model');
     this.logger.log(`🤖 AI Engine Initialized: Provider [${this.aiProvider}] | Gemini [${this.geminiModel}] | Groq [${this.groqModel}]`);
   }
 
@@ -111,7 +111,8 @@ export class AiEngineService {
     options?: AiExecutionOptions,
   ): Promise<AiCompletionResult<T>> {
     const startTime = Date.now();
-    const inputTokens = this.estimateTokens((systemPrompt || '') + prompt);
+    const systemPromptText = systemPrompt ? systemPrompt : '';
+    const inputTokens = this.estimateTokens(systemPromptText + prompt);
     const fullPrompt = systemPrompt ? `System: ${systemPrompt}\n\nUser: ${prompt}` : prompt;
 
     if (this.geminiApiKey && this.aiProvider === 'gemini') {
@@ -128,7 +129,7 @@ export class AiEngineService {
       }
     }
 
-    const targetModel = modelName || this.defaultModel;
+    const targetModel = modelName ? modelName : this.defaultModel;
     const ollamaText = await this.executeOllama(fullPrompt, targetModel, options);
     if (ollamaText) {
       return this.buildCompletionResult<T>(ollamaText, targetModel, inputTokens, startTime);
@@ -152,7 +153,7 @@ export class AiEngineService {
       }
     }
 
-    const targetModel = modelName || this.defaultModel;
+    const targetModel = modelName ? modelName : this.defaultModel;
     const ollamaText = await this.executeOllamaChat(messages, targetModel);
     if (ollamaText) {
       return this.buildCompletionResult(ollamaText, targetModel, inputTokens, startTime);
@@ -182,7 +183,7 @@ export class AiEngineService {
       }
 
       const geminiData = (await response.json()) as GeminiGenerateResponse;
-      return geminiData.candidates?.[0]?.content?.parts?.[0]?.text || null;
+      return geminiData.candidates?.[0]?.content?.parts?.[0]?.text;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unknown error';
       this.logger.warn(`Google Gemini API failed: ${msg}, falling back to Groq / Ollama.`);
@@ -219,7 +220,7 @@ export class AiEngineService {
       }
 
       const groqData = (await groqResponse.json()) as GroqChatResponse;
-      return groqData.choices?.[0]?.message?.content || null;
+      return groqData.choices?.[0]?.message?.content;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unknown error';
       this.logger.warn(`Groq API failed: ${msg}, falling back to Ollama.`);
@@ -246,7 +247,7 @@ export class AiEngineService {
       if (!groqResponse.ok) return null;
 
       const groqData = (await groqResponse.json()) as GroqChatResponse;
-      return groqData.choices?.[0]?.message?.content || null;
+      return groqData.choices?.[0]?.message?.content;
     } catch {
       return null;
     }
@@ -276,7 +277,7 @@ export class AiEngineService {
       if (!response.ok) return null;
 
       const data = (await response.json()) as OllamaGenerateResponse;
-      return data.response || null;
+      return data.response;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unknown error';
       this.logger.error(`Ollama Error: ${msg}`);
@@ -302,7 +303,7 @@ export class AiEngineService {
       if (!response.ok) return null;
 
       const data = (await response.json()) as OllamaChatResponse;
-      return data.message?.content || null;
+      return data.message?.content;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unknown error';
       this.logger.error(`Ollama Chat Error: ${msg}`);
@@ -312,8 +313,8 @@ export class AiEngineService {
 
   private parseJsonSafely<T>(text: string): T | null {
     try {
-      const jsonMatch = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/) || [null, text];
-      return JSON.parse(jsonMatch[1] || text) as T;
+      const jsonMatch = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
+      return JSON.parse(jsonMatch[1]) as T;
     } catch {
       return null;
     }

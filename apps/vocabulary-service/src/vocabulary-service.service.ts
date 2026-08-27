@@ -66,12 +66,12 @@ export class VocabularyServiceService {
       word_lowercase: wordLowercase,
       slug: wordLowercase.replace(/\s+/g, '-'),
       word_type,
-      cefr_level: cefr_level || 'A1',
+      cefr_level,
       pronunciation_us,
       pronunciation_uk,
       audio_url_us,
       audio_url_uk,
-      syllables: syllables || 1,
+      syllables,
       stress_pattern,
       is_active: true,
     });
@@ -82,14 +82,14 @@ export class VocabularyServiceService {
         await this.meaningModel.create({
           lexical_item_id: item._id,
           meaning_order: i + 1,
-          part_of_speech: m.part_of_speech || word_type,
+          part_of_speech: m.part_of_speech ? m.part_of_speech : word_type,
           definition_en: m.definition_en,
           definition_vi: m.definition_vi,
           short_meaning_vi: m.short_meaning_vi,
-          examples: m.examples || [],
-          synonyms: m.synonyms || [],
-          antonyms: m.antonyms || [],
-          collocations: m.collocations || [],
+          examples: m.examples,
+          synonyms: m.synonyms,
+          antonyms: m.antonyms,
+          collocations: m.collocations,
           is_primary: i === 0,
           status: 'ACTIVE',
         });
@@ -172,7 +172,7 @@ export class VocabularyServiceService {
 
   async createTopic(dto: CreateTopicDto) {
     const { name_en, name_vi, slug, description_en, description_vi, parent_topic_id, cefr_level, icon_url, cover_image_url } = dto;
-    const cleanSlug = slug || name_en.toLowerCase().replace(/\s+/g, '-');
+    const cleanSlug = slug ? slug : name_en.toLowerCase().replace(/\s+/g, '-');
     return this.topicModel.create({
       name_en,
       name_vi,
@@ -210,7 +210,7 @@ export class VocabularyServiceService {
 
   async createGrammarPoint(dto: CreateGrammarPointDto) {
     const { name_en, name_vi, slug, grammar_type, cefr_level, description_en, description_vi, rule_en, rule_vi, structure_form, usage_notes, common_mistakes } = dto;
-    const cleanSlug = slug || name_en.toLowerCase().replace(/\s+/g, '-');
+    const cleanSlug = slug ? slug : name_en.toLowerCase().replace(/\s+/g, '-');
     return this.grammarModel.create({
       name_en,
       name_vi,
@@ -223,7 +223,7 @@ export class VocabularyServiceService {
       rule_vi,
       structure_form,
       usage_notes,
-      common_mistakes: common_mistakes || '',
+      common_mistakes,
       display_order: 0,
       is_featured: false,
       status: 'ACTIVE',
@@ -264,8 +264,8 @@ export class VocabularyServiceService {
       description_vi,
       topic_id,
       cefr_level,
-      tags: tags || [],
-      visibility: visibility || 'PUBLIC',
+      tags,
+      visibility,
       creator_id: creatorId,
       creator_type: creatorId ? 'USER' : 'SYSTEM',
     });
@@ -431,7 +431,7 @@ export class VocabularyServiceService {
       user_id: userId,
       deck_id,
       session_mode,
-      review_type: review_type || 'ALL',
+      review_type,
       started_at: new Date(),
       status: 'IN_PROGRESS',
     });
@@ -457,8 +457,8 @@ export class VocabularyServiceService {
         question_order: i + 1,
         user_answer: item.user_answer,
         is_correct: item.is_correct,
-        hints_used: item.hints_used || 0,
-        time_spent_seconds: item.time_spent_seconds || 0,
+        hints_used: item.hints_used,
+        time_spent_seconds: item.time_spent_seconds,
       });
 
       await this.progressModel.findOneAndUpdate(
@@ -480,7 +480,7 @@ export class VocabularyServiceService {
 
     const accuracy = totalCards > 0 ? (correctCount / totalCards) * 100 : 0;
     const endedAt = new Date();
-    const totalDurationSeconds = duration_seconds || Math.round((endedAt.getTime() - session.started_at.getTime()) / 1000);
+    const totalDurationSeconds = duration_seconds ? duration_seconds : Math.round((endedAt.getTime() - session.started_at.getTime()) / 1000);
 
     const updatedSession = await this.sessionModel.findByIdAndUpdate(
       sessionId,
