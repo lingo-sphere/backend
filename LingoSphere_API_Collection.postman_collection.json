@@ -503,9 +503,16 @@
             "method": "POST",
             "header": [
               {
-                "key": "Content-Type",
-                "value": "application/json",
-                "type": "text"
+                "key": "Cookie",
+                "value": "refresh_token={{refresh_token}}",
+                "type": "text",
+                "description": "Tự động truyền qua HttpOnly Cookie của trình duyệt / Postman Cookie Jar"
+              },
+              {
+                "key": "x-refresh-token",
+                "value": "{{refresh_token}}",
+                "type": "text",
+                "description": "Truyền qua Custom Header (dành cho Mobile App / Postman)"
               }
             ],
             "url": {
@@ -518,18 +525,9 @@
                 "refresh-token"
               ]
             },
-            "description": "Cấp mới Token khi Access Token hết hạn thông qua Refresh Token an toàn.",
+            "description": "Cấp mới Access Token (15m) an toàn mà KHÔNG truyền Refresh Token qua Body. Hệ thống tự động trích xuất từ HttpOnly Cookie hoặc x-refresh-token Header.",
             "auth": {
               "type": "noauth"
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
@@ -694,9 +692,16 @@
             "method": "POST",
             "header": [
               {
-                "key": "Content-Type",
-                "value": "application/json",
-                "type": "text"
+                "key": "Cookie",
+                "value": "refresh_token={{refresh_token}}",
+                "type": "text",
+                "description": "Tự động truyền qua HttpOnly Cookie"
+              },
+              {
+                "key": "x-refresh-token",
+                "value": "{{refresh_token}}",
+                "type": "text",
+                "description": "Truyền qua Custom Header"
               }
             ],
             "url": {
@@ -709,7 +714,7 @@
                 "logout"
               ]
             },
-            "description": "Thu hồi refresh token và đăng xuất khỏi thiết bị.",
+            "description": "Thu hồi Refresh Token và xóa cookie đăng xuất khỏi hệ thống mà KHÔNG truyền qua Body.",
             "auth": {
               "type": "bearer",
               "bearer": [
@@ -719,15 +724,6 @@
                   "type": "string"
                 }
               ]
-            },
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"refresh_token\": \"{{refresh_token}}\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
             }
           },
           "response": []
