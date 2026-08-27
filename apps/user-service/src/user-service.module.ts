@@ -6,7 +6,7 @@ import { UserServiceService } from '@apps/user-service/src/user-service.service'
 import { configOptions } from '@libs/config/configuration';
 import { USER_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { RabbitMQModule, RedisModule } from '@libs/common/src';
+import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
 
 // Schemas
 import { UserProfile, UserProfileSchema } from '@apps/user-service/src/schemas/user-profile.schema';
@@ -55,6 +55,7 @@ import { UserNote, UserNoteSchema } from '@apps/user-service/src/schemas/user-no
     ]),
     RedisModule,
     RabbitMQModule,
+    OutboxModule,
   ],
   controllers: [UserServiceController],
   providers: [

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Mã Xác Thực OTP - LingoSphere</title>
+  <title>Mã Xác Thực Tài Khoản - LingoSphere</title>
   <style>
     body {
       margin: 0;
@@ -67,8 +67,8 @@
       background: #f8fafc;
       border: 2px dashed #cbd5e1;
       border-radius: 14px;
-      padding: 20px;
-      margin: 25px 0;
+      padding: 16px;
+      margin: 20px auto;
       display: inline-block;
       min-width: 240px;
     }
@@ -79,6 +79,26 @@
       letter-spacing: 8px;
       color: #1d4ed8;
       margin: 0;
+    }
+    .divider-text {
+      display: flex;
+      align-items: center;
+      text-align: center;
+      margin: 20px 0;
+      color: #9ca3af;
+      font-size: 13px;
+    }
+    .btn-verify {
+      display: inline-block;
+      background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
+      color: #ffffff !important;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 15px;
+      padding: 14px 32px;
+      border-radius: 10px;
+      margin: 10px 0 20px 0;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
     }
     .timer-warning {
       display: inline-flex;
@@ -105,30 +125,38 @@
   <div class="wrapper">
     <div class="container">
       <div class="header">
-        <div class="logo-badge">🔐 BẢO MẬT TÀI KHOẢN</div>
-        <h1>Mã Xác Thực OTP</h1>
+        <div class="logo-badge">🔐 XÁC THỰC TÀI KHOẢN</div>
+        <h1>Kích Hoạt Tài Khoản LingoSphere</h1>
       </div>
       <div class="content">
         <div class="greeting">Xin chào <%= full_name || 'Quý học viên' %>,</div>
         <div class="text">
-          Chúng tôi nhận được yêu cầu xác thực tài khoản từ bạn. Dưới đây là mã OTP dùng một lần của bạn:
+          Cảm ơn bạn đã đăng ký tham gia <strong>LingoSphere Academy</strong>. Bạn có thể sử dụng 1 trong 2 cách sau để kích hoạt tài khoản:
         </div>
 
+        <p style="font-size: 14px; font-weight: 700; color: #374151; margin-bottom: 5px;">Cách 1: Nhập mã OTP vào trang web</p>
         <div class="otp-box">
           <p class="otp-code"><%= otp %></p>
         </div>
 
+        <% if (locals.verification_url) { %>
+        <p style="font-size: 14px; font-weight: 700; color: #374151; margin: 15px 0 10px 0;">Cách 2: Bấm nút kích hoạt trực tiếp</p>
         <div>
-          <span class="timer-warning">⏱️ Mã có hiệu lực trong vòng <%= expire_minutes || 5 %> phút</span>
+          <a href="<%= verification_url %>" target="_blank" class="btn-verify">Kích Hoạt Tài Khoản Ngay</a>
+        </div>
+        <% } %>
+
+        <div>
+          <span class="timer-warning">⏱️ Mã và liên kết có hiệu lực trong vòng <%= expire_minutes || 5 %> phút</span>
         </div>
 
-        <div class="text" style="font-size: 13px; color: #6b7280;">
-          <strong>Lưu ý quan trọng:</strong> Tuyệt đối không chia sẻ mã này cho bất kỳ ai, kể cả nhân viên của LingoSphere. Nếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua email.
+        <div class="text" style="font-size: 13px; color: #6b7280; margin-top: 15px;">
+          Nếu bạn không thực hiện yêu cầu đăng ký này, vui lòng bỏ qua email.
         </div>
       </div>
       <div class="footer">
         <p><strong>LingoSphere Security Center</strong></p>
-        <p>© <%= new Date().getFullYear() %> LingoSphere. All rights reserved.</p>
+        <p>© <%= new Date().getFullYear() %> LingoSphere Academy. All rights reserved.</p>
       </div>
     </div>
   </div>

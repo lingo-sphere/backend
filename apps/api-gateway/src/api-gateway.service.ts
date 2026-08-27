@@ -71,7 +71,7 @@ export class ApiGatewayService {
 
     const microservicesStatus: Record<string, MicroserviceStatusItem> = {};
     for (const serviceName of allExpectedServices) {
-      const instances = (registeredServices[serviceName] || []) as unknown[];
+      const instances = (registeredServices[serviceName]) as unknown[];
       microservicesStatus[serviceName] = {
         status: instances.length > 0 ? 'UP' : 'OFFLINE',
         instances: instances.length,

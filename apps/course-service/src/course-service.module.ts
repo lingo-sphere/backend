@@ -6,7 +6,7 @@ import { CourseServiceService } from '@apps/course-service/src/course-service.se
 import { configOptions } from '@libs/config/configuration';
 import { COURSE_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { RabbitMQModule, RedisModule } from '@libs/common/src';
+import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
 
 import { Course, CourseSchema } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleSchema } from '@apps/course-service/src/schemas/course-module.schema';
@@ -34,6 +34,7 @@ import { LessonQuestion, LessonQuestionSchema } from '@apps/course-service/src/s
     ]),
     RedisModule,
     RabbitMQModule,
+    OutboxModule,
   ],
   controllers: [CourseServiceController],
   providers: [

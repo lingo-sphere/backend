@@ -113,7 +113,6 @@ export class AiQuotaService {
         break;
     }
 
-    // Ghi nhận log truy cập
     await this.accessLogModel.create({
       user_id: userId,
       is_premium: quota.is_premium,
@@ -122,7 +121,7 @@ export class AiQuotaService {
       feature_type: featureType,
       feature_name: `AI_${featureType}`,
       access_granted: isAllowed,
-      denial_reason: denialReason || undefined,
+      denial_reason: denialReason ? denialReason : undefined,
       quota_remaining: remainingQuota,
       quota_used: 1,
       source_service: sourceService,

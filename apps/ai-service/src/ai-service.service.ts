@@ -6,8 +6,8 @@ import { AiPrompt, AiPromptDocument } from '@apps/ai-service/src/schemas/ai-prom
 import { AiResponseFeedback, AiResponseFeedbackDocument } from '@apps/ai-service/src/schemas/ai-response-feedback.schema';
 import { CreateAiFeedbackDto } from '@apps/ai-service/src/dto/ai-feedback.dto';
 import { CreateAiModelDto, CreateAiPromptDto } from '@apps/ai-service/src/dto/ai-model-prompt.dto';
-import { AiEngineService } from './services/ai-engine.service';
-import { AiQuotaService } from './services/ai-quota.service';
+import { AiEngineService } from '@apps/ai-service/src/services/ai-engine.service';
+import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 
 @Injectable()
 export class AiServiceService {
@@ -54,39 +54,58 @@ export class AiServiceService {
     });
   }
 
-  // ========== MODELS ==========
   async createModel(dto: CreateAiModelDto) {
-    return this.aiModelModel.create(dto);
+    const { model_name, provider, capabilities, pricing, default_settings, rate_limit_per_minute, is_primary } = dto;
+    return this.aiModelModel.create({
+      model_name,
+      provider,
+      capabilities,
+      pricing: pricing,
+      default_settings: default_settings,
+      rate_limit_per_minute: rate_limit_per_minute,
+      is_primary: is_primary,
+      is_active: true,
+    });
   }
 
   async getModels() {
     return this.aiModelModel.find({ is_active: true }).exec();
   }
 
-  // ========== PROMPTS ==========
   async createPrompt(dto: CreateAiPromptDto) {
-    return this.aiPromptModel.create(dto);
+    const { name, prompt_code, category, system_prompt, user_template, example_input, example_output, variables } = dto;
+    return this.aiPromptModel.create({
+      name,
+      prompt_code,
+      category,
+      system_prompt,
+      user_template,
+      example_input,
+      example_output,
+      variables: variables,
+      is_active: true,
+    });
   }
 
   async getPrompts() {
     return this.aiPromptModel.find({ is_active: true }).exec();
   }
 
-  // ========== FEEDBACK ==========
   async submitFeedback(dto: CreateAiFeedbackDto, userId: string) {
+    const { source_service, source_type, source_id, feedback_type, rating, comment, improvement_suggestion, response_quality_tags } = dto;
     const quota = await this.aiQuotaService.getOrCreateUserQuota(userId);
     return this.feedbackModel.create({
       user_id: userId,
       is_premium_at_time: quota.is_premium,
       plan_type_at_time: quota.plan_type,
-      source_service: dto.source_service || 'AI',
-      source_type: dto.source_type,
-      source_id: dto.source_id,
-      feedback_type: dto.feedback_type,
-      rating: dto.rating,
-      comment: dto.comment,
-      improvement_suggestion: dto.improvement_suggestion,
-      response_quality_tags: dto.response_quality_tags || [],
+      source_service: source_service,
+      source_type,
+      source_id,
+      feedback_type,
+      rating,
+      comment,
+      improvement_suggestion,
+      response_quality_tags: response_quality_tags,
     });
   }
 }

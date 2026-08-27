@@ -60,16 +60,16 @@ import {
 } from '@apps/ai-service/src/schemas/ai-rag-embedding.schema';
 
 // Services & Controllers
-import { AiServiceController } from './ai-service.controller';
-import { AiServiceService } from './ai-service.service';
-import { AiEngineService } from './services/ai-engine.service';
-import { AiQuotaService } from './services/ai-quota.service';
-import { AiCacheService } from './services/ai-cache.service';
-import { AiEvaluationService } from './services/ai-evaluation.service';
-import { AiRecommendationService } from './services/ai-recommendation.service';
-import { AiTranslationService } from './services/ai-translation.service';
-import { AiChatService } from './services/ai-chat.service';
-import { AiLearningProfileService } from './services/ai-learning-profile.service';
+import { AiServiceController } from '@apps/ai-service/src/ai-service.controller';
+import { AiServiceService } from '@apps/ai-service/src/ai-service.service';
+import { AiEngineService } from '@apps/ai-service/src/services/ai-engine.service';
+import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
+import { AiCacheService } from '@apps/ai-service/src/services/ai-cache.service';
+import { AiEvaluationService } from '@apps/ai-service/src/services/ai-evaluation.service';
+import { AiRecommendationService } from '@apps/ai-service/src/services/ai-recommendation.service';
+import { AiTranslationService } from '@apps/ai-service/src/services/ai-translation.service';
+import { AiChatService } from '@apps/ai-service/src/services/ai-chat.service';
+import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learning-profile.service';
 
 @Module({
   imports: [

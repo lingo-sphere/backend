@@ -1,30 +1,57 @@
 import { AuthServiceService } from '@apps/auth-service/src/auth-service.service';
+import { RbacService } from '@apps/auth-service/src/services/rbac.service';
 import { ChangePasswordDto } from '@apps/auth-service/src/dto/change-password.dto';
 import { RefreshTokenDto } from '@apps/auth-service/src/dto/refresh-token.dto';
 import { RegisterDto } from '@apps/auth-service/src/dto/register.dto';
 import { ForgotPasswordDto } from '@apps/auth-service/src/dto/forgot-password.dto';
 import { ResetPasswordDto } from '@apps/auth-service/src/dto/reset-password.dto';
-import { LocalAuthGuard, Public, ResponseMessage, User, IUser } from '@libs/common/src';
+import { ResendVerificationOtpDto, VerifyEmailOtpDto, VerifyEmailTokenDto } from '@apps/auth-service/src/dto/verify-email.dto';
+import { CreatePermissionDto, UpdatePermissionDto } from '@apps/auth-service/src/dto/permission.dto';
+import { CreateRoleDto, UpdateRoleDto } from '@apps/auth-service/src/dto/role.dto';
+import { LocalAuthGuard, Public, User, IUser } from '@libs/common/src';
 import { Body, Controller, Get, Headers, Ip, Param, Post, UseGuards } from '@nestjs/common';
 
 @Controller('auth')
 export class AuthServiceController {
-  constructor(private readonly authServiceService: AuthServiceService) {}
+  constructor(
+    private readonly authServiceService: AuthServiceService,
+    private readonly rbacService: RbacService,
+  ) {}
 
   @Public()
-  @ResponseMessage('Đăng ký tài khoản thành công')
   @Post('register')
-  async register(
-    @Body() dto: RegisterDto,
+  async register(@Body() dto: RegisterDto) {
+    return this.authServiceService.register(dto);
+  }
+
+  @Public()
+  @Post('verify-email-otp')
+  async verifyEmailOtp(
+    @Body() dto: VerifyEmailOtpDto,
     @Ip() ip: string,
     @Headers('user-agent') userAgent: string,
   ) {
-    return this.authServiceService.register(dto, ip, userAgent);
+    return this.authServiceService.verifyEmailOtp(dto, ip, userAgent);
+  }
+
+  @Public()
+  @Post('verify-email-token')
+  async verifyEmailToken(
+    @Body() dto: VerifyEmailTokenDto,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent: string,
+  ) {
+    return this.authServiceService.verifyEmailToken(dto, ip, userAgent);
+  }
+
+  @Public()
+  @Post('resend-verification-otp')
+  async resendVerificationOtp(@Body() dto: ResendVerificationOtpDto) {
+    return this.authServiceService.resendVerificationOtp(dto);
   }
 
   @Public()
   @UseGuards(LocalAuthGuard)
-  @ResponseMessage('Đăng nhập thành công')
   @Post('login')
   async login(
     @User() user: IUser,
@@ -35,7 +62,6 @@ export class AuthServiceController {
   }
 
   @Public()
-  @ResponseMessage('Cấp mới Token thành công')
   @Post('refresh-token')
   async refreshToken(
     @Body() dto: RefreshTokenDto,
@@ -45,7 +71,6 @@ export class AuthServiceController {
   }
 
   @Public()
-  @ResponseMessage('Gửi yêu cầu đặt lại mật khẩu thành công')
   @Post('forgot-password')
   async forgotPassword(
     @Body() dto: ForgotPasswordDto,
@@ -56,7 +81,6 @@ export class AuthServiceController {
   }
 
   @Public()
-  @ResponseMessage('Đặt lại mật khẩu thành công')
   @Post('reset-password')
   async resetPassword(
     @Body() dto: ResetPasswordDto,
@@ -67,7 +91,6 @@ export class AuthServiceController {
   }
 
   @Public()
-  @ResponseMessage('Đăng xuất thành công')
   @Post('logout')
   async logout(
     @Body() dto: RefreshTokenDto,
@@ -77,7 +100,6 @@ export class AuthServiceController {
     return this.authServiceService.logout(dto, ip, userAgent);
   }
 
-  @ResponseMessage('Đổi mật khẩu thành công')
   @Post('change-password/:userId')
   async changePassword(
     @Param('userId') userId: string,
@@ -87,96 +109,68 @@ export class AuthServiceController {
     return this.authServiceService.changePassword(userId, dto, ip);
   }
 
-  @ResponseMessage('Lấy thông tin tài khoản thành công')
   @Get('me/:userId')
   async getMe(@Param('userId') userId: string) {
     return this.authServiceService.getMe(userId);
   }
 
-  // =========================================================================
-  // DYNAMIC RBAC: PERMISSION ENDPOINTS
-  // =========================================================================
-
-  @ResponseMessage('Tạo quyền mới thành công')
   @Post('permissions')
-  async createPermission(@Body() dto: any) {
-    return this.authServiceService.createPermission(dto);
+  async createPermission(@Body() dto: CreatePermissionDto) {
+    return this.rbacService.createPermission(dto);
   }
 
-  @ResponseMessage('Lấy danh sách quyền thành công')
   @Get('permissions')
   async getAllPermissions(@Param('module') module?: string) {
-    return this.authServiceService.getAllPermissions(module);
+    return this.rbacService.getAllPermissions(module);
   }
 
-  @ResponseMessage('Lấy chi tiết quyền thành công')
   @Get('permissions/:id')
   async getPermissionById(@Param('id') id: string) {
-    return this.authServiceService.getPermissionById(id);
+    return this.rbacService.getPermissionById(id);
   }
 
-  @ResponseMessage('Cập nhật quyền thành công')
   @Post('permissions/:id/update')
-  async updatePermission(@Param('id') id: string, @Body() dto: any) {
-    return this.authServiceService.updatePermission(id, dto);
+  async updatePermission(@Param('id') id: string, @Body() dto: UpdatePermissionDto) {
+    return this.rbacService.updatePermission(id, dto);
   }
 
-  @ResponseMessage('Xóa quyền thành công')
   @Post('permissions/:id/delete')
   async deletePermission(@Param('id') id: string) {
-    return this.authServiceService.deletePermission(id);
+    return this.rbacService.deletePermission(id);
   }
 
-  // =========================================================================
-  // DYNAMIC RBAC: ROLE ENDPOINTS
-  // =========================================================================
-
-  @ResponseMessage('Tạo vai trò mới thành công')
   @Post('roles')
-  async createRole(@Body() dto: any) {
-    return this.authServiceService.createRole(dto);
+  async createRole(@Body() dto: CreateRoleDto) {
+    return this.rbacService.createRole(dto);
   }
 
-  @ResponseMessage('Lấy danh sách vai trò thành công')
   @Get('roles')
   async getAllRoles() {
-    return this.authServiceService.getAllRoles();
+    return this.rbacService.getAllRoles();
   }
 
-  @ResponseMessage('Lấy chi tiết vai trò thành công')
   @Get('roles/:id')
   async getRoleById(@Param('id') id: string) {
-    return this.authServiceService.getRoleById(id);
+    return this.rbacService.getRoleById(id);
   }
 
-  @ResponseMessage('Cập nhật vai trò thành công')
   @Post('roles/:id/update')
-  async updateRole(@Param('id') id: string, @Body() dto: any) {
-    return this.authServiceService.updateRole(id, dto);
+  async updateRole(@Param('id') id: string, @Body() dto: UpdateRoleDto) {
+    return this.rbacService.updateRole(id, dto);
   }
 
-  @ResponseMessage('Xóa vai trò thành công')
   @Post('roles/:id/delete')
   async deleteRole(@Param('id') id: string) {
-    return this.authServiceService.deleteRole(id);
+    return this.rbacService.deleteRole(id);
   }
 
-  @ResponseMessage('Lấy danh sách quyền của vai trò thành công')
   @Get('roles/:roleIdOrName/permissions')
   async getRolePermissions(@Param('roleIdOrName') roleIdOrName: string) {
-    return this.authServiceService.getRolePermissions(roleIdOrName);
+    return this.rbacService.getRolePermissions(roleIdOrName);
   }
 
-  @ResponseMessage('Gán vai trò cho người dùng thành công')
   @Post('roles/assign/:userId')
   async assignUserRole(@Param('userId') userId: string, @Body('role') role: string) {
-    return this.authServiceService.assignUserRole(userId, role);
-  }
-
-  @ResponseMessage('Khởi tạo quyền và vai trò mặc định thành công')
-  @Post('roles/seed-default')
-  async seedDefaultRolesAndPermissions() {
-    return this.authServiceService.seedDefaultRolesAndPermissions();
+    return this.rbacService.assignUserRole(userId, role);
   }
 }
-

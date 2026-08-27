@@ -46,6 +46,7 @@ export const AUTH_SERVICE_CONFIG = () => ({
         accessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN,
         refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN,
     },
+    frontendUrl: process.env.FRONTEND_URL,
 });
 
 export const USER_SERVICE_CONFIG = () => ({
@@ -98,6 +99,10 @@ export const PRACTICE_SERVICE_CONFIG = () => ({
         port: parseInt(process.env.PRACTICE_SERVICE_PORT, 10),
         host: process.env.PRACTICE_SERVICE_HOST,
     },
+    ai: {
+        host: process.env.AI_SERVICE_HOST,
+        port: parseInt(process.env.AI_SERVICE_PORT, 10),
+    },
     mongo: {
         uri: process.env.MONGODB_URI_PRACTICE,
     },
@@ -142,6 +147,10 @@ export const PROGRESS_SERVICE_CONFIG = () => ({
         port: parseInt(process.env.PROGRESS_SERVICE_PORT, 10),
         host: process.env.PROGRESS_SERVICE_HOST,
     },
+    ai: {
+        host: process.env.AI_SERVICE_HOST,
+        port: parseInt(process.env.AI_SERVICE_PORT, 10),
+    },
     mongo: {
         uri: process.env.MONGODB_URI_PROGRESS,
     },
@@ -167,6 +176,13 @@ export const NOTIFICATION_SERVICE_CONFIG = () => ({
     mongo: {
         uri:
             process.env.MONGODB_URI_NOTIFICATION,
+    },
+    mail: {
+        host: process.env.MAIL_HOST,
+        port: parseInt(process.env.MAIL_PORT, 10),
+        user: process.env.MAIL_USER,
+        pass: process.env.MAIL_PASS,
+        from: process.env.MAIL_FROM,
     },
     redis: {
         host: process.env.REDIS_HOST,
@@ -198,6 +214,10 @@ export const AI_SERVICE_CONFIG = () => ({
         apiKey: process.env.GEMINI_API_KEY,
         model: process.env.GEMINI_MODEL,
         provider: process.env.AI_PROVIDER,
+    },
+    groq: {
+        apiKey: process.env.GROQ_API_KEY,
+        model: process.env.GROQ_MODEL,
     },
     redis: {
         host: process.env.REDIS_HOST,
@@ -290,6 +310,7 @@ export const API_GATEWAY_CONFIG = () => ({
         name: 'api-gateway',
         port: parseInt(process.env.API_GATEWAY_PORT, 10),
         host: process.env.API_GATEWAY_HOST,
+        nodeEnv: process.env.NODE_ENV,
     },
     auth: {
         host: process.env.AUTH_SERVICE_HOST,
@@ -348,6 +369,13 @@ export const API_GATEWAY_CONFIG = () => ({
         refreshSecret: process.env.JWT_REFRESH_SECRET,
         accessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN,
         refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN,
+    },
+    mongo: {
+        authUri: process.env.MONGODB_URI_AUTH,
+        userUri: process.env.MONGODB_URI_USER,
+        courseUri: process.env.MONGODB_URI_COURSE,
+        vocabUri: process.env.MONGODB_URI_VOCABULARY,
+        examUri: process.env.MONGODB_URI_EXAM,
     },
 });
 

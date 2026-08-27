@@ -1,7 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
-import { RedisService } from './redis.service';
+import { RedisService } from '@libs/common/src/redis/redis.service';
 
 export const REDIS_CLIENT = 'REDIS_CLIENT';
 
@@ -12,13 +12,9 @@ export const REDIS_CLIENT = 'REDIS_CLIENT';
     {
       provide: REDIS_CLIENT,
       useFactory: (configService: ConfigService) => {
-        const host =
-          configService.get<string>('redis.host') || process.env.REDIS_HOST || 'localhost';
-        const port = Number(
-          configService.get<number>('redis.port') || process.env.REDIS_PORT || 6379,
-        );
-        const password =
-          configService.get<string>('redis.password') || process.env.REDIS_PASSWORD || undefined;
+        const host = configService.getOrThrow<string>('redis.host');
+        const port = Number(configService.getOrThrow<number>('redis.port'));
+        const password = configService.get<string>('redis.password');
 
         const client = new Redis({
           host,
