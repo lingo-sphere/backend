@@ -24,29 +24,7 @@ services:
       - rabbitmq_data:/var/lib/rabbitmq
     restart: always
 
-  # Service 3: Máy chủ Ollama AI (Tự động tải model gemma2:2b khi chạy lần đầu)
-  ollama:
-    image: ollama/ollama:latest
-    container_name: lingo_ollama
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-    entrypoint: [ "/bin/sh", "-c" ]
-    command: >
-      "
-      /bin/ollama serve &
-      PID=$$!
-      echo 'Đang chờ Ollama server khởi động...' &&
-      sleep 4 &&
-      echo 'Đang tự động kiểm tra và tải model gemma2:2b...' &&
-      ollama pull gemma2:2b &&
-      echo 'Ollama sẵn sàng phục vụ!' &&
-      wait $$PID
-      "
-    restart: always
-
-  # Service 4: Máy chủ Whisper.cpp (Speech-to-Text siêu nhẹ trên CPU cho Chấm Điểm Nói)
+  # Service 3: Máy chủ Whisper.cpp (Speech-to-Text siêu nhẹ trên CPU cho Chấm Điểm Nói)
   whisper:
     build:
       context: .
@@ -61,7 +39,4 @@ services:
 volumes:
   redis_data:
   rabbitmq_data:
-  ollama_data:
   whisper_data:
-
-

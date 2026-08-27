@@ -206,10 +206,6 @@ export const AI_SERVICE_CONFIG = () => ({
     mongo: {
         uri: process.env.MONGODB_URI_AI,
     },
-    ollama: {
-        baseUrl: process.env.OLLAMA_BASE_URL,
-        model: process.env.OLLAMA_MODEL,
-    },
     gemini: {
         apiKey: process.env.GEMINI_API_KEY,
         model: process.env.GEMINI_MODEL,

@@ -168,8 +168,9 @@ export const AI_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
     { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
-    { name: 'OLLAMA_BASE_URL', required: false, description: 'Ollama base URL' },
-    { name: 'OLLAMA_MODEL', required: false, defaultValue: 'gemma2:2b', description: 'Ollama model' },
+    { name: 'GROQ_API_KEY', required: false, description: 'Groq Cloud API Key' },
+    { name: 'GROQ_MODEL', required: false, defaultValue: 'qwen/qwen3.8-27b', description: 'Groq Model' },
+    { name: 'GEMINI_API_KEY', required: false, description: 'Gemini Cloud API Key' },
   ],
 };
 
