@@ -100,15 +100,30 @@ export class AuthServiceService {
   }
 
   async verifyEmailToken(dto: VerifyEmailTokenDto, ipAddress?: string, userAgent?: string) {
-    const { token } = dto;
-    const cleanToken = token.trim();
-    const email = await this.redisService.get<string>(`register_token:${cleanToken}`);
+    const { token, email: rawEmail } = dto;
+    const cleanToken = token ? token.trim() : '';
+    const emailFromToken = cleanToken ? await this.redisService.get<string>(`register_token:${cleanToken}`) : null;
+    const email = (emailFromToken || rawEmail || '').toLowerCase().trim();
 
     if (!email) {
       throw new BadRequestException('Đường dẫn kích hoạt không hợp lệ hoặc đã hết hạn.');
     }
 
-    const cachedRaw = await this.redisService.get<string | PendingRegistrationData>(`register_pending:${email.toLowerCase()}`);
+    const existing = await this.authAccountModel.findOne({ email });
+    if (existing && existing.status === AccountStatus.ACTIVE) {
+      const accountId = existing._id.toString();
+      const tokens = await this.generateTokens(accountId, existing.user_id, existing.email, existing.role);
+      return {
+        user: {
+          user_id: existing.user_id,
+          email: existing.email,
+          role: existing.role,
+        },
+        ...tokens,
+      };
+    }
+
+    const cachedRaw = await this.redisService.get<string | PendingRegistrationData>(`register_pending:${email}`);
     if (!cachedRaw) {
       throw new BadRequestException('Thông tin phiên đăng ký đã hết hạn. Vui lòng thực hiện đăng ký lại.');
     }
@@ -117,8 +132,8 @@ export class AuthServiceService {
     const result = await this.completeRegistration(cached, ipAddress, userAgent);
 
     await Promise.all([
-      this.redisService.del(`register_pending:${email.toLowerCase()}`),
-      this.redisService.del(`register_token:${cleanToken}`),
+      this.redisService.del(`register_pending:${email}`),
+      cleanToken ? this.redisService.del(`register_token:${cleanToken}`) : Promise.resolve(),
     ]);
 
     return result;
@@ -178,6 +193,18 @@ export class AuthServiceService {
     const { email, full_name, password_hash, role } = data;
     const existing = await this.authAccountModel.findOne({ email });
     if (existing) {
+      if (existing.status === AccountStatus.ACTIVE) {
+        const accountId = existing._id.toString();
+        const tokens = await this.generateTokens(accountId, existing.user_id, existing.email, existing.role);
+        return {
+          user: {
+            user_id: existing.user_id,
+            email: existing.email,
+            role: existing.role,
+          },
+          ...tokens,
+        };
+      }
       throw new ConflictException('Tài khoản này đã được kích hoạt trước đó');
     }
 

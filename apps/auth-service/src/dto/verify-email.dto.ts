@@ -1,4 +1,4 @@
-import { IsEmail, IsNotEmpty, IsString, Length } from 'class-validator';
+import { IsEmail, IsNotEmpty, IsOptional, IsString, Length } from 'class-validator';
 
 export class VerifyEmailOtpDto {
   @IsEmail({}, { message: 'Địa chỉ Email không đúng định dạng' })
@@ -15,6 +15,10 @@ export class VerifyEmailTokenDto {
   @IsString({ message: 'Token xác thực phải là chuỗi ký tự' })
   @IsNotEmpty({ message: 'Token xác thực không được để trống' })
   token: string;
+
+  @IsString()
+  @IsOptional()
+  email?: string;
 }
 
 export class ResendVerificationOtpDto {
