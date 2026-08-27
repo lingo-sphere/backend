@@ -6,7 +6,7 @@ import { VocabularyServiceService } from '@apps/vocabulary-service/src/vocabular
 import { configOptions } from '@libs/config/configuration';
 import { VOCABULARY_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { RabbitMQModule, RedisModule } from '@libs/common/src';
+import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
 
 // Schemas
 import { LexicalItem, LexicalItemSchema } from '@apps/vocabulary-service/src/schemas/lexical-item.schema';
@@ -63,6 +63,7 @@ import { UserLearningSetting, UserLearningSettingSchema } from '@apps/vocabulary
     ]),
     RedisModule,
     RabbitMQModule,
+    OutboxModule,
   ],
   controllers: [VocabularyServiceController],
   providers: [

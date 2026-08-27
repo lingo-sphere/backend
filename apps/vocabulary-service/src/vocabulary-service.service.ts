@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { RabbitMQService, ValidateObjectId } from '@libs/common/src';
+import { OutboxService, RabbitMQService, ValidateObjectId } from '@libs/common/src';
 
 import { LexicalItem, LexicalItemModel } from '@apps/vocabulary-service/src/schemas/lexical-item.schema';
 import { Meaning, MeaningModel } from '@apps/vocabulary-service/src/schemas/meaning.schema';
@@ -51,6 +51,7 @@ export class VocabularyServiceService {
     @InjectModel(VocabularySearchHistory.name) private readonly searchHistoryModel: VocabularySearchHistoryModel,
     @InjectModel(UserLearningSetting.name) private readonly settingModel: UserLearningSettingModel,
     private readonly rabbitMQService: RabbitMQService,
+    private readonly outboxService: OutboxService,
   ) {}
 
   getHello(): string {
@@ -509,13 +510,14 @@ export class VocabularyServiceService {
     }
 
     const xpEarned = correctCount * 5;
-    await this.rabbitMQService.publish('user_queue', {
+    await this.outboxService.createEvent('user_queue', 'VOCABULARY_REVIEW_COMPLETED', {
       event: 'VOCABULARY_REVIEW_COMPLETED',
       user_id: userId,
       session_id: sessionId,
       xp_earned: xpEarned,
       vocab_reviewed: totalCards,
       duration_seconds: totalDurationSeconds,
+      timestamp: new Date().toISOString(),
     });
 
     return updatedSession;

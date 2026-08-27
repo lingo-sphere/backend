@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
-import { RabbitMQService } from '@libs/common/src';
+import { OutboxService, RabbitMQService } from '@libs/common/src';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserModuleProgress, UserModuleProgressModel, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { UserLessonRecord, UserLessonRecordModel } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
@@ -21,6 +21,7 @@ export class ProgressServiceService {
     private readonly rabbitMQService: RabbitMQService,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
+    private readonly outboxService: OutboxService,
   ) {}
 
   async enrollCourse(userId: string, dto: EnrollCourseDto) {
@@ -137,12 +138,13 @@ export class ProgressServiceService {
         await courseProgress.save();
       }
 
-      await this.rabbitMQService.publish('user_queue', {
+      await this.outboxService.createEvent('user_queue', 'CHALLENGE_TEST_PASSED', {
         event: 'CHALLENGE_TEST_PASSED',
         user_id: userId,
         course_id: courseId,
         module_id: moduleId,
         xp_earned: 50,
+        timestamp: new Date().toISOString(),
       });
 
       this.logger.log(`⚡ Học viên [${userId}] đã pass Challenge Test Chương [${moduleId}] với ${score} điểm -> Nhảy cóc chương thành công!`);
@@ -262,13 +264,14 @@ export class ProgressServiceService {
       await courseProgress.save();
     }
 
-    await this.rabbitMQService.publish('user_queue', {
+    await this.outboxService.createEvent('user_queue', 'POST_MINI_TEST_COMPLETED', {
       event: 'POST_MINI_TEST_COMPLETED',
       user_id: userId,
       course_id: courseId,
       module_id: moduleId,
       score,
       xp_earned: 35,
+      timestamp: new Date().toISOString(),
     });
 
     return {
@@ -315,12 +318,13 @@ export class ProgressServiceService {
 
     await courseProgress.save();
 
-    await this.rabbitMQService.publish('user_queue', {
+    await this.outboxService.createEvent('user_queue', 'COURSE_COMPLETED', {
       event: 'COURSE_COMPLETED',
       user_id: userId,
       course_id: courseId,
       final_score: score,
       xp_earned: 100,
+      timestamp: new Date().toISOString(),
     });
 
     this.logger.log(`🎓 Học viên [${userId}] đã TỐT NGHIỆP khóa học [${courseId}] với Final Score: ${score} (Tăng trưởng: +${courseProgress.total_score_growth} điểm)`);
@@ -401,13 +405,14 @@ export class ProgressServiceService {
         await progress.save();
       }
 
-      await this.rabbitMQService.publish('user_queue', {
+      await this.outboxService.createEvent('user_queue', 'LESSON_COMPLETED', {
         event: 'LESSON_COMPLETED',
         user_id: userId,
         course_id,
         lesson_id,
         xp_earned: 20,
         duration_seconds: time_spent_seconds || 0,
+        timestamp: new Date().toISOString(),
       });
 
       this.logger.log(`📢 Đã gửi sự kiện hoàn thành bài học: User [${userId}], Lesson [${lesson_id}], +20 XP`);

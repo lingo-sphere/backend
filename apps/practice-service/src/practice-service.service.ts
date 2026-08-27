@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
-import { RabbitMQService, ValidateObjectId } from '@libs/common/src';
+import { OutboxService, RabbitMQService, ValidateObjectId } from '@libs/common/src';
 import { PracticeSet, PracticeSetModel } from '@apps/practice-service/src/schemas/practice-set.schema';
 import { PracticeQuestion, PracticeQuestionModel } from '@apps/practice-service/src/schemas/practice-question.schema';
 import { PracticeSession, PracticeSessionModel } from '@apps/practice-service/src/schemas/practice-session.schema';
@@ -78,6 +78,7 @@ export class PracticeServiceService {
     private readonly rabbitMQService: RabbitMQService,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
+    private readonly outboxService: OutboxService,
   ) {}
 
   getHello(): string {
@@ -233,7 +234,7 @@ export class PracticeServiceService {
     await this.updateUserPracticeProfile(userId, session.domain, totalQuestions, correctCount, Math.round(totalDurationSeconds / 60));
 
     const xpEarned = correctCount * 10;
-    await this.rabbitMQService.publish('user_queue', {
+    await this.outboxService.createEvent('user_queue', 'PRACTICE_COMPLETED', {
       event: 'PRACTICE_COMPLETED',
       user_id: userId,
       session_id: sessionId,
@@ -432,7 +433,7 @@ export class PracticeServiceService {
       { new: true },
     );
 
-    await this.rabbitMQService.publish('user_queue', {
+    await this.outboxService.createEvent('user_queue', 'LISTENING_COMPLETED', {
       event: 'LISTENING_COMPLETED',
       user_id: userId,
       exercise_id,
@@ -500,7 +501,7 @@ export class PracticeServiceService {
       completed_at: new Date(),
     });
 
-    await this.rabbitMQService.publish('user_queue', {
+    await this.outboxService.createEvent('user_queue', 'SPEAKING_COMPLETED', {
       event: 'SPEAKING_COMPLETED',
       user_id: userId,
       exercise_id,
@@ -625,7 +626,7 @@ export class PracticeServiceService {
       });
     }
 
-    await this.rabbitMQService.publish('user_queue', {
+    await this.outboxService.createEvent('user_queue', 'WRITING_COMPLETED', {
       event: 'WRITING_COMPLETED',
       user_id: userId,
       exercise_id,
@@ -715,7 +716,7 @@ export class PracticeServiceService {
       { upsert: true, new: true },
     );
 
-    await this.rabbitMQService.publish('user_queue', {
+    await this.outboxService.createEvent('user_queue', 'JOURNAL_ENTRY_SUBMITTED', {
       event: 'JOURNAL_ENTRY_SUBMITTED',
       user_id: userId,
       date: today,

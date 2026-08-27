@@ -12,7 +12,7 @@ import {
   SubmitLessonQuizDto,
   UpdateLessonQuestionDto,
 } from '@apps/course-service/src/dto/lesson-question.dto';
-import { RabbitMQService, RedisService, ValidateObjectId } from '@libs/common/src';
+import { OutboxService, RabbitMQService, RedisService, ValidateObjectId } from '@libs/common/src';
 
 @Injectable()
 export class CourseServiceService {
@@ -25,6 +25,7 @@ export class CourseServiceService {
     @InjectModel(LessonQuestion.name) private readonly questionModel: LessonQuestionModel,
     private readonly redisService: RedisService,
     private readonly rabbitMQService: RabbitMQService,
+    private readonly outboxService: OutboxService,
   ) {}
 
   async createCourse(dto: CreateCourseDto, authorId?: string) {
@@ -391,17 +392,13 @@ export class CourseServiceService {
       lesson_title: lesson.title,
       is_completed: true,
       score: 100,
+      xp_earned: 50,
+      duration_seconds: timeSpent,
       time_spent_seconds: timeSpent,
-      timestamp: Date.now(),
+      timestamp: new Date().toISOString(),
     };
 
-    try {
-      await this.rabbitMQService.publish('lingosphere_exchange', 'course.lesson.completed', eventPayload);
-      this.logger.log(`Đã phát sự kiện RabbitMQ [course.lesson.completed] cho user ${userId} - lesson ${lessonId}`);
-    } catch (err: unknown) {
-      const msg = (err as Error)?.message || 'Lỗi không xác định';
-      this.logger.warn(`Không thể gửi sự kiện RabbitMQ: ${msg}`);
-    }
+    await this.outboxService.createEvent('user_queue', 'LESSON_COMPLETED', eventPayload);
 
     return {
       message: 'Hoàn thành bài học thành công',
@@ -453,18 +450,16 @@ export class CourseServiceService {
       lesson_title: lesson.title,
       is_completed: isCompleted,
       score,
+      xp_earned: isCompleted ? 50 : 0,
       correct_count: correctCount,
       total_questions: questions.length,
+      duration_seconds: time_spent_seconds || 0,
       time_spent_seconds: time_spent_seconds || 0,
-      timestamp: Date.now(),
+      timestamp: new Date().toISOString(),
     };
 
-    try {
-      await this.rabbitMQService.publish('lingosphere_exchange', 'course.lesson.completed', eventPayload);
-      this.logger.log(`Đã phát sự kiện RabbitMQ Quiz [course.lesson.completed] cho user ${userId} - score ${score}%`);
-    } catch (err: unknown) {
-      const msg = (err as Error)?.message || 'Lỗi không xác định';
-      this.logger.warn(`Không thể gửi sự kiện RabbitMQ Quiz: ${msg}`);
+    if (isCompleted) {
+      await this.outboxService.createEvent('user_queue', 'LESSON_COMPLETED', eventPayload);
     }
 
     return {

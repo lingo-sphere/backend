@@ -16,7 +16,7 @@ import { ToeicPart, ToeicPartModel } from '@apps/exam-service/src/schemas/toeic-
 import { ToeicPassage, ToeicPassageModel } from '@apps/exam-service/src/schemas/toeic-passage.schema';
 import { ToeicQuestion, ToeicQuestionDocument, ToeicQuestionModel, ToeicQuestionOption } from '@apps/exam-service/src/schemas/toeic-question.schema';
 import { ToeicScoringUtil } from '@apps/exam-service/src/utils/toeic-scoring.util';
-import { RabbitMQService, RedisService, ValidateObjectId } from '@libs/common/src';
+import { OutboxService, RabbitMQService, RedisService, ValidateObjectId } from '@libs/common/src';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 
@@ -37,6 +37,7 @@ export class ExamServiceService {
     @InjectModel(ToeicProfilePart.name) private readonly profilePartModel: ToeicProfilePartModel,
     private readonly redisService: RedisService,
     private readonly rabbitMQService: RabbitMQService,
+    private readonly outboxService: OutboxService,
   ) {}
 
   async createExam(dto: CreateToeicExamDto) {
@@ -427,16 +428,12 @@ export class ExamServiceService {
       reading_scaled_score: scaledScores.reading_scaled,
       correct_questions: correctCount,
       total_questions: examQuestions.length,
-      timestamp: Date.now(),
+      xp_earned: Math.max(50, Math.round(scaledScores.total_scaled / 5)),
+      duration_seconds: attempt.total_time_seconds || 120,
+      timestamp: new Date().toISOString(),
     };
 
-    try {
-      await this.rabbitMQService.publish('lingosphere_exchange', 'exam.attempt.completed', eventPayload);
-      this.logger.log(`Đã phát sự kiện RabbitMQ [exam.attempt.completed] cho user ${userId} - score ${scaledScores.total_scaled}`);
-    } catch (err: unknown) {
-      const msg = (err as Error)?.message || 'Lỗi không xác định';
-      this.logger.warn(`Lỗi phát sự kiện RabbitMQ: ${msg}`);
-    }
+    await this.outboxService.createEvent('user_queue', 'TOEIC_ATTEMPT_SUBMITTED', eventPayload);
 
     return {
       attempt_id: attemptId,

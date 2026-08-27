@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { RabbitMQService, ValidateObjectId } from '@libs/common/src';
+import { OutboxService, RabbitMQService, ValidateObjectId } from '@libs/common/src';
 
 // Schemas
 import { UserProfile, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
@@ -72,6 +72,7 @@ export class UserServiceService implements OnModuleInit {
     @InjectModel(SubscriptionEvent.name) private readonly subscriptionEventModel: SubscriptionEventModel,
     @InjectModel(UserNote.name) private readonly noteModel: UserNoteModel,
     private readonly rabbitMQService: RabbitMQService,
+    private readonly outboxService: OutboxService,
   ) {}
 
   async onModuleInit() {
@@ -886,12 +887,13 @@ export class UserServiceService implements OnModuleInit {
       synced_to_ai_at: new Date(),
     });
 
-    await this.rabbitMQService.publish('ai_quota_queue', {
+    await this.outboxService.createEvent('ai_quota_queue', 'SUBSCRIPTION_UPDATED', {
       event: 'SUBSCRIPTION_UPDATED',
       user_id: userId,
       plan_slug: plan.slug,
       is_premium: plan.is_premium,
       ai_quotas: quotaSnapshot,
+      timestamp: new Date().toISOString(),
     });
 
     return { subscription, plan };
