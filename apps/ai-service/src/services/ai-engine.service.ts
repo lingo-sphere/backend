@@ -43,12 +43,11 @@ export class AiEngineService {
   private readonly aiProvider: string;
 
   constructor(private readonly configService: ConfigService) {
-    dotenv.config({ path: path.resolve(process.cwd(), '.env') });
-    this.baseUrl = this.configService.get<string>('ollama.baseUrl') || process.env.OLLAMA_BASE_URL || 'http://localhost:11434';
-    this.defaultModel = this.configService.get<string>('ollama.model') || process.env.OLLAMA_MODEL || 'gemma2:2b';
-    this.geminiApiKey = this.configService.get<string>('gemini.apiKey') || process.env.GEMINI_API_KEY || 'AQ.Ab8RN6K3rXxdNMBjyKys5FaX0uT2378j06-v3D8rwfzZb1vj7A';
-    this.geminiModel = this.configService.get<string>('gemini.model') || process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite';
-    this.aiProvider = this.configService.get<string>('gemini.provider') || process.env.AI_PROVIDER || 'gemini';
+    this.baseUrl = this.configService.getOrThrow<string>('ollama.baseUrl');
+    this.defaultModel = this.configService.getOrThrow<string>('ollama.model');
+    this.geminiApiKey = this.configService.getOrThrow<string>('gemini.apiKey');
+    this.geminiModel = this.configService.getOrThrow<string>('gemini.model');
+    this.aiProvider = this.configService.getOrThrow<string>('gemini.provider');
     this.logger.log(`🤖 AI Engine Initialized: Provider [${this.aiProvider}] | Gemini Model [${this.geminiModel}]`);
   }
 

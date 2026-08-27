@@ -454,8 +454,8 @@ export class ProgressServiceService {
   async explainTestMistakes(userId: string, courseId: string, dto: ExplainTestMistakesDto) {
     const { test_title, test_type, wrong_questions } = dto;
     try {
-      const aiHost = this.configService.get('AI_SERVICE_HOST', 'localhost');
-      const aiPort = this.configService.get('AI_SERVICE_PORT', 3007);
+      const aiHost = this.configService.getOrThrow<string>('ai.host');
+      const aiPort = this.configService.getOrThrow<number>('ai.port');
       const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/explain-test-errors/${userId}`;
 
       const res = await firstValueFrom(

@@ -73,15 +73,13 @@ export class RolesGuard implements CanActivate {
             permissions = [];
           }
         } else {
-          // Cache Miss: Gọi sang Auth Service lấy permissions
           try {
-            const authHost = this.configService.get('AUTH_SERVICE_HOST', 'localhost');
-            const authPort = this.configService.get('AUTH_SERVICE_PORT', 3001);
+            const authHost = this.configService.getOrThrow<string>('auth.host');
+            const authPort = this.configService.getOrThrow<number>('auth.port');
             const res = await firstValueFrom(
               this.httpService.get(`http://${authHost}:${authPort}/auth/roles/${roleKey}/permissions`),
             );
             permissions = res.data?.data || res.data || [];
-            // Lưu vào Redis với TTL = 3600s (1 giờ)
             await this.redisService.set(cacheKey, JSON.stringify(permissions), 3600);
           } catch {
             permissions = [];

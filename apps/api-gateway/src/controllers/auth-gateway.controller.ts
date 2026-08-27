@@ -5,6 +5,8 @@ import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
 
+import { ConfigService } from '@nestjs/config';
+
 interface AuthResponsePayload {
   access_token?: string;
   refresh_token?: string;
@@ -16,6 +18,7 @@ export class AuthGatewayController {
   constructor(
     private readonly apiGatewayService: ApiGatewayService,
     private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
   ) {}
 
   private setRefreshTokenCookie(res: Response, token?: string) {
@@ -25,7 +28,7 @@ export class AuthGatewayController {
 
     res.cookie('refresh_token', token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
+      secure: this.configService.get<string>('gateway.nodeEnv') === 'production',
       sameSite: 'lax',
       maxAge: maxAge > 0 ? maxAge : 7 * 24 * 60 * 60 * 1000,
     });

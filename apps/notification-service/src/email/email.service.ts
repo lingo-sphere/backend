@@ -19,14 +19,11 @@ export class EmailService {
   private readonly fromAddress: string;
 
   constructor(private readonly configService: ConfigService) {
-    const host = this.configService.get<string>('MAIL_HOST') || process.env.MAIL_HOST || 'smtp.gmail.com';
-    const port = Number(this.configService.get<number>('MAIL_PORT') || process.env.MAIL_PORT || 587);
-    const user = this.configService.get<string>('MAIL_USER') || process.env.MAIL_USER;
-    const pass = this.configService.get<string>('MAIL_PASS') || process.env.MAIL_PASS;
-    this.fromAddress =
-      this.configService.get<string>('MAIL_FROM') ||
-      process.env.MAIL_FROM ||
-      `"LingoSphere Academy" <${user}>`;
+    const host = this.configService.get<string>('mail.host');
+    const port = this.configService.get<number>('mail.port');
+    const user = this.configService.get<string>('mail.user');
+    const pass = this.configService.get<string>('mail.pass');
+    this.fromAddress = this.configService.get<string>('mail.from');
 
     if (user && pass) {
       this.transporter = nodemailer.createTransport({

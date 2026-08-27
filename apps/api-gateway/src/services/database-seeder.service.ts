@@ -32,16 +32,11 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
   }
 
   async verifyAndSeedDatabases() {
-    const authUri = this.configService.get<string>('MONGODB_URI_AUTH') || process.env.MONGODB_URI_AUTH;
-    const userUri = this.configService.get<string>('MONGODB_URI_USER') || process.env.MONGODB_URI_USER;
-    const courseUri = this.configService.get<string>('MONGODB_URI_COURSE') || process.env.MONGODB_URI_COURSE;
-    const vocabUri = this.configService.get<string>('MONGODB_URI_VOCABULARY') || process.env.MONGODB_URI_VOCABULARY;
-    const examUri = this.configService.get<string>('MONGODB_URI_EXAM') || process.env.MONGODB_URI_EXAM;
-
-    if (!authUri || !userUri || !courseUri || !vocabUri || !examUri) {
-      this.logger.warn('⚠️ Không tìm thấy đầy đủ MongoDB URIs trong cấu hình. Bỏ qua auto-seed.');
-      return;
-    }
+    const authUri = this.configService.getOrThrow<string>('mongo.authUri');
+    const userUri = this.configService.getOrThrow<string>('mongo.userUri');
+    const courseUri = this.configService.getOrThrow<string>('mongo.courseUri');
+    const vocabUri = this.configService.getOrThrow<string>('mongo.vocabUri');
+    const examUri = this.configService.getOrThrow<string>('mongo.examUri');
 
     this.logger.log('🔍 [DatabaseSeeder] Đang kiểm tra tính toàn vẹn dữ liệu trên toàn bộ Microservices...');
 

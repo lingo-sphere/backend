@@ -563,8 +563,8 @@ export class PracticeServiceService {
     let aiEvaluation: AiWritingEvaluationPayload | null = null;
 
     try {
-      const aiHost = this.configService.get('AI_SERVICE_HOST', 'localhost');
-      const aiPort = this.configService.get('AI_SERVICE_PORT', 3007);
+      const aiHost = this.configService.getOrThrow<string>('ai.host');
+      const aiPort = this.configService.getOrThrow<number>('ai.port');
       const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/evaluate/${userId}`;
 
       const aiResponse = await firstValueFrom(
@@ -642,8 +642,8 @@ export class PracticeServiceService {
 
   async getDailyJournalPrompt() {
     try {
-      const aiHost = this.configService.get('AI_SERVICE_HOST', 'localhost');
-      const aiPort = this.configService.get('AI_SERVICE_PORT', 3007);
+      const aiHost = this.configService.getOrThrow<string>('ai.host');
+      const aiPort = this.configService.getOrThrow<number>('ai.port');
       const aiUrl = `http://${aiHost}:${aiPort}/ai/writing/daily-prompt`;
       const res = await firstValueFrom(this.httpService.get(aiUrl));
       return res.data;
@@ -671,8 +671,8 @@ export class PracticeServiceService {
 
     let aiEvaluation: AiWritingEvaluationPayload | null = null;
     try {
-      const aiHost = this.configService.get('AI_SERVICE_HOST', 'localhost');
-      const aiPort = this.configService.get('AI_SERVICE_PORT', 3007);
+      const aiHost = this.configService.getOrThrow<string>('ai.host');
+      const aiPort = this.configService.getOrThrow<number>('ai.port');
       const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/evaluate/${userId}`;
 
       const aiResponse = await firstValueFrom(

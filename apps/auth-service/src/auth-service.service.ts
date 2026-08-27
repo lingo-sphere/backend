@@ -141,7 +141,7 @@ export class AuthServiceService {
     const { email, full_name, password_hash, role } = data;
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
     const token = uuidv4();
-    const frontendUrl = this.configService.get<string>('FRONTEND_URL') || process.env.FRONTEND_URL || 'http://localhost:5174';
+    const frontendUrl = this.configService.getOrThrow<string>('frontendUrl');
     const verificationUrl = `${frontendUrl}/verify-email?token=${token}&email=${encodeURIComponent(email)}`;
 
     const pendingData: PendingRegistrationData = {
