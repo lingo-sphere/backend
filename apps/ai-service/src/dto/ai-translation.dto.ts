@@ -7,15 +7,15 @@ export class TranslateTextDto {
 
   @IsOptional()
   @IsString()
-  source_language?: string; // 'en' default
+  source_language?: string;
 
   @IsOptional()
   @IsString()
-  target_language?: string; // 'vi' default
+  target_language?: string;
 
   @IsOptional()
   @IsString()
-  requested_tone?: string; // FORMAL, CASUAL, BUSINESS, ACADEMIC
+  requested_tone?: string;
 
   @IsOptional()
   @IsBoolean()

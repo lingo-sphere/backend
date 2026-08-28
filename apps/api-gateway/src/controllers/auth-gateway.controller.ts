@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Headers, Param, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, MessageEvent, Param, Post, Req, Res, Sse, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Request, Response } from 'express';
 import { IncomingHttpHeaders } from 'http';
+import { Observable } from 'rxjs';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
+import { SessionStreamService } from '@apps/api-gateway/src/services/session-stream.service';
 import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
-
 import { ConfigService } from '@nestjs/config';
 
 interface AuthResponsePayload {
@@ -19,6 +20,7 @@ export class AuthGatewayController {
     private readonly apiGatewayService: ApiGatewayService,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
+    private readonly sessionStreamService: SessionStreamService,
   ) {}
 
   private setRefreshTokenCookie(res: Response, token?: string) {
@@ -51,6 +53,14 @@ export class AuthGatewayController {
   ) {
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/verify-email-otp', body, headers)) as AuthResponsePayload;
     this.setRefreshTokenCookie(res, result?.refresh_token);
+
+    const userObj = result?.user as { user_id?: string } | undefined;
+    const userId = userObj?.user_id || (result?.user_id as string);
+    const newSessionId = (result?.session_id as string) || (result?.session as string);
+    if (userId && newSessionId) {
+      this.sessionStreamService.terminateUserOldSessions(userId, newSessionId);
+    }
+
     return result;
   }
 
@@ -64,6 +74,14 @@ export class AuthGatewayController {
   ) {
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/verify-email-token', body, headers)) as AuthResponsePayload;
     this.setRefreshTokenCookie(res, result?.refresh_token);
+
+    const userObj = result?.user as { user_id?: string } | undefined;
+    const userId = userObj?.user_id || (result?.user_id as string);
+    const newSessionId = (result?.session_id as string) || (result?.session as string);
+    if (userId && newSessionId) {
+      this.sessionStreamService.terminateUserOldSessions(userId, newSessionId);
+    }
+
     return result;
   }
 
@@ -84,6 +102,14 @@ export class AuthGatewayController {
   ) {
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/login', body, headers)) as AuthResponsePayload;
     this.setRefreshTokenCookie(res, result?.refresh_token);
+
+    const userObj = result?.user as { user_id?: string } | undefined;
+    const userId = userObj?.user_id || (result?.user_id as string);
+    const newSessionId = (result?.session_id as string) || (result?.session as string);
+    if (userId && newSessionId) {
+      this.sessionStreamService.terminateUserOldSessions(userId, newSessionId);
+    }
+
     return result;
   }
 
@@ -147,5 +173,26 @@ export class AuthGatewayController {
   @Get('me')
   async getMe(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/me/${user.user_id}`, undefined, headers);
+  }
+
+  @Public()
+  @Sse('session-stream')
+  sessionStream(@Req() req: Request): Observable<MessageEvent> {
+    const rawToken = (req.query.token as string) || (req.headers.authorization?.replace('Bearer ', ''));
+    if (!rawToken) {
+      throw new UnauthorizedException('Thiếu token xác thực cho luồng SSE');
+    }
+
+    try {
+      const secret = this.configService.getOrThrow<string>('jwt.accessSecret');
+      const payload = this.jwtService.verify<{ user_id?: string; session_id?: string }>(rawToken, { secret });
+      if (!payload?.user_id || !payload?.session_id) {
+        throw new UnauthorizedException('Token không hợp lệ');
+      }
+
+      return this.sessionStreamService.createStream(payload.user_id, payload.session_id);
+    } catch {
+      throw new UnauthorizedException('Phiên đăng nhập không hợp lệ hoặc đã hết hạn');
+    }
   }
 }

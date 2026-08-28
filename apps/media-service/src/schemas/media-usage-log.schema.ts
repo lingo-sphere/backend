@@ -26,7 +26,7 @@ export class MediaUsageLog {
   request_type: string;
 
   @Prop({ required: false })
-  source_service?: string; // Vocabulary, Practice, Exam, Course, AI
+  source_service?: string;
 
   @Prop({ required: false })
   source_context?: string;

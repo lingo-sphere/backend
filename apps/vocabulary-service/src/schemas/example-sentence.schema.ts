@@ -32,7 +32,7 @@ export class ExampleSentence {
   audio_url?: string;
 
   @Prop({ required: false })
-  audio_media_id?: string; // ID bên Media Service
+  audio_media_id?: string;
 
   @Prop({ required: false, default: 'MEDIUM' })
   difficulty_level?: string;

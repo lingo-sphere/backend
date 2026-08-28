@@ -8,7 +8,6 @@ import { PRACTICE_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
 import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
 
-// Schemas
 import { PracticeSet, PracticeSetSchema } from '@apps/practice-service/src/schemas/practice-set.schema';
 import { PracticeQuestion, PracticeQuestionSchema } from '@apps/practice-service/src/schemas/practice-question.schema';
 import { PracticeSession, PracticeSessionSchema } from '@apps/practice-service/src/schemas/practice-session.schema';

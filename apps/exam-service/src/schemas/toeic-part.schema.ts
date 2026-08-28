@@ -18,13 +18,13 @@ export enum ToeicSection {
 })
 export class ToeicPart {
   @Prop({ required: true, unique: true, index: true })
-  part_number: number; // 1-7 cho 2 kỹ năng, 101-107 cho Speaking, 201-204 cho Writing
+  part_number: number;
 
   @Prop({ required: true, enum: ToeicSection, index: true })
   section: string;
 
   @Prop({ required: false, index: true })
-  skill_type: string; // LISTENING, READING, SPEAKING, WRITING
+  skill_type: string;
 
   @Prop({ required: true })
   name_en: string;
@@ -39,7 +39,7 @@ export class ToeicPart {
   description_vi: string;
 
   @Prop({ required: true })
-  question_type: string; // PHOTOGRAPHS, QUESTION_RESPONSE, CONVERSATIONS, TALKS, INCOMPLETE_SENTENCES, TEXT_COMPLETION, READING_COMPREHENSION
+  question_type: string;
 
   @Prop({ default: 30 })
   standard_question_count: number;
@@ -60,7 +60,7 @@ export class ToeicPart {
   has_writing: boolean;
 
   @Prop({ required: false })
-  passage_type: string; // CONVERSATION, TALK, SINGLE_PASSAGE, DOUBLE_PASSAGE, TRIPLE_PASSAGE
+  passage_type: string;
 
   @Prop({ default: 0 })
   listening_duration_seconds: number;

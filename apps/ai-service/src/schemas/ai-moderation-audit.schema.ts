@@ -7,7 +7,6 @@ export type AiContentFlagDocument = AiContentFlag & Document;
 export type AiErrorDocument = AiError & Document;
 export type AdminAiAuditDocument = AdminAiAudit & Document;
 
-// 1. User AI Interactions
 @Schema({
   collection: 'user_ai_interactions',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -23,7 +22,7 @@ export class UserAiInteraction {
   plan_type_at_time: string;
 
   @Prop({ required: true, index: true })
-  interaction_type: string; // CHAT, EVALUATION, TRANSLATION, EXPLANATION
+  interaction_type: string;
 
   @Prop({ required: false })
   source_content_type: string;
@@ -65,17 +64,16 @@ export const UserAiInteractionSchema = SchemaFactory.createForClass(UserAiIntera
 UserAiInteractionSchema.plugin(softDeletePlugin);
 UserAiInteractionSchema.index({ user_id: 1, interaction_type: 1, created_at: -1 });
 
-// 2. Content Moderation
 @Schema({
   collection: 'ai_content_flags',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class AiContentFlag {
   @Prop({ required: true, index: true })
-  flag_type: string; // SAFETY, ACCURACY, APPROPRIATENESS, POLICY
+  flag_type: string;
 
   @Prop({ required: true, index: true })
-  content_type: string; // AI_RESPONSE, USER_INPUT, PRACTICE_CONTENT, SUBMISSION, CHAT_MESSAGE
+  content_type: string;
 
   @Prop({ required: true })
   content_id: string;
@@ -84,7 +82,7 @@ export class AiContentFlag {
   content_preview: string;
 
   @Prop({ required: true, default: 'SYSTEM', index: true })
-  flagged_by: string; // SYSTEM, ADMIN, USER
+  flagged_by: string;
 
   @Prop({ required: false })
   flag_reason: string;
@@ -102,7 +100,7 @@ export class AiContentFlag {
   reviewed_at: Date;
 
   @Prop({ required: true, default: 'PENDING', index: true })
-  review_status: string; // PENDING, REVIEWED, RESOLVED
+  review_status: string;
 
   @Prop({ required: false })
   review_notes: string;
@@ -120,7 +118,6 @@ export const AiContentFlagSchema = SchemaFactory.createForClass(AiContentFlag);
 AiContentFlagSchema.plugin(softDeletePlugin);
 AiContentFlagSchema.index({ flag_type: 1, review_status: 1 });
 
-// 3. Error Tracking
 @Schema({
   collection: 'ai_errors',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -133,7 +130,7 @@ export class AiError {
   user_id: string;
 
   @Prop({ required: true, index: true })
-  error_type: string; // RATE_LIMIT, TIMEOUT, MODEL_ERROR, PARSING, VALIDATION
+  error_type: string;
 
   @Prop({ required: false })
   error_code: string;
@@ -157,7 +154,7 @@ export class AiError {
   response_data: Record<string, any>;
 
   @Prop({ required: true, default: 'NEW', index: true })
-  status: string; // NEW, INVESTIGATING, RESOLVED
+  status: string;
 
   @Prop({ required: false })
   resolved_by: string;
@@ -184,7 +181,6 @@ export const AiErrorSchema = SchemaFactory.createForClass(AiError);
 AiErrorSchema.plugin(softDeletePlugin);
 AiErrorSchema.index({ error_type: 1, status: 1, created_at: -1 });
 
-// 4. Admin Audit
 @Schema({
   collection: 'admin_ai_audit',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -197,10 +193,10 @@ export class AdminAiAudit {
   admin_role: string;
 
   @Prop({ required: true, index: true })
-  action_type: string; // CREATE, UPDATE, DELETE, ACTIVATE, DEACTIVATE, TEST
+  action_type: string;
 
   @Prop({ required: true, index: true })
-  target_type: string; // MODEL, PROMPT, CONTEXT_CORPUS, COLLECTION, SETTINGS, QUOTA
+  target_type: string;
 
   @Prop({ required: true })
   target_id: string;

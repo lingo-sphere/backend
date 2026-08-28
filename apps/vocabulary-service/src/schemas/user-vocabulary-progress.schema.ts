@@ -29,7 +29,7 @@ export class UserVocabularyProgress {
   meaning_index: number;
 
   @Prop({ required: true, enum: VocabProgressStatus, default: VocabProgressStatus.NEW, index: true })
-  status: string; // NEW, LEARNING, MASTERED
+  status: string;
 
   @Prop({ default: 0 })
   total_reviews: number;

@@ -59,7 +59,7 @@ export class WritingExercise {
   instructions?: string;
 
   @Prop({ required: false })
-  reference_media_id?: string; // Hình ảnh / tư liệu đính kèm (Media Service)
+  reference_media_id?: string;
 
   @Prop({ type: [String], default: [] })
   target_lexical_item_ids: string[];
@@ -67,7 +67,6 @@ export class WritingExercise {
   @Prop({ type: [String], default: [] })
   target_grammar_point_ids: string[];
 
-  // Cho bài BASIC tự động chấm
   @Prop({ required: false })
   expected_answer?: string;
 
@@ -102,7 +101,7 @@ export class WritingExercise {
   estimated_minutes?: number;
 
   @Prop({ required: true, default: 'PUBLISHED', index: true })
-  status: string; // DRAFT, REVIEW, PUBLISHED, ARCHIVED
+  status: string;
 
   @Prop({ required: false })
   created_by?: string;

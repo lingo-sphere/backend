@@ -33,7 +33,7 @@ export class PracticeSet {
   description_vi?: string;
 
   @Prop({ required: true, default: 'GENERAL' })
-  set_type: string; // GENERAL, GRAMMAR, VOCABULARY, TOPIC, SKILL
+  set_type: string;
 
   @Prop({ required: true, enum: PracticeDomain, default: PracticeDomain.GENERAL, index: true })
   domain: string;
@@ -42,10 +42,10 @@ export class PracticeSet {
   creator_id?: string;
 
   @Prop({ required: false, default: 'SYSTEM' })
-  creator_type?: string; // SYSTEM, ADMIN, USER
+  creator_type?: string;
 
   @Prop({ required: false })
-  toeic_skill?: string; // DEDUCTION, INFERENCE, DETAIL, VOCABULARY, GRAMMAR
+  toeic_skill?: string;
 
   @Prop({ type: Object, default: {} })
   settings: Record<string, any>;
@@ -60,16 +60,16 @@ export class PracticeSet {
   avg_score: number;
 
   @Prop({ required: false, default: 'MEDIUM' })
-  difficulty_level?: string; // EASY, MEDIUM, HARD
+  difficulty_level?: string;
 
   @Prop({ required: false, default: 'B1' })
-  cefr_level?: string; // A1, A2, B1, B2, C1, C2
+  cefr_level?: string;
 
   @Prop({ required: false, default: 15 })
   estimated_minutes?: number;
 
   @Prop({ required: true, default: 'PUBLISHED', index: true })
-  visibility: string; // DRAFT, PUBLISHED, ARCHIVED
+  visibility: string;
 
   @Prop({ type: [String], default: [] })
   tags: string[];

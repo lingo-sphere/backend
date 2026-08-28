@@ -13,7 +13,7 @@ import { PassageType } from '@apps/exam-service/src/schemas/toeic-passage.schema
 export class ToeicQuestionOptionDto {
   @IsNotEmpty()
   @IsString()
-  key: string; // "A", "B", "C", "D"
+  key: string;
 
   @IsNotEmpty()
   @IsString()
@@ -31,7 +31,7 @@ export class CreateToeicQuestionDto {
 
   @IsNotEmpty({ message: 'part_number không được để trống' })
   @IsNumber()
-  part_number: number; // 1-7
+  part_number: number;
 
   @IsOptional()
   @IsString()
@@ -172,7 +172,7 @@ export class AddExamQuestionItemDto {
 
   @IsNotEmpty()
   @IsNumber()
-  question_number: number; // 1 - 200
+  question_number: number;
 
   @IsNotEmpty()
   @IsNumber()

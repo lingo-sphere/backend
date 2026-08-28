@@ -7,10 +7,6 @@ import { ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src'
 export class NotificationGatewayController {
   constructor(private readonly apiGatewayService: ApiGatewayService) {}
 
-  // =========================================================================
-  // 1. IN-APP NOTIFICATIONS
-  // =========================================================================
-
   @ResponseMessage('Lấy danh sách thông báo thành công')
   @Get('my')
   async getMyNotifications(
@@ -53,10 +49,6 @@ export class NotificationGatewayController {
     return this.apiGatewayService.forwardRequest('notification', 'PUT', `/notifications/my/${user.user_id}/read-all`, undefined, headers);
   }
 
-  // =========================================================================
-  // 2. USER NOTIFICATION PREFERENCES & QUIET HOURS
-  // =========================================================================
-
   @ResponseMessage('Lấy cài đặt thông báo của tôi thành công')
   @Get('preferences/my')
   async getMyPreferences(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -69,10 +61,6 @@ export class NotificationGatewayController {
     return this.apiGatewayService.forwardRequest('notification', 'PUT', `/notifications/preferences/my/${user.user_id}`, body, headers);
   }
 
-  // =========================================================================
-  // 3. DEVICE REGISTRATION FOR PUSH NOTIFICATIONS
-  // =========================================================================
-
   @ResponseMessage('Đăng ký thiết bị push token thành công')
   @Post('devices/register')
   async registerDevice(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -84,10 +72,6 @@ export class NotificationGatewayController {
   async unregisterDevice(@Param('deviceId') deviceId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('notification', 'DELETE', `/notifications/devices/${deviceId}/${user.user_id}`, undefined, headers);
   }
-
-  // =========================================================================
-  // 4. TEMPLATES & CAMPAIGNS (ADMIN)
-  // =========================================================================
 
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo template thông báo thành công')
@@ -111,10 +95,6 @@ export class NotificationGatewayController {
     const adminIdQuery = user ? `?adminId=${user.user_id}` : '';
     return this.apiGatewayService.forwardRequest('notification', 'POST', `/notifications/campaigns${adminIdQuery}`, body, headers);
   }
-
-  // =========================================================================
-  // 5. CRON TRIGGER (ADMIN)
-  // =========================================================================
 
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Kích hoạt gửi thông báo nhắc học thành công')

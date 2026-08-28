@@ -11,7 +11,7 @@ export class CreatePermissionDto {
 
   @IsNotEmpty({ message: 'Phương thức HTTP (method) không được để trống' })
   @IsString()
-  method: string; // GET, POST, PUT, DELETE, PATCH
+  method: string;
 
   @IsNotEmpty({ message: 'Phân hệ (module) không được để trống' })
   @IsString()

@@ -26,7 +26,7 @@ export class UserPracticeProfile {
   overall_accuracy: number;
 
   @Prop({ type: Object, default: {} })
-  skills: Record<string, any>; // { grammar: 85, vocabulary: 90, listening: 75, speaking: 70, writing: 80 }
+  skills: Record<string, any>;
 
   @Prop({ required: false, default: 'B1' })
   estimated_cefr?: string;

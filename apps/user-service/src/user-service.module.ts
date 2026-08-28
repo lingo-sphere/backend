@@ -8,7 +8,6 @@ import { USER_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
 import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
 
-// Schemas
 import { UserProfile, UserProfileSchema } from '@apps/user-service/src/schemas/user-profile.schema';
 import { UserGamification, UserGamificationSchema } from '@apps/user-service/src/schemas/user-gamification.schema';
 import { UserSetting, UserSettingSchema } from '@apps/user-service/src/schemas/user-setting.schema';

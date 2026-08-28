@@ -25,15 +25,14 @@ export class SubscriptionPlan {
   name_vi: string;
 
   @Prop({ required: true, unique: true, index: true })
-  slug: string; // free, basic, premium, premium_plus
+  slug: string;
 
   @Prop({ required: true, enum: PlanType, default: PlanType.FREE, index: true })
   plan_type: string;
 
   @Prop({ default: 0, index: true })
-  tier: number; // 0=free, 1=basic, 2=premium, 3=premium_plus
+  tier: number;
 
-  // Pricing
   @Prop({ default: 0 })
   price_monthly: number;
 
@@ -52,7 +51,6 @@ export class SubscriptionPlan {
   @Prop({ default: 'VND' })
   currency: string;
 
-  // ========== AI EVALUATION QUOTAS ==========
   @Prop({ default: 0 })
   ai_evaluation_quota_monthly: number;
 
@@ -62,7 +60,6 @@ export class SubscriptionPlan {
   @Prop({ default: false })
   ai_evaluation_unlimited: boolean;
 
-  // ========== AI TRANSLATION QUOTAS ==========
   @Prop({ default: 0 })
   ai_translation_quota_monthly: number;
 
@@ -72,7 +69,6 @@ export class SubscriptionPlan {
   @Prop({ default: false })
   ai_translation_unlimited: boolean;
 
-  // ========== AI CHAT/TUTOR QUOTAS ==========
   @Prop({ default: 0 })
   ai_chat_quota_monthly: number;
 
@@ -82,14 +78,12 @@ export class SubscriptionPlan {
   @Prop({ default: false })
   ai_chat_unlimited: boolean;
 
-  // ========== AI RAG QUOTAS ==========
   @Prop({ default: 0 })
   ai_rag_quota_monthly: number;
 
   @Prop({ default: false })
   ai_rag_unlimited: boolean;
 
-  // ========== CONTENT ACCESS LIMITS ==========
   @Prop({ default: 3 })
   max_flashcard_decks: number;
 
@@ -99,7 +93,6 @@ export class SubscriptionPlan {
   @Prop({ default: 100 })
   max_custom_vocabulary: number;
 
-  // ========== PREMIUM FEATURES ==========
   @Prop({ default: false, index: true })
   is_premium: boolean;
 
@@ -145,7 +138,6 @@ export class SubscriptionPlan {
   @Prop({ default: false })
   has_export_data: boolean;
 
-  // Subscription duration options
   @Prop({ default: true })
   allow_monthly: boolean;
 
@@ -161,7 +153,6 @@ export class SubscriptionPlan {
   @Prop({ default: false })
   allow_lifetime: boolean;
 
-  // Cost limits
   @Prop({ default: 0 })
   monthly_ai_cost_limit_usd: number;
 

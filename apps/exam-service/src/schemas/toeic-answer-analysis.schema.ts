@@ -35,7 +35,7 @@ export class ToeicAnswerAnalysis {
   part_number: number;
 
   @Prop({ required: true, default: 'WHY_WRONG' })
-  analysis_type: string; // WHY_CORRECT, WHY_WRONG, ERROR_CLASSIFICATION
+  analysis_type: string;
 
   @Prop({ required: false })
   why_correct: string;

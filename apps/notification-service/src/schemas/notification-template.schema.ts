@@ -18,34 +18,34 @@ export interface AbVariantItem {
 })
 export class NotificationTemplate {
   @Prop({ required: true, unique: true, index: true })
-  code: string; // e.g. STREAK_REMINDER_EVENING, INACTIVE_3_DAYS
+  code: string;
 
   @Prop({ required: true })
   name: string;
 
   @Prop({ required: true })
-  category: string; // PRACTICE, SYSTEM, MARKETING, ACCOUNT
+  category: string;
 
   @Prop({ required: false })
   description?: string;
 
   @Prop({ required: true })
-  title_template: string; // "Đừng để mất chuỗi {{streak}} ngày!"
+  title_template: string;
 
   @Prop({ required: true })
-  body_template: string; // "Bạn chỉ cần 5 phút để hoàn thành mục tiêu hôm nay."
+  body_template: string;
 
   @Prop({ required: false })
-  html_template?: string; // Dùng cho Email
+  html_template?: string;
 
   @Prop({ type: [String], default: [] })
-  variables: string[]; // ['name', 'streak_days', 'score']
+  variables: string[];
 
   @Prop({ type: Object, default: {} })
   example_data: Record<string, string | number>;
 
   @Prop({ type: [String], default: ['IN_APP'] })
-  default_channels: string[]; // IN_APP, PUSH, EMAIL, SMS
+  default_channels: string[];
 
   @Prop({ default: 'NORMAL' })
   default_priority: string;
@@ -60,7 +60,7 @@ export class NotificationTemplate {
   cron_expression?: string;
 
   @Prop({ required: false, default: 'IMMEDIATE' })
-  schedule_type?: string; // IMMEDIATE, SCHEDULED, RECURRING
+  schedule_type?: string;
 
   @Prop({ default: false })
   ab_test_enabled: boolean;

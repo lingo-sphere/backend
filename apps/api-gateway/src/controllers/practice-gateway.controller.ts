@@ -7,10 +7,6 @@ import { Public, ResponseMessage, Roles, User, UserRole, IUser } from '@libs/com
 export class PracticeGatewayController {
   constructor(private readonly apiGatewayService: ApiGatewayService) {}
 
-  // =========================================================================
-  // 1. PRACTICE SETS & QUESTIONS
-  // =========================================================================
-
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bộ luyện tập thành công')
   @Post('sets')
@@ -49,10 +45,6 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/sets/${setId}/questions`, undefined, headers);
   }
 
-  // =========================================================================
-  // 2. PRACTICE SESSIONS
-  // =========================================================================
-
   @ResponseMessage('Bắt đầu phiên luyện tập thành công')
   @Post('sessions/start')
   async startPracticeSession(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -69,10 +61,6 @@ export class PracticeGatewayController {
   ) {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/sessions/${sessionId}/submit/${user.user_id}`, body, headers);
   }
-
-  // =========================================================================
-  // 3. SPACED REPETITION (SRS)
-  // =========================================================================
 
   @ResponseMessage('Thêm mục vào lịch ôn tập ngắt quãng SRS thành công')
   @Post('srs/items')
@@ -92,10 +80,6 @@ export class PracticeGatewayController {
   async submitSrsReview(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/srs/review/${user.user_id}`, body, headers);
   }
-
-  // =========================================================================
-  // 4. LISTENING EXERCISES & DICTATION
-  // =========================================================================
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bài nghe luyện tập thành công')
@@ -133,10 +117,6 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/dictation/submit/${user.user_id}`, body, headers);
   }
 
-  // =========================================================================
-  // 5. SPEAKING EXERCISES & RECORDINGS
-  // =========================================================================
-
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bài luyện nói thành công')
   @Post('speaking/exercises')
@@ -165,10 +145,6 @@ export class PracticeGatewayController {
   async submitSpeakingAttempt(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/speaking/attempts/submit/${user.user_id}`, body, headers);
   }
-
-  // =========================================================================
-  // 6. WRITING EXERCISES & SUBMISSIONS
-  // =========================================================================
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bài luyện viết thành công')
@@ -199,10 +175,6 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/writing/submissions/submit/${user.user_id}`, body, headers);
   }
 
-  // =========================================================================
-  // 7. DAILY ENGLISH JOURNALING
-  // =========================================================================
-
   @Public()
   @ResponseMessage('Lấy chủ đề gợi ý nhật ký hôm nay thành công')
   @Get('writing/journal/daily-prompt')
@@ -222,10 +194,6 @@ export class PracticeGatewayController {
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/writing/journal/history/${user.user_id}${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
-
-  // =========================================================================
-  // 8. USER PRACTICE PROFILE
-  // =========================================================================
 
   @ResponseMessage('Lấy hồ sơ năng lực luyện tập thành công')
   @Get('profile/my')

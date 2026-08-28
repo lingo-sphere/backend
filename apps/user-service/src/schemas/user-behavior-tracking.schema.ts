@@ -14,7 +14,7 @@ export class UserBehaviorTracking {
   user_id: string;
 
   @Prop({ required: true, index: true })
-  event_type: string; // e.g. PRACTICE_START, PRACTICE_COMPLETE, LESSON_OPEN, VIDEO_WATCH, SEARCH, VOCAB_LOOKUP
+  event_type: string;
 
   @Prop({ type: Object, default: {} })
   event_data: Record<string, any>;
@@ -23,7 +23,7 @@ export class UserBehaviorTracking {
   session_duration_seconds: number;
 
   @Prop({ required: false, default: 'WEB' })
-  platform: string; // WEB, MOBILE_IOS, MOBILE_ANDROID
+  platform: string;
 
   @Prop({ required: false })
   device_type?: string;

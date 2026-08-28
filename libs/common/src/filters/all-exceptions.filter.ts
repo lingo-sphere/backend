@@ -55,7 +55,6 @@ export class AllExceptionsFilter implements ExceptionFilter {
       `[Trace: ${correlationId}] [${request.method}] ${request.url} - Status: ${status} - Error: ${JSON.stringify(message)}`,
     );
 
-    // ☁️ Tự động đẩy log lỗi lên Better Stack Cloud Dashboard
     this.betterStack.sendLog({
       level: status >= 500 ? 'error' : 'warn',
       message: `[${request.method}] ${request.url} ➔ Status ${status}: ${typeof message === 'object' ? JSON.stringify(message) : message}`,

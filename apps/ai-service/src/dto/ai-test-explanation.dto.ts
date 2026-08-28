@@ -30,7 +30,7 @@ export class ExplainTestErrorsDto {
 
   @IsString({ message: 'Loại bài test phải là chuỗi' })
   @IsOptional()
-  test_type?: string; // POST_MINI, FINAL_TEST, CHALLENGE_TEST
+  test_type?: string;
 
   @IsArray({ message: 'Danh sách câu hỏi sai phải là mảng' })
   @IsNotEmpty({ message: 'Danh sách câu hỏi sai không được để trống' })

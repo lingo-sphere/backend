@@ -14,10 +14,6 @@ export class NotificationServiceController {
     return this.notificationServiceService.getHello();
   }
 
-  // =========================================================================
-  // 1. IN-APP NOTIFICATIONS
-  // =========================================================================
-
   @Get('my/:userId')
   async getMyNotifications(
     @Param('userId') userId: string,
@@ -42,10 +38,6 @@ export class NotificationServiceController {
     return this.notificationServiceService.markAllAsRead(userId);
   }
 
-  // =========================================================================
-  // 2. USER PREFERENCES
-  // =========================================================================
-
   @Get('preferences/my/:userId')
   async getUserPreferences(@Param('userId') userId: string) {
     return this.notificationServiceService.getUserPreferences(userId);
@@ -56,10 +48,6 @@ export class NotificationServiceController {
     return this.notificationServiceService.updateUserPreferences(userId, dto);
   }
 
-  // =========================================================================
-  // 3. DEVICE REGISTRATION
-  // =========================================================================
-
   @Post('devices/register/:userId')
   async registerDevice(@Param('userId') userId: string, @Body() dto: RegisterDeviceDto) {
     return this.notificationServiceService.registerDevice(userId, dto);
@@ -69,10 +57,6 @@ export class NotificationServiceController {
   async unregisterDevice(@Param('userId') userId: string, @Param('deviceId') deviceId: string) {
     return this.notificationServiceService.unregisterDevice(userId, deviceId);
   }
-
-  // =========================================================================
-  // 4. TEMPLATES & CAMPAIGNS (ADMIN)
-  // =========================================================================
 
   @Post('templates')
   async createTemplate(@Body() dto: CreateNotificationTemplateDto, @Query('adminId') adminId?: string) {
@@ -89,13 +73,8 @@ export class NotificationServiceController {
     return this.notificationServiceService.createCampaign(dto, adminId);
   }
 
-  // =========================================================================
-  // 5. CRON TRIGGER
-  // =========================================================================
-
   @Post('cron/run-daily-reminders')
   async triggerDailyReminders() {
     return this.notificationServiceService.triggerDailyReminders();
   }
 }
-

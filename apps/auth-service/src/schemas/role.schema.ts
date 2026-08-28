@@ -12,7 +12,7 @@ export type RoleModel = SoftDeleteModel<RoleDocument>;
 })
 export class Role {
   @Prop({ required: true, unique: true, uppercase: true, trim: true, index: true })
-  name: string; // SUPER_ADMIN, ADMIN, INSTRUCTOR, STUDENT, CONTENT_CREATOR, etc.
+  name: string;
 
   @Prop({ required: false })
   description?: string;

@@ -11,10 +11,10 @@ export type StorageStatisticModel = SoftDeleteModel<StorageStatisticDocument>;
 })
 export class StorageStatistic {
   @Prop({ required: true, index: true })
-  date: string; // YYYY-MM-DD
+  date: string;
 
   @Prop({ required: true, default: 'DAILY' })
-  period_type: string; // DAILY, MONTHLY
+  period_type: string;
 
   @Prop({ default: 0 })
   total_files: number;

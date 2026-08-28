@@ -35,13 +35,13 @@ export class ReminderRule {
   reminder_type: string;
 
   @Prop({ required: true, default: 'TIME' })
-  trigger_type: string; // TIME, ACTION, CONDITION, SCHEDULE
+  trigger_type: string;
 
   @Prop({ type: Object, required: true })
-  conditions: Record<string, unknown>; // { time: '20:00', timezone: 'Asia/Ho_Chi_Minh' }
+  conditions: Record<string, unknown>;
 
   @Prop({ type: Object, required: true })
-  notification_data: Record<string, unknown>; // { title: 'Duy trì chuỗi Streak!', content: '...' }
+  notification_data: Record<string, unknown>;
 
   @Prop({ type: Object, default: {} })
   target_filters: Record<string, unknown>;
@@ -82,7 +82,7 @@ export class ReminderInstance {
   executed_at?: Date;
 
   @Prop({ default: 'PENDING', index: true })
-  status: string; // PENDING, EXECUTED, CANCELLED, FAILED
+  status: string;
 
   @Prop({ required: false })
   failure_reason?: string;

@@ -26,7 +26,7 @@ export class FlashcardDeck {
   creator_id?: string;
 
   @Prop({ default: 'SYSTEM' })
-  creator_type: string; // SYSTEM, USER, ADMIN
+  creator_type: string;
 
   @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'Topic', index: true })
   topic_id?: string;
@@ -44,7 +44,7 @@ export class FlashcardDeck {
   settings: Record<string, any>;
 
   @Prop({ default: 'PUBLIC', index: true })
-  visibility: string; // PUBLIC, PRIVATE, UNLISTED
+  visibility: string;
 
   @Prop({ default: 0 })
   card_count: number;

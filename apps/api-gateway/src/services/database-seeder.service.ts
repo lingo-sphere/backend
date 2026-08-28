@@ -40,7 +40,6 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
 
     this.logger.log('🔍 [DatabaseSeeder] Đang kiểm tra tính toàn vẹn dữ liệu trên toàn bộ Microservices...');
 
-    // 1. Kết nối và đếm số lượng bản ghi của các bảng cốt lõi
     const [authConn, userConn, courseConn, vocabConn, examConn] = await Promise.all([
       mongoose.createConnection(authUri).asPromise(),
       mongoose.createConnection(userUri).asPromise(),
@@ -102,7 +101,6 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
       this.logger.warn(`⚠️ [DatabaseSeeder] Phát hiện dữ liệu không đồng nhất: ${missingReason}`);
       this.logger.log('🔄 [DatabaseSeeder] Bắt đầu quy trình: XÓA SẠCH VÀ NẠP ĐỒNG BỘ LẠI TOÀN BỘ TỪ ĐẦU...');
 
-      // 2. Xóa sạch các collection cũ để bảo đảm tính toàn vẹn 100%
       await Promise.all([
         authConn.collection('auth_accounts').deleteMany({}),
         authConn.collection('permissions').deleteMany({}),
@@ -117,7 +115,6 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
         examConn.collection('toeic_exams').deleteMany({}),
       ]);
 
-      // 3. Nạp lại Auth DB
       this.logger.log('📦 [1/5] Nạp Auth DB (Permissions, Roles, Accounts)...');
       await authConn.collection('permissions').insertMany(
         INIT_PERMISSIONS.map((p) => ({
@@ -150,12 +147,10 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
         });
       }
 
-      // 4. Nạp User DB
       this.logger.log('📦 [2/5] Nạp User DB (Profiles, Gamifications)...');
       await userConn.collection('user_profiles').insertMany(INIT_USER_PROFILES);
       await userConn.collection('gamifications').insertMany(INIT_GAMIFICATIONS);
 
-      // 5. Nạp Course DB
       this.logger.log('📦 [3/5] Nạp Course DB (Courses, Modules, Lessons)...');
       await courseConn.collection('courses').insertMany(
         INIT_COURSES.map((c) => ({
@@ -164,7 +159,6 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
         }))
       );
 
-      // 6. Nạp Vocabulary DB
       this.logger.log('📦 [4/5] Nạp Vocabulary DB (Topics, Lexical Items, Flashcards, IPA)...');
       await vocabConn.collection('topics').insertMany(
         INIT_TOPICS.map((t) => ({
@@ -186,7 +180,6 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
       );
       await vocabConn.collection('ipa_sounds').insertMany(INIT_IPA_SOUNDS);
 
-      // 7. Nạp Exam DB
       this.logger.log('📦 [5/5] Nạp Exam DB (ETS 2024 TOEIC Official Tests)...');
       await examConn.collection('toeic_exams').insertMany(
         INIT_TOEIC_EXAMS.map((e) => ({

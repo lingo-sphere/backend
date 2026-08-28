@@ -27,10 +27,10 @@ export class SpacedRepetitionSchedule {
   user_id: string;
 
   @Prop({ required: true, enum: SrsContentType, default: SrsContentType.VOCABULARY, index: true })
-  content_type: string; // VOCABULARY, GRAMMAR, IPA
+  content_type: string;
 
   @Prop({ required: true, index: true })
-  content_id: string; // lexical_item_id, grammar_point_id, ipa_symbol_id
+  content_id: string;
 
   @Prop({ required: false, index: true })
   deck_id?: string;
@@ -42,7 +42,7 @@ export class SpacedRepetitionSchedule {
   due_at: Date;
 
   @Prop({ required: true, enum: SrsDueType, default: SrsDueType.NEW, index: true })
-  due_type: string; // NEW, LEARNING, REVIEW, RELEARNING
+  due_type: string;
 
   @Prop({ default: 1 })
   interval_days: number;
@@ -51,10 +51,10 @@ export class SpacedRepetitionSchedule {
   repetitions: number;
 
   @Prop({ default: 2.5 })
-  ease_factor: number; // Hệ số dễ theo thuật toán SuperMemo SM-2
+  ease_factor: number;
 
   @Prop({ default: 0 })
-  lapses: number; // Số lần quên
+  lapses: number;
 
   @Prop({ default: 0 })
   priority: number;
@@ -63,7 +63,7 @@ export class SpacedRepetitionSchedule {
   estimated_minutes: number;
 
   @Prop({ required: true, default: 'PENDING', index: true })
-  status: string; // PENDING, COMPLETED, SKIPPED
+  status: string;
 
   @Prop({ required: false })
   completed_at?: Date;

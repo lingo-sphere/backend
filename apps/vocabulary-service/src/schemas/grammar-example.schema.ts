@@ -20,7 +20,7 @@ export class GrammarExample {
   example_vi?: string;
 
   @Prop({ required: false })
-  example_type?: string; // POSITIVE, NEGATIVE, QUESTION
+  example_type?: string;
 
   @Prop({ required: false, default: 'MEDIUM' })
   difficulty_level?: string;

@@ -99,8 +99,6 @@ export class ProgressGatewayController {
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${user.user_id}`, undefined, headers);
   }
 
-  // ==================== TEACHER & AI ERROR EXPLANATION ====================
-
   @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
   @ResponseMessage('Lấy danh sách tiến độ toàn bộ học viên trong khóa học thành công')
   @Get('teacher/courses/:courseId/students')

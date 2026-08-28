@@ -8,6 +8,10 @@ export type CourseModel = SoftDeleteModel<CourseDocument>;
 export enum CourseCategory {
   TOEIC_2_SKILLS = 'TOEIC_2_SKILLS',
   TOEIC_4_SKILLS = 'TOEIC_4_SKILLS',
+  TOEIC_LISTENING = 'TOEIC_LISTENING',
+  TOEIC_READING = 'TOEIC_READING',
+  SPEAKING = 'SPEAKING',
+  WRITING = 'WRITING',
   GRAMMAR = 'GRAMMAR',
   VOCABULARY = 'VOCABULARY',
 }
@@ -67,7 +71,7 @@ export class Course {
   is_published: boolean;
 
   @Prop({ default: 'PUBLISHED', index: true })
-  approval_status: string; // DRAFT, PENDING_APPROVAL, PUBLISHED, REJECTED
+  approval_status: string;
 
   @Prop({ required: false })
   rejection_reason?: string;
@@ -76,10 +80,10 @@ export class Course {
   author_id: string;
 
   @Prop({ required: false })
-  pre_test_exam_id?: string; // Pre-test toàn khóa (2K hoặc 4K)
+  pre_test_exam_id?: string;
 
   @Prop({ required: false })
-  final_test_exam_id?: string; // Final-test tốt nghiệp toàn khóa
+  final_test_exam_id?: string;
 
   @Prop({ default: false })
   isDeleted?: boolean;

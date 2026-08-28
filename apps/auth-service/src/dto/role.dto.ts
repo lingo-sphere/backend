@@ -15,7 +15,7 @@ export class CreateRoleDto {
 
   @IsOptional()
   @IsArray()
-  permissions?: string[]; // Array of Permission ObjectIds
+  permissions?: string[];
 }
 
 export class UpdateRoleDto {

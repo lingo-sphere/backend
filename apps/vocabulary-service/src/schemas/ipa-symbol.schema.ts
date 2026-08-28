@@ -17,7 +17,7 @@ export enum IpaSymbolType {
 })
 export class IpaSymbol {
   @Prop({ required: true, unique: true, index: true })
-  symbol: string; // e.g. /i:/, /æ/, /θ/
+  symbol: string;
 
   @Prop({ required: true, enum: IpaSymbolType, default: IpaSymbolType.VOWEL, index: true })
   symbol_type: string;
@@ -29,10 +29,10 @@ export class IpaSymbol {
   description_vi?: string;
 
   @Prop({ required: true })
-  example_word: string; // e.g. "cat"
+  example_word: string;
 
   @Prop({ required: true })
-  example_word_ipa: string; // e.g. "/kæt/"
+  example_word_ipa: string;
 
   @Prop({ required: false })
   audio_media_id?: string;

@@ -22,7 +22,7 @@ export class ToeicExam {
   title: string;
 
   @Prop({ required: true, unique: true, index: true })
-  code: string; // VD: ETS_2024_TEST_01
+  code: string;
 
   @Prop({ required: false })
   description: string;
@@ -31,14 +31,13 @@ export class ToeicExam {
   exam_type: string;
 
   @Prop({ required: true, default: 'LR', index: true })
-  skills_enabled: string; // LR (2 skills), LRSW (4 skills)
+  skills_enabled: string;
 
-  // Phát hành & Loại đề
   @Prop({ required: false, default: 2024, index: true })
   release_year: number;
 
   @Prop({ required: false, default: 'ETS', index: true })
-  exam_series: string; // ETS, HACKER, IDP, LANGMASTER
+  exam_series: string;
 
   @Prop({ required: false, default: 'OFFICIAL' })
   exam_variant: string;
@@ -46,26 +45,23 @@ export class ToeicExam {
   @Prop({ default: true, index: true })
   is_official: boolean;
 
-  // Listening
   @Prop({ default: 100 })
   listening_question_count: number;
 
   @Prop({ default: 45 })
   listening_duration_minutes: number;
 
-  // Reading
   @Prop({ default: 100 })
   reading_question_count: number;
 
   @Prop({ default: 75 })
   reading_duration_minutes: number;
 
-  // Tổng hợp
   @Prop({ default: 200 })
   total_questions: number;
 
   @Prop({ default: 120 })
-  duration_minutes: number; // Tổng phút (Listening + Reading)
+  duration_minutes: number;
 
   @Prop({ required: false, default: 'MEDIUM' })
   difficulty_level: string;
@@ -73,14 +69,12 @@ export class ToeicExam {
   @Prop({ required: false, default: 750 })
   target_score: number;
 
-  // Scoring
   @Prop({ required: false, default: 'ETS_2024' })
   scoring_version: string;
 
   @Prop({ default: 500 })
   passing_score: number;
 
-  // Cấu hình thi
   @Prop({ default: false })
   is_shuffled: boolean;
 
@@ -94,13 +88,13 @@ export class ToeicExam {
   allow_retry: boolean;
 
   @Prop({ default: 0 })
-  max_attempts: number; // 0 = unlimited
+  max_attempts: number;
 
   @Prop({ required: false })
   thumbnail_url: string;
 
   @Prop({ required: true, default: 'PUBLISHED', index: true })
-  status: string; // DRAFT, APPROVED, PUBLISHED, ARCHIVED
+  status: string;
 
   @Prop({ default: false })
   is_published: boolean;

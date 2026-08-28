@@ -13,16 +13,16 @@ export class AiModel {
   model_name: string;
 
   @Prop({ required: true })
-  provider: string; // OLLAMA, OPENAI, ANTHROPIC, GOOGLE, etc.
+  provider: string;
 
   @Prop({ type: [String], required: true, default: ['TEXT'] })
-  capabilities: string[]; // TEXT, SPEECH, VISION, EMBEDDING, MULTIMODAL
+  capabilities: string[];
 
   @Prop({ type: Object, required: false, default: {} })
-  pricing: Record<string, any>; // { input_token_cost_usd, output_token_cost_usd }
+  pricing: Record<string, any>;
 
   @Prop({ type: Object, required: false, default: {} })
-  default_settings: Record<string, any>; // { temperature, max_tokens, top_p }
+  default_settings: Record<string, any>;
 
   @Prop({ required: false, default: 60 })
   rate_limit_per_minute: number;

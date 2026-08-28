@@ -26,13 +26,13 @@ export class ListeningExercise {
   domain: string;
 
   @Prop({ required: false, index: true })
-  toeic_part?: number; // 1-4
+  toeic_part?: number;
 
   @Prop({ required: true, index: true })
-  media_id: string; // Tham chiếu sang Media Service (Cloudflare R2)
+  media_id: string;
 
   @Prop({ required: true, default: 'AUDIO' })
-  media_type: string; // AUDIO, VIDEO
+  media_type: string;
 
   @Prop({ required: false, default: 0 })
   duration_seconds: number;
@@ -47,13 +47,13 @@ export class ListeningExercise {
   topic_id?: string;
 
   @Prop({ required: false, default: 'MEDIUM', index: true })
-  difficulty_level?: string; // EASY, MEDIUM, HARD
+  difficulty_level?: string;
 
   @Prop({ required: false, default: 'B1' })
   cefr_level?: string;
 
   @Prop({ type: [String], default: [] })
-  target_lexical_item_ids: string[]; // Từ vựng mục tiêu cần luyện trong bài nghe
+  target_lexical_item_ids: string[];
 
   @Prop({ default: 0 })
   total_attempts: number;
@@ -62,7 +62,7 @@ export class ListeningExercise {
   avg_score: number;
 
   @Prop({ required: true, default: 'PUBLISHED', index: true })
-  status: string; // DRAFT, PUBLISHED, ARCHIVED
+  status: string;
 
   @Prop({ required: false })
   creator_id?: string;

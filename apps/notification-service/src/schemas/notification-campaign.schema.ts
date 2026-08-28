@@ -20,7 +20,7 @@ export class NotificationCampaign {
   created_by?: string;
 
   @Prop({ required: true, default: 'BROADCAST', index: true })
-  campaign_type: string; // BROADCAST, SEGMENT, TRIGGERED, TRANSACTIONAL
+  campaign_type: string;
 
   @Prop({ required: false, default: 'MARKETING' })
   notification_category?: string;
@@ -44,7 +44,7 @@ export class NotificationCampaign {
   scheduled_at?: Date;
 
   @Prop({ required: true, default: 'DRAFT', index: true })
-  status: string; // DRAFT, READY, SENDING, COMPLETED, CANCELLED, FAILED
+  status: string;
 
   @Prop({ default: 0 })
   target_count: number;

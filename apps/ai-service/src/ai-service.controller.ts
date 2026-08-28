@@ -48,7 +48,6 @@ export class AiServiceController {
     };
   }
 
-  // ========== 1. EVALUATIONS (SPEAKING, WRITING, TOEIC) ==========
   @Post('evaluations/evaluate/:userId')
   async evaluateSubmission(@Param('userId') userId: string, @Body() dto: EvaluateSubmissionDto) {
     return this.evaluationService.evaluateSubmission(dto, userId);
@@ -69,7 +68,6 @@ export class AiServiceController {
     return this.evaluationService.generateQuizForTeacher(dto, userId);
   }
 
-
   @Get('evaluations/my/:userId')
   async getMyEvaluations(
     @Param('userId') userId: string,
@@ -79,7 +77,6 @@ export class AiServiceController {
     return this.evaluationService.getMyEvaluations(userId, Number(limit), Number(page));
   }
 
-  // ========== 2. RECOMMENDATIONS (SSOT) ==========
   @Post('recommendations/generate/:userId')
   async generateRecommendations(@Param('userId') userId: string, @Body() dto: GenerateRecommendationDto) {
     return this.recommendationService.generateRecommendations(userId, dto);
@@ -99,7 +96,6 @@ export class AiServiceController {
     return this.recommendationService.actionRecommendation(id, userId, dto);
   }
 
-  // ========== 3. TRANSLATION ==========
   @Post('translations/translate/:userId')
   async translateText(@Param('userId') userId: string, @Body() dto: TranslateTextDto) {
     return this.translationService.translateText(dto, userId);
@@ -110,7 +106,6 @@ export class AiServiceController {
     return this.translationService.getMyTranslations(userId);
   }
 
-  // ========== 4. CHAT TUTOR ==========
   @Post('chat/sessions/:userId')
   async createChatSession(@Param('userId') userId: string, @Body() dto: CreateChatSessionDto) {
     return this.chatService.createSession(dto, userId);
@@ -131,7 +126,6 @@ export class AiServiceController {
     return this.chatService.getSessionMessages(sessionId, userId);
   }
 
-  // ========== 5. LEARNING PROFILE & QUOTAS ==========
   @Get('learning-profile/my/:userId')
   async getMyLearningProfile(@Param('userId') userId: string) {
     return this.learningProfileService.getMyProfile(userId);
@@ -142,13 +136,11 @@ export class AiServiceController {
     return this.quotaService.getOrCreateUserQuota(userId);
   }
 
-  // ========== 6. FEEDBACK ==========
   @Post('feedback/:userId')
   async submitFeedback(@Param('userId') userId: string, @Body() dto: CreateAiFeedbackDto) {
     return this.aiServiceService.submitFeedback(dto, userId);
   }
 
-  // ========== 7. MODELS & PROMPTS MANAGEMENT ==========
   @Get('models')
   async getModels() {
     return this.aiServiceService.getModels();

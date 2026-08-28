@@ -3,7 +3,7 @@ import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 export class TrackBehaviorDto {
   @IsNotEmpty({ message: 'event_type không được để trống' })
   @IsString()
-  event_type: string; // e.g. PRACTICE_START, PRACTICE_COMPLETE, LESSON_OPEN, VIDEO_WATCH, SEARCH
+  event_type: string;
 
   @IsOptional()
   event_data?: Record<string, any>;
@@ -13,7 +13,7 @@ export class TrackBehaviorDto {
 
   @IsOptional()
   @IsString()
-  platform?: string; // WEB, MOBILE_IOS, MOBILE_ANDROID
+  platform?: string;
 
   @IsOptional()
   @IsString()

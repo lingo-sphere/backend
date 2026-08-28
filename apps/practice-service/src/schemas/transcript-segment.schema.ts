@@ -17,10 +17,10 @@ export class TranscriptSegment {
   segment_index: number;
 
   @Prop({ required: true })
-  start_time: number; // Giây bắt đầu
+  start_time: number;
 
   @Prop({ required: true })
-  end_time: number; // Giây kết thúc
+  end_time: number;
 
   @Prop({ required: true })
   text_en: string;
@@ -29,7 +29,7 @@ export class TranscriptSegment {
   text_vi?: string;
 
   @Prop({ required: false, default: 'SPEAKER_A' })
-  speaker?: string; // SPEAKER_A, SPEAKER_B, NARRATOR
+  speaker?: string;
 
   @Prop({ type: [String], default: [] })
   lexical_item_ids: string[];

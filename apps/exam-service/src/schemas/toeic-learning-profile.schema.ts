@@ -39,7 +39,7 @@ export class ToeicLearningProfile {
   avg_reading_score: number;
 
   @Prop({ required: false, default: 'IMPROVING' })
-  recent_trend: string; // IMPROVING, STABLE, DECLINING
+  recent_trend: string;
 
   @Prop({ required: false })
   last_test_date: Date;
@@ -65,7 +65,7 @@ export class ToeicProfilePart {
   user_id: string;
 
   @Prop({ required: true, index: true })
-  part_number: number; // 1 - 7
+  part_number: number;
 
   @Prop({ default: 0 })
   total_attempts: number;
@@ -104,7 +104,7 @@ export class ToeicProfileSkill {
   user_id: string;
 
   @Prop({ required: true, index: true })
-  skill_type: string; // VOCABULARY, GRAMMAR, LISTENING, READING, DETAIL, INFERENCE
+  skill_type: string;
 
   @Prop({ default: 0 })
   accuracy_percent: number;

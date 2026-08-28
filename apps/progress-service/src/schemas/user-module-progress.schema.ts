@@ -15,7 +15,7 @@ export enum ModuleProgressStatus {
 @Schema({ _id: false })
 export class ProgressionComparison {
   @Prop({ required: false })
-  previous_stage: string; // e.g. "Baseline" hoặc "Chương 1"
+  previous_stage: string;
 
   @Prop({ required: false, default: 0 })
   previous_score: number;
@@ -24,13 +24,13 @@ export class ProgressionComparison {
   current_score: number;
 
   @Prop({ required: true, default: 0 })
-  score_diff: number; // current_score - previous_score
+  score_diff: number;
 
   @Prop({ required: false, default: 0 })
   percentage_improvement: number;
 
   @Prop({ required: false })
-  comparison_note: string; // e.g. "Tiến bộ +50 điểm so với Chương 1"
+  comparison_note: string;
 }
 
 @Schema({
@@ -53,7 +53,6 @@ export class UserModuleProgress {
   @Prop({ required: true, enum: ModuleProgressStatus, default: ModuleProgressStatus.LOCKED, index: true })
   status: string;
 
-  // ========== CHALLENGE TEST (Đầu chương) ==========
   @Prop({ required: false })
   challenge_attempt_id?: string;
 
@@ -63,14 +62,12 @@ export class UserModuleProgress {
   @Prop({ default: false })
   is_passed_by_challenge: boolean;
 
-  // ========== POST-MINI TEST (Cuối chương) ==========
   @Prop({ required: false })
   post_mini_attempt_id?: string;
 
   @Prop({ default: 0 })
   post_mini_score: number;
 
-  // ========== SO SÁNH CUỐN CHIẾU TỪNG GIAI ĐOẠN ==========
   @Prop({ type: ProgressionComparison, required: false })
   progression_comparison?: ProgressionComparison;
 

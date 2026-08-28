@@ -15,6 +15,7 @@ import { StorageQuota, StorageQuotaModel } from '@apps/media-service/src/schemas
 import { PresignedUploadDto, UploadMediaDto } from '@apps/media-service/src/dto/upload-media.dto';
 import { CreateAudioPronunciationDto, GenerateTtsDto } from '@apps/media-service/src/dto/audio-pronunciation.dto';
 import { AddFilesToCollectionDto, CreateMediaCollectionDto } from '@apps/media-service/src/dto/media-collection.dto';
+import { VideoTranscoderService } from '@apps/media-service/src/video-transcoder.service';
 import { ValidateObjectId } from '@libs/common/src';
 
 @Injectable()
@@ -35,6 +36,7 @@ export class MediaServiceService {
     @InjectModel(MediaUsageLog.name) private readonly usageLogModel: MediaUsageLogModel,
     @InjectModel(StorageQuota.name) private readonly storageQuotaModel: StorageQuotaModel,
     private readonly configService: ConfigService,
+    private readonly videoTranscoderService: VideoTranscoderService,
   ) {
     const accountId = this.configService.getOrThrow<string>('r2.accountId');
     const accessKeyId = this.configService.getOrThrow<string>('r2.accessKeyId');
@@ -112,11 +114,15 @@ export class MediaServiceService {
     }
 
     const fileUrl = `${this.publicUrl}/${storageKey}`;
+    const initialQualities: Record<string, string> = {
+      '1080p': fileUrl,
+    };
 
     const mediaDoc = await this.mediaFileModel.create({
       filename: file.originalname,
       storage_key: storageKey,
       file_path: fileUrl,
+      qualities: initialQualities,
       mime_type: file.mimetype,
       file_size_bytes: file.size,
       media_owner_type: ownerType,
@@ -148,16 +154,65 @@ export class MediaServiceService {
       await this.updateUserQuotaUsage(userId, file.size, 1);
     }
 
+    // Trigger Non-blocking Background Transcoding Task for videos
+    if (file.mimetype.startsWith('video/')) {
+      const mediaId = mediaDoc._id.toString();
+      const baseKeyWithoutExt = storageKey.replace(/\.[^/.]+$/, '');
+      this.runBackgroundVideoTranscoding(mediaId, file.buffer, baseKeyWithoutExt);
+    }
+
     return {
       id: mediaDoc._id,
       filename: mediaDoc.filename,
       url: mediaDoc.file_path,
+      qualities: initialQualities,
       storage_key: mediaDoc.storage_key,
       mime_type: mediaDoc.mime_type,
       content_type: mediaDoc.content_type,
       file_size_bytes: mediaDoc.file_size_bytes,
       media_owner_type: mediaDoc.media_owner_type,
     };
+  }
+
+  private async runBackgroundVideoTranscoding(
+    mediaId: string,
+    fileBuffer: Buffer,
+    baseStorageKey: string,
+  ): Promise<void> {
+    try {
+      this.logger.log(`[VideoTranscode Background] Bắt đầu xử lý đa độ phân giải cho Media ID: ${mediaId}`);
+      const renditions = await this.videoTranscoderService.transcodeAllProfiles(fileBuffer);
+      const updatedQualities: Record<string, string> = {};
+
+      for (const rendition of renditions) {
+        const renditionKey = `${baseStorageKey}_${rendition.quality}.mp4`;
+        await this.s3Client.send(
+          new PutObjectCommand({
+            Bucket: this.bucketName,
+            Key: renditionKey,
+            Body: rendition.buffer,
+            ContentType: 'video/mp4',
+          }),
+        );
+        updatedQualities[rendition.quality] = `${this.publicUrl}/${renditionKey}`;
+      }
+
+      if (Object.keys(updatedQualities).length > 0) {
+        await this.mediaFileModel.findByIdAndUpdate(mediaId, {
+          $set: {
+            [`qualities.720p`]: updatedQualities['720p'],
+            [`qualities.480p`]: updatedQualities['480p'],
+            [`qualities.360p`]: updatedQualities['360p'],
+          },
+        });
+        this.logger.log(
+          `[VideoTranscode Background] Hoàn thành nén thành công Media ID: ${mediaId} (${Object.keys(updatedQualities).join(', ')})`,
+        );
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error(`[VideoTranscode Background Error] Media ID: ${mediaId}, Lỗi: ${msg}`);
+    }
   }
 
   async getPresignedUploadUrl(dto: PresignedUploadDto, userId?: string) {

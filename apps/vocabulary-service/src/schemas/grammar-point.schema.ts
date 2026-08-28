@@ -59,7 +59,7 @@ export class GrammarPoint {
   rule_vi?: string;
 
   @Prop({ required: false })
-  structure_form?: string; // e.g. "S + have/has + V3/V-ed"
+  structure_form?: string;
 
   @Prop({ required: false })
   usage_notes?: string;
@@ -74,7 +74,7 @@ export class GrammarPoint {
   related_grammar_ids: string[];
 
   @Prop({ default: 0.8 })
-  toeic_relevance: number; // Tầm quan trọng trong đề thi TOEIC
+  toeic_relevance: number;
 
   @Prop({ default: 0 })
   practice_count: number;

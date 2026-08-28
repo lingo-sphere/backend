@@ -26,16 +26,16 @@ export class CourseModule {
   is_free_preview: boolean;
 
   @Prop({ required: false })
-  challenge_test_exam_id?: string; // Đề thi Challenge Test đầu chương
+  challenge_test_exam_id?: string;
 
   @Prop({ default: 80 })
-  challenge_passing_score: number; // Điểm tối thiểu để pass chương
+  challenge_passing_score: number;
 
   @Prop({ required: false })
-  post_mini_test_exam_id?: string; // Đề thi Post-mini Test cuối chương
+  post_mini_test_exam_id?: string;
 
   @Prop({ default: 60 })
-  post_mini_passing_score: number; // Điểm tối thiểu hoàn thành Post-mini test
+  post_mini_passing_score: number;
 
   @Prop({ default: false })
   isDeleted?: boolean;

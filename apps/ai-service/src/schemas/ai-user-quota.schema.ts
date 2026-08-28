@@ -14,7 +14,6 @@ export class AiUserQuota {
   @Prop({ required: true, unique: true, index: true })
   user_id: string;
 
-  // Subscription snapshot (sync từ User Service)
   @Prop({ required: false })
   subscription_plan_id: string;
 
@@ -28,9 +27,8 @@ export class AiUserQuota {
   is_premium: boolean;
 
   @Prop({ required: false, default: 'FREE', index: true })
-  plan_type: string; // FREE, BASIC, PREMIUM, PREMIUM_PLUS, ENTERPRISE
+  plan_type: string;
 
-  // Feature flags
   @Prop({ default: true })
   has_ai_evaluation: boolean;
 
@@ -49,7 +47,6 @@ export class AiUserQuota {
   @Prop({ default: false })
   has_full_access: boolean;
 
-  // ========== EVALUATION QUOTAS ==========
   @Prop({ default: 10 })
   evaluation_quota_monthly: number;
 
@@ -65,7 +62,6 @@ export class AiUserQuota {
   @Prop({ default: false })
   evaluation_unlimited: boolean;
 
-  // ========== TRANSLATION QUOTAS ==========
   @Prop({ default: 50 })
   translation_quota_monthly: number;
 
@@ -81,7 +77,6 @@ export class AiUserQuota {
   @Prop({ default: false })
   translation_unlimited: boolean;
 
-  // ========== CHAT/TUTOR QUOTAS ==========
   @Prop({ default: 20 })
   chat_quota_monthly: number;
 
@@ -94,7 +89,6 @@ export class AiUserQuota {
   @Prop({ default: false })
   chat_unlimited: boolean;
 
-  // ========== COST TRACKING ==========
   @Prop({ default: 5.0 })
   monthly_cost_limit_usd: number;
 
@@ -107,7 +101,6 @@ export class AiUserQuota {
   @Prop({ default: 0 })
   overage_rate_usd_per_token: number;
 
-  // ========== RAG QUOTAS ==========
   @Prop({ default: 50 })
   rag_quota_monthly: number;
 
@@ -117,17 +110,15 @@ export class AiUserQuota {
   @Prop({ default: false })
   rag_unlimited: boolean;
 
-  // ========== STATUS & LIMITS ==========
   @Prop({ default: false, index: true })
   is_limited: boolean;
 
   @Prop({ required: false })
-  limit_reason: string; // QUOTA_EXCEEDED, PLAN_EXPIRED, BILLING_FAILED, NOT_PREMIUM
+  limit_reason: string;
 
   @Prop({ default: false })
   is_suspended: boolean;
 
-  // ========== RESET TRACKING ==========
   @Prop({ required: false })
   last_reset_at: Date;
 
@@ -143,7 +134,6 @@ export class AiUserQuota {
   @Prop({ required: false })
   quota_period_end: Date;
 
-  // ========== SYNC METADATA ==========
   @Prop({ default: () => new Date() })
   last_synced_at: Date;
 
@@ -151,7 +141,7 @@ export class AiUserQuota {
   sync_source: string;
 
   @Prop({ default: 'SYNCED' })
-  sync_status: string; // SYNCED, PENDING, FAILED
+  sync_status: string;
 
   @Prop({ required: false })
   sync_error: string;
@@ -187,7 +177,7 @@ export class AiPremiumAccessLog {
   subscription_plan_id: string;
 
   @Prop({ required: true, index: true })
-  feature_type: string; // EVALUATION, TRANSLATION, CHAT, TUTOR, RAG
+  feature_type: string;
 
   @Prop({ required: true })
   feature_name: string;
@@ -196,7 +186,7 @@ export class AiPremiumAccessLog {
   access_granted: boolean;
 
   @Prop({ required: false })
-  denial_reason: string; // NOT_PREMIUM, QUOTA_EXCEEDED, FEATURE_DISABLED
+  denial_reason: string;
 
   @Prop({ default: 0 })
   quota_remaining: number;
@@ -205,7 +195,7 @@ export class AiPremiumAccessLog {
   quota_used: number;
 
   @Prop({ required: false })
-  source_service: string; // PRACTICE, EXAM, VOCABULARY, COURSE, DIRECT
+  source_service: string;
 
   @Prop({ required: false })
   source_id: string;
@@ -235,13 +225,13 @@ export class AiQuotaAlert {
   plan_type: string;
 
   @Prop({ required: true, index: true })
-  feature_type: string; // EVALUATION, TRANSLATION, CHAT
+  feature_type: string;
 
   @Prop({ required: true, index: true })
-  alert_type: string; // QUOTA_WARNING, QUOTA_CRITICAL, QUOTA_EXCEEDED
+  alert_type: string;
 
   @Prop({ required: true })
-  threshold_percent: number; // 80, 90, 100
+  threshold_percent: number;
 
   @Prop({ default: 0 })
   quota_limit: number;
@@ -259,10 +249,10 @@ export class AiQuotaAlert {
   notification_sent_at: Date;
 
   @Prop({ default: 'IN_APP' })
-  notification_channel: string; // EMAIL, PUSH, IN_APP
+  notification_channel: string;
 
   @Prop({ required: false })
-  user_action: string; // UPGRADED, IGNORED, PURCHASED_ADDON
+  user_action: string;
 
   @Prop({ required: false })
   user_action_at: Date;

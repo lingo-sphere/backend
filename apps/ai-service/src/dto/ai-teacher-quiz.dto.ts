@@ -7,7 +7,7 @@ export class GenerateQuizForTeacherDto {
 
   @IsString({ message: 'Trình độ CEFR phải là chuỗi' })
   @IsOptional()
-  cefr_level?: string; // A1, A2, B1, B2, C1, TOEIC_500, TOEIC_750
+  cefr_level?: string;
 
   @IsInt({ message: 'Số lượng câu hỏi phải là số nguyên' })
   @Min(1, { message: 'Tối thiểu 1 câu hỏi' })
@@ -17,5 +17,5 @@ export class GenerateQuizForTeacherDto {
 
   @IsString({ message: 'Dạng bài phải là chuỗi' })
   @IsOptional()
-  quiz_type?: string; // READING_COMPREHENSION, VOCABULARY_IN_CONTEXT, GRAMMAR_FOCUS
+  quiz_type?: string;
 }

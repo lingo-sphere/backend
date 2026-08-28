@@ -30,16 +30,16 @@ export class UserNote {
   content: string;
 
   @Prop({ required: true, enum: NoteTargetType, index: true })
-  target_type: string; // VOCABULARY, GRAMMAR, IPA, PRACTICE_QUESTION, LISTENING_SEGMENT, SPEAKING_EXERCISE, WRITING_EXERCISE
+  target_type: string;
 
   @Prop({ required: true, index: true })
-  target_id: string; // ID đối tượng bên Vocabulary, Practice, Exam
+  target_id: string;
 
   @Prop({ default: false, index: true })
   is_pinned: boolean;
 
   @Prop({ required: true, default: 'ACTIVE', index: true })
-  status: string; // ACTIVE, ARCHIVED, DELETED
+  status: string;
 
   @Prop({ default: false })
   isDeleted?: boolean;

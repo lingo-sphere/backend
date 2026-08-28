@@ -19,11 +19,9 @@ export class UserNotificationPreference {
   @Prop({ default: false })
   marketing_enabled: boolean;
 
-  // Toggle theo category (AUTH, SUBSCRIPTION, VOCABULARY, PRACTICE, EXAM, COURSE, AI, GAMIFICATION)
   @Prop({ type: Object, default: {} })
   category_settings: Record<string, boolean>;
 
-  // Giờ yên tĩnh (Quiet Hours)
   @Prop({ default: false })
   quiet_hours_enabled: boolean;
 
@@ -46,7 +44,7 @@ export class UserNotificationPreference {
   email_enabled: boolean;
 
   @Prop({ default: 'INSTANT' })
-  email_frequency: string; // INSTANT, DAILY_DIGEST, WEEKLY_DIGEST
+  email_frequency: string;
 
   @Prop({ default: false })
   sms_enabled: boolean;

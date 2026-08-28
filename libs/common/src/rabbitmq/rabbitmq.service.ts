@@ -43,7 +43,6 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
       this.connection.on('error', () => this.handleDisconnect());
       this.connection.on('close', () => this.handleDisconnect());
 
-      // Tự động khôi phục toàn bộ Consumer & kích hoạt Outbox bắn bù
       for (const [queue, handler] of this.consumers.entries()) {
         await this.bindConsumer(queue, handler);
       }
@@ -62,7 +61,7 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
 
     if (!this.reconnectTimer) {
       const delay = this.reconnectDelay;
-      this.reconnectDelay = Math.min(this.reconnectDelay * 2, 30000); // 2s -> 4s -> 8s -> ... -> 30s
+      this.reconnectDelay = Math.min(this.reconnectDelay * 2, 30000);
       this.reconnectTimer = setTimeout(async () => {
         this.reconnectTimer = null;
         await this.connect();
@@ -74,9 +73,6 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
     return !!(this.connection && this.channel);
   }
 
-  /**
-   * Publish tin nhắn tới Direct Queue hoặc Exchange Topic
-   */
   async publish<T = unknown>(
     queueOrExchange: string,
     messageOrRoutingKey: T | string,

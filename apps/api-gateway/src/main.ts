@@ -3,7 +3,7 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
 import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import * as cookieParser from 'cookie-parser';
+import cookieParser from 'cookie-parser';
 import { join } from 'path';
 import { ApiGatewayModule } from '@apps/api-gateway/src/api-gateway.module';
 import { API_GATEWAY_ENV, validateEnv } from '@libs/config/src/env.validator';
@@ -24,7 +24,6 @@ async function bootstrap() {
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
   });
 
-  // Configure EJS view engine
   app.setBaseViewsDir([
     join(process.cwd(), 'apps', 'api-gateway', 'views'),
     join(__dirname, '..', '..', '..', 'apps', 'api-gateway', 'views'),
@@ -42,7 +41,6 @@ async function bootstrap() {
   app.useGlobalInterceptors(new TransformInterceptor(reflector));
   app.useGlobalFilters(new AllExceptionsFilter());
 
-  // Configure Swagger OpenAPI Documentation
   const swaggerConfig = new DocumentBuilder()
     .setTitle('LingoSphere Microservices API Gateway')
     .setDescription('Tài liệu API hệ thống LingoSphere Backend Microservices')

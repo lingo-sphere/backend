@@ -8,10 +8,6 @@ import { CreateToeicPartDto } from '@apps/exam-service/src/dto/toeic-part.dto';
 export class ExamServiceController {
   constructor(private readonly examServiceService: ExamServiceService) {}
 
-  // =========================================================================
-  // 1. EXAM MANAGEMENT
-  // =========================================================================
-
   @Post()
   async createExam(@Body() dto: CreateToeicExamDto) {
     return this.examServiceService.createExam(dto);
@@ -67,10 +63,6 @@ export class ExamServiceController {
     return this.examServiceService.deleteExam(id);
   }
 
-  // =========================================================================
-  // 2. EXAM ATTEMPTS & TAKING
-  // =========================================================================
-
   @Post(':id/start/:userId')
   async startExamAttempt(
     @Param('id') id: string,
@@ -96,10 +88,6 @@ export class ExamServiceController {
   ) {
     return this.examServiceService.getAttemptResult(attemptId, userId);
   }
-
-  // =========================================================================
-  // 3. LEARNING PROFILE
-  // =========================================================================
 
   @Get('profile/my/:userId')
   async getMyLearningProfile(@Param('userId') userId: string) {

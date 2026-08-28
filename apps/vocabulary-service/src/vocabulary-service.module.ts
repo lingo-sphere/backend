@@ -8,7 +8,6 @@ import { VOCABULARY_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
 import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
 
-// Schemas
 import { LexicalItem, LexicalItemSchema } from '@apps/vocabulary-service/src/schemas/lexical-item.schema';
 import { Meaning, MeaningSchema } from '@apps/vocabulary-service/src/schemas/meaning.schema';
 import { ExampleSentence, ExampleSentenceSchema } from '@apps/vocabulary-service/src/schemas/example-sentence.schema';

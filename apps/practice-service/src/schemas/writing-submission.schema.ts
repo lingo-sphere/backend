@@ -31,7 +31,6 @@ export class WritingSubmission {
   @Prop({ default: false })
   is_draft: boolean;
 
-  // AI Evaluation
   @Prop({ type: Object, default: {} })
   ai_evaluation: Record<string, any>;
 
@@ -59,7 +58,6 @@ export class WritingSubmission {
   @Prop({ default: 0 })
   keyword_score: number;
 
-  // Self check cho BASIC
   @Prop({ required: false })
   is_correct?: boolean;
 
@@ -76,7 +74,7 @@ export class WritingSubmission {
   domain: string;
 
   @Prop({ required: true, default: 'COMPLETED', index: true })
-  status: string; // IN_PROGRESS, COMPLETED, EXPIRED
+  status: string;
 
   @Prop({ default: () => new Date() })
   submitted_at: Date;

@@ -14,10 +14,10 @@ export class AdminNotification {
   admin_id: string;
 
   @Prop({ required: true, default: 'SUPER_ADMIN', index: true })
-  admin_role: string; // SUPER_ADMIN, CONTENT_ADMIN, SUPPORT_ADMIN
+  admin_role: string;
 
   @Prop({ required: true, index: true })
-  category: string; // USER_REPORT, CONTENT_FLAG, PAYMENT, SYSTEM, SECURITY
+  category: string;
 
   @Prop({ required: true })
   title: string;
@@ -38,7 +38,7 @@ export class AdminNotification {
   priority: string;
 
   @Prop({ required: true, default: 'UNREAD', index: true })
-  status: string; // UNREAD, READ, RESOLVED, DISMISSED
+  status: string;
 
   @Prop({ required: false })
   read_at?: Date;

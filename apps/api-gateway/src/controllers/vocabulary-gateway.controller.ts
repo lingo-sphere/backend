@@ -14,10 +14,6 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', '/vocabulary/hello', undefined, headers);
   }
 
-  // =========================================================================
-  // 1. LEXICAL ITEMS & SEARCH
-  // =========================================================================
-
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo từ vựng thành công')
   @Post('lexical-items')
@@ -41,10 +37,6 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/lexical-items/${id}`, undefined, headers);
   }
 
-  // =========================================================================
-  // 2. IPA SYMBOLS
-  // =========================================================================
-
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo ký hiệu IPA thành công')
   @Post('ipa-symbols')
@@ -66,10 +58,6 @@ export class VocabularyGatewayController {
   async getIpaSymbolById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/ipa-symbols/${id}`, undefined, headers);
   }
-
-  // =========================================================================
-  // 3. TOPICS
-  // =========================================================================
 
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo chủ đề thành công')
@@ -93,10 +81,6 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/topics/${id}`, undefined, headers);
   }
 
-  // =========================================================================
-  // 4. GRAMMAR POINTS
-  // =========================================================================
-
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo chủ điểm ngữ pháp thành công')
   @Post('grammar-points')
@@ -118,10 +102,6 @@ export class VocabularyGatewayController {
   async getGrammarPointById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/grammar-points/${id}`, undefined, headers);
   }
-
-  // =========================================================================
-  // 5. FLASHCARD DECKS & CARDS
-  // =========================================================================
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bộ thẻ Flashcard thành công')
@@ -185,10 +165,6 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/flashcards/enrollments/my/${user.user_id}`, undefined, headers);
   }
 
-  // =========================================================================
-  // 6. PROGRESS & REVIEW SESSIONS
-  // =========================================================================
-
   @ResponseMessage('Bắt đầu phiên ôn tập Flashcard thành công')
   @Post('reviews/start')
   async startReviewSession(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -212,10 +188,6 @@ export class VocabularyGatewayController {
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/progress/my/${user.user_id}${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
-
-  // =========================================================================
-  // 7. USER LEARNING SETTINGS
-  // =========================================================================
 
   @ResponseMessage('Lấy cài đặt học từ vựng thành công')
   @Get('settings')

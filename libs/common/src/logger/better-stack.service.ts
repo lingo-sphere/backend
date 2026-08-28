@@ -28,9 +28,6 @@ export class BetterStackService {
     }
   }
 
-  /**
-   * Bắn log lên Better Stack Cloud (Chạy nền không block bất kỳ request nào)
-   */
   sendLog(payload: LogPayload) {
     if (!this.isEnabled || !this.host || !this.token) return;
 
