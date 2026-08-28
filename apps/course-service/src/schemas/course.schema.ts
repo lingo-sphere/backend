@@ -8,6 +8,10 @@ export type CourseModel = SoftDeleteModel<CourseDocument>;
 export enum CourseCategory {
   TOEIC_2_SKILLS = 'TOEIC_2_SKILLS',
   TOEIC_4_SKILLS = 'TOEIC_4_SKILLS',
+  TOEIC_LISTENING = 'TOEIC_LISTENING',
+  TOEIC_READING = 'TOEIC_READING',
+  SPEAKING = 'SPEAKING',
+  WRITING = 'WRITING',
   GRAMMAR = 'GRAMMAR',
   VOCABULARY = 'VOCABULARY',
 }

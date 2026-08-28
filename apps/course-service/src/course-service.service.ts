@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
 import { Course, CourseCategory, CourseModel, SkillType } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleModel } from '@apps/course-service/src/schemas/course-module.schema';
 import { CourseLesson, CourseLessonModel, LessonType } from '@apps/course-service/src/schemas/course-lesson.schema';
@@ -39,17 +40,65 @@ export class CourseServiceService {
     if (!courseSkills || courseSkills.length === 0) {
       if (category === CourseCategory.TOEIC_4_SKILLS) {
         courseSkills = [SkillType.LISTENING, SkillType.SPEAKING, SkillType.READING, SkillType.WRITING];
+      } else if (category === CourseCategory.TOEIC_LISTENING) {
+        courseSkills = [SkillType.LISTENING];
+      } else if (category === CourseCategory.TOEIC_READING) {
+        courseSkills = [SkillType.READING];
+      } else if (category === CourseCategory.SPEAKING) {
+        courseSkills = [SkillType.SPEAKING];
+      } else if (category === CourseCategory.WRITING) {
+        courseSkills = [SkillType.WRITING];
       } else {
         courseSkills = [SkillType.LISTENING, SkillType.READING];
       }
     }
 
-    return this.courseModel.create({
+    const course = await this.courseModel.create({
       ...dto,
       skills: courseSkills,
       author_id: authorId,
-      is_published: false,
+      is_published: dto.is_published ?? true,
+      approval_status: 'PUBLISHED',
     });
+
+    const modulesPayload = (dto as unknown as { modules?: Array<Record<string, unknown>> }).modules;
+    if (Array.isArray(modulesPayload) && modulesPayload.length > 0) {
+      let totalLessons = 0;
+      for (let mIdx = 0; mIdx < modulesPayload.length; mIdx++) {
+        const modData = modulesPayload[mIdx];
+        const createdModule = await this.courseModuleModel.create({
+          course_id: course._id.toString(),
+          title: String(modData.title || `Chương ${mIdx + 1}`),
+          description: String(modData.description || ''),
+          order_index: Number(modData.module_order || mIdx + 1),
+          is_free_preview: Boolean(modData.is_free_preview || false),
+        });
+
+        const lessonsPayload = modData.lessons as Array<Record<string, unknown>> | undefined;
+        if (Array.isArray(lessonsPayload) && lessonsPayload.length > 0) {
+          totalLessons += lessonsPayload.length;
+          for (let lIdx = 0; lIdx < lessonsPayload.length; lIdx++) {
+            const lesData = lessonsPayload[lIdx];
+            await this.courseLessonModel.create({
+              course_id: course._id.toString(),
+              module_id: createdModule._id.toString(),
+              title: String(lesData.title || `Bài ${lIdx + 1}`),
+              lesson_type: 'VIDEO',
+              video_url: String(lesData.video_url || ''),
+              content_html: String(lesData.content || ''),
+              duration_seconds: (Number(lesData.duration_minutes) || 10) * 60,
+              order_index: Number(lesData.lesson_order || lIdx + 1),
+            });
+          }
+        }
+      }
+
+      course.total_modules = modulesPayload.length;
+      course.total_lessons = totalLessons;
+      await course.save();
+    }
+
+    return course;
   }
 
   async getAllCourses(category?: string, targetScore?: number, approvalStatus?: string) {
@@ -186,21 +235,38 @@ export class CourseServiceService {
     };
   }
 
-  @ValidateObjectId()
   async getCourseById(id: string) {
-    const course = await this.courseModel.findById(id);
+    let course = null;
+    if (Types.ObjectId.isValid(id)) {
+      course = await this.courseModel.findById(id);
+    }
     if (!course) {
-      throw new NotFoundException(`Không tìm thấy khóa học cho ID: ${id}`);
+      course = await this.courseModel.findOne({ slug: id });
+    }
+    if (!course) {
+      throw new NotFoundException(`Không tìm thấy khóa học cho ID hoặc Slug: ${id}`);
     }
 
-    return this.getCourseCurriculum(id);
+    return this.getCourseCurriculum(course._id.toString());
   }
 
-  @ValidateObjectId()
   async updateCourse(id: string, dto: UpdateCourseDto) {
+    let course = null;
+    if (Types.ObjectId.isValid(id)) {
+      course = await this.courseModel.findById(id);
+    }
+    if (!course) {
+      course = await this.courseModel.findOne({ slug: id });
+    }
+    if (!course) {
+      throw new NotFoundException(`Không tìm thấy khóa học cho ID hoặc Slug: ${id}`);
+    }
+
     const { title, description, thumbnail_url, category, skills, level, price, pre_test_exam_id, final_test_exam_id } = dto;
+    const courseId = course._id.toString();
+
     const updated = await this.courseModel.findByIdAndUpdate(
-      id,
+      courseId,
       {
         $set: {
           title,
@@ -216,10 +282,51 @@ export class CourseServiceService {
       },
       { new: true },
     );
-    if (!updated) {
-      throw new NotFoundException(`Không tìm thấy khóa học cho ID: ${id}`);
+
+    const modulesPayload = (dto as unknown as { modules?: Array<Record<string, unknown>> }).modules;
+    if (Array.isArray(modulesPayload) && modulesPayload.length > 0) {
+      // Re-sync modules & lessons
+      await this.courseModuleModel.deleteMany({ course_id: courseId });
+      await this.courseLessonModel.deleteMany({ course_id: courseId });
+
+      let totalLessons = 0;
+      for (let mIdx = 0; mIdx < modulesPayload.length; mIdx++) {
+        const modData = modulesPayload[mIdx];
+        const createdModule = await this.courseModuleModel.create({
+          course_id: courseId,
+          title: String(modData.title || `Chương ${mIdx + 1}`),
+          description: String(modData.description || ''),
+          order_index: Number(modData.module_order || mIdx + 1),
+          is_free_preview: Boolean(modData.is_free_preview || false),
+        });
+
+        const lessonsPayload = modData.lessons as Array<Record<string, unknown>> | undefined;
+        if (Array.isArray(lessonsPayload) && lessonsPayload.length > 0) {
+          totalLessons += lessonsPayload.length;
+          for (let lIdx = 0; lIdx < lessonsPayload.length; lIdx++) {
+            const lesData = lessonsPayload[lIdx];
+            await this.courseLessonModel.create({
+              course_id: courseId,
+              module_id: createdModule._id.toString(),
+              title: String(lesData.title || `Bài ${lIdx + 1}`),
+              lesson_type: 'VIDEO',
+              video_url: String(lesData.video_url || ''),
+              content_html: String(lesData.content || ''),
+              duration_seconds: (Number(lesData.duration_minutes) || 10) * 60,
+              order_index: Number(lesData.lesson_order || lIdx + 1),
+            });
+          }
+        }
+      }
+
+      if (updated) {
+        updated.total_modules = modulesPayload.length;
+        updated.total_lessons = totalLessons;
+        await updated.save();
+      }
     }
-    await this.redisService.del(`course:curriculum:${id}`);
+
+    await this.redisService.del(`course:curriculum:${courseId}`);
     return updated;
   }
 
