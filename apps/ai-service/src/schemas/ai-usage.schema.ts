@@ -16,7 +16,6 @@ export class AiUsageLog {
   @Prop({ required: true })
   request_id: string;
 
-  // Premium tracking
   @Prop({ default: false, index: true })
   is_premium_at_time: boolean;
 
@@ -24,13 +23,13 @@ export class AiUsageLog {
   plan_type_at_time: string;
 
   @Prop({ required: true, index: true })
-  service_type: string; // PRACTICE, EXAM, VOCABULARY, CHAT, TRANSLATION, TUTOR
+  service_type: string;
 
   @Prop({ required: false })
   model_id: string;
 
   @Prop({ required: false })
-  provider: string; // OLLAMA, OPENAI
+  provider: string;
 
   @Prop({ required: false })
   request_prompt: string;
@@ -60,7 +59,7 @@ export class AiUsageLog {
   cache_hit: boolean;
 
   @Prop({ required: true, default: 'SUCCESS' })
-  status: string; // SUCCESS, FAILED
+  status: string;
 
   @Prop({ required: false })
   error_code: string;
@@ -90,7 +89,7 @@ export class AiUsageSummary {
   date: Date;
 
   @Prop({ required: true, default: 'DAILY', index: true })
-  period_type: string; // DAILY, HOURLY
+  period_type: string;
 
   @Prop({ type: Object, default: {} })
   by_service: Record<string, any>;

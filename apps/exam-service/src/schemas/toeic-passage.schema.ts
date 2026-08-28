@@ -52,10 +52,10 @@ export class ToeicPassage {
   difficulty_level: string;
 
   @Prop({ type: Object, default: {} })
-  metadata: Record<string, any>; // speaker_count, gender, setting
+  metadata: Record<string, any>;
 
   @Prop({ required: true, default: 'PUBLISHED', index: true })
-  status: string; // DRAFT, PUBLISHED, ARCHIVED
+  status: string;
 
   @Prop({ required: false })
   source_info: string;

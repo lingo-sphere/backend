@@ -21,10 +21,6 @@ export class UserServiceController {
     return this.userServiceService.getHello();
   }
 
-  // =========================================================================
-  // 1. PROFILE & SETTINGS
-  // =========================================================================
-
   @Post('profile/:userId')
   async createProfile(@Param('userId') userId: string, @Body() dto: CreateUserProfileDto) {
     return this.userServiceService.createProfile({ ...dto, user_id: userId });
@@ -50,10 +46,6 @@ export class UserServiceController {
     return this.userServiceService.updateSettings(userId, dto);
   }
 
-  // =========================================================================
-  // 2. GAMIFICATION & LEADERBOARD
-  // =========================================================================
-
   @Get('gamification/:userId')
   async getGamification(@Param('userId') userId: string) {
     return this.userServiceService.getGamification(userId);
@@ -64,7 +56,6 @@ export class UserServiceController {
     const amount = dto.xp_amount !== undefined ? dto.xp_amount : (dto.amount !== undefined ? dto.amount : 10);
     return this.userServiceService.addXp(userId, amount, dto.source, dto.source_id, dto.description);
   }
-
 
   @Get('gamification/leaderboard/top')
   async getLeaderboard(
@@ -78,10 +69,6 @@ export class UserServiceController {
   async getXpLogs(@Param('userId') userId: string, @Query('limit') limit?: number) {
     return this.userServiceService.getXpLogs(userId, limit ? Number(limit) : 30);
   }
-
-  // =========================================================================
-  // 3. ACHIEVEMENTS
-  // =========================================================================
 
   @Get('achievements')
   async getUserAchievements(@Query('userId') userId?: string) {
@@ -97,10 +84,6 @@ export class UserServiceController {
   async createAchievement(@Body() dto: CreateAchievementDto) {
     return this.userServiceService.createAchievement(dto);
   }
-
-  // =========================================================================
-  // 4. SUBSCRIPTION PLANS & USER SUBSCRIPTIONS
-  // =========================================================================
 
   @Post('subscriptions/plans')
   async createSubscriptionPlan(@Body() dto: CreateSubscriptionPlanDto) {
@@ -132,10 +115,6 @@ export class UserServiceController {
     return this.userServiceService.getSubscriptionHistory(userId);
   }
 
-  // =========================================================================
-  // 5. DAILY GOALS & ACTIVITIES & STREAK FREEZE
-  // =========================================================================
-
   @Get('gamification/:userId/daily-activities')
   async getDailyActivities(@Param('userId') userId: string, @Query('days') days?: number) {
     return this.userServiceService.getDailyActivities(userId, days ? Number(days) : 30);
@@ -155,10 +134,6 @@ export class UserServiceController {
   async useStreakFreeze(@Param('userId') userId: string) {
     return this.userServiceService.useStreakFreeze(userId);
   }
-
-  // =========================================================================
-  // 6. USER STUDY NOTES
-  // =========================================================================
 
   @Post('notes/:userId')
   async createNote(@Param('userId') userId: string, @Body() dto: CreateUserNoteDto) {
@@ -188,10 +163,6 @@ export class UserServiceController {
     return this.userServiceService.deleteUserNote(userId, noteId);
   }
 
-  // =========================================================================
-  // 7. BEHAVIOR TRACKING
-  // =========================================================================
-
   @Post('behavior/track/:userId')
   async trackBehavior(
     @Param('userId') userId: string,
@@ -203,10 +174,6 @@ export class UserServiceController {
     const userAgent = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : 'Unknown Agent';
     return this.userServiceService.trackBehavior(userId, dto, ip, userAgent);
   }
-
-  // =========================================================================
-  // 8. ADMIN MANAGEMENT & SYSTEM ANALYTICS
-  // =========================================================================
 
   @Patch('admin/:id/status')
   async updateUserAccountStatus(

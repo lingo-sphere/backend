@@ -49,6 +49,12 @@ export class CreateCourseDto {
   @IsString({ message: 'ID bài thi Final-test phải là chuỗi' })
   @IsOptional()
   final_test_exam_id?: string;
+
+  @IsOptional()
+  is_published?: boolean;
+
+  @IsOptional()
+  modules?: Array<Record<string, unknown>>;
 }
 
 export class UpdateCourseDto {
@@ -64,7 +70,7 @@ export class UpdateCourseDto {
   @IsOptional()
   thumbnail_url?: string;
 
-  @IsEnum(CourseCategory, { message: 'Danh mục khóa học không hợp lệ (TOEIC_2_SKILLS, TOEIC_4_SKILLS, GRAMMAR, VOCABULARY)' })
+  @IsEnum(CourseCategory, { message: 'Danh mục khóa học không hợp lệ' })
   @IsOptional()
   category?: CourseCategory;
 
@@ -88,4 +94,10 @@ export class UpdateCourseDto {
   @IsString({ message: 'ID bài thi Final-test phải là chuỗi' })
   @IsOptional()
   final_test_exam_id?: string;
+
+  @IsOptional()
+  is_published?: boolean;
+
+  @IsOptional()
+  modules?: Array<Record<string, unknown>>;
 }

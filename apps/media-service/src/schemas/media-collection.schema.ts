@@ -20,10 +20,10 @@ export class MediaCollection {
   description?: string;
 
   @Prop({ required: true, index: true })
-  collection_type: string; // COURSE, VOCABULARY, TOEIC, PODCAST
+  collection_type: string;
 
   @Prop({ required: false, index: true })
-  reference_id?: string; // ID của entity sở hữu collection
+  reference_id?: string;
 
   @Prop({ required: false })
   cover_media_id?: string;

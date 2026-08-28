@@ -12,7 +12,7 @@ export class UploadMediaDto {
 
   @IsOptional()
   @IsString()
-  user_content_type?: string; // LOOPBACK, SPEAKING, LISTENING, VOCABULARY, TOEIC, COURSE
+  user_content_type?: string;
 
   @IsOptional()
   @IsString()

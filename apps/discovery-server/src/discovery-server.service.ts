@@ -26,7 +26,7 @@ export class DiscoveryServerService implements OnModuleInit, OnModuleDestroy {
   }
 
   register(name: string, host: string, port: number): ServiceInstance {
-    const instances = this.registry.get(name);
+    const instances = this.registry.get(name) || [];
     const existingIndex = instances.findIndex(inst => inst.host === host && inst.port === port);
 
     const instance: ServiceInstance = {

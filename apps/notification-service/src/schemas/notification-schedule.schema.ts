@@ -14,13 +14,13 @@ export class NotificationSchedule {
   name: string;
 
   @Prop({ required: true, default: 'SCHEDULED', index: true })
-  schedule_type: string; // IMMEDIATE, SCHEDULED, RECURRING, TRIGGERED
+  schedule_type: string;
 
   @Prop({ required: true, default: 'USER' })
   recipient_type: string;
 
   @Prop({ type: Object, default: {} })
-  recipient_filters: Record<string, any>; // is_premium, streak_days
+  recipient_filters: Record<string, any>;
 
   @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'NotificationTemplate' })
   template_id?: string;
@@ -41,7 +41,7 @@ export class NotificationSchedule {
   cron_expression?: string;
 
   @Prop({ required: true, default: 'ACTIVE', index: true })
-  status: string; // DRAFT, ACTIVE, PAUSED, COMPLETED, FAILED
+  status: string;
 
   @Prop({ required: false })
   last_run_at?: Date;

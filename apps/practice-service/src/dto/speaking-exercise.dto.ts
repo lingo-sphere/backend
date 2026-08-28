@@ -15,7 +15,7 @@ export class CreateSpeakingExerciseDto {
 
   @IsNotEmpty()
   @IsString()
-  exercise_type: string; // TOPIC, RESPOND_SITUATION, PRONUNCIATION, READ_ALOUD, SHADOWING
+  exercise_type: string;
 
   @IsOptional()
   @IsString()

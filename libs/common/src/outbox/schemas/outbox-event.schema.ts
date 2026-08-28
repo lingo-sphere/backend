@@ -47,10 +47,8 @@ export class OutboxEvent {
 
 export const OutboxEventSchema = SchemaFactory.createForClass(OutboxEvent);
 
-// 1. Compound index cho Worker quét các sự kiện PENDING với tốc độ cao
 OutboxEventSchema.index({ status: 1, created_at: 1 });
 
-// 2. TTL Index: MongoDB tự động xóa vĩnh viễn các sự kiện đã PROCESSED sau 7 ngày (604,800 giây)
 OutboxEventSchema.index(
   { processed_at: 1 },
   {

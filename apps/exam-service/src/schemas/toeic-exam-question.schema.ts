@@ -17,16 +17,16 @@ export class ToeicExamQuestion {
   question_id: string;
 
   @Prop({ required: true })
-  order_index: number; // Thứ tự câu trong đề
+  order_index: number;
 
   @Prop({ required: true })
-  question_number: number; // Câu số 1 đến 200
+  question_number: number;
 
   @Prop({ required: true, index: true })
-  part_number: number; // Part 1 - 7
+  part_number: number;
 
   @Prop({ required: false })
-  group_index: number; // Nhóm hội thoại/đoạn văn
+  group_index: number;
 
   @Prop({ default: true })
   is_required: boolean;

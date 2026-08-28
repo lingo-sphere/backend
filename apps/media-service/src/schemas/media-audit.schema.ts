@@ -23,7 +23,7 @@ export class MediaAudit {
   audit_type: string;
 
   @Prop({ required: true, default: 'PASSED', index: true })
-  status: string; // PENDING, PASSED, FAILED
+  status: string;
 
   @Prop({ default: 100 })
   quality_score: number;

@@ -26,7 +26,7 @@ export class MediaUploadLog {
   storage_key?: string;
 
   @Prop({ required: false, default: 'DIRECT' })
-  upload_method?: string; // DIRECT, PRESIGNED
+  upload_method?: string;
 
   @Prop({ required: false })
   source_context?: string;
@@ -35,7 +35,7 @@ export class MediaUploadLog {
   media_owner_type?: string;
 
   @Prop({ required: true, default: 'SUCCESS', index: true })
-  status: string; // SUCCESS, FAILED, REJECTED
+  status: string;
 
   @Prop({ required: false })
   rejection_reason?: string;

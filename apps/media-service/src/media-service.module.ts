@@ -8,7 +8,6 @@ import { MEDIA_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
 import { RedisModule } from '@libs/common/src';
 
-// Schemas
 import { MediaFile, MediaFileSchema } from '@apps/media-service/src/schemas/media-file.schema';
 import { MediaCollection, MediaCollectionSchema } from '@apps/media-service/src/schemas/media-collection.schema';
 import { MediaCollectionFile, MediaCollectionFileSchema } from '@apps/media-service/src/schemas/media-collection-file.schema';
@@ -22,6 +21,8 @@ import { StorageAlert, StorageAlertSchema } from '@apps/media-service/src/schema
 import { MediaAudit, MediaAuditSchema } from '@apps/media-service/src/schemas/media-audit.schema';
 import { CdnCacheStatus, CdnCacheStatusSchema } from '@apps/media-service/src/schemas/cdn-cache-status.schema';
 import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/media-service/src/schemas/media-retention-schedule.schema';
+
+import { VideoTranscoderService } from '@apps/media-service/src/video-transcoder.service';
 
 @Module({
   imports: [
@@ -56,6 +57,7 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
   controllers: [MediaServiceController],
   providers: [
     MediaServiceService,
+    VideoTranscoderService,
     ConfigService,
     {
       provide: DiscoveryClientService,
@@ -63,6 +65,6 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
       inject: [ConfigService],
     },
   ],
-  exports: [MediaServiceService],
+  exports: [MediaServiceService, VideoTranscoderService],
 })
 export class MediaServiceModule {}

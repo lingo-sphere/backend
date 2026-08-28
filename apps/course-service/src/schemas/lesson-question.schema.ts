@@ -14,7 +14,7 @@ export enum LessonQuestionType {
 @Schema({ _id: false })
 export class QuestionOption {
   @Prop({ required: true })
-  key: string; // "A", "B", "C", "D"
+  key: string;
 
   @Prop({ required: true })
   text: string;
@@ -44,7 +44,7 @@ export class LessonQuestion {
   options: QuestionOption[];
 
   @Prop({ required: true })
-  correct_option: string; // "A", "B", "C", "D"
+  correct_option: string;
 
   @Prop({ required: false })
   explanation: string;

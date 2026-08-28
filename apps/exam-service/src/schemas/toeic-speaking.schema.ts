@@ -16,7 +16,7 @@ export class ToeicSpeakingQuestion {
   part_id: string;
 
   @Prop({ required: true, default: 'READ_ALOUD' })
-  question_type: string; // READ_ALOUD, REPEAT_SENTENCE, RESPOND_QUESTION, RESPOND_SITUATION, GIVE_OPINION
+  question_type: string;
 
   @Prop({ required: true })
   prompt_text_en: string;
@@ -93,7 +93,7 @@ export class ToeicSpeakingAnswer {
   fluency_score: number;
 
   @Prop({ default: 'PENDING', index: true })
-  status: string; // PENDING, PROCESSING, COMPLETED, FAILED
+  status: string;
 
   @Prop({ default: false })
   isDeleted?: boolean;

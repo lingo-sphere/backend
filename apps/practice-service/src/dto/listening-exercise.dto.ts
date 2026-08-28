@@ -19,7 +19,7 @@ export class CreateListeningExerciseDto {
 
   @IsOptional()
   @IsString()
-  media_type?: string; // AUDIO, VIDEO
+  media_type?: string;
 
   @IsOptional()
   duration_seconds?: number;

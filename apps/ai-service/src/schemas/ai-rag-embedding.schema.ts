@@ -10,7 +10,6 @@ export type ToeicEmbeddingDocument = ToeicEmbedding & Document;
 export type AiContextCorpusDocument = AiContextCorpus & Document;
 export type AiTrainingBatchDocument = AiTrainingBatch & Document;
 
-// 1. Qdrant Collections Metadata
 @Schema({
   collection: 'qdrant_collections',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -26,16 +25,16 @@ export class QdrantCollection {
   vector_size: number;
 
   @Prop({ required: true, default: 'COSINE' })
-  distance_metric: string; // COSINE, EUCLIDEAN
+  distance_metric: string;
 
   @Prop({ required: true, default: 'VOCABULARY' })
-  purpose: string; // VOCABULARY, GRAMMAR, TOEIC, CONTEXT, CUSTOM
+  purpose: string;
 
   @Prop({ type: Object, default: {} })
   payload_schema: Record<string, any>;
 
   @Prop({ required: true, default: 'READY' })
-  status: string; // CREATING, READY, ERROR
+  status: string;
 
   @Prop({ default: 0 })
   total_points: number;
@@ -58,7 +57,6 @@ export class QdrantCollection {
 export const QdrantCollectionSchema = SchemaFactory.createForClass(QdrantCollection);
 QdrantCollectionSchema.plugin(softDeletePlugin);
 
-// 2. Qdrant Sync Status
 @Schema({
   collection: 'qdrant_sync_statuses',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -68,10 +66,10 @@ export class QdrantSyncStatus {
   collection_name: string;
 
   @Prop({ required: true, default: 'INCREMENTAL' })
-  sync_type: string; // INITIAL, INCREMENTAL, FULL
+  sync_type: string;
 
   @Prop({ required: true, default: 'COMPLETED', index: true })
-  status: string; // PENDING, RUNNING, COMPLETED, FAILED
+  status: string;
 
   @Prop({ default: 0 })
   total_records: number;
@@ -110,14 +108,13 @@ export const QdrantSyncStatusSchema = SchemaFactory.createForClass(QdrantSyncSta
 QdrantSyncStatusSchema.plugin(softDeletePlugin);
 QdrantSyncStatusSchema.index({ collection_name: 1, status: 1 });
 
-// 3. Vocabulary Embeddings
 @Schema({
   collection: 'vocabulary_embeddings',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class VocabularyEmbedding {
   @Prop({ required: true, index: true })
-  lexical_item_id: string; // Ref to Vocabulary Service
+  lexical_item_id: string;
 
   @Prop({ required: true })
   embedding_vector_id: string;
@@ -135,7 +132,7 @@ export class VocabularyEmbedding {
   topic_id: string;
 
   @Prop({ required: false })
-  source_type: string; // definition, example, ipa
+  source_type: string;
 
   @Prop({ required: false, default: 'vocabulary_vectors' })
   qdrant_collection: string;
@@ -156,7 +153,6 @@ export const VocabularyEmbeddingSchema = SchemaFactory.createForClass(Vocabulary
 VocabularyEmbeddingSchema.plugin(softDeletePlugin);
 VocabularyEmbeddingSchema.index({ lexical_item_id: 1, chunk_index: 1 }, { unique: true });
 
-// 4. Grammar Embeddings
 @Schema({
   collection: 'grammar_embeddings',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -181,7 +177,7 @@ export class GrammarEmbedding {
   topic_id: string;
 
   @Prop({ required: false })
-  source_type: string; // rule, example, explanation
+  source_type: string;
 
   @Prop({ required: false, default: 'grammar_vectors' })
   qdrant_collection: string;
@@ -202,7 +198,6 @@ export const GrammarEmbeddingSchema = SchemaFactory.createForClass(GrammarEmbedd
 GrammarEmbeddingSchema.plugin(softDeletePlugin);
 GrammarEmbeddingSchema.index({ grammar_point_id: 1, chunk_index: 1 }, { unique: true });
 
-// 5. TOEIC Embeddings
 @Schema({
   collection: 'toeic_embeddings',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -212,7 +207,7 @@ export class ToeicEmbedding {
   toeic_content_id: string;
 
   @Prop({ required: true, index: true })
-  toeic_content_type: string; // QUESTION, PASSAGE, VOCABULARY, GRAMMAR
+  toeic_content_type: string;
 
   @Prop({ required: true })
   embedding_vector_id: string;
@@ -224,7 +219,7 @@ export class ToeicEmbedding {
   chunk_index: number;
 
   @Prop({ required: false, index: true })
-  toeic_part: number; // 1-7
+  toeic_part: number;
 
   @Prop({ required: false })
   cefr_level: string;
@@ -248,7 +243,6 @@ export const ToeicEmbeddingSchema = SchemaFactory.createForClass(ToeicEmbedding)
 ToeicEmbeddingSchema.plugin(softDeletePlugin);
 ToeicEmbeddingSchema.index({ toeic_content_id: 1, toeic_content_type: 1, toeic_part: 1 });
 
-// 6. AI Context Corpus
 @Schema({
   collection: 'ai_context_corpus',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -261,7 +255,7 @@ export class AiContextCorpus {
   description: string;
 
   @Prop({ required: true, index: true })
-  source_type: string; // GRAMMAR, VOCABULARY, TOEIC, CUSTOM
+  source_type: string;
 
   @Prop({ required: false })
   source_url: string;
@@ -270,7 +264,7 @@ export class AiContextCorpus {
   source_author: string;
 
   @Prop({ required: true, index: true })
-  content_type: string; // RULE, EXAMPLE, EXPLANATION, PASSAGE
+  content_type: string;
 
   @Prop({ required: true })
   content: string;
@@ -320,7 +314,6 @@ export class AiContextCorpus {
 export const AiContextCorpusSchema = SchemaFactory.createForClass(AiContextCorpus);
 AiContextCorpusSchema.plugin(softDeletePlugin);
 
-// 7. AI Training Batches
 @Schema({
   collection: 'ai_training_batches',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -336,7 +329,7 @@ export class AiTrainingBatch {
   created_by: string;
 
   @Prop({ required: true, default: 'ADMIN' })
-  creator_type: string; // SYSTEM, ADMIN
+  creator_type: string;
 
   @Prop({ required: true })
   source_type: string;
@@ -366,7 +359,7 @@ export class AiTrainingBatch {
   overlap: number;
 
   @Prop({ required: true, default: 'COMPLETED' })
-  status: string; // PENDING, PROCESSING, COMPLETED, FAILED
+  status: string;
 
   @Prop({ required: false })
   started_at: Date;

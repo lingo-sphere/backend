@@ -14,10 +14,10 @@ export class InAppSetting {
   user_id: string;
 
   @Prop({ default: 'TOP' })
-  position: string; // TOP, BOTTOM, MODAL
+  position: string;
 
   @Prop({ default: 'CARD' })
-  display_style: string; // CARD, BANNER, TOAST, MODAL
+  display_style: string;
 
   @Prop({ default: 5 })
   max_visible: number;

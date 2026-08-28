@@ -26,7 +26,7 @@ export class UserAchievement {
   progress_percent: number;
 
   @Prop({ required: true, default: 'IN_PROGRESS', index: true })
-  status: string; // IN_PROGRESS, UNLOCKED
+  status: string;
 
   @Prop({ default: 0 })
   xp_earned: number;

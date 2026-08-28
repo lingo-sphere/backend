@@ -12,7 +12,7 @@ export class CreateUserNoteDto {
 
   @IsNotEmpty()
   @IsEnum(NoteTargetType)
-  target_type: string; // VOCABULARY, GRAMMAR, IPA, PRACTICE_QUESTION, LISTENING_SEGMENT, SPEAKING_EXERCISE, WRITING_EXERCISE
+  target_type: string;
 
   @IsNotEmpty({ message: 'target_id không được để trống' })
   @IsString()

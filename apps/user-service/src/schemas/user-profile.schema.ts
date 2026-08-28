@@ -55,7 +55,6 @@ export class UserProfile {
   @Prop({ default: 'LEARNER', index: true })
   role: string;
 
-  // Subscription shortcuts (denormalized for quick access)
   @Prop({ default: false, index: true })
   is_premium: boolean;
 
@@ -63,7 +62,7 @@ export class UserProfile {
   current_subscription_id?: string;
 
   @Prop({ required: false, default: 'free', index: true })
-  current_plan_slug: string; // free, basic, premium, premium_plus
+  current_plan_slug: string;
 
   @Prop({ default: false })
   isDeleted?: boolean;

@@ -7,11 +7,11 @@ export class StartReviewSessionDto {
 
   @IsNotEmpty()
   @IsString()
-  session_mode: string; // FLASHCARD, QUIZ, MATCHING, SPELLING
+  session_mode: string;
 
   @IsOptional()
   @IsString()
-  review_type?: string; // ALL, NEW_ONLY, REVIEW_ONLY, WEAK_ONLY
+  review_type?: string;
 }
 
 export class SubmitReviewCardDto {

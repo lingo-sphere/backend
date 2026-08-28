@@ -29,7 +29,7 @@ export class AiCacheService {
       });
 
       if (entry) {
-        // Tăng hit count ngầm
+
         this.aiCacheModel.updateOne({ _id: entry._id }, { $inc: { hit_count: 1 }, $set: { last_hit_at: new Date() } }).exec();
         return entry.response_data as T;
       }

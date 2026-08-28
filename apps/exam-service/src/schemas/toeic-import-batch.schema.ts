@@ -35,7 +35,7 @@ export class ToeicImportBatch {
   file_url: string;
 
   @Prop({ required: true, default: 'PDF' })
-  file_type: string; // PDF, WORD, EXCEL, AUDIO_ZIP
+  file_type: string;
 
   @Prop({ required: true, default: 'AUTO_PARSER' })
   ai_parser_type: string;
@@ -100,7 +100,7 @@ export class ToeicImportQuestion {
   passage_text: string;
 
   @Prop({ required: true, default: 'SUCCESS', index: true })
-  extraction_status: string; // SUCCESS, FAILED, NEEDS_REVIEW
+  extraction_status: string;
 
   @Prop({ required: false })
   confidence_score?: number;

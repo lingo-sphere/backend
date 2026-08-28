@@ -116,10 +116,8 @@ Phong cách giảng dạy: Thân thiện, giải thích cặn kẽ, đưa ví d�
       ...chatHistory,
     ];
 
-    // 4. Sinh câu trả lời từ AI
     const completion = await this.aiEngineService.generateChatResponse(fullMessages);
 
-    // 5. Lưu tin nhắn của AI
     const aiMsg = await this.messageModel.create({
       session_id: session._id.toString(),
       user_id: userId,
@@ -135,7 +133,6 @@ Phong cách giảng dạy: Thân thiện, giải thích cặn kẽ, đưa ví d�
       },
     });
 
-    // 6. Cập nhật Session stats
     session.total_messages += 2;
     session.total_tokens += completion.tokens_used;
     session.total_cost_usd += completion.cost_usd;

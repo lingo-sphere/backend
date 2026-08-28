@@ -12,21 +12,18 @@ export class UserLearningProfile {
   @Prop({ required: true, unique: true, index: true })
   user_id: string;
 
-  // Level assessment
   @Prop({ required: false, default: 'B1' })
-  estimated_level: string; // A1, A2, B1, B2, C1, C2
+  estimated_level: string;
 
   @Prop({ required: false, default: '1500-2500 words' })
   vocabulary_range: string;
 
-  // Strengths & Weaknesses
   @Prop({ type: [String], default: [] })
   strong_topics: string[];
 
   @Prop({ type: [String], default: [] })
   weak_topics: string[];
 
-  // Preferences
   @Prop({ required: false, default: 'VISUAL_AND_PRACTICAL' })
   preferred_learning_style: string;
 
@@ -42,7 +39,6 @@ export class UserLearningProfile {
   @Prop({ type: Object, default: {} })
   difficulty_preferences: Record<string, any>;
 
-  // Feedback patterns
   @Prop({ type: Object, default: {} })
   feedback_patterns: Record<string, any>;
 

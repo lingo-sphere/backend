@@ -11,10 +11,10 @@ export type StorageQuotaModel = SoftDeleteModel<StorageQuotaDocument>;
 })
 export class StorageQuota {
   @Prop({ required: true, default: 'USER', index: true })
-  owner_type: string; // USER, SYSTEM
+  owner_type: string;
 
   @Prop({ required: true, index: true })
-  owner_id: string; // user_id hoặc SYSTEM
+  owner_id: string;
 
   @Prop({ required: false })
   subscription_id?: string;
@@ -22,7 +22,7 @@ export class StorageQuota {
   @Prop({ required: false })
   subscription_plan_id?: string;
 
-  @Prop({ default: 100 * 1024 * 1024 }) // 100MB mặc định cho free user
+  @Prop({ default: 100 * 1024 * 1024 })
   plan_max_storage_bytes: number;
 
   @Prop({ default: 50 })
@@ -47,7 +47,7 @@ export class StorageQuota {
   current_files: number;
 
   @Prop({ type: Object, default: {} })
-  usage_by_type: Record<string, number>; // { AUDIO: 10240, IMAGE: 20480 }
+  usage_by_type: Record<string, number>;
 
   @Prop({ default: 80 })
   warning_threshold_percent: number;

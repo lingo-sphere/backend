@@ -14,7 +14,7 @@ export class UserDailyActivity {
   user_id: string;
 
   @Prop({ required: true, index: true })
-  activity_date: string; // YYYY-MM-DD
+  activity_date: string;
 
   @Prop({ default: 0 })
   xp_gained: number;

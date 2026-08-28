@@ -5,7 +5,6 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { APP_GUARD } from '@nestjs/core';
 
-// Controllers (Direct Imports)
 import { GatewayRootController } from '@apps/api-gateway/src/controllers/gateway-root.controller';
 import { AuthGatewayController } from '@apps/api-gateway/src/controllers/auth-gateway.controller';
 import { UserGatewayController } from '@apps/api-gateway/src/controllers/user-gateway.controller';
@@ -25,6 +24,7 @@ import { DatabaseSeederService } from '@apps/api-gateway/src/services/database-s
 import { configOptions } from '@libs/config/configuration';
 import { API_GATEWAY_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
+import { SessionStreamService } from '@apps/api-gateway/src/services/session-stream.service';
 import {
   BetterStackModule,
   CorrelationIdMiddleware,
@@ -77,6 +77,7 @@ import {
   ],
   providers: [
     ApiGatewayService,
+    SessionStreamService,
     DatabaseSeederService,
     ConfigService,
     JwtStrategy,

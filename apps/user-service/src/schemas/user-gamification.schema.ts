@@ -49,10 +49,10 @@ export class UserGamification {
   last_active_date?: Date;
 
   @Prop({ required: false })
-  last_streak_date?: string; // YYYY-MM-DD để so sánh ngày chính xác
+  last_streak_date?: string;
 
   @Prop({ default: 'BRONZE' })
-  league: string; // BRONZE, SILVER, GOLD, PLATINUM, DIAMOND, MASTER
+  league: string;
 
   @Prop({ type: [UnlockedBadge], default: [] })
   unlocked_badges: UnlockedBadge[];

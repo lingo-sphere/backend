@@ -16,7 +16,7 @@ export class ToeicWritingQuestion {
   part_id: string;
 
   @Prop({ required: true, default: 'WRITE_ESSAY' })
-  question_type: string; // SENTENCE_COMPLETION, RESPOND_EMAIL, WRITE_ESSAY
+  question_type: string;
 
   @Prop({ required: true })
   prompt_en: string;

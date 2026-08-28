@@ -28,7 +28,7 @@ export class CreateAudioPronunciationDto {
 
   @IsOptional()
   @IsString()
-  voice_type?: string; // US, UK, FEMALE, MALE
+  voice_type?: string;
 
   @IsOptional()
   @IsNumber()

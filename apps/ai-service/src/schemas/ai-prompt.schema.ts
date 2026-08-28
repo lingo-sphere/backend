@@ -22,7 +22,7 @@ export class AiPrompt {
   name: string;
 
   @Prop({ required: true, index: true, unique: true })
-  prompt_code: string; // e.g. WRITING_EVALUATION_V1, SPEAKING_SCORING, TOEIC_ANALYSIS
+  prompt_code: string;
 
   @Prop({ required: true, enum: AiPromptCategory, default: AiPromptCategory.EVALUATION })
   category: string;
@@ -40,7 +40,7 @@ export class AiPrompt {
   example_output: string;
 
   @Prop({ type: [String], default: [] })
-  variables: string[]; // e.g. ["{{student_text}}", "{{task_prompt}}", "{{target_band}}"]
+  variables: string[];
 
   @Prop({ required: false })
   model_id: string;

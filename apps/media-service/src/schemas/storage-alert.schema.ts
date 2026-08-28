@@ -20,7 +20,7 @@ export class StorageAlert {
   alert_type: string;
 
   @Prop({ required: true, default: 'MEDIUM' })
-  severity: string; // LOW, MEDIUM, HIGH, CRITICAL
+  severity: string;
 
   @Prop({ required: false })
   owner_type?: string;
@@ -38,7 +38,7 @@ export class StorageAlert {
   message: string;
 
   @Prop({ required: true, default: 'ACTIVE', index: true })
-  status: string; // ACTIVE, ACKNOWLEDGED, RESOLVED
+  status: string;
 
   @Prop({ required: false })
   acknowledged_by?: string;

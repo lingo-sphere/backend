@@ -18,7 +18,6 @@ export class UserConversationContext {
   @Prop({ required: true, default: 'TUTOR' })
   conversation_type: string;
 
-  // Context chunks
   @Prop({ type: Object, default: {} })
   topic_context: Record<string, any>;
 
@@ -31,14 +30,12 @@ export class UserConversationContext {
   @Prop({ type: Object, default: {} })
   practice_context: Record<string, any>;
 
-  // Current focus
   @Prop({ required: false })
   current_topic_id: string;
 
   @Prop({ type: [String], default: [] })
   current_lexical_ids: string[];
 
-  // Conversation history (lightweight)
   @Prop({ type: [Object], default: [] })
   recent_messages: Record<string, any>[];
 
@@ -51,7 +48,6 @@ export class UserConversationContext {
   @Prop({ type: [String], default: [] })
   unresolved_questions: string[];
 
-  // Summary
   @Prop({ required: false })
   context_summary: string;
 

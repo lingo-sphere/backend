@@ -46,13 +46,13 @@ export class SpeakingExercise {
   prompt_text_vi?: string;
 
   @Prop({ required: false })
-  prompt_media_id?: string; // Media cho đề bài (Media Service)
+  prompt_media_id?: string;
 
   @Prop({ required: false })
-  reference_media_id?: string; // Audio mẫu (Media Service)
+  reference_media_id?: string;
 
   @Prop({ required: false })
-  source_text?: string; // Câu mẫu để đọc hoặc shadow
+  source_text?: string;
 
   @Prop({ required: false })
   source_text_vi?: string;
@@ -73,7 +73,7 @@ export class SpeakingExercise {
   expected_structure: string[];
 
   @Prop({ type: Object, default: {} })
-  rubric: Record<string, any>; // Cấu hình rubric chấm điểm cho AI
+  rubric: Record<string, any>;
 
   @Prop({ default: 5 })
   max_score: number;
@@ -97,7 +97,7 @@ export class SpeakingExercise {
   estimated_minutes?: number;
 
   @Prop({ required: true, default: 'PUBLISHED', index: true })
-  status: string; // DRAFT, REVIEW, PUBLISHED, ARCHIVED
+  status: string;
 
   @Prop({ required: false })
   created_by?: string;

@@ -20,7 +20,7 @@ export class BlankDefinition {
   blank_index: number;
 
   @Prop({ required: true, default: 'WORD' })
-  blank_type: string; // WORD, PHRASE, SENTENCE
+  blank_type: string;
 
   @Prop({ required: false })
   word_start?: number;
@@ -44,13 +44,13 @@ export class BlankDefinition {
   difficulty_weight: number;
 
   @Prop({ type: Object, default: {} })
-  hint_level_1: Record<string, any>; // { type: "FIRST_LETTER", value: "a" }
+  hint_level_1: Record<string, any>;
 
   @Prop({ type: Object, default: {} })
-  hint_level_2: Record<string, any>; // { type: "LENGTH", value: 5 }
+  hint_level_2: Record<string, any>;
 
   @Prop({ type: Object, default: {} })
-  hint_level_3: Record<string, any>; // { type: "DEFINITION", lexical_item_id: "..." }
+  hint_level_3: Record<string, any>;
 
   @Prop({ default: true })
   is_required: boolean;

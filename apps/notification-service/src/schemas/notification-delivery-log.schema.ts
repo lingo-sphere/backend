@@ -17,10 +17,10 @@ export class NotificationDeliveryLog {
   user_id?: string;
 
   @Prop({ required: true, index: true })
-  channel: string; // PUSH, EMAIL, SMS, IN_APP
+  channel: string;
 
   @Prop({ required: true, default: 'DELIVERED', index: true })
-  status: string; // QUEUED, SENT, DELIVERED, READ, FAILED, BOUNCED
+  status: string;
 
   @Prop({ default: () => new Date() })
   sent_at: Date;
@@ -32,7 +32,7 @@ export class NotificationDeliveryLog {
   read_at?: Date;
 
   @Prop({ required: false })
-  provider?: string; // FCM, APNS, SENDGRID, TWILIO
+  provider?: string;
 
   @Prop({ required: false })
   error_code?: string;

@@ -27,7 +27,7 @@ import { RefreshTokenDto } from '@apps/auth-service/src/dto/refresh-token.dto';
 import { RegisterDto } from '@apps/auth-service/src/dto/register.dto';
 import { ResetPasswordDto } from '@apps/auth-service/src/dto/reset-password.dto';
 import { ResendVerificationOtpDto, VerifyEmailOtpDto, VerifyEmailTokenDto } from '@apps/auth-service/src/dto/verify-email.dto';
-import { OutboxService, RedisService } from '@libs/common/src';
+import { OutboxService, RedisService, RabbitMQService } from '@libs/common/src';
 
 interface PendingRegistrationData {
   email: string;
@@ -49,6 +49,7 @@ export class AuthServiceService {
     private configService: ConfigService,
     private outboxService: OutboxService,
     private redisService: RedisService,
+    private rabbitMQService: RabbitMQService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -100,15 +101,30 @@ export class AuthServiceService {
   }
 
   async verifyEmailToken(dto: VerifyEmailTokenDto, ipAddress?: string, userAgent?: string) {
-    const { token } = dto;
-    const cleanToken = token.trim();
-    const email = await this.redisService.get<string>(`register_token:${cleanToken}`);
+    const { token, email: rawEmail } = dto;
+    const cleanToken = token ? token.trim() : '';
+    const emailFromToken = cleanToken ? await this.redisService.get<string>(`register_token:${cleanToken}`) : null;
+    const email = (emailFromToken || rawEmail || '').toLowerCase().trim();
 
     if (!email) {
       throw new BadRequestException('Đường dẫn kích hoạt không hợp lệ hoặc đã hết hạn.');
     }
 
-    const cachedRaw = await this.redisService.get<string | PendingRegistrationData>(`register_pending:${email.toLowerCase()}`);
+    const existing = await this.authAccountModel.findOne({ email });
+    if (existing && existing.status === AccountStatus.ACTIVE) {
+      const accountId = existing._id.toString();
+      const tokens = await this.generateTokens(accountId, existing.user_id, existing.email, existing.role);
+      return {
+        user: {
+          user_id: existing.user_id,
+          email: existing.email,
+          role: existing.role,
+        },
+        ...tokens,
+      };
+    }
+
+    const cachedRaw = await this.redisService.get<string | PendingRegistrationData>(`register_pending:${email}`);
     if (!cachedRaw) {
       throw new BadRequestException('Thông tin phiên đăng ký đã hết hạn. Vui lòng thực hiện đăng ký lại.');
     }
@@ -117,8 +133,8 @@ export class AuthServiceService {
     const result = await this.completeRegistration(cached, ipAddress, userAgent);
 
     await Promise.all([
-      this.redisService.del(`register_pending:${email.toLowerCase()}`),
-      this.redisService.del(`register_token:${cleanToken}`),
+      this.redisService.del(`register_pending:${email}`),
+      cleanToken ? this.redisService.del(`register_token:${cleanToken}`) : Promise.resolve(),
     ]);
 
     return result;
@@ -178,6 +194,18 @@ export class AuthServiceService {
     const { email, full_name, password_hash, role } = data;
     const existing = await this.authAccountModel.findOne({ email });
     if (existing) {
+      if (existing.status === AccountStatus.ACTIVE) {
+        const accountId = existing._id.toString();
+        const tokens = await this.generateTokens(accountId, existing.user_id, existing.email, existing.role);
+        return {
+          user: {
+            user_id: existing.user_id,
+            email: existing.email,
+            role: existing.role,
+          },
+          ...tokens,
+        };
+      }
       throw new ConflictException('Tài khoản này đã được kích hoạt trước đó');
     }
 
@@ -196,6 +224,11 @@ export class AuthServiceService {
     const tokens = await this.generateTokens(accountId, account.user_id, account.email, account.role);
 
     await Promise.all([
+      this.rabbitMQService.publish('auth_session_queue', {
+        event: 'SESSION_TERMINATED',
+        user_id: account.user_id,
+        new_session_id: tokens.session_id,
+      }),
       this.logAudit(accountId, AuthAuditAction.REGISTER, ipAddress, userAgent),
       this.saveRefreshToken(accountId, tokens.refresh_token, ipAddress),
       this.outboxService.createEvent('notification_queue', 'WELCOME_EMAIL', {
@@ -257,10 +290,20 @@ export class AuthServiceService {
       }
     }
 
+     await this.authRefreshTokenModel.updateMany(
+      { account_id: account._id.toString(), is_revoked: false },
+      { $set: { is_revoked: true } },
+    );
+
     const tokens = await this.generateTokens(account._id.toString(), account.user_id, account.email, account.role, roleId);
 
     await Promise.all([
       account.save(),
+      this.rabbitMQService.publish('auth_session_queue', {
+        event: 'SESSION_TERMINATED',
+        user_id: account.user_id,
+        new_session_id: tokens.session_id,
+      }),
       this.logAudit(account._id.toString(), AuthAuditAction.LOGIN_SUCCESS, ipAddress, userAgent),
       this.saveRefreshToken(account._id.toString(), tokens.refresh_token, ipAddress),
     ]);
@@ -284,6 +327,13 @@ export class AuthServiceService {
       payload = await this.jwtService.verifyAsync(refresh_token, { secret });
     } catch (e) {
       throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+   if (payload.session_id && payload.user_id) {
+      const activeSession = await this.redisService.get<string>(`active_session:${payload.user_id}`);
+      if (activeSession && activeSession !== payload.session_id) {
+        throw new UnauthorizedException('Tài khoản của bạn vừa được đăng nhập trên một thiết bị khác. Bạn đã bị đăng xuất.');
+      }
     }
 
     const storedToken = await this.authRefreshTokenModel.findOne({
@@ -314,7 +364,14 @@ export class AuthServiceService {
 
     storedToken.is_revoked = true;
 
-    const tokens = await this.generateTokens(account._id.toString(), account.user_id, account.email, account.role);
+    const tokens = await this.generateTokens(
+      account._id.toString(),
+      account.user_id,
+      account.email,
+      account.role,
+      undefined,
+      payload.session_id,
+    );
 
     await Promise.all([
       storedToken.save(),
@@ -337,6 +394,7 @@ export class AuthServiceService {
             { account_id: payload.sub, is_revoked: false },
             { $set: { is_revoked: true } },
           ),
+          payload.user_id ? this.redisService.del(`active_session:${payload.user_id}`) : Promise.resolve(),
           this.logAudit(payload.sub, AuthAuditAction.LOGOUT, ipAddress, userAgent),
         ]);
       }
@@ -456,8 +514,10 @@ export class AuthServiceService {
     email: string,
     role: string,
     roleId?: string,
+    existingSessionId?: string,
   ) {
-    const payload: any = { sub: accountId, user_id: userId, email, role };
+    const sessionId = existingSessionId || `sess_${uuidv4()}`;
+    const payload: any = { sub: accountId, user_id: userId, email, role, session_id: sessionId };
     if (roleId) payload.role_id = roleId;
 
     const accessSecret = this.configService.getOrThrow<string>('jwt.accessSecret');
@@ -475,10 +535,13 @@ export class AuthServiceService {
       expiresIn: refreshExpiresIn,
     });
 
+    await this.redisService.set(`active_session:${userId}`, sessionId, 7 * 24 * 3600);
+
     return {
       access_token: accessToken,
       refresh_token: refreshToken,
       token_type: 'Bearer',
+      session_id: sessionId,
     };
   }
 

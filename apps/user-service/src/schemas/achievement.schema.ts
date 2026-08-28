@@ -62,7 +62,7 @@ export class Achievement {
   display_order: number;
 
   @Prop({ type: Object, required: true })
-  criteria: Record<string, any>; // e.g. { type: "streak", value: 7 }
+  criteria: Record<string, any>;
 
   @Prop({ default: true, index: true })
   is_active: boolean;

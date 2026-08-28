@@ -37,6 +37,14 @@ export class CourseGatewayController {
   }
 
   @Public()
+  @ResponseMessage('Lấy danh sách khóa học đề xuất thành công')
+  @Get('recommendations')
+  async getRecommendedCourses(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/recommendations${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
   @ResponseMessage('Lấy chi tiết khóa học thành công')
   @Get(':id')
   async getCourseById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
@@ -64,7 +72,6 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/${id}`, undefined, headers);
   }
 
-  // ==================== MODULES ====================
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo chương học mới thành công')
   @Post(':courseId/modules')
@@ -86,7 +93,6 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/modules/${moduleId}`, undefined, headers);
   }
 
-  // ==================== LESSONS ====================
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bài học/video bài giảng mới thành công')
   @Post(':courseId/modules/:moduleId/lessons')
@@ -127,7 +133,6 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/lessons/${lessonId}`, undefined, headers);
   }
 
-  // ==================== LESSON QUESTIONS & QUIZ ====================
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo câu hỏi bài học thành công')
   @Post('lessons/:lessonId/questions')

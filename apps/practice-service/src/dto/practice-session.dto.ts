@@ -3,7 +3,7 @@ import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 export class StartPracticeSessionDto {
   @IsNotEmpty()
   @IsString()
-  session_type: string; // GENERAL, GRAMMAR, VOCABULARY, LISTENING, SPEAKING, WRITING
+  session_type: string;
 
   @IsNotEmpty()
   @IsString()

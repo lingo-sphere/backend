@@ -3,7 +3,6 @@ import { ProgressServiceService } from '@apps/progress-service/src/progress-serv
 import { CompleteLessonDto, EnrollCourseDto, EstablishBaselineDto, SubmitChallengeDto, SubmitFinalTestDto, SubmitPostMiniDto } from '@apps/progress-service/src/dto/progress.dto';
 import { ExplainTestMistakesDto } from '@apps/progress-service/src/dto/explain-mistakes.dto';
 
-
 @Controller('progress')
 export class ProgressServiceController {
   constructor(private readonly progressServiceService: ProgressServiceService) {}
@@ -77,10 +76,6 @@ export class ProgressServiceController {
     return this.progressServiceService.getUserProgress(userId);
   }
 
-  // =========================================================================
-  // TEACHER PORTAL & AI ERROR EXPLANATION
-  // =========================================================================
-
   @Get('teacher/courses/:courseId/students')
   async getCourseStudentsProgress(@Param('courseId') courseId: string) {
     return this.progressServiceService.getCourseStudentsProgress(courseId);
@@ -95,5 +90,3 @@ export class ProgressServiceController {
     return this.progressServiceService.explainTestMistakes(userId, courseId, dto);
   }
 }
-
-

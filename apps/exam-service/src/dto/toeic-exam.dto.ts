@@ -117,7 +117,7 @@ export class SubmitAnswerItemDto {
 
   @IsOptional()
   @IsString()
-  selected_option?: string; // "A", "B", "C", "D" hoặc rỗng
+  selected_option?: string;
 
   @IsOptional()
   @IsNumber()

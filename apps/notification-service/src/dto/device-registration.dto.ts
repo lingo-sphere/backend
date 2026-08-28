@@ -8,7 +8,7 @@ export class RegisterDeviceDto {
 
   @IsEnum(DevicePlatform)
   @IsNotEmpty()
-  platform: string; // IOS, ANDROID, WEB, DESKTOP
+  platform: string;
 
   @IsOptional()
   @IsString()

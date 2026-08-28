@@ -1,8 +1,5 @@
-/**
- * Bảng quy đổi chuẩn ETS 2024 (Raw Score 0 - 100 ➔ Scaled Score 5 - 495)
- */
 export class ToeicScoringUtil {
-  // Bảng quy đổi Listening
+
   private static readonly LISTENING_SCORE_TABLE: number[] = [
     5, 5, 5, 5, 5, 5, 5, 10, 15, 20, // 0 - 9
     25, 30, 35, 40, 45, 50, 55, 60, 65, 70, // 10 - 19
@@ -16,7 +13,6 @@ export class ToeicScoringUtil {
     495, 495, 495, 495, 495, 495, 495, 495, 495, 495, 495, // 90 - 100
   ];
 
-  // Bảng quy đổi Reading
   private static readonly READING_SCORE_TABLE: number[] = [
     5, 5, 5, 5, 5, 5, 5, 5, 5, 10, // 0 - 9
     15, 20, 25, 30, 35, 40, 45, 50, 60, 65, // 10 - 19

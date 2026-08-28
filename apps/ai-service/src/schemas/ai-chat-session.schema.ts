@@ -38,7 +38,7 @@ export class AiChatSession {
   session_type: string;
 
   @Prop({ type: Object, default: {} })
-  context: Record<string, any>; // { current_lesson_id, current_topic, cefr_level }
+  context: Record<string, any>;
 
   @Prop({ default: 0 })
   total_messages: number;

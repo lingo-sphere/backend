@@ -48,7 +48,7 @@ export class AudioGeneration {
   requested_by?: string;
 
   @Prop({ required: false })
-  source_service?: string; // Vocabulary, Practice, Exam, AI
+  source_service?: string;
 
   @Prop({ required: false })
   source_context?: string;

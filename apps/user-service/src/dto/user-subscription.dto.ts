@@ -4,11 +4,11 @@ import { BillingCycle } from '@apps/user-service/src/schemas/user-subscription.s
 export class SubscribePlanDto {
   @IsNotEmpty({ message: 'plan_slug không được để trống' })
   @IsString()
-  plan_slug: string; // free, basic, premium, premium_plus
+  plan_slug: string;
 
   @IsNotEmpty()
   @IsEnum(BillingCycle)
-  billing_cycle: string; // MONTHLY, QUARTERLY, SEMI_ANNUAL, YEARLY, LIFETIME
+  billing_cycle: string;
 
   @IsOptional()
   @IsString()

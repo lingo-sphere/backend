@@ -41,17 +41,14 @@ export class AiChatMessage {
   @Prop({ required: true, enum: AiChatMessageType, default: AiChatMessageType.TEXT })
   message_type: string;
 
-  // AI metadata - Lưu prompt, token, RAG sources, confidence
   @Prop({ type: Object, default: {} })
-  ai_metadata: Record<string, any>; // { model, prompt, tokens, rag_sources, confidence }
+  ai_metadata: Record<string, any>;
 
-  // Translation if requested
   @Prop({ type: Object, required: false })
   translation_data: Record<string, any>;
 
-  // User feedback
   @Prop({ required: false })
-  user_rating: number; // 1-5
+  user_rating: number;
 
   @Prop({ required: false })
   user_feedback: string;

@@ -24,7 +24,7 @@ export class ToeicSkillsExam {
   description: string;
 
   @Prop({ required: true, default: 'FULL_SKILLS', index: true })
-  exam_type: string; // FULL_SKILLS, SPEAKING_ONLY, WRITING_ONLY
+  exam_type: string;
 
   @Prop({ default: true })
   speaking_enabled: boolean;
@@ -59,7 +59,7 @@ export class ToeicSkillsExamQuestion {
   exam_id: string;
 
   @Prop({ required: true, index: true })
-  skill_type: string; // SPEAKING, WRITING, READING
+  skill_type: string;
 
   @Prop({ required: false })
   speaking_question_id: string;

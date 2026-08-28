@@ -22,10 +22,10 @@ export class UserDailyGoal {
   user_id: string;
 
   @Prop({ required: true, index: true })
-  date: string; // YYYY-MM-DD
+  date: string;
 
   @Prop({ required: true, enum: GoalType, default: GoalType.TIME, index: true })
-  goal_type: string; // XP, TIME, PRACTICE, STREAK, CUSTOM
+  goal_type: string;
 
   @Prop({ required: true })
   target_value: number;
@@ -37,7 +37,7 @@ export class UserDailyGoal {
   progress_percent: number;
 
   @Prop({ required: true, default: 'IN_PROGRESS', index: true })
-  status: string; // IN_PROGRESS, COMPLETED, SKIPPED
+  status: string;
 
   @Prop({ required: false })
   completed_at?: Date;

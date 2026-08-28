@@ -20,18 +20,17 @@ export class SpeakingAttempt {
   session_id?: string;
 
   @Prop({ required: false, index: true })
-  recording_media_id?: string; // ID file ghi âm lưu trên Media Service / Cloudflare R2
+  recording_media_id?: string;
 
   @Prop({ required: false, default: 0 })
   recording_duration_seconds: number;
 
   @Prop({ required: false })
-  transcription?: string; // Bản gỡ băng từ AI Speech-to-Text
+  transcription?: string;
 
   @Prop({ required: false, default: 0 })
   transcription_confidence?: number;
 
-  // AI Evaluation Scoring
   @Prop({ type: Object, default: {} })
   ai_evaluation: Record<string, any>;
 
@@ -72,7 +71,7 @@ export class SpeakingAttempt {
   domain: string;
 
   @Prop({ required: true, default: 'COMPLETED', index: true })
-  status: string; // IN_PROGRESS, COMPLETED, EXPIRED
+  status: string;
 
   @Prop({ default: () => new Date() })
   completed_at: Date;

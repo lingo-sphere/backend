@@ -14,10 +14,6 @@ import { User, IUser } from '@libs/common/src';
 export class CourseServiceController {
   constructor(private readonly courseServiceService: CourseServiceService) {}
 
-  // =========================================================================
-  // COURSE ENDPOINTS
-  // =========================================================================
-
   @Post()
   async createCourse(@Body() dto: CreateCourseDto, @User() user: IUser) {
     return this.courseServiceService.createCourse(dto, user?.user_id);
@@ -45,6 +41,24 @@ export class CourseServiceController {
     return this.courseServiceService.updateCourseApprovalStatus(id, dto.approval_status, dto.rejection_reason);
   }
 
+  @Get('recommendations')
+  async getRecommendedCourses(
+    @Query('total_score') totalScore?: number,
+    @Query('listening_score') listeningScore?: number,
+    @Query('reading_score') readingScore?: number,
+    @Query('speaking_score') speakingScore?: number,
+    @Query('weak_skills') weakSkills?: string,
+  ) {
+    const parsedWeakSkills = weakSkills ? weakSkills.split(',') : [];
+    return this.courseServiceService.getRecommendedCourses({
+      total_score: totalScore ? Number(totalScore) : undefined,
+      listening_score: listeningScore ? Number(listeningScore) : undefined,
+      reading_score: readingScore ? Number(readingScore) : undefined,
+      speaking_score: speakingScore ? Number(speakingScore) : undefined,
+      weak_skills: parsedWeakSkills,
+    });
+  }
+
   @Get(':id')
   async getCourseById(@Param('id') id: string) {
     return this.courseServiceService.getCourseById(id);
@@ -65,10 +79,6 @@ export class CourseServiceController {
     return this.courseServiceService.deleteCourse(id);
   }
 
-  // =========================================================================
-  // MODULE (CHƯƠNG HỌC) ENDPOINTS
-  // =========================================================================
-
   @Post(':courseId/modules')
   async createModule(@Param('courseId') courseId: string, @Body() dto: CreateModuleDto) {
     return this.courseServiceService.createModule(courseId, dto);
@@ -83,10 +93,6 @@ export class CourseServiceController {
   async deleteModule(@Param('moduleId') moduleId: string) {
     return this.courseServiceService.deleteModule(moduleId);
   }
-
-  // =========================================================================
-  // LESSON & VIDEO (BÀI HỌC & VIDEO BÀI GIẢNG) ENDPOINTS
-  // =========================================================================
 
   @Post(':courseId/modules/:moduleId/lessons')
   async createLesson(
@@ -117,10 +123,6 @@ export class CourseServiceController {
     return this.courseServiceService.deleteLesson(lessonId);
   }
 
-  // =========================================================================
-  // LESSON QUESTIONS (CÂU HỎI BÀI HỌC) ENDPOINTS
-  // =========================================================================
-
   @Post('lessons/:lessonId/questions')
   async createQuestion(@Param('lessonId') lessonId: string, @Body() dto: CreateLessonQuestionDto) {
     return this.courseServiceService.createQuestion(lessonId, dto);
@@ -140,10 +142,6 @@ export class CourseServiceController {
   async deleteQuestion(@Param('questionId') questionId: string) {
     return this.courseServiceService.deleteQuestion(questionId);
   }
-
-  // =========================================================================
-  // LESSON COMPLETION & QUIZ SUBMISSION (HOÀN THÀNH & NỘP BÀI QUIZ)
-  // =========================================================================
 
   @Post('lessons/:lessonId/complete')
   async completeLesson(

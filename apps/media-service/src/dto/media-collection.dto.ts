@@ -12,7 +12,7 @@ export class CreateMediaCollectionDto {
 
   @IsNotEmpty({ message: 'collection_type không được để trống' })
   @IsString()
-  collection_type: string; // COURSE, VOCABULARY, TOEIC, PODCAST
+  collection_type: string;
 
   @IsOptional()
   @IsString()

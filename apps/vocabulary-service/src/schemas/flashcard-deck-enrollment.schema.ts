@@ -17,7 +17,7 @@ export class FlashcardDeckEnrollment {
   deck_id: string;
 
   @Prop({ required: true, default: 'ACTIVE', index: true })
-  status: string; // ACTIVE, COMPLETED, ARCHIVED
+  status: string;
 
   @Prop({ default: 0 })
   total_cards: number;

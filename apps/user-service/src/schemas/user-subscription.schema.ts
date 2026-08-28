@@ -45,7 +45,7 @@ export class UserSubscription {
   started_at: Date;
 
   @Prop({ required: false, index: true })
-  expires_at?: Date; // NULL nếu LIFETIME
+  expires_at?: Date;
 
   @Prop({ required: false })
   cancelled_at?: Date;
@@ -59,7 +59,6 @@ export class UserSubscription {
   @Prop({ required: false })
   payment_id?: string;
 
-  // ========== AI Usage tracking ==========
   @Prop({ default: 0 })
   ai_evaluations_used_this_period: number;
 
@@ -75,7 +74,6 @@ export class UserSubscription {
   @Prop({ default: 0 })
   ai_chat_messages_used_this_period: number;
 
-  // AI Quota limits snapshot
   @Prop({ default: 0 })
   ai_evaluation_quota_period: number;
 

@@ -2,7 +2,6 @@ import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleIni
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService, RabbitMQService, ValidateObjectId } from '@libs/common/src';
 
-// Schemas
 import { UserProfile, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
 import { UserGamification, UserGamificationModel } from '@apps/user-service/src/schemas/user-gamification.schema';
 import { UserSetting, UserSettingModel } from '@apps/user-service/src/schemas/user-setting.schema';
@@ -18,7 +17,6 @@ import { SubscriptionHistory, SubscriptionHistoryModel } from '@apps/user-servic
 import { SubscriptionEvent, SubscriptionEventModel } from '@apps/user-service/src/schemas/subscription-event.schema';
 import { UserNote, UserNoteModel } from '@apps/user-service/src/schemas/user-note.schema';
 
-// DTOs
 import { CreateUserProfileDto } from '@apps/user-service/src/dto/create-user-profile.dto';
 import { UpdateUserProfileDto } from '@apps/user-service/src/dto/update-user-profile.dto';
 import { UpdateUserSettingsDto } from '@apps/user-service/src/dto/update-user-settings.dto';
@@ -82,7 +80,6 @@ export class UserServiceService implements OnModuleInit {
 
   private async listenToUserQueues() {
 
-    // 1. Profile Creation Sync from Auth Service
     await this.rabbitMQService.consume<UserProfileQueueData>('user_profile_queue', async (data) => {
       if (data && data.user_id && data.email && data.full_name) {
         try {
@@ -98,7 +95,6 @@ export class UserServiceService implements OnModuleInit {
       }
     });
 
-    // 2. Global Event Listener for Learning Activities (Practice, Course, Exam)
     await this.rabbitMQService.consume<UserLearningActivityQueueData>('user_queue', async (data) => {
       if (!data || !data.user_id) return;
       try {
@@ -117,7 +113,6 @@ export class UserServiceService implements OnModuleInit {
           await this.addXp(userId, xp, sourceType, sourceId, `Hoàn thành ${event}`);
         }
 
-        // Cập nhật Streak và hoạt động trong ngày
         await this.updateStreak(userId);
         await this.recordDailyActivity(userId, {
           xpEarned: xp,
@@ -127,7 +122,6 @@ export class UserServiceService implements OnModuleInit {
           examsCompleted: event === 'TOEIC_ATTEMPT_SUBMITTED' ? 1 : 0,
         });
 
-        // Kiểm tra mở khóa thành tựu
         await this.checkAndUnlockAchievements(userId);
       } catch (err: unknown) {
         const msg = (err as Error)?.message || 'Lỗi không xác định';
@@ -135,7 +129,6 @@ export class UserServiceService implements OnModuleInit {
       }
     });
 
-    // 3. Fallback XP queue
     await this.rabbitMQService.consume<UserXpQueueData>('user_xp_queue', async (data) => {
       if (data && data.user_id && data.xp_gained) {
         try {
@@ -145,14 +138,9 @@ export class UserServiceService implements OnModuleInit {
     });
   }
 
-
   getHello(): string {
     return 'User Service Running with Complete Subscriptions, Gamification, and AI Quota Sync!';
   }
-
-  // =========================================================================
-  // 1. USER PROFILE & SETTINGS
-  // =========================================================================
 
   async createProfile(dto: CreateUserProfileDto) {
     const { user_id, email, full_name } = dto;
@@ -309,10 +297,6 @@ export class UserServiceService implements OnModuleInit {
     );
   }
 
-  // =========================================================================
-  // 2. GAMIFICATION (XP, LEVEL, STREAKS, LEADERBOARDS)
-  // =========================================================================
-
   @ValidateObjectId()
   async getGamification(userId: string) {
     let gamification = await this.userGamificationModel.findOne({ user_id: userId });
@@ -369,7 +353,6 @@ export class UserServiceService implements OnModuleInit {
     gamification.last_active_date = new Date();
     await gamification.save();
 
-    // Ghi nhật ký biến động XP
     await this.xpLogModel.create({
       user_id: userId,
       amount: amount,
@@ -459,10 +442,6 @@ export class UserServiceService implements OnModuleInit {
     return this.xpLogModel.find({ user_id: userId }).sort({ created_at: -1 }).limit(limit).exec();
   }
 
-  // =========================================================================
-  // 3. DAILY ACTIVITIES & DAILY GOALS
-  // =========================================================================
-
   async recordDailyActivity(
     userId: string,
     data: {
@@ -492,7 +471,6 @@ export class UserServiceService implements OnModuleInit {
       { upsert: true, new: true },
     );
 
-    // Cập nhật tiến độ daily goals nếu có
     await this.updateDailyGoalProgress(userId, today, data);
 
     return updated;
@@ -660,10 +638,6 @@ export class UserServiceService implements OnModuleInit {
       reward_gems: ach.gem_reward,
     };
   }
-
-  // =========================================================================
-  // 5. SUBSCRIPTION PLANS & USER SUBSCRIPTIONS (BILLING & AI QUOTAS)
-  // =========================================================================
 
   async seedDefaultPlans() {
     const count = await this.planModel.countDocuments();
@@ -931,10 +905,6 @@ export class UserServiceService implements OnModuleInit {
     return this.subscriptionHistoryModel.find({ user_id: userId }).sort({ created_at: -1 }).exec();
   }
 
-  // =========================================================================
-  // 6. USER NOTES (CROSS-SERVICE NOTES)
-  // =========================================================================
-
   async createUserNote(userId: string, dto: CreateUserNoteDto) {
     const { title, content, target_type, target_id, is_pinned } = dto;
     return this.noteModel.create({
@@ -984,10 +954,6 @@ export class UserServiceService implements OnModuleInit {
     return { success: true, message: 'Đã xóa ghi chú thành công' };
   }
 
-  // =========================================================================
-  // 7. BEHAVIOR TRACKING (ANALYTICS & TELEMETRY)
-  // =========================================================================
-
   async trackBehavior(userId: string, dto: TrackBehaviorDto, ip?: string, userAgent?: string) {
     const { event_type, event_data, session_duration_seconds, platform, device_type } = dto;
     return this.behaviorModel.create({
@@ -1001,10 +967,6 @@ export class UserServiceService implements OnModuleInit {
       user_agent: userAgent,
     });
   }
-
-  // =========================================================================
-  // 8. ADMIN MANAGEMENT & SYSTEM ANALYTICS (UC-A41, UC-A56, UC-A57)
-  // =========================================================================
 
   async updateUserAccountStatus(userId: string, status: string, reason?: string) {
     const profile = await this.userProfileModel.findOneAndUpdate(
@@ -1146,4 +1108,3 @@ export class UserServiceService implements OnModuleInit {
     };
   }
 }
-

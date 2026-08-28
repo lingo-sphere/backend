@@ -24,10 +24,6 @@ export class MediaServiceController {
     return this.mediaServiceService.getHello();
   }
 
-  // =========================================================================
-  // 1. FILE UPLOAD & MANAGEMENT
-  // =========================================================================
-
   @Post('upload')
   @UseInterceptors(FileInterceptor('file'))
   async uploadFile(
@@ -56,10 +52,6 @@ export class MediaServiceController {
     return this.mediaServiceService.deleteFile(id, userId);
   }
 
-  // =========================================================================
-  // 2. AUDIO PRONUNCIATIONS & TTS ENGINE
-  // =========================================================================
-
   @Post('pronunciations')
   async createAudioPronunciation(
     @Body() dto: CreateAudioPronunciationDto,
@@ -83,10 +75,6 @@ export class MediaServiceController {
   ) {
     return this.mediaServiceService.generateTts(dto, userId);
   }
-
-  // =========================================================================
-  // 3. MEDIA COLLECTIONS
-  // =========================================================================
 
   @Post('collections')
   async createCollection(
@@ -114,10 +102,6 @@ export class MediaServiceController {
   ) {
     return this.mediaServiceService.addFilesToCollection(id, dto, userId);
   }
-
-  // =========================================================================
-  // 4. STORAGE USAGE & QUOTAS
-  // =========================================================================
 
   @Get('storage/usage')
   async getStorageUsage(@Query('userId') userId?: string) {

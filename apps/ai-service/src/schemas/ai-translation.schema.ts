@@ -20,7 +20,6 @@ export class AiTranslationSession {
   @Prop({ required: true, index: true })
   user_id: string;
 
-  // Premium tracking
   @Prop({ default: false, index: true })
   is_premium_at_time: boolean;
 
@@ -43,7 +42,7 @@ export class AiTranslationSession {
   context_explanation: string;
 
   @Prop({ required: false })
-  requested_tone: string; // FORMAL, CASUAL, ACADEMIC, BUSINESS
+  requested_tone: string;
 
   @Prop({ default: 0 })
   word_count: number;
@@ -98,7 +97,7 @@ export class AiTranslationMemory {
   target_language: string;
 
   @Prop({ required: false })
-  context_category: string; // TOEIC, GENERAL, GRAMMAR, IDIOMS
+  context_category: string;
 
   @Prop({ default: false, index: true })
   is_verified: boolean;
