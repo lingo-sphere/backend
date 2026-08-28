@@ -41,6 +41,24 @@ export class CourseServiceController {
     return this.courseServiceService.updateCourseApprovalStatus(id, dto.approval_status, dto.rejection_reason);
   }
 
+  @Get('recommendations')
+  async getRecommendedCourses(
+    @Query('total_score') totalScore?: number,
+    @Query('listening_score') listeningScore?: number,
+    @Query('reading_score') readingScore?: number,
+    @Query('speaking_score') speakingScore?: number,
+    @Query('weak_skills') weakSkills?: string,
+  ) {
+    const parsedWeakSkills = weakSkills ? weakSkills.split(',') : [];
+    return this.courseServiceService.getRecommendedCourses({
+      total_score: totalScore ? Number(totalScore) : undefined,
+      listening_score: listeningScore ? Number(listeningScore) : undefined,
+      reading_score: readingScore ? Number(readingScore) : undefined,
+      speaking_score: speakingScore ? Number(speakingScore) : undefined,
+      weak_skills: parsedWeakSkills,
+    });
+  }
+
   @Get(':id')
   async getCourseById(@Param('id') id: string) {
     return this.courseServiceService.getCourseById(id);

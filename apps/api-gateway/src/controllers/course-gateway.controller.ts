@@ -37,6 +37,14 @@ export class CourseGatewayController {
   }
 
   @Public()
+  @ResponseMessage('Lấy danh sách khóa học đề xuất thành công')
+  @Get('recommendations')
+  async getRecommendedCourses(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/recommendations${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
   @ResponseMessage('Lấy chi tiết khóa học thành công')
   @Get(':id')
   async getCourseById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {

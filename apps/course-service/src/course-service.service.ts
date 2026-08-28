@@ -61,6 +61,105 @@ export class CourseServiceService {
     return this.courseModel.find(filter).exec();
   }
 
+  async getRecommendedCourses(query: {
+    total_score?: number;
+    listening_score?: number;
+    reading_score?: number;
+    speaking_score?: number;
+    weak_skills?: string[];
+  }) {
+    const totalScore = Number(query.total_score || 0);
+    const listeningScore = Number(query.listening_score || 0);
+    const readingScore = Number(query.reading_score || 0);
+    const weakSkills = Array.isArray(query.weak_skills) ? query.weak_skills : [];
+
+    let targetBandMin = 450;
+    let targetBandMax = 650;
+    let levelLabel = 'Sơ cấp (Beginner)';
+
+    if (totalScore < 450) {
+      targetBandMin = 450;
+      targetBandMax = 600;
+      levelLabel = 'Lấy lại nền tảng & Mục tiêu 450 - 550+';
+    } else if (totalScore >= 450 && totalScore < 650) {
+      targetBandMin = 600;
+      targetBandMax = 750;
+      levelLabel = 'Bứt phá điểm số & Mục tiêu 650 - 750+';
+    } else {
+      targetBandMin = 750;
+      targetBandMax = 990;
+      levelLabel = 'Luyện đề chuyên sâu & Mục tiêu 800 - 990+';
+    }
+
+    let primaryWeakSkill: string | null = null;
+    if (listeningScore > 0 && readingScore > 0) {
+      if (listeningScore < readingScore) {
+        primaryWeakSkill = SkillType.LISTENING;
+      } else if (readingScore < listeningScore) {
+        primaryWeakSkill = SkillType.READING;
+      }
+    }
+
+    const allPublished = await this.courseModel
+      .find({
+        is_published: true,
+        approval_status: 'PUBLISHED',
+      })
+      .exec();
+
+    const scoredCourses = allPublished.map((course) => {
+      let matchScore = 0;
+      const reasons: string[] = [];
+
+      const target = course.target_score || 500;
+      if (target >= targetBandMin && target <= targetBandMax) {
+        matchScore += 40;
+        reasons.push(`Mục tiêu tiếp theo ${targetBandMin}+`);
+      } else if (target >= targetBandMin - 100 && target <= targetBandMax + 100) {
+        matchScore += 20;
+      }
+
+      if (primaryWeakSkill && course.skills?.includes(primaryWeakSkill)) {
+        matchScore += 30;
+        reasons.push(`Cải thiện kỹ năng ${primaryWeakSkill === SkillType.LISTENING ? 'Nghe' : 'Đọc'}`);
+      }
+
+      for (const skill of weakSkills) {
+        if (course.skills?.includes(skill)) {
+          matchScore += 15;
+        }
+      }
+
+      return {
+        course,
+        matchScore,
+        recommendation_reason: reasons.length > 0 ? reasons.join(' • ') : `Khóa học đề xuất cho trình độ ${levelLabel}`,
+      };
+    });
+
+    scoredCourses.sort((a, b) => b.matchScore - a.matchScore);
+
+    const topRecommendations = (scoredCourses.length > 0 ? scoredCourses : allPublished.map(c => ({ course: c, matchScore: 10, recommendation_reason: 'Khóa học chất lượng cao LingoSphere' })))
+      .slice(0, 3)
+      .map((item) => ({
+        ...item.course.toObject(),
+        recommendation_reason: item.recommendation_reason,
+        match_score: item.matchScore,
+      }));
+
+    return {
+      learner_score: {
+        total: totalScore,
+        listening: listeningScore,
+        reading: readingScore,
+        identified_weak_skill: primaryWeakSkill,
+      },
+      target_band: `${targetBandMin} - ${targetBandMax}+`,
+      level_label: levelLabel,
+      recommendations: topRecommendations,
+    };
+  }
+
   async getTeacherCourses(teacherId: string) {
     return this.courseModel.find({ author_id: teacherId }).sort({ created_at: -1 }).exec();
   }
