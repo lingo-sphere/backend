@@ -60,6 +60,9 @@ export class MediaFile {
   @Prop({ required: false })
   thumbnail_file_path?: string;
 
+  @Prop({ type: Object, required: false })
+  qualities?: Record<string, string>;
+
   @Prop({ required: true, default: MediaOwnerType.USER, index: true })
   media_owner_type: string;
 

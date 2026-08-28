@@ -35,6 +35,9 @@ export class CourseLesson {
   @Prop({ required: false })
   video_url: string;
 
+  @Prop({ type: Object, required: false })
+  qualities?: Record<string, string>;
+
   @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'ToeicExam' })
   exam_id: string;
 

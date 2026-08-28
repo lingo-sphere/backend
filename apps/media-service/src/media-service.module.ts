@@ -22,6 +22,8 @@ import { MediaAudit, MediaAuditSchema } from '@apps/media-service/src/schemas/me
 import { CdnCacheStatus, CdnCacheStatusSchema } from '@apps/media-service/src/schemas/cdn-cache-status.schema';
 import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/media-service/src/schemas/media-retention-schedule.schema';
 
+import { VideoTranscoderService } from '@apps/media-service/src/video-transcoder.service';
+
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -55,6 +57,7 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
   controllers: [MediaServiceController],
   providers: [
     MediaServiceService,
+    VideoTranscoderService,
     ConfigService,
     {
       provide: DiscoveryClientService,
@@ -62,6 +65,6 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
       inject: [ConfigService],
     },
   ],
-  exports: [MediaServiceService],
+  exports: [MediaServiceService, VideoTranscoderService],
 })
 export class MediaServiceModule {}
