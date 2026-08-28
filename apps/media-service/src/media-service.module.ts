@@ -8,7 +8,6 @@ import { MEDIA_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
 import { RedisModule } from '@libs/common/src';
 
-// Schemas
 import { MediaFile, MediaFileSchema } from '@apps/media-service/src/schemas/media-file.schema';
 import { MediaCollection, MediaCollectionSchema } from '@apps/media-service/src/schemas/media-collection.schema';
 import { MediaCollectionFile, MediaCollectionFileSchema } from '@apps/media-service/src/schemas/media-collection-file.schema';

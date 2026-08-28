@@ -11,7 +11,7 @@ export type PracticeContentStatModel = SoftDeleteModel<PracticeContentStatDocume
 })
 export class PracticeContentStat {
   @Prop({ required: true, index: true, unique: true })
-  date: string; // YYYY-MM-DD
+  date: string;
 
   @Prop({ default: 0 })
   total_questions: number;

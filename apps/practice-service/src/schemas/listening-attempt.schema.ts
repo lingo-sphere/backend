@@ -40,7 +40,7 @@ export class ListeningAttempt {
   exercise_id: string;
 
   @Prop({ required: true })
-  mode: string; // BLANK_FILL, FULL_SENTENCE, TIMED_DICTATION
+  mode: string;
 
   @Prop({ default: 0 })
   total_correct: number;
@@ -76,7 +76,7 @@ export class ListeningAttempt {
   domain: string;
 
   @Prop({ required: true, default: 'COMPLETED', index: true })
-  status: string; // IN_PROGRESS, COMPLETED, EXPIRED
+  status: string;
 
   @Prop({ default: () => new Date() })
   started_at: Date;

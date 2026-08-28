@@ -14,7 +14,7 @@ export class EmailSubscription {
   email: string;
 
   @Prop({ required: true, default: 'ACTIVE', index: true })
-  status: string; // ACTIVE, UNSUBSCRIBED, BOUNCED, COMPLAINED
+  status: string;
 
   @Prop({ type: [String], default: ['MARKETING', 'SYSTEM'] })
   categories: string[];

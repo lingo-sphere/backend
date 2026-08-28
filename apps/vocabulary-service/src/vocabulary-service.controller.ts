@@ -17,10 +17,6 @@ export class VocabularyServiceController {
     return this.vocabularyService.getHello();
   }
 
-  // =========================================================================
-  // 1. LEXICAL ITEMS & SEARCH
-  // =========================================================================
-
   @Post('lexical-items')
   async createLexicalItem(@Body() dto: CreateLexicalItemDto) {
     return this.vocabularyService.createLexicalItem(dto);
@@ -35,10 +31,6 @@ export class VocabularyServiceController {
   async getLexicalItemById(@Param('id') id: string) {
     return this.vocabularyService.getLexicalItemById(id);
   }
-
-  // =========================================================================
-  // 2. IPA SYMBOLS
-  // =========================================================================
 
   @Post('ipa-symbols')
   async createIpaSymbol(@Body() dto: CreateIpaSymbolDto) {
@@ -55,10 +47,6 @@ export class VocabularyServiceController {
     return this.vocabularyService.getIpaSymbolById(id);
   }
 
-  // =========================================================================
-  // 3. TOPICS
-  // =========================================================================
-
   @Post('topics')
   async createTopic(@Body() dto: CreateTopicDto) {
     return this.vocabularyService.createTopic(dto);
@@ -73,10 +61,6 @@ export class VocabularyServiceController {
   async getTopicById(@Param('id') id: string) {
     return this.vocabularyService.getTopicById(id);
   }
-
-  // =========================================================================
-  // 4. GRAMMAR POINTS
-  // =========================================================================
 
   @Post('grammar-points')
   async createGrammarPoint(@Body() dto: CreateGrammarPointDto) {
@@ -101,10 +85,6 @@ export class VocabularyServiceController {
   async getGrammarPointBySlug(@Param('slug') slug: string) {
     return this.vocabularyService.getGrammarPointBySlug(slug);
   }
-
-  // =========================================================================
-  // 5. FLASHCARD DECKS & CARDS
-  // =========================================================================
 
   @Post('flashcards/decks')
   async createFlashcardDeck(@Body() dto: CreateFlashcardDeckDto, @Query('creatorId') creatorId?: string) {
@@ -160,10 +140,6 @@ export class VocabularyServiceController {
     return this.vocabularyService.getUserDeckEnrollments(userId);
   }
 
-  // =========================================================================
-  // 6. PROGRESS & REVIEW SESSIONS
-  // =========================================================================
-
   @Post('reviews/start/:userId')
   async startReviewSession(@Param('userId') userId: string, @Body() dto: StartReviewSessionDto) {
     return this.vocabularyService.startReviewSession(userId, dto);
@@ -182,10 +158,6 @@ export class VocabularyServiceController {
   async getUserVocabProgress(@Param('userId') userId: string, @Query('status') status?: string) {
     return this.vocabularyService.getUserVocabProgress(userId, status);
   }
-
-  // =========================================================================
-  // 7. USER LEARNING SETTINGS
-  // =========================================================================
 
   @Get('settings/:userId')
   async getLearningSettings(@Param('userId') userId: string) {

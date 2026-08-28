@@ -25,10 +25,10 @@ export enum NotificationCategory {
 })
 export class Notification {
   @Prop({ required: true, index: true })
-  recipient_id: string; // User ID hoặc Admin ID
+  recipient_id: string;
 
   @Prop({ required: true, default: 'USER', index: true })
-  recipient_type: string; // USER, ADMIN
+  recipient_type: string;
 
   @Prop({ required: true, index: true })
   notification_type: string;
@@ -37,7 +37,7 @@ export class Notification {
   notification_category: string;
 
   @Prop({ type: [String], required: true, default: ['IN_APP'] })
-  channels: string[]; // IN_APP, PUSH, EMAIL, SMS
+  channels: string[];
 
   @Prop({ required: true })
   title: string;
@@ -54,9 +54,8 @@ export class Notification {
   @Prop({ type: Object, default: {} })
   data: Record<string, any>;
 
-  // Action
   @Prop({ required: false, default: 'NAVIGATE' })
-  action_type?: string; // NAVIGATE, REDIRECT, BUTTON, DISMISS
+  action_type?: string;
 
   @Prop({ required: false })
   action_url?: string;
@@ -70,24 +69,23 @@ export class Notification {
   @Prop({ required: false })
   action_label_vi?: string;
 
-  // Cross-service references
   @Prop({ required: false, index: true })
-  source_service?: string; // AUTH, USER, VOCABULARY, PRACTICE, EXAM, COURSE, AI
+  source_service?: string;
 
   @Prop({ required: false })
-  source_type?: string; // LESSON, PRACTICE, EXAM, DECK, SUBSCRIPTION
+  source_type?: string;
 
   @Prop({ required: false })
   source_id?: string;
 
   @Prop({ default: 'NORMAL', index: true })
-  priority: string; // LOW, NORMAL, HIGH, URGENT, CRITICAL
+  priority: string;
 
   @Prop({ default: false })
   is_pinned: boolean;
 
   @Prop({ type: Object, default: {} })
-  delivery_status: Record<string, any>; // { IN_APP: 'DELIVERED', EMAIL: 'SENT' }
+  delivery_status: Record<string, any>;
 
   @Prop({ default: false, index: true })
   is_read: boolean;

@@ -23,7 +23,7 @@ export class AudioPronunciation {
   source_type: string;
 
   @Prop({ required: true, index: true })
-  source_id: string; // ID của entity nguồn trong Vocabulary / Exam / Practice
+  source_id: string;
 
   @Prop({ required: true })
   text: string;
@@ -38,7 +38,7 @@ export class AudioPronunciation {
   voice_id?: string;
 
   @Prop({ required: false, default: 'US' })
-  voice_type?: string; // US, UK, FEMALE, MALE
+  voice_type?: string;
 
   @Prop({ default: 1.0 })
   speed: number;

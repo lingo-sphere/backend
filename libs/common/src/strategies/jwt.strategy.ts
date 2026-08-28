@@ -29,7 +29,6 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   async validate(payload: IUserPayload) {
     const { sub, user_id, email, role, role_id, session_id } = payload;
 
-    // 🔒 Chống đăng nhập chung tài khoản (Single-Session Kickout)
     if (session_id && user_id) {
       const activeSession = await this.redisService.get<string>(`active_session:${user_id}`);
       if (activeSession && activeSession !== session_id) {

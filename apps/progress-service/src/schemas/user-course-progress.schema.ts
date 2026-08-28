@@ -22,7 +22,7 @@ export enum BaselineSource {
 @Schema({ _id: false })
 export class GrowthChartPoint {
   @Prop({ required: true })
-  stage: string; // "Baseline", "Chương 1", "Chương 2", ..., "Final Test"
+  stage: string;
 
   @Prop({ required: true })
   score: number;
@@ -45,7 +45,6 @@ export class UserCourseProgress {
   @Prop({ default: () => new Date() })
   enrolled_at: Date;
 
-  // ========== BASELINE ASSESSMENT ==========
   @Prop({ required: true, enum: BaselineSource, default: BaselineSource.NONE, index: true })
   baseline_source: string;
 
@@ -53,12 +52,11 @@ export class UserCourseProgress {
   baseline_score: number;
 
   @Prop({ type: Object, default: {} })
-  baseline_skills?: Record<string, number>; // { listening: 300, reading: 250, speaking: 120, writing: 130 }
+  baseline_skills?: Record<string, number>;
 
   @Prop({ default: false })
   is_baseline_established: boolean;
 
-  // ========== LESSON & MODULE STATS ==========
   @Prop({ default: 0 })
   completed_lessons_count: number;
 
@@ -77,7 +75,6 @@ export class UserCourseProgress {
   @Prop({ default: ProgressStatus.IN_PROGRESS, index: true })
   status: string;
 
-  // ========== FINAL TEST & OVERALL GROWTH ==========
   @Prop({ required: false })
   final_test_attempt_id?: string;
 
@@ -85,7 +82,7 @@ export class UserCourseProgress {
   final_test_score: number;
 
   @Prop({ default: 0 })
-  total_score_growth: number; // final_score - baseline_score
+  total_score_growth: number;
 
   @Prop({ default: 0 })
   total_growth_percentage: number;
@@ -108,7 +105,6 @@ export class UserCourseProgress {
   @Prop({ required: false })
   deletedAt?: Date;
 }
-
 
 export const UserCourseProgressSchema = SchemaFactory.createForClass(UserCourseProgress);
 UserCourseProgressSchema.index({ user_id: 1, course_id: 1 }, { unique: true });

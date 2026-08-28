@@ -20,31 +20,31 @@ export class LexicalItem {
   slug?: string;
 
   @Prop({ required: true, default: 'WORD' })
-  word_type: string; // NOUN, VERB, ADJECTIVE, ADVERB, PHRASE, IDIOM
+  word_type: string;
 
   @Prop({ required: false, default: 'A1', index: true })
-  cefr_level?: string; // A1, A2, B1, B2, C1, C2
+  cefr_level?: string;
 
   @Prop({ required: false })
   frequency_rank?: number;
 
   @Prop({ required: false })
-  pronunciation_us?: string; // IPA US metadata
+  pronunciation_us?: string;
 
   @Prop({ required: false })
-  pronunciation_uk?: string; // IPA UK metadata
+  pronunciation_uk?: string;
 
   @Prop({ required: false })
-  audio_url_us?: string; // Reference tới Media Service
+  audio_url_us?: string;
 
   @Prop({ required: false })
-  audio_url_uk?: string; // Reference tới Media Service
+  audio_url_uk?: string;
 
   @Prop({ required: false, default: 1 })
   syllables?: number;
 
   @Prop({ required: false })
-  stress_pattern?: string; // 1, 2, 1-2
+  stress_pattern?: string;
 
   @Prop({ default: false })
   is_root_word: boolean;

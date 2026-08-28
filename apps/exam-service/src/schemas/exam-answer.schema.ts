@@ -20,7 +20,7 @@ export class ExamAnswer {
   exam_question_id: string;
 
   @Prop({ required: true, index: true })
-  part_number: number; // 1 - 7
+  part_number: number;
 
   @Prop({ required: true })
   question_number: number;
@@ -29,7 +29,7 @@ export class ExamAnswer {
   group_index: number;
 
   @Prop({ required: false })
-  selected_option: string; // "A", "B", "C", "D" hoặc rỗng nếu bỏ qua
+  selected_option: string;
 
   @Prop({ required: true })
   correct_option: string;
@@ -41,7 +41,7 @@ export class ExamAnswer {
   is_skipped: boolean;
 
   @Prop({ default: 3, min: 1, max: 5 })
-  confidence_level: number; // 1-5 độ chắc chắn
+  confidence_level: number;
 
   @Prop({ default: 0 })
   answer_time_seconds: number;

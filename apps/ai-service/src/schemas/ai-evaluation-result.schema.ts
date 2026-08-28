@@ -46,17 +46,15 @@ export class AiEvaluationResult {
   @Prop({ required: true, index: true })
   user_id: string;
 
-  // Premium tracking (snapshot at creation time)
   @Prop({ default: false, index: true })
   is_premium_at_time: boolean;
 
   @Prop({ required: false, index: true })
-  plan_type_at_time: string; // FREE, BASIC, PREMIUM, PREMIUM_PLUS
+  plan_type_at_time: string;
 
   @Prop({ required: false })
   subscription_plan_id_at_time: string;
 
-  // Source identification - Generic reference
   @Prop({ required: true, enum: AiSourceService, index: true })
   source_service: string;
 
@@ -66,25 +64,21 @@ export class AiEvaluationResult {
   @Prop({ required: true, index: true })
   source_id: string;
 
-  // Evaluation details
   @Prop({ required: true, enum: AiEvaluationType, index: true })
   evaluation_type: string;
 
-  // Input/Output data
   @Prop({ type: Object, required: true })
-  input_data: Record<string, any>; // audio_transcription, text, rubric, prompt, etc.
+  input_data: Record<string, any>;
 
   @Prop({ type: Object, required: true, default: {} })
-  output_data: Record<string, any>; // scores, band, feedback, errors, suggestions
+  output_data: Record<string, any>;
 
-  // Model & Prompt
   @Prop({ required: false })
   model_id: string;
 
   @Prop({ required: false })
   prompt_id: string;
 
-  // Tokens & Cost
   @Prop({ default: 0 })
   tokens_used: number;
 
@@ -97,14 +91,12 @@ export class AiEvaluationResult {
   @Prop({ default: 0 })
   cost_usd: number;
 
-  // Performance
   @Prop({ default: 0 })
   processing_time_ms: number;
 
   @Prop({ default: 0 })
   latency_ms: number;
 
-  // Cache
   @Prop({ default: false })
   is_cached: boolean;
 
@@ -114,7 +106,6 @@ export class AiEvaluationResult {
   @Prop({ required: false })
   cached_at: Date;
 
-  // Status
   @Prop({ required: true, enum: AiEvaluationStatus, default: AiEvaluationStatus.PENDING, index: true })
   status: string;
 

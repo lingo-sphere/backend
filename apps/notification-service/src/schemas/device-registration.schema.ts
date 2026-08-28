@@ -33,7 +33,7 @@ export class DeviceRegistration {
   push_token: string;
 
   @Prop({ required: false, default: 'FCM' })
-  push_provider?: string; // FCM, APNS, WEB_PUSH
+  push_provider?: string;
 
   @Prop({ required: false })
   token_expires_at?: Date;

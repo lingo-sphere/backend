@@ -14,7 +14,7 @@ export class UserDailyJournal {
   user_id: string;
 
   @Prop({ required: true, index: true })
-  date: string; // YYYY-MM-DD
+  date: string;
 
   @Prop({ required: true })
   prompt_theme: string;

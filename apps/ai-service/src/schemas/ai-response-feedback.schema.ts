@@ -29,22 +29,20 @@ export class AiResponseFeedback {
   @Prop({ required: false })
   plan_type_at_time: string;
 
-  // Generic source reference
   @Prop({ required: false, index: true })
-  source_service: string; // AI, PRACTICE, EXAM, VOCABULARY
+  source_service: string;
 
   @Prop({ required: false, index: true })
-  source_type: string; // CHAT_MESSAGE, EVALUATION, TRANSLATION, EXPLANATION
+  source_type: string;
 
   @Prop({ required: false, index: true })
-  source_id: string; // ID của message/response/evaluation
+  source_id: string;
 
-  // Feedback content
   @Prop({ required: true, enum: AiFeedbackType, index: true })
   feedback_type: string;
 
   @Prop({ required: false, min: 1, max: 5 })
-  rating?: number; // 1-5 stars
+  rating?: number;
 
   @Prop({ required: false })
   comment: string;
@@ -52,7 +50,6 @@ export class AiResponseFeedback {
   @Prop({ required: false })
   improvement_suggestion: string;
 
-  // Admin review
   @Prop({ required: true, enum: AiFeedbackAdminStatus, default: AiFeedbackAdminStatus.PENDING, index: true })
   admin_status: string;
 
@@ -65,9 +62,8 @@ export class AiResponseFeedback {
   @Prop({ required: false })
   reviewed_at: Date;
 
-  // Quality tracking
   @Prop({ type: [String], default: [] })
-  response_quality_tags: string[]; // ACCURATE, HELPFUL, INCOMPLETE, WRONG, OFF_TOPIC
+  response_quality_tags: string[];
 
   @Prop({ default: false })
   isDeleted?: boolean;

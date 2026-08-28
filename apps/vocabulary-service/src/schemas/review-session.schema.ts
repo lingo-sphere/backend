@@ -17,10 +17,10 @@ export class ReviewSession {
   deck_id?: string;
 
   @Prop({ required: true, default: 'FLASHCARD' })
-  session_mode: string; // FLASHCARD, QUIZ, MATCHING, SPELLING
+  session_mode: string;
 
   @Prop({ required: true, default: 'ALL' })
-  review_type: string; // ALL, NEW_ONLY, REVIEW_ONLY, WEAK_ONLY
+  review_type: string;
 
   @Prop({ type: [String], default: [] })
   source_lexical_items: string[];
@@ -59,7 +59,7 @@ export class ReviewSession {
   device_type?: string;
 
   @Prop({ required: true, default: 'COMPLETED', index: true })
-  status: string; // IN_PROGRESS, COMPLETED, ABANDONED
+  status: string;
 
   @Prop({ default: false })
   isDeleted?: boolean;

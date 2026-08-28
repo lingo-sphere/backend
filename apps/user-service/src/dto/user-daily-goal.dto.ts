@@ -4,7 +4,7 @@ import { GoalType } from '@apps/user-service/src/schemas/user-daily-goal.schema'
 export class SetDailyGoalDto {
   @IsNotEmpty()
   @IsEnum(GoalType)
-  goal_type: string; // XP, TIME, PRACTICE, STREAK, CUSTOM
+  goal_type: string;
 
   @IsNotEmpty()
   @IsNumber()
@@ -12,5 +12,5 @@ export class SetDailyGoalDto {
 
   @IsOptional()
   @IsString()
-  date?: string; // YYYY-MM-DD
+  date?: string;
 }

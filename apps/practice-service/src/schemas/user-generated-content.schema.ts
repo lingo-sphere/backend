@@ -11,7 +11,7 @@ export type UserGeneratedContentModel = SoftDeleteModel<UserGeneratedContentDocu
 })
 export class UserGeneratedContent {
   @Prop({ required: true, default: 'PRACTICE_SET' })
-  content_type: string; // PRACTICE_SET, QUESTION, DISCUSSION
+  content_type: string;
 
   @Prop({ required: true, index: true })
   user_id: string;
@@ -20,7 +20,7 @@ export class UserGeneratedContent {
   content_data: Record<string, any>;
 
   @Prop({ required: true, default: 'APPROVED', index: true })
-  status: string; // PENDING, APPROVED, REJECTED, FLAGGED
+  status: string;
 
   @Prop({ default: true })
   is_public: boolean;

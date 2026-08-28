@@ -14,10 +14,6 @@ import { User, IUser } from '@libs/common/src';
 export class CourseServiceController {
   constructor(private readonly courseServiceService: CourseServiceService) {}
 
-  // =========================================================================
-  // COURSE ENDPOINTS
-  // =========================================================================
-
   @Post()
   async createCourse(@Body() dto: CreateCourseDto, @User() user: IUser) {
     return this.courseServiceService.createCourse(dto, user?.user_id);
@@ -65,10 +61,6 @@ export class CourseServiceController {
     return this.courseServiceService.deleteCourse(id);
   }
 
-  // =========================================================================
-  // MODULE (CHƯƠNG HỌC) ENDPOINTS
-  // =========================================================================
-
   @Post(':courseId/modules')
   async createModule(@Param('courseId') courseId: string, @Body() dto: CreateModuleDto) {
     return this.courseServiceService.createModule(courseId, dto);
@@ -83,10 +75,6 @@ export class CourseServiceController {
   async deleteModule(@Param('moduleId') moduleId: string) {
     return this.courseServiceService.deleteModule(moduleId);
   }
-
-  // =========================================================================
-  // LESSON & VIDEO (BÀI HỌC & VIDEO BÀI GIẢNG) ENDPOINTS
-  // =========================================================================
 
   @Post(':courseId/modules/:moduleId/lessons')
   async createLesson(
@@ -117,10 +105,6 @@ export class CourseServiceController {
     return this.courseServiceService.deleteLesson(lessonId);
   }
 
-  // =========================================================================
-  // LESSON QUESTIONS (CÂU HỎI BÀI HỌC) ENDPOINTS
-  // =========================================================================
-
   @Post('lessons/:lessonId/questions')
   async createQuestion(@Param('lessonId') lessonId: string, @Body() dto: CreateLessonQuestionDto) {
     return this.courseServiceService.createQuestion(lessonId, dto);
@@ -140,10 +124,6 @@ export class CourseServiceController {
   async deleteQuestion(@Param('questionId') questionId: string) {
     return this.courseServiceService.deleteQuestion(questionId);
   }
-
-  // =========================================================================
-  // LESSON COMPLETION & QUIZ SUBMISSION (HOÀN THÀNH & NỘP BÀI QUIZ)
-  // =========================================================================
 
   @Post('lessons/:lessonId/complete')
   async completeLesson(

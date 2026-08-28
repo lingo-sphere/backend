@@ -30,20 +30,18 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
   ) {}
 
   onApplicationBootstrap() {
-    // ⚡ 1. KÍCH HOẠT TỨC THÌ: Khi RabbitMQ vừa sống lại -> Khôi phục và bắn bù NGAY TỨC THÌ!
+
     this.rabbitMQService.onReconnect(async () => {
       this.logger.log('🐇 RabbitMQ đã kết nối lại -> Tự động khôi phục và bắn bù NGAY TỨC THÌ toàn bộ Outbox!');
       await this.reconcileFailedEvents(true);
       await this.processPendingEvents();
     });
 
-    // 🚀 Khi ứng dụng vừa khởi động: Tự động hồi sinh các sự kiện FAILED từ phiên trước để bắn bù ngay!
     setTimeout(async () => {
       await this.reconcileFailedEvents(true);
       await this.processPendingEvents();
     }, 3000);
 
-    // 🛡️ 2. VÒNG QUÉT BẢO HIỂM (30s / lần) & ĐỐI SOÁT CỨU HỘ (60 phút / lần)
     this.pollerTimer = setInterval(() => this.processPendingEvents(), 30000);
     this.reconcileTimer = setInterval(() => this.reconcileFailedEvents(false), 60 * 60 * 1000);
   }
@@ -53,9 +51,6 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
     if (this.reconcileTimer) clearTimeout(this.reconcileTimer);
   }
 
-  /**
-   * Lưu sự kiện vào Outbox và kích hoạt bắn ngay lập tức trong microsecond
-   */
   async createEvent(
     queueName: string,
     eventType: string,
@@ -76,9 +71,6 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
     return event;
   }
 
-  /**
-   * Quét và gửi các sự kiện PENDING / FAILED còn hạn retry sang RabbitMQ
-   */
   async processPendingEvents(): Promise<void> {
     if (this.isProcessing) return;
     this.isProcessing = true;
@@ -104,9 +96,6 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
     }
   }
 
-  /**
-   * Xử lý gửi 1 sự kiện đơn lẻ
-   */
   private async dispatchEvent(event: OutboxEventDocument): Promise<void> {
     try {
       event.status = OutboxStatus.PROCESSING;
@@ -127,9 +116,6 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
     }
   }
 
-  /**
-   * Xử lý khi gửi sự kiện thất bại (Lớp 3: Bắn Dead-Letter Alert lên Cloud)
-   */
   private async handleDispatchError(event: OutboxEventDocument, errorMsg: string): Promise<void> {
     event.retry_count += 1;
     event.error_message = errorMsg;
@@ -150,14 +136,11 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
     }
   }
 
-  /**
-   * LỚP 2: Tự động đối soát và hồi sinh các sự kiện FAILED
-   */
   async reconcileFailedEvents(forceImmediate: boolean = false): Promise<void> {
     try {
       const filter: FilterQuery<OutboxEventDocument> = { status: OutboxStatus.FAILED };
       if (!forceImmediate) {
-        filter.updated_at = { $lte: new Date(Date.now() - 10 * 60 * 1000) }; // Đã fail > 10 phút
+        filter.updated_at = { $lte: new Date(Date.now() - 10 * 60 * 1000) };
       }
 
       const result = await this.outboxModel.updateMany(filter, {

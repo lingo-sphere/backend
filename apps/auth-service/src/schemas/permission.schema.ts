@@ -14,13 +14,13 @@ export class Permission {
   name: string;
 
   @Prop({ required: true, trim: true })
-  api_path: string; // VD: /courses, /courses/:id/approval-status
+  api_path: string;
 
   @Prop({ required: true, uppercase: true, trim: true })
-  method: string; // GET, POST, PUT, DELETE, PATCH
+  method: string;
 
   @Prop({ required: true, uppercase: true, trim: true, index: true })
-  module: string; // AUTH, COURSES, EXAMS, PRACTICE, VOCABULARY, USERS, NOTIFICATIONS, AI, ROLES, PERMISSIONS
+  module: string;
 
   @Prop({ required: false })
   description?: string;

@@ -35,7 +35,7 @@ export class UserLearningSetting {
   auto_play_audio: boolean;
 
   @Prop({ default: 'us' })
-  preferred_voice: string; // us, uk
+  preferred_voice: string;
 
   @Prop({ default: 1.0 })
   speech_rate: number;

@@ -106,7 +106,6 @@ export class ApiGatewayService {
 
     this.logger.log(`[Trace: ${correlationId}] 🔀 Chuyển tiếp [${method}] ${path} ➔ [${serviceName}-service]`);
 
-    // ☁️ Bắn log sang Better Stack Cloud
     this.betterStackService.sendLog({
       level: 'info',
       message: `🔀 [Gateway ➔ ${serviceName}] ${method} ${path}`,

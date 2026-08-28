@@ -8,7 +8,6 @@ import { EXAM_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
 import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
 
-// Schemas
 import { ToeicExam, ToeicExamSchema } from '@apps/exam-service/src/schemas/toeic-exam.schema';
 import { ToeicPart, ToeicPartSchema } from '@apps/exam-service/src/schemas/toeic-part.schema';
 import { ToeicPassage, ToeicPassageSchema } from '@apps/exam-service/src/schemas/toeic-passage.schema';

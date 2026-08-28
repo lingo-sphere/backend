@@ -17,10 +17,10 @@ export class ToeicPartAnalysis {
   user_id: string;
 
   @Prop({ required: true, index: true })
-  part_number: number; // 1 - 7
+  part_number: number;
 
   @Prop({ required: true })
-  section: string; // LISTENING, READING
+  section: string;
 
   @Prop({ default: 0 })
   total_questions: number;

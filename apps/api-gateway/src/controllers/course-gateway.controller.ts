@@ -64,7 +64,6 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/${id}`, undefined, headers);
   }
 
-  // ==================== MODULES ====================
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo chương học mới thành công')
   @Post(':courseId/modules')
@@ -86,7 +85,6 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/modules/${moduleId}`, undefined, headers);
   }
 
-  // ==================== LESSONS ====================
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bài học/video bài giảng mới thành công')
   @Post(':courseId/modules/:moduleId/lessons')
@@ -127,7 +125,6 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/lessons/${lessonId}`, undefined, headers);
   }
 
-  // ==================== LESSON QUESTIONS & QUIZ ====================
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo câu hỏi bài học thành công')
   @Post('lessons/:lessonId/questions')

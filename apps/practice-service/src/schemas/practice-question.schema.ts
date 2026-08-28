@@ -25,7 +25,7 @@ export class PracticeQuestion {
   question_type: string;
 
   @Prop({ required: true, default: 'GRAMMAR', index: true })
-  domain: string; // LISTENING, READING, SPEAKING, WRITING, GRAMMAR, VOCABULARY
+  domain: string;
 
   @Prop({ required: true })
   question_text_en: string;
@@ -40,13 +40,13 @@ export class PracticeQuestion {
   instruction_vi?: string;
 
   @Prop({ required: false })
-  media_id?: string; // Tham chiếu sang Media Service
+  media_id?: string;
 
   @Prop({ required: false })
-  media_type?: string; // AUDIO, IMAGE, VIDEO
+  media_type?: string;
 
   @Prop({ type: Object, default: {} })
-  question_data: Record<string, any>; // { options: [{ text: string, is_correct: boolean, explanation: string }], correct_answer: string }
+  question_data: Record<string, any>;
 
   @Prop({ required: false, default: 'MEDIUM' })
   difficulty_level?: string;
@@ -54,7 +54,6 @@ export class PracticeQuestion {
   @Prop({ required: false, default: 'B1' })
   cefr_level?: string;
 
-  // Cross-service references
   @Prop({ required: false, index: true })
   lexical_item_id?: string;
 
@@ -92,7 +91,7 @@ export class PracticeQuestion {
   avg_time_seconds: number;
 
   @Prop({ required: true, default: 'PUBLISHED', index: true })
-  status: string; // DRAFT, PUBLISHED, ARCHIVED
+  status: string;
 
   @Prop({ required: false })
   creator_id?: string;

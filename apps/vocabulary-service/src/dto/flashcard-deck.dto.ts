@@ -65,10 +65,9 @@ export class AddFlashcardDto {
 
 export class RateFlashcardDeckDto {
   @IsNotEmpty({ message: 'Số sao đánh giá không được để trống' })
-  rating: number; // 1 to 5
+  rating: number;
 
   @IsOptional()
   @IsString()
   review?: string;
 }
-

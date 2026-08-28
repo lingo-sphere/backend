@@ -14,7 +14,7 @@ export class PracticeSession {
   user_id: string;
 
   @Prop({ required: true, default: 'GENERAL', index: true })
-  session_type: string; // GENERAL, GRAMMAR, VOCABULARY, LISTENING, SPEAKING, WRITING
+  session_type: string;
 
   @Prop({ required: true, default: 'GRAMMAR', index: true })
   domain: string;
@@ -23,7 +23,7 @@ export class PracticeSession {
   source?: string;
 
   @Prop({ required: false, index: true })
-  source_id?: string; // ID của PracticeSet hoặc Lesson
+  source_id?: string;
 
   @Prop({ required: true, default: () => new Date() })
   started_at: Date;
@@ -50,7 +50,7 @@ export class PracticeSession {
   platform?: string;
 
   @Prop({ required: true, default: 'IN_PROGRESS', index: true })
-  status: string; // IN_PROGRESS, COMPLETED, ABANDONED
+  status: string;
 
   @Prop({ default: false })
   isDeleted?: boolean;

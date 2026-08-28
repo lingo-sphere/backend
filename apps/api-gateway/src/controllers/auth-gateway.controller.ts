@@ -103,7 +103,6 @@ export class AuthGatewayController {
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/login', body, headers)) as AuthResponsePayload;
     this.setRefreshTokenCookie(res, result?.refresh_token);
 
-    // 🚀 Lập tức đá văng toàn bộ phiên cũ của người dùng này trên Gateway theo thời gian thực (0ms)
     const userObj = result?.user as { user_id?: string } | undefined;
     const userId = userObj?.user_id || (result?.user_id as string);
     const newSessionId = (result?.session_id as string) || (result?.session as string);

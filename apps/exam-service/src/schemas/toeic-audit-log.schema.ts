@@ -18,7 +18,7 @@ export class ToeicQuestionVersion {
   version: number;
 
   @Prop({ required: true })
-  change_type: string; // CREATED, UPDATED, CORRECTED
+  change_type: string;
 
   @Prop({ required: false })
   changes_summary: string;
@@ -82,10 +82,10 @@ export class ToeicAdminAuditLog {
   admin_role: string;
 
   @Prop({ required: true, index: true })
-  action_type: string; // CREATE, UPDATE, DELETE, PUBLISH, APPROVE, IMPORT
+  action_type: string;
 
   @Prop({ required: true, index: true })
-  target_type: string; // QUESTION, PASSAGE, EXAM, IMPORT_BATCH
+  target_type: string;
 
   @Prop({ required: true })
   target_id: string;

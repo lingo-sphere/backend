@@ -4,11 +4,11 @@ import { SrsContentType } from '@apps/practice-service/src/schemas/spaced-repeti
 export class CreateSrsItemDto {
   @IsNotEmpty()
   @IsEnum(SrsContentType)
-  content_type: string; // VOCABULARY, GRAMMAR, IPA
+  content_type: string;
 
   @IsNotEmpty()
   @IsString()
-  content_id: string; // lexical_item_id, grammar_point_id, ipa_symbol_id
+  content_id: string;
 
   @IsOptional()
   @IsString()
@@ -27,5 +27,5 @@ export class SubmitSrsReviewDto {
   @IsNumber()
   @Min(0)
   @Max(5)
-  grade: number; // 0-5 (0: Blackout, 1: Wrong, 2: Hard, 3: Good, 4: Easy, 5: Perfect) theo thuật toán SM-2
+  grade: number;
 }

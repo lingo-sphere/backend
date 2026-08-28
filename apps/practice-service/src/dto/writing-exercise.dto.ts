@@ -15,11 +15,11 @@ export class CreateWritingExerciseDto {
 
   @IsNotEmpty()
   @IsString()
-  exercise_type: string; // SENTENCE_ARRANGEMENT, SENTENCE_COMPLETION, PARAPHRASING, KEYWORD_WRITING, TOPIC_WRITING
+  exercise_type: string;
 
   @IsNotEmpty()
   @IsString()
-  writing_level: string; // BASIC, INTERMEDIATE, ADVANCED
+  writing_level: string;
 
   @IsNotEmpty()
   @IsString()

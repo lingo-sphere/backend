@@ -24,7 +24,6 @@ export class TransformInterceptor<T> implements NestInterceptor<T, Response<T> |
     const req = http.getRequest();
     const res = http.getResponse();
 
-    // 🚀 Bỏ qua tự động format JSON đối với luồng Server-Sent Events (SSE)
     if (req?.headers?.accept?.includes('text/event-stream') || req?.url?.includes('session-stream')) {
       return next.handle();
     }

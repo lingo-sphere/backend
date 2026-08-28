@@ -27,7 +27,7 @@ export class UserXpLog {
   amount: number;
 
   @Prop({ required: true, enum: XpSourceType, default: XpSourceType.PRACTICE_COMPLETE, index: true })
-  source: string; // LESSON_COMPLETE, PRACTICE_COMPLETE, DAILY_STREAK, ACHIEVEMENT, EXAM_PASS
+  source: string;
 
   @Prop({ required: false, index: true })
   source_id?: string;

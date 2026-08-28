@@ -33,10 +33,10 @@ export class ExamAttempt {
   attempt_type: string;
 
   @Prop({ required: false })
-  target_part: number; // Nếu chỉ luyện 1 Part
+  target_part: number;
 
   @Prop({ type: [Number], default: [] })
-  target_parts: number[]; // Nếu chọn nhiều Parts
+  target_parts: number[];
 
   @Prop({ default: () => new Date() })
   started_at: Date;
@@ -62,21 +62,18 @@ export class ExamAttempt {
   @Prop({ default: 0 })
   incorrect_questions: number;
 
-  // Thang điểm thô (Raw Score: 0 - 100)
   @Prop({ default: 0 })
   listening_raw_score: number;
 
   @Prop({ default: 0 })
   reading_raw_score: number;
 
-  // Thang điểm quy đổi chuẩn ETS (Scaled Score: 5 - 495)
   @Prop({ default: 5 })
   listening_scaled_score: number;
 
   @Prop({ default: 5 })
   reading_scaled_score: number;
 
-  // Tổng điểm TOEIC (10 - 990)
   @Prop({ default: 10 })
   total_scaled_score: number;
 

@@ -38,9 +38,6 @@ export class EmailService {
     }
   }
 
-  /**
-   * Tìm file template EJS từ thư mục build hoặc thư mục source
-   */
   private resolveTemplatePath(templateName: string): string {
     const candidates = [
       path.join(__dirname, '..', 'templates', `${templateName}.ejs`),
@@ -58,9 +55,6 @@ export class EmailService {
     throw new Error(`Không tìm thấy file EJS template [${templateName}.ejs] tại các đường dẫn: ${candidates.join(', ')}`);
   }
 
-  /**
-   * Render và gửi email chung
-   */
   async sendMail(options: SendMailOptions): Promise<boolean> {
     try {
       const templatePath = this.resolveTemplatePath(options.templateName);
@@ -88,9 +82,6 @@ export class EmailService {
 
   }
 
-  /**
-   * 1. Gửi email chào mừng học viên mới
-   */
   async sendWelcomeEmail(email: string, fullName: string, appUrl?: string): Promise<boolean> {
     return this.sendMail({
       to: email,
@@ -119,9 +110,6 @@ export class EmailService {
     });
   }
 
-  /**
-   * 3. Gửi email quên mật khẩu / đặt lại mật khẩu
-   */
   async sendForgotPasswordEmail(
     email: string,
     fullName: string,

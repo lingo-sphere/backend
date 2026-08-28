@@ -30,15 +30,14 @@ export class BlankConfiguration {
   exercise_id: string;
 
   @Prop({ required: true, default: 'DICTATION' })
-  config_type: string; // DICTATION, FILL_BLANK
+  config_type: string;
 
   @Prop({ required: true, default: 'WORD' })
-  blank_mode: string; // NONE, WORD, MULTIPLE_WORDS, FULL_SENTENCE
+  blank_mode: string;
 
   @Prop({ required: false, default: 'MEDIUM' })
   default_difficulty: string;
 
-  // Adaptive difficulty configs
   @Prop({ type: Object, default: { hide_ratio: 0.2, hide_important_only: true } })
   easy_config: DifficultyConfig;
 

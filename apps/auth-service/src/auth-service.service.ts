@@ -364,7 +364,6 @@ export class AuthServiceService {
 
     storedToken.is_revoked = true;
 
-    // Giữ nguyên session_id hiện tại của thiết bị đang dùng
     const tokens = await this.generateTokens(
       account._id.toString(),
       account.user_id,
@@ -536,7 +535,6 @@ export class AuthServiceService {
       expiresIn: refreshExpiresIn,
     });
 
-    // 🔒 Ghi nhận phiên hoạt động duy nhất trên Redis (7 ngày)
     await this.redisService.set(`active_session:${userId}`, sessionId, 7 * 24 * 3600);
 
     return {

@@ -16,7 +16,7 @@ export class CreateGrammarPointDto {
 
   @IsNotEmpty()
   @IsString()
-  grammar_type: string; // TENSE, VOICE, CONDITIONAL...
+  grammar_type: string;
 
   @IsNotEmpty()
   @IsString()

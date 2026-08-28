@@ -47,7 +47,7 @@ export class PracticeAttempt {
   ai_feedback?: Record<string, any>;
 
   @Prop({ required: false, default: 3 })
-  confidence_level?: number; // 1-5
+  confidence_level?: number;
 
   @Prop({ required: true, default: 'GRAMMAR' })
   domain: string;

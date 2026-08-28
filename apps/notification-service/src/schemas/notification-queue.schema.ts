@@ -20,7 +20,7 @@ export class NotificationQueue {
   channel: string;
 
   @Prop({ required: true, default: 'PENDING', index: true })
-  status: string; // PENDING, PROCESSING, SENT, FAILED, CANCELLED
+  status: string;
 
   @Prop({ default: 0 })
   priority: number;

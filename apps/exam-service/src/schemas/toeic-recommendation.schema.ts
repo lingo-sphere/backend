@@ -57,7 +57,7 @@ export class ToeicRecommendation {
   estimated_minutes: number;
 
   @Prop({ required: false, default: 'PENDING', index: true })
-  status: string; // PENDING, SHOWN, COMPLETED, DISMISSED
+  status: string;
 
   @Prop({ required: false })
   shown_at: Date;

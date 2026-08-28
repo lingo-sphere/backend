@@ -6,7 +6,6 @@ import { AI_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
 import { RedisModule } from '@libs/common/src';
 
-// Schemas
 import { AiModel, AiModelSchema } from '@apps/ai-service/src/schemas/ai-model.schema';
 import { AiPrompt, AiPromptSchema } from '@apps/ai-service/src/schemas/ai-prompt.schema';
 import { AiEvaluationResult, AiEvaluationResultSchema } from '@apps/ai-service/src/schemas/ai-evaluation-result.schema';
@@ -59,7 +58,6 @@ import {
   VocabularyEmbeddingSchema,
 } from '@apps/ai-service/src/schemas/ai-rag-embedding.schema';
 
-// Services & Controllers
 import { AiServiceController } from '@apps/ai-service/src/ai-service.controller';
 import { AiServiceService } from '@apps/ai-service/src/ai-service.service';
 import { AiEngineService } from '@apps/ai-service/src/services/ai-engine.service';

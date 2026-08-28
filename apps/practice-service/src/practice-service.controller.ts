@@ -9,7 +9,6 @@ import { CreateSpeakingExerciseDto, SubmitSpeakingAttemptDto } from '@apps/pract
 import { CreateWritingExerciseDto, SubmitWritingSubmissionDto } from '@apps/practice-service/src/dto/writing-exercise.dto';
 import { SubmitDailyJournalDto } from '@apps/practice-service/src/dto/daily-journal.dto';
 
-
 @Controller('practice')
 export class PracticeServiceController {
   constructor(private readonly practiceService: PracticeServiceService) {}
@@ -18,10 +17,6 @@ export class PracticeServiceController {
   getHello(): string {
     return this.practiceService.getHello();
   }
-
-  // =========================================================================
-  // 1. PRACTICE SETS & QUESTIONS
-  // =========================================================================
 
   @Post('sets')
   async createPracticeSet(@Body() dto: CreatePracticeSetDto, @Query('creatorId') creatorId?: string) {
@@ -48,10 +43,6 @@ export class PracticeServiceController {
     return this.practiceService.getQuestionsBySetId(setId);
   }
 
-  // =========================================================================
-  // 2. PRACTICE SESSIONS
-  // =========================================================================
-
   @Post('sessions/start/:userId')
   async startPracticeSession(@Param('userId') userId: string, @Body() dto: StartPracticeSessionDto) {
     return this.practiceService.startPracticeSession(userId, dto);
@@ -65,10 +56,6 @@ export class PracticeServiceController {
   ) {
     return this.practiceService.submitPracticeSession(userId, sessionId, dto);
   }
-
-  // =========================================================================
-  // 3. SPACED REPETITION SCHEDULE (SRS)
-  // =========================================================================
 
   @Post('srs/items/:userId')
   async createSrsItem(@Param('userId') userId: string, @Body() dto: CreateSrsItemDto) {
@@ -84,10 +71,6 @@ export class PracticeServiceController {
   async submitSrsReview(@Param('userId') userId: string, @Body() dto: SubmitSrsReviewDto) {
     return this.practiceService.submitSrsReview(userId, dto);
   }
-
-  // =========================================================================
-  // 4. LISTENING EXERCISES & DICTATION
-  // =========================================================================
 
   @Post('listening/exercises')
   async createListeningExercise(@Body() dto: CreateListeningExerciseDto, @Query('creatorId') creatorId?: string) {
@@ -114,10 +97,6 @@ export class PracticeServiceController {
     return this.practiceService.submitListeningDictation(userId, dto);
   }
 
-  // =========================================================================
-  // 5. SPEAKING EXERCISES & RECORDINGS
-  // =========================================================================
-
   @Post('speaking/exercises')
   async createSpeakingExercise(@Body() dto: CreateSpeakingExerciseDto, @Query('creatorId') creatorId?: string) {
     return this.practiceService.createSpeakingExercise(dto, creatorId);
@@ -137,10 +116,6 @@ export class PracticeServiceController {
   async submitSpeakingAttempt(@Param('userId') userId: string, @Body() dto: SubmitSpeakingAttemptDto) {
     return this.practiceService.submitSpeakingAttempt(userId, dto);
   }
-
-  // =========================================================================
-  // 6. WRITING EXERCISES & SUBMISSIONS
-  // =========================================================================
 
   @Post('writing/exercises')
   async createWritingExercise(@Body() dto: CreateWritingExerciseDto, @Query('creatorId') creatorId?: string) {
@@ -162,10 +137,6 @@ export class PracticeServiceController {
     return this.practiceService.submitWritingSubmission(userId, dto);
   }
 
-  // =========================================================================
-  // 7. DAILY ENGLISH JOURNALING (NHẬT KÝ HẰNG NGÀY)
-  // =========================================================================
-
   @Get('writing/journal/daily-prompt')
   async getDailyJournalPrompt() {
     return this.practiceService.getDailyJournalPrompt();
@@ -176,15 +147,10 @@ export class PracticeServiceController {
     return this.practiceService.submitDailyJournal(userId, dto);
   }
 
-
   @Get('writing/journal/history/:userId')
   async getDailyJournalHistory(@Param('userId') userId: string, @Query('limit') limit?: number) {
     return this.practiceService.getDailyJournalHistory(userId, limit ? Number(limit) : 30);
   }
-
-  // =========================================================================
-  // 7. USER PRACTICE PROFILE
-  // =========================================================================
 
   @Get('profile/my/:userId')
   async getUserPracticeProfile(@Param('userId') userId: string) {

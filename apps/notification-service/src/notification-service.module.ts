@@ -10,7 +10,6 @@ import { DiscoveryClientService } from '@libs/config/src';
 import { RabbitMQModule, RedisModule } from '@libs/common/src';
 import { EmailService } from '@apps/notification-service/src/email/email.service';
 
-// Schemas
 import { Notification, NotificationSchema } from '@apps/notification-service/src/schemas/notification.schema';
 import { NotificationTemplate, NotificationTemplateSchema } from '@apps/notification-service/src/schemas/notification-template.schema';
 import { UserNotificationPreference, UserNotificationPreferenceSchema } from '@apps/notification-service/src/schemas/user-notification-preference.schema';

@@ -37,7 +37,7 @@ export class MediaFile {
   storage_key: string;
 
   @Prop({ required: true })
-  file_path: string; // URL công khai Cloudflare R2
+  file_path: string;
 
   @Prop({ required: true, index: true })
   mime_type: string;
@@ -61,19 +61,19 @@ export class MediaFile {
   thumbnail_file_path?: string;
 
   @Prop({ required: true, default: MediaOwnerType.USER, index: true })
-  media_owner_type: string; // SYSTEM, USER, ADMIN
+  media_owner_type: string;
 
   @Prop({ required: false, enum: MediaContentType, index: true })
-  content_type: string; // AUDIO, IMAGE, VIDEO, DOCUMENT
+  content_type: string;
 
   @Prop({ required: false, index: true })
-  user_id?: string; // User upload file này
+  user_id?: string;
 
   @Prop({ required: false, index: true })
-  user_content_type?: string; // LOOPBACK, SPEAKING, LISTENING, VOCABULARY, TOEIC, COURSE
+  user_content_type?: string;
 
   @Prop({ required: false, index: true })
-  content_id?: string; // ID của entity trong service tương ứng (lexical_items.id, etc)
+  content_id?: string;
 
   @Prop({ required: false })
   meaning_index?: number;

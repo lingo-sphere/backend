@@ -28,15 +28,13 @@ export class RolesGuard implements CanActivate {
     const { user } = request;
 
     if (!user) {
-      return true; // Để JwtAuthGuard xử lý 401
+      return true; 
     }
 
-    // 1. BYPASS CHO SUPER_ADMIN & TÀI KHOẢN ADMIN ĐẶC BIỆT
     if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN' || user.email === 'admin@gmail.com') {
       return true;
     }
 
-    // 2. KIỂM TRA DECORATOR @Roles(...) TĨNH NẾU ĐƯỢC KHAI BÁO
     const requiredRoles = this.reflector.getAllAndOverride<UserRole[]>(ROLES_KEY, [
       context.getHandler(),
       context.getClass(),
@@ -49,14 +47,12 @@ export class RolesGuard implements CanActivate {
       }
     }
 
-    // 3. KIỂM TRA PERMISSION ĐỘNG (DYNAMIC ACL MATCHING QUA REDIS CACHE)
     if (this.redisService && this.httpService && this.configService) {
       const roleKey = user.role_id || user.role;
       if (roleKey) {
         const targetMethod = request.method;
         const targetPath = request.route?.path || request.path;
 
-        // Bỏ qua các endpoint auth cơ bản
         if (targetPath?.startsWith('/auth') || targetPath?.startsWith('/api/auth')) {
           return true;
         }
@@ -64,7 +60,6 @@ export class RolesGuard implements CanActivate {
         let permissions: any[] = [];
         const cacheKey = `role:permissions:${roleKey}`;
 
-        // Đọc từ Redis Cache (< 1ms)
         const cached = await this.redisService.get(cacheKey);
         if (cached && typeof cached === 'string') {
           try {
@@ -95,12 +90,10 @@ export class RolesGuard implements CanActivate {
             return apiPathMatches && methodMatches;
           });
 
-          // Nếu có decorator @Roles mà đã pass thì cho qua, nếu chưa có @Roles mà không có dynamic permission thì kiểm tra
           if (requiredRoles && requiredRoles.length > 0) {
             return true;
           }
 
-          // Nếu endpoint thuộc phân hệ quản trị mà role không có permission
           if (!hasPermission && (targetPath?.includes('/admin') || targetPath?.includes('/teacher'))) {
             throw new ForbiddenException(`Bạn không có quyền truy cập endpoint [${targetMethod} ${targetPath}]`);
           }
@@ -118,4 +111,3 @@ export class RolesGuard implements CanActivate {
     return regex.test(path);
   }
 }
-

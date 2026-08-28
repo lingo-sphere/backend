@@ -17,7 +17,7 @@ export class SubscriptionEvent {
   subscription_id?: string;
 
   @Prop({ required: true, index: true })
-  event_type: string; // CREATED, RENEWED, UPGRADED, DOWNGRADED, CANCELLED, EXPIRED, PAUSED, RESUMED
+  event_type: string;
 
   @Prop({ required: false })
   plan_id?: string;
@@ -59,7 +59,7 @@ export class SubscriptionEvent {
   sync_error?: string;
 
   @Prop({ required: false, default: 'USER' })
-  triggered_by?: string; // USER, SYSTEM, ADMIN, PAYMENT_GATEWAY
+  triggered_by?: string;
 
   @Prop({ type: Object, default: {} })
   metadata: Record<string, any>;

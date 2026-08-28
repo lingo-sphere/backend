@@ -14,10 +14,6 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'GET', '/users/hello', undefined, headers);
   }
 
-  // =========================================================================
-  // 1. PROFILE & SETTINGS
-  // =========================================================================
-
   @ResponseMessage('Lấy thông tin hồ sơ người dùng thành công')
   @Get('profile')
   async getMyProfile(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -51,10 +47,6 @@ export class UserGatewayController {
   async updateMySettings(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('user', 'PUT', `/users/settings/${user.user_id}`, body, headers);
   }
-
-  // =========================================================================
-  // 2. GAMIFICATION (XP, LEADERBOARD, STREAKS)
-  // =========================================================================
 
   @ResponseMessage('Lấy thông tin Gamification thành công')
   @Get('gamification')
@@ -90,10 +82,6 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'POST', `/users/gamification/${user.user_id}/streak/freeze`, undefined, headers);
   }
 
-  // =========================================================================
-  // 3. DAILY ACTIVITIES & DAILY GOALS
-  // =========================================================================
-
   @ResponseMessage('Lấy lịch sử hoạt động học tập theo ngày thành công')
   @Get('gamification/daily-activities')
   async getMyDailyActivities(@Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -114,10 +102,6 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/gamification/${user.user_id}/daily-goals${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
 
-  // =========================================================================
-  // 4. ACHIEVEMENTS & BADGES
-  // =========================================================================
-
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo danh hiệu thành tựu thành công')
   @Post('achievements')
@@ -136,10 +120,6 @@ export class UserGatewayController {
   async claimAchievementReward(@Param('id') achievementId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('user', 'POST', `/users/achievements/${user.user_id}/claim/${achievementId}`, undefined, headers);
   }
-
-  // =========================================================================
-  // 5. SUBSCRIPTIONS & BILLING (AI QUOTAS)
-  // =========================================================================
 
   @Public()
   @ResponseMessage('Lấy danh sách gói dịch vụ Subscription thành công')
@@ -179,10 +159,6 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/subscriptions/${user.user_id}/history`, undefined, headers);
   }
 
-  // =========================================================================
-  // 6. USER NOTES (CROSS-SERVICE)
-  // =========================================================================
-
   @ResponseMessage('Tạo ghi chú cá nhân thành công')
   @Post('notes')
   async createMyNote(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -208,19 +184,11 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'DELETE', `/users/notes/${user.user_id}/${noteId}`, undefined, headers);
   }
 
-  // =========================================================================
-  // 7. BEHAVIOR TRACKING (ANALYTICS)
-  // =========================================================================
-
   @ResponseMessage('Ghi nhận sự kiện hành vi thành công')
   @Post('behavior/track')
   async trackBehavior(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('user', 'POST', `/users/behavior/track/${user.user_id}`, body, headers);
   }
-
-  // =========================================================================
-  // 8. ADMIN MANAGEMENT & SYSTEM ANALYTICS
-  // =========================================================================
 
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Cập nhật trạng thái tài khoản người dùng thành công')

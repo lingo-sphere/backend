@@ -24,7 +24,6 @@ async function bootstrap() {
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
   });
 
-  // Configure EJS view engine
   app.setBaseViewsDir([
     join(process.cwd(), 'apps', 'api-gateway', 'views'),
     join(__dirname, '..', '..', '..', 'apps', 'api-gateway', 'views'),
@@ -42,7 +41,6 @@ async function bootstrap() {
   app.useGlobalInterceptors(new TransformInterceptor(reflector));
   app.useGlobalFilters(new AllExceptionsFilter());
 
-  // Configure Swagger OpenAPI Documentation
   const swaggerConfig = new DocumentBuilder()
     .setTitle('LingoSphere Microservices API Gateway')
     .setDescription('Tài liệu API hệ thống LingoSphere Backend Microservices')

@@ -7,7 +7,7 @@ export type ToeicQuestionModel = SoftDeleteModel<ToeicQuestionDocument>;
 
 export class ToeicQuestionOption {
   @Prop({ required: true })
-  key: string; // "A", "B", "C", "D"
+  key: string;
 
   @Prop({ required: true })
   text_en: string;
@@ -25,10 +25,10 @@ export class ToeicQuestion {
   part_id: string;
 
   @Prop({ required: true, default: 1, index: true })
-  part_number: number; // 1-7
+  part_number: number;
 
   @Prop({ required: true, default: 'MULTIPLE_CHOICE' })
-  question_type: string; // MULTIPLE_CHOICE, TRUE_FALSE, FILL_BLANK
+  question_type: string;
 
   @Prop({ required: false })
   question_text_en: string;
@@ -46,7 +46,7 @@ export class ToeicQuestion {
   options: ToeicQuestionOption[];
 
   @Prop({ required: true })
-  correct_option: string; // "A", "B", "C", "D"
+  correct_option: string;
 
   @Prop({ required: false })
   explanation_en: string;
@@ -55,34 +55,34 @@ export class ToeicQuestion {
   explanation_vi: string;
 
   @Prop({ required: false, default: 'MEDIUM', index: true })
-  difficulty_level: string; // EASY, MEDIUM, HARD
+  difficulty_level: string;
 
   @Prop({ required: false, index: true })
-  skill_type: string; // VOCABULARY, GRAMMAR, LISTENING, READING
+  skill_type: string;
 
   @Prop({ required: false })
-  topic_id: string; // Vocabulary Service Topic
+  topic_id: string;
 
   @Prop({ required: false })
-  grammar_point_id: string; // Vocabulary Service Grammar Point
+  grammar_point_id: string;
 
   @Prop({ type: [String], default: [] })
   lexical_item_ids: string[];
 
   @Prop({ required: false })
-  audio_media_id: string; // Media Service link
+  audio_media_id: string;
 
   @Prop({ required: false })
   image_media_id: string;
 
   @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'ToeicPassage', index: true })
-  passage_id: string; // Grouping with passage
+  passage_id: string;
 
   @Prop({ required: false })
   source_info: string;
 
   @Prop({ required: true, default: 'PUBLISHED', index: true })
-  status: string; // DRAFT, APPROVED, PUBLISHED, ARCHIVED
+  status: string;
 
   @Prop({ default: 0 })
   total_attempts: number;

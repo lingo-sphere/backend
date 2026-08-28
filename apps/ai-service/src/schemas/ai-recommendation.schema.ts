@@ -32,7 +32,6 @@ export class AiRecommendation {
   @Prop({ required: true, index: true })
   user_id: string;
 
-  // Premium tracking
   @Prop({ default: false, index: true })
   is_premium_at_time: boolean;
 
@@ -42,7 +41,6 @@ export class AiRecommendation {
   @Prop({ required: true, enum: AiRecommendationType, index: true })
   recommendation_type: string;
 
-  // Content
   @Prop({ required: true })
   title: string;
 
@@ -55,35 +53,30 @@ export class AiRecommendation {
   @Prop({ required: false })
   content_vi: string;
 
-  // Target reference - Generic
   @Prop({ required: false, index: true })
-  target_content_type: string; // lexical_item, grammar_point, practice_set, course, exercise, topic, toeic_part
+  target_content_type: string;
 
   @Prop({ required: false, index: true })
   target_content_id: string;
 
-  // Reason
   @Prop({ required: false })
-  reason_code: string; // WEAK_AREA, STRENGTH, PROGRESS, BASED_ON, TOEIC_RESULT, PRACTICE_MISSED, STREAK
+  reason_code: string;
 
   @Prop({ required: false })
   reason_detail: string;
 
-  // Priority & effort
   @Prop({ default: 5, min: 1, max: 10, index: true })
-  priority: number; // 1-10
+  priority: number;
 
   @Prop({ default: 15 })
   estimated_minutes: number;
 
-  // AI metadata
   @Prop({ default: 0.9 })
   ai_confidence: number;
 
   @Prop({ type: Object, default: {} })
-  source_data: Record<string, any>; // snapshot context
+  source_data: Record<string, any>;
 
-  // Status
   @Prop({ required: true, enum: AiRecommendationStatus, default: AiRecommendationStatus.PENDING, index: true })
   status: string;
 
@@ -94,7 +87,7 @@ export class AiRecommendation {
   completed_at: Date;
 
   @Prop({ required: false })
-  user_feedback: string; // ACCEPTED, DISMISSED, COMPLETED
+  user_feedback: string;
 
   @Prop({ required: false })
   expires_at: Date;

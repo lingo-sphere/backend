@@ -11,10 +11,10 @@ export type NotificationAnalyticsModel = SoftDeleteModel<NotificationAnalyticsDo
 })
 export class NotificationAnalytics {
   @Prop({ required: true, index: true })
-  date: string; // YYYY-MM-DD
+  date: string;
 
   @Prop({ required: true, default: 'DAILY' })
-  period_type: string; // DAILY, HOURLY
+  period_type: string;
 
   @Prop({ default: 0 })
   total_sent: number;
