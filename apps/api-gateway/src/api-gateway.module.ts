@@ -25,6 +25,7 @@ import { DatabaseSeederService } from '@apps/api-gateway/src/services/database-s
 import { configOptions } from '@libs/config/configuration';
 import { API_GATEWAY_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
+import { SessionStreamService } from '@apps/api-gateway/src/services/session-stream.service';
 import {
   BetterStackModule,
   CorrelationIdMiddleware,
@@ -77,6 +78,7 @@ import {
   ],
   providers: [
     ApiGatewayService,
+    SessionStreamService,
     DatabaseSeederService,
     ConfigService,
     JwtStrategy,

@@ -16,13 +16,22 @@ export interface Response<T> {
 }
 
 @Injectable()
-export class TransformInterceptor<T> implements NestInterceptor<T, Response<T>> {
+export class TransformInterceptor<T> implements NestInterceptor<T, Response<T> | T> {
   constructor(private reflector: Reflector) {}
 
-  intercept(context: ExecutionContext, next: CallHandler): Observable<Response<T>> {
+  intercept(context: ExecutionContext, next: CallHandler): Observable<Response<T> | T> {
+    const http = context.switchToHttp();
+    const req = http.getRequest();
+    const res = http.getResponse();
+
+    // 🚀 Bỏ qua tự động format JSON đối với luồng Server-Sent Events (SSE)
+    if (req?.headers?.accept?.includes('text/event-stream') || req?.url?.includes('session-stream')) {
+      return next.handle();
+    }
+
     return next.handle().pipe(
       map((data) => ({
-        statusCode: context.switchToHttp().getResponse().statusCode,
+        statusCode: res?.statusCode || 200,
         message:
           this.reflector.get<string>(RESPONSE_MESSAGE_KEY, context.getHandler()) ||
           'Success',
