@@ -46,7 +46,7 @@ export class RolesGuard implements CanActivate {
     }
 
     if (this.redisService && this.httpService && this.configService) {
-      const roleKey = user.role_id || user.role;
+      const roleKey = (user.role || user.role_id || '').toUpperCase();
       if (roleKey) {
         const targetMethod = request.method.toUpperCase();
         const targetRoutePath = request.route?.path;
@@ -68,17 +68,19 @@ export class RolesGuard implements CanActivate {
           }
         } else {
           try {
-            const authHost = this.configService.get<string>('auth.host');
-            const authPort = this.configService.get<number>('auth.port');
+            const rawAuthHost = this.configService.get<string>('auth.host') || process.env.AUTH_SERVICE_HOST || '127.0.0.1';
+            const authHost = rawAuthHost === '0.0.0.0' ? '127.0.0.1' : rawAuthHost;
+            const authPort = this.configService.get<number>('auth.port') || parseInt(process.env.AUTH_SERVICE_PORT || '3000', 10) || 3000;
             const res = await firstValueFrom(
               this.httpService.get<any>(
-                `http://${authHost}:${authPort}/auth/roles/${roleKey}/permissions`,
+                `http://${authHost}:${authPort}/auth/roles/${encodeURIComponent(roleKey)}/permissions`,
               ),
             );
             const raw = res?.data?.data !== undefined ? res.data.data : res?.data;
             permissions = Array.isArray(raw) ? raw : [];
             await this.redisService.set(cacheKey, JSON.stringify(permissions), 3600);
-          } catch {
+          } catch (err) {
+            console.error(`[RolesGuard] Error loading permissions for role [${roleKey}]:`, err);
             permissions = [];
           }
         }

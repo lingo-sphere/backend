@@ -315,12 +315,15 @@ export class AuthServiceService {
       this.saveRefreshToken(account._id.toString(), tokens.refresh_token, ipAddress),
     ]);
 
+    const permissions = await this.getRolePermissions(roleId || account.role);
+
     return {
       user: {
         user_id: account.user_id,
         email: account.email,
         role: account.role,
         role_id: roleId,
+        permissions: permissions || [],
       },
       ...tokens,
     };
@@ -626,7 +629,30 @@ export class AuthServiceService {
     if (!account) {
       throw new UnauthorizedException('User not found');
     }
-    return account;
+    const permissions = await this.getRolePermissions(account.role_id || account.role);
+    return {
+      ...account.toObject(),
+      permissions: permissions || [],
+    };
+  }
+
+  private async getRolePermissions(roleIdOrName?: string) {
+    if (!roleIdOrName) return [];
+    let role = null;
+    if (roleIdOrName.match(/^[0-9a-fA-F]{24}$/)) {
+      role = await this.roleModel.findById(roleIdOrName).populate('permissions').exec();
+    }
+    if (!role) {
+      role = await this.roleModel.findOne({ name: roleIdOrName.toUpperCase() }).populate('permissions').exec();
+    }
+    if (!role || !role.permissions) return [];
+    return (role.permissions as any[]).map((p: any) => ({
+      _id: p._id,
+      method: (p.method || 'GET').toUpperCase(),
+      api_path: p.api_path || '',
+      module: p.module || '',
+      name: p.name || '',
+    }));
   }
 
   private async generateTokens(

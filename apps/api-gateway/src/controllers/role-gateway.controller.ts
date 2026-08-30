@@ -51,4 +51,10 @@ export class RoleGatewayController {
   async seedDefaultRolesAndPermissions() {
     return this.databaseSeederService.seedDefaultRolesAndPermissions();
   }
+
+  @ResponseMessage('Lấy danh sách quyền của vai trò thành công')
+  @Get(':roleIdOrName/permissions')
+  async getRolePermissions(@Param('roleIdOrName') roleIdOrName: string, @Headers() headers: Record<string, unknown>) {
+    return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/roles/${encodeURIComponent(roleIdOrName)}/permissions`, undefined, headers as any);
+  }
 }

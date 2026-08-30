@@ -175,6 +175,7 @@ export class AuthServiceController {
     return this.rbacService.deleteRole(id);
   }
 
+  @Public()
   @Get('roles/:roleIdOrName/permissions')
   async getRolePermissions(@Param('roleIdOrName') roleIdOrName: string) {
     return this.rbacService.getRolePermissions(roleIdOrName);
