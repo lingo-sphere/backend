@@ -167,11 +167,17 @@ export class RbacService {
       role = await this.roleModel.findOne({ name: roleIdOrName.toUpperCase() }).populate('permissions').exec();
     }
 
-    if (!role) {
+    if (!role || !role.permissions) {
       return [];
     }
 
-    return role.permissions ? role.permissions : [];
+    return (role.permissions as any[]).map((p: any) => ({
+      _id: p._id,
+      method: (p.method || 'GET').toUpperCase(),
+      api_path: p.api_path || '',
+      module: p.module || '',
+      name: p.name || '',
+    }));
   }
 
   async assignUserRole(userId: string, roleIdOrName: string) {
