@@ -32,8 +32,8 @@ export class GoogleAuthService {
 
       return {
         email: payload.email.toLowerCase().trim(),
-        fullName: payload.name || payload.email.split('@')[0],
-        avatarUrl: payload.picture || '',
+        fullName: payload.name,
+        avatarUrl: payload.picture,
         providerId: payload.sub,
       };
     } catch (err: unknown) {

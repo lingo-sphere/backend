@@ -766,7 +766,10 @@ export class PracticeServiceService {
     const newAccuracy = newTotalQuestions > 0 ? (newTotalCorrect / newTotalQuestions) * 100 : 0;
 
     const skills = profile.skills;
-    skills[domain.toLowerCase()] = Math.min(100, (skills[domain.toLowerCase()] || 50) + (correctCount > 0 ? 5 : -2));
+    const currentSkill = skills[domain.toLowerCase()];
+    if (typeof currentSkill === 'number') {
+      skills[domain.toLowerCase()] = Math.min(100, currentSkill + (correctCount > 0 ? 5 : -2));
+    }
 
     await this.profileModel.findOneAndUpdate(
       { user_id: userId },

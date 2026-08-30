@@ -257,7 +257,7 @@ export class ProgressServiceService {
         timestamp: new Date(),
       };
       courseProgress.growth_chart_data = [
-        ...(courseProgress.growth_chart_data || []).filter(p => p.stage !== chartPoint.stage),
+        ...courseProgress.growth_chart_data.filter(p => p.stage !== chartPoint.stage),
         chartPoint,
       ];
       courseProgress.last_accessed_at = new Date();
@@ -312,7 +312,7 @@ export class ProgressServiceService {
       timestamp: new Date(),
     };
     courseProgress.growth_chart_data = [
-      ...(courseProgress.growth_chart_data || []).filter(p => p.stage !== 'Final Test'),
+      ...courseProgress.growth_chart_data.filter(p => p.stage !== 'Final Test'),
       finalChartPoint,
     ];
 
@@ -431,7 +431,7 @@ export class ProgressServiceService {
     const totalStudents = enrollments.length;
     const completedStudents = enrollments.filter(e => e.status === ProgressStatus.COMPLETED).length;
     const avgProgress = totalStudents > 0
-      ? Math.round(enrollments.reduce((acc, curr) => acc + (curr.progress_percentage || 0), 0) / totalStudents)
+      ? Math.round(enrollments.reduce((acc, curr) => acc + curr.progress_percentage, 0) / totalStudents)
       : 0;
 
     return {

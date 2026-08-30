@@ -53,6 +53,7 @@ export class CourseServiceService {
       }
     }
 
+
     const course = await this.courseModel.create({
       ...dto,
       skills: courseSkills,
@@ -68,10 +69,10 @@ export class CourseServiceService {
         const modData = modulesPayload[mIdx];
         const createdModule = await this.courseModuleModel.create({
           course_id: course._id.toString(),
-          title: String(modData.title || `Chương ${mIdx + 1}`),
-          description: String(modData.description || ''),
-          order_index: Number(modData.module_order || mIdx + 1),
-          is_free_preview: Boolean(modData.is_free_preview || false),
+          title: modData.title,
+          description: modData.description,
+          order_index: modData.module_order,
+          is_free_preview: modData.is_free_preview,
         });
 
         const lessonsPayload = modData.lessons as Array<Record<string, unknown>> | undefined;
@@ -82,12 +83,12 @@ export class CourseServiceService {
             await this.courseLessonModel.create({
               course_id: course._id.toString(),
               module_id: createdModule._id.toString(),
-              title: String(lesData.title || `Bài ${lIdx + 1}`),
-              lesson_type: 'VIDEO',
-              video_url: String(lesData.video_url || ''),
-              content_html: String(lesData.content || ''),
-              duration_seconds: (Number(lesData.duration_minutes) || 10) * 60,
-              order_index: Number(lesData.lesson_order || lIdx + 1),
+              title: lesData.title,
+              lesson_type: lesData.lesson_type,
+              video_url: lesData.video_url,
+              content_html: lesData.content,
+              duration_seconds: lesData.duration_seconds,
+              order_index: lesData.lesson_order,
             });
           }
         }
@@ -117,10 +118,10 @@ export class CourseServiceService {
     speaking_score?: number;
     weak_skills?: string[];
   }) {
-    const totalScore = Number(query.total_score || 0);
-    const listeningScore = Number(query.listening_score || 0);
-    const readingScore = Number(query.reading_score || 0);
-    const weakSkills = Array.isArray(query.weak_skills) ? query.weak_skills : [];
+    const totalScore = Number(query.total_score);
+    const listeningScore = Number(query.listening_score);
+    const readingScore = Number(query.reading_score);
+    const weakSkills = query.weak_skills;
 
     let targetBandMin = 450;
     let targetBandMax = 650;
@@ -160,11 +161,11 @@ export class CourseServiceService {
       let matchScore = 0;
       const reasons: string[] = [];
 
-      const target = course.target_score || 500;
-      if (target >= targetBandMin && target <= targetBandMax) {
+      const target = course.target_score;
+      if (target && target >= targetBandMin && target <= targetBandMax) {
         matchScore += 40;
         reasons.push(`Mục tiêu tiếp theo ${targetBandMin}+`);
-      } else if (target >= targetBandMin - 100 && target <= targetBandMax + 100) {
+      } else if (target && target >= targetBandMin - 100 && target <= targetBandMax + 100) {
         matchScore += 20;
       }
 
@@ -294,10 +295,10 @@ export class CourseServiceService {
         const modData = modulesPayload[mIdx];
         const createdModule = await this.courseModuleModel.create({
           course_id: courseId,
-          title: String(modData.title || `Chương ${mIdx + 1}`),
-          description: String(modData.description || ''),
-          order_index: Number(modData.module_order || mIdx + 1),
-          is_free_preview: Boolean(modData.is_free_preview || false),
+          title: modData.title,
+          description: modData.description,
+          order_index: modData.module_order,
+          is_free_preview: modData.is_free_preview,
         });
 
         const lessonsPayload = modData.lessons as Array<Record<string, unknown>> | undefined;
@@ -308,12 +309,12 @@ export class CourseServiceService {
             await this.courseLessonModel.create({
               course_id: courseId,
               module_id: createdModule._id.toString(),
-              title: String(lesData.title || `Bài ${lIdx + 1}`),
-              lesson_type: 'VIDEO',
-              video_url: String(lesData.video_url || ''),
-              content_html: String(lesData.content || ''),
-              duration_seconds: (Number(lesData.duration_minutes) || 10) * 60,
-              order_index: Number(lesData.lesson_order || lIdx + 1),
+              title: lesData.title,
+              lesson_type: lesData.lesson_type,
+              video_url: lesData.video_url,
+              content_html: lesData.content,
+              duration_seconds: lesData.duration_seconds,
+              order_index: lesData.lesson_order,
             });
           }
         }

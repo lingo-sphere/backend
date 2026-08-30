@@ -508,9 +508,9 @@ export class UserServiceService implements OnModuleInit {
     const goals = await this.dailyGoalModel.find({ user_id: userId, date }).exec();
     for (const goal of goals) {
       let increment = 0;
-      if (goal.goal_type === 'XP') increment = data.xpEarned || 0;
-      else if (goal.goal_type === 'TIME') increment = data.minutesSpent || 0;
-      else if (goal.goal_type === 'PRACTICE') increment = data.practicesCompleted || 0;
+      if (goal.goal_type === 'XP' && data.xpEarned) increment = data.xpEarned;
+      else if (goal.goal_type === 'TIME' && data.minutesSpent) increment = data.minutesSpent;
+      else if (goal.goal_type === 'PRACTICE' && data.practicesCompleted) increment = data.practicesCompleted;
 
       if (increment > 0) {
         const newVal = goal.current_value + increment;
@@ -537,10 +537,10 @@ export class UserServiceService implements OnModuleInit {
       icon_url,
       badge_color,
       achievement_type,
-      rarity: rarity ? rarity : 'COMMON',
-      xp_reward: xp_reward,
-      gem_reward: gem_reward,
-      display_order: display_order,
+      rarity,
+      xp_reward,
+      gem_reward,
+      display_order,
       criteria,
       is_active: true,
     });
@@ -557,11 +557,11 @@ export class UserServiceService implements OnModuleInit {
       const userAch = userMap.get(ach._id.toString());
       return {
         ...ach.toObject(),
-        progress_current: userAch?.progress_current || 0,
-        progress_target: ach.criteria?.value || 1,
-        progress_percent: userAch?.progress_percent || 0,
-        status: userAch?.status || 'IN_PROGRESS',
-        is_claimed: userAch?.is_claimed || false,
+        progress_current: userAch?.progress_current,
+        progress_target: ach.criteria?.value,
+        progress_percent: userAch?.progress_percent,
+        status: userAch?.status,
+        is_claimed: userAch?.is_claimed,
         unlocked_at: userAch?.unlocked_at,
       };
     });
@@ -573,7 +573,7 @@ export class UserServiceService implements OnModuleInit {
 
     for (const ach of achievements) {
       let progress = 0;
-      const target = ach.criteria?.value || 1;
+      const target = ach.criteria?.value;
       if (ach.achievement_type === 'STREAK') progress = gamification.current_streak;
       else if (ach.achievement_type === 'SCORE' || ach.achievement_type === 'MASTERY') progress = gamification.total_xp;
 
@@ -985,30 +985,28 @@ export class UserServiceService implements OnModuleInit {
       this.behaviorModel.find().sort({ created_at: -1 }).limit(10).lean(),
     ]);
 
-    const gamification = gamificationStats ? gamificationStats[0] : null;
+    const gamification = gamificationStats[0];
 
     const userIds = recentBehaviors.map((b: any) => b.user_id).filter(Boolean);
-    const profiles = userIds.length > 0
-      ? await this.userProfileModel.find({ user_id: { $in: userIds } }).lean()
-      : [];
+    const profiles = await this.userProfileModel.find({ user_id: { $in: userIds } }).lean();
     const profileMap = new Map(profiles.map((p: any) => [p.user_id, p]));
 
     const mappedActivities = recentBehaviors.map((b: any) => {
       const p = profileMap.get(b.user_id);
       const eventData = b.event_data;
       return {
-        id: b._id ? b._id.toString() : '',
+        id: b._id.toString(),
         userId: b.user_id,
-        userName: p ? p.full_name : undefined,
-        userEmail: p ? p.email : undefined,
-        userAvatar: p ? p.avatar_url : undefined,
+        userName: p?.full_name,
+        userEmail: p?.email,
+        userAvatar: p?.avatar_url,
         actionType: b.event_type,
-        actionNameVi: eventData ? eventData.title_vi : undefined,
-        actionNameEn: eventData ? eventData.title_en : undefined,
-        detail: eventData ? eventData.detail : undefined,
+        actionNameVi: eventData?.title_vi,
+        actionNameEn: eventData?.title_en,
+        detail: eventData?.detail,
         platform: b.platform,
         timestamp: b.created_at,
-        scoreOrXP: eventData ? (eventData.xp ? `+${eventData.xp} XP` : eventData.score) : undefined,
+        scoreOrXP: eventData?.xp,
       };
     });
 
@@ -1018,9 +1016,9 @@ export class UserServiceService implements OnModuleInit {
         total_vip_users: totalVipUsers,
         active_users_today: activeTodayBehaviors.length,
         active_subscriptions: totalSubscriptions,
-        total_system_xp: gamification ? gamification.total_xp : 0,
-        avg_user_streak: gamification && gamification.avg_streak ? Math.round(gamification.avg_streak) : 0,
-        max_user_streak: gamification ? gamification.max_streak : 0,
+        total_system_xp: gamification?.total_xp,
+        avg_user_streak: gamification?.avg_streak,
+        max_user_streak: gamification?.max_streak,
       },
       recent_activities: mappedActivities,
       timestamp: new Date(),

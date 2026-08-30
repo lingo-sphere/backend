@@ -82,7 +82,7 @@ export class VocabularyServiceService {
         await this.meaningModel.create({
           lexical_item_id: item._id,
           meaning_order: i + 1,
-          part_of_speech: m.part_of_speech ? m.part_of_speech : word_type,
+          part_of_speech: m.part_of_speech,
           definition_en: m.definition_en,
           definition_vi: m.definition_vi,
           short_meaning_vi: m.short_meaning_vi,
@@ -172,11 +172,10 @@ export class VocabularyServiceService {
 
   async createTopic(dto: CreateTopicDto) {
     const { name_en, name_vi, slug, description_en, description_vi, parent_topic_id, cefr_level, icon_url, cover_image_url } = dto;
-    const cleanSlug = slug ? slug : name_en.toLowerCase().replace(/\s+/g, '-');
     return this.topicModel.create({
       name_en,
       name_vi,
-      slug: cleanSlug,
+      slug,
       description_en,
       description_vi,
       parent_topic_id,
@@ -210,11 +209,10 @@ export class VocabularyServiceService {
 
   async createGrammarPoint(dto: CreateGrammarPointDto) {
     const { name_en, name_vi, slug, grammar_type, cefr_level, description_en, description_vi, rule_en, rule_vi, structure_form, usage_notes, common_mistakes } = dto;
-    const cleanSlug = slug ? slug : name_en.toLowerCase().replace(/\s+/g, '-');
     return this.grammarModel.create({
       name_en,
       name_vi,
-      slug: cleanSlug,
+      slug,
       grammar_type,
       cefr_level,
       description_en,

@@ -434,7 +434,7 @@ export class AuthServiceService {
         email: account.email,
         role: account.role,
         role_id: roleId,
-        full_name: account.full_name || fullName,
+        full_name: account.full_name,
       },
       ...tokens,
     };
