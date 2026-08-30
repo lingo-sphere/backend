@@ -154,7 +154,6 @@ export class MediaServiceService {
       await this.updateUserQuotaUsage(userId, file.size, 1);
     }
 
-    // Trigger Non-blocking Background Transcoding Task for videos
     if (file.mimetype.startsWith('video/')) {
       const mediaId = mediaDoc._id.toString();
       const baseKeyWithoutExt = storageKey.replace(/\.[^/.]+$/, '');

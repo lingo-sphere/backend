@@ -36,9 +36,7 @@ export const REDIS_CLIENT = 'REDIS_CLIENT';
           });
         }
 
-        client.on('error', () => {
-          // Ghi nhận lỗi kết nối Redis mà không làm sập ứng dụng
-        });
+        client.on('error', () => {});
 
         return client;
       },

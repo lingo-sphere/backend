@@ -285,7 +285,7 @@ export class CourseServiceService {
 
     const modulesPayload = (dto as unknown as { modules?: Array<Record<string, unknown>> }).modules;
     if (Array.isArray(modulesPayload) && modulesPayload.length > 0) {
-      // Re-sync modules & lessons
+
       await this.courseModuleModel.deleteMany({ course_id: courseId });
       await this.courseLessonModel.deleteMany({ course_id: courseId });
 

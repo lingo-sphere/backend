@@ -31,12 +31,10 @@ export class RolesGuard implements CanActivate {
       return false;
     }
 
-    // 1. Super Admin and Admin bypass all checks
     if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN' || user.email === 'admin@gmail.com') {
       return true;
     }
 
-    // 2. Backward compatibility with static @Roles decorator if present
     const requiredRoles = this.reflector.getAllAndOverride<UserRole[]>(ROLES_KEY, [
       context.getHandler(),
       context.getClass(),
@@ -50,7 +48,6 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
-    // 3. Dynamic Permission RBAC Evaluation
     if (this.redisService && this.httpService && this.configService) {
       const roleKey = user.role_id || user.role;
       if (roleKey) {
