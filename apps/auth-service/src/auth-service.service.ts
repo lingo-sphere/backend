@@ -546,8 +546,8 @@ export class AuthServiceService {
   }
 
   private async saveRefreshToken(accountId: string, token: string, ipAddress?: string) {
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + 7);
+    const decoded = this.jwtService.decode<{ exp?: number }>(token);
+    const expiresAt = decoded?.exp ? new Date(decoded.exp * 1000) : new Date(Date.now() + 7 * 24 * 3600 * 1000);
 
     await this.authRefreshTokenModel.create({
       account_id: accountId,

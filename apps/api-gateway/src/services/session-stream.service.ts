@@ -1,7 +1,6 @@
+import { RabbitMQService } from '@libs/common/src/rabbitmq/rabbitmq.service';
 import { Injectable, Logger, MessageEvent, OnModuleInit } from '@nestjs/common';
 import { Observable, Subject } from 'rxjs';
-import { RabbitMQService } from '@libs/common/src/rabbitmq/rabbitmq.service';
-import { RedisService } from '@libs/common/src/redis/redis.service';
 
 interface SessionStreamConnection {
   userId: string;

@@ -8,9 +8,19 @@ import { SessionStreamService } from '@apps/api-gateway/src/services/session-str
 import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
 import { ConfigService } from '@nestjs/config';
 
+interface AuthUser {
+  user_id: string;
+  email: string;
+  role: string;
+  status?: string;
+}
+
 interface AuthResponsePayload {
+  user?: AuthUser;
   access_token?: string;
   refresh_token?: string;
+  token_type?: string;
+  session_id?: string;
   [key: string]: unknown;
 }
 
@@ -24,15 +34,29 @@ export class AuthGatewayController {
   ) {}
 
   private setRefreshTokenCookie(res: Response, token?: string) {
-    if (!token) return;
+    if (!token) {
+      res.clearCookie('refresh_token');
+      return;
+    }
+
     const exp = this.jwtService.decode<{ exp?: number }>(token)?.exp;
-    const maxAge = exp ? exp * 1000 - Date.now() : 7 * 24 * 60 * 60 * 1000;
+    if (!exp) {
+      res.clearCookie('refresh_token');
+      return;
+    }
+
+    const maxAge = exp * 1000 - Date.now();
+    if (maxAge <= 0) {
+      res.clearCookie('refresh_token');
+      return;
+    }
 
     res.cookie('refresh_token', token, {
       httpOnly: true,
       secure: this.configService.get<string>('gateway.nodeEnv') === 'production',
       sameSite: 'lax',
-      maxAge: maxAge > 0 ? maxAge : 7 * 24 * 60 * 60 * 1000,
+      expires: new Date(exp * 1000),
+      maxAge,
     });
   }
 
@@ -54,11 +78,8 @@ export class AuthGatewayController {
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/verify-email-otp', body, headers)) as AuthResponsePayload;
     this.setRefreshTokenCookie(res, result?.refresh_token);
 
-    const userObj = result?.user as { user_id?: string } | undefined;
-    const userId = userObj?.user_id || (result?.user_id as string);
-    const newSessionId = (result?.session_id as string) || (result?.session as string);
-    if (userId && newSessionId) {
-      this.sessionStreamService.terminateUserOldSessions(userId, newSessionId);
+    if (result?.user?.user_id && result?.session_id) {
+      this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id);
     }
 
     return result;
@@ -75,11 +96,8 @@ export class AuthGatewayController {
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/verify-email-token', body, headers)) as AuthResponsePayload;
     this.setRefreshTokenCookie(res, result?.refresh_token);
 
-    const userObj = result?.user as { user_id?: string } | undefined;
-    const userId = userObj?.user_id || (result?.user_id as string);
-    const newSessionId = (result?.session_id as string) || (result?.session as string);
-    if (userId && newSessionId) {
-      this.sessionStreamService.terminateUserOldSessions(userId, newSessionId);
+    if (result?.user?.user_id && result?.session_id) {
+      this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id);
     }
 
     return result;
@@ -103,11 +121,8 @@ export class AuthGatewayController {
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/login', body, headers)) as AuthResponsePayload;
     this.setRefreshTokenCookie(res, result?.refresh_token);
 
-    const userObj = result?.user as { user_id?: string } | undefined;
-    const userId = userObj?.user_id || (result?.user_id as string);
-    const newSessionId = (result?.session_id as string) || (result?.session as string);
-    if (userId && newSessionId) {
-      this.sessionStreamService.terminateUserOldSessions(userId, newSessionId);
+    if (result?.user?.user_id && result?.session_id) {
+      this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id);
     }
 
     return result;
