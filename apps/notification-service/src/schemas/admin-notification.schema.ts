@@ -13,7 +13,7 @@ export class AdminNotification {
   @Prop({ required: true, index: true })
   admin_id: string;
 
-  @Prop({ required: true, default: 'SUPER_ADMIN', index: true })
+  @Prop({ required: true, default: 'ADMIN', index: true })
   admin_role: string;
 
   @Prop({ required: true, index: true })

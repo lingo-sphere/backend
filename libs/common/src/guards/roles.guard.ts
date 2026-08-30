@@ -31,7 +31,7 @@ export class RolesGuard implements CanActivate {
       return false;
     }
 
-    if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN' || user.email === 'admin@gmail.com') {
+    if (user.role === 'ADMIN' || user.email === 'admin@gmail.com') {
       return true;
     }
 
