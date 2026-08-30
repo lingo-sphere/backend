@@ -7,10 +7,7 @@ export type SubscriptionPlanModel = SoftDeleteModel<SubscriptionPlanDocument>;
 
 export enum PlanType {
   FREE = 'FREE',
-  BASIC = 'BASIC',
   PREMIUM = 'PREMIUM',
-  PREMIUM_PLUS = 'PREMIUM_PLUS',
-  ENTERPRISE = 'ENTERPRISE',
 }
 
 @Schema({

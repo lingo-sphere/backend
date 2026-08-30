@@ -640,89 +640,59 @@ export class UserServiceService implements OnModuleInit {
   }
 
   async seedDefaultPlans() {
-    const count = await this.planModel.countDocuments();
-    if (count === 0) {
-      this.logger.log('🌱 Khởi tạo 4 gói Subscription mặc định (Free, Basic, Premium, Premium Plus)...');
-      await this.planModel.create([
-        {
-          name_en: 'Free',
-          name_vi: 'Miễn Phí',
-          slug: 'free',
-          plan_type: 'FREE',
-          tier: 0,
-          price_monthly: 0,
-          price_yearly: 0,
-          ai_evaluation_quota_monthly: 3,
-          ai_translation_quota_monthly: 20,
-          ai_chat_quota_monthly: 10,
-          is_premium: false,
-          has_full_toeic_access: false,
-          has_full_grammar_access: false,
-          is_active: true,
-        },
-        {
-          name_en: 'Basic',
-          name_vi: 'Cơ Bản',
-          slug: 'basic',
-          plan_type: 'BASIC',
-          tier: 1,
-          price_monthly: 99000,
-          price_yearly: 890000,
-          ai_evaluation_quota_monthly: 20,
-          ai_translation_quota_monthly: 100,
-          ai_chat_quota_monthly: 50,
-          is_premium: true,
-          has_full_toeic_access: true,
-          has_full_grammar_access: true,
-          is_active: true,
-        },
-        {
-          name_en: 'Premium',
-          name_vi: 'Cao Cấp',
-          slug: 'premium',
-          plan_type: 'PREMIUM',
-          tier: 2,
-          price_monthly: 199000,
-          price_yearly: 1790000,
-          ai_evaluation_quota_monthly: 100,
-          ai_translation_quota_monthly: 500,
-          ai_chat_quota_monthly: 200,
-          is_premium: true,
-          has_ai_evaluation: true,
-          has_ai_translation: true,
-          has_ai_chat: true,
-          has_ai_tutor: true,
-          has_full_toeic_access: true,
-          has_full_grammar_access: true,
-          has_priority_support: true,
-          is_active: true,
-          is_featured: true,
-        },
-        {
-          name_en: 'Premium Plus',
-          name_vi: 'Vô Hạn (Premium Plus)',
-          slug: 'premium_plus',
-          plan_type: 'PREMIUM_PLUS',
-          tier: 3,
-          price_monthly: 299000,
-          price_yearly: 2690000,
-          ai_evaluation_unlimited: true,
-          ai_translation_unlimited: true,
-          ai_chat_unlimited: true,
-          is_premium: true,
-          has_ai_evaluation: true,
-          has_ai_translation: true,
-          has_ai_chat: true,
-          has_ai_tutor: true,
-          has_ai_rag: true,
-          has_full_toeic_access: true,
-          has_full_grammar_access: true,
-          has_priority_support: true,
-          has_ad_free: true,
-          is_active: true,
-        },
-      ]);
+    const plans = [
+      {
+        name_en: 'Free',
+        name_vi: 'Miễn Phí',
+        slug: 'free',
+        plan_type: 'FREE',
+        tier: 0,
+        price_monthly: 0,
+        price_yearly: 0,
+        ai_evaluation_quota_monthly: 5,
+        ai_translation_quota_monthly: 30,
+        ai_chat_quota_monthly: 15,
+        is_premium: false,
+        has_full_toeic_access: false,
+        has_full_grammar_access: false,
+        is_active: true,
+      },
+      {
+        name_en: 'Premium VIP',
+        name_vi: 'Cao Cấp (VIP)',
+        slug: 'premium',
+        plan_type: 'PREMIUM',
+        tier: 1,
+        price_monthly: 199000,
+        price_yearly: 1790000,
+        ai_evaluation_unlimited: true,
+        ai_translation_unlimited: true,
+        ai_chat_unlimited: true,
+        is_premium: true,
+        has_ai_evaluation: true,
+        has_ai_translation: true,
+        has_ai_chat: true,
+        has_ai_tutor: true,
+        has_ai_rag: true,
+        has_full_toeic_access: true,
+        has_full_grammar_access: true,
+        has_priority_support: true,
+        has_ad_free: true,
+        is_active: true,
+        is_featured: true,
+      },
+    ];
+
+    for (const plan of plans) {
+      await this.planModel.findOneAndUpdate(
+        { slug: plan.slug },
+        { $set: plan },
+        { upsert: true, new: true },
+      );
     }
+
+    await this.planModel.deleteMany({ slug: { $nin: ['free', 'premium'] } });
+    this.logger.log('🌱 Khởi tạo/đồng bộ thành công 2 gói Subscription mặc định (Free, Premium VIP)');
   }
 
   async createSubscriptionPlan(dto: CreateSubscriptionPlanDto) {
