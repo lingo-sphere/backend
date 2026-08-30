@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ProgressServiceService } from '@apps/progress-service/src/progress-service.service';
 import { CompleteLessonDto, EnrollCourseDto, EstablishBaselineDto, SubmitChallengeDto, SubmitFinalTestDto, SubmitPostMiniDto } from '@apps/progress-service/src/dto/progress.dto';
 import { ExplainTestMistakesDto } from '@apps/progress-service/src/dto/explain-mistakes.dto';
@@ -91,12 +91,25 @@ export class ProgressServiceController {
   }
 
   @Get('monitoring/betterstack')
-  async getBetterStackMonitoring() {
-    return this.progressServiceService.getBetterStackMonitoring();
+  async getBetterStackMonitoring(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+    @Query('level') level?: string,
+  ) {
+    const pageNum = Math.max(1, parseInt(page || '1', 10) || 1);
+    const limitNum = Math.min(100, Math.max(1, parseInt(limit || '10', 10) || 10));
+    return this.progressServiceService.getBetterStackMonitoring(pageNum, limitNum, search, level);
   }
 
   @Get('analytics/posthog')
-  async getPostHogAnalytics() {
-    return this.progressServiceService.getPostHogAnalytics();
+  async getPostHogAnalytics(
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('search') search?: string,
+  ) {
+    const pageNum = Math.max(1, parseInt(page || '1', 10) || 1);
+    const limitNum = Math.min(100, Math.max(1, parseInt(limit || '10', 10) || 10));
+    return this.progressServiceService.getPostHogAnalytics(pageNum, limitNum, search);
   }
 }

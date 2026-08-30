@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Post, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { ResponseMessage, User, IUser } from '@libs/common/src';
@@ -121,13 +121,27 @@ export class ProgressGatewayController {
 
   @ResponseMessage('Lấy dữ liệu giám sát hệ thống BetterStack thành công')
   @Get('monitoring/betterstack')
-  async getBetterStackMonitoring(@Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('progress', 'GET', '/progress/monitoring/betterstack', undefined, headers);
+  async getBetterStackMonitoring(
+    @Query() query: Record<string, string>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const queryString = new URLSearchParams(query).toString();
+    const path = queryString
+      ? `/progress/monitoring/betterstack?${queryString}`
+      : '/progress/monitoring/betterstack';
+    return this.apiGatewayService.forwardRequest('progress', 'GET', path, undefined, headers);
   }
 
   @ResponseMessage('Lấy dữ liệu phân tích sản phẩm PostHog thành công')
   @Get('analytics/posthog')
-  async getPostHogAnalytics(@Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('progress', 'GET', '/progress/analytics/posthog', undefined, headers);
+  async getPostHogAnalytics(
+    @Query() query: Record<string, string>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const queryString = new URLSearchParams(query).toString();
+    const path = queryString
+      ? `/progress/analytics/posthog?${queryString}`
+      : '/progress/analytics/posthog';
+    return this.apiGatewayService.forwardRequest('progress', 'GET', path, undefined, headers);
   }
 }

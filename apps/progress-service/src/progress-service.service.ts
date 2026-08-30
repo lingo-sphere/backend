@@ -493,9 +493,15 @@ export class ProgressServiceService {
     }
   }
 
-  async getBetterStackMonitoring() {
+  async getBetterStackMonitoring(
+    page: number = 1,
+    limit: number = 10,
+    search: string = '',
+    level: string = 'ALL',
+  ) {
+    const cacheKey = `bs_${page}_${limit}_${search}_${level}`;
     const now = Date.now();
-    if (this.betterstackCache && this.betterstackCache.expiresAt > now) {
+    if (this.betterstackCache && this.betterstackCache.expiresAt > now && this.betterstackCache.data?.pagination?.page === page && this.betterstackCache.data?.pagination?.limit === limit) {
       return this.betterstackCache.data;
     }
 
@@ -521,20 +527,49 @@ export class ProgressServiceService {
       try {
         const authHeader =
           'Basic ' + Buffer.from(`${sqlUser}:${sqlPass}`).toString('base64');
-        const sql = `SELECT dt, raw FROM remote(${collection}_logs) ORDER BY dt DESC LIMIT 50 FORMAT JSONEachRow`;
 
-        const res = await firstValueFrom(
-          this.httpService.post(sqlHost, sql, {
+        const conditions: string[] = [];
+        if (search && search.trim()) {
+          const sanitized = search.trim().replace(/'/g, "\\'");
+          conditions.push(`positionCaseInsensitive(raw, '${sanitized}') > 0`);
+        }
+        if (level && level.toUpperCase() !== 'ALL') {
+          conditions.push(`positionCaseInsensitive(raw, '"level":"${level.toLowerCase()}"') > 0`);
+        }
+        const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+
+        const countSql = `SELECT count() as total FROM remote(${collection}_logs) ${whereClause} FORMAT JSONEachRow`;
+        const countRes = await firstValueFrom(
+          this.httpService.post(sqlHost, countSql, {
             headers: {
               Authorization: authHeader,
-              'Content-Type': 'text/plain',
+              'Content-Type': 'plain/text',
+            },
+          }),
+        );
+        if (countRes.status === 200 && countRes.data) {
+          try {
+            const countParsed = typeof countRes.data === 'string' ? JSON.parse(countRes.data.trim()) : countRes.data;
+            totalLogsCount = Number(countParsed.total) || 0;
+          } catch {
+            totalLogsCount = 0;
+          }
+        }
+
+        const offset = (page - 1) * limit;
+        const pageSql = `SELECT dt, raw FROM remote(${collection}_logs) ${whereClause} ORDER BY dt DESC LIMIT ${limit} OFFSET ${offset} FORMAT JSONEachRow`;
+
+        const res = await firstValueFrom(
+          this.httpService.post(sqlHost, pageSql, {
+            headers: {
+              Authorization: authHeader,
+              'Content-Type': 'plain/text',
             },
           }),
         );
         if (res.status === 200 && typeof res.data === 'string') {
           isCloudConnected = true;
           const rows = res.data.trim().split('\n').filter(Boolean);
-          totalLogsCount = rows.length;
 
           liveLogsFromApi = rows.map((line: string) => {
             try {
@@ -627,15 +662,25 @@ export class ProgressServiceService {
         },
       ],
       live_logs: liveLogsFromApi,
+      pagination: {
+        total: totalLogsCount,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(totalLogsCount / limit)),
+      },
     };
 
-    this.betterstackCache = { data: result, expiresAt: Date.now() + 5000 };
+    this.betterstackCache = { data: result, expiresAt: Date.now() + 3000 };
     return result;
   }
 
-  async getPostHogAnalytics() {
+  async getPostHogAnalytics(
+    page: number = 1,
+    limit: number = 10,
+    search: string = '',
+  ) {
     const now = Date.now();
-    if (this.posthogCache && this.posthogCache.expiresAt > now) {
+    if (this.posthogCache && this.posthogCache.expiresAt > now && this.posthogCache.data?.pagination?.page === page && this.posthogCache.data?.pagination?.limit === limit) {
       return this.posthogCache.data;
     }
 
@@ -771,7 +816,7 @@ export class ProgressServiceService {
             .sort((a, b) => b.views - a.views)
             .slice(0, 5);
 
-          liveEventsFromApi = rawEvents.slice(0, 15).map((e: any, idx: number) => {
+          liveEventsFromApi = rawEvents.map((e: any, idx: number) => {
             const props = e.properties || {};
             const email =
               props.email ||
@@ -802,6 +847,19 @@ export class ProgressServiceService {
       }
     }
 
+    const filteredEvents = liveEventsFromApi.filter((item) => {
+      if (!search || !search.trim()) return true;
+      const s = search.toLowerCase().trim();
+      return (
+        item.event.toLowerCase().includes(s) ||
+        item.user_email.toLowerCase().includes(s) ||
+        JSON.stringify(item.properties).toLowerCase().includes(s)
+      );
+    });
+
+    const totalEvents = filteredEvents.length;
+    const paginatedEvents = filteredEvents.slice((page - 1) * limit, page * limit);
+
     const result = {
       provider: 'PostHog Product Analytics',
       project_id: projectId,
@@ -827,10 +885,16 @@ export class ProgressServiceService {
           ? topPagesList
           : [{ path: '/home', views: 1, unique_visitors: 1 }],
       recent_replays: recentReplaysFromApi,
-      live_events: liveEventsFromApi,
+      live_events: paginatedEvents,
+      pagination: {
+        total: totalEvents,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(totalEvents / limit)),
+      },
     };
 
-    this.posthogCache = { data: result, expiresAt: Date.now() + 20000 };
+    this.posthogCache = { data: result, expiresAt: Date.now() + 15000 };
     return result;
   }
 }
