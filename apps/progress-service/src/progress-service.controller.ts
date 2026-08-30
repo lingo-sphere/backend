@@ -89,4 +89,14 @@ export class ProgressServiceController {
   ) {
     return this.progressServiceService.explainTestMistakes(userId, courseId, dto);
   }
+
+  @Get('monitoring/betterstack')
+  async getBetterStackMonitoring() {
+    return this.progressServiceService.getBetterStackMonitoring();
+  }
+
+  @Get('analytics/posthog')
+  async getPostHogAnalytics() {
+    return this.progressServiceService.getPostHogAnalytics();
+  }
 }

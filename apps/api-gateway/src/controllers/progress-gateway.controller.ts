@@ -118,4 +118,16 @@ export class ProgressGatewayController {
   ) {
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/explain-errors/${user.user_id}`, body, headers);
   }
+
+  @ResponseMessage('Lấy dữ liệu giám sát hệ thống BetterStack thành công')
+  @Get('monitoring/betterstack')
+  async getBetterStackMonitoring(@Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('progress', 'GET', '/progress/monitoring/betterstack', undefined, headers);
+  }
+
+  @ResponseMessage('Lấy dữ liệu phân tích sản phẩm PostHog thành công')
+  @Get('analytics/posthog')
+  async getPostHogAnalytics(@Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('progress', 'GET', '/progress/analytics/posthog', undefined, headers);
+  }
 }
