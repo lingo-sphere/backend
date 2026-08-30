@@ -96,6 +96,10 @@ export class RbacService {
   }
 
   async getAllRoles() {
+    await this.roleModel.updateMany(
+      { created_at: { $exists: false } },
+      { $set: { created_at: new Date(), updated_at: new Date() } },
+    );
     return this.roleModel.find().populate('permissions').sort({ created_at: -1 }).exec();
   }
 

@@ -120,6 +120,8 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
         INIT_PERMISSIONS.map((p) => ({
           ...p,
           _id: new mongoose.Types.ObjectId(p._id),
+          created_at: new Date(),
+          updated_at: new Date(),
         }))
       );
       await authConn.collection('roles').insertMany(
@@ -127,6 +129,8 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
           ...r,
           _id: new mongoose.Types.ObjectId(r._id),
           permissions: r.permissions.map((pid) => new mongoose.Types.ObjectId(pid)),
+          created_at: new Date(),
+          updated_at: new Date(),
         }))
       );
 
@@ -197,6 +201,70 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
         vocabConn.close(),
         examConn.close(),
       ]);
+    }
+  }
+
+  async seedDefaultRolesAndPermissions() {
+    const authUri = this.configService.getOrThrow<string>('mongo.authUri');
+    const authConn = await mongoose.createConnection(authUri).asPromise();
+
+    try {
+      this.logger.log('🔄 [DatabaseSeeder] Khởi tạo RBAC Roles & Permissions...');
+
+      for (const p of INIT_PERMISSIONS) {
+        await authConn.collection('permissions').updateOne(
+          { api_path: p.api_path, method: p.method },
+          {
+            $set: {
+              name: p.name,
+              module: p.module,
+              description: p.description,
+              is_active: p.is_active,
+              created_at: new Date(),
+              updated_at: new Date(),
+            },
+            $setOnInsert: {
+              _id: new mongoose.Types.ObjectId(p._id),
+            },
+          },
+          { upsert: true },
+        );
+      }
+
+      for (const r of INIT_ROLES) {
+        const permIds = r.permissions.map((pid) => new mongoose.Types.ObjectId(pid));
+        await authConn.collection('roles').updateOne(
+          { name: r.name },
+          {
+            $set: {
+              description: r.description,
+              is_active: r.is_active,
+              permissions: permIds,
+              created_at: new Date(),
+              updated_at: new Date(),
+            },
+            $setOnInsert: {
+              _id: new mongoose.Types.ObjectId(r._id),
+            },
+          },
+          { upsert: true },
+        );
+      }
+
+      await authConn.collection('roles').updateMany(
+        { created_at: { $exists: false } },
+        { $set: { created_at: new Date(), updated_at: new Date() } },
+      );
+
+      this.logger.log('✅ [DatabaseSeeder] Đã nạp và cập nhật ma trận Roles & Permissions thành công!');
+
+      return {
+        message: 'Khởi tạo vai trò và quyền hạn mặc định thành công',
+        total_permissions: INIT_PERMISSIONS.length,
+        total_roles: INIT_ROLES.length,
+      };
+    } finally {
+      await authConn.close();
     }
   }
 }

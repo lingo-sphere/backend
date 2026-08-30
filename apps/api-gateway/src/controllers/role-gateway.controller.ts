@@ -1,10 +1,14 @@
 import { Body, Controller, Delete, Get, Headers, Param, Post, Put } from '@nestjs/common';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
+import { DatabaseSeederService } from '@apps/api-gateway/src/services/database-seeder.service';
 import { ResponseMessage } from '@libs/common/src';
 
 @Controller('roles')
 export class RoleGatewayController {
-  constructor(private readonly apiGatewayService: ApiGatewayService) {}
+  constructor(
+    private readonly apiGatewayService: ApiGatewayService,
+    private readonly databaseSeederService: DatabaseSeederService,
+  ) {}
 
   @ResponseMessage('Tạo vai trò mới thành công')
   @Post()
@@ -44,7 +48,7 @@ export class RoleGatewayController {
 
   @ResponseMessage('Khởi tạo quyền và vai trò mặc định thành công')
   @Post('seed-default')
-  async seedDefaultRolesAndPermissions(@Headers() headers: Record<string, unknown>) {
-    return this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/roles/seed-default', undefined, headers as any);
+  async seedDefaultRolesAndPermissions() {
+    return this.databaseSeederService.seedDefaultRolesAndPermissions();
   }
 }
