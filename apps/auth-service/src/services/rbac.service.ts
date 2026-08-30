@@ -1,6 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import mongoose, { Model } from 'mongoose';
 import { CreatePermissionDto, UpdatePermissionDto } from '@apps/auth-service/src/dto/permission.dto';
 import { CreateRoleDto, UpdateRoleDto } from '@apps/auth-service/src/dto/role.dto';
 import { AuthAccount, AuthAccountDocument } from '@apps/auth-service/src/schemas/auth-account.schema';
@@ -87,11 +87,15 @@ export class RbacService {
       throw new ConflictException(`Vai trò (Role) [${name}] đã tồn tại`);
     }
 
+    const permIds = Array.isArray(permissions)
+      ? permissions.map((p) => new mongoose.Types.ObjectId(typeof p === 'string' ? p : (p as any)._id))
+      : [];
+
     return this.roleModel.create({
       name: cleanName,
       description,
       is_active: is_active !== undefined ? is_active : true,
-      permissions,
+      permissions: permIds,
     });
   }
 
@@ -120,7 +124,11 @@ export class RbacService {
     if (name) role.name = name.toUpperCase();
     if (description !== undefined) role.description = description;
     if (is_active !== undefined) role.is_active = is_active;
-    if (permissions) role.permissions = permissions as any;
+    if (permissions !== undefined && Array.isArray(permissions)) {
+      role.permissions = permissions.map(
+        (p) => new mongoose.Types.ObjectId(typeof p === 'string' ? p : (p as any)._id),
+      ) as any;
+    }
 
     await role.save();
 
