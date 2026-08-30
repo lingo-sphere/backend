@@ -74,31 +74,30 @@ export class RolesGuard implements CanActivate {
             const authHost = this.configService.get<string>('auth.host');
             const authPort = this.configService.get<number>('auth.port');
             const res = await firstValueFrom(
-              this.httpService.get<Array<{ method: string; api_path: string }>>(
+              this.httpService.get<any>(
                 `http://${authHost}:${authPort}/auth/roles/${roleKey}/permissions`,
               ),
             );
-            permissions = Array.isArray(res.data) ? res.data : [];
+            const raw = res?.data?.data !== undefined ? res.data.data : res?.data;
+            permissions = Array.isArray(raw) ? raw : [];
             await this.redisService.set(cacheKey, JSON.stringify(permissions), 3600);
           } catch {
             permissions = [];
           }
         }
 
-        if (permissions && permissions.length > 0) {
-          const hasPermission = permissions.some((p) => {
-            const methodMatches = p.method?.toUpperCase() === targetMethod;
-            const routePathMatches = targetRoutePath ? this.matchRoutePattern(p.api_path, targetRoutePath) : false;
-            const pathMatches = this.matchRoutePattern(p.api_path, targetPath);
-            return methodMatches && (routePathMatches || pathMatches);
-          });
+        const hasPermission = permissions.some((p) => {
+          const methodMatches = p.method?.toUpperCase() === targetMethod;
+          const routePathMatches = targetRoutePath ? this.matchRoutePattern(p.api_path, targetRoutePath) : false;
+          const pathMatches = this.matchRoutePattern(p.api_path, targetPath);
+          return methodMatches && (routePathMatches || pathMatches);
+        });
 
-          if (!hasPermission) {
-            throw new ForbiddenException(`Vai trò '${user.role}' không có quyền truy cập endpoint [${targetMethod} ${targetPath}]`);
-          }
-
-          return true;
+        if (!hasPermission) {
+          throw new ForbiddenException(`Vai trò '${user.role}' không có quyền truy cập endpoint [${targetMethod} ${targetPath}]`);
         }
+
+        return true;
       }
     }
 
