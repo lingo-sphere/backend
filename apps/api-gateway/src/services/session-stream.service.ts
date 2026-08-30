@@ -1,4 +1,5 @@
 import { RabbitMQService } from '@libs/common/src/rabbitmq/rabbitmq.service';
+import { RedisService } from '@libs/common/src/redis/redis.service';
 import { Injectable, Logger, MessageEvent, OnModuleInit } from '@nestjs/common';
 import { Observable, Subject } from 'rxjs';
 
@@ -13,14 +14,17 @@ export class SessionStreamService implements OnModuleInit {
   private readonly logger = new Logger(SessionStreamService.name);
   private readonly connections = new Map<string, SessionStreamConnection>();
 
-  constructor(private readonly rabbitMQService: RabbitMQService) {}
+  constructor(
+    private readonly rabbitMQService: RabbitMQService,
+    private readonly redisService: RedisService,
+  ) {}
 
   async onModuleInit() {
     await this.rabbitMQService.consume<{ event?: string; user_id?: string; new_session_id?: string }>(
       'auth_session_queue',
       async (data) => {
         if (data?.event === 'SESSION_TERMINATED' && data?.user_id && data?.new_session_id) {
-          this.terminateUserOldSessions(data.user_id, data.new_session_id);
+          await this.terminateUserOldSessions(data.user_id, data.new_session_id);
         }
       },
     );
@@ -48,13 +52,27 @@ export class SessionStreamService implements OnModuleInit {
     });
   }
 
-  terminateUserOldSessions(userId: string, newSessionId: string): void {
+  async terminateUserOldSessions(userId: string, newSessionId: string): Promise<void> {
     let terminatedCount = 0;
     const targetUserId = String(userId);
     const targetNewSession = String(newSessionId);
 
+    let latestActiveSession: string | null = null;
+    try {
+      latestActiveSession = await this.redisService.get<string>(`active_session:${targetUserId}`);
+    } catch {
+      // Redis fallback
+    }
+
+    const safeActiveSession = latestActiveSession || targetNewSession;
+    this.logger.log(`[terminateUserOldSessions] 🔍 checking userId=${userId}, newSessionId=${newSessionId}, latestInRedis=${safeActiveSession}. Active connections count=${this.connections.size}`);
+
     for (const [key, conn] of this.connections.entries()) {
-      if (String(conn.userId) === targetUserId && String(conn.sessionId) !== targetNewSession) {
+      const isSameUser = String(conn.userId) === targetUserId;
+      const isOldSession = String(conn.sessionId) !== targetNewSession && String(conn.sessionId) !== String(safeActiveSession);
+      this.logger.log(`  -> Connection key=${key}, conn.userId=${conn.userId} (match=${isSameUser}), conn.sessionId=${conn.sessionId} (isOldSession=${isOldSession})`);
+
+      if (isSameUser && isOldSession) {
         conn.subject.next({
           data: JSON.stringify({
             type: 'SESSION_TERMINATED',
