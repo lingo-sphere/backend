@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { ResponseMessage, Roles, User, UserRole, IUser, Public } from '@libs/common/src';
+import { ResponseMessage, User, IUser, Public } from '@libs/common/src';
 
 @Controller('ai')
 export class AiGatewayController {
@@ -38,7 +38,6 @@ export class AiGatewayController {
     return this.apiGatewayService.forwardRequest('ai', 'GET', '/ai/writing/daily-prompt', undefined, headers);
   }
 
-  @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
   @ResponseMessage('AI sinh câu hỏi trắc nghiệm cho giáo viên thành công')
   @Post('teacher/generate-quiz')
   async generateQuizForTeacher(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -124,28 +123,24 @@ export class AiGatewayController {
     return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/feedback/${user.user_id}`, body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy danh sách AI Models thành công')
   @Get('models')
   async getAiModels(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'GET', '/ai/models', undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo AI Model mới thành công')
   @Post('models')
   async createAiModel(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'POST', '/ai/models', body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy danh sách AI Prompts thành công')
   @Get('prompts')
   async getAiPrompts(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'GET', '/ai/prompts', undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo AI Prompt mới thành công')
   @Post('prompts')
   async createAiPrompt(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {

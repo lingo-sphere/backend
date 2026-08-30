@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Headers, Param, Post } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src';
+import { ResponseMessage, User, IUser } from '@libs/common/src';
 
 @Controller('progress')
 export class ProgressGatewayController {
@@ -99,7 +99,6 @@ export class ProgressGatewayController {
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${user.user_id}`, undefined, headers);
   }
 
-  @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
   @ResponseMessage('Lấy danh sách tiến độ toàn bộ học viên trong khóa học thành công')
   @Get('teacher/courses/:courseId/students')
   async getCourseStudentsProgress(

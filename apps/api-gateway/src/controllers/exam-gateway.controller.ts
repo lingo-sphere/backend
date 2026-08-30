@@ -1,13 +1,12 @@
 import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { Public, ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src';
+import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
 
 @Controller('exams')
 export class ExamGatewayController {
   constructor(private readonly apiGatewayService: ApiGatewayService) {}
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo đề thi thành công')
   @Post()
   async createExam(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -29,28 +28,24 @@ export class ExamGatewayController {
     return this.apiGatewayService.forwardRequest('exam', 'GET', '/exams/parts', undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo TOEIC Part mới thành công')
   @Post('parts')
   async createToeicPart(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('exam', 'POST', '/exams/parts', body, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo đoạn văn/bài đọc TOEIC thành công')
   @Post('passages')
   async createToeicPassage(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('exam', 'POST', '/exams/passages', body, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo câu hỏi TOEIC mới thành công')
   @Post('questions')
   async createToeicQuestion(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('exam', 'POST', '/exams/questions', body, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Gắn câu hỏi vào đề thi thành công')
   @Post(':id/questions')
   async addQuestionsToExam(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -64,14 +59,12 @@ export class ExamGatewayController {
     return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams/${id}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Cập nhật đề thi thành công')
   @Put(':id')
   async updateExam(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('exam', 'PUT', `/exams/${id}`, body, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Xóa đề thi thành công')
   @Delete(':id')
   async deleteExam(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {

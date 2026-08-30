@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src';
+import { ResponseMessage, User, IUser } from '@libs/common/src';
 
 @Controller('notifications')
 export class NotificationGatewayController {
@@ -29,7 +29,6 @@ export class NotificationGatewayController {
     );
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo thông báo mới thành công')
   @Post()
   async createNotification(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -73,7 +72,6 @@ export class NotificationGatewayController {
     return this.apiGatewayService.forwardRequest('notification', 'DELETE', `/notifications/devices/${deviceId}/${user.user_id}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo template thông báo thành công')
   @Post('templates')
   async createTemplate(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -81,14 +79,12 @@ export class NotificationGatewayController {
     return this.apiGatewayService.forwardRequest('notification', 'POST', `/notifications/templates${adminIdQuery}`, body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy danh sách template thông báo thành công')
   @Get('templates')
   async getAllTemplates(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('notification', 'GET', '/notifications/templates', undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo chiến dịch thông báo thành công')
   @Post('campaigns')
   async createCampaign(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -96,7 +92,6 @@ export class NotificationGatewayController {
     return this.apiGatewayService.forwardRequest('notification', 'POST', `/notifications/campaigns${adminIdQuery}`, body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Kích hoạt gửi thông báo nhắc học thành công')
   @Post('cron/run-daily-reminders')
   async triggerDailyReminders(@Headers() headers: IncomingHttpHeaders) {

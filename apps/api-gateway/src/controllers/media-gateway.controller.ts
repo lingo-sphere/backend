@@ -13,13 +13,12 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { Public, ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src';
+import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
 
 @Controller('media')
 export class MediaGatewayController {
   constructor(private readonly apiGatewayService: ApiGatewayService) {}
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tải lên file media lên Cloudflare R2 thành công')
   @Post('upload')
   @UseInterceptors(FileInterceptor('file'))
@@ -33,7 +32,6 @@ export class MediaGatewayController {
     return this.apiGatewayService.forwardUpload('media', `/media/upload${userIdQuery}`, file, body, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo URL tải lên trực tiếp Cloudflare R2 thành công')
   @Post('presigned-url')
   async getPresignedUploadUrl(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -48,7 +46,6 @@ export class MediaGatewayController {
     return this.apiGatewayService.forwardRequest('media', 'GET', `/media/files/${id}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Xóa file media thành công')
   @Delete('files/:id')
   async deleteMediaFile(@Param('id') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -56,7 +53,6 @@ export class MediaGatewayController {
     return this.apiGatewayService.forwardRequest('media', 'DELETE', `/media/files/${id}${userIdQuery}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bản ghi audio phát âm thành công')
   @Post('pronunciations')
   async createAudioPronunciation(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -79,7 +75,6 @@ export class MediaGatewayController {
     return this.apiGatewayService.forwardRequest('media', 'POST', `/media/tts/generate${userIdQuery}`, body, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bộ sưu tập media thành công')
   @Post('collections')
   async createMediaCollection(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -102,7 +97,6 @@ export class MediaGatewayController {
     return this.apiGatewayService.forwardRequest('media', 'GET', `/media/collections/${id}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Thêm file vào bộ sưu tập thành công')
   @Post('collections/:id/files')
   async addFilesToMediaCollection(@Param('id') id: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -110,7 +104,6 @@ export class MediaGatewayController {
     return this.apiGatewayService.forwardRequest('media', 'POST', `/media/collections/${id}/files${userIdQuery}`, body, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Lấy thông tin dung lượng sử dụng Cloudflare R2 thành công')
   @Get('storage-usage')
   async getMediaStorageUsage(@Headers() headers: IncomingHttpHeaders) {

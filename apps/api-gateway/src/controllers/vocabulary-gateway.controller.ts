@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { Public, ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src';
+import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
 
 @Controller('vocabulary')
 export class VocabularyGatewayController {
@@ -14,7 +14,6 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', '/vocabulary/hello', undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo từ vựng thành công')
   @Post('lexical-items')
   async createLexicalItem(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -37,7 +36,6 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/lexical-items/${id}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo ký hiệu IPA thành công')
   @Post('ipa-symbols')
   async createIpaSymbol(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -59,7 +57,6 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/ipa-symbols/${id}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo chủ đề thành công')
   @Post('topics')
   async createTopic(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -81,7 +78,6 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/topics/${id}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo chủ điểm ngữ pháp thành công')
   @Post('grammar-points')
   async createGrammarPoint(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -103,7 +99,6 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/grammar-points/${id}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bộ thẻ Flashcard thành công')
   @Post('flashcards/decks')
   async createFlashcardDeck(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -134,7 +129,6 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/flashcards/decks/${id}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Thêm thẻ vào bộ Flashcard thành công')
   @Post('flashcards/decks/:deckId/cards')
   async addCardToDeck(@Param('deckId') deckId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {

@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { Public, ResponseMessage, Roles, User, UserRole, IUser } from '@libs/common/src';
+import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
 
 @Controller('users')
 export class UserGatewayController {
@@ -54,7 +54,6 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/gamification/${user.user_id}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Cộng điểm XP thành công')
   @Post('gamification/xp')
   async addXp(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -102,7 +101,6 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/gamification/${user.user_id}/daily-goals${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo danh hiệu thành tựu thành công')
   @Post('achievements')
   async createAchievement(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -128,7 +126,6 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'GET', '/users/subscriptions/plans', undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo gói dịch vụ Subscription thành công')
   @Post('subscriptions/plans')
   async createSubscriptionPlan(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -190,7 +187,6 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'POST', `/users/behavior/track/${user.user_id}`, body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Cập nhật trạng thái tài khoản người dùng thành công')
   @Patch('admin/:userId/status')
   async updateUserAccountStatus(
@@ -201,14 +197,12 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'PATCH', `/users/admin/${userId}/status`, body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy số liệu thống kê tổng thể hệ thống thành công')
   @Get('admin/analytics/overview')
   async getAdminSystemAnalytics(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('user', 'GET', '/users/admin/analytics/overview', undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy danh sách người dùng hệ thống thành công')
   @Get('admin/users')
   async getAllUsers(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
