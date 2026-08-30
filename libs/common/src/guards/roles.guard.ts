@@ -51,11 +51,11 @@ export class RolesGuard implements CanActivate {
     if (this.redisService && this.httpService && this.configService) {
       const roleKey = user.role_id || user.role;
       if (roleKey) {
-        const targetMethod = (request.method || 'GET').toUpperCase();
+        const targetMethod = request.method.toUpperCase();
         const targetRoutePath = request.route?.path;
         const targetPath = request.path || targetRoutePath;
 
-        if (targetPath?.startsWith('/auth') || targetPath?.startsWith('/api/auth')) {
+        if (targetPath?.startsWith('/auth')) {
           return true;
         }
 
@@ -71,12 +71,14 @@ export class RolesGuard implements CanActivate {
           }
         } else {
           try {
-            const authHost = this.configService.get<string>('auth.host') || '127.0.0.1';
-            const authPort = this.configService.get<number>('auth.port') || 3001;
+            const authHost = this.configService.get<string>('auth.host');
+            const authPort = this.configService.get<number>('auth.port');
             const res = await firstValueFrom(
-              this.httpService.get(`http://${authHost}:${authPort}/auth/roles/${roleKey}/permissions`),
+              this.httpService.get<Array<{ method: string; api_path: string }>>(
+                `http://${authHost}:${authPort}/auth/roles/${roleKey}/permissions`,
+              ),
             );
-            permissions = res.data?.data || res.data || [];
+            permissions = Array.isArray(res.data) ? res.data : [];
             await this.redisService.set(cacheKey, JSON.stringify(permissions), 3600);
           } catch {
             permissions = [];
@@ -85,7 +87,7 @@ export class RolesGuard implements CanActivate {
 
         if (permissions && permissions.length > 0) {
           const hasPermission = permissions.some((p) => {
-            const methodMatches = p.method?.toUpperCase() === targetMethod || p.method === '*';
+            const methodMatches = p.method?.toUpperCase() === targetMethod;
             const routePathMatches = targetRoutePath ? this.matchRoutePattern(p.api_path, targetRoutePath) : false;
             const pathMatches = this.matchRoutePattern(p.api_path, targetPath);
             return methodMatches && (routePathMatches || pathMatches);
