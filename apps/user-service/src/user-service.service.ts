@@ -985,9 +985,7 @@ export class UserServiceService implements OnModuleInit {
       this.behaviorModel.find().sort({ created_at: -1 }).limit(10).lean(),
     ]);
 
-    const gamification = gamificationStats && gamificationStats[0]
-      ? gamificationStats[0]
-      : { total_xp: 0, avg_streak: 0, max_streak: 0 };
+    const gamification = gamificationStats ? gamificationStats[0] : null;
 
     const userIds = recentBehaviors.map((b: any) => b.user_id).filter(Boolean);
     const profiles = userIds.length > 0
@@ -997,32 +995,32 @@ export class UserServiceService implements OnModuleInit {
 
     const mappedActivities = recentBehaviors.map((b: any) => {
       const p = profileMap.get(b.user_id);
-      const eventData = b.event_data || {};
+      const eventData = b.event_data;
       return {
-        id: b._id ? b._id.toString() : String(Math.random()),
-        userId: b.user_id || '',
-        userName: p?.full_name ? p.full_name : (b.user_id ? `Học viên ${b.user_id.slice(-4)}` : 'Học viên'),
-        userEmail: p?.email || '',
-        userAvatar: p?.avatar_url,
-        actionType: b.event_type || 'LEARNING_SESSION',
-        actionNameVi: eventData.title_vi || eventData.title || b.event_type || 'Hoạt động học tập',
-        actionNameEn: eventData.title_en || eventData.title || b.event_type || 'Learning Activity',
-        detail: eventData.detail || eventData.description || 'Hoàn thành hoạt động học tập',
-        platform: b.platform || 'WEB',
-        timestamp: b.created_at || new Date(),
-        scoreOrXP: eventData.xp ? `+${eventData.xp} XP` : (eventData.score ? `${eventData.score}` : undefined),
+        id: b._id ? b._id.toString() : '',
+        userId: b.user_id,
+        userName: p ? p.full_name : undefined,
+        userEmail: p ? p.email : undefined,
+        userAvatar: p ? p.avatar_url : undefined,
+        actionType: b.event_type,
+        actionNameVi: eventData ? eventData.title_vi : undefined,
+        actionNameEn: eventData ? eventData.title_en : undefined,
+        detail: eventData ? eventData.detail : undefined,
+        platform: b.platform,
+        timestamp: b.created_at,
+        scoreOrXP: eventData ? (eventData.xp ? `+${eventData.xp} XP` : eventData.score) : undefined,
       };
     });
 
     return {
       overview: {
-        total_users: totalUsers || 0,
-        total_vip_users: totalVipUsers || 0,
-        active_users_today: activeTodayBehaviors?.length || 0,
-        active_subscriptions: totalSubscriptions || 0,
-        total_system_xp: gamification.total_xp || 0,
-        avg_user_streak: Math.round(gamification.avg_streak !== undefined && gamification.avg_streak !== null ? gamification.avg_streak : 0),
-        max_user_streak: gamification.max_streak || 0,
+        total_users: totalUsers,
+        total_vip_users: totalVipUsers,
+        active_users_today: activeTodayBehaviors.length,
+        active_subscriptions: totalSubscriptions,
+        total_system_xp: gamification ? gamification.total_xp : 0,
+        avg_user_streak: gamification && gamification.avg_streak ? Math.round(gamification.avg_streak) : 0,
+        max_user_streak: gamification ? gamification.max_streak : 0,
       },
       recent_activities: mappedActivities,
       timestamp: new Date(),
