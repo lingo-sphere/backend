@@ -154,10 +154,14 @@ export class AuthGatewayController {
     @Headers() headers: IncomingHttpHeaders,
     @Res({ passthrough: true }) res: Response,
   ) {
+    const cookieToken = req.cookies?.refresh_token ? (req.cookies.refresh_token as string) : undefined;
     const rawHeader = headers['x-refresh-token'];
     const headerToken = typeof rawHeader === 'string' ? rawHeader : undefined;
-    const cookieToken = req.cookies?.refresh_token ? (req.cookies.refresh_token as string) : undefined;
-    const refreshToken = cookieToken ? cookieToken : headerToken;
+    const refreshToken = cookieToken || headerToken;
+
+    if (!refreshToken) {
+      throw new UnauthorizedException('Không tìm thấy refresh_token trong Cookie');
+    }
 
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/refresh-token', { refresh_token: refreshToken }, headers)) as AuthResponsePayload;
     this.setRefreshTokenCookie(res, result?.refresh_token);
@@ -172,13 +176,13 @@ export class AuthGatewayController {
     @Headers() headers: IncomingHttpHeaders,
     @Res({ passthrough: true }) res: Response,
   ) {
+    const cookieToken = req.cookies?.refresh_token ? (req.cookies.refresh_token as string) : undefined;
     const rawHeader = headers['x-refresh-token'];
     const headerToken = typeof rawHeader === 'string' ? rawHeader : undefined;
-    const cookieToken = req.cookies?.refresh_token ? (req.cookies.refresh_token as string) : undefined;
-    const refreshToken = cookieToken ? cookieToken : headerToken;
+    const refreshToken = cookieToken || headerToken;
 
     const result = await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/logout', { refresh_token: refreshToken }, headers);
-    res.clearCookie('refresh_token');
+    this.setRefreshTokenCookie(res, undefined);
     return result;
   }
 

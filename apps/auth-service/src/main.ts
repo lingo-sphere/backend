@@ -14,3 +14,4 @@ async function bootstrap() {
   console.log(`auth-service running on http://${host}:${port}`);
 }
 bootstrap();
+
