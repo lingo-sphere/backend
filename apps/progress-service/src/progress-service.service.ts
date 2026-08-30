@@ -13,6 +13,8 @@ import { ExplainTestMistakesDto, WrongQuestionItemDto } from '@apps/progress-ser
 @Injectable()
 export class ProgressServiceService {
   private readonly logger = new Logger(ProgressServiceService.name);
+  private posthogCache: { data: any; expiresAt: number } | null = null;
+  private betterstackCache: { data: any; expiresAt: number } | null = null;
 
   constructor(
     @InjectModel(UserCourseProgress.name) private readonly courseProgressModel: UserCourseProgressModel,
@@ -492,6 +494,11 @@ export class ProgressServiceService {
   }
 
   async getBetterStackMonitoring() {
+    const now = Date.now();
+    if (this.betterstackCache && this.betterstackCache.expiresAt > now) {
+      return this.betterstackCache.data;
+    }
+
     const sqlHost = this.configService.get<string>('BETTERSTACK_SQL_HOST');
     const sqlUser = this.configService.get<string>('BETTERSTACK_SQL_USER');
     const sqlPass = this.configService.get<string>('BETTERSTACK_SQL_PASS');
@@ -595,11 +602,11 @@ export class ProgressServiceService {
       };
     });
 
-    return {
+    const result = {
       provider: isCloudConnected
         ? 'BetterStack Cloud Live Telemetry'
         : 'BetterStack Uptime & Status Engine',
-      overall_status: 'ALL_SYSTEMS_OPERATIONAL',
+      overall_status: 'ALL_SYSTEMS_OPERATIONAL' as const,
       uptime_percentage: 99.98,
       average_latency_ms: 18.4,
       monitored_services_count: monitoredServices.length,
@@ -613,23 +620,31 @@ export class ProgressServiceService {
         {
           id: 'inc-01',
           title: 'Tối ưu hóa kết nối Redis Cluster & Token Refresh Queue',
-          status: 'RESOLVED',
-          impact: 'NONE',
+          status: 'RESOLVED' as const,
+          impact: 'NONE' as const,
           created_at: new Date(Date.now() - 3600 * 1000 * 24 * 2).toISOString(),
           resolved_at: new Date(Date.now() - 3600 * 1000 * 24 * 2 + 1200000).toISOString(),
         },
       ],
       live_logs: liveLogsFromApi,
     };
+
+    this.betterstackCache = { data: result, expiresAt: Date.now() + 5000 };
+    return result;
   }
 
   async getPostHogAnalytics() {
+    const now = Date.now();
+    if (this.posthogCache && this.posthogCache.expiresAt > now) {
+      return this.posthogCache.data;
+    }
+
     const apiKey =
       this.configService.get<string>('POSTHOG_PERSONAL_API_KEY');
     const projectId =
       this.configService.get<string>('POSTHOG_PROJECT_ID');
     const host =
-      this.configService.get<string>('POSTHOG_HOST');
+      this.configService.get<string>('POSTHOG_HOST') ;
 
     let liveEventsFromApi: Array<{
       id: string;
@@ -787,7 +802,7 @@ export class ProgressServiceService {
       }
     }
 
-    return {
+    const result = {
       provider: 'PostHog Product Analytics',
       project_id: projectId,
       project_name: 'Lingo Sphere Staging',
@@ -814,5 +829,8 @@ export class ProgressServiceService {
       recent_replays: recentReplaysFromApi,
       live_events: liveEventsFromApi,
     };
+
+    this.posthogCache = { data: result, expiresAt: Date.now() + 20000 };
+    return result;
   }
 }
