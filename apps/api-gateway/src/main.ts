@@ -18,8 +18,10 @@ async function bootstrap() {
 
   app.use(cookieParser());
 
+  const corsOrigins = config.get<string[]>('gateway.corsOrigins');
+
   app.enableCors({
-    origin: true,
+    origin: corsOrigins,
     credentials: true,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
   });

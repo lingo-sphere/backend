@@ -129,6 +129,24 @@ export class AuthGatewayController {
   }
 
   @Public()
+  @ResponseMessage('Đăng nhập bằng mạng xã hội thành công')
+  @Post('social-login')
+  async socialLogin(
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/social-login', body, headers)) as AuthResponsePayload;
+    this.setRefreshTokenCookie(res, result?.refresh_token);
+
+    if (result?.user?.user_id && result?.session_id) {
+      this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id);
+    }
+
+    return result;
+  }
+
+  @Public()
   @ResponseMessage('Cấp mới Token thành công')
   @Post('refresh-token')
   async refreshToken(

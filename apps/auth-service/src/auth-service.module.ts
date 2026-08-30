@@ -7,6 +7,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { AuthServiceController } from '@apps/auth-service/src/auth-service.controller';
 import { AuthServiceService } from '@apps/auth-service/src/auth-service.service';
 import { RbacService } from '@apps/auth-service/src/services/rbac.service';
+import { GoogleAuthService } from '@apps/auth-service/src/services/google-auth.service';
 import { configOptions } from '@libs/config/configuration';
 import { AUTH_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -57,6 +58,7 @@ import { Permission, PermissionSchema } from '@apps/auth-service/src/schemas/per
   controllers: [AuthServiceController],
   providers: [
     AuthServiceService,
+    GoogleAuthService,
     RbacService,
     ConfigService,
     LocalStrategy,
@@ -72,6 +74,6 @@ import { Permission, PermissionSchema } from '@apps/auth-service/src/schemas/per
       inject: [ConfigService],
     },
   ],
-  exports: [AuthServiceService, RbacService],
+  exports: [AuthServiceService, GoogleAuthService, RbacService],
 })
 export class AuthServiceModule {}

@@ -6,6 +6,7 @@ import { RegisterDto } from '@apps/auth-service/src/dto/register.dto';
 import { ForgotPasswordDto } from '@apps/auth-service/src/dto/forgot-password.dto';
 import { ResetPasswordDto } from '@apps/auth-service/src/dto/reset-password.dto';
 import { ResendVerificationOtpDto, VerifyEmailOtpDto, VerifyEmailTokenDto } from '@apps/auth-service/src/dto/verify-email.dto';
+import { SocialLoginDto } from '@apps/auth-service/src/dto/social-login.dto';
 import { CreatePermissionDto, UpdatePermissionDto } from '@apps/auth-service/src/dto/permission.dto';
 import { CreateRoleDto, UpdateRoleDto } from '@apps/auth-service/src/dto/role.dto';
 import { LocalAuthGuard, Public, User, IUser } from '@libs/common/src';
@@ -59,6 +60,16 @@ export class AuthServiceController {
     @Headers('user-agent') userAgent: string,
   ) {
     return this.authServiceService.login(user, ip, userAgent);
+  }
+
+  @Public()
+  @Post('social-login')
+  async socialLogin(
+    @Body() dto: SocialLoginDto,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent: string,
+  ) {
+    return this.authServiceService.socialLogin(dto, ip, userAgent);
   }
 
   @Public()

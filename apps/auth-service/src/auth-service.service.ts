@@ -2,6 +2,7 @@ import {
   AccountStatus,
   AuthAccount,
   AuthAccountDocument,
+  AuthProvider,
 } from '@apps/auth-service/src/schemas/auth-account.schema';
 import {
   AuthAuditAction,
@@ -27,6 +28,8 @@ import { RefreshTokenDto } from '@apps/auth-service/src/dto/refresh-token.dto';
 import { RegisterDto } from '@apps/auth-service/src/dto/register.dto';
 import { ResetPasswordDto } from '@apps/auth-service/src/dto/reset-password.dto';
 import { ResendVerificationOtpDto, VerifyEmailOtpDto, VerifyEmailTokenDto } from '@apps/auth-service/src/dto/verify-email.dto';
+import { SocialLoginDto } from '@apps/auth-service/src/dto/social-login.dto';
+import { GoogleAuthService, SocialUserProfile } from '@apps/auth-service/src/services/google-auth.service';
 import { OutboxService, RedisService, RabbitMQService } from '@libs/common/src';
 
 interface PendingRegistrationData {
@@ -50,6 +53,7 @@ export class AuthServiceService {
     private outboxService: OutboxService,
     private redisService: RedisService,
     private rabbitMQService: RabbitMQService,
+    private googleAuthService: GoogleAuthService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -62,6 +66,9 @@ export class AuthServiceService {
     ]);
 
     if (existing) {
+      if (existing.provider === AuthProvider.GOOGLE) {
+        throw new ConflictException('Email này đã được đăng ký thông qua tài khoản Google. Vui lòng sử dụng nút "Tiếp tục với Google" để đăng nhập.');
+      }
       throw new ConflictException('Email đã được đăng ký trong hệ thống');
     }
 
@@ -314,6 +321,120 @@ export class AuthServiceService {
         email: account.email,
         role: account.role,
         role_id: roleId,
+      },
+      ...tokens,
+    };
+  }
+
+  async socialLogin(dto: SocialLoginDto, ipAddress?: string, userAgent?: string) {
+    const { provider, token } = dto;
+    let profile: SocialUserProfile;
+
+    if (provider === AuthProvider.GOOGLE) {
+      profile = await this.googleAuthService.verify(token);
+    } else {
+      throw new BadRequestException('Hệ thống hiện tại chỉ hỗ trợ đăng nhập qua GOOGLE');
+    }
+
+    return this.handleSocialUser(profile, provider, ipAddress, userAgent);
+  }
+
+  private async handleSocialUser(
+    profile: SocialUserProfile,
+    provider: AuthProvider,
+    ipAddress?: string,
+    userAgent?: string,
+  ) {
+    const { email, fullName, avatarUrl, providerId } = profile;
+    let account = await this.authAccountModel.findOne({ email });
+
+    if (account) {
+      if (account.status === AccountStatus.BLOCKED) {
+        throw new UnauthorizedException('Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.');
+      }
+
+      if (account.provider === AuthProvider.LOCAL) {
+        throw new ConflictException('Email này đã được đăng ký bằng Mật khẩu thông thường. Vui lòng đăng nhập bằng Email và Mật khẩu.');
+      }
+
+      if (account.provider !== provider) {
+        throw new ConflictException(`Email này đã được đăng ký bằng ${account.provider}. Vui lòng đăng nhập đúng phương thức.`);
+      }
+
+      if (!account.provider_id) {
+        account.provider_id = providerId;
+        account.provider = provider;
+      }
+      account.last_login_at = new Date();
+      if (ipAddress) account.last_login_ip = ipAddress;
+      await account.save();
+    } else {
+      const userId = `usr_${uuidv4()}`;
+      account = await this.authAccountModel.create({
+        user_id: userId,
+        email,
+        full_name: fullName,
+        provider,
+        provider_id: providerId,
+        role: 'STUDENT',
+        status: AccountStatus.ACTIVE,
+        last_login_at: new Date(),
+        last_login_ip: ipAddress,
+      });
+
+      await Promise.all([
+        this.logAudit(account._id.toString(), AuthAuditAction.REGISTER, ipAddress, userAgent),
+        this.outboxService.createEvent('user_profile_queue', 'USER_PROFILE_CREATE', {
+          event: 'USER_PROFILE_CREATE',
+          user_id: account.user_id,
+          email: account.email,
+          full_name: fullName,
+          avatar_url: avatarUrl,
+        }),
+        this.outboxService.createEvent('notification_queue', 'WELCOME_EMAIL', {
+          event: 'WELCOME_EMAIL',
+          user_id: account.user_id,
+          email: account.email,
+          full_name: fullName,
+          timestamp: new Date().toISOString(),
+        }),
+      ]);
+    }
+
+    let roleId = account.role_id;
+    if (!roleId) {
+      const foundRole = await this.roleModel.findOne({ name: account.role });
+      if (foundRole) {
+        roleId = String(foundRole._id);
+        account.role_id = roleId;
+        await account.save();
+      }
+    }
+
+    await this.authRefreshTokenModel.updateMany(
+      { account_id: account._id.toString(), is_revoked: false },
+      { $set: { is_revoked: true } },
+    );
+
+    const tokens = await this.generateTokens(account._id.toString(), account.user_id, account.email, account.role, roleId);
+
+    await Promise.all([
+      this.rabbitMQService.publish('auth_session_queue', {
+        event: 'SESSION_TERMINATED',
+        user_id: account.user_id,
+        new_session_id: tokens.session_id,
+      }),
+      this.logAudit(account._id.toString(), AuthAuditAction.LOGIN_SUCCESS, ipAddress, userAgent),
+      this.saveRefreshToken(account._id.toString(), tokens.refresh_token, ipAddress),
+    ]);
+
+    return {
+      user: {
+        user_id: account.user_id,
+        email: account.email,
+        role: account.role,
+        role_id: roleId,
+        full_name: account.full_name || fullName,
       },
       ...tokens,
     };

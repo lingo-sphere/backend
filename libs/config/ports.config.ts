@@ -45,6 +45,10 @@ export const AUTH_SERVICE_CONFIG = () => ({
     refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN,
   },
   frontendUrl: process.env.FRONTEND_URL,
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID,
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+  },
 });
 
 export const USER_SERVICE_CONFIG = () => ({
@@ -298,6 +302,10 @@ export const API_GATEWAY_CONFIG = () => ({
     port: parseInt(process.env.API_GATEWAY_PORT, 10),
     host: process.env.API_GATEWAY_HOST,
     nodeEnv: process.env.NODE_ENV,
+    corsOrigins: (process.env.CORS_ORIGINS)
+      .split(',')
+      .map((origin) => origin.trim())
+      .filter(Boolean),
   },
   auth: {
     host: process.env.AUTH_SERVICE_HOST,

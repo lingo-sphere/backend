@@ -1,7 +1,6 @@
 export interface EnvVar {
   name: string;
   description?: string;
-  defaultValue?: string;
   required: boolean;
 }
 
@@ -12,18 +11,12 @@ export interface ServiceEnvConfig {
 
 const createValidator = (serviceName: string, variables: EnvVar[]) => {
   const missing: string[] = [];
-  const errors: string[] = [];
 
   for (const variable of variables) {
     const value = process.env[variable.name];
 
     if (variable.required && !value) {
-      if (variable.defaultValue) {
-        process.env[variable.name] = variable.defaultValue;
-        console.warn(`[${serviceName}] ENV: ${variable.name} not set, using default: ${variable.defaultValue}`);
-      } else {
-        missing.push(variable.name);
-      }
+      missing.push(variable.name);
     }
   }
 
@@ -59,11 +52,11 @@ export const AUTH_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'REDIS_URL', required: true, description: 'Redis connection URL' },
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
-    { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+    { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
     { name: 'JWT_ACCESS_SECRET', required: true, description: 'JWT access token secret' },
     { name: 'JWT_REFRESH_SECRET', required: true, description: 'JWT refresh token secret' },
-    { name: 'JWT_ACCESS_EXPIRES_IN', required: false, defaultValue: '15m', description: 'Access token expiry' },
-    { name: 'JWT_REFRESH_EXPIRES_IN', required: false, defaultValue: '7d', description: 'Refresh token expiry' },
+    { name: 'JWT_ACCESS_EXPIRES_IN', required: false, description: 'Access token expiry' },
+    { name: 'JWT_REFRESH_EXPIRES_IN', required: false, description: 'Refresh token expiry' },
   ],
 };
 
@@ -76,7 +69,7 @@ export const USER_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'REDIS_URL', required: true, description: 'Redis connection URL' },
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
-    { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+    { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
   ],
 };
 
@@ -89,7 +82,7 @@ export const COURSE_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'REDIS_URL', required: true, description: 'Redis connection URL' },
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
-    { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+    { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
   ],
 };
 
@@ -102,7 +95,7 @@ export const PRACTICE_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'REDIS_URL', required: true, description: 'Redis connection URL' },
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
-    { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+    { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
   ],
 };
 
@@ -115,7 +108,7 @@ export const EXAM_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'REDIS_URL', required: true, description: 'Redis connection URL' },
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
-    { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+    { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
   ],
 };
 
@@ -128,7 +121,7 @@ export const PROGRESS_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'REDIS_URL', required: true, description: 'Redis connection URL' },
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
-    { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+    { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
   ],
 };
 
@@ -141,9 +134,9 @@ export const NOTIFICATION_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'REDIS_URL', required: true, description: 'Redis connection URL' },
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
-    { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
-    { name: 'MAIL_HOST', required: false, defaultValue: 'smtp.gmail.com', description: 'SMTP host' },
-    { name: 'MAIL_PORT', required: false, defaultValue: '587', description: 'SMTP port' },
+    { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
+    { name: 'MAIL_HOST', required: false, description: 'SMTP host' },
+    { name: 'MAIL_PORT', required: false, description: 'SMTP port' },
     { name: 'MAIL_USER', required: false, description: 'SMTP username/email' },
     { name: 'MAIL_PASS', required: false, description: 'SMTP password' },
     { name: 'MAIL_FROM', required: false, description: 'Default sender address' },
@@ -159,9 +152,9 @@ export const AI_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'REDIS_URL', required: true, description: 'Redis connection URL' },
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
-    { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+    { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
     { name: 'GROQ_API_KEY', required: false, description: 'Groq Cloud API Key' },
-    { name: 'GROQ_MODEL', required: false, defaultValue: 'qwen/qwen3.8-27b', description: 'Groq Model' },
+    { name: 'GROQ_MODEL', required: false, description: 'Groq Model' },
     { name: 'GEMINI_API_KEY', required: false, description: 'Gemini Cloud API Key' },
   ],
 };
@@ -175,7 +168,7 @@ export const VOCABULARY_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'REDIS_URL', required: true, description: 'Redis connection URL' },
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
-    { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+    { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
   ],
 };
 
@@ -193,7 +186,7 @@ export const MEDIA_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'REDIS_URL', required: true, description: 'Redis connection URL' },
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
-    { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+    { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
   ],
 };
 
@@ -206,7 +199,7 @@ export const COMMUNITY_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'REDIS_URL', required: true, description: 'Redis connection URL' },
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
-    { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+    { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
   ],
 };
 
@@ -217,9 +210,10 @@ export const API_GATEWAY_ENV: ServiceEnvConfig = {
     { name: 'API_GATEWAY_HOST', required: true, description: 'Gateway host' },
     { name: 'REDIS_URL', required: true, description: 'Redis connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
-    { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Discovery TTL' },
+    { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
     { name: 'BETTERSTACK_SOURCE_TOKEN', required: false, description: 'Better Stack source token for cloud logging' },
-    { name: 'BETTERSTACK_INGEST_HOST', required: false, defaultValue: 's2697291.eu-central-1a.betterstackdata.com', description: 'Better Stack ingestion host' },
+    { name: 'BETTERSTACK_INGEST_HOST', required: false, description: 'Better Stack ingestion host' },
+    { name: 'CORS_ORIGINS', required: false, description: 'Allowed CORS origins' },
   ],
 };
 
@@ -229,6 +223,6 @@ export const DISCOVERY_SERVER_ENV: ServiceEnvConfig = {
     { name: 'DISCOVERY_SERVER_PORT', required: true, description: 'Discovery server port' },
     { name: 'DISCOVERY_SERVER_HOST', required: true, description: 'Discovery server host' },
     { name: 'REDIS_URL', required: true, description: 'Redis connection URL' },
-    { name: 'DISCOVERY_TTL', required: false, defaultValue: '30', description: 'Service TTL' },
+    { name: 'DISCOVERY_TTL', required: false, description: 'Service TTL' },
   ],
 };
