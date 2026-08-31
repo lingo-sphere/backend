@@ -182,4 +182,28 @@ export class CourseGatewayController {
   async clearCart(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('course', 'DELETE', '/courses/cart/clear', undefined, headers);
   }
+
+  @ResponseMessage('Lấy danh sách yêu thích thành công')
+  @Get('wishlist')
+  async getWishlist(@Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('course', 'GET', '/courses/wishlist', undefined, headers);
+  }
+
+  @ResponseMessage('Thêm khóa học vào danh sách yêu thích thành công')
+  @Post('wishlist/items')
+  async addToWishlist(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('course', 'POST', '/courses/wishlist/items', body, headers);
+  }
+
+  @ResponseMessage('Xóa khóa học khỏi danh sách yêu thích thành công')
+  @Delete('wishlist/items/:courseId')
+  async removeFromWishlist(@Param('courseId') courseId: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/wishlist/items/${courseId}`, undefined, headers);
+  }
+
+  @ResponseMessage('Chuyển đổi trạng thái yêu thích thành công')
+  @Post('wishlist/toggle/:courseId')
+  async toggleWishlist(@Param('courseId') courseId: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/wishlist/toggle/${courseId}`, undefined, headers);
+  }
 }

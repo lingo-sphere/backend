@@ -14,6 +14,7 @@ import {
   UpdateLessonQuestionDto,
 } from '@apps/course-service/src/dto/lesson-question.dto';
 import { Cart, CartModel } from '@apps/course-service/src/schemas/cart.schema';
+import { Wishlist, WishlistModel } from '@apps/course-service/src/schemas/wishlist.schema';
 import { OutboxService, RabbitMQService, RedisService, ValidateObjectId, paginateWithAqp } from '@libs/common/src';
 
 @Injectable()
@@ -26,6 +27,7 @@ export class CourseServiceService {
     @InjectModel(CourseLesson.name) private readonly courseLessonModel: CourseLessonModel,
     @InjectModel(LessonQuestion.name) private readonly questionModel: LessonQuestionModel,
     @InjectModel(Cart.name) private readonly cartModel: CartModel,
+    @InjectModel(Wishlist.name) private readonly wishlistModel: WishlistModel,
     private readonly redisService: RedisService,
     private readonly rabbitMQService: RabbitMQService,
     private readonly outboxService: OutboxService,
@@ -775,5 +777,118 @@ export class CourseServiceService {
       return cart;
     }
     return { user_id: userId, items: [], total_amount: 0, total_items: 0 };
+  }
+
+  async getWishlist(userId: string) {
+    let wishlist = await this.wishlistModel.findOne({ user_id: userId });
+    if (!wishlist) {
+      wishlist = await this.wishlistModel.create({
+        user_id: userId,
+        items: [],
+        total_items: 0,
+      });
+    }
+    return wishlist;
+  }
+
+  async addToWishlist(userId: string, courseId: string) {
+    let course = null;
+    if (Types.ObjectId.isValid(courseId)) {
+      course = await this.courseModel.findById(courseId);
+    }
+    if (!course) {
+      course = await this.courseModel.findOne({ slug: courseId });
+    }
+    if (!course) {
+      throw new NotFoundException('Không tìm thấy khóa học để thêm vào danh sách yêu thích');
+    }
+
+    let wishlist = await this.wishlistModel.findOne({ user_id: userId });
+    if (!wishlist) {
+      wishlist = await this.wishlistModel.create({
+        user_id: userId,
+        items: [],
+        total_items: 0,
+      });
+    }
+
+    const cId = course._id.toString();
+    const existing = wishlist.items.find((item) => item.course_id === cId || item.course_id === courseId);
+    if (!existing) {
+      wishlist.items.push({
+        course_id: cId,
+        title: course.title,
+        thumbnail_url: course.thumbnail_url || '',
+        instructor_name: course.author_name || 'LingoSphere Academic Team',
+        price: course.price || 0,
+        discount_price: course.discount_price || 0,
+        category: course.category,
+        level: course.level,
+        added_at: new Date(),
+      });
+      wishlist.total_items = wishlist.items.length;
+      await wishlist.save();
+    }
+    return wishlist;
+  }
+
+  async removeFromWishlist(userId: string, courseId: string) {
+    const wishlist = await this.wishlistModel.findOne({ user_id: userId });
+    if (!wishlist) {
+      throw new NotFoundException('Không tìm thấy danh sách yêu thích');
+    }
+
+    wishlist.items = wishlist.items.filter((item) => item.course_id !== courseId);
+    wishlist.total_items = wishlist.items.length;
+    await wishlist.save();
+    return wishlist;
+  }
+
+  async toggleWishlist(userId: string, courseId: string) {
+    let course = null;
+    if (Types.ObjectId.isValid(courseId)) {
+      course = await this.courseModel.findById(courseId);
+    }
+    if (!course) {
+      course = await this.courseModel.findOne({ slug: courseId });
+    }
+    if (!course) {
+      throw new NotFoundException('Không tìm thấy khóa học để thao tác yêu thích');
+    }
+
+    let wishlist = await this.wishlistModel.findOne({ user_id: userId });
+    if (!wishlist) {
+      wishlist = await this.wishlistModel.create({
+        user_id: userId,
+        items: [],
+        total_items: 0,
+      });
+    }
+
+    const cId = course._id.toString();
+    const existingIndex = wishlist.items.findIndex((item) => item.course_id === cId || item.course_id === courseId);
+    let isWishlisted = false;
+
+    if (existingIndex > -1) {
+      wishlist.items.splice(existingIndex, 1);
+      isWishlisted = false;
+    } else {
+      wishlist.items.push({
+        course_id: cId,
+        title: course.title,
+        thumbnail_url: course.thumbnail_url || '',
+        instructor_name: course.author_name || 'LingoSphere Academic Team',
+        price: course.price || 0,
+        discount_price: course.discount_price || 0,
+        category: course.category,
+        level: course.level,
+        added_at: new Date(),
+      });
+      isWishlisted = true;
+    }
+
+    wishlist.total_items = wishlist.items.length;
+    await wishlist.save();
+    return { is_wishlisted: isWishlisted, wishlist };
   }
 }
