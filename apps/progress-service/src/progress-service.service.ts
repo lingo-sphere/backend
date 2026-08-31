@@ -111,6 +111,10 @@ export class ProgressServiceService {
       });
     }
 
+    if (moduleProgress.challenge_attempt_id || moduleProgress.is_passed_by_challenge || moduleProgress.challenge_score > 0) {
+      throw new BadRequestException('Bạn đã thực hiện bài Challenge Test của chương này rồi. Challenge Test chỉ được thực hiện duy nhất 1 lần.');
+    }
+
     const minPassingScore = passing_score !== undefined ? passing_score : 80;
     const isPassed = score >= minPassingScore;
 
@@ -185,8 +189,11 @@ export class ProgressServiceService {
       });
     }
 
+    const previousBest = moduleProgress.post_mini_score || 0;
+    const effectiveScore = Math.max(previousBest, score);
+
     moduleProgress.post_mini_attempt_id = post_mini_attempt_id;
-    moduleProgress.post_mini_score = score;
+    moduleProgress.post_mini_score = effectiveScore;
     moduleProgress.status = ModuleProgressStatus.COMPLETED;
     moduleProgress.completed_at = new Date();
 
@@ -292,14 +299,17 @@ export class ProgressServiceService {
       throw new NotFoundException('Học viên chưa ghi danh khóa học này');
     }
 
+    const prevBestFinal = courseProgress.final_test_score || 0;
+    const effectiveFinalScore = Math.max(prevBestFinal, score);
+
     courseProgress.final_test_attempt_id = final_test_attempt_id;
-    courseProgress.final_test_score = score;
+    courseProgress.final_test_score = effectiveFinalScore;
     courseProgress.status = ProgressStatus.COMPLETED;
     courseProgress.completed_at = new Date();
     courseProgress.progress_percentage = 100;
 
     if (courseProgress.is_baseline_established && courseProgress.baseline_score > 0) {
-      courseProgress.total_score_growth = score - courseProgress.baseline_score;
+      courseProgress.total_score_growth = effectiveFinalScore - courseProgress.baseline_score;
       courseProgress.total_growth_percentage = Math.round(
         (courseProgress.total_score_growth / courseProgress.baseline_score) * 100,
       );

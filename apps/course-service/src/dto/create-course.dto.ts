@@ -24,7 +24,7 @@ export class CreateCourseDto {
   @IsOptional()
   target_score?: number;
 
-  @IsEnum(CourseCategory, { message: 'Danh mục khóa học không hợp lệ (TOEIC_2_SKILLS, TOEIC_4_SKILLS, GRAMMAR, VOCABULARY)' })
+  @IsEnum(CourseCategory, { message: 'Danh mục khóa học không hợp lệ (TOEIC_2_SKILLS, TOEIC_4_SKILLS)' })
   @IsNotEmpty({ message: 'Danh mục khóa học không được để trống' })
   category: CourseCategory;
 
