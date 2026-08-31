@@ -158,4 +158,28 @@ export class CourseGatewayController {
   async submitCourseLessonQuiz(@Param('lessonId') lessonId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/lessons/${lessonId}/quiz/submit`, body, headers);
   }
+
+  @ResponseMessage('Lấy giỏ hàng thành công')
+  @Get('cart')
+  async getCart(@Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('course', 'GET', '/courses/cart', undefined, headers);
+  }
+
+  @ResponseMessage('Thêm khóa học vào giỏ hàng thành công')
+  @Post('cart/items')
+  async addToCart(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('course', 'POST', '/courses/cart/items', body, headers);
+  }
+
+  @ResponseMessage('Xóa khóa học khỏi giỏ hàng thành công')
+  @Delete('cart/items/:courseId')
+  async removeFromCart(@Param('courseId') courseId: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/cart/items/${courseId}`, undefined, headers);
+  }
+
+  @ResponseMessage('Xóa toàn bộ giỏ hàng thành công')
+  @Delete('cart/clear')
+  async clearCart(@Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('course', 'DELETE', '/courses/cart/clear', undefined, headers);
+  }
 }

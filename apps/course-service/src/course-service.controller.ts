@@ -156,4 +156,24 @@ export class CourseServiceController {
   ) {
     return this.courseServiceService.submitLessonQuiz(lessonId, user?.user_id, dto);
   }
+
+  @Get('cart')
+  async getCart(@User() user: IUser) {
+    return this.courseServiceService.getCart(user?.user_id);
+  }
+
+  @Post('cart/items')
+  async addToCart(@User() user: IUser, @Body() body: { course_id: string }) {
+    return this.courseServiceService.addToCart(user?.user_id, body.course_id);
+  }
+
+  @Delete('cart/items/:courseId')
+  async removeFromCart(@User() user: IUser, @Param('courseId') courseId: string) {
+    return this.courseServiceService.removeFromCart(user?.user_id, courseId);
+  }
+
+  @Delete('cart/clear')
+  async clearCart(@User() user: IUser) {
+    return this.courseServiceService.clearCart(user?.user_id);
+  }
 }

@@ -12,6 +12,7 @@ import { Course, CourseSchema } from '@apps/course-service/src/schemas/course.sc
 import { CourseModule, CourseModuleSchema } from '@apps/course-service/src/schemas/course-module.schema';
 import { CourseLesson, CourseLessonSchema } from '@apps/course-service/src/schemas/course-lesson.schema';
 import { LessonQuestion, LessonQuestionSchema } from '@apps/course-service/src/schemas/lesson-question.schema';
+import { Cart, CartSchema } from '@apps/course-service/src/schemas/cart.schema';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { LessonQuestion, LessonQuestionSchema } from '@apps/course-service/src/s
       { name: CourseModule.name, schema: CourseModuleSchema },
       { name: CourseLesson.name, schema: CourseLessonSchema },
       { name: LessonQuestion.name, schema: LessonQuestionSchema },
+      { name: Cart.name, schema: CartSchema },
     ]),
     RedisModule,
     RabbitMQModule,

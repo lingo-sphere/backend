@@ -13,6 +13,7 @@ import {
   SubmitLessonQuizDto,
   UpdateLessonQuestionDto,
 } from '@apps/course-service/src/dto/lesson-question.dto';
+import { Cart, CartModel } from '@apps/course-service/src/schemas/cart.schema';
 import { OutboxService, RabbitMQService, RedisService, ValidateObjectId, paginateWithAqp } from '@libs/common/src';
 
 @Injectable()
@@ -24,6 +25,7 @@ export class CourseServiceService {
     @InjectModel(CourseModule.name) private readonly courseModuleModel: CourseModuleModel,
     @InjectModel(CourseLesson.name) private readonly courseLessonModel: CourseLessonModel,
     @InjectModel(LessonQuestion.name) private readonly questionModel: LessonQuestionModel,
+    @InjectModel(Cart.name) private readonly cartModel: CartModel,
     private readonly redisService: RedisService,
     private readonly rabbitMQService: RabbitMQService,
     private readonly outboxService: OutboxService,
@@ -44,7 +46,6 @@ export class CourseServiceService {
         courseSkills = [SkillType.LISTENING, SkillType.READING];
       }
     }
-
 
     const course = await this.courseModel.create({
       ...dto,
@@ -118,7 +119,7 @@ export class CourseServiceService {
     const totalScore = Number(query.total_score);
     const listeningScore = Number(query.listening_score);
     const readingScore = Number(query.reading_score);
-    const weakSkills = query.weak_skills;
+    const weakSkills = query.weak_skills || [];
 
     let targetBandMin = 450;
     let targetBandMax = 650;
@@ -288,7 +289,6 @@ export class CourseServiceService {
 
     const modulesPayload = (dto as unknown as { modules?: Array<Record<string, unknown>> }).modules;
     if (Array.isArray(modulesPayload) && modulesPayload.length > 0) {
-
       await this.courseModuleModel.deleteMany({ course_id: courseId });
       await this.courseLessonModel.deleteMany({ course_id: courseId });
 
@@ -416,7 +416,7 @@ export class CourseServiceService {
       content_html: content_html,
       exam_id: exam_id,
       duration_seconds: duration_seconds,
-      order_index: order_index,
+      order_index: typeof order_index === 'number' ? order_index : count + 1,
     });
 
     course.total_lessons += 1;
@@ -546,7 +546,7 @@ export class CourseServiceService {
       options,
       correct_option: correct_option.trim().toUpperCase(),
       explanation: explanation,
-      order_index: order_index,
+      order_index: typeof order_index === 'number' ? order_index : count + 1,
     });
   }
 
@@ -590,13 +590,13 @@ export class CourseServiceService {
 
   @ValidateObjectId()
   async completeLesson(lessonId: string, userId: string, dto?: CompleteLessonDto) {
-    const { time_spent_seconds } = dto;
+    const { time_spent_seconds } = dto || {};
     const lesson = await this.courseLessonModel.findById(lessonId);
     if (!lesson) {
       throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
     }
 
-    const timeSpent = time_spent_seconds;
+    const timeSpent = time_spent_seconds || 0;
 
     const eventPayload = {
       event: 'LESSON_COMPLETED',
@@ -685,5 +685,95 @@ export class CourseServiceService {
       is_completed: isCompleted,
       results,
     };
+  }
+
+  async getCart(userId: string) {
+    let cart = await this.cartModel.findOne({ user_id: userId });
+    if (!cart) {
+      cart = await this.cartModel.create({
+        user_id: userId,
+        items: [],
+        total_amount: 0,
+        total_items: 0,
+      });
+    }
+    return cart;
+  }
+
+  async addToCart(userId: string, courseId: string) {
+    let course = null;
+    if (Types.ObjectId.isValid(courseId)) {
+      course = await this.courseModel.findById(courseId);
+    }
+    if (!course) {
+      course = await this.courseModel.findOne({ slug: courseId });
+    }
+    if (!course) {
+      throw new NotFoundException('Không tìm thấy khóa học để thêm vào giỏ hàng');
+    }
+
+    let cart = await this.cartModel.findOne({ user_id: userId });
+    if (!cart) {
+      cart = await this.cartModel.create({
+        user_id: userId,
+        items: [],
+        total_amount: 0,
+        total_items: 0,
+      });
+    }
+
+    const cId = course._id.toString();
+    const existingItem = cart.items.find((item) => item.course_id === cId || item.course_id === courseId);
+    if (existingItem) {
+      throw new ConflictException('Khóa học này đã có trong giỏ hàng của bạn');
+    }
+
+    cart.items.push({
+      course_id: cId,
+      title: course.title,
+      thumbnail_url: course.thumbnail_url || '',
+      instructor_name: course.author_name || 'LingoSphere Academic Team',
+      price: course.price || 0,
+      discount_price: course.discount_price || 0,
+      added_at: new Date(),
+    });
+
+    cart.total_items = cart.items.length;
+    cart.total_amount = cart.items.reduce((acc, it) => {
+      const itPrice = it.discount_price && it.discount_price > 0 ? it.discount_price : it.price;
+      return acc + itPrice;
+    }, 0);
+
+    await cart.save();
+    return cart;
+  }
+
+  async removeFromCart(userId: string, courseId: string) {
+    const cart = await this.cartModel.findOne({ user_id: userId });
+    if (!cart) {
+      throw new NotFoundException('Không tìm thấy giỏ hàng');
+    }
+
+    cart.items = cart.items.filter((item) => item.course_id !== courseId);
+    cart.total_items = cart.items.length;
+    cart.total_amount = cart.items.reduce((acc, it) => {
+      const itPrice = it.discount_price && it.discount_price > 0 ? it.discount_price : it.price;
+      return acc + itPrice;
+    }, 0);
+
+    await cart.save();
+    return cart;
+  }
+
+  async clearCart(userId: string) {
+    const cart = await this.cartModel.findOne({ user_id: userId });
+    if (cart) {
+      cart.items = [];
+      cart.total_items = 0;
+      cart.total_amount = 0;
+      await cart.save();
+      return cart;
+    }
+    return { user_id: userId, items: [], total_amount: 0, total_items: 0 };
   }
 }
