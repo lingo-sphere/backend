@@ -40,14 +40,6 @@ export class CourseServiceService {
     if (!courseSkills || courseSkills.length === 0) {
       if (category === CourseCategory.TOEIC_4_SKILLS) {
         courseSkills = [SkillType.LISTENING, SkillType.SPEAKING, SkillType.READING, SkillType.WRITING];
-      } else if (category === CourseCategory.TOEIC_LISTENING) {
-        courseSkills = [SkillType.LISTENING];
-      } else if (category === CourseCategory.TOEIC_READING) {
-        courseSkills = [SkillType.READING];
-      } else if (category === CourseCategory.SPEAKING) {
-        courseSkills = [SkillType.SPEAKING];
-      } else if (category === CourseCategory.WRITING) {
-        courseSkills = [SkillType.WRITING];
       } else {
         courseSkills = [SkillType.LISTENING, SkillType.READING];
       }
@@ -73,6 +65,12 @@ export class CourseServiceService {
           description: modData.description,
           order_index: modData.module_order,
           is_free_preview: modData.is_free_preview,
+          challenge_test_exam_id: modData.challenge_test_exam_id,
+          challenge_passing_score: typeof modData.challenge_passing_score === 'number' ? modData.challenge_passing_score : 80,
+          challenge_questions: Array.isArray(modData.challenge_questions) ? modData.challenge_questions : [],
+          post_mini_test_exam_id: modData.post_mini_test_exam_id,
+          post_mini_passing_score: typeof modData.post_mini_passing_score === 'number' ? modData.post_mini_passing_score : 60,
+          post_mini_questions: Array.isArray(modData.post_mini_questions) ? modData.post_mini_questions : [],
         });
 
         const lessonsPayload = modData.lessons as Array<Record<string, unknown>> | undefined;
@@ -262,6 +260,8 @@ export class CourseServiceService {
     }
 
     const { title, description, thumbnail_url, category, skills, level, price, pre_test_exam_id, final_test_exam_id } = dto;
+    const final_test_questions = (dto as Record<string, unknown>).final_test_questions;
+    const final_test_passing_score = (dto as Record<string, unknown>).final_test_passing_score;
     const courseId = course._id.toString();
 
     const updated = await this.courseModel.findByIdAndUpdate(
@@ -277,6 +277,8 @@ export class CourseServiceService {
           price,
           pre_test_exam_id,
           final_test_exam_id,
+          final_test_passing_score: typeof final_test_passing_score === 'number' ? final_test_passing_score : 70,
+          ...(Array.isArray(final_test_questions) ? { final_test_questions } : {}),
         },
       },
       { new: true },
@@ -297,6 +299,12 @@ export class CourseServiceService {
           description: modData.description,
           order_index: modData.module_order,
           is_free_preview: modData.is_free_preview,
+          challenge_test_exam_id: modData.challenge_test_exam_id,
+          challenge_passing_score: typeof modData.challenge_passing_score === 'number' ? modData.challenge_passing_score : 80,
+          challenge_questions: Array.isArray(modData.challenge_questions) ? modData.challenge_questions : [],
+          post_mini_test_exam_id: modData.post_mini_test_exam_id,
+          post_mini_passing_score: typeof modData.post_mini_passing_score === 'number' ? modData.post_mini_passing_score : 60,
+          post_mini_questions: Array.isArray(modData.post_mini_questions) ? modData.post_mini_questions : [],
         });
 
         const lessonsPayload = modData.lessons as Array<Record<string, unknown>> | undefined;

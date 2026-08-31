@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
+import { ModuleTestQuestion, ModuleTestQuestionSchema } from './course-module.schema';
 
 export type CourseDocument = Course & Document;
 export type CourseModel = SoftDeleteModel<CourseDocument>;
@@ -8,12 +9,6 @@ export type CourseModel = SoftDeleteModel<CourseDocument>;
 export enum CourseCategory {
   TOEIC_2_SKILLS = 'TOEIC_2_SKILLS',
   TOEIC_4_SKILLS = 'TOEIC_4_SKILLS',
-  TOEIC_LISTENING = 'TOEIC_LISTENING',
-  TOEIC_READING = 'TOEIC_READING',
-  SPEAKING = 'SPEAKING',
-  WRITING = 'WRITING',
-  GRAMMAR = 'GRAMMAR',
-  VOCABULARY = 'VOCABULARY',
 }
 
 export enum SkillType {
@@ -84,6 +79,12 @@ export class Course {
 
   @Prop({ required: false })
   final_test_exam_id?: string;
+
+  @Prop({ default: 70 })
+  final_test_passing_score?: number;
+
+  @Prop({ type: [ModuleTestQuestionSchema], default: [] })
+  final_test_questions?: ModuleTestQuestion[];
 
   @Prop({ default: false })
   isDeleted?: boolean;

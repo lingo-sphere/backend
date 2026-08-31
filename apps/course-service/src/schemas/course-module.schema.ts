@@ -5,6 +5,26 @@ import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 export type CourseModuleDocument = CourseModule & Document;
 export type CourseModuleModel = SoftDeleteModel<CourseModuleDocument>;
 
+@Schema({ _id: false })
+export class ModuleTestQuestion {
+  @Prop({ required: true })
+  question_text: string;
+
+  @Prop({ type: [String], default: [] })
+  options: string[];
+
+  @Prop({ required: true })
+  correct_answer: string;
+
+  @Prop({ required: false })
+  explanation?: string;
+
+  @Prop({ required: false })
+  media_url?: string;
+}
+
+export const ModuleTestQuestionSchema = SchemaFactory.createForClass(ModuleTestQuestion);
+
 @Schema({
   collection: 'course_modules',
   timestamps: { createdAt: 'created_at', updatedAt: false },
@@ -31,11 +51,17 @@ export class CourseModule {
   @Prop({ default: 80 })
   challenge_passing_score: number;
 
+  @Prop({ type: [ModuleTestQuestion], default: [] })
+  challenge_questions: ModuleTestQuestion[];
+
   @Prop({ required: false })
   post_mini_test_exam_id?: string;
 
   @Prop({ default: 60 })
   post_mini_passing_score: number;
+
+  @Prop({ type: [ModuleTestQuestion], default: [] })
+  post_mini_questions: ModuleTestQuestion[];
 
   @Prop({ default: false })
   isDeleted?: boolean;
