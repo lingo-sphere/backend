@@ -62,6 +62,21 @@ export class Course {
   @Prop({ default: 0 })
   price: number;
 
+  @Prop({ default: 0 })
+  discount_price?: number;
+
+  @Prop({ default: 5.0 })
+  rating?: number;
+
+  @Prop({ default: 0 })
+  rating_count?: number;
+
+  @Prop({ default: 0 })
+  students_count?: number;
+
+  @Prop({ required: false })
+  author_name?: string;
+
   @Prop({ default: false })
   is_published: boolean;
 

@@ -260,7 +260,7 @@ export class CourseServiceService {
       throw new NotFoundException(`Không tìm thấy khóa học cho ID hoặc Slug: ${id}`);
     }
 
-    const { title, description, thumbnail_url, category, skills, level, price, pre_test_exam_id, final_test_exam_id } = dto;
+    const { title, description, thumbnail_url, category, skills, level, price, discount_price, pre_test_exam_id, final_test_exam_id } = dto;
     const final_test_questions = (dto as Record<string, unknown>).final_test_questions;
     const final_test_passing_score = (dto as Record<string, unknown>).final_test_passing_score;
     const courseId = course._id.toString();
@@ -276,6 +276,7 @@ export class CourseServiceService {
           skills,
           level,
           price,
+          discount_price,
           pre_test_exam_id,
           final_test_exam_id,
           final_test_passing_score: typeof final_test_passing_score === 'number' ? final_test_passing_score : 70,
