@@ -3,6 +3,11 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { CourseServiceController } from '@apps/course-service/src/course-service.controller';
 import { CourseServiceService } from '@apps/course-service/src/course-service.service';
+import { CourseService } from '@apps/course-service/src/services/course.service';
+import { LessonService } from '@apps/course-service/src/services/lesson.service';
+import { QuizService } from '@apps/course-service/src/services/quiz.service';
+import { CartService } from '@apps/course-service/src/services/cart.service';
+import { WishlistService } from '@apps/course-service/src/services/wishlist.service';
 import { configOptions } from '@libs/config/configuration';
 import { COURSE_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -42,6 +47,11 @@ import { Wishlist, WishlistSchema } from '@apps/course-service/src/schemas/wishl
   ],
   controllers: [CourseServiceController],
   providers: [
+    CourseService,
+    LessonService,
+    QuizService,
+    CartService,
+    WishlistService,
     CourseServiceService,
     ConfigService,
     {
@@ -50,6 +60,13 @@ import { Wishlist, WishlistSchema } from '@apps/course-service/src/schemas/wishl
       inject: [ConfigService],
     },
   ],
-  exports: [CourseServiceService],
+  exports: [
+    CourseService,
+    LessonService,
+    QuizService,
+    CartService,
+    WishlistService,
+    CourseServiceService,
+  ],
 })
 export class CourseServiceModule {}
