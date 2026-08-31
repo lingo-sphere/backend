@@ -56,20 +56,34 @@ export class RbacService {
   @ValidateObjectId()
   async updatePermission(id: string, dto: UpdatePermissionDto) {
     const { name, api_path, method, module, description } = dto;
+    const current = await this.permissionModel.findById(id);
+    if (!current) throw new NotFoundException(`Không tìm thấy Permission [${id}]`);
+
+    const targetMethod = method ? method.toUpperCase() : current.method.toUpperCase();
+    const targetPath = api_path ? api_path.trim() : current.api_path.trim();
+
+    const existing = await this.permissionModel.findOne({
+      _id: { $ne: id },
+      api_path: targetPath,
+      method: targetMethod,
+    });
+    if (existing) {
+      throw new ConflictException(`Quyền cho endpoint [${targetMethod} ${targetPath}] đã tồn tại ở quyền hạn khác`);
+    }
+
     const updated = await this.permissionModel.findByIdAndUpdate(
       id,
       {
         $set: {
           name,
-          api_path,
-          method: method ? method.toUpperCase() : undefined,
+          api_path: targetPath,
+          method: targetMethod,
           module: module ? module.toUpperCase() : undefined,
           description,
         },
       },
       { new: true },
     );
-    if (!updated) throw new NotFoundException(`Không tìm thấy Permission [${id}]`);
     return updated;
   }
 
