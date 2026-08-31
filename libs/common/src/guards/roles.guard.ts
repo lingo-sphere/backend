@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
 import { IS_PUBLIC_KEY, ROLES_KEY, UserRole } from '@libs/common/src/decorators/customize.decorator';
 import { RedisService } from '@libs/common/src/redis/redis.service';
+import { DiscoveryClientService } from '@libs/config/src';
 
 @Injectable()
 export class RolesGuard implements CanActivate {
@@ -13,6 +14,7 @@ export class RolesGuard implements CanActivate {
     @Optional() private redisService?: RedisService,
     @Optional() private httpService?: HttpService,
     @Optional() private configService?: ConfigService,
+    @Optional() private discoveryClientService?: DiscoveryClientService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -45,7 +47,7 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
-    if (this.redisService && this.httpService && this.configService) {
+    if (this.redisService && this.httpService && (this.configService || this.discoveryClientService)) {
       const roleKey = (user.role || user.role_id || '').toUpperCase();
       if (roleKey) {
         const targetMethod = request.method.toUpperCase();
@@ -68,17 +70,35 @@ export class RolesGuard implements CanActivate {
           }
         } else {
           try {
-            const rawAuthHost = this.configService.get<string>('auth.host') || process.env.AUTH_SERVICE_HOST || '127.0.0.1';
-            const authHost = rawAuthHost === '0.0.0.0' ? '127.0.0.1' : rawAuthHost;
-            const authPort = this.configService.get<number>('auth.port') || parseInt(process.env.AUTH_SERVICE_PORT || '3000', 10) || 3000;
-            const res = await firstValueFrom(
-              this.httpService.get<any>(
-                `http://${authHost}:${authPort}/auth/roles/${encodeURIComponent(roleKey)}/permissions`,
-              ),
-            );
-            const raw = res?.data?.data !== undefined ? res.data.data : res?.data;
-            permissions = Array.isArray(raw) ? raw : [];
-            await this.redisService.set(cacheKey, JSON.stringify(permissions), 3600);
+            let authBaseUrl = '';
+
+            // 1. Ưu tiên phân giải động qua Discovery Server (có in-memory cache RAM 10s)
+            if (this.discoveryClientService) {
+              const discovered = await this.discoveryClientService.resolveService('auth-service');
+              if (discovered && discovered.host && discovered.port) {
+                const host = discovered.host === '0.0.0.0' ? '127.0.0.1' : discovered.host;
+                authBaseUrl = `http://${host}:${discovered.port}`;
+              }
+            }
+
+            // 2. Graceful Fallback về .env / configService
+            if (!authBaseUrl && this.configService) {
+              const rawAuthHost = this.configService.get<string>('auth.host') || process.env.AUTH_SERVICE_HOST || '127.0.0.1';
+              const authHost = rawAuthHost === '0.0.0.0' ? '127.0.0.1' : rawAuthHost;
+              const authPort = this.configService.get<number>('auth.port') || parseInt(process.env.AUTH_SERVICE_PORT || '3000', 10) || 3000;
+              authBaseUrl = `http://${authHost}:${authPort}`;
+            }
+
+            if (authBaseUrl) {
+              const res = await firstValueFrom(
+                this.httpService.get<any>(
+                  `${authBaseUrl}/auth/roles/${encodeURIComponent(roleKey)}/permissions`,
+                ),
+              );
+              const raw = res?.data?.data !== undefined ? res.data.data : res?.data;
+              permissions = Array.isArray(raw) ? raw : [];
+              await this.redisService.set(cacheKey, JSON.stringify(permissions), 3600);
+            }
           } catch (err) {
             console.error(`[RolesGuard] Error loading permissions for role [${roleKey}]:`, err);
             permissions = [];

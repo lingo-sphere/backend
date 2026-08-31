@@ -91,7 +91,7 @@ export class DiscoveryServerService implements OnModuleInit, OnModuleDestroy {
   }
 
   getService(name: string): ServiceInstance[] {
-    return this.registry.get(name);
+    return this.registry.get(name) || [];
   }
 
   private evictStaleServices() {

@@ -52,7 +52,19 @@ export class ApiGatewayService {
     private readonly betterStackService: BetterStackService,
   ) {}
 
-  private getServiceUrl(serviceName: MicroserviceName): string {
+  private async getServiceUrl(serviceName: MicroserviceName): Promise<string> {
+    // 1. Phân giải động qua Discovery Server (kèm in-memory cache & load balancing)
+    try {
+      const discovered = await this.discoveryClientService.resolveService(`${serviceName}-service`);
+      if (discovered && discovered.host && discovered.port) {
+        const host = discovered.host === '0.0.0.0' ? '127.0.0.1' : discovered.host;
+        return `http://${host}:${discovered.port}`;
+      }
+    } catch (error: any) {
+      this.logger.warn(`Discovery resolution warning for [${serviceName}-service]: ${error.message}`);
+    }
+
+    // 2. Graceful fallback về .env nếu Discovery Server chưa có instance (đảm bảo không bị gián đoạn)
     const rawHost = this.configService.getOrThrow<string>(`${serviceName}.host`);
     const port = this.configService.getOrThrow<number>(`${serviceName}.port`);
     const host = rawHost === '0.0.0.0' ? '127.0.0.1' : rawHost;
@@ -73,9 +85,9 @@ export class ApiGatewayService {
     for (const serviceName of allExpectedServices) {
       const instances = (registeredServices[serviceName]) as unknown[];
       microservicesStatus[serviceName] = {
-        status: instances.length > 0 ? 'UP' : 'OFFLINE',
-        instances: instances.length,
-        details: instances,
+        status: instances && instances.length > 0 ? 'UP' : 'OFFLINE',
+        instances: instances ? instances.length : 0,
+        details: instances || [],
       };
     }
 
@@ -98,13 +110,13 @@ export class ApiGatewayService {
     body?: unknown,
     headers?: IncomingHttpHeaders | Record<string, string | string[] | undefined>,
   ): Promise<unknown> {
-    const baseUrl = this.getServiceUrl(serviceName);
+    const baseUrl = await this.getServiceUrl(serviceName);
     const targetUrl = `${baseUrl}${path}`;
 
     const rawTraceId = headers?.['x-correlation-id'];
     const correlationId = (typeof rawTraceId === 'string' ? rawTraceId : Array.isArray(rawTraceId) ? rawTraceId[0] : undefined) || `trace_${uuidv4()}`;
 
-    this.logger.log(`[Trace: ${correlationId}] 🔀 Chuyển tiếp [${method}] ${path} ➔ [${serviceName}-service]`);
+    this.logger.log(`[Trace: ${correlationId}] 🔀 Chuyển tiếp [${method}] ${path} ➔ [${serviceName}-service] (${baseUrl})`);
 
     this.betterStackService.sendLog({
       level: 'info',
@@ -153,7 +165,7 @@ export class ApiGatewayService {
     body?: Record<string, unknown>,
     headers?: IncomingHttpHeaders | Record<string, string | string[] | undefined>,
   ): Promise<unknown> {
-    const baseUrl = this.getServiceUrl(serviceName);
+    const baseUrl = await this.getServiceUrl(serviceName);
     const targetUrl = `${baseUrl}${path}`;
     const rawTraceId = headers?.['x-correlation-id'];
     const correlationId = (typeof rawTraceId === 'string' ? rawTraceId : Array.isArray(rawTraceId) ? rawTraceId[0] : undefined) || `trace_${uuidv4()}`;
