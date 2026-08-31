@@ -16,7 +16,7 @@ export class CourseServiceController {
 
   @Post()
   async createCourse(@Body() dto: CreateCourseDto, @User() user: IUser) {
-    return this.courseServiceService.createCourse(dto, user?.user_id);
+    return this.courseServiceService.createCourse(dto, dto.author_id || user?.user_id);
   }
 
   @Get()

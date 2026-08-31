@@ -69,9 +69,23 @@ export class AllExceptionsFilter implements ExceptionFilter {
       },
     });
 
+    let userMessage = message;
+    if (typeof userMessage === 'string') {
+      if (
+        userMessage === 'Internal Server Error' ||
+        userMessage === 'Internal server error' ||
+        userMessage.includes('ECONNREFUSED') ||
+        userMessage.includes('ENOTFOUND') ||
+        userMessage.includes('ETIMEDOUT') ||
+        userMessage.includes('is unavailable')
+      ) {
+        userMessage = 'Dịch vụ tạm thời không thể phản hồi. Vui lòng thử lại sau ít phút.';
+      }
+    }
+
     response.status(status).json({
       statusCode: status,
-      message,
+      message: userMessage,
       correlationId,
       timestamp: new Date().toISOString(),
       path: request.url,

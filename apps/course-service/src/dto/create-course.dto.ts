@@ -24,7 +24,7 @@ export class CreateCourseDto {
   @IsOptional()
   target_score?: number;
 
-  @IsEnum(CourseCategory, { message: 'Danh mục khóa học không hợp lệ (TOEIC_2_SKILLS, TOEIC_4_SKILLS)' })
+  @IsEnum(CourseCategory, { message: 'Danh mục khóa học không hợp lệ' })
   @IsNotEmpty({ message: 'Danh mục khóa học không được để trống' })
   category: CourseCategory;
 
@@ -42,6 +42,15 @@ export class CreateCourseDto {
   @IsOptional()
   price?: number;
 
+  @IsInt({ message: 'Giá khuyến mãi phải là số nguyên' })
+  @Min(0, { message: 'Giá khuyến mãi không được nhỏ hơn 0' })
+  @IsOptional()
+  discount_price?: number;
+
+  @IsString({ message: 'ID tác giả phải là chuỗi' })
+  @IsOptional()
+  author_id?: string;
+
   @IsString({ message: 'ID bài thi Pre-test phải là chuỗi' })
   @IsOptional()
   pre_test_exam_id?: string;
@@ -49,6 +58,14 @@ export class CreateCourseDto {
   @IsString({ message: 'ID bài thi Final-test phải là chuỗi' })
   @IsOptional()
   final_test_exam_id?: string;
+
+  @IsInt({ message: 'Điểm đạt bài thi cuối khóa phải là số nguyên' })
+  @IsOptional()
+  final_test_passing_score?: number;
+
+  @IsArray({ message: 'Danh sách câu hỏi bài thi cuối khóa phải là mảng' })
+  @IsOptional()
+  final_test_questions?: Array<Record<string, unknown>>;
 
   @IsOptional()
   is_published?: boolean;
@@ -87,6 +104,10 @@ export class UpdateCourseDto {
   @IsOptional()
   price?: number;
 
+  @IsInt({ message: 'Giá khuyến mãi phải là số nguyên' })
+  @IsOptional()
+  discount_price?: number;
+
   @IsString({ message: 'ID bài thi Pre-test phải là chuỗi' })
   @IsOptional()
   pre_test_exam_id?: string;
@@ -94,6 +115,14 @@ export class UpdateCourseDto {
   @IsString({ message: 'ID bài thi Final-test phải là chuỗi' })
   @IsOptional()
   final_test_exam_id?: string;
+
+  @IsInt({ message: 'Điểm đạt bài thi cuối khóa phải là số nguyên' })
+  @IsOptional()
+  final_test_passing_score?: number;
+
+  @IsArray({ message: 'Danh sách câu hỏi bài thi cuối khóa phải là mảng' })
+  @IsOptional()
+  final_test_questions?: Array<Record<string, unknown>>;
 
   @IsOptional()
   is_published?: boolean;

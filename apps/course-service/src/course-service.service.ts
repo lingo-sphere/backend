@@ -56,19 +56,20 @@ export class CourseServiceService {
 
     const modulesPayload = (dto as unknown as { modules?: Array<Record<string, unknown>> }).modules;
     if (Array.isArray(modulesPayload) && modulesPayload.length > 0) {
+      const courseId = course._id.toString();
       let totalLessons = 0;
       for (let mIdx = 0; mIdx < modulesPayload.length; mIdx++) {
         const modData = modulesPayload[mIdx];
         const createdModule = await this.courseModuleModel.create({
-          course_id: course._id.toString(),
-          title: modData.title,
-          description: modData.description,
-          order_index: modData.module_order,
-          is_free_preview: modData.is_free_preview,
-          challenge_test_exam_id: modData.challenge_test_exam_id,
+          course_id: courseId,
+          title: (modData.title as string) || `Chương ${mIdx + 1}`,
+          description: (modData.description as string) || '',
+          order_index: typeof modData.module_order === 'number' ? modData.module_order : typeof modData.order_index === 'number' ? modData.order_index : mIdx + 1,
+          is_free_preview: Boolean(modData.is_free_preview),
+          challenge_test_exam_id: modData.challenge_test_exam_id ? String(modData.challenge_test_exam_id) : undefined,
           challenge_passing_score: typeof modData.challenge_passing_score === 'number' ? modData.challenge_passing_score : 80,
           challenge_questions: Array.isArray(modData.challenge_questions) ? modData.challenge_questions : [],
-          post_mini_test_exam_id: modData.post_mini_test_exam_id,
+          post_mini_test_exam_id: modData.post_mini_test_exam_id ? String(modData.post_mini_test_exam_id) : undefined,
           post_mini_passing_score: typeof modData.post_mini_passing_score === 'number' ? modData.post_mini_passing_score : 60,
           post_mini_questions: Array.isArray(modData.post_mini_questions) ? modData.post_mini_questions : [],
         });
@@ -79,14 +80,14 @@ export class CourseServiceService {
           for (let lIdx = 0; lIdx < lessonsPayload.length; lIdx++) {
             const lesData = lessonsPayload[lIdx];
             await this.courseLessonModel.create({
-              course_id: course._id.toString(),
+              course_id: courseId,
               module_id: createdModule._id.toString(),
-              title: lesData.title,
-              lesson_type: lesData.lesson_type,
-              video_url: lesData.video_url,
-              content_html: lesData.content,
-              duration_seconds: lesData.duration_seconds,
-              order_index: lesData.lesson_order,
+              title: (lesData.title as string) || `Bài học ${lIdx + 1}`,
+              lesson_type: (lesData.lesson_type as string) || (lesData.video_url ? LessonType.VIDEO : LessonType.READING),
+              video_url: (lesData.video_url as string) || '',
+              content_html: (lesData.content_html || lesData.content || '') as string,
+              duration_seconds: typeof lesData.duration_seconds === 'number' ? lesData.duration_seconds : typeof lesData.duration_minutes === 'number' ? Number(lesData.duration_minutes) * 60 : 600,
+              order_index: typeof lesData.lesson_order === 'number' ? lesData.lesson_order : typeof lesData.order_index === 'number' ? lesData.order_index : lIdx + 1,
             });
           }
         }
