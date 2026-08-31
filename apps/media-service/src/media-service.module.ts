@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
+import { ScheduleModule } from '@nestjs/schedule';
 import { MediaServiceController } from '@apps/media-service/src/media-service.controller';
 import { MediaServiceService } from '@apps/media-service/src/media-service.service';
 import { configOptions } from '@libs/config/configuration';
@@ -52,6 +53,7 @@ import { VideoTranscoderService } from '@apps/media-service/src/video-transcoder
       { name: CdnCacheStatus.name, schema: CdnCacheStatusSchema },
       { name: MediaRetentionSchedule.name, schema: MediaRetentionScheduleSchema },
     ]),
+    ScheduleModule.forRoot(),
     RedisModule,
   ],
   controllers: [MediaServiceController],

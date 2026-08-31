@@ -42,6 +42,13 @@ export class MediaServiceController {
     return this.mediaServiceService.getPresignedUploadUrl(dto, userId);
   }
 
+  @Post('confirm')
+  async confirmMedia(
+    @Body() body: { file_urls: string[]; content_id?: string },
+  ) {
+    return this.mediaServiceService.confirmMedia(body.file_urls, body.content_id);
+  }
+
   @Get('files/:id')
   async getFileById(@Param('id') id: string, @Query('userId') userId?: string) {
     return this.mediaServiceService.getFileById(id, userId);

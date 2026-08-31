@@ -39,6 +39,13 @@ export class MediaGatewayController {
     return this.apiGatewayService.forwardRequest('media', 'POST', `/media/presigned-url${userIdQuery}`, body, headers);
   }
 
+  @ResponseMessage('Xác nhận lưu trữ vĩnh viễn media thành công')
+  @Post('confirm')
+  async confirmMedia(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const userIdQuery = user ? `?userId=${user.user_id}` : '';
+    return this.apiGatewayService.forwardRequest('media', 'POST', `/media/confirm${userIdQuery}`, body, headers);
+  }
+
   @Public()
   @ResponseMessage('Lấy thông tin file media thành công')
   @Get('files/:id')

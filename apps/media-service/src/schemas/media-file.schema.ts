@@ -25,6 +25,11 @@ export enum MediaContentType {
   DOCUMENT = 'DOCUMENT',
 }
 
+export enum MediaStatus {
+  TEMP = 'TEMP',
+  CONFIRMED = 'CONFIRMED',
+}
+
 @Schema({
   collection: 'media_files',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -95,6 +100,9 @@ export class MediaFile {
 
   @Prop({ default: true })
   is_active: boolean;
+
+  @Prop({ enum: MediaStatus, default: MediaStatus.TEMP, index: true })
+  status: string;
 
   @Prop({ default: 0 })
   usage_count: number;

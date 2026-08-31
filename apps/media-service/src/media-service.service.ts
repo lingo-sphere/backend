@@ -1,10 +1,11 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
+import { Cron } from '@nestjs/schedule';
 import { S3Client, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { v4 as uuidv4 } from 'uuid';
-import { MediaFile, MediaFileModel, MediaOwnerType, MediaContentType } from '@apps/media-service/src/schemas/media-file.schema';
+import { MediaFile, MediaFileModel, MediaOwnerType, MediaContentType, MediaStatus } from '@apps/media-service/src/schemas/media-file.schema';
 import { MediaCollection, MediaCollectionModel } from '@apps/media-service/src/schemas/media-collection.schema';
 import { MediaCollectionFile, MediaCollectionFileModel } from '@apps/media-service/src/schemas/media-collection-file.schema';
 import { AudioPronunciation, AudioPronunciationModel } from '@apps/media-service/src/schemas/audio-pronunciation.schema';
@@ -92,8 +93,9 @@ export class MediaServiceService {
 
     try {
       await this.s3Client.send(command);
-    } catch (err: any) {
-      this.logger.error(`[R2 Upload Error] Lỗi tải lên Cloudflare R2: ${err?.message}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error(`[R2 Upload Error] Lỗi tải lên Cloudflare R2: ${msg}`);
       await this.uploadLogModel.create({
         user_id: userId,
         filename: file.originalname,
@@ -102,16 +104,16 @@ export class MediaServiceService {
         storage_key: storageKey,
         upload_method: 'DIRECT',
         status: 'FAILED',
-        rejection_reason: err?.message,
+        rejection_reason: msg,
         upload_duration_ms: Date.now() - startTime,
       });
 
-      if (err?.message?.includes('SSL') || err?.code === 'EPROTO' || err?.message?.includes('handshake')) {
+      if (msg.includes('SSL') || msg.includes('handshake')) {
         throw new BadRequestException(
           'Lỗi kết nối SSL tới Cloudflare R2! Vui lòng kiểm tra R2 subscription và Account ID trên Cloudflare Dashboard.',
         );
       }
-      throw new BadRequestException(`Lỗi khi tải file lên Cloudflare R2: ${err?.message}`);
+      throw new BadRequestException(`Lỗi khi tải file lên Cloudflare R2: ${msg}`);
     }
 
     const fileUrl = `${this.publicUrl}/${storageKey}`;
@@ -135,6 +137,7 @@ export class MediaServiceService {
       alt_text_en,
       alt_text_vi,
       is_active: true,
+      status: MediaStatus.TEMP,
       is_verified: true,
     });
 
@@ -251,9 +254,10 @@ export class MediaServiceService {
         storage_key: storageKey,
         expires_in_seconds: 3600,
       };
-    } catch (err: any) {
-      this.logger.error(`[R2 Presigned Error] ${err?.message}`);
-      throw new BadRequestException(`Lỗi tạo URL tải lên Cloudflare R2: ${err?.message}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error(`[R2 Presigned Error] ${msg}`);
+      throw new BadRequestException(`Lỗi tạo URL tải lên Cloudflare R2: ${msg}`);
     }
   }
 
@@ -377,7 +381,7 @@ export class MediaServiceService {
   }
 
   async getAllCollections(collectionType?: string) {
-    const filter: any = { is_active: true };
+    const filter: Record<string, unknown> = { is_active: true };
     if (collectionType) filter.collection_type = collectionType;
     return this.collectionModel.find(filter).sort({ created_at: -1 }).exec();
   }
@@ -445,8 +449,9 @@ export class MediaServiceService {
         totalBytes = await this.getTotalStorageUsed();
         totalFiles = await this.mediaFileModel.countDocuments({ isDeleted: false });
       }
-    } catch (err: any) {
-      this.logger.warn(`Could not list R2 bucket objects: ${err?.message}. Falling back to DB stats.`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Could not list R2 bucket objects: ${msg}. Falling back to DB stats.`);
       totalBytes = await this.getTotalStorageUsed();
       totalFiles = await this.mediaFileModel.countDocuments({ isDeleted: false });
     }
@@ -535,5 +540,67 @@ export class MediaServiceService {
     if (mimeType.startsWith('image/')) return MediaContentType.IMAGE;
     if (mimeType.startsWith('video/')) return MediaContentType.VIDEO;
     return MediaContentType.DOCUMENT;
+  }
+
+  async confirmMedia(fileUrls: string[], contentId?: string) {
+    if (!fileUrls || fileUrls.length === 0) {
+      return { modifiedCount: 0 };
+    }
+    const cleanUrls = fileUrls.filter(Boolean);
+    const result = await this.mediaFileModel.updateMany(
+      {
+        $or: [
+          { file_path: { $in: cleanUrls } },
+          { storage_key: { $in: cleanUrls } },
+          { 'qualities.1080p': { $in: cleanUrls } },
+        ],
+      },
+      {
+        $set: {
+          status: MediaStatus.CONFIRMED,
+          is_active: true,
+          ...(contentId ? { content_id: contentId } : {}),
+        },
+      },
+    );
+    this.logger.log(`[Media Confirm] Đã xác nhận CONFIRMED cho ${result.modifiedCount} media file (Content ID: ${contentId || 'N/A'})`);
+    return result;
+  }
+
+  @Cron('0 2 * * *', { name: 'cleanup-orphaned-temp-media' })
+  async cleanupOrphanedTempMedia() {
+    try {
+      const cutoffTime = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      const orphanedFiles = await this.mediaFileModel.find({
+        status: MediaStatus.TEMP,
+        created_at: { $lt: cutoffTime },
+      });
+
+      if (orphanedFiles.length === 0) {
+        this.logger.log('[Media Cleanup Cron] Không có file rác TEMP nào quá 24h cần dọn dẹp.');
+        return;
+      }
+
+      this.logger.log(`[Media Cleanup Cron] Bắt đầu dọn dẹp ${orphanedFiles.length} file rác TEMP quá 24h trên Cloudflare R2...`);
+
+      for (const file of orphanedFiles) {
+        try {
+          await this.s3Client.send(
+            new DeleteObjectCommand({
+              Bucket: this.bucketName,
+              Key: file.storage_key,
+            }),
+          );
+          await this.mediaFileModel.findByIdAndDelete(file._id);
+          this.logger.log(`[Media Cleanup Cron] Đã xóa vĩnh viễn file rác R2 & DB: ${file.storage_key}`);
+        } catch (fileErr: unknown) {
+          const msg = fileErr instanceof Error ? fileErr.message : String(fileErr);
+          this.logger.error(`[Media Cleanup Cron Error] Không thể xóa file ${file.storage_key}: ${msg}`);
+        }
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error(`[Media Cleanup Cron Global Error] Lỗi dọn dẹp file rác: ${msg}`);
+    }
   }
 }
