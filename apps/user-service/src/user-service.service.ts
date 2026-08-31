@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
 import { OutboxService, RabbitMQService, ValidateObjectId } from '@libs/common/src';
 
 import { UserProfile, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
@@ -939,18 +940,24 @@ export class UserServiceService implements OnModuleInit {
   }
 
   async updateUserAccountStatus(userId: string, status: string, reason?: string) {
+    const isObjId = Types.ObjectId.isValid(userId);
+    const filter = isObjId
+      ? { $or: [{ _id: new Types.ObjectId(userId) }, { user_id: userId }] }
+      : { user_id: userId };
+
     const profile = await this.userProfileModel.findOneAndUpdate(
-      { user_id: userId },
+      filter,
       { $set: { status } },
       { new: true },
     );
     if (!profile) throw new NotFoundException('Không tìm thấy tài khoản người dùng');
 
+    const matchedUserId = profile.user_id || userId;
     const reasonText = reason ? reason : 'Không có';
-    this.logger.log(`🛡️ Admin đã cập nhật trạng thái tài khoản User [${userId}] -> ${status} (Lý do: ${reasonText})`);
+    this.logger.log(`🛡️ Admin đã cập nhật trạng thái tài khoản User [${matchedUserId}] -> ${status} (Lý do: ${reasonText})`);
     return {
       message: `Cập nhật trạng thái tài khoản thành ${status} thành công`,
-      user_id: userId,
+      user_id: matchedUserId,
       status: profile.status,
       reason,
     };
