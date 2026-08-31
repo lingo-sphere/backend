@@ -1094,13 +1094,13 @@ export class UserServiceService implements OnModuleInit {
     });
 
     return {
-      items,
-      pagination: {
+      meta: {
+        current: page,
+        pageSize: limit,
+        pages: total > 0 ? Math.ceil(total / limit) : 1,
         total,
-        page,
-        limit,
-        totalPages: total > 0 ? Math.ceil(total / limit) : 1,
       },
+      result: items,
     };
   }
 }

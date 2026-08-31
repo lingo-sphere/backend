@@ -20,12 +20,8 @@ export class CourseServiceController {
   }
 
   @Get()
-  async getAllCourses(
-    @Query('category') category?: string,
-    @Query('targetScore') targetScore?: number,
-    @Query('approval_status') approvalStatus?: string,
-  ) {
-    return this.courseServiceService.getAllCourses(category, targetScore, approvalStatus);
+  async getAllCourses(@Query() query: Record<string, unknown>) {
+    return this.courseServiceService.getAllCourses(query);
   }
 
   @Get('teacher/my-courses/:teacherId')

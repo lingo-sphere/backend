@@ -6,7 +6,7 @@ import { CreateRoleDto, UpdateRoleDto } from '@apps/auth-service/src/dto/role.dt
 import { AuthAccount, AuthAccountDocument } from '@apps/auth-service/src/schemas/auth-account.schema';
 import { Permission, PermissionModel } from '@apps/auth-service/src/schemas/permission.schema';
 import { Role, RoleModel } from '@apps/auth-service/src/schemas/role.schema';
-import { RedisService, ValidateObjectId } from '@libs/common/src';
+import { RedisService, ValidateObjectId, paginateWithAqp } from '@libs/common/src';
 
 @Injectable()
 export class RbacService {
@@ -39,10 +39,11 @@ export class RbacService {
     });
   }
 
-  async getAllPermissions(module?: string) {
-    const filter: Record<string, unknown> = {};
-    if (module) filter.module = module.toUpperCase();
-    return this.permissionModel.find(filter).sort({ module: 1, api_path: 1 }).exec();
+  async getAllPermissions(queryString: string | Record<string, unknown> = '') {
+    return paginateWithAqp(this.permissionModel, queryString, {
+      defaultLimit: 10,
+      defaultSort: { module: 1, api_path: 1 },
+    });
   }
 
   @ValidateObjectId()
@@ -99,12 +100,17 @@ export class RbacService {
     });
   }
 
-  async getAllRoles() {
+  async getAllRoles(queryString: string | Record<string, unknown> = '') {
     await this.roleModel.updateMany(
       { created_at: { $exists: false } },
       { $set: { created_at: new Date(), updated_at: new Date() } },
     );
-    return this.roleModel.find().populate('permissions').sort({ created_at: -1 }).exec();
+
+    return paginateWithAqp(this.roleModel, queryString, {
+      defaultLimit: 10,
+      populate: 'permissions',
+      defaultSort: { created_at: -1 },
+    });
   }
 
   @ValidateObjectId()

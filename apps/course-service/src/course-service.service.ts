@@ -13,7 +13,7 @@ import {
   SubmitLessonQuizDto,
   UpdateLessonQuestionDto,
 } from '@apps/course-service/src/dto/lesson-question.dto';
-import { OutboxService, RabbitMQService, RedisService, ValidateObjectId } from '@libs/common/src';
+import { OutboxService, RabbitMQService, RedisService, ValidateObjectId, paginateWithAqp } from '@libs/common/src';
 
 @Injectable()
 export class CourseServiceService {
@@ -102,13 +102,11 @@ export class CourseServiceService {
     return course;
   }
 
-  async getAllCourses(category?: string, targetScore?: number, approvalStatus?: string) {
-    const filter: Record<string, unknown> = {};
-    if (category) filter.category = category;
-    if (targetScore) filter.target_score = { $lte: targetScore };
-    if (approvalStatus) filter.approval_status = approvalStatus;
-
-    return this.courseModel.find(filter).exec();
+  async getAllCourses(query?: Record<string, unknown> | string) {
+    return paginateWithAqp(this.courseModel, query, {
+      defaultLimit: 20,
+      defaultSort: { created_at: -1 },
+    });
   }
 
   async getRecommendedCourses(query: {

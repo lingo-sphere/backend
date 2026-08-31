@@ -10,7 +10,7 @@ import { SocialLoginDto } from '@apps/auth-service/src/dto/social-login.dto';
 import { CreatePermissionDto, UpdatePermissionDto } from '@apps/auth-service/src/dto/permission.dto';
 import { CreateRoleDto, UpdateRoleDto } from '@apps/auth-service/src/dto/role.dto';
 import { LocalAuthGuard, Public, User, IUser } from '@libs/common/src';
-import { Body, Controller, Get, Headers, Ip, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Ip, Param, Post, Query, UseGuards } from '@nestjs/common';
 
 @Controller('auth')
 export class AuthServiceController {
@@ -131,8 +131,8 @@ export class AuthServiceController {
   }
 
   @Get('permissions')
-  async getAllPermissions(@Param('module') module?: string) {
-    return this.rbacService.getAllPermissions(module);
+  async getAllPermissions(@Query() query?: Record<string, unknown>) {
+    return this.rbacService.getAllPermissions(query);
   }
 
   @Get('permissions/:id')
@@ -156,8 +156,8 @@ export class AuthServiceController {
   }
 
   @Get('roles')
-  async getAllRoles() {
-    return this.rbacService.getAllRoles();
+  async getAllRoles(@Query() query?: Record<string, unknown>) {
+    return this.rbacService.getAllRoles(query);
   }
 
   @Get('roles/:id')

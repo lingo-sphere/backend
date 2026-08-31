@@ -17,3 +17,4 @@ export * from '@libs/common/src/outbox/outbox.service';
 export * from '@libs/common/src/outbox/outbox.module';
 export * from '@libs/common/src/logger/better-stack.service';
 export * from '@libs/common/src/logger/better-stack.module';
+export * from '@libs/common/src/utils/pagination.util';

@@ -14,9 +14,9 @@ export class PermissionGatewayController {
 
   @ResponseMessage('Lấy danh sách quyền thành công')
   @Get()
-  async getAllPermissions(@Query('module') module: string, @Headers() headers: Record<string, unknown>) {
-    const query = module ? `?module=${module}` : '';
-    return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/permissions${query}`, undefined, headers as any);
+  async getAllPermissions(@Query() query: Record<string, string>, @Headers() headers: Record<string, unknown>) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/permissions${queryString ? '?' + queryString : ''}`, undefined, headers as any);
   }
 
   @ResponseMessage('Lấy chi tiết quyền thành công')

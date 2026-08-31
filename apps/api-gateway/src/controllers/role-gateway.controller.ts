@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { DatabaseSeederService } from '@apps/api-gateway/src/services/database-seeder.service';
 import { ResponseMessage } from '@libs/common/src';
@@ -18,8 +18,9 @@ export class RoleGatewayController {
 
   @ResponseMessage('Lấy danh sách vai trò thành công')
   @Get()
-  async getAllRoles(@Headers() headers: Record<string, unknown>) {
-    return this.apiGatewayService.forwardRequest('auth', 'GET', '/auth/roles', undefined, headers as any);
+  async getAllRoles(@Query() query: Record<string, string>, @Headers() headers: Record<string, unknown>) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/roles${queryString ? '?' + queryString : ''}`, undefined, headers as any);
   }
 
   @ResponseMessage('Lấy chi tiết vai trò thành công')
