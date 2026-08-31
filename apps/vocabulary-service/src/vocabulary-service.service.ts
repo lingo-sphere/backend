@@ -229,11 +229,11 @@ export class VocabularyServiceService {
   }
 
   async getAllGrammarPoints(grammarType?: string, cefrLevel?: string, isFeatured?: boolean) {
-    const filter: Record<string, unknown> = { status: 'ACTIVE' };
-    if (grammarType) filter.grammar_type = grammarType;
+    const filter: Record<string, unknown> = { is_published: true };
+    if (grammarType) filter.category = grammarType;
     if (cefrLevel) filter.cefr_level = cefrLevel;
     if (isFeatured !== undefined) filter.is_featured = isFeatured;
-    return this.grammarModel.find(filter).sort({ display_order: 1 }).exec();
+    return this.grammarModel.find(filter).sort({ toeic_relevance: -1 }).exec();
   }
 
   @ValidateObjectId()

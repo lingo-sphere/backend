@@ -370,6 +370,7 @@ export const API_GATEWAY_CONFIG = () => ({
     courseUri: process.env.MONGODB_URI_COURSE,
     vocabUri: process.env.MONGODB_URI_VOCABULARY,
     examUri: process.env.MONGODB_URI_EXAM,
+    practiceUri: process.env.MONGODB_URI_PRACTICE,
   },
 });
 
