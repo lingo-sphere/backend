@@ -9,6 +9,7 @@ import { TrackBehaviorDto } from '@apps/user-service/src/dto/track-behavior.dto'
 import { CreateAchievementDto } from '@apps/user-service/src/dto/create-achievement.dto';
 import { CreateSubscriptionPlanDto } from '@apps/user-service/src/dto/subscription-plan.dto';
 import { CancelSubscriptionDto, SubscribePlanDto } from '@apps/user-service/src/dto/user-subscription.dto';
+import { CreatePaymentOrderDto, SePayWebhookDto } from '@apps/user-service/src/dto/payment-order.dto';
 import { SetDailyGoalDto } from '@apps/user-service/src/dto/user-daily-goal.dto';
 import { CreateUserNoteDto, UpdateUserNoteDto } from '@apps/user-service/src/dto/user-note.dto';
 
@@ -93,6 +94,37 @@ export class UserServiceController {
   @Get('subscriptions/plans')
   async getSubscriptionPlans() {
     return this.userServiceService.getAllSubscriptionPlans();
+  }
+
+  @Post('subscriptions/:userId/orders')
+  async createPaymentOrder(@Param('userId') userId: string, @Body() dto: CreatePaymentOrderDto) {
+    return this.userServiceService.createPaymentOrder(userId, dto);
+  }
+
+  @Get('subscriptions/orders/:orderCode/status')
+  async getPaymentOrderStatus(@Param('orderCode') orderCode: string) {
+    return this.userServiceService.getPaymentOrderStatus(orderCode);
+  }
+
+  @Post('subscriptions/orders/:orderCode/simulate')
+  async simulatePaymentOrder(@Param('orderCode') orderCode: string) {
+    return this.userServiceService.simulatePaymentOrder(orderCode);
+  }
+
+  @Post('subscriptions/sepay-webhook')
+  async handleSubscriptionSepayWebhook(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() payload: SePayWebhookDto,
+  ) {
+    return this.userServiceService.handleSePayWebhook(authHeader, payload);
+  }
+
+  @Post('payments/sepay-webhook')
+  async handlePaymentsSepayWebhook(
+    @Headers('authorization') authHeader: string | undefined,
+    @Body() payload: SePayWebhookDto,
+  ) {
+    return this.userServiceService.handleSePayWebhook(authHeader, payload);
   }
 
   @Post('subscriptions/:userId/subscribe')

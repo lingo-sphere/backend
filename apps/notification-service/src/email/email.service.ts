@@ -79,7 +79,6 @@ export class EmailService {
       this.logger.error(`❌ [Email Error] Gửi mail thất bại tới [${options.to}]: ${msg}`);
       return false;
     }
-
   }
 
   async sendWelcomeEmail(email: string, fullName: string, appUrl?: string): Promise<boolean> {
@@ -127,6 +126,31 @@ export class EmailService {
         otp,
         reset_url: resetUrl,
         expire_minutes: expireMinutes,
+      },
+    });
+  }
+
+  async sendPaymentSuccessEmail(
+    email: string,
+    fullName: string,
+    planName?: string,
+    amount?: number,
+    billingCycle?: string,
+    expiresAt?: string,
+    appUrl?: string,
+  ): Promise<boolean> {
+    return this.sendMail({
+      to: email,
+      subject: '👑 Xác nhận thanh toán & Kích hoạt gói LingoSphere Premium thành công',
+      templateName: 'payment-success',
+      context: {
+        email,
+        full_name: fullName,
+        plan_name: planName || 'LingoSphere Premium VIP',
+        amount: amount || 499000,
+        billing_cycle: billingCycle || '1 Năm',
+        expires_at: expiresAt,
+        app_url: appUrl || 'http://localhost:5174/home',
       },
     });
   }

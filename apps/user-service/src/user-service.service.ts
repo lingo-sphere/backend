@@ -8,6 +8,7 @@ import { TrackBehaviorDto } from '@apps/user-service/src/dto/track-behavior.dto'
 import { CreateAchievementDto } from '@apps/user-service/src/dto/create-achievement.dto';
 import { CreateSubscriptionPlanDto } from '@apps/user-service/src/dto/subscription-plan.dto';
 import { CancelSubscriptionDto, SubscribePlanDto } from '@apps/user-service/src/dto/user-subscription.dto';
+import { CreatePaymentOrderDto, SePayWebhookDto } from '@apps/user-service/src/dto/payment-order.dto';
 import { SetDailyGoalDto } from '@apps/user-service/src/dto/user-daily-goal.dto';
 import { CreateUserNoteDto, UpdateUserNoteDto } from '@apps/user-service/src/dto/user-note.dto';
 
@@ -227,6 +228,22 @@ export class UserServiceService implements OnModuleInit {
 
   subscribePlan(userId: string, dto: SubscribePlanDto) {
     return this.subscriptionService.subscribePlan(userId, dto);
+  }
+
+  createPaymentOrder(userId: string, dto: CreatePaymentOrderDto) {
+    return this.subscriptionService.createPaymentOrder(userId, dto);
+  }
+
+  getPaymentOrderStatus(orderCode: string) {
+    return this.subscriptionService.getPaymentOrderStatus(orderCode);
+  }
+
+  simulatePaymentOrder(orderCode: string) {
+    return this.subscriptionService.simulatePaymentOrder(orderCode);
+  }
+
+  handleSePayWebhook(authHeader: string | undefined, payload: SePayWebhookDto) {
+    return this.subscriptionService.handleSePayWebhook(authHeader, payload);
   }
 
   getUserSubscription(userId: string) {

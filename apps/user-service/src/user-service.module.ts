@@ -27,6 +27,7 @@ import { UserSubscription, UserSubscriptionSchema } from '@apps/user-service/src
 import { SubscriptionHistory, SubscriptionHistorySchema } from '@apps/user-service/src/schemas/subscription-history.schema';
 import { SubscriptionEvent, SubscriptionEventSchema } from '@apps/user-service/src/schemas/subscription-event.schema';
 import { UserNote, UserNoteSchema } from '@apps/user-service/src/schemas/user-note.schema';
+import { PaymentOrder, PaymentOrderSchema } from '@apps/user-service/src/schemas/payment-order.schema';
 
 @Module({
   imports: [
@@ -56,6 +57,7 @@ import { UserNote, UserNoteSchema } from '@apps/user-service/src/schemas/user-no
       { name: SubscriptionHistory.name, schema: SubscriptionHistorySchema },
       { name: SubscriptionEvent.name, schema: SubscriptionEventSchema },
       { name: UserNote.name, schema: UserNoteSchema },
+      { name: PaymentOrder.name, schema: PaymentOrderSchema },
     ]),
     RedisModule,
     RabbitMQModule,

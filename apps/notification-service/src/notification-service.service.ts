@@ -33,6 +33,11 @@ export interface NotificationEventData {
   reading_scaled_score?: number;
   streak_days?: number;
   due_count?: number;
+  plan_slug?: string;
+  plan_name?: string;
+  billing_cycle?: string;
+  amount?: number;
+  expires_at?: string;
 }
 
 @Injectable()
@@ -73,6 +78,11 @@ export class NotificationServiceService implements OnModuleInit {
 
           case 'FORGOT_PASSWORD':
             await this.handleForgotPassword(data);
+            break;
+
+          case 'PAYMENT_SUCCESS':
+          case 'SUBSCRIPTION_ACTIVATED':
+            await this.handlePaymentSuccess(data);
             break;
 
           case 'LESSON_COMPLETED':
@@ -205,6 +215,45 @@ export class NotificationServiceService implements OnModuleInit {
       source_service: 'USER',
       priority: 'HIGH',
     });
+  }
+
+  private async handlePaymentSuccess(data: NotificationEventData) {
+    if (data.email) {
+      await this.emailService.sendPaymentSuccessEmail(
+        data.email,
+        data.full_name || 'Học Viên',
+        data.plan_name,
+        data.amount,
+        data.billing_cycle,
+        data.expires_at,
+        data.app_url,
+      );
+    }
+
+    if (data.user_id) {
+      const cycleName = data.billing_cycle === 'MONTHLY' ? '1 tháng'
+        : data.billing_cycle === 'QUARTERLY' ? '3 tháng'
+        : data.billing_cycle === 'YEARLY' ? '1 năm'
+        : 'Trọn đời';
+
+      await this.createNotification({
+        recipient_id: data.user_id,
+        notification_type: 'PAYMENT_SUCCESS',
+        notification_category: NotificationCategory.SUBSCRIPTION,
+        title: '👑 Kích hoạt gói LingoSphere Premium thành công!',
+        title_vi: '👑 Kích hoạt gói LingoSphere Premium thành công!',
+        content: `Chúc mừng bạn đã nâng cấp thành công gói Premium (${cycleName}). Toàn bộ khóa học, đề thi TOEIC và quyền lợi AI đã được mở khóa!`,
+        content_vi: `Chúc mừng bạn đã nâng cấp thành công gói Premium (${cycleName}). Toàn bộ khóa học, đề thi TOEIC và quyền lợi AI đã được mở khóa!`,
+        priority: 'HIGH',
+        data: {
+          plan_slug: data.plan_slug,
+          billing_cycle: data.billing_cycle,
+          amount: data.amount,
+          expires_at: data.expires_at,
+        },
+        source_service: 'USER',
+      });
+    }
   }
 
   async createNotification(dto: CreateNotificationDto) {

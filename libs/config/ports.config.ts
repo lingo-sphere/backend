@@ -60,6 +60,13 @@ export const USER_SERVICE_CONFIG = () => ({
   mongo: {
     uri: process.env.MONGODB_URI_USER,
   },
+  sepay: {
+    apiKey: process.env.SEPAY_API_KEY,
+    accountNumber: process.env.SEPAY_ACCOUNT_NUMBER,
+    accountName: process.env.SEPAY_ACCOUNT_NAME,
+    bankCode: process.env.SEPAY_BANK_CODE,
+    bankName: process.env.SEPAY_BANK_NAME,
+  },
   redis: {
     url: process.env.REDIS_URL,
   },

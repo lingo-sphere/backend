@@ -58,7 +58,14 @@ export class RolesGuard implements CanActivate {
         const targetRoutePath = request.route?.path;
         const targetPath = request.path || targetRoutePath;
 
-        if (targetPath?.startsWith('/auth')) {
+        if (
+          targetPath?.startsWith('/auth') ||
+          targetPath?.startsWith('/users/subscriptions/orders') ||
+          targetPath?.startsWith('/users/subscriptions/subscribe') ||
+          targetPath?.startsWith('/users/subscriptions/my') ||
+          targetPath?.startsWith('/users/subscriptions/cancel') ||
+          targetPath?.startsWith('/users/subscriptions/history')
+        ) {
           return true;
         }
 

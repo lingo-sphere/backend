@@ -1,4 +1,5 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService, RedisService } from '@libs/common/src';
 import { SubscriptionPlan, SubscriptionPlanModel } from '@apps/user-service/src/schemas/subscription-plan.schema';
@@ -6,8 +7,10 @@ import { UserSubscription, UserSubscriptionModel } from '@apps/user-service/src/
 import { SubscriptionHistory, SubscriptionHistoryModel } from '@apps/user-service/src/schemas/subscription-history.schema';
 import { SubscriptionEvent, SubscriptionEventModel } from '@apps/user-service/src/schemas/subscription-event.schema';
 import { UserProfile, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
+import { PaymentOrder, PaymentOrderModel, PaymentOrderStatus } from '@apps/user-service/src/schemas/payment-order.schema';
 import { CreateSubscriptionPlanDto } from '@apps/user-service/src/dto/subscription-plan.dto';
 import { CancelSubscriptionDto, SubscribePlanDto } from '@apps/user-service/src/dto/user-subscription.dto';
+import { CreatePaymentOrderDto, SePayWebhookDto } from '@apps/user-service/src/dto/payment-order.dto';
 
 @Injectable()
 export class UserSubscriptionService {
@@ -19,6 +22,8 @@ export class UserSubscriptionService {
     @InjectModel(SubscriptionHistory.name) private readonly subscriptionHistoryModel: SubscriptionHistoryModel,
     @InjectModel(SubscriptionEvent.name) private readonly subscriptionEventModel: SubscriptionEventModel,
     @InjectModel(UserProfile.name) private readonly userProfileModel: UserProfileModel,
+    @InjectModel(PaymentOrder.name) private readonly paymentOrderModel: PaymentOrderModel,
+    private readonly configService: ConfigService,
     private readonly redisService: RedisService,
     private readonly outboxService: OutboxService,
   ) {}
@@ -285,12 +290,188 @@ export class UserSubscriptionService {
       timestamp: new Date().toISOString(),
     });
 
+    const userProfile = await this.userProfileModel.findOne({ user_id: userId });
+
+    await this.outboxService.createEvent('notification_queue', 'PAYMENT_SUCCESS', {
+      event: 'PAYMENT_SUCCESS',
+      user_id: userId,
+      email: userProfile?.email,
+      full_name: userProfile?.full_name || 'Học viên',
+      plan_slug: plan.slug,
+      plan_name: plan.name_vi,
+      billing_cycle,
+      amount: price,
+      expires_at: expiresAt.toISOString(),
+      timestamp: new Date().toISOString(),
+    });
+
     return {
       success: true,
       message: 'Kích hoạt thành công gói LingoSphere Premium!',
       subscription,
       expires_at: expiresAt,
       plan,
+    };
+  }
+
+  async createPaymentOrder(userId: string, dto: CreatePaymentOrderDto) {
+    const billingCycle = dto.billing_cycle || 'YEARLY';
+    let price = 499000;
+    if (billingCycle === 'MONTHLY') price = 79000;
+    else if (billingCycle === 'QUARTERLY') price = 169000;
+    else if (billingCycle === 'YEARLY') price = 499000;
+    else if (billingCycle === 'LIFETIME') price = 1849000;
+
+    const randomSuffix = Math.floor(1000 + Math.random() * 9000).toString();
+    const orderCode = `LS${randomSuffix}`;
+
+    const bankName = this.configService.get<string>('sepay.bankName') || '';
+    const bankCode = this.configService.get<string>('sepay.bankCode') || '';
+    const accountNumber = this.configService.get<string>('sepay.accountNumber') || '';
+    const accountName = this.configService.get<string>('sepay.accountName') || '';
+
+    const bankInfo = {
+      bank_name: bankName,
+      bank_code: bankCode,
+      account_number: accountNumber,
+      account_name: accountName,
+    };
+
+    const qrUrl = `https://img.vietqr.io/image/${bankCode}-${accountNumber}-compact2.png?amount=${price}&addInfo=${orderCode}&accountName=${encodeURIComponent(accountName)}`;
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+    const order = await this.paymentOrderModel.create({
+      order_code: orderCode,
+      user_id: userId,
+      plan_slug: dto.plan_slug || 'premium',
+      billing_cycle: billingCycle,
+      amount: price,
+      status: PaymentOrderStatus.PENDING,
+      qr_url: qrUrl,
+      bank_info: bankInfo,
+      expires_at: expiresAt,
+    });
+
+    await this.redisService.set(`order:pending:${orderCode}`, {
+      order_code: orderCode,
+      user_id: userId,
+      amount: price,
+      billing_cycle: billingCycle,
+    }, 900);
+
+    return {
+      order_code: order.order_code,
+      amount: order.amount,
+      billing_cycle: order.billing_cycle,
+      qr_url: order.qr_url,
+      bank_info: order.bank_info,
+      expires_at: order.expires_at,
+    };
+  }
+
+  async getPaymentOrderStatus(orderCode: string) {
+    const order = await this.paymentOrderModel.findOne({ order_code: orderCode.toUpperCase() });
+    if (!order) {
+      throw new NotFoundException(`Không tìm thấy đơn hàng ${orderCode}`);
+    }
+
+    if (order.status === PaymentOrderStatus.PENDING && order.expires_at && order.expires_at.getTime() < Date.now()) {
+      order.status = PaymentOrderStatus.EXPIRED;
+      await order.save();
+    }
+
+    return {
+      order_code: order.order_code,
+      status: order.status,
+      amount: order.amount,
+      billing_cycle: order.billing_cycle,
+      paid_at: order.paid_at,
+    };
+  }
+
+  async simulatePaymentOrder(orderCode: string) {
+    const order = await this.paymentOrderModel.findOne({ order_code: orderCode.toUpperCase() });
+    if (!order) {
+      throw new NotFoundException(`Không tìm thấy đơn hàng ${orderCode}`);
+    }
+
+    if (order.status === PaymentOrderStatus.PAID) {
+      return { success: true, message: 'Đơn hàng đã được thanh toán', order_code: order.order_code };
+    }
+
+    order.status = PaymentOrderStatus.PAID;
+    order.paid_at = new Date();
+    order.transaction_id = `TEST_${Date.now()}`;
+    await order.save();
+
+    await this.subscribePlan(order.user_id, {
+      plan_slug: order.plan_slug,
+      billing_cycle: order.billing_cycle,
+      payment_method: 'TEST_MODE',
+      payment_id: order.transaction_id,
+    });
+
+    await this.redisService.set(`order:status:${order.order_code}`, 'PAID', 86400);
+
+    return {
+      success: true,
+      message: 'Mô phỏng thanh toán thành công và đã kích hoạt VIP',
+      order_code: order.order_code,
+    };
+  }
+
+  async handleSePayWebhook(authHeader: string | undefined, payload: SePayWebhookDto) {
+    const configuredApiKey = this.configService.get<string>('sepay.apiKey');
+    if (authHeader) {
+      const token = authHeader.replace(/^Apikey\s+/i, '').trim();
+      if (token !== configuredApiKey && authHeader !== configuredApiKey) {
+        throw new UnauthorizedException('API Key xác thực SePay không hợp lệ');
+      }
+    }
+
+    if (!payload || !payload.content) {
+      throw new BadRequestException('Payload Webhook không hợp lệ');
+    }
+
+    const content = payload.content.toUpperCase();
+    const match = content.match(/LS[A-Z0-9]{4,8}/i);
+    if (!match) {
+      this.logger.warn(`Webhook nhận được giao dịch không chứa mã đơn: "${payload.content}"`);
+      return { success: false, message: 'Giao dịch không chứa mã đơn hàng LingoSphere' };
+    }
+
+    const orderCode = match[0].toUpperCase();
+    const order = await this.paymentOrderModel.findOne({ order_code: orderCode });
+
+    if (!order) {
+      this.logger.warn(`Không tìm thấy đơn hàng ${orderCode} trong hệ thống`);
+      return { success: false, message: `Không tìm thấy đơn hàng ${orderCode}` };
+    }
+
+    if (order.status === PaymentOrderStatus.PAID) {
+      return { success: true, message: 'Đơn hàng đã được thanh toán trước đó', order_code: orderCode };
+    }
+
+    order.status = PaymentOrderStatus.PAID;
+    order.paid_at = new Date();
+    order.transaction_id = String(payload.id || payload.referenceCode || Date.now());
+    order.raw_payload = payload as unknown as Record<string, unknown>;
+    await order.save();
+
+    await this.subscribePlan(order.user_id, {
+      plan_slug: order.plan_slug,
+      billing_cycle: order.billing_cycle,
+      payment_method: 'SEPAY_VIETQR',
+      payment_id: String(payload.id || payload.referenceCode || Date.now()),
+    });
+
+    await this.redisService.set(`order:status:${orderCode}`, 'PAID', 86400);
+    this.logger.log(`🎉 Kích hoạt VIP thành công cho User ${order.user_id} qua SePay Webhook đơn ${orderCode}`);
+
+    return {
+      success: true,
+      message: 'Xác thực thanh toán và kích hoạt VIP thành công',
+      order_code: orderCode,
     };
   }
 

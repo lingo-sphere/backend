@@ -132,6 +132,33 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'POST', '/users/subscriptions/plans', body, headers);
   }
 
+  @ResponseMessage('Tạo đơn hàng thanh toán gói dịch vụ thành công')
+  @Post('subscriptions/orders')
+  async createPaymentOrder(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('user', 'POST', `/users/subscriptions/${user.user_id}/orders`, body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Kiểm tra trạng thái đơn hàng thanh toán thành công')
+  @Get('subscriptions/orders/:orderCode/status')
+  async getPaymentOrderStatus(@Param('orderCode') orderCode: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('user', 'GET', `/users/subscriptions/orders/${orderCode}/status`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Mô phỏng thanh toán thành công')
+  @Post('subscriptions/orders/:orderCode/simulate')
+  async simulatePaymentOrder(@Param('orderCode') orderCode: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('user', 'POST', `/users/subscriptions/orders/${orderCode}/simulate`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Xử lý SePay Webhook thành công')
+  @Post('subscriptions/sepay-webhook')
+  async handleSepayWebhook(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('user', 'POST', '/users/subscriptions/sepay-webhook', body, headers);
+  }
+
   @ResponseMessage('Đăng ký gói dịch vụ thành công')
   @Post('subscriptions/subscribe')
   async subscribePlan(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
