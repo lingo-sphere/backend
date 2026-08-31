@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
@@ -20,7 +20,7 @@ import { VideoTranscoderService } from '@apps/media-service/src/video-transcoder
 import { ValidateObjectId } from '@libs/common/src';
 
 @Injectable()
-export class MediaServiceService {
+export class MediaServiceService implements OnApplicationBootstrap {
   private readonly logger = new Logger(MediaServiceService.name);
   private readonly s3Client: S3Client;
   private readonly bucketName: string;
@@ -52,6 +52,14 @@ export class MediaServiceService {
         accessKeyId,
         secretAccessKey,
       },
+    });
+  }
+
+  async onApplicationBootstrap() {
+    this.logger.log('[Media Cleanup Startup] Media Service khởi động -> Bắt đầu quét và dọn dẹp file TEMP quá 24h trên Cloudflare R2...');
+    this.cleanupOrphanedTempMedia().catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error(`[Media Cleanup Startup Error] Lỗi dọn dẹp lúc khởi động: ${msg}`);
     });
   }
 
