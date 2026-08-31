@@ -532,12 +532,16 @@ export class AuthServiceService {
     const { old_password, new_password } = dto;
     const account = await this.authAccountModel.findOne({ user_id: userId });
     if (!account) {
-      throw new UnauthorizedException('User not found');
+      throw new UnauthorizedException('Không tìm thấy tài khoản người dùng');
     }
 
     const isMatch = await bcrypt.compare(old_password, account.password_hash);
     if (!isMatch) {
-      throw new UnauthorizedException('Incorrect old password');
+      throw new UnauthorizedException('Mật khẩu hiện tại không chính xác');
+    }
+
+    if (old_password === new_password) {
+      throw new BadRequestException('Mật khẩu mới không được trùng với mật khẩu hiện tại');
     }
 
     account.password_hash = await bcrypt.hash(new_password, 10);
