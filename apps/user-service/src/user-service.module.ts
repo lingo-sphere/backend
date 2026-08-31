@@ -3,6 +3,11 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { UserServiceController } from '@apps/user-service/src/user-service.controller';
 import { UserServiceService } from '@apps/user-service/src/user-service.service';
+import { UserProfileService } from '@apps/user-service/src/services/user-profile.service';
+import { UserGamificationService } from '@apps/user-service/src/services/user-gamification.service';
+import { UserAchievementService } from '@apps/user-service/src/services/user-achievement.service';
+import { UserSubscriptionService } from '@apps/user-service/src/services/user-subscription.service';
+import { UserNoteService } from '@apps/user-service/src/services/user-note.service';
 import { configOptions } from '@libs/config/configuration';
 import { USER_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -58,6 +63,11 @@ import { UserNote, UserNoteSchema } from '@apps/user-service/src/schemas/user-no
   ],
   controllers: [UserServiceController],
   providers: [
+    UserProfileService,
+    UserGamificationService,
+    UserAchievementService,
+    UserSubscriptionService,
+    UserNoteService,
     UserServiceService,
     ConfigService,
     {
@@ -66,6 +76,13 @@ import { UserNote, UserNoteSchema } from '@apps/user-service/src/schemas/user-no
       inject: [ConfigService],
     },
   ],
-  exports: [UserServiceService],
+  exports: [
+    UserProfileService,
+    UserGamificationService,
+    UserAchievementService,
+    UserSubscriptionService,
+    UserNoteService,
+    UserServiceService,
+  ],
 })
 export class UserServiceModule {}

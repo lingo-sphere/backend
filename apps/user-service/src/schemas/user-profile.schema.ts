@@ -64,6 +64,12 @@ export class UserProfile {
   @Prop({ required: false, default: 'free', index: true })
   current_plan_slug: string;
 
+  @Prop({ required: false, index: true })
+  subscription_expires_at?: Date;
+
+  @Prop({ required: false })
+  subscription_plan?: string;
+
   @Prop({ default: false })
   isDeleted?: boolean;
 
