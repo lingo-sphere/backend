@@ -23,11 +23,15 @@ export class RolesGuard implements CanActivate {
       context.getClass(),
     ]);
 
+    if (isPublic) {
+      return true;
+    }
+
     const request = context.switchToHttp().getRequest();
     const { user } = request;
 
     if (!user) {
-      return isPublic === true;
+      return false;
     }
 
     if (user.role === 'ADMIN' || user.email === 'admin@gmail.com') {
