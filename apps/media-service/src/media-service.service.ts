@@ -80,7 +80,8 @@ export class MediaServiceService {
     const ownerType = media_owner_type ? media_owner_type : (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
     const contentType = customContentType ? customContentType : this.detectContentType(file.mimetype);
     const sanitizedFilename = file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
-    const storageKey = `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}_${sanitizedFilename}`;
+    const folder = dto?.folder ? dto.folder.replace(/^\/+|\/+$/g, '') : `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}`;
+    const storageKey = `${folder}/${sanitizedFilename}`;
 
     const command = new PutObjectCommand({
       Bucket: this.bucketName,
@@ -221,7 +222,8 @@ export class MediaServiceService {
 
     const ownerType = media_owner_type ? media_owner_type : (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
     const sanitizedFilename = filename.replace(/[^a-zA-Z0-9.-]/g, '_');
-    const storageKey = `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}_${sanitizedFilename}`;
+    const folder = dto?.folder ? dto.folder.replace(/^\/+|\/+$/g, '') : `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}`;
+    const storageKey = `${folder}/${sanitizedFilename}`;
 
     const command = new PutObjectCommand({
       Bucket: this.bucketName,

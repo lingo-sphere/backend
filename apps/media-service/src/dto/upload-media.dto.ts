@@ -33,9 +33,16 @@ export class UploadMediaDto {
   @IsOptional()
   @IsString()
   source_context?: string;
+
+  @IsOptional()
+  @IsString()
+  folder?: string;
 }
 
 export class PresignedUploadDto {
+  @IsOptional()
+  @IsString()
+  folder?: string;
   @IsString({ message: 'Tên file phải là chuỗi ký tự' })
   @IsNotEmpty({ message: 'Tên file không được để trống' })
   filename: string;
