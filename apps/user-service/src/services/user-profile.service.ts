@@ -127,8 +127,22 @@ export class UserProfileService {
       settings = await this.userSettingModel.create({ user_id: userId });
     }
 
+    const isPremium = profile?.is_premium || !!subscription;
+    const expiresAt = profile?.subscription_expires_at || subscription?.expires_at;
+    const plan = profile?.subscription_plan || subscription?.billing_cycle;
+
+    const profileObj = profile ? (typeof (profile as any).toObject === 'function' ? (profile as any).toObject() : profile) : {};
+
     return {
-      profile,
+      profile: {
+        ...profileObj,
+        is_premium: isPremium,
+        subscription_expires_at: expiresAt,
+        subscription_plan: plan,
+      },
+      is_premium: isPremium,
+      subscription_expires_at: expiresAt,
+      subscription_plan: plan,
       gamification,
       settings,
       subscription,
