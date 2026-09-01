@@ -28,6 +28,7 @@ import {
   deleteR2Objects,
   extractR2StorageKey,
   paginateWithAqp,
+  OutboxService,
 } from '@libs/common/src';
 
 @Injectable()
@@ -48,6 +49,7 @@ export class CourseService {
     @InjectModel(CourseEnrollment.name) private readonly enrollmentModel: CourseEnrollmentModel,
     private readonly redisService: RedisService,
     private readonly configService: ConfigService,
+    private readonly outboxService: OutboxService,
   ) {
     this.r2Context = createR2Client(this.configService);
   }
@@ -604,9 +606,31 @@ export class CourseService {
         status: 'ACTIVE',
         enrolled_at: new Date(),
       });
-      await this.courseModel.findByIdAndUpdate(primaryId, { $inc: { students_count: 1 } });
+      const course = await this.courseModel.findByIdAndUpdate(primaryId, { $inc: { students_count: 1 } });
+
+      try {
+        await this.outboxService.createEvent('notification_queue', 'COURSE_ENROLLED', {
+          event: 'COURSE_ENROLLED',
+          user_id: userId,
+          course_id: primaryId,
+          course_title: course?.title || 'Khóa học LingoSphere',
+          enrolled_at: new Date().toISOString(),
+        });
+      } catch (err: unknown) {
+        this.logger.warn(`[Outbox] Không thể ghi nhận sự kiện COURSE_ENROLLED: ${(err as Error)?.message}`);
+      }
     }
     return enrollment;
+  }
+
+  async unenrollCourse(userId: string, courseId: string) {
+    if (!userId || userId === 'guest_user') {
+      throw new UnauthorizedException('Vui lòng đăng nhập');
+    }
+    const { allIds, primaryId } = await this.resolveCourseIdentifiers(courseId);
+    await this.enrollmentModel.deleteMany({ user_id: userId, course_id: { $in: allIds } });
+    await this.courseModel.findByIdAndUpdate(primaryId, { $inc: { students_count: -1 } });
+    return { success: true, message: 'Đã hủy ghi danh khóa học thành công' };
   }
 
   async getMyEnrolledCourses(userId: string) {

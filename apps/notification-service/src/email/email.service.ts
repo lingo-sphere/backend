@@ -182,4 +182,27 @@ export class EmailService {
       },
     });
   }
+
+  async sendCoursePurchaseSuccessEmail(
+    email: string,
+    fullName: string,
+    orderCode: string,
+    courseNames: string,
+    amount: number,
+    appUrl?: string,
+  ): Promise<boolean> {
+    return this.sendMail({
+      to: email,
+      subject: `🎓 [LingoSphere] Xác nhận thanh toán & Kích hoạt Khóa học thành công - Đơn hàng #${orderCode}`,
+      templateName: 'course-purchase-success',
+      context: {
+        email,
+        full_name: fullName || 'Học viên',
+        order_code: orderCode,
+        course_names: courseNames || 'Khóa học LingoSphere',
+        amount: amount || 0,
+        app_url: appUrl || 'http://localhost:5174/courses',
+      },
+    });
+  }
 }

@@ -426,7 +426,20 @@ export class UserSubscriptionService {
     order.transaction_id = `TEST_${Date.now()}`;
     await order.save();
 
-    if (order.order_type !== 'COURSE') {
+    if (order.order_type === 'COURSE' || (Array.isArray(order.course_ids) && order.course_ids.length > 0)) {
+      const userProfile = await this.userProfileModel.findOne({ user_id: order.user_id });
+      await this.outboxService.createEvent('notification_queue', 'COURSE_PURCHASE_SUCCESS', {
+        event: 'COURSE_PURCHASE_SUCCESS',
+        user_id: order.user_id,
+        email: userProfile?.email,
+        full_name: userProfile?.full_name || 'Học viên',
+        order_code: order.order_code,
+        amount: order.amount,
+        course_ids: order.course_ids,
+        course_names: 'Khóa học LingoSphere',
+        app_url: this.configService.get<string>('app.frontendUrl') || 'http://localhost:5174',
+      });
+    } else {
       await this.subscribePlan(order.user_id, {
         plan_slug: order.plan_slug,
         billing_cycle: order.billing_cycle,
@@ -484,19 +497,34 @@ export class UserSubscriptionService {
     order.raw_payload = payload as unknown as Record<string, unknown>;
     await order.save();
 
-    await this.subscribePlan(order.user_id, {
-      plan_slug: order.plan_slug,
-      billing_cycle: order.billing_cycle,
-      payment_method: 'SEPAY_VIETQR',
-      payment_id: String(payload.id || payload.referenceCode || Date.now()),
-    });
+    if (order.order_type === 'COURSE' || (Array.isArray(order.course_ids) && order.course_ids.length > 0)) {
+      const userProfile = await this.userProfileModel.findOne({ user_id: order.user_id });
+      await this.outboxService.createEvent('notification_queue', 'COURSE_PURCHASE_SUCCESS', {
+        event: 'COURSE_PURCHASE_SUCCESS',
+        user_id: order.user_id,
+        email: userProfile?.email,
+        full_name: userProfile?.full_name || 'Học viên',
+        order_code: order.order_code,
+        amount: order.amount,
+        course_ids: order.course_ids,
+        course_names: 'Khóa học LingoSphere',
+        app_url: this.configService.get<string>('app.frontendUrl') || 'http://localhost:5174',
+      });
+    } else {
+      await this.subscribePlan(order.user_id, {
+        plan_slug: order.plan_slug,
+        billing_cycle: order.billing_cycle,
+        payment_method: 'SEPAY_VIETQR',
+        payment_id: String(payload.id || payload.referenceCode || Date.now()),
+      });
+    }
 
     await this.redisService.set(`order:status:${orderCode}`, 'PAID', 86400);
-    this.logger.log(`🎉 Kích hoạt VIP thành công cho User ${order.user_id} qua SePay Webhook đơn ${orderCode}`);
+    this.logger.log(`🎉 Xác thực thanh toán thành công cho User ${order.user_id} qua SePay Webhook đơn ${orderCode}`);
 
     return {
       success: true,
-      message: 'Xác thực thanh toán và kích hoạt VIP thành công',
+      message: 'Xác thực thanh toán thành công',
       order_code: orderCode,
     };
   }

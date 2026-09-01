@@ -308,6 +308,22 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/${courseId}/enroll`, undefined, customHeaders);
   }
 
+  @ResponseMessage('Hủy ghi danh khóa học thành công')
+  @Delete(':courseId/enroll')
+  async unenrollCourse(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/${courseId}/enroll`, undefined, customHeaders);
+  }
+
   @ResponseMessage('Lấy danh sách khóa học đã đăng ký thành công')
   @Get('my/enrolled')
   async getMyEnrolledCourses(

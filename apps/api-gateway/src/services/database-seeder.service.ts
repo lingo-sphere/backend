@@ -13,7 +13,6 @@ import {
   INIT_ACCOUNTS,
   INIT_USER_PROFILES,
   INIT_GAMIFICATIONS,
-  INIT_COURSES,
   INIT_TOPICS,
   INIT_LEXICAL_ITEMS,
   INIT_FLASHCARD_DECKS,
@@ -43,17 +42,15 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
   async verifyAndSeedDatabases() {
     const authUri = this.configService.getOrThrow<string>('mongo.authUri');
     const userUri = this.configService.getOrThrow<string>('mongo.userUri');
-    const courseUri = this.configService.getOrThrow<string>('mongo.courseUri');
     const vocabUri = this.configService.getOrThrow<string>('mongo.vocabUri');
     const examUri = this.configService.getOrThrow<string>('mongo.examUri');
     const practiceUri = this.configService.getOrThrow<string>('mongo.practiceUri');
 
     this.logger.log('🔍 [DatabaseSeeder] Đang kiểm tra tính toàn vẹn dữ liệu trên toàn bộ Microservices...');
 
-    const [authConn, userConn, courseConn, vocabConn, examConn, practiceConn] = await Promise.all([
+    const [authConn, userConn, vocabConn, examConn, practiceConn] = await Promise.all([
       mongoose.createConnection(authUri).asPromise(),
       mongoose.createConnection(userUri).asPromise(),
-      mongoose.createConnection(courseUri).asPromise(),
       mongoose.createConnection(vocabUri).asPromise(),
       mongoose.createConnection(examUri).asPromise(),
       mongoose.createConnection(practiceUri).asPromise(),
@@ -66,7 +63,6 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
         roleCount,
         profileCount,
         gamifyCount,
-        courseCount,
         lexicalCount,
         topicCount,
         ipaCount,
@@ -82,7 +78,6 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
         authConn.collection('roles').countDocuments(),
         userConn.collection('user_profiles').countDocuments(),
         userConn.collection('gamifications').countDocuments(),
-        courseConn.collection('courses').countDocuments(),
         vocabConn.collection('lexical_items').countDocuments(),
         vocabConn.collection('topics').countDocuments(),
         vocabConn.collection('ipa_symbols').countDocuments(),
@@ -147,16 +142,6 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
       if (gamifyCount === 0) {
         this.logger.log('📦 Nạp Gamifications...');
         await userConn.collection('gamifications').insertMany(INIT_GAMIFICATIONS);
-      }
-
-      if (courseCount === 0) {
-        this.logger.log('📦 Nạp Courses...');
-        await courseConn.collection('courses').insertMany(
-          INIT_COURSES.map((c) => ({
-            ...c,
-            _id: new mongoose.Types.ObjectId(c._id),
-          })),
-        );
       }
 
       if (topicCount === 0 || !(await vocabConn.collection('topics').findOne({ status: 'ACTIVE' }))) {
@@ -263,7 +248,6 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
       await Promise.all([
         authConn.close(),
         userConn.close(),
-        courseConn.close(),
         vocabConn.close(),
         examConn.close(),
         practiceConn.close(),

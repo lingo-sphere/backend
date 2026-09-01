@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>Xác nhận thanh toán khóa học - LingoSphere</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 20px; color: #1e293b; }
+    .container { max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+    .header { background: linear-gradient(135deg, #6366f1, #4f46e5); padding: 32px 24px; text-align: center; color: #ffffff; }
+    .header h1 { margin: 0; font-size: 24px; font-weight: bold; }
+    .content { padding: 32px 24px; line-height: 1.6; }
+    .receipt-box { background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 12px; padding: 20px; margin: 20px 0; }
+    .receipt-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px dashed #c4b5fd; font-size: 14px; }
+    .receipt-row:last-child { border-bottom: none; font-weight: bold; color: #4338ca; font-size: 16px; }
+    .course-list { margin: 12px 0; padding-left: 20px; color: #4b5563; font-size: 14px; }
+    .btn { display: inline-block; background: #4f46e5; color: #ffffff; padding: 12px 28px; text-decoration: none; border-radius: 8px; font-weight: bold; margin-top: 16px; }
+    .footer { text-align: center; font-size: 12px; color: #64748b; padding: 20px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <h1>🎓 XÁC NHẬN THANH TOÁN KHÓA HỌC</h1>
+      <p style="margin: 8px 0 0 0; opacity: 0.95;">Chúc mừng bạn đã sở hữu khóa học tại LingoSphere Academy</p>
+    </div>
+    <div class="content">
+      <p>Xin chào <strong><%= full_name %></strong>,</p>
+      <p>Hệ thống LingoSphere đã nhận được chuyển khoản thanh toán cho đơn hàng <strong>#<%= order_code %></strong> và mở khóa toàn bộ nội dung bài giảng, đề thi cho tài khoản của bạn.</p>
+      
+      <div class="receipt-box">
+        <div class="receipt-row">
+          <span>Mã đơn hàng:</span>
+          <strong>#<%= order_code %></strong>
+        </div>
+        <div class="receipt-row">
+          <span>Phương thức:</span>
+          <strong>Chuyển khoản VietQR (Tự động)</strong>
+        </div>
+        <div class="receipt-row">
+          <span>Khóa học đã đăng ký:</span>
+          <strong style="max-width: 60%; text-align: right;"><%= course_names || 'Khóa học LingoSphere' %></strong>
+        </div>
+        <div class="receipt-row">
+          <span>Tổng tiền thanh toán:</span>
+          <strong><%= Number(amount).toLocaleString('vi-VN') %> đ</strong>
+        </div>
+      </div>
+
+      <p style="text-align: center;">
+        <a href="<%= app_url || 'http://localhost:5174/courses' %>" class="btn">Vào Không Gian Học Ngay 🚀</a>
+      </p>
+    </div>
+    <div class="footer">
+      <p>LingoSphere Academy - Nền tảng luyện thi TOEIC & Giao tiếp tiếng Anh hàng đầu</p>
+    </div>
+  </div>
+</body>
+</html>

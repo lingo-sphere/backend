@@ -199,6 +199,10 @@ export class CourseServiceService {
     return this.courseService.enrollCourse(userId, courseId);
   }
 
+  unenrollCourse(userId: string, courseId: string) {
+    return this.courseService.unenrollCourse(userId, courseId);
+  }
+
   getMyEnrolledCourses(userId: string) {
     return this.courseService.getMyEnrolledCourses(userId);
   }

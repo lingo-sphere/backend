@@ -179,6 +179,12 @@ export class CourseServiceController {
     return this.courseServiceService.enrollCourse(userId, courseId);
   }
 
+  @Delete(':courseId/enroll')
+  async unenrollCourse(@Param('courseId') courseId: string, @User() user: IUser) {
+    const userId = user?.user_id || 'guest_user';
+    return this.courseServiceService.unenrollCourse(userId, courseId);
+  }
+
   @Get('my/enrolled')
   async getMyEnrolledCourses(@User() user: IUser) {
     const userId = user?.user_id || 'guest_user';

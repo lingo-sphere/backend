@@ -31,6 +31,11 @@ export interface NotificationEventData {
   reset_url?: string;
   lesson_id?: string;
   lesson_title?: string;
+  course_id?: string;
+  course_title?: string;
+  course_names?: string;
+  course_ids?: string[];
+  order_code?: string;
   score?: number;
   attempt_id?: string;
   total_scaled_score?: number;
@@ -90,6 +95,14 @@ export class NotificationServiceService implements OnModuleInit {
           case 'PAYMENT_SUCCESS':
           case 'SUBSCRIPTION_ACTIVATED':
             await this.handlePaymentSuccess(data);
+            break;
+
+          case 'COURSE_PURCHASE_SUCCESS':
+            await this.handleCoursePurchaseSuccess(data);
+            break;
+
+          case 'COURSE_ENROLLED':
+            await this.handleCourseEnrolled(data);
             break;
 
           case 'STUDY_REMINDER':
@@ -293,6 +306,62 @@ export class NotificationServiceService implements OnModuleInit {
         source_service: 'USER',
       });
     }
+  }
+
+  private async handleCoursePurchaseSuccess(data: NotificationEventData) {
+    const courseNames = data.course_names || 'Khóa học LingoSphere';
+    const formattedAmount = Number(data.amount || 0).toLocaleString('vi-VN');
+
+    if (data.email) {
+      await this.emailService.sendCoursePurchaseSuccessEmail(
+        data.email,
+        data.full_name || 'Học viên',
+        data.order_code || 'LS',
+        courseNames,
+        data.amount || 0,
+        data.app_url,
+      );
+    }
+
+    if (data.user_id) {
+      await this.createNotification({
+        recipient_id: data.user_id,
+        notification_type: 'PAYMENT_SUCCESS',
+        notification_category: NotificationCategory.COURSE,
+        title: '🎓 Thanh toán khóa học thành công!',
+        title_vi: '🎓 Thanh toán khóa học thành công!',
+        content: `Đơn hàng #${data.order_code || ''} (${formattedAmount} đ) đã được xác nhận. Khóa học "${courseNames}" đã được mở khóa toàn bộ!`,
+        content_vi: `Đơn hàng #${data.order_code || ''} (${formattedAmount} đ) đã được xác nhận. Khóa học "${courseNames}" đã được mở khóa toàn bộ!`,
+        priority: 'HIGH',
+        data: {
+          order_code: data.order_code,
+          course_names: courseNames,
+          amount: data.amount,
+        },
+        source_service: 'COURSE',
+        action_type: 'NAVIGATE',
+        action_url: '/courses',
+      });
+    }
+  }
+
+  private async handleCourseEnrolled(data: NotificationEventData) {
+    if (!data.user_id) return;
+    const courseTitle = data.course_title || 'Khóa học TOEIC';
+
+    await this.createNotification({
+      recipient_id: data.user_id,
+      notification_type: 'COURSE_UPDATE',
+      notification_category: NotificationCategory.COURSE,
+      title: '🎉 Đăng ký khóa học thành công!',
+      title_vi: '🎉 Đăng ký khóa học thành công!',
+      content: `Chúc mừng bạn đã ghi danh khóa học "${courseTitle}". Hãy bắt đầu bài học đầu tiên ngay nhé!`,
+      content_vi: `Chúc mừng bạn đã ghi danh khóa học "${courseTitle}". Hãy bắt đầu bài học đầu tiên ngay nhé!`,
+      source_service: 'COURSE',
+      source_id: data.course_id,
+      action_type: 'NAVIGATE',
+      action_url: data.course_id ? `/course/${data.course_id}` : '/courses',
+    });
   }
 
   async createNotification(dto: CreateNotificationDto) {
