@@ -374,8 +374,13 @@ export class CourseService {
               lesson_type: lesData.lesson_type,
               video_url: lesData.video_url,
               content_html: lesData.content,
-              duration_seconds: lesData.duration_seconds,
-              order_index: lesData.lesson_order,
+              duration_seconds:
+                typeof lesData.duration_seconds === 'number' && Number(lesData.duration_seconds) > 0
+                  ? Number(lesData.duration_seconds)
+                  : typeof lesData.duration_minutes === 'number' && Number(lesData.duration_minutes) > 0
+                  ? Number(lesData.duration_minutes) * 60
+                  : 600,
+              order_index: lesData.lesson_order || lIdx + 1,
             });
           }
         }
