@@ -38,31 +38,32 @@ export class AuthGatewayController {
     private readonly sessionStreamService: SessionStreamService,
   ) {}
 
-  private setRefreshTokenCookie(res: Response, token?: string) {
+  private setRefreshTokenCookie(res: Response, token?: string, rememberMe: boolean = true) {
     if (!token) {
       res.clearCookie('refresh_token');
       return;
     }
 
     const exp = this.jwtService.decode<{ exp?: number }>(token)?.exp;
-    if (!exp) {
-      res.clearCookie('refresh_token');
-      return;
-    }
+    const isProduction = this.configService.get<string>('gateway.nodeEnv') === 'production';
 
-    const maxAge = exp * 1000 - Date.now();
-    if (maxAge <= 0) {
-      res.clearCookie('refresh_token');
-      return;
-    }
-
-    res.cookie('refresh_token', token, {
+    const cookieOptions: Record<string, unknown> = {
       httpOnly: true,
-      secure: this.configService.get<string>('gateway.nodeEnv') === 'production',
+      secure: isProduction,
       sameSite: 'lax',
-      expires: new Date(exp * 1000),
-      maxAge,
-    });
+    };
+
+    // If rememberMe = true and expiration exists, set persistent maxAge/expires
+    if (rememberMe && exp) {
+      const maxAge = exp * 1000 - Date.now();
+      if (maxAge > 0) {
+        cookieOptions.expires = new Date(exp * 1000);
+        cookieOptions.maxAge = maxAge;
+      }
+    }
+    // If rememberMe = false: No expires / maxAge -> Browser automatically makes it a Session Cookie (deleted on browser close)
+
+    res.cookie('refresh_token', token, cookieOptions);
   }
 
   @Public()
@@ -124,7 +125,8 @@ export class AuthGatewayController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/login', body, headers)) as AuthResponsePayload;
-    this.setRefreshTokenCookie(res, result?.refresh_token);
+    const isRemember = body?.remember_me !== false && body?.rememberMe !== false;
+    this.setRefreshTokenCookie(res, result?.refresh_token, isRemember);
 
     if (result?.user?.user_id && result?.session_id) {
       this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id);
@@ -142,7 +144,8 @@ export class AuthGatewayController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/social-login', body, headers)) as AuthResponsePayload;
-    this.setRefreshTokenCookie(res, result?.refresh_token);
+    const isRemember = body?.remember_me !== false && body?.rememberMe !== false;
+    this.setRefreshTokenCookie(res, result?.refresh_token, isRemember);
 
     if (result?.user?.user_id && result?.session_id) {
       this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id);
