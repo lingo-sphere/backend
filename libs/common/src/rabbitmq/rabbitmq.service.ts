@@ -16,6 +16,9 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
   private channel: amqp.Channel | null = null;
   private reconnectDelay = 2000;
   private reconnectTimer: NodeJS.Timeout | null = null;
+  private retryCount = 0;
+  private readonly MAX_FAST_RETRIES = 5;
+  private readonly ONE_HOUR_MS = 60 * 60 * 1000; // 1 tiếng = 3.600.000 ms
   private readonly consumers = new Map<string, RabbitMQConsumerHandler<unknown>>();
   private readonly reconnectListeners: Array<() => void> = [];
 
@@ -43,6 +46,7 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
       this.connection = await amqp.connect(url);
       this.channel = await this.connection.createChannel();
       this.reconnectDelay = 2000;
+      this.retryCount = 0;
       this.logger.log('🐇 Đã kết nối thành công tới RabbitMQ Event Bus!');
 
       this.connection.on('error', () => this.handleDisconnect());
@@ -65,8 +69,24 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
     this.channel = null;
 
     if (!this.reconnectTimer) {
-      const delay = this.reconnectDelay;
-      this.reconnectDelay = Math.min(this.reconnectDelay * 2, 30000);
+      this.retryCount++;
+      let delay = 0;
+
+      if (this.retryCount <= this.MAX_FAST_RETRIES) {
+        // 5 lần đầu: Lần 1 = 2s, Lần 2 = 4s, Lần 3 = 8s, Lần 4 = 16s, Lần 5 = 32s
+        delay = this.reconnectDelay;
+        this.reconnectDelay = this.reconnectDelay * 2;
+        this.logger.warn(
+          `⚠️ [RabbitMQ Reconnect] Lần ${this.retryCount}/${this.MAX_FAST_RETRIES}: Thử kết nối lại sau ${delay / 1000}s...`,
+        );
+      } else {
+        // Sau 5 lần thất bại: Chuyển sang quét 1 tiếng (3600s) / 1 lần
+        delay = this.ONE_HOUR_MS;
+        this.logger.error(
+          `❌ [RabbitMQ Reconnect] Đã thử ${this.MAX_FAST_RETRIES} lần không thành công. Chuyển sang chế độ quét 1 tiếng (3600s) một lần!`,
+        );
+      }
+
       this.reconnectTimer = setTimeout(async () => {
         this.reconnectTimer = null;
         await this.connect();
