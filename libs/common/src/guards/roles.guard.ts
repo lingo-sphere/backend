@@ -39,7 +39,14 @@ export class RolesGuard implements CanActivate {
       return false;
     }
 
-    if (user.role === 'ADMIN' || user.email === 'admin@gmail.com') {
+    const userRole = (typeof user.role === 'string' ? user.role : user.role?.name || user.role_id || '').toUpperCase();
+    const userEmail = (user.email || '').toLowerCase();
+    if (
+      userRole === 'ADMIN' ||
+      userRole === 'SUPER_ADMIN' ||
+      userRole === 'SUPERADMIN' ||
+      userEmail === 'admin@gmail.com'
+    ) {
       return true;
     }
 
