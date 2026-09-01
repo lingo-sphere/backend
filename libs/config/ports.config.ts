@@ -88,6 +88,13 @@ export const COURSE_SERVICE_CONFIG = () => ({
   mongo: {
     uri: process.env.MONGODB_URI_COURSE,
   },
+  r2: {
+    accountId: process.env.R2_ACCOUNT_ID,
+    accessKeyId: process.env.R2_ACCESS_KEY_ID,
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
+    bucketName: process.env.R2_BUCKET_NAME,
+    publicUrl: process.env.R2_PUBLIC_URL,
+  },
   redis: {
     url: process.env.REDIS_URL,
   },

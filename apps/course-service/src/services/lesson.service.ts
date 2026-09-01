@@ -1,4 +1,5 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Course, CourseModel } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleModel } from '@apps/course-service/src/schemas/course-module.schema';
@@ -6,11 +7,20 @@ import { CourseLesson, CourseLessonModel } from '@apps/course-service/src/schema
 import { LessonQuestion, LessonQuestionModel } from '@apps/course-service/src/schemas/lesson-question.schema';
 import { CreateLessonDto, CreateModuleDto, UpdateLessonDto } from '@apps/course-service/src/dto/module-lesson.dto';
 import { CompleteLessonDto } from '@apps/course-service/src/dto/lesson-question.dto';
-import { OutboxService, RedisService, ValidateObjectId } from '@libs/common/src';
+import {
+  OutboxService,
+  R2ClientContext,
+  RedisService,
+  ValidateObjectId,
+  createR2Client,
+  deleteR2Objects,
+  extractR2StorageKey,
+} from '@libs/common/src';
 
 @Injectable()
 export class LessonService {
   private readonly logger = new Logger(LessonService.name);
+  private readonly r2Context: R2ClientContext;
 
   constructor(
     @InjectModel(Course.name) private readonly courseModel: CourseModel,
@@ -19,7 +29,10 @@ export class LessonService {
     @InjectModel(LessonQuestion.name) private readonly questionModel: LessonQuestionModel,
     private readonly redisService: RedisService,
     private readonly outboxService: OutboxService,
-  ) {}
+    private readonly configService: ConfigService,
+  ) {
+    this.r2Context = createR2Client(this.configService);
+  }
 
   @ValidateObjectId()
   async createModule(courseId: string, dto: CreateModuleDto) {
@@ -58,14 +71,61 @@ export class LessonService {
       throw new NotFoundException(`Không tìm thấy chương học cho ID: ${moduleId}`);
     }
 
-    await this.courseLessonModel.softDelete({ module_id: moduleId });
-    await this.courseModuleModel.softDelete({ _id: moduleId });
+    const lessons = await this.courseLessonModel.find({ module_id: moduleId }).exec();
+    const lessonIds = lessons.map((l) => l._id);
 
-    await this.courseModel.findByIdAndUpdate(module.course_id, { $inc: { total_modules: -1 } });
+    const questions = await this.questionModel.find({ lesson_id: { $in: lessonIds } }).exec();
+
+    const mediaKeys: string[] = [];
+    const addKey = (urlOrKey?: string) => {
+      const key = extractR2StorageKey(urlOrKey);
+      if (key) mediaKeys.push(key);
+    };
+
+    if (Array.isArray(module.challenge_questions)) {
+      module.challenge_questions.forEach((q) => {
+        if (q?.media_url) addKey(q.media_url);
+      });
+    }
+    if (Array.isArray(module.post_mini_questions)) {
+      module.post_mini_questions.forEach((q) => {
+        if (q?.media_url) addKey(q.media_url);
+      });
+    }
+
+    for (const lesson of lessons) {
+      addKey(lesson.video_url);
+      if (lesson.qualities && typeof lesson.qualities === 'object') {
+        Object.values(lesson.qualities).forEach((val) => {
+          if (typeof val === 'string') addKey(val);
+        });
+      }
+    }
+
+    for (const q of questions) {
+      addKey(q.audio_url);
+      addKey(q.image_url);
+    }
+
+    await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, mediaKeys, this.logger);
+
+    await Promise.all([
+      this.questionModel.deleteMany({ lesson_id: { $in: lessonIds } }),
+      this.courseLessonModel.deleteMany({ module_id: moduleId }),
+      this.courseModuleModel.deleteOne({ _id: moduleId }),
+    ]);
+
+    await this.courseModel.findByIdAndUpdate(module.course_id, {
+      $inc: { total_modules: -1, total_lessons: -lessons.length },
+    });
 
     await this.redisService.del(`course:curriculum:${module.course_id}`);
 
-    return { message: 'Đã xóa mềm chương học và các bài học liên quan thành công' };
+    return {
+      message: 'Đã xóa vĩnh viễn chương học và các bài học, media liên quan thành công',
+      deleted_lessons_count: lessons.length,
+      deleted_files_count: mediaKeys.length,
+    };
   }
 
   @ValidateObjectId()
@@ -149,13 +209,41 @@ export class LessonService {
       throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
     }
 
-    await this.questionModel.softDelete({ lesson_id: lessonId });
-    await this.courseLessonModel.softDelete({ _id: lessonId });
-    await this.courseModel.findByIdAndUpdate(lesson.course_id, { $inc: { total_lessons: -1 } });
+    const questions = await this.questionModel.find({ lesson_id: lessonId }).exec();
 
+    const mediaKeys: string[] = [];
+    const addKey = (urlOrKey?: string) => {
+      const key = extractR2StorageKey(urlOrKey);
+      if (key) mediaKeys.push(key);
+    };
+
+    addKey(lesson.video_url);
+    if (lesson.qualities && typeof lesson.qualities === 'object') {
+      Object.values(lesson.qualities).forEach((val) => {
+        if (typeof val === 'string') addKey(val);
+      });
+    }
+
+    for (const q of questions) {
+      addKey(q.audio_url);
+      addKey(q.image_url);
+    }
+
+    await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, mediaKeys, this.logger);
+
+    await Promise.all([
+      this.questionModel.deleteMany({ lesson_id: lessonId }),
+      this.courseLessonModel.deleteOne({ _id: lessonId }),
+    ]);
+
+    await this.courseModel.findByIdAndUpdate(lesson.course_id, { $inc: { total_lessons: -1 } });
     await this.redisService.del(`course:curriculum:${lesson.course_id}`);
 
-    return { message: 'Đã xóa mềm bài học thành công' };
+    return {
+      message: 'Đã xóa vĩnh viễn bài học và toàn bộ media liên quan thành công',
+      deleted_files_count: mediaKeys.length,
+      deleted_questions_count: questions.length,
+    };
   }
 
   @ValidateObjectId()

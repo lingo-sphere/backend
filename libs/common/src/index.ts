@@ -18,3 +18,4 @@ export * from '@libs/common/src/outbox/outbox.module';
 export * from '@libs/common/src/logger/better-stack.service';
 export * from '@libs/common/src/logger/better-stack.module';
 export * from '@libs/common/src/utils/pagination.util';
+export * from '@libs/common/src/utils/r2-storage.util';
