@@ -19,6 +19,13 @@ export class WishlistService {
   ) {}
 
   async getWishlist(userId: string) {
+    if (!userId) {
+      return {
+        user_id: '',
+        items: [],
+        total_items: 0,
+      };
+    }
     let wishlist = await this.wishlistModel.findOne({ user_id: userId });
     if (!wishlist) {
       wishlist = await this.wishlistModel.create({

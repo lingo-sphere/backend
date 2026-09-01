@@ -42,15 +42,24 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
     if (this.channel) return this.channel;
 
     try {
-      const url = this.configService.getOrThrow<string>('rabbitmq.url');
+      const url = this.configService.get<string>('rabbitmq.url') || this.configService.get<string>('RABBITMQ_URL') || process.env.RABBITMQ_URL;
+      if (!url) {
+        throw new Error('RABBITMQ_URL config is missing');
+      }
       this.connection = await amqp.connect(url);
       this.channel = await this.connection.createChannel();
       this.reconnectDelay = 2000;
       this.retryCount = 0;
       this.logger.log('🐇 Đã kết nối thành công tới RabbitMQ Event Bus!');
 
-      this.connection.on('error', () => this.handleDisconnect());
-      this.connection.on('close', () => this.handleDisconnect());
+      this.connection.on('error', (err) => {
+        this.logger.warn(`⚠️ [RabbitMQ Error]: ${err?.message}`);
+        this.handleDisconnect();
+      });
+      this.connection.on('close', () => {
+        this.logger.warn('⚠️ [RabbitMQ Connection Closed]');
+        this.handleDisconnect();
+      });
 
       for (const [queue, handler] of this.consumers.entries()) {
         await this.bindConsumer(queue, handler);
@@ -58,7 +67,8 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
       this.reconnectListeners.forEach((cb) => cb());
 
       return this.channel;
-    } catch {
+    } catch (err: any) {
+      this.logger.error(`❌ [RabbitMQ Connect Failed]: ${err?.message || err}`);
       this.handleDisconnect();
       return null;
     }

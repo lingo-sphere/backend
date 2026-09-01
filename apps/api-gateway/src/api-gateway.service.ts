@@ -138,6 +138,9 @@ export class ApiGatewayService {
       headers: {
         'content-type': 'application/json',
         'x-correlation-id': correlationId,
+        ...(headers?.['x-user-id'] ? { 'x-user-id': String(headers['x-user-id']) } : {}),
+        ...(headers?.['x-user-email'] ? { 'x-user-email': String(headers['x-user-email']) } : {}),
+        ...(headers?.['x-user-role'] ? { 'x-user-role': String(headers['x-user-role']) } : {}),
         ...(headers?.authorization ? { authorization: String(headers.authorization) } : {}),
         ...(headers?.['user-agent'] ? { 'user-agent': String(headers['user-agent']) } : {}),
       },

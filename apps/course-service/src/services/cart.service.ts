@@ -19,6 +19,14 @@ export class CartService {
   ) {}
 
   async getCart(userId: string) {
+    if (!userId) {
+      return {
+        user_id: '',
+        items: [],
+        total_amount: 0,
+        total_items: 0,
+      };
+    }
     let cart = await this.cartModel.findOne({ user_id: userId });
     if (!cart) {
       cart = await this.cartModel.create({

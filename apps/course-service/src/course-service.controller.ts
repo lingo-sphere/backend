@@ -61,6 +61,46 @@ export class CourseServiceController {
     });
   }
 
+  @Get('cart')
+  async getCart(@User() user: IUser) {
+    return this.courseServiceService.getCart(user?.user_id);
+  }
+
+  @Post('cart/items')
+  async addToCart(@User() user: IUser, @Body() body: { course_id: string }) {
+    return this.courseServiceService.addToCart(user?.user_id, body.course_id);
+  }
+
+  @Delete('cart/items/:courseId')
+  async removeFromCart(@User() user: IUser, @Param('courseId') courseId: string) {
+    return this.courseServiceService.removeFromCart(user?.user_id, courseId);
+  }
+
+  @Delete('cart/clear')
+  async clearCart(@User() user: IUser) {
+    return this.courseServiceService.clearCart(user?.user_id);
+  }
+
+  @Get('wishlist')
+  async getWishlist(@User() user: IUser) {
+    return this.courseServiceService.getWishlist(user?.user_id);
+  }
+
+  @Post('wishlist/items')
+  async addToWishlist(@User() user: IUser, @Body() body: { course_id: string }) {
+    return this.courseServiceService.addToWishlist(user?.user_id, body.course_id);
+  }
+
+  @Delete('wishlist/items/:courseId')
+  async removeFromWishlist(@User() user: IUser, @Param('courseId') courseId: string) {
+    return this.courseServiceService.removeFromWishlist(user?.user_id, courseId);
+  }
+
+  @Post('wishlist/toggle/:courseId')
+  async toggleWishlist(@User() user: IUser, @Param('courseId') courseId: string) {
+    return this.courseServiceService.toggleWishlist(user?.user_id, courseId);
+  }
+
   @Get(':id')
   async getCourseById(@Param('id') id: string) {
     return this.courseServiceService.getCourseById(id);
@@ -161,46 +201,6 @@ export class CourseServiceController {
     @Body() dto: SubmitLessonQuizDto,
   ) {
     return this.courseServiceService.submitLessonQuiz(lessonId, user?.user_id, dto);
-  }
-
-  @Get('cart')
-  async getCart(@User() user: IUser) {
-    return this.courseServiceService.getCart(user?.user_id);
-  }
-
-  @Post('cart/items')
-  async addToCart(@User() user: IUser, @Body() body: { course_id: string }) {
-    return this.courseServiceService.addToCart(user?.user_id, body.course_id);
-  }
-
-  @Delete('cart/items/:courseId')
-  async removeFromCart(@User() user: IUser, @Param('courseId') courseId: string) {
-    return this.courseServiceService.removeFromCart(user?.user_id, courseId);
-  }
-
-  @Delete('cart/clear')
-  async clearCart(@User() user: IUser) {
-    return this.courseServiceService.clearCart(user?.user_id);
-  }
-
-  @Get('wishlist')
-  async getWishlist(@User() user: IUser) {
-    return this.courseServiceService.getWishlist(user?.user_id);
-  }
-
-  @Post('wishlist/items')
-  async addToWishlist(@User() user: IUser, @Body() body: { course_id: string }) {
-    return this.courseServiceService.addToWishlist(user?.user_id, body.course_id);
-  }
-
-  @Delete('wishlist/items/:courseId')
-  async removeFromWishlist(@User() user: IUser, @Param('courseId') courseId: string) {
-    return this.courseServiceService.removeFromWishlist(user?.user_id, courseId);
-  }
-
-  @Post('wishlist/toggle/:courseId')
-  async toggleWishlist(@User() user: IUser, @Param('courseId') courseId: string) {
-    return this.courseServiceService.toggleWishlist(user?.user_id, courseId);
   }
 
   @Post(':courseId/reviews')
