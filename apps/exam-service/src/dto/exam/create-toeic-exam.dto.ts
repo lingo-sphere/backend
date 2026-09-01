@@ -1,0 +1,60 @@
+import { IsBoolean, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import { ExamType } from '@apps/exam-service/src/schemas/toeic-exam.schema';
+
+export class CreateToeicExamDto {
+  @IsNotEmpty({ message: 'Tiêu đề đề thi không được để trống' })
+  @IsString()
+  title: string;
+
+  @IsNotEmpty({ message: 'Mã đề thi (code) không được để trống' })
+  @IsString()
+  code: string;
+
+  @IsOptional()
+  @IsString()
+  description?: string;
+
+  @IsOptional()
+  @IsEnum(ExamType)
+  exam_type?: string;
+
+  @IsOptional()
+  @IsString()
+  skills_enabled?: string;
+
+  @IsOptional()
+  @IsNumber()
+  release_year?: number;
+
+  @IsOptional()
+  @IsString()
+  exam_series?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  is_official?: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  listening_duration_minutes?: number;
+
+  @IsOptional()
+  @IsNumber()
+  reading_duration_minutes?: number;
+
+  @IsOptional()
+  @IsNumber()
+  duration_minutes?: number;
+
+  @IsOptional()
+  @IsNumber()
+  total_questions?: number;
+
+  @IsOptional()
+  @IsNumber()
+  target_score?: number;
+
+  @IsOptional()
+  @IsString()
+  thumbnail_url?: string;
+}

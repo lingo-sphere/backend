@@ -1,7 +1,9 @@
 import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
 import { DiscoveryServerService } from '@apps/discovery-server/src/discovery-server.service';
 import { ServiceInstance } from '@apps/discovery-server/src/interfaces/service-instance.interface';
-import { DeregisterDto, HeartbeatDto, RegisterDto } from '@apps/discovery-server/src/dto';
+import { RegisterDto } from '@apps/discovery-server/src/dto/register.dto';
+import { HeartbeatDto } from '@apps/discovery-server/src/dto/heartbeat.dto';
+import { DeregisterDto } from '@apps/discovery-server/src/dto/deregister.dto';
 
 @Controller()
 export class DiscoveryServerController {

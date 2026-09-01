@@ -1,8 +1,13 @@
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ExamServiceService } from '@apps/exam-service/src/exam-service.service';
-import { CreateToeicExamDto, StartExamAttemptDto, SubmitExamAttemptDto, UpdateToeicExamDto } from '@apps/exam-service/src/dto/toeic-exam.dto';
-import { AddQuestionsToExamDto, CreateToeicPassageDto, CreateToeicQuestionDto } from '@apps/exam-service/src/dto/toeic-question.dto';
-import { CreateToeicPartDto } from '@apps/exam-service/src/dto/toeic-part.dto';
+import { CreateToeicExamDto } from '@apps/exam-service/src/dto/exam/create-toeic-exam.dto';
+import { UpdateToeicExamDto } from '@apps/exam-service/src/dto/exam/update-toeic-exam.dto';
+import { AddQuestionsToExamDto } from '@apps/exam-service/src/dto/exam/add-questions-to-exam.dto';
+import { StartExamAttemptDto } from '@apps/exam-service/src/dto/attempt/start-exam-attempt.dto';
+import { SubmitExamAttemptDto } from '@apps/exam-service/src/dto/attempt/submit-exam-attempt.dto';
+import { CreateToeicPartDto } from '@apps/exam-service/src/dto/part/create-toeic-part.dto';
+import { CreateToeicPassageDto } from '@apps/exam-service/src/dto/passage/create-toeic-passage.dto';
+import { CreateToeicQuestionDto } from '@apps/exam-service/src/dto/question/create-toeic-question.dto';
 
 @Controller('exams')
 export class ExamServiceController {

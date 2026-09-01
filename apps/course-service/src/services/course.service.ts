@@ -8,7 +8,8 @@ import { CourseLesson, CourseLessonModel, LessonType } from '@apps/course-servic
 import { LessonQuestion, LessonQuestionModel } from '@apps/course-service/src/schemas/lesson-question.schema';
 import { Cart, CartModel } from '@apps/course-service/src/schemas/cart.schema';
 import { Wishlist, WishlistModel } from '@apps/course-service/src/schemas/wishlist.schema';
-import { CreateCourseDto, UpdateCourseDto } from '@apps/course-service/src/dto/create-course.dto';
+import { CreateCourseDto } from '@apps/course-service/src/dto/course/create-course.dto';
+import { UpdateCourseDto } from '@apps/course-service/src/dto/course/update-course.dto';
 import {
   R2ClientContext,
   RedisService,

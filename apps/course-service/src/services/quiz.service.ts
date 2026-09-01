@@ -2,11 +2,9 @@ import { BadRequestException, Injectable, Logger, NotFoundException } from '@nes
 import { InjectModel } from '@nestjs/mongoose';
 import { CourseLesson, CourseLessonModel } from '@apps/course-service/src/schemas/course-lesson.schema';
 import { LessonQuestion, LessonQuestionModel } from '@apps/course-service/src/schemas/lesson-question.schema';
-import {
-  CreateLessonQuestionDto,
-  SubmitLessonQuizDto,
-  UpdateLessonQuestionDto,
-} from '@apps/course-service/src/dto/lesson-question.dto';
+import { CreateLessonQuestionDto } from '@apps/course-service/src/dto/question/create-lesson-question.dto';
+import { UpdateLessonQuestionDto } from '@apps/course-service/src/dto/question/update-lesson-question.dto';
+import { SubmitLessonQuizDto } from '@apps/course-service/src/dto/question/submit-lesson-quiz.dto';
 import { OutboxService, ValidateObjectId } from '@libs/common/src';
 
 @Injectable()

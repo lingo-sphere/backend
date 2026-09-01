@@ -5,8 +5,10 @@ import { Course, CourseModel } from '@apps/course-service/src/schemas/course.sch
 import { CourseModule, CourseModuleModel } from '@apps/course-service/src/schemas/course-module.schema';
 import { CourseLesson, CourseLessonModel } from '@apps/course-service/src/schemas/course-lesson.schema';
 import { LessonQuestion, LessonQuestionModel } from '@apps/course-service/src/schemas/lesson-question.schema';
-import { CreateLessonDto, CreateModuleDto, UpdateLessonDto } from '@apps/course-service/src/dto/module-lesson.dto';
-import { CompleteLessonDto } from '@apps/course-service/src/dto/lesson-question.dto';
+import { CreateModuleDto } from '@apps/course-service/src/dto/module/create-module.dto';
+import { CreateLessonDto } from '@apps/course-service/src/dto/lesson/create-lesson.dto';
+import { UpdateLessonDto } from '@apps/course-service/src/dto/lesson/update-lesson.dto';
+import { CompleteLessonDto } from '@apps/course-service/src/dto/lesson/complete-lesson.dto';
 import {
   OutboxService,
   R2ClientContext,

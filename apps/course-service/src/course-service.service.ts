@@ -4,14 +4,15 @@ import { LessonService } from '@apps/course-service/src/services/lesson.service'
 import { QuizService } from '@apps/course-service/src/services/quiz.service';
 import { CartService } from '@apps/course-service/src/services/cart.service';
 import { WishlistService } from '@apps/course-service/src/services/wishlist.service';
-import { CreateCourseDto, UpdateCourseDto } from '@apps/course-service/src/dto/create-course.dto';
-import { CreateLessonDto, CreateModuleDto, UpdateLessonDto } from '@apps/course-service/src/dto/module-lesson.dto';
-import {
-  CompleteLessonDto,
-  CreateLessonQuestionDto,
-  SubmitLessonQuizDto,
-  UpdateLessonQuestionDto,
-} from '@apps/course-service/src/dto/lesson-question.dto';
+import { CreateCourseDto } from '@apps/course-service/src/dto/course/create-course.dto';
+import { UpdateCourseDto } from '@apps/course-service/src/dto/course/update-course.dto';
+import { CreateModuleDto } from '@apps/course-service/src/dto/module/create-module.dto';
+import { CreateLessonDto } from '@apps/course-service/src/dto/lesson/create-lesson.dto';
+import { UpdateLessonDto } from '@apps/course-service/src/dto/lesson/update-lesson.dto';
+import { CompleteLessonDto } from '@apps/course-service/src/dto/lesson/complete-lesson.dto';
+import { CreateLessonQuestionDto } from '@apps/course-service/src/dto/question/create-lesson-question.dto';
+import { UpdateLessonQuestionDto } from '@apps/course-service/src/dto/question/update-lesson-question.dto';
+import { SubmitLessonQuizDto } from '@apps/course-service/src/dto/question/submit-lesson-quiz.dto';
 
 @Injectable()
 export class CourseServiceService {

@@ -1,6 +1,11 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ProgressServiceService } from '@apps/progress-service/src/progress-service.service';
-import { CompleteLessonDto, EnrollCourseDto, EstablishBaselineDto, SubmitChallengeDto, SubmitFinalTestDto, SubmitPostMiniDto } from '@apps/progress-service/src/dto/progress.dto';
+import { EnrollCourseDto } from '@apps/progress-service/src/dto/enroll-course.dto';
+import { CompleteLessonDto } from '@apps/progress-service/src/dto/complete-lesson.dto';
+import { EstablishBaselineDto } from '@apps/progress-service/src/dto/establish-baseline.dto';
+import { SubmitChallengeDto } from '@apps/progress-service/src/dto/submit-challenge.dto';
+import { SubmitPostMiniDto } from '@apps/progress-service/src/dto/submit-post-mini.dto';
+import { SubmitFinalTestDto } from '@apps/progress-service/src/dto/submit-final-test.dto';
 import { ExplainTestMistakesDto } from '@apps/progress-service/src/dto/explain-mistakes.dto';
 
 @Controller('progress')
