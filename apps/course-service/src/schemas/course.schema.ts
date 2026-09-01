@@ -80,7 +80,22 @@ export class Course {
   students_count?: number;
 
   @Prop({ required: false })
+  author_id?: string;
+
+  @Prop({ required: false, default: 'Đội ngũ Giảng viên LingoSphere' })
   author_name?: string;
+
+  @Prop({ required: false })
+  author_email?: string;
+
+  @Prop({ required: false })
+  author_avatar?: string;
+
+  @Prop({ required: false, default: 'Giảng viên chuyên môn' })
+  author_title?: string;
+
+  @Prop({ required: false })
+  author_bio?: string;
 
   @Prop({ default: false })
   is_published: boolean;
@@ -90,9 +105,6 @@ export class Course {
 
   @Prop({ required: false })
   rejection_reason?: string;
-
-  @Prop({ required: false })
-  author_id: string;
 
   @Prop({ required: false })
   pre_test_exam_id?: string;

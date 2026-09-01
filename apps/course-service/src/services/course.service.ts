@@ -61,10 +61,16 @@ export class CourseService {
     }
 
     const isPub = typeof dto.is_published === 'boolean' ? dto.is_published : true;
+    const authorPayload = dto as unknown as Record<string, unknown>;
     const course = await this.courseModel.create({
       ...dto,
       skills: courseSkills,
-      author_id: authorId,
+      author_id: authorId || authorPayload.author_id,
+      author_name: authorPayload.author_name || 'Đội ngũ Giảng viên LingoSphere',
+      author_email: authorPayload.author_email,
+      author_avatar: authorPayload.author_avatar,
+      author_title: authorPayload.author_title || 'Giảng viên chuyên môn',
+      author_bio: authorPayload.author_bio,
       is_published: isPub,
       approval_status: isPub ? 'PUBLISHED' : 'DRAFT',
     });
@@ -317,6 +323,11 @@ export class CourseService {
                 approval_status: is_published ? 'PUBLISHED' : 'DRAFT',
               }
             : {}),
+          ...((dto as Record<string, unknown>).author_name ? { author_name: (dto as Record<string, unknown>).author_name } : {}),
+          ...((dto as Record<string, unknown>).author_email ? { author_email: (dto as Record<string, unknown>).author_email } : {}),
+          ...((dto as Record<string, unknown>).author_avatar ? { author_avatar: (dto as Record<string, unknown>).author_avatar } : {}),
+          ...((dto as Record<string, unknown>).author_title ? { author_title: (dto as Record<string, unknown>).author_title } : {}),
+          ...((dto as Record<string, unknown>).author_bio ? { author_bio: (dto as Record<string, unknown>).author_bio } : {}),
           ...(Array.isArray(final_test_questions) ? { final_test_questions } : {}),
         },
       },

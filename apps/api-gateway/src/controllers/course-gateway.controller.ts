@@ -15,7 +15,16 @@ export class CourseGatewayController {
   @ResponseMessage('Tạo khóa học thành công')
   @Post()
   async createCourse(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'POST', '/courses', { ...body, author_id: user?.user_id }, headers);
+    const userPayload = user as unknown as Record<string, unknown>;
+    return this.apiGatewayService.forwardRequest('course', 'POST', '/courses', {
+      ...body,
+      author_id: user?.user_id || body.author_id,
+      author_name: body.author_name || userPayload?.name || userPayload?.full_name || user?.email,
+      author_email: user?.email || body.author_email,
+      author_avatar: userPayload?.avatar || body.author_avatar,
+      author_title: body.author_title || (user?.role === 'INSTRUCTOR' ? 'Giảng viên chuyên môn' : 'Quản trị viên học thuật'),
+      author_bio: body.author_bio || userPayload?.bio,
+    }, headers);
   }
 
   @ResponseMessage('Lấy danh sách khóa học của giáo viên thành công')
