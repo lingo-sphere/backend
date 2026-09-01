@@ -369,10 +369,14 @@ export class ProgressServiceService {
       .find({ user_id: userId, course_id: courseId })
       .sort({ order_index: 1 })
       .exec();
+    const lessonRecords = await this.lessonRecordModel
+      .find({ user_id: userId, course_id: courseId, is_completed: true })
+      .exec();
 
     return {
       course_progress: courseProgress,
       modules_progress: moduleProgresses,
+      completed_lesson_ids: lessonRecords.map((r) => r.lesson_id),
     };
   }
 
