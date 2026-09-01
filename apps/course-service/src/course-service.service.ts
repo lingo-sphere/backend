@@ -159,7 +159,6 @@ export class CourseServiceService {
     return this.wishlistService.toggleWishlist(userId, courseId);
   }
 
-  // Reviews
   createCourseReview(courseId: string, userId: string, payload: { rating: number; content?: string; user_name?: string; user_avatar?: string }) {
     return this.courseService.createCourseReview(courseId, userId, payload);
   }
@@ -168,7 +167,6 @@ export class CourseServiceService {
     return this.courseService.getCourseReviews(courseId);
   }
 
-  // Notes
   createCourseNote(courseId: string, userId: string, payload: { lesson_id: string; lesson_title?: string; timestamp: number; formatted_time?: string; content: string }) {
     return this.courseService.createCourseNote(courseId, userId, payload);
   }
@@ -181,7 +179,6 @@ export class CourseServiceService {
     return this.courseService.deleteCourseNote(noteId, userId);
   }
 
-  // Q&A
   createCourseQnA(courseId: string, userId: string, payload: { lesson_id?: string; lesson_title?: string; title: string; body?: string; author_name?: string; author_avatar?: string }) {
     return this.courseService.createCourseQnA(courseId, userId, payload);
   }

@@ -544,7 +544,6 @@ export class CourseService {
     return result;
   }
 
-  // ==================== 1. REVIEWS (ĐÁNH GIÁ) ====================
   async createCourseReview(
     courseId: string,
     userId: string,
@@ -572,7 +571,6 @@ export class CourseService {
       });
     }
 
-    // Recalculate average rating for course
     const allReviews = await this.reviewModel.find({ course_id: courseId, isDeleted: false });
     const totalCount = allReviews.length;
     const avgRating = totalCount > 0
@@ -619,7 +617,6 @@ export class CourseService {
     };
   }
 
-  // ==================== 2. NOTES (GHI CHÚ) ====================
   async createCourseNote(
     courseId: string,
     userId: string,
@@ -652,7 +649,6 @@ export class CourseService {
     return this.noteModel.findOneAndDelete({ _id: noteId, user_id: userId });
   }
 
-  // ==================== 3. Q&A (HỎI & ĐÁP) ====================
   async createCourseQnA(
     courseId: string,
     userId: string,

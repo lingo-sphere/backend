@@ -203,7 +203,6 @@ export class CourseServiceController {
     return this.courseServiceService.toggleWishlist(user?.user_id, courseId);
   }
 
-  // ==================== 1. REVIEWS (ĐÁNH GIÁ) ====================
   @Post(':courseId/reviews')
   async createCourseReview(
     @Param('courseId') courseId: string,
@@ -219,7 +218,6 @@ export class CourseServiceController {
     return this.courseServiceService.getCourseReviews(courseId);
   }
 
-  // ==================== 2. NOTES (GHI CHÚ) ====================
   @Post(':courseId/notes')
   async createCourseNote(
     @Param('courseId') courseId: string,
@@ -246,7 +244,6 @@ export class CourseServiceController {
     return this.courseServiceService.deleteCourseNote(noteId, userId);
   }
 
-  // ==================== 3. Q&A (HỎI & ĐÁP) ====================
   @Post(':courseId/qna')
   async createCourseQnA(
     @Param('courseId') courseId: string,

@@ -58,7 +58,7 @@ export class ApiGatewayService {
   ) {}
 
   private async getServiceUrl(serviceName: MicroserviceName): Promise<string> {
-    // 1. Phân giải động qua Discovery Server (kèm in-memory cache & load balancing)
+
     try {
       const discovered = await this.discoveryClientService.resolveService(`${serviceName}-service`);
       if (discovered && discovered.host && discovered.port) {
@@ -69,7 +69,6 @@ export class ApiGatewayService {
       this.logger.warn(`Discovery resolution warning for [${serviceName}-service]: ${error.message}`);
     }
 
-    // 2. Graceful fallback về .env nếu Discovery Server chưa có instance (đảm bảo không bị gián đoạn)
     const rawHost = this.configService.getOrThrow<string>(`${serviceName}.host`);
     const port = this.configService.getOrThrow<number>(`${serviceName}.port`);
     const host = rawHost === '0.0.0.0' ? '127.0.0.1' : rawHost;

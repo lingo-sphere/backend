@@ -29,7 +29,6 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
   private readonly port: number;
   private readonly ttl: number;
 
-  // In-memory cache for dynamic service resolution with 10s TTL
   private readonly serviceCache = new Map<string, CacheEntry>();
   private readonly cacheTtlMs = 10000;
 
@@ -122,14 +121,13 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
       : [`${targetServiceName}-service`, targetServiceName];
 
     for (const name of namesToTry) {
-      // 1. Check in-memory cache first (latency < 0.1ms)
+
       const cached = this.serviceCache.get(name);
       if (cached && Date.now() < cached.expiresAt && cached.instances.length > 0) {
         const randomIndex = Math.floor(Math.random() * cached.instances.length);
         return cached.instances[randomIndex];
       }
 
-      // 2. Fetch from Discovery Server if cache miss or expired
       try {
         const response = await fetch(`${this.discoveryUrl}/services/${name}`);
         if (response.ok) {

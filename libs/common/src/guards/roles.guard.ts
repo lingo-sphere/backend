@@ -88,7 +88,6 @@ export class RolesGuard implements CanActivate {
           try {
             let authBaseUrl = '';
 
-            // 1. Ưu tiên phân giải động qua Discovery Server (có in-memory cache RAM 10s)
             if (this.discoveryClientService) {
               const discovered = await this.discoveryClientService.resolveService('auth-service');
               if (discovered && discovered.host && discovered.port) {
@@ -97,7 +96,6 @@ export class RolesGuard implements CanActivate {
               }
             }
 
-            // 2. Graceful Fallback về .env / configService
             if (!authBaseUrl && this.configService) {
               const rawAuthHost = this.configService.get<string>('auth.host') || process.env.AUTH_SERVICE_HOST || '127.0.0.1';
               const authHost = rawAuthHost === '0.0.0.0' ? '127.0.0.1' : rawAuthHost;

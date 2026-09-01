@@ -27,9 +27,6 @@ export interface PaginateOptions<T> {
   select?: any;
 }
 
-/**
- * Utility helper to paginate Mongoose models using api-query-params (aqp)
- */
 export async function paginateWithAqp<T>(
   model: Model<any>,
   queryString: string | Record<string, unknown> = '',
@@ -48,7 +45,6 @@ export async function paginateWithAqp<T>(
 
   const { filter, sort, population, projection } = aqp(qs);
 
-  // Remove pagination-specific parameters from Mongo filter
   delete filter.current;
   delete filter.pageSize;
   delete filter.page;

@@ -53,7 +53,6 @@ export class AuthGatewayController {
       sameSite: 'lax',
     };
 
-    // If rememberMe = true and expiration exists, set persistent maxAge/expires
     if (rememberMe && exp) {
       const maxAge = exp * 1000 - Date.now();
       if (maxAge > 0) {
@@ -61,7 +60,6 @@ export class AuthGatewayController {
         cookieOptions.maxAge = maxAge;
       }
     }
-    // If rememberMe = false: No expires / maxAge -> Browser automatically makes it a Session Cookie (deleted on browser close)
 
     res.cookie('refresh_token', token, cookieOptions);
   }

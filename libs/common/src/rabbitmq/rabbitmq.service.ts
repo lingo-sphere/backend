@@ -18,7 +18,7 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
   private reconnectTimer: NodeJS.Timeout | null = null;
   private retryCount = 0;
   private readonly MAX_FAST_RETRIES = 5;
-  private readonly ONE_HOUR_MS = 60 * 60 * 1000; // 1 tiếng = 3.600.000 ms
+  private readonly ONE_HOUR_MS = 60 * 60 * 1000;
   private readonly consumers = new Map<string, RabbitMQConsumerHandler<unknown>>();
   private readonly reconnectListeners: Array<() => void> = [];
 
@@ -73,14 +73,14 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
       let delay = 0;
 
       if (this.retryCount <= this.MAX_FAST_RETRIES) {
-        // 5 lần đầu: Lần 1 = 2s, Lần 2 = 4s, Lần 3 = 8s, Lần 4 = 16s, Lần 5 = 32s
+
         delay = this.reconnectDelay;
         this.reconnectDelay = this.reconnectDelay * 2;
         this.logger.warn(
           `⚠️ [RabbitMQ Reconnect] Lần ${this.retryCount}/${this.MAX_FAST_RETRIES}: Thử kết nối lại sau ${delay / 1000}s...`,
         );
       } else {
-        // Sau 5 lần thất bại: Chuyển sang quét 1 tiếng (3600s) / 1 lần
+
         delay = this.ONE_HOUR_MS;
         this.logger.error(
           `❌ [RabbitMQ Reconnect] Đã thử ${this.MAX_FAST_RETRIES} lần không thành công. Chuyển sang chế độ quét 1 tiếng (3600s) một lần!`,

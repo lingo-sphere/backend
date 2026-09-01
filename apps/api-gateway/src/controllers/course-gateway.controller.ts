@@ -221,7 +221,6 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/wishlist/toggle/${courseId}`, undefined, headers);
   }
 
-  // ==================== 1. REVIEWS (ĐÁNH GIÁ) ====================
   @ResponseMessage('Gửi đánh giá khóa học thành công')
   @Post(':courseId/reviews')
   async createCourseReview(
@@ -247,7 +246,6 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${courseId}/reviews`, undefined, headers);
   }
 
-  // ==================== 2. NOTES (GHI CHÚ) ====================
   @ResponseMessage('Lưu ghi chú bài học thành công')
   @Post(':courseId/notes')
   async createCourseNote(
@@ -277,7 +275,6 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/notes/${noteId}`, undefined, headers);
   }
 
-  // ==================== 3. Q&A (HỎI & ĐÁP) ====================
   @ResponseMessage('Tạo câu hỏi Hỏi & Đáp thành công')
   @Post(':courseId/qna')
   async createCourseQnA(
