@@ -3,6 +3,7 @@
  * @description Service xử lý thông tin tài khoản, thống kê học tập, thành tích và gói cước
  */
 
+import axios from 'axios';
 import { BadRequestException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
@@ -389,9 +390,11 @@ export class UserSubscriptionService {
       throw new NotFoundException(`Không tìm thấy đơn hàng ${orderCode}`);
     }
 
-    if (order.status === PaymentOrderStatus.PENDING && order.expires_at && order.expires_at.getTime() < Date.now()) {
-      order.status = PaymentOrderStatus.EXPIRED;
-      await order.save();
+    if (order.status === PaymentOrderStatus.PENDING) {
+      if (order.expires_at && order.expires_at.getTime() < Date.now()) {
+        order.status = PaymentOrderStatus.EXPIRED;
+        await order.save();
+      }
     }
 
     return {

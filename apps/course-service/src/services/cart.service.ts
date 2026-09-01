@@ -35,7 +35,74 @@ export class CartService {
         total_amount: 0,
         total_items: 0,
       });
+      return cart;
     }
+
+    if (cart.items && cart.items.length > 0) {
+      const courseIds = cart.items.map((it) => it.course_id);
+      const validObjectIds = courseIds
+        .filter((id) => Types.ObjectId.isValid(id))
+        .map((id) => new Types.ObjectId(id));
+
+      const activeCourses = await this.courseModel.find({
+        $or: [
+          ...(validObjectIds.length > 0 ? [{ _id: { $in: validObjectIds } }] : []),
+          { slug: { $in: courseIds } },
+        ],
+      });
+
+      const courseMap = new Map<string, any>();
+      activeCourses.forEach((c: any) => {
+        courseMap.set(c._id.toString(), c);
+        if (c.slug) courseMap.set(c.slug, c);
+      });
+
+      const updatedItems = [];
+      let hasChanges = false;
+
+      for (const item of cart.items) {
+        const liveCourse = courseMap.get(item.course_id);
+        if (liveCourse) {
+          const livePrice = typeof liveCourse.price === 'number' ? liveCourse.price : item.price || 0;
+          const liveDiscountPrice = typeof liveCourse.discount_price === 'number' ? liveCourse.discount_price : item.discount_price || 0;
+          const liveTitle = liveCourse.title || item.title;
+          const liveThumbnail = liveCourse.thumbnail_url || item.thumbnail_url || '';
+          const liveInstructor = liveCourse.author_name || item.instructor_name || 'LingoSphere Academic Team';
+
+          if (
+            item.price !== livePrice ||
+            item.discount_price !== liveDiscountPrice ||
+            item.title !== liveTitle ||
+            item.thumbnail_url !== liveThumbnail
+          ) {
+            hasChanges = true;
+          }
+
+          updatedItems.push({
+            course_id: liveCourse._id.toString(),
+            title: liveTitle,
+            thumbnail_url: liveThumbnail,
+            instructor_name: liveInstructor,
+            price: livePrice,
+            discount_price: liveDiscountPrice,
+            added_at: item.added_at || new Date(),
+          });
+        } else {
+          hasChanges = true;
+        }
+      }
+
+      if (hasChanges || updatedItems.length !== cart.items.length) {
+        cart.items = updatedItems as any;
+        cart.total_items = updatedItems.length;
+        cart.total_amount = updatedItems.reduce((acc, it) => {
+          const itPrice = it.discount_price && it.discount_price > 0 ? it.discount_price : it.price;
+          return acc + (itPrice || 0);
+        }, 0);
+        await cart.save();
+      }
+    }
+
     return cart;
   }
 

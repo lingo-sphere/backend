@@ -159,7 +159,7 @@ export class UserGatewayController {
 
   @Public()
   @ResponseMessage('Xử lý SePay Webhook thành công')
-  @Post('subscriptions/sepay-webhook')
+  @Post(['subscriptions/sepay-webhook', 'payments/sepay-webhook', 'sepay-webhook'])
   async handleSepayWebhook(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('user', 'POST', '/users/subscriptions/sepay-webhook', body, headers);
   }
