@@ -218,6 +218,18 @@ export class AuthGatewayController {
     return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/me/${user.user_id}`, undefined, headers);
   }
 
+  @ResponseMessage('Tạo tài khoản quản trị viên thành công')
+  @Post('admin/users')
+  async createAdminUser(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/admin/users', body, headers);
+  }
+
+  @ResponseMessage('Cập nhật tài khoản quản trị viên thành công')
+  @Post('admin/users/:userId/update')
+  async updateAdminUser(@Param('userId') userId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('auth', 'POST', `/auth/admin/users/${userId}/update`, body, headers);
+  }
+
   @Public()
   @Sse('session-stream')
   sessionStream(@Req() req: Request): Observable<MessageEvent> {

@@ -130,6 +130,16 @@ export class AuthServiceController {
     return this.authServiceService.getMe(userId);
   }
 
+  @Post('admin/users')
+  async createAdminUser(@Body() dto: { email: string; password?: string; full_name: string; role?: string; status?: string }) {
+    return this.authServiceService.createAdminUser(dto);
+  }
+
+  @Post('admin/users/:userId/update')
+  async updateAdminUser(@Param('userId') userId: string, @Body() dto: { email?: string; password?: string; full_name?: string; role?: string; status?: string }) {
+    return this.authServiceService.updateAdminUser(userId, dto);
+  }
+
   @Post('permissions')
   async createPermission(@Body() dto: CreatePermissionDto) {
     return this.rbacService.createPermission(dto);

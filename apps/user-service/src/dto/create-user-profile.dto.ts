@@ -17,4 +17,7 @@ export class CreateUserProfileDto {
   @IsString({ message: 'Họ và tên phải là chuỗi ký tự' })
   @IsNotEmpty({ message: 'Họ và tên không được để trống' })
   full_name: string;
+
+  role?: string;
+  status?: string;
 }

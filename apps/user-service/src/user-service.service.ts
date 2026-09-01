@@ -66,13 +66,15 @@ export class UserServiceService implements OnModuleInit {
   }
 
   private async listenToUserQueues() {
-    await this.rabbitMQService.consume<UserProfileQueueData>('user_profile_queue', async (data) => {
+    await this.rabbitMQService.consume<UserProfileQueueData>('user_profile_queue', async (data: any) => {
       if (data && data.user_id && data.email && data.full_name) {
         try {
           await this.profileService.createProfile({
             user_id: data.user_id,
             email: data.email,
             full_name: data.full_name,
+            role: data.role,
+            status: data.status,
           });
         } catch (err: unknown) {
           const msg = (err as Error)?.message || 'Lỗi không xác định';

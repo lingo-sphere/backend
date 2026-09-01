@@ -650,6 +650,80 @@ export class AuthServiceService {
     };
   }
 
+  async createAdminUser(dto: { email: string; password?: string; full_name: string; role?: string; status?: string }) {
+    const { email, password, full_name, role, status } = dto;
+    const normalizedEmail = email.toLowerCase().trim();
+
+    const existing = await this.authAccountModel.findOne({ email: normalizedEmail });
+    if (existing) {
+      throw new ConflictException('Email này đã tồn tại trong hệ thống');
+    }
+
+    const rawPassword = password && password.trim().length >= 6 ? password : 'Password@123';
+    const passwordHash = await bcrypt.hash(rawPassword, 10);
+    const userId = `usr_${uuidv4()}`;
+
+    const account = await this.authAccountModel.create({
+      user_id: userId,
+      email: normalizedEmail,
+      full_name,
+      password_hash: passwordHash,
+      provider: AuthProvider.LOCAL,
+      role: role || 'ADMIN',
+      status: status || AccountStatus.ACTIVE,
+    });
+
+    await this.outboxService.createEvent('user_profile_queue', 'USER_REGISTERED', {
+      event: 'USER_REGISTERED',
+      user_id: account.user_id,
+      email: account.email,
+      full_name: account.full_name || full_name,
+      role: account.role,
+      status: account.status,
+      timestamp: new Date().toISOString(),
+    });
+
+    return {
+      user_id: account.user_id,
+      email: account.email,
+      full_name: account.full_name,
+      role: account.role,
+      status: account.status,
+    };
+  }
+
+  async updateAdminUser(userId: string, dto: { email?: string; password?: string; full_name?: string; role?: string; status?: string }) {
+    const account = await this.authAccountModel.findOne({ user_id: userId });
+    if (!account) {
+      throw new NotFoundException('Không tìm thấy tài khoản người dùng');
+    }
+
+    if (dto.email && dto.email.toLowerCase().trim() !== account.email) {
+      const emailTaken = await this.authAccountModel.findOne({ email: dto.email.toLowerCase().trim() });
+      if (emailTaken) {
+        throw new ConflictException('Email này đã thuộc về tài khoản khác');
+      }
+      account.email = dto.email.toLowerCase().trim();
+    }
+
+    if (dto.full_name) account.full_name = dto.full_name;
+    if (dto.role) account.role = dto.role;
+    if (dto.status) account.status = dto.status as any;
+    if (dto.password && dto.password.trim().length >= 6) {
+      account.password_hash = await bcrypt.hash(dto.password, 10);
+    }
+
+    await account.save();
+
+    return {
+      user_id: account.user_id,
+      email: account.email,
+      full_name: account.full_name,
+      role: account.role,
+      status: account.status,
+    };
+  }
+
   private async getRolePermissions(roleIdOrName?: string) {
     if (!roleIdOrName) return [];
     let role = null;

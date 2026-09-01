@@ -90,7 +90,7 @@ export class UserProfileService {
   }
 
   async createProfile(dto: CreateUserProfileDto) {
-    const { user_id, email, full_name } = dto;
+    const { user_id, email, full_name, role, status } = dto;
     const existing = await this.userProfileModel.findOne({ user_id });
 
     if (existing) {
@@ -101,6 +101,14 @@ export class UserProfileService {
       }
       if (full_name && existing.full_name !== full_name) {
         existing.full_name = full_name;
+        isChanged = true;
+      }
+      if (role && existing.role !== role) {
+        existing.role = role;
+        isChanged = true;
+      }
+      if (status && existing.status !== status) {
+        existing.status = status;
         isChanged = true;
       }
       if (isChanged) {
@@ -114,6 +122,8 @@ export class UserProfileService {
       user_id,
       email,
       full_name,
+      role: role || 'STUDENT',
+      status: status || 'ACTIVE',
       is_premium: false,
       current_plan_slug: 'free',
     });
@@ -378,11 +388,11 @@ export class UserProfileService {
     }
 
     if (query.role && query.role !== 'ALL') {
-      filter.role = query.role.toUpperCase();
+      filter.role = new RegExp(`^${query.role.trim()}$`, 'i');
     }
 
     if (query.status && query.status !== 'ALL') {
-      filter.status = query.status.toUpperCase();
+      filter.status = new RegExp(`^${query.status.trim()}$`, 'i');
     }
 
     if (query.plan && query.plan !== 'ALL') {
