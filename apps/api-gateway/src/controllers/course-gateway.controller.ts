@@ -291,6 +291,54 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/qna/${qnaId}/upvote`, undefined, customHeaders);
   }
 
+  // ==================== ENROLLMENTS (GHI DANH / MUA KHÓA HỌC) ====================
+  @ResponseMessage('Ghi danh khóa học thành công')
+  @Post(':courseId/enroll')
+  async enrollCourse(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/${courseId}/enroll`, undefined, customHeaders);
+  }
+
+  @ResponseMessage('Lấy danh sách khóa học đã đăng ký thành công')
+  @Get('my/enrolled')
+  async getMyEnrolledCourses(
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'GET', '/courses/my/enrolled', undefined, customHeaders);
+  }
+
+  @ResponseMessage('Kiểm tra trạng thái đăng ký khóa học thành công')
+  @Get(':courseId/enrollment-status')
+  async getEnrollmentStatus(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${courseId}/enrollment-status`, undefined, customHeaders);
+  }
+
   @Public()
   @ResponseMessage('Lấy chi tiết khóa học thành công')
   @Get(':id')

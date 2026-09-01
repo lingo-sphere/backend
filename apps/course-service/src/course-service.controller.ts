@@ -108,7 +108,7 @@ export class CourseServiceController {
     @Body() body: { rating: number; content?: string; user_name?: string; user_avatar?: string },
   ) {
     const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.createCourseReview(courseId, userId, body);
+    return this.courseServiceService.createCourseReview(courseId, userId, body, user?.role as string);
   }
 
   @Get(':courseId/reviews')
@@ -123,7 +123,7 @@ export class CourseServiceController {
     @Body() body: { lesson_id: string; lesson_title?: string; timestamp: number; formatted_time?: string; content: string },
   ) {
     const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.createCourseNote(courseId, userId, body);
+    return this.courseServiceService.createCourseNote(courseId, userId, body, user?.role as string);
   }
 
   @Get(':courseId/notes')
@@ -133,7 +133,7 @@ export class CourseServiceController {
     @Query('lesson_id') lessonId?: string,
   ) {
     const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.getCourseNotes(courseId, userId, lessonId);
+    return this.courseServiceService.getCourseNotes(courseId, userId, lessonId, user?.role as string);
   }
 
   @Delete('notes/:noteId')
@@ -149,7 +149,7 @@ export class CourseServiceController {
     @Body() body: { lesson_id?: string; lesson_title?: string; title: string; body?: string; author_name?: string; author_avatar?: string },
   ) {
     const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.createCourseQnA(courseId, userId, body);
+    return this.courseServiceService.createCourseQnA(courseId, userId, body, user?.role as string);
   }
 
   @Get(':courseId/qna')
@@ -164,13 +164,31 @@ export class CourseServiceController {
     @Body() body: { author: string; author_role?: string; author_avatar?: string; body: string },
   ) {
     const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.addQnAAnswer(qnaId, userId, body);
+    return this.courseServiceService.addQnAAnswer(qnaId, userId, body, user?.role as string);
   }
 
   @Post('qna/:qnaId/upvote')
   async toggleQnAUpvote(@Param('qnaId') qnaId: string, @User() user: IUser) {
     const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.toggleQnAUpvote(qnaId, userId);
+    return this.courseServiceService.toggleQnAUpvote(qnaId, userId, user?.role as string);
+  }
+
+  @Post(':courseId/enroll')
+  async enrollCourse(@Param('courseId') courseId: string, @User() user: IUser) {
+    const userId = user?.user_id || 'guest_user';
+    return this.courseServiceService.enrollCourse(userId, courseId);
+  }
+
+  @Get('my/enrolled')
+  async getMyEnrolledCourses(@User() user: IUser) {
+    const userId = user?.user_id || 'guest_user';
+    return this.courseServiceService.getMyEnrolledCourses(userId);
+  }
+
+  @Get(':courseId/enrollment-status')
+  async getEnrollmentStatus(@Param('courseId') courseId: string, @User() user: IUser) {
+    const userId = user?.user_id || 'guest_user';
+    return this.courseServiceService.getEnrollmentStatus(userId, courseId, user?.role as string);
   }
 
   @Get(':id')

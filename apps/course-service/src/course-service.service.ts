@@ -159,39 +159,51 @@ export class CourseServiceService {
     return this.wishlistService.toggleWishlist(userId, courseId);
   }
 
-  createCourseReview(courseId: string, userId: string, payload: { rating: number; content?: string; user_name?: string; user_avatar?: string }) {
-    return this.courseService.createCourseReview(courseId, userId, payload);
+  createCourseReview(courseId: string, userId: string, payload: { rating: number; content?: string; user_name?: string; user_avatar?: string }, role?: string) {
+    return this.courseService.createCourseReview(courseId, userId, payload, role);
   }
 
   getCourseReviews(courseId: string) {
     return this.courseService.getCourseReviews(courseId);
   }
 
-  createCourseNote(courseId: string, userId: string, payload: { lesson_id: string; lesson_title?: string; timestamp: number; formatted_time?: string; content: string }) {
-    return this.courseService.createCourseNote(courseId, userId, payload);
+  createCourseNote(courseId: string, userId: string, payload: { lesson_id: string; lesson_title?: string; timestamp: number; formatted_time?: string; content: string }, role?: string) {
+    return this.courseService.createCourseNote(courseId, userId, payload, role);
   }
 
-  getCourseNotes(courseId: string, userId: string, lessonId?: string) {
-    return this.courseService.getCourseNotes(courseId, userId, lessonId);
+  getCourseNotes(courseId: string, userId: string, lessonId?: string, role?: string) {
+    return this.courseService.getCourseNotes(courseId, userId, lessonId, role);
   }
 
   deleteCourseNote(noteId: string, userId: string) {
     return this.courseService.deleteCourseNote(noteId, userId);
   }
 
-  createCourseQnA(courseId: string, userId: string, payload: { lesson_id?: string; lesson_title?: string; title: string; body?: string; author_name?: string; author_avatar?: string }) {
-    return this.courseService.createCourseQnA(courseId, userId, payload);
+  createCourseQnA(courseId: string, userId: string, payload: { lesson_id?: string; lesson_title?: string; title: string; body?: string; author_name?: string; author_avatar?: string }, role?: string) {
+    return this.courseService.createCourseQnA(courseId, userId, payload, role);
   }
 
   getCourseQnA(courseId: string, lessonId?: string) {
     return this.courseService.getCourseQnA(courseId, lessonId);
   }
 
-  addQnAAnswer(qnaId: string, userId: string, payload: { author: string; author_role?: string; author_avatar?: string; body: string }) {
-    return this.courseService.addQnAAnswer(qnaId, userId, payload);
+  addQnAAnswer(qnaId: string, userId: string, payload: { author: string; author_role?: string; author_avatar?: string; body: string }, role?: string) {
+    return this.courseService.addQnAAnswer(qnaId, userId, payload, role);
   }
 
-  toggleQnAUpvote(qnaId: string, userId: string) {
-    return this.courseService.toggleQnAUpvote(qnaId, userId);
+  toggleQnAUpvote(qnaId: string, userId: string, role?: string) {
+    return this.courseService.toggleQnAUpvote(qnaId, userId, role);
+  }
+
+  enrollCourse(userId: string, courseId: string) {
+    return this.courseService.enrollCourse(userId, courseId);
+  }
+
+  getMyEnrolledCourses(userId: string) {
+    return this.courseService.getMyEnrolledCourses(userId);
+  }
+
+  getEnrollmentStatus(userId: string, courseId: string, role?: string) {
+    return this.courseService.getEnrollmentStatus(userId, courseId, role);
   }
 }

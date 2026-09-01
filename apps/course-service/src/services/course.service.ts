@@ -3,7 +3,7 @@
  * @description Service xử lý logic lưu trữ, tạo mới, cập nhật và tìm kiếm khóa học
  */
 
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
@@ -16,6 +16,7 @@ import { Wishlist, WishlistModel } from '@apps/course-service/src/schemas/wishli
 import { CourseReview, CourseReviewModel } from '@apps/course-service/src/schemas/course-review.schema';
 import { CourseNote, CourseNoteModel } from '@apps/course-service/src/schemas/course-note.schema';
 import { CourseQnA, CourseQnAModel } from '@apps/course-service/src/schemas/course-qna.schema';
+import { CourseEnrollment, CourseEnrollmentModel } from '@apps/course-service/src/schemas/course-enrollment.schema';
 import { CreateCourseDto } from '@apps/course-service/src/dto/course/create-course.dto';
 import { UpdateCourseDto } from '@apps/course-service/src/dto/course/update-course.dto';
 import {
@@ -44,6 +45,7 @@ export class CourseService {
     @InjectModel(CourseReview.name) private readonly reviewModel: CourseReviewModel,
     @InjectModel(CourseNote.name) private readonly noteModel: CourseNoteModel,
     @InjectModel(CourseQnA.name) private readonly qnaModel: CourseQnAModel,
+    @InjectModel(CourseEnrollment.name) private readonly enrollmentModel: CourseEnrollmentModel,
     private readonly redisService: RedisService,
     private readonly configService: ConfigService,
   ) {
@@ -569,11 +571,91 @@ export class CourseService {
     };
   }
 
+  async verifyUserEnrollment(userId: string, courseId: string, role?: string, actionName: string = 'sử dụng tính năng này'): Promise<boolean> {
+    if (!userId || userId === 'guest_user') {
+      throw new UnauthorizedException(`Vui lòng đăng nhập để ${actionName}.`);
+    }
+    const userRole = (role || '').toUpperCase();
+    if (userRole === 'ADMIN' || userRole === 'INSTRUCTOR') {
+      return true;
+    }
+    const { allIds } = await this.resolveCourseIdentifiers(courseId);
+    const enrollment = await this.enrollmentModel.findOne({
+      user_id: userId,
+      course_id: { $in: allIds },
+      isDeleted: false,
+    });
+    if (!enrollment) {
+      throw new ForbiddenException(`Bạn cần mua hoặc ghi danh khóa học này để ${actionName}.`);
+    }
+    return true;
+  }
+
+  async enrollCourse(userId: string, courseId: string) {
+    if (!userId || userId === 'guest_user') {
+      throw new UnauthorizedException('Vui lòng đăng nhập để đăng ký khóa học');
+    }
+    const { primaryId } = await this.resolveCourseIdentifiers(courseId);
+    let enrollment = await this.enrollmentModel.findOne({ user_id: userId, course_id: primaryId, isDeleted: false });
+    if (!enrollment) {
+      enrollment = await this.enrollmentModel.create({
+        user_id: userId,
+        course_id: primaryId,
+        status: 'ACTIVE',
+        enrolled_at: new Date(),
+      });
+      await this.courseModel.findByIdAndUpdate(primaryId, { $inc: { students_count: 1 } });
+    }
+    return enrollment;
+  }
+
+  async getMyEnrolledCourses(userId: string) {
+    if (!userId || userId === 'guest_user') {
+      return [];
+    }
+    const enrollments = await this.enrollmentModel.find({ user_id: userId, isDeleted: false }).sort({ enrolled_at: -1 }).exec();
+    const courseIds = enrollments.map((e) => e.course_id);
+    const courses = await this.courseModel.find({ _id: { $in: courseIds }, isDeleted: false }).exec();
+    return enrollments.map((e) => {
+      const c = courses.find((course) => course._id.toString() === e.course_id);
+      return {
+        _id: e._id,
+        user_id: e.user_id,
+        course_id: e.course_id,
+        status: e.status,
+        enrolled_at: e.enrolled_at,
+        course: c || null,
+      };
+    });
+  }
+
+  async getEnrollmentStatus(userId: string, courseId: string, role?: string) {
+    if (!userId || userId === 'guest_user') {
+      return { is_enrolled: false };
+    }
+    const userRole = (role || '').toUpperCase();
+    if (userRole === 'ADMIN' || userRole === 'INSTRUCTOR') {
+      return { is_enrolled: true, role: userRole };
+    }
+    const { allIds } = await this.resolveCourseIdentifiers(courseId);
+    const enrollment = await this.enrollmentModel.findOne({
+      user_id: userId,
+      course_id: { $in: allIds },
+      isDeleted: false,
+    });
+    return {
+      is_enrolled: Boolean(enrollment),
+      enrolled_at: enrollment?.enrolled_at,
+    };
+  }
+
   async createCourseReview(
     courseId: string,
     userId: string,
     payload: { rating: number; content?: string; user_name?: string; user_avatar?: string },
+    role?: string,
   ) {
+    await this.verifyUserEnrollment(userId, courseId, role, 'gửi đánh giá khóa học');
     const { primaryId, allIds } = await this.resolveCourseIdentifiers(courseId);
     const { rating, content, user_name, user_avatar } = payload;
     const safeRating = Math.max(1, Math.min(5, Number(rating) || 5));
@@ -652,7 +734,9 @@ export class CourseService {
     courseId: string,
     userId: string,
     payload: { lesson_id: string; lesson_title?: string; timestamp: number; formatted_time?: string; content: string },
+    role?: string,
   ) {
+    await this.verifyUserEnrollment(userId, courseId, role, 'tạo ghi chú bài học');
     const { primaryId } = await this.resolveCourseIdentifiers(courseId);
     return this.noteModel.create({
       course_id: primaryId,
@@ -665,7 +749,10 @@ export class CourseService {
     });
   }
 
-  async getCourseNotes(courseId: string, userId: string, lessonId?: string) {
+  async getCourseNotes(courseId: string, userId: string, lessonId?: string, role?: string) {
+    if (!userId || userId === 'guest_user') {
+      return [];
+    }
     const { allIds } = await this.resolveCourseIdentifiers(courseId);
     const filter: Record<string, unknown> = {
       course_id: { $in: allIds },
@@ -686,7 +773,9 @@ export class CourseService {
     courseId: string,
     userId: string,
     payload: { lesson_id?: string; lesson_title?: string; title: string; body?: string; author_name?: string; author_avatar?: string },
+    role?: string,
   ) {
+    await this.verifyUserEnrollment(userId, courseId, role, 'đặt câu hỏi Hỏi & Đáp');
     const { primaryId } = await this.resolveCourseIdentifiers(courseId);
     const question = await this.qnaModel.create({
       course_id: primaryId,
@@ -704,7 +793,7 @@ export class CourseService {
         {
           id: `ans-${Date.now()}`,
           author: 'LingoSphere AI Tutor',
-          author_role: 'Gia sư AI',
+          authorRole: 'Gia sư AI',
           body: `Chào bạn! Cảm ơn câu hỏi về "${payload.title}". Giảng viên và Trợ lý AI đã ghi nhận thắc mắc và sẽ phản hồi chi tiết trong giây lát!`,
           upvotes: 0,
           created_at: new Date(),
@@ -730,16 +819,18 @@ export class CourseService {
     qnaId: string,
     userId: string,
     payload: { author: string; author_role?: string; author_avatar?: string; body: string },
+    role?: string,
   ) {
     const qna = await this.qnaModel.findById(qnaId);
     if (!qna) {
       throw new NotFoundException('Không tìm thấy câu hỏi Q&A');
     }
+    await this.verifyUserEnrollment(userId, qna.course_id, role, 'gửi câu trả lời Q&A');
     const newAnswer = {
       id: `ans-${Date.now()}`,
       user_id: userId,
       author: payload.author || 'Thành viên',
-      author_role: payload.author_role || 'Học viên',
+      author_role: payload.author_role || (role === 'INSTRUCTOR' ? 'Giảng viên' : role === 'ADMIN' ? 'Quản trị viên' : 'Học viên'),
       author_avatar: payload.author_avatar || '',
       body: payload.body,
       upvotes: 0,
@@ -750,11 +841,12 @@ export class CourseService {
     return qna.save();
   }
 
-  async toggleQnAUpvote(qnaId: string, userId: string) {
+  async toggleQnAUpvote(qnaId: string, userId: string, role?: string) {
     const qna = await this.qnaModel.findById(qnaId);
     if (!qna) {
       throw new NotFoundException('Không tìm thấy câu hỏi Q&A');
     }
+    await this.verifyUserEnrollment(userId, qna.course_id, role, 'bình chọn câu hỏi Q&A');
     const userIndex = qna.upvoted_user_ids.indexOf(userId);
     if (userIndex > -1) {
       qna.upvoted_user_ids.splice(userIndex, 1);

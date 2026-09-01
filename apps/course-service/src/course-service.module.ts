@@ -27,6 +27,7 @@ import { Wishlist, WishlistSchema } from '@apps/course-service/src/schemas/wishl
 import { CourseReview, CourseReviewSchema } from '@apps/course-service/src/schemas/course-review.schema';
 import { CourseNote, CourseNoteSchema } from '@apps/course-service/src/schemas/course-note.schema';
 import { CourseQnA, CourseQnASchema } from '@apps/course-service/src/schemas/course-qna.schema';
+import { CourseEnrollment, CourseEnrollmentSchema } from '@apps/course-service/src/schemas/course-enrollment.schema';
 
 @Module({
   imports: [
@@ -51,6 +52,7 @@ import { CourseQnA, CourseQnASchema } from '@apps/course-service/src/schemas/cou
       { name: CourseReview.name, schema: CourseReviewSchema },
       { name: CourseNote.name, schema: CourseNoteSchema },
       { name: CourseQnA.name, schema: CourseQnASchema },
+      { name: CourseEnrollment.name, schema: CourseEnrollmentSchema },
     ]),
     RedisModule,
     RabbitMQModule,
