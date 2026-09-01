@@ -43,6 +43,8 @@ export interface NotificationEventData {
   billing_cycle?: string;
   amount?: number;
   expires_at?: string;
+  reminder_time?: string;
+  duration_minutes?: number;
 }
 
 @Injectable()
@@ -88,6 +90,10 @@ export class NotificationServiceService implements OnModuleInit {
           case 'PAYMENT_SUCCESS':
           case 'SUBSCRIPTION_ACTIVATED':
             await this.handlePaymentSuccess(data);
+            break;
+
+          case 'STUDY_REMINDER':
+            await this.handleStudyReminder(data);
             break;
 
           case 'LESSON_COMPLETED':
@@ -204,6 +210,34 @@ export class NotificationServiceService implements OnModuleInit {
       action_url: `/exams/attempts/${data.attempt_id}/result`,
       priority: 'HIGH',
     });
+  }
+
+  private async handleStudyReminder(data: NotificationEventData) {
+    if (data.email) {
+      await this.emailService.sendStudyReminderEmail(
+        data.email,
+        data.full_name || 'Học viên',
+        data.reminder_time || '20:00',
+        data.duration_minutes || 30,
+        data.streak_days || 1,
+        data.app_url,
+      );
+    }
+    if (data.user_id) {
+      await this.createNotification({
+        recipient_id: data.user_id,
+        notification_type: 'DAILY_STUDY_REMINDER',
+        notification_category: NotificationCategory.SYSTEM,
+        title: `⏰ [${data.reminder_time || '20:00'}] Đã đến giờ học tiếng Anh hôm nay rồi! 🎯`,
+        title_vi: `⏰ [${data.reminder_time || '20:00'}] Đã đến giờ học tiếng Anh hôm nay rồi! 🎯`,
+        content: `Dành ra ${data.duration_minutes || 30} phút hôm nay để giữ vững phong độ và đạt mục tiêu TOEIC nhé!`,
+        content_vi: `Dành ra ${data.duration_minutes || 30} phút hôm nay để giữ vững phong độ và đạt mục tiêu TOEIC nhé!`,
+        source_service: 'SYSTEM',
+        action_type: 'NAVIGATE',
+        action_url: '/courses',
+        priority: 'HIGH',
+      });
+    }
   }
 
   private async handleStreakReminder(data: NotificationEventData) {

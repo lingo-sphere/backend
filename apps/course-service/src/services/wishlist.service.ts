@@ -3,7 +3,7 @@
  * @description Service quản lý danh sách khóa học yêu thích của học viên
  */
 
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { Course, CourseModel } from '@apps/course-service/src/schemas/course.schema';
@@ -38,6 +38,9 @@ export class WishlistService {
   }
 
   async addToWishlist(userId: string, courseId: string) {
+    if (!userId) {
+      throw new UnauthorizedException('Vui lòng đăng nhập để lưu khóa học vào danh sách yêu thích');
+    }
     let course = null;
     if (Types.ObjectId.isValid(courseId)) {
       course = await this.courseModel.findById(courseId);
@@ -91,6 +94,9 @@ export class WishlistService {
   }
 
   async toggleWishlist(userId: string, courseId: string) {
+    if (!userId) {
+      throw new UnauthorizedException('Vui lòng đăng nhập để lưu khóa học vào danh sách yêu thích');
+    }
     let course = null;
     if (Types.ObjectId.isValid(courseId)) {
       course = await this.courseModel.findById(courseId);

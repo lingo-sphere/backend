@@ -159,4 +159,27 @@ export class EmailService {
       },
     });
   }
+
+  async sendStudyReminderEmail(
+    email: string,
+    fullName: string,
+    reminderTime: string,
+    durationMinutes: number = 30,
+    streakDays: number = 1,
+    appUrl?: string,
+  ): Promise<boolean> {
+    return this.sendMail({
+      to: email,
+      subject: `⏰ [${reminderTime}] Đã đến giờ học tiếng Anh hôm nay rồi! - LingoSphere`,
+      templateName: 'study-reminder',
+      context: {
+        email,
+        full_name: fullName || 'Học viên LingoSphere',
+        reminder_time: reminderTime || '20:00',
+        duration_minutes: durationMinutes || 30,
+        streak_days: streakDays || 1,
+        app_url: appUrl || 'http://localhost:3000',
+      },
+    });
+  }
 }

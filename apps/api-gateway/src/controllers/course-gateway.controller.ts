@@ -151,6 +151,146 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/wishlist/toggle/${courseId}`, undefined, customHeaders);
   }
 
+  // ==================== REVIEWS (ĐÁNH GIÁ) ====================
+  @ResponseMessage('Đánh giá khóa học thành công')
+  @Post(':courseId/reviews')
+  async createCourseReview(
+    @Param('courseId') courseId: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/${courseId}/reviews`, body, customHeaders);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách đánh giá khóa học thành công')
+  @Get(':courseId/reviews')
+  async getCourseReviews(@Param('courseId') courseId: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${courseId}/reviews`, undefined, headers);
+  }
+
+  // ==================== NOTES (GHI CHÚ) ====================
+  @ResponseMessage('Tạo ghi chú bài học thành công')
+  @Post(':courseId/notes')
+  async createCourseNote(
+    @Param('courseId') courseId: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/${courseId}/notes`, body, customHeaders);
+  }
+
+  @ResponseMessage('Lấy danh sách ghi chú bài học thành công')
+  @Get(':courseId/notes')
+  async getCourseNotes(
+    @Param('courseId') courseId: string,
+    @Query('lesson_id') lessonId: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    const qs = lessonId ? `?lesson_id=${lessonId}` : '';
+    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${courseId}/notes${qs}`, undefined, customHeaders);
+  }
+
+  @ResponseMessage('Xóa ghi chú bài học thành công')
+  @Delete('notes/:noteId')
+  async deleteCourseNote(
+    @Param('noteId') noteId: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/notes/${noteId}`, undefined, customHeaders);
+  }
+
+  // ==================== Q&A (HỎI & ĐÁP) ====================
+  @ResponseMessage('Tạo câu hỏi Q&A thành công')
+  @Post(':courseId/qna')
+  async createCourseQnA(
+    @Param('courseId') courseId: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/${courseId}/qna`, body, customHeaders);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách Q&A thành công')
+  @Get(':courseId/qna')
+  async getCourseQnA(
+    @Param('courseId') courseId: string,
+    @Query('lesson_id') lessonId: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const qs = lessonId ? `?lesson_id=${lessonId}` : '';
+    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${courseId}/qna${qs}`, undefined, headers);
+  }
+
+  @ResponseMessage('Gửi câu trả lời Q&A thành công')
+  @Post('qna/:qnaId/answers')
+  async addQnAAnswer(
+    @Param('qnaId') qnaId: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/qna/${qnaId}/answers`, body, customHeaders);
+  }
+
+  @ResponseMessage('Upvote câu hỏi Q&A thành công')
+  @Post('qna/:qnaId/upvote')
+  async toggleQnAUpvote(
+    @Param('qnaId') qnaId: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/qna/${qnaId}/upvote`, undefined, customHeaders);
+  }
+
   @Public()
   @ResponseMessage('Lấy chi tiết khóa học thành công')
   @Get(':id')
@@ -266,116 +406,5 @@ export class CourseGatewayController {
   @Post('lessons/:lessonId/quiz/submit')
   async submitCourseLessonQuiz(@Param('lessonId') lessonId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/lessons/${lessonId}/quiz/submit`, body, headers);
-  }
-
-  @ResponseMessage('Gửi đánh giá khóa học thành công')
-  @Post(':courseId/reviews')
-  async createCourseReview(
-    @Param('courseId') courseId: string,
-    @Body() body: Record<string, unknown>,
-    @User() user: IUser,
-    @Headers() headers: IncomingHttpHeaders,
-  ) {
-    const userPayload = user as unknown as Record<string, unknown>;
-    const payload = {
-      ...body,
-      user_id: user?.user_id || body.user_id,
-      user_name: userPayload?.name || userPayload?.full_name || body.user_name || 'Học viên',
-      user_avatar: userPayload?.avatar || body.user_avatar,
-    };
-    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/${courseId}/reviews`, payload, headers);
-  }
-
-  @Public()
-  @ResponseMessage('Lấy danh sách đánh giá khóa học thành công')
-  @Get(':courseId/reviews')
-  async getCourseReviews(@Param('courseId') courseId: string, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${courseId}/reviews`, undefined, headers);
-  }
-
-  @ResponseMessage('Lưu ghi chú thành công')
-  @Post(':courseId/notes')
-  async createCourseNote(
-    @Param('courseId') courseId: string,
-    @Body() body: Record<string, unknown>,
-    @User() user: IUser,
-    @Headers() headers: IncomingHttpHeaders,
-  ) {
-    const payload = {
-      ...body,
-      user_id: user?.user_id || body.user_id || 'guest_user',
-    };
-    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/${courseId}/notes`, payload, headers);
-  }
-
-  @ResponseMessage('Lấy danh sách ghi chú thành công')
-  @Get(':courseId/notes')
-  async getCourseNotes(
-    @Param('courseId') courseId: string,
-    @Query('lesson_id') lessonId: string,
-    @Headers() headers: IncomingHttpHeaders,
-  ) {
-    const queryString = lessonId ? `?lesson_id=${lessonId}` : '';
-    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${courseId}/notes${queryString}`, undefined, headers);
-  }
-
-  @ResponseMessage('Xóa ghi chú thành công')
-  @Delete('notes/:noteId')
-  async deleteCourseNote(@Param('noteId') noteId: string, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/notes/${noteId}`, undefined, headers);
-  }
-
-  @ResponseMessage('Tạo câu hỏi Q&A thành công')
-  @Post(':courseId/qna')
-  async createCourseQnA(
-    @Param('courseId') courseId: string,
-    @Body() body: Record<string, unknown>,
-    @User() user: IUser,
-    @Headers() headers: IncomingHttpHeaders,
-  ) {
-    const userPayload = user as unknown as Record<string, unknown>;
-    const payload = {
-      ...body,
-      user_id: user?.user_id || body.user_id || 'guest_user',
-      author_name: userPayload?.name || userPayload?.full_name || body.author_name || user?.email || 'Học viên',
-      author_avatar: userPayload?.avatar || body.author_avatar,
-    };
-    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/${courseId}/qna`, payload, headers);
-  }
-
-  @ResponseMessage('Lấy danh sách Q&A thành công')
-  @Get(':courseId/qna')
-  async getCourseQnA(
-    @Param('courseId') courseId: string,
-    @Query('lesson_id') lessonId: string,
-    @Headers() headers: IncomingHttpHeaders,
-  ) {
-    const queryString = lessonId ? `?lesson_id=${lessonId}` : '';
-    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${courseId}/qna${queryString}`, undefined, headers);
-  }
-
-  @ResponseMessage('Trả lời Q&A thành công')
-  @Post('qna/:qnaId/answers')
-  async addQnAAnswer(
-    @Param('qnaId') qnaId: string,
-    @Body() body: Record<string, unknown>,
-    @User() user: IUser,
-    @Headers() headers: IncomingHttpHeaders,
-  ) {
-    const userPayload = user as unknown as Record<string, unknown>;
-    const payload = {
-      ...body,
-      user_id: user?.user_id || body.user_id || 'guest_user',
-      author: body.author || userPayload?.name || userPayload?.full_name || user?.email || 'Học viên',
-      author_role: body.author_role || (user?.role === 'INSTRUCTOR' ? 'Giảng viên' : user?.role === 'ADMIN' ? 'Quản trị viên' : 'Học viên'),
-      author_avatar: body.author_avatar || userPayload?.avatar,
-    };
-    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/qna/${qnaId}/answers`, payload, headers);
-  }
-
-  @ResponseMessage('Bình chọn câu hỏi Q&A thành công')
-  @Post('qna/:qnaId/upvote')
-  async toggleQnAUpvote(@Param('qnaId') qnaId: string, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/qna/${qnaId}/upvote`, undefined, headers);
   }
 }

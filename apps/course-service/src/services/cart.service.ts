@@ -3,7 +3,7 @@
  * @description Service quản lý giỏ hàng của học viên
  */
 
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { Course, CourseModel } from '@apps/course-service/src/schemas/course.schema';
@@ -40,6 +40,9 @@ export class CartService {
   }
 
   async addToCart(userId: string, courseId: string) {
+    if (!userId) {
+      throw new UnauthorizedException('Vui lòng đăng nhập để thêm khóa học vào giỏ hàng');
+    }
     let course = null;
     if (Types.ObjectId.isValid(courseId)) {
       course = await this.courseModel.findById(courseId);

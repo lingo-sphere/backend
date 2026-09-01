@@ -32,10 +32,12 @@ import { UserSubscription, UserSubscriptionSchema } from '@apps/user-service/src
 import { SubscriptionHistory, SubscriptionHistorySchema } from '@apps/user-service/src/schemas/subscription-history.schema';
 import { SubscriptionEvent, SubscriptionEventSchema } from '@apps/user-service/src/schemas/subscription-event.schema';
 import { UserNote, UserNoteSchema } from '@apps/user-service/src/schemas/user-note.schema';
+import { ScheduleModule } from '@nestjs/schedule';
 import { PaymentOrder, PaymentOrderSchema } from '@apps/user-service/src/schemas/payment-order.schema';
 
 @Module({
   imports: [
+    ScheduleModule.forRoot(),
     ConfigModule.forRoot({
       ...configOptions,
       load: [USER_SERVICE_CONFIG],

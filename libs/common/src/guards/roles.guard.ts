@@ -65,11 +65,26 @@ export class RolesGuard implements CanActivate {
 
         if (
           targetPath?.startsWith('/auth') ||
-          targetPath?.startsWith('/users/subscriptions/orders') ||
-          targetPath?.startsWith('/users/subscriptions/subscribe') ||
-          targetPath?.startsWith('/users/subscriptions/my') ||
-          targetPath?.startsWith('/users/subscriptions/cancel') ||
-          targetPath?.startsWith('/users/subscriptions/history')
+          targetPath?.startsWith('/courses/cart') ||
+          targetPath?.startsWith('/courses/wishlist') ||
+          targetPath?.startsWith('/courses/lessons') ||
+          targetPath?.startsWith('/courses/questions') ||
+          targetPath?.startsWith('/courses/learning-progress') ||
+          targetPath?.startsWith('/courses/recommendations') ||
+          targetPath?.includes('/qna') ||
+          targetPath?.includes('/notes') ||
+          targetPath?.includes('/reviews') ||
+          targetPath?.includes('/enroll') ||
+          targetPath?.includes('/complete') ||
+          targetPath?.includes('/quiz/submit') ||
+          targetPath?.startsWith('/users/settings') ||
+          targetPath?.startsWith('/users/profile') ||
+          targetPath?.startsWith('/users/gamification') ||
+          targetPath?.startsWith('/users/subscriptions') ||
+          targetPath?.startsWith('/notifications') ||
+          targetPath?.startsWith('/practice') ||
+          targetPath?.startsWith('/vocabulary') ||
+          targetPath?.startsWith('/exams')
         ) {
           return true;
         }

@@ -544,15 +544,45 @@ export class CourseService {
     return result;
   }
 
+  private async resolveCourseIdentifiers(courseId: string): Promise<{ primaryId: string; allIds: string[] }> {
+    let primaryId = courseId;
+    const allIds = [courseId];
+    try {
+      let course = null;
+      if (Types.ObjectId.isValid(courseId)) {
+        course = await this.courseModel.findById(courseId);
+      }
+      if (!course) {
+        course = await this.courseModel.findOne({ slug: courseId });
+      }
+      if (course) {
+        primaryId = course._id.toString();
+        allIds.push(primaryId);
+        if (course.slug) allIds.push(course.slug);
+      }
+    } catch {
+      // Fallback
+    }
+    return {
+      primaryId,
+      allIds: Array.from(new Set(allIds.filter(Boolean))),
+    };
+  }
+
   async createCourseReview(
     courseId: string,
     userId: string,
     payload: { rating: number; content?: string; user_name?: string; user_avatar?: string },
   ) {
+    const { primaryId, allIds } = await this.resolveCourseIdentifiers(courseId);
     const { rating, content, user_name, user_avatar } = payload;
     const safeRating = Math.max(1, Math.min(5, Number(rating) || 5));
 
-    const existing = await this.reviewModel.findOne({ course_id: courseId, user_id: userId, isDeleted: false });
+    const existing = await this.reviewModel.findOne({
+      course_id: { $in: allIds },
+      user_id: userId,
+      isDeleted: false,
+    });
     let reviewDoc;
     if (existing) {
       existing.rating = safeRating;
@@ -562,7 +592,7 @@ export class CourseService {
       reviewDoc = await existing.save();
     } else {
       reviewDoc = await this.reviewModel.create({
-        course_id: courseId,
+        course_id: primaryId,
         user_id: userId,
         user_name: user_name || 'Học viên',
         user_avatar: user_avatar || '',
@@ -571,19 +601,19 @@ export class CourseService {
       });
     }
 
-    const allReviews = await this.reviewModel.find({ course_id: courseId, isDeleted: false });
+    const allReviews = await this.reviewModel.find({ course_id: { $in: allIds }, isDeleted: false });
     const totalCount = allReviews.length;
     const avgRating = totalCount > 0
       ? Number((allReviews.reduce((sum, r) => sum + r.rating, 0) / totalCount).toFixed(1))
       : 5.0;
 
-    await this.courseModel.findByIdAndUpdate(courseId, {
+    await this.courseModel.findByIdAndUpdate(primaryId, {
       rating: avgRating,
       rating_count: totalCount,
     });
 
-    const cacheKey = `course:${courseId}:curriculum`;
-    await this.redisService.del(cacheKey);
+    await this.redisService.del(`course:${primaryId}:curriculum`);
+    await this.redisService.del(`course:${courseId}:curriculum`);
 
     return {
       review: reviewDoc,
@@ -593,8 +623,9 @@ export class CourseService {
   }
 
   async getCourseReviews(courseId: string) {
+    const { allIds } = await this.resolveCourseIdentifiers(courseId);
     const reviews = await this.reviewModel
-      .find({ course_id: courseId, isDeleted: false })
+      .find({ course_id: { $in: allIds }, isDeleted: false })
       .sort({ created_at: -1 })
       .exec();
 
@@ -622,8 +653,9 @@ export class CourseService {
     userId: string,
     payload: { lesson_id: string; lesson_title?: string; timestamp: number; formatted_time?: string; content: string },
   ) {
+    const { primaryId } = await this.resolveCourseIdentifiers(courseId);
     return this.noteModel.create({
-      course_id: courseId,
+      course_id: primaryId,
       user_id: userId,
       lesson_id: payload.lesson_id,
       lesson_title: payload.lesson_title || '',
@@ -634,8 +666,9 @@ export class CourseService {
   }
 
   async getCourseNotes(courseId: string, userId: string, lessonId?: string) {
+    const { allIds } = await this.resolveCourseIdentifiers(courseId);
     const filter: Record<string, unknown> = {
-      course_id: courseId,
+      course_id: { $in: allIds },
       user_id: userId,
       isDeleted: false,
     };
@@ -654,8 +687,9 @@ export class CourseService {
     userId: string,
     payload: { lesson_id?: string; lesson_title?: string; title: string; body?: string; author_name?: string; author_avatar?: string },
   ) {
+    const { primaryId } = await this.resolveCourseIdentifiers(courseId);
     const question = await this.qnaModel.create({
-      course_id: courseId,
+      course_id: primaryId,
       user_id: userId,
       lesson_id: payload.lesson_id,
       lesson_title: payload.lesson_title || 'Bài học hiện tại',
@@ -681,8 +715,9 @@ export class CourseService {
   }
 
   async getCourseQnA(courseId: string, lessonId?: string) {
+    const { allIds } = await this.resolveCourseIdentifiers(courseId);
     const filter: Record<string, unknown> = {
-      course_id: courseId,
+      course_id: { $in: allIds },
       isDeleted: false,
     };
     if (lessonId) {

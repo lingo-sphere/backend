@@ -21,6 +21,15 @@ export class UserSetting {
   @Prop({ default: '20:00' })
   reminder_time: string;
 
+  @Prop({ type: [String], default: ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] })
+  reminder_days: string[];
+
+  @Prop({ default: true })
+  is_reminder_enabled: boolean;
+
+  @Prop({ default: 30 })
+  study_duration_minutes: number;
+
   @Prop({ default: true })
   is_email_notification_enabled: boolean;
 

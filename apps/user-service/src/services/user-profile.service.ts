@@ -6,7 +6,8 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
-import { ValidateObjectId } from '@libs/common/src';
+import { Cron } from '@nestjs/schedule';
+import { RabbitMQService, ValidateObjectId } from '@libs/common/src';
 import { UserProfile, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
 import { UserGamification, UserGamificationModel } from '@apps/user-service/src/schemas/user-gamification.schema';
 import { UserSetting, UserSettingModel } from '@apps/user-service/src/schemas/user-setting.schema';
@@ -26,7 +27,67 @@ export class UserProfileService {
     @InjectModel(UserSetting.name) private readonly userSettingModel: UserSettingModel,
     @InjectModel(UserBehaviorTracking.name) private readonly behaviorModel: UserBehaviorTrackingModel,
     @InjectModel(UserSubscription.name) private readonly subscriptionModel: UserSubscriptionModel,
+    private readonly rabbitMQService: RabbitMQService,
   ) {}
+
+  @Cron('*/1 * * * *', { name: 'study-reminder-scheduler' })
+  async handleStudyReminderCron() {
+    try {
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString('en-GB', {
+        timeZone: 'Asia/Ho_Chi_Minh',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+
+      const dayOfWeek = now.getDay();
+      const dayMap: Record<number, string> = {
+        0: 'CN',
+        1: 'T2',
+        2: 'T3',
+        3: 'T4',
+        4: 'T5',
+        5: 'T6',
+        6: 'T7',
+      };
+      const todayCode = dayMap[dayOfWeek];
+
+      const activeSettings = await this.userSettingModel.find({
+        is_reminder_enabled: true,
+        reminder_time: timeStr,
+        $or: [
+          { reminder_days: { $size: 0 } },
+          { reminder_days: { $in: [todayCode, 'ALL', 'daily', 'everyday'] } },
+        ],
+      });
+
+      if (!activeSettings || activeSettings.length === 0) return;
+
+      this.logger.log(`⏰ [Study Reminder Cron] Phát hiện ${activeSettings.length} học viên có lịch nhắc học vào lúc [${timeStr}] (${todayCode})`);
+
+      for (const setting of activeSettings) {
+        const profile = await this.userProfileModel.findOne({ user_id: setting.user_id });
+        if (!profile || !profile.email) continue;
+
+        const gamification = await this.userGamificationModel.findOne({ user_id: setting.user_id });
+
+        await this.rabbitMQService.publish('notification_queue', {
+          event: 'STUDY_REMINDER',
+          user_id: setting.user_id,
+          email: setting.is_email_notification_enabled ? profile.email : undefined,
+          full_name: profile.full_name || 'Học viên LingoSphere',
+          reminder_time: setting.reminder_time || timeStr,
+          duration_minutes: setting.study_duration_minutes || 30,
+          streak_days: gamification?.current_streak || 1,
+          app_url: process.env.FRONTEND_URL || 'http://localhost:3000',
+        });
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Lỗi không xác định';
+      this.logger.error(`❌ [Study Reminder Cron Error]: ${msg}`);
+    }
+  }
 
   async createProfile(dto: CreateUserProfileDto) {
     const { user_id, email, full_name } = dto;
@@ -181,18 +242,19 @@ export class UserProfileService {
 
   @ValidateObjectId()
   async updateSettings(userId: string, dto: UpdateUserSettingsDto) {
-    const { reminder_time, is_email_notification_enabled, is_push_notification_enabled, sound_effects_enabled, dark_mode_enabled } = dto;
+    const updateFields: Record<string, unknown> = {};
+    if (dto.reminder_time !== undefined) updateFields.reminder_time = dto.reminder_time;
+    if (dto.reminder_days !== undefined) updateFields.reminder_days = dto.reminder_days;
+    if (dto.is_reminder_enabled !== undefined) updateFields.is_reminder_enabled = dto.is_reminder_enabled;
+    if (dto.study_duration_minutes !== undefined) updateFields.study_duration_minutes = dto.study_duration_minutes;
+    if (dto.is_email_notification_enabled !== undefined) updateFields.is_email_notification_enabled = dto.is_email_notification_enabled;
+    if (dto.is_push_notification_enabled !== undefined) updateFields.is_push_notification_enabled = dto.is_push_notification_enabled;
+    if (dto.sound_effects_enabled !== undefined) updateFields.sound_effects_enabled = dto.sound_effects_enabled;
+    if (dto.dark_mode_enabled !== undefined) updateFields.dark_mode_enabled = dto.dark_mode_enabled;
+
     return this.userSettingModel.findOneAndUpdate(
       { user_id: userId },
-      {
-        $set: {
-          reminder_time,
-          is_email_notification_enabled,
-          is_push_notification_enabled,
-          sound_effects_enabled,
-          dark_mode_enabled,
-        },
-      },
+      { $set: updateFields },
       { new: true, upsert: true },
     );
   }

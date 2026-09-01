@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>⏰ Đã đến giờ học tiếng Anh hôm nay rồi! - LingoSphere</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: #f3f4f6;
+      color: #1f2937;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrapper {
+      width: 100%;
+      background-color: #f3f4f6;
+      padding: 40px 0;
+    }
+    .container {
+      max-width: 600px;
+      margin: 0 auto;
+      background-color: #ffffff;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.01);
+    }
+    .header {
+      background: linear-gradient(135deg, #059669 0%, #10b981 100%);
+      padding: 35px 30px;
+      text-align: center;
+      color: #ffffff;
+    }
+    .logo-badge {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.2);
+      backdrop-filter: blur(10px);
+      padding: 6px 16px;
+      border-radius: 30px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 1px;
+      margin-bottom: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 800;
+      line-height: 1.3;
+    }
+    .content {
+      padding: 35px 30px;
+    }
+    .greeting {
+      font-size: 17px;
+      font-weight: 700;
+      color: #111827;
+      margin-bottom: 14px;
+    }
+    .text {
+      font-size: 14px;
+      line-height: 1.6;
+      color: #4b5563;
+      margin-bottom: 20px;
+    }
+    .highlight-card {
+      background: linear-gradient(to right, #ecfdf5, #f0fdf4);
+      border: 1px solid #a7f3d0;
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin-bottom: 24px;
+    }
+    .highlight-title {
+      font-size: 14px;
+      font-weight: 700;
+      color: #065f46;
+      margin-bottom: 6px;
+    }
+    .highlight-desc {
+      font-size: 13px;
+      color: #047857;
+      line-height: 1.5;
+    }
+    .schedule-info {
+      background-color: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-radius: 12px;
+      padding: 16px 20px;
+      margin-bottom: 28px;
+    }
+    .info-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      padding: 4px 0;
+      color: #374151;
+    }
+    .info-label {
+      color: #6b7280;
+    }
+    .info-value {
+      font-weight: 700;
+      color: #111827;
+    }
+    .btn-container {
+      text-align: center;
+      margin: 30px 0 20px;
+    }
+    .btn {
+      display: inline-block;
+      background: linear-gradient(135deg, #059669 0%, #10b981 100%);
+      color: #ffffff !important;
+      text-decoration: none;
+      font-size: 15px;
+      font-weight: 700;
+      padding: 13px 36px;
+      border-radius: 30px;
+      box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);
+    }
+    .footer {
+      background-color: #f9fafb;
+      padding: 24px 30px;
+      text-align: center;
+      border-top: 1px solid #e5e7eb;
+      font-size: 12px;
+      color: #9ca3af;
+      line-height: 1.5;
+    }
+    .footer a {
+      color: #059669;
+      text-decoration: none;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <div class="container">
+      <div class="header">
+        <div class="logo-badge">LINGOSPHERE REMINDER</div>
+        <h1>⏰ Đã đến giờ học tiếng Anh!</h1>
+      </div>
+      <div class="content">
+        <div class="greeting">Xin chào <%= full_name %>,</div>
+        <div class="text">
+          Đã đến khung giờ học tập theo lịch bạn đã đặt trên LingoSphere. Dành ra chỉ <strong><%= duration_minutes || 15 %> phút</strong> mỗi ngày sẽ giúp bạn duy trì thói quen học tập bền vững và bứt phá điểm số TOEIC vượt bậc!
+        </div>
+
+        <div class="highlight-card">
+          <div class="highlight-title">💡 Mẹo học tập hôm nay:</div>
+          <div class="highlight-desc">
+            Nghiên cứu não bộ chỉ ra rằng học viên duy trì thói quen học ngắt quãng đạt điểm TOEIC cao hơn <strong>68%</strong> so với học dồn trước ngày thi.
+          </div>
+        </div>
+
+        <div class="schedule-info">
+          <div class="info-row">
+            <span class="info-label">Giờ nhắc học:</span>
+            <span class="info-value"><%= reminder_time || '20:00' %></span>
+          </div>
+          <div class="info-row">
+            <span class="info-label">Mục tiêu thời lượng:</span>
+            <span class="info-value"><%= duration_minutes || 30 %> phút</span>
+          </div>
+          <div class="info-row">
+            <span class="info-label">Trạng thái chuỗi Streak:</span>
+            <span class="info-value">🔥 <%= streak_days || 1 %> ngày liên tục</span>
+          </div>
+        </div>
+
+        <div class="btn-container">
+          <a href="<%= app_url || 'http://localhost:3000' %>/courses" class="btn">🚀 Bắt đầu học ngay</a>
+        </div>
+      </div>
+      <div class="footer">
+        <p>Bạn nhận được email này vì đã bật tính năng <strong>Lên lịch học tập hàng ngày</strong> trên LingoSphere.</p>
+        <p>Bạn có thể điều chỉnh lại giờ nhắc hoặc hủy lịch bất kỳ lúc nào tại <a href="<%= app_url || 'http://localhost:3000' %>/courses">Trang khóa học</a> hoặc <a href="<%= app_url || 'http://localhost:3000' %>/settings">Cài đặt tài khoản</a>.</p>
+        <p>&copy; <%= new Date().getFullYear() %> LingoSphere. All rights reserved.</p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

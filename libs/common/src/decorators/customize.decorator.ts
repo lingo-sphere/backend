@@ -30,6 +30,18 @@ export const Roles = (...roles: UserRole[]) => SetMetadata(ROLES_KEY, roles);
 export const User = createParamDecorator(
   (data: unknown, ctx: ExecutionContext): IUser => {
     const request = ctx.switchToHttp().getRequest();
+    if (request.user) {
+      return request.user;
+    }
+    const headers = request.headers;
+    if (headers && headers['x-user-id']) {
+      return {
+        _id: String(headers['x-user-id']),
+        user_id: String(headers['x-user-id']),
+        email: String(headers['x-user-email'] || ''),
+        role: (headers['x-user-role'] ? String(headers['x-user-role']) : UserRole.STUDENT) as UserRole,
+      };
+    }
     return request.user;
   },
 );
