@@ -34,6 +34,12 @@ export class PaymentOrder {
   @Prop({ required: true, default: 'YEARLY' })
   billing_cycle: string;
 
+  @Prop({ required: true, default: 'SUBSCRIPTION' })
+  order_type: 'SUBSCRIPTION' | 'COURSE';
+
+  @Prop({ type: [String], default: [] })
+  course_ids: string[];
+
   @Prop({ required: true })
   amount: number;
 

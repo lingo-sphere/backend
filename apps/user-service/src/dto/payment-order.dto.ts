@@ -11,9 +11,20 @@ export class CreatePaymentOrderDto {
   @IsString()
   plan_slug?: string;
 
-  @IsNotEmpty({ message: 'billing_cycle không được để trống' })
-  @IsEnum(BillingCycle)
-  billing_cycle: string;
+  @IsOptional()
+  @IsString()
+  billing_cycle?: string;
+
+  @IsOptional()
+  @IsNumber()
+  amount?: number;
+
+  @IsOptional()
+  @IsString()
+  order_type?: 'SUBSCRIPTION' | 'COURSE';
+
+  @IsOptional()
+  course_ids?: string[];
 }
 
 export class SePayWebhookDto {

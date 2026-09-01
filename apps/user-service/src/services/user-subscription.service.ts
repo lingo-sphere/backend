@@ -320,12 +320,15 @@ export class UserSubscriptionService {
   }
 
   async createPaymentOrder(userId: string, dto: CreatePaymentOrderDto) {
-    const billingCycle = dto.billing_cycle || 'YEARLY';
-    let price = 499000;
-    if (billingCycle === 'MONTHLY') price = 79000;
-    else if (billingCycle === 'QUARTERLY') price = 169000;
-    else if (billingCycle === 'YEARLY') price = 499000;
-    else if (billingCycle === 'LIFETIME') price = 1849000;
+    const isCourseOrder = dto.order_type === 'COURSE' || (Array.isArray(dto.course_ids) && dto.course_ids.length > 0);
+    const billingCycle = dto.billing_cycle || (isCourseOrder ? 'ONCE' : 'YEARLY');
+    let price = typeof dto.amount === 'number' && dto.amount > 0 ? dto.amount : 499000;
+    if (!dto.amount) {
+      if (billingCycle === 'MONTHLY') price = 79000;
+      else if (billingCycle === 'QUARTERLY') price = 169000;
+      else if (billingCycle === 'YEARLY') price = 499000;
+      else if (billingCycle === 'LIFETIME') price = 1849000;
+    }
 
     const randomSuffix = Math.floor(1000 + Math.random() * 9000).toString();
     const orderCode = `LS${randomSuffix}`;
@@ -348,8 +351,10 @@ export class UserSubscriptionService {
     const order = await this.paymentOrderModel.create({
       order_code: orderCode,
       user_id: userId,
-      plan_slug: dto.plan_slug || 'premium',
+      plan_slug: dto.plan_slug || (isCourseOrder ? 'course' : 'premium'),
       billing_cycle: billingCycle,
+      order_type: isCourseOrder ? 'COURSE' : 'SUBSCRIPTION',
+      course_ids: dto.course_ids || [],
       amount: price,
       status: PaymentOrderStatus.PENDING,
       qr_url: qrUrl,
@@ -361,6 +366,8 @@ export class UserSubscriptionService {
       order_code: orderCode,
       user_id: userId,
       amount: price,
+      order_type: order.order_type,
+      course_ids: order.course_ids,
       billing_cycle: billingCycle,
     }, 900);
 
@@ -368,6 +375,8 @@ export class UserSubscriptionService {
       order_code: order.order_code,
       amount: order.amount,
       billing_cycle: order.billing_cycle,
+      order_type: order.order_type,
+      course_ids: order.course_ids,
       qr_url: order.qr_url,
       bank_info: order.bank_info,
       expires_at: order.expires_at,
@@ -390,6 +399,8 @@ export class UserSubscriptionService {
       status: order.status,
       amount: order.amount,
       billing_cycle: order.billing_cycle,
+      order_type: order.order_type,
+      course_ids: order.course_ids,
       paid_at: order.paid_at,
     };
   }
@@ -401,7 +412,13 @@ export class UserSubscriptionService {
     }
 
     if (order.status === PaymentOrderStatus.PAID) {
-      return { success: true, message: 'Đơn hàng đã được thanh toán', order_code: order.order_code };
+      return {
+        success: true,
+        message: 'Đơn hàng đã được thanh toán',
+        order_code: order.order_code,
+        order_type: order.order_type,
+        course_ids: order.course_ids,
+      };
     }
 
     order.status = PaymentOrderStatus.PAID;
@@ -409,19 +426,23 @@ export class UserSubscriptionService {
     order.transaction_id = `TEST_${Date.now()}`;
     await order.save();
 
-    await this.subscribePlan(order.user_id, {
-      plan_slug: order.plan_slug,
-      billing_cycle: order.billing_cycle,
-      payment_method: 'TEST_MODE',
-      payment_id: order.transaction_id,
-    });
+    if (order.order_type !== 'COURSE') {
+      await this.subscribePlan(order.user_id, {
+        plan_slug: order.plan_slug,
+        billing_cycle: order.billing_cycle,
+        payment_method: 'TEST_MODE',
+        payment_id: order.transaction_id,
+      });
+    }
 
     await this.redisService.set(`order:status:${order.order_code}`, 'PAID', 86400);
 
     return {
       success: true,
-      message: 'Mô phỏng thanh toán thành công và đã kích hoạt VIP',
+      message: 'Mô phỏng thanh toán thành công và đã xác thực đơn hàng',
       order_code: order.order_code,
+      order_type: order.order_type,
+      course_ids: order.course_ids,
     };
   }
 
