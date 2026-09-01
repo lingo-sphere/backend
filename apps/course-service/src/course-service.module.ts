@@ -24,6 +24,9 @@ import { CourseLesson, CourseLessonSchema } from '@apps/course-service/src/schem
 import { LessonQuestion, LessonQuestionSchema } from '@apps/course-service/src/schemas/lesson-question.schema';
 import { Cart, CartSchema } from '@apps/course-service/src/schemas/cart.schema';
 import { Wishlist, WishlistSchema } from '@apps/course-service/src/schemas/wishlist.schema';
+import { CourseReview, CourseReviewSchema } from '@apps/course-service/src/schemas/course-review.schema';
+import { CourseNote, CourseNoteSchema } from '@apps/course-service/src/schemas/course-note.schema';
+import { CourseQnA, CourseQnASchema } from '@apps/course-service/src/schemas/course-qna.schema';
 
 @Module({
   imports: [
@@ -45,6 +48,9 @@ import { Wishlist, WishlistSchema } from '@apps/course-service/src/schemas/wishl
       { name: LessonQuestion.name, schema: LessonQuestionSchema },
       { name: Cart.name, schema: CartSchema },
       { name: Wishlist.name, schema: WishlistSchema },
+      { name: CourseReview.name, schema: CourseReviewSchema },
+      { name: CourseNote.name, schema: CourseNoteSchema },
+      { name: CourseQnA.name, schema: CourseQnASchema },
     ]),
     RedisModule,
     RabbitMQModule,

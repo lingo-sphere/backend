@@ -13,6 +13,9 @@ import { CourseLesson, CourseLessonModel, LessonType } from '@apps/course-servic
 import { LessonQuestion, LessonQuestionModel } from '@apps/course-service/src/schemas/lesson-question.schema';
 import { Cart, CartModel } from '@apps/course-service/src/schemas/cart.schema';
 import { Wishlist, WishlistModel } from '@apps/course-service/src/schemas/wishlist.schema';
+import { CourseReview, CourseReviewModel } from '@apps/course-service/src/schemas/course-review.schema';
+import { CourseNote, CourseNoteModel } from '@apps/course-service/src/schemas/course-note.schema';
+import { CourseQnA, CourseQnAModel } from '@apps/course-service/src/schemas/course-qna.schema';
 import { CreateCourseDto } from '@apps/course-service/src/dto/course/create-course.dto';
 import { UpdateCourseDto } from '@apps/course-service/src/dto/course/update-course.dto';
 import {
@@ -38,6 +41,9 @@ export class CourseService {
     @InjectModel(LessonQuestion.name) private readonly questionModel: LessonQuestionModel,
     @InjectModel(Cart.name) private readonly cartModel: CartModel,
     @InjectModel(Wishlist.name) private readonly wishlistModel: WishlistModel,
+    @InjectModel(CourseReview.name) private readonly reviewModel: CourseReviewModel,
+    @InjectModel(CourseNote.name) private readonly noteModel: CourseNoteModel,
+    @InjectModel(CourseQnA.name) private readonly qnaModel: CourseQnAModel,
     private readonly redisService: RedisService,
     private readonly configService: ConfigService,
   ) {
@@ -531,5 +537,195 @@ export class CourseService {
     await this.redisService.set(cacheKey, result, 3600);
 
     return result;
+  }
+
+  // ==================== 1. REVIEWS (ĐÁNH GIÁ) ====================
+  async createCourseReview(
+    courseId: string,
+    userId: string,
+    payload: { rating: number; content?: string; user_name?: string; user_avatar?: string },
+  ) {
+    const { rating, content, user_name, user_avatar } = payload;
+    const safeRating = Math.max(1, Math.min(5, Number(rating) || 5));
+
+    const existing = await this.reviewModel.findOne({ course_id: courseId, user_id: userId, isDeleted: false });
+    let reviewDoc;
+    if (existing) {
+      existing.rating = safeRating;
+      existing.content = content || '';
+      if (user_name) existing.user_name = user_name;
+      if (user_avatar) existing.user_avatar = user_avatar;
+      reviewDoc = await existing.save();
+    } else {
+      reviewDoc = await this.reviewModel.create({
+        course_id: courseId,
+        user_id: userId,
+        user_name: user_name || 'Học viên',
+        user_avatar: user_avatar || '',
+        rating: safeRating,
+        content: content || '',
+      });
+    }
+
+    // Recalculate average rating for course
+    const allReviews = await this.reviewModel.find({ course_id: courseId, isDeleted: false });
+    const totalCount = allReviews.length;
+    const avgRating = totalCount > 0
+      ? Number((allReviews.reduce((sum, r) => sum + r.rating, 0) / totalCount).toFixed(1))
+      : 5.0;
+
+    await this.courseModel.findByIdAndUpdate(courseId, {
+      rating: avgRating,
+      rating_count: totalCount,
+    });
+
+    const cacheKey = `course:${courseId}:curriculum`;
+    await this.redisService.del(cacheKey);
+
+    return {
+      review: reviewDoc,
+      rating: avgRating,
+      rating_count: totalCount,
+    };
+  }
+
+  async getCourseReviews(courseId: string) {
+    const reviews = await this.reviewModel
+      .find({ course_id: courseId, isDeleted: false })
+      .sort({ created_at: -1 })
+      .exec();
+
+    const total = reviews.length;
+    const distribution = [5, 4, 3, 2, 1].map((stars) => {
+      const count = reviews.filter((r) => Math.round(r.rating) === stars).length;
+      const percent = total > 0 ? Math.round((count / total) * 100) : 0;
+      return { stars, count, percent };
+    });
+
+    const avgRating = total > 0
+      ? Number((reviews.reduce((sum, r) => sum + r.rating, 0) / total).toFixed(1))
+      : 5.0;
+
+    return {
+      reviews,
+      rating: avgRating,
+      rating_count: total,
+      distribution,
+    };
+  }
+
+  // ==================== 2. NOTES (GHI CHÚ) ====================
+  async createCourseNote(
+    courseId: string,
+    userId: string,
+    payload: { lesson_id: string; lesson_title?: string; timestamp: number; formatted_time?: string; content: string },
+  ) {
+    return this.noteModel.create({
+      course_id: courseId,
+      user_id: userId,
+      lesson_id: payload.lesson_id,
+      lesson_title: payload.lesson_title || '',
+      timestamp: Math.floor(payload.timestamp || 0),
+      formatted_time: payload.formatted_time || '00:00',
+      content: payload.content || '',
+    });
+  }
+
+  async getCourseNotes(courseId: string, userId: string, lessonId?: string) {
+    const filter: Record<string, unknown> = {
+      course_id: courseId,
+      user_id: userId,
+      isDeleted: false,
+    };
+    if (lessonId) {
+      filter.lesson_id = lessonId;
+    }
+    return this.noteModel.find(filter).sort({ timestamp: 1, created_at: -1 }).exec();
+  }
+
+  async deleteCourseNote(noteId: string, userId: string) {
+    return this.noteModel.findOneAndDelete({ _id: noteId, user_id: userId });
+  }
+
+  // ==================== 3. Q&A (HỎI & ĐÁP) ====================
+  async createCourseQnA(
+    courseId: string,
+    userId: string,
+    payload: { lesson_id?: string; lesson_title?: string; title: string; body?: string; author_name?: string; author_avatar?: string },
+  ) {
+    const question = await this.qnaModel.create({
+      course_id: courseId,
+      user_id: userId,
+      lesson_id: payload.lesson_id,
+      lesson_title: payload.lesson_title || 'Bài học hiện tại',
+      author_name: payload.author_name || 'Học viên',
+      author_avatar: payload.author_avatar || '',
+      title: payload.title,
+      body: payload.body || '',
+      upvotes: 0,
+      upvoted_user_ids: [],
+      is_answered: true,
+      answers: [
+        {
+          id: `ans-${Date.now()}`,
+          author: 'LingoSphere AI Tutor',
+          author_role: 'Gia sư AI',
+          body: `Chào bạn! Cảm ơn câu hỏi về "${payload.title}". Giảng viên và Trợ lý AI đã ghi nhận thắc mắc và sẽ phản hồi chi tiết trong giây lát!`,
+          upvotes: 0,
+          created_at: new Date(),
+        },
+      ],
+    });
+    return question;
+  }
+
+  async getCourseQnA(courseId: string, lessonId?: string) {
+    const filter: Record<string, unknown> = {
+      course_id: courseId,
+      isDeleted: false,
+    };
+    if (lessonId) {
+      filter.lesson_id = lessonId;
+    }
+    return this.qnaModel.find(filter).sort({ upvotes: -1, created_at: -1 }).exec();
+  }
+
+  async addQnAAnswer(
+    qnaId: string,
+    userId: string,
+    payload: { author: string; author_role?: string; author_avatar?: string; body: string },
+  ) {
+    const qna = await this.qnaModel.findById(qnaId);
+    if (!qna) {
+      throw new NotFoundException('Không tìm thấy câu hỏi Q&A');
+    }
+    const newAnswer = {
+      id: `ans-${Date.now()}`,
+      user_id: userId,
+      author: payload.author || 'Thành viên',
+      author_role: payload.author_role || 'Học viên',
+      author_avatar: payload.author_avatar || '',
+      body: payload.body,
+      upvotes: 0,
+      created_at: new Date(),
+    };
+    qna.answers.push(newAnswer);
+    qna.is_answered = true;
+    return qna.save();
+  }
+
+  async toggleQnAUpvote(qnaId: string, userId: string) {
+    const qna = await this.qnaModel.findById(qnaId);
+    if (!qna) {
+      throw new NotFoundException('Không tìm thấy câu hỏi Q&A');
+    }
+    const userIndex = qna.upvoted_user_ids.indexOf(userId);
+    if (userIndex > -1) {
+      qna.upvoted_user_ids.splice(userIndex, 1);
+    } else {
+      qna.upvoted_user_ids.push(userId);
+    }
+    qna.upvotes = qna.upvoted_user_ids.length;
+    return qna.save();
   }
 }

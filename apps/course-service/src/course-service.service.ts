@@ -158,4 +158,43 @@ export class CourseServiceService {
   toggleWishlist(userId: string, courseId: string) {
     return this.wishlistService.toggleWishlist(userId, courseId);
   }
+
+  // Reviews
+  createCourseReview(courseId: string, userId: string, payload: { rating: number; content?: string; user_name?: string; user_avatar?: string }) {
+    return this.courseService.createCourseReview(courseId, userId, payload);
+  }
+
+  getCourseReviews(courseId: string) {
+    return this.courseService.getCourseReviews(courseId);
+  }
+
+  // Notes
+  createCourseNote(courseId: string, userId: string, payload: { lesson_id: string; lesson_title?: string; timestamp: number; formatted_time?: string; content: string }) {
+    return this.courseService.createCourseNote(courseId, userId, payload);
+  }
+
+  getCourseNotes(courseId: string, userId: string, lessonId?: string) {
+    return this.courseService.getCourseNotes(courseId, userId, lessonId);
+  }
+
+  deleteCourseNote(noteId: string, userId: string) {
+    return this.courseService.deleteCourseNote(noteId, userId);
+  }
+
+  // Q&A
+  createCourseQnA(courseId: string, userId: string, payload: { lesson_id?: string; lesson_title?: string; title: string; body?: string; author_name?: string; author_avatar?: string }) {
+    return this.courseService.createCourseQnA(courseId, userId, payload);
+  }
+
+  getCourseQnA(courseId: string, lessonId?: string) {
+    return this.courseService.getCourseQnA(courseId, lessonId);
+  }
+
+  addQnAAnswer(qnaId: string, userId: string, payload: { author: string; author_role?: string; author_avatar?: string; body: string }) {
+    return this.courseService.addQnAAnswer(qnaId, userId, payload);
+  }
+
+  toggleQnAUpvote(qnaId: string, userId: string) {
+    return this.courseService.toggleQnAUpvote(qnaId, userId);
+  }
 }

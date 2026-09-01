@@ -1,6 +1,6 @@
 /**
  * @file course-service.controller.ts
- * @description Controller tiếp nhận các yêu cầu HTTP API quản lý khóa học, bài học và giỏ hàng
+ * @description Controller tiếp nhận các yêu cầu HTTP API quản lý khóa học, bài học, giỏ hàng, đánh giá, ghi chú và Q&A
  */
 
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
@@ -201,5 +201,80 @@ export class CourseServiceController {
   @Post('wishlist/toggle/:courseId')
   async toggleWishlist(@User() user: IUser, @Param('courseId') courseId: string) {
     return this.courseServiceService.toggleWishlist(user?.user_id, courseId);
+  }
+
+  // ==================== 1. REVIEWS (ĐÁNH GIÁ) ====================
+  @Post(':courseId/reviews')
+  async createCourseReview(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Body() body: { rating: number; content?: string; user_name?: string; user_avatar?: string },
+  ) {
+    const userId = user?.user_id || 'guest_user';
+    return this.courseServiceService.createCourseReview(courseId, userId, body);
+  }
+
+  @Get(':courseId/reviews')
+  async getCourseReviews(@Param('courseId') courseId: string) {
+    return this.courseServiceService.getCourseReviews(courseId);
+  }
+
+  // ==================== 2. NOTES (GHI CHÚ) ====================
+  @Post(':courseId/notes')
+  async createCourseNote(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Body() body: { lesson_id: string; lesson_title?: string; timestamp: number; formatted_time?: string; content: string },
+  ) {
+    const userId = user?.user_id || 'guest_user';
+    return this.courseServiceService.createCourseNote(courseId, userId, body);
+  }
+
+  @Get(':courseId/notes')
+  async getCourseNotes(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Query('lesson_id') lessonId?: string,
+  ) {
+    const userId = user?.user_id || 'guest_user';
+    return this.courseServiceService.getCourseNotes(courseId, userId, lessonId);
+  }
+
+  @Delete('notes/:noteId')
+  async deleteCourseNote(@Param('noteId') noteId: string, @User() user: IUser) {
+    const userId = user?.user_id || 'guest_user';
+    return this.courseServiceService.deleteCourseNote(noteId, userId);
+  }
+
+  // ==================== 3. Q&A (HỎI & ĐÁP) ====================
+  @Post(':courseId/qna')
+  async createCourseQnA(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Body() body: { lesson_id?: string; lesson_title?: string; title: string; body?: string; author_name?: string; author_avatar?: string },
+  ) {
+    const userId = user?.user_id || 'guest_user';
+    return this.courseServiceService.createCourseQnA(courseId, userId, body);
+  }
+
+  @Get(':courseId/qna')
+  async getCourseQnA(@Param('courseId') courseId: string, @Query('lesson_id') lessonId?: string) {
+    return this.courseServiceService.getCourseQnA(courseId, lessonId);
+  }
+
+  @Post('qna/:qnaId/answers')
+  async addQnAAnswer(
+    @Param('qnaId') qnaId: string,
+    @User() user: IUser,
+    @Body() body: { author: string; author_role?: string; author_avatar?: string; body: string },
+  ) {
+    const userId = user?.user_id || 'guest_user';
+    return this.courseServiceService.addQnAAnswer(qnaId, userId, body);
+  }
+
+  @Post('qna/:qnaId/upvote')
+  async toggleQnAUpvote(@Param('qnaId') qnaId: string, @User() user: IUser) {
+    const userId = user?.user_id || 'guest_user';
+    return this.courseServiceService.toggleQnAUpvote(qnaId, userId);
   }
 }
