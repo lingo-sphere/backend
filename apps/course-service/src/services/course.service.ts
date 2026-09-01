@@ -581,6 +581,10 @@ export class CourseService {
     if (userRole === 'ADMIN' || userRole === 'INSTRUCTOR') {
       return true;
     }
+    const isPremiumCached = await this.redisService.get(`user:premium:${userId}`).catch(() => null);
+    if (isPremiumCached === 'true' || isPremiumCached === '1') {
+      return true;
+    }
     const { allIds } = await this.resolveCourseIdentifiers(courseId);
     const enrollment = await this.enrollmentModel.findOne({
       user_id: userId,
@@ -637,9 +641,28 @@ export class CourseService {
     if (!userId || userId === 'guest_user') {
       return [];
     }
+    const isPremiumCached = await this.redisService.get(`user:premium:${userId}`).catch(() => null);
+    const isVip = isPremiumCached === 'true' || isPremiumCached === '1';
+
     const enrollments = await this.enrollmentModel.find({ user_id: userId, isDeleted: false }).sort({ enrolled_at: -1 }).exec();
-    const courseIds = enrollments.map((e) => e.course_id);
-    const courses = await this.courseModel.find({ _id: { $in: courseIds }, isDeleted: false }).exec();
+    const enrolledCourseIds = new Set(enrollments.map((e) => e.course_id));
+
+    if (isVip) {
+      const allPublishedCourses = await this.courseModel.find({ is_published: true, isDeleted: false }).exec();
+      return allPublishedCourses.map((c) => {
+        const existingEnrollment = enrollments.find((e) => e.course_id === c._id.toString());
+        return {
+          _id: existingEnrollment?._id || `vip_${c._id}`,
+          user_id: userId,
+          course_id: c._id.toString(),
+          status: 'ACTIVE',
+          enrolled_at: existingEnrollment?.enrolled_at || new Date(),
+          course: c,
+        };
+      });
+    }
+
+    const courses = await this.courseModel.find({ _id: { $in: Array.from(enrolledCourseIds) }, isDeleted: false }).exec();
     return enrollments.map((e) => {
       const c = courses.find((course) => course._id.toString() === e.course_id);
       return {
@@ -660,6 +683,10 @@ export class CourseService {
     const userRole = (role || '').toUpperCase();
     if (userRole === 'ADMIN' || userRole === 'INSTRUCTOR') {
       return { is_enrolled: true, role: userRole };
+    }
+    const isPremiumCached = await this.redisService.get(`user:premium:${userId}`).catch(() => null);
+    if (isPremiumCached === 'true' || isPremiumCached === '1') {
+      return { is_enrolled: true, is_premium: true };
     }
     const { allIds } = await this.resolveCourseIdentifiers(courseId);
     const enrollment = await this.enrollmentModel.findOne({

@@ -638,9 +638,14 @@ export class AuthServiceService {
     if (!account) {
       throw new UnauthorizedException('User not found');
     }
-    const permissions = await this.getRolePermissions(account.role_id || account.role);
+    const [permissions, isPremiumCached] = await Promise.all([
+      this.getRolePermissions(account.role_id || account.role),
+      this.redisService.get(`user:premium:${userId}`).catch(() => null),
+    ]);
+    const isPremium = isPremiumCached === 'true' || isPremiumCached === '1';
     return {
       ...account.toObject(),
+      is_premium: isPremium,
       permissions: permissions || [],
     };
   }
