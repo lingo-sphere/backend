@@ -20,7 +20,7 @@ export function ValidateObjectId(...paramIndices: number[]): MethodDecorator {
       const indicesToValidate =
         paramIndices.length > 0
           ? paramIndices
-          : args.map((_, index) => index);
+          : [0];
 
       for (const index of indicesToValidate) {
         const paramValue = args[index];

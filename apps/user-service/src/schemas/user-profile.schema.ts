@@ -57,7 +57,7 @@ export class UserProfile {
   @Prop({ default: 'ACTIVE', index: true })
   status: string;
 
-  @Prop({ default: 'LEARNER', index: true })
+  @Prop({ default: 'STUDENT', index: true })
   role: string;
 
   @Prop({ default: false, index: true })
