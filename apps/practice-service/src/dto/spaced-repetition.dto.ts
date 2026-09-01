@@ -1,3 +1,8 @@
+/**
+ * @file spaced-repetition.dto.ts
+ * @description DTO thuật toán lặp lại ngắt quãng củng cố trí nhớ
+ */
+
 import { IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
 import { SrsContentType } from '@apps/practice-service/src/schemas/spaced-repetition-schedule.schema';
 

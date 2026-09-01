@@ -1,3 +1,8 @@
+/**
+ * @file ai-chat.service.ts
+ * @description DTO giao tiếp với trợ lý học tập AI thông minh
+ */
+
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';

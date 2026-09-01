@@ -1,3 +1,8 @@
+/**
+ * @file ai-prompt.schema.ts
+ * @description DTO quản lý cấu hình System Prompt và mô hình AI
+ */
+
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { softDeletePlugin } from 'soft-delete-plugin-mongoose';

@@ -1,3 +1,8 @@
+/**
+ * @file grammar-point.dto.ts
+ * @description DTO định nghĩa điểm ngữ pháp và công thức liên quan
+ */
+
 import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { GrammarExample } from '@apps/vocabulary-service/src/schemas/grammar-point.schema';
 

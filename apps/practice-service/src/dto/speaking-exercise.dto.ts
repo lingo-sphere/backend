@@ -1,3 +1,8 @@
+/**
+ * @file speaking-exercise.dto.ts
+ * @description DTO bài tập luyện nói và chấm điểm phát âm
+ */
+
 import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class CreateSpeakingExerciseDto {

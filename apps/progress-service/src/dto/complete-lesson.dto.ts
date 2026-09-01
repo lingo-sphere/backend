@@ -1,3 +1,8 @@
+/**
+ * @file complete-lesson.dto.ts
+ * @description DTO ghi nhận hoàn thành bài học và cập nhật tiến độ
+ */
+
 import { IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 
 export class CompleteLessonDto {

@@ -1,3 +1,8 @@
+/**
+ * @file ai-service.module.ts
+ * @description Module cấu hình các thành phần (controllers, providers) cho ai-service
+ */
+
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';

@@ -1,3 +1,8 @@
+/**
+ * @file ai-translation.schema.ts
+ * @description DTO dịch thuật ngữ cảnh và giải thích ngữ pháp bằng AI
+ */
+
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { softDeletePlugin } from 'soft-delete-plugin-mongoose';

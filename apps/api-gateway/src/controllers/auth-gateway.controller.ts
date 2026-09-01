@@ -1,3 +1,8 @@
+/**
+ * @file auth-gateway.controller.ts
+ * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ auth-gateway
+ */
+
 import { Body, Controller, Get, Headers, MessageEvent, Param, Post, Req, Res, Sse, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Request, Response } from 'express';

@@ -1,3 +1,8 @@
+/**
+ * @file create-toeic-part.dto.ts
+ * @description DTO tạo cấu hình phần thi TOEIC (Part 1 - Part 7)
+ */
+
 import { IsBoolean, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
 import { ToeicSection } from '@apps/exam-service/src/schemas/toeic-part.schema';
 

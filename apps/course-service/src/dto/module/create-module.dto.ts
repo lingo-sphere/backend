@@ -1,3 +1,8 @@
+/**
+ * @file create-module.dto.ts
+ * @description DTO xác thực dữ liệu khi tạo mới chương học trong khóa học
+ */
+
 import { IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 
 export class CreateModuleDto {

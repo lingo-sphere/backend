@@ -1,3 +1,8 @@
+/**
+ * @file media-gateway.controller.ts
+ * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ media-gateway
+ */
+
 import {
   Body,
   Controller,

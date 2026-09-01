@@ -1,3 +1,8 @@
+/**
+ * @file practice-session.dto.ts
+ * @description DTO phiên làm bài luyện tập của học viên
+ */
+
 import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class StartPracticeSessionDto {

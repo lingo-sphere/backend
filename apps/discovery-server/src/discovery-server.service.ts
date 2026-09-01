@@ -1,3 +1,8 @@
+/**
+ * @file discovery-server.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ discovery-server
+ */
+
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ServiceInstance } from '@apps/discovery-server/src/interfaces/service-instance.interface';

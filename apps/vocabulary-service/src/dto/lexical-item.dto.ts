@@ -1,3 +1,8 @@
+/**
+ * @file lexical-item.dto.ts
+ * @description DTO quản lý mục từ vựng, phiên âm và ví dụ thực tế
+ */
+
 import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class CreateLexicalItemDto {

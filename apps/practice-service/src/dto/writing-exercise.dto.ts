@@ -1,3 +1,8 @@
+/**
+ * @file writing-exercise.dto.ts
+ * @description DTO bài tập luyện viết luận và viết câu
+ */
+
 import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class CreateWritingExerciseDto {

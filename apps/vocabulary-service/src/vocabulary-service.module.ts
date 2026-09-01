@@ -1,3 +1,8 @@
+/**
+ * @file vocabulary-service.module.ts
+ * @description Module cấu hình các thành phần (controllers, providers) cho vocabulary-service
+ */
+
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';

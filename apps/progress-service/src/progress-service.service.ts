@@ -1,3 +1,8 @@
+/**
+ * @file progress-service.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ progress-service
+ */
+
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { HttpService } from '@nestjs/axios';

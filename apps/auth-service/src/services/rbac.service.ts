@@ -1,3 +1,8 @@
+/**
+ * @file rbac.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ rbac
+ */
+
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import mongoose, { Model } from 'mongoose';

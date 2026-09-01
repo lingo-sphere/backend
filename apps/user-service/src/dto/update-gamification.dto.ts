@@ -1,3 +1,8 @@
+/**
+ * @file update-gamification.dto.ts
+ * @description DTO cập nhật điểm kinh nghiệm (XP), chuỗi ngày học (streak) và huy hiệu
+ */
+
 import { IsEnum, IsInt, IsOptional, IsString, Min } from 'class-validator';
 import { XpSourceType } from '@apps/user-service/src/schemas/user-xp-log.schema';
 

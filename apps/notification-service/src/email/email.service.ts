@@ -1,3 +1,8 @@
+/**
+ * @file email.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ email
+ */
+
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';

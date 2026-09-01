@@ -1,3 +1,8 @@
+/**
+ * @file community-service.module.ts
+ * @description Module cấu hình các thành phần (controllers, providers) cho community-service
+ */
+
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { CommunityServiceController } from '@apps/community-service/src/community-service.controller';

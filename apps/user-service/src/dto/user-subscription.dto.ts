@@ -1,3 +1,8 @@
+/**
+ * @file user-subscription.dto.ts
+ * @description DTO đăng ký và kích hoạt gói thành viên của người dùng
+ */
+
 import { IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { BillingCycle } from '@apps/user-service/src/schemas/user-subscription.schema';
 

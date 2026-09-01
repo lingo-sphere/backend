@@ -1,3 +1,8 @@
+/**
+ * @file ai-learning-profile.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ ai-learning-profile
+ */
+
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';

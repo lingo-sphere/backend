@@ -1,3 +1,8 @@
+/**
+ * @file practice-question.dto.ts
+ * @description DTO câu hỏi bài tập thực hành
+ */
+
 import { IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { PracticeQuestionType } from '@apps/practice-service/src/schemas/practice-question.schema';
 

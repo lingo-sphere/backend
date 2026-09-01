@@ -1,3 +1,8 @@
+/**
+ * @file toeic-scoring.util.ts
+ * @description Mã nguồn thành phần toeic-scoring.util.ts
+ */
+
 export class ToeicScoringUtil {
 
   private static readonly LISTENING_SCORE_TABLE: number[] = [

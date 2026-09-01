@@ -1,3 +1,8 @@
+/**
+ * @file roles.guard.ts
+ * @description Guard bảo vệ định tuyến và kiểm tra quyền truy cập API
+ */
+
 import { Injectable, CanActivate, ExecutionContext, ForbiddenException, Optional } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { HttpService } from '@nestjs/axios';

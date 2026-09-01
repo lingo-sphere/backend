@@ -1,3 +1,8 @@
+/**
+ * @file practice-set.dto.ts
+ * @description DTO bộ đề luyện tập kỹ năng
+ */
+
 import { IsArray, IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { PracticeDomain } from '@apps/practice-service/src/schemas/practice-set.schema';
 

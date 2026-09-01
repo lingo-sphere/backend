@@ -1,3 +1,8 @@
+/**
+ * @file vocabulary-service.controller.ts
+ * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ vocabulary-service
+ */
+
 import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { VocabularyServiceService } from '@apps/vocabulary-service/src/vocabulary-service.service';
 import { CreateLexicalItemDto, SearchVocabularyDto } from '@apps/vocabulary-service/src/dto/lexical-item.dto';

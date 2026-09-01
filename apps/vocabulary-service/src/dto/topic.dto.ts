@@ -1,3 +1,8 @@
+/**
+ * @file topic.dto.ts
+ * @description DTO nhóm từ vựng và chủ đề bài học
+ */
+
 import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class CreateTopicDto {

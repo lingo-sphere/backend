@@ -1,3 +1,8 @@
+/**
+ * @file ipa-symbol.dto.ts
+ * @description DTO quản lý bảng ký hiệu ngữ âm quốc tế IPA và âm mẫu
+ */
+
 import { IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { IpaSymbolType } from '@apps/vocabulary-service/src/schemas/ipa-symbol.schema';
 

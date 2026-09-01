@@ -1,3 +1,8 @@
+/**
+ * @file outbox.module.ts
+ * @description Module cấu hình các thành phần (controllers, providers) cho outbox
+ */
+
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { OutboxEvent, OutboxEventSchema } from '@libs/common/src/outbox/schemas/outbox-event.schema';

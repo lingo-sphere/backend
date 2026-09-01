@@ -1,3 +1,8 @@
+/**
+ * @file notification-service.controller.ts
+ * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ notification-service
+ */
+
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { NotificationServiceService } from '@apps/notification-service/src/notification-service.service';
 import { CreateNotificationDto } from '@apps/notification-service/src/dto/notification.dto';

@@ -1,3 +1,8 @@
+/**
+ * @file main.ts
+ * @description Mã nguồn thành phần main.ts
+ */
+
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { MediaServiceModule } from '@apps/media-service/src/media-service.module';

@@ -1,3 +1,8 @@
+/**
+ * @file update-user-profile.dto.ts
+ * @description DTO xác thực dữ liệu khi cập nhật thông tin cá nhân người dùng
+ */
+
 import { IsDateString, IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 import { Gender } from '@apps/user-service/src/schemas/user-profile.schema';
 

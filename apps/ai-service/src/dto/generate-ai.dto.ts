@@ -1,3 +1,8 @@
+/**
+ * @file generate-ai.dto.ts
+ * @description DTO định nghĩa và xác thực cấu trúc dữ liệu truyền tải qua API
+ */
+
 import { IsNotEmpty, IsString } from 'class-validator';
 
 export class GenerateAiDto {

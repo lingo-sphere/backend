@@ -1,3 +1,8 @@
+/**
+ * @file quiz.service.ts
+ * @description Service quản lý câu hỏi bài học và chấm điểm bài trắc nghiệm
+ */
+
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { CourseLesson, CourseLessonModel } from '@apps/course-service/src/schemas/course-lesson.schema';

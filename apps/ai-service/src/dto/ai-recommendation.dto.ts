@@ -1,3 +1,8 @@
+/**
+ * @file ai-recommendation.dto.ts
+ * @description DTO gợi ý lộ trình học tập cá nhân hóa từ AI
+ */
+
 import { IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { AiRecommendationType } from '@apps/ai-service/src/schemas/ai-recommendation.schema';
 

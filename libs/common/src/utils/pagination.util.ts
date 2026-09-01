@@ -1,3 +1,8 @@
+/**
+ * @file pagination.util.ts
+ * @description Hàm tiện ích dùng chung cho toàn bộ backend microservices
+ */
+
 import aqp from 'api-query-params';
 import { Model } from 'mongoose';
 

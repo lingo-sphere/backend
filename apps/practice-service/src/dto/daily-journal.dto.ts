@@ -1,3 +1,8 @@
+/**
+ * @file daily-journal.dto.ts
+ * @description DTO nhật ký học tập và phản xạ tiếng Anh hàng ngày
+ */
+
 import { IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 
 export class SubmitDailyJournalDto {

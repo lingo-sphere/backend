@@ -1,3 +1,8 @@
+/**
+ * @file google-auth.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ google-auth
+ */
+
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OAuth2Client } from 'google-auth-library';

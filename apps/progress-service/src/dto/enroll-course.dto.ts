@@ -1,3 +1,8 @@
+/**
+ * @file enroll-course.dto.ts
+ * @description DTO xử lý ghi danh học viên vào khóa học
+ */
+
 import { IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 
 export class EnrollCourseDto {

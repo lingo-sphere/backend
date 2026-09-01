@@ -1,3 +1,8 @@
+/**
+ * @file customize.decorator.ts
+ * @description Decorator tùy biến hỗ trợ trích xuất dữ liệu yêu cầu hoặc metadata
+ */
+
 import { createParamDecorator, ExecutionContext, SetMetadata } from '@nestjs/common';
 
 export enum UserRole {

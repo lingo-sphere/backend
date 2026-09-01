@@ -1,3 +1,8 @@
+/**
+ * @file notification-campaign.dto.ts
+ * @description DTO chiến dịch thông báo gửi hàng loạt
+ */
+
 import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class CreateNotificationTemplateDto {

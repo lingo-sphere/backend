@@ -1,3 +1,8 @@
+/**
+ * @file payment-order.dto.ts
+ * @description DTO xử lý tạo và xác nhận đơn hàng thanh toán gói học
+ */
+
 import { IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
 import { BillingCycle } from '@apps/user-service/src/schemas/user-subscription.schema';
 

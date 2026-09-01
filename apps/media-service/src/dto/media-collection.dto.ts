@@ -1,3 +1,8 @@
+/**
+ * @file media-collection.dto.ts
+ * @description DTO nhóm các file media thành bộ sưu tập tài nguyên
+ */
+
 import { IsArray, IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 

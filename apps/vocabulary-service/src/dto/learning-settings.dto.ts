@@ -1,3 +1,8 @@
+/**
+ * @file learning-settings.dto.ts
+ * @description DTO cài đặt số lượng từ vựng học mỗi ngày
+ */
+
 import { IsBoolean, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
 
 export class UpdateLearningSettingsDto {

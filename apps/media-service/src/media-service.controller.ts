@@ -1,3 +1,8 @@
+/**
+ * @file media-service.controller.ts
+ * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ media-service
+ */
+
 import {
   Body,
   Controller,

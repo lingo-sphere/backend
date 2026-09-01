@@ -1,3 +1,8 @@
+/**
+ * @file deregister.dto.ts
+ * @description DTO hủy đăng ký service khi tắt instance
+ */
+
 import { IsInt, IsNotEmpty, IsString, Max, Min } from 'class-validator';
 
 export class DeregisterDto {

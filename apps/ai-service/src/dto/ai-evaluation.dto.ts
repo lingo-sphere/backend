@@ -1,3 +1,8 @@
+/**
+ * @file ai-evaluation.dto.ts
+ * @description DTO gửi bài thi Nói/Viết để AI chấm điểm và sửa lỗi
+ */
+
 import { IsArray, IsEnum, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Max, Min } from 'class-validator';
 import {
   AiEvaluationType,

@@ -1,3 +1,8 @@
+/**
+ * @file practice-service.controller.ts
+ * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ practice-service
+ */
+
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { PracticeServiceService } from '@apps/practice-service/src/practice-service.service';
 import { CreatePracticeSetDto } from '@apps/practice-service/src/dto/practice-set.dto';

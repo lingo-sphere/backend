@@ -1,3 +1,8 @@
+/**
+ * @file main.ts
+ * @description Mã nguồn thành phần main.ts
+ */
+
 import { NestFactory, Reflector } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';

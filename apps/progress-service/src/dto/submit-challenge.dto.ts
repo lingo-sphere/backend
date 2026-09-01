@@ -1,3 +1,8 @@
+/**
+ * @file submit-challenge.dto.ts
+ * @description DTO nộp kết quả bài kiểm tra Challenge Test giữa kỳ
+ */
+
 import { IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 
 export class SubmitChallengeDto {

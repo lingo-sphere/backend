@@ -1,3 +1,8 @@
+/**
+ * @file media-service.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ media-service
+ */
+
 import { BadRequestException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';

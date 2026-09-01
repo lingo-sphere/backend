@@ -1,3 +1,8 @@
+/**
+ * @file ai-translation.dto.ts
+ * @description DTO dịch thuật ngữ cảnh và giải thích ngữ pháp bằng AI
+ */
+
 import { IsBoolean, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class TranslateTextDto {

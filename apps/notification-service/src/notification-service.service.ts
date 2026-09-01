@@ -1,3 +1,8 @@
+/**
+ * @file notification-service.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ notification-service
+ */
+
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';

@@ -1,3 +1,8 @@
+/**
+ * @file vocabulary-service.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ vocabulary-service
+ */
+
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService, RabbitMQService, ValidateObjectId } from '@libs/common/src';

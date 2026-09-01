@@ -1,3 +1,8 @@
+/**
+ * @file r2-storage.util.ts
+ * @description Hàm tiện ích dùng chung cho toàn bộ backend microservices
+ */
+
 import { ConfigService } from '@nestjs/config';
 import { DeleteObjectsCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
 import { Logger } from '@nestjs/common';

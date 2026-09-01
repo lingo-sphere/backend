@@ -1,3 +1,8 @@
+/**
+ * @file user-service.service.ts
+ * @description Service xử lý thông tin tài khoản, thống kê học tập, thành tích và gói cước
+ */
+
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { OutboxService, RabbitMQService } from '@libs/common/src';
 import { XpSourceType } from '@apps/user-service/src/schemas/user-xp-log.schema';

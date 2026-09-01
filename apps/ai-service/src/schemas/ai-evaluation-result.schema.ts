@@ -1,3 +1,8 @@
+/**
+ * @file ai-evaluation-result.schema.ts
+ * @description DTO gửi bài thi Nói/Viết để AI chấm điểm và sửa lỗi
+ */
+
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { softDeletePlugin } from 'soft-delete-plugin-mongoose';

@@ -1,3 +1,8 @@
+/**
+ * @file media-service.module.ts
+ * @description Module cấu hình các thành phần (controllers, providers) cho media-service
+ */
+
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';

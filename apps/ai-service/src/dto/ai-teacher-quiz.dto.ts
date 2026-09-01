@@ -1,3 +1,8 @@
+/**
+ * @file ai-teacher-quiz.dto.ts
+ * @description DTO tạo câu hỏi trắc nghiệm tự động bằng AI
+ */
+
 import { IsInt, IsNotEmpty, IsOptional, IsString, Max, Min } from 'class-validator';
 
 export class GenerateQuizForTeacherDto {

@@ -1,3 +1,8 @@
+/**
+ * @file explain-mistakes.dto.ts
+ * @description DTO gửi danh sách câu sai để AI phân tích và giải thích chi tiết
+ */
+
 import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class WrongQuestionItemDto {

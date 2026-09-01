@@ -1,3 +1,8 @@
+/**
+ * @file jwt.strategy.ts
+ * @description Passport strategy xử lý xác thực phiên đăng nhập người dùng
+ */
+
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PassportStrategy } from '@nestjs/passport';
 import { Injectable, UnauthorizedException } from '@nestjs/common';

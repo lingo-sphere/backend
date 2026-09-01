@@ -1,3 +1,8 @@
+/**
+ * @file index.ts
+ * @description Mã nguồn thành phần index.ts
+ */
+
 export * from '@libs/common/src/decorators/customize.decorator';
 export * from '@libs/common/src/decorators/validate-object-id.decorator';
 export * from '@libs/common/src/guards/jwt-auth.guard';

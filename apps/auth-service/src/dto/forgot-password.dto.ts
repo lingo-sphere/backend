@@ -1,3 +1,8 @@
+/**
+ * @file forgot-password.dto.ts
+ * @description DTO yêu cầu gửi email khôi phục mật khẩu quên
+ */
+
 import { ApiProperty } from '@nestjs/swagger';
 import { IsEmail, IsNotEmpty } from 'class-validator';
 

@@ -1,3 +1,8 @@
+/**
+ * @file discovery-server.controller.ts
+ * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ discovery-server
+ */
+
 import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
 import { DiscoveryServerService } from '@apps/discovery-server/src/discovery-server.service';
 import { ServiceInstance } from '@apps/discovery-server/src/interfaces/service-instance.interface';

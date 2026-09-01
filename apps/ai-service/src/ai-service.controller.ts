@@ -1,3 +1,8 @@
+/**
+ * @file ai-service.controller.ts
+ * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ ai-service
+ */
+
 import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { AiServiceService } from '@apps/ai-service/src/ai-service.service';
 import { AiEvaluationService } from '@apps/ai-service/src/services/ai-evaluation.service';

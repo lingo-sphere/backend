@@ -1,3 +1,8 @@
+/**
+ * @file toeic-part-analysis.schema.ts
+ * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể toeic-part-analysis
+ */
+
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Schema as MongooseSchema } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';

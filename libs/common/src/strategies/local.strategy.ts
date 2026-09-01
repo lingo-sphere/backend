@@ -1,3 +1,8 @@
+/**
+ * @file local.strategy.ts
+ * @description Passport strategy xử lý xác thực phiên đăng nhập người dùng
+ */
+
 import { PassportStrategy } from '@nestjs/passport';
 import { Strategy } from 'passport-local';
 import { Injectable, UnauthorizedException } from '@nestjs/common';

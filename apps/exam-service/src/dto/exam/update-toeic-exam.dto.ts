@@ -1,3 +1,8 @@
+/**
+ * @file update-toeic-exam.dto.ts
+ * @description DTO xác thực dữ liệu khi cập nhật thông tin đề thi TOEIC
+ */
+
 import { IsBoolean, IsEnum, IsNumber, IsOptional, IsString } from 'class-validator';
 import { ExamType } from '@apps/exam-service/src/schemas/toeic-exam.schema';
 

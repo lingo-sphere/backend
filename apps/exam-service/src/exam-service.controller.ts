@@ -1,3 +1,8 @@
+/**
+ * @file exam-service.controller.ts
+ * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ exam-service
+ */
+
 import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ExamServiceService } from '@apps/exam-service/src/exam-service.service';
 import { CreateToeicExamDto } from '@apps/exam-service/src/dto/exam/create-toeic-exam.dto';

@@ -1,3 +1,8 @@
+/**
+ * @file role-gateway.controller.ts
+ * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ role-gateway
+ */
+
 import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { DatabaseSeederService } from '@apps/api-gateway/src/services/database-seeder.service';

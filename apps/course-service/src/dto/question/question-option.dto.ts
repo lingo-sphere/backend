@@ -1,3 +1,8 @@
+/**
+ * @file question-option.dto.ts
+ * @description DTO định nghĩa cấu trúc đáp án lựa chọn câu hỏi (A, B, C, D)
+ */
+
 import { IsNotEmpty, IsString } from 'class-validator';
 
 export class QuestionOptionDto {

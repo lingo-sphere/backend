@@ -1,3 +1,8 @@
+/**
+ * @file ai-chat-message.schema.ts
+ * @description DTO giao tiếp với trợ lý học tập AI thông minh
+ */
+
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { softDeletePlugin } from 'soft-delete-plugin-mongoose';

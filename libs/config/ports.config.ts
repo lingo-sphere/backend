@@ -1,3 +1,8 @@
+/**
+ * @file ports.config.ts
+ * @description Cấu hình cổng dịch vụ và môi trường cho các microservices
+ */
+
 import { ConfigService } from '@nestjs/config';
 
 export const ALL_MICROSERVICES = [

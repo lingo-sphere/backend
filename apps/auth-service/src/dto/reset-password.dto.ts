@@ -1,3 +1,8 @@
+/**
+ * @file reset-password.dto.ts
+ * @description DTO đặt lại mật khẩu mới bằng mã xác nhận OTP/Token
+ */
+
 import { ApiProperty } from '@nestjs/swagger';
 import { IsEmail, IsNotEmpty, IsString, MinLength } from 'class-validator';
 

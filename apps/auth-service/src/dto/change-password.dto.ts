@@ -1,3 +1,8 @@
+/**
+ * @file change-password.dto.ts
+ * @description DTO đổi mật khẩu người dùng
+ */
+
 import { IsNotEmpty, IsString, MinLength } from 'class-validator';
 
 export class ChangePasswordDto {

@@ -1,3 +1,8 @@
+/**
+ * @file permission.dto.ts
+ * @description DTO định nghĩa quyền thao tác trên hệ thống
+ */
+
 import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class CreatePermissionDto {

@@ -1,3 +1,8 @@
+/**
+ * @file ai-model-prompt.dto.ts
+ * @description DTO quản lý cấu hình System Prompt và mô hình AI
+ */
+
 import { IsArray, IsBoolean, IsEnum, IsNotEmpty, IsNumber, IsObject, IsOptional, IsString } from 'class-validator';
 import { AiPromptCategory } from '@apps/ai-service/src/schemas/ai-prompt.schema';
 

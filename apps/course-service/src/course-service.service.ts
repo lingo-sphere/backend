@@ -1,3 +1,8 @@
+/**
+ * @file course-service.service.ts
+ * @description Service trung gian điều phối các nghiệp vụ khóa học, bài giảng và bài kiểm tra
+ */
+
 import { Injectable } from '@nestjs/common';
 import { CourseService } from '@apps/course-service/src/services/course.service';
 import { LessonService } from '@apps/course-service/src/services/lesson.service';

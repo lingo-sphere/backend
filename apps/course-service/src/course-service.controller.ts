@@ -1,3 +1,8 @@
+/**
+ * @file course-service.controller.ts
+ * @description Controller tiếp nhận các yêu cầu HTTP API quản lý khóa học, bài học và giỏ hàng
+ */
+
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { CourseServiceService } from '@apps/course-service/src/course-service.service';
 import { CreateCourseDto } from '@apps/course-service/src/dto/course/create-course.dto';

@@ -1,3 +1,8 @@
+/**
+ * @file user-note.service.ts
+ * @description Service xử lý thông tin tài khoản, thống kê học tập, thành tích và gói cước
+ */
+
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ValidateObjectId } from '@libs/common/src';

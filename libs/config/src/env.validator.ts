@@ -1,3 +1,8 @@
+/**
+ * @file env.validator.ts
+ * @description Cấu hình cổng dịch vụ và môi trường cho các microservices
+ */
+
 export interface EnvVar {
   name: string;
   description?: string;

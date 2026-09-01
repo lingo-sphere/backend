@@ -1,3 +1,8 @@
+/**
+ * @file update-lesson.dto.ts
+ * @description DTO xác thực dữ liệu khi cập nhật nội dung bài học
+ */
+
 import { IsInt, IsOptional, IsString, Min } from 'class-validator';
 
 export class UpdateLessonDto {

@@ -1,3 +1,8 @@
+/**
+ * @file ai-service.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ ai-service
+ */
+
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';

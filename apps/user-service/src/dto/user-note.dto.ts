@@ -1,3 +1,8 @@
+/**
+ * @file user-note.dto.ts
+ * @description DTO tạo và cập nhật ghi chú học tập cá nhân của người dùng
+ */
+
 import { IsBoolean, IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { NoteTargetType } from '@apps/user-service/src/schemas/user-note.schema';
 

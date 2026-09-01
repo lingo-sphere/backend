@@ -1,3 +1,8 @@
+/**
+ * @file ai-test-explanation.dto.ts
+ * @description DTO định nghĩa và xác thực cấu trúc dữ liệu truyền tải qua API
+ */
+
 import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class WrongQuestionItemDto {

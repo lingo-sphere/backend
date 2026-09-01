@@ -1,3 +1,8 @@
+/**
+ * @file notification.schema.ts
+ * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể notification
+ */
+
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';

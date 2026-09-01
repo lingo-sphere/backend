@@ -1,3 +1,8 @@
+/**
+ * @file auth-audit-log.schema.ts
+ * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể auth-audit-log
+ */
+
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Schema as MongooseSchema } from 'mongoose';
 

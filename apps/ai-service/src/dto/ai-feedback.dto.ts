@@ -1,3 +1,8 @@
+/**
+ * @file ai-feedback.dto.ts
+ * @description DTO định nghĩa và xác thực cấu trúc dữ liệu truyền tải qua API
+ */
+
 import { IsArray, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
 import { AiFeedbackType } from '@apps/ai-service/src/schemas/ai-response-feedback.schema';
 

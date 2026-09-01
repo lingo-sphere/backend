@@ -1,3 +1,8 @@
+/**
+ * @file submit-exam-attempt.dto.ts
+ * @description DTO nộp bài thi TOEIC kèm danh sách đáp án đã chọn
+ */
+
 import { Type } from 'class-transformer';
 import { IsArray, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
 

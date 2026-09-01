@@ -1,3 +1,8 @@
+/**
+ * @file update-lesson-question.dto.ts
+ * @description DTO xác thực dữ liệu khi cập nhật câu hỏi bài học
+ */
+
 import { Type } from 'class-transformer';
 import {
   IsArray,

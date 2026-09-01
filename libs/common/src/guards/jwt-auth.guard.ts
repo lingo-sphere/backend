@@ -1,3 +1,8 @@
+/**
+ * @file jwt-auth.guard.ts
+ * @description Guard bảo vệ định tuyến và kiểm tra quyền truy cập API
+ */
+
 import {
   ExecutionContext,
   Injectable,

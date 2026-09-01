@@ -1,3 +1,8 @@
+/**
+ * @file review-session.dto.ts
+ * @description DTO phiên ôn tập từ vựng ngắt quãng (Spaced Repetition)
+ */
+
 import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class StartReviewSessionDto {

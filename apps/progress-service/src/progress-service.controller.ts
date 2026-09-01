@@ -1,3 +1,8 @@
+/**
+ * @file progress-service.controller.ts
+ * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ progress-service
+ */
+
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ProgressServiceService } from '@apps/progress-service/src/progress-service.service';
 import { EnrollCourseDto } from '@apps/progress-service/src/dto/enroll-course.dto';

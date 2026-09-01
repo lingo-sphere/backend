@@ -1,3 +1,8 @@
+/**
+ * @file role.dto.ts
+ * @description DTO phân quyền vai trò người dùng (Admin, Teacher, Student)
+ */
+
 import { IsArray, IsBoolean, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class CreateRoleDto {

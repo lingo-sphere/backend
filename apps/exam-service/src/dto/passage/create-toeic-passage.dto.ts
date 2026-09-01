@@ -1,3 +1,8 @@
+/**
+ * @file create-toeic-passage.dto.ts
+ * @description DTO tạo đoạn văn bản hoặc audio/hình ảnh bài đọc TOEIC
+ */
+
 import { IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
 import { PassageType } from '@apps/exam-service/src/schemas/toeic-passage.schema';
 

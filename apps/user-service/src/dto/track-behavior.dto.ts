@@ -1,3 +1,8 @@
+/**
+ * @file track-behavior.dto.ts
+ * @description DTO ghi nhận hành vi học tập và thao tác của người dùng
+ */
+
 import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class TrackBehaviorDto {

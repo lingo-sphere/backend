@@ -1,3 +1,8 @@
+/**
+ * @file register.dto.ts
+ * @description DTO xác thực thông tin đăng ký tài khoản mới
+ */
+
 import { IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, MinLength } from 'class-validator';
 import { UserRole } from '@apps/auth-service/src/schemas/auth-account.schema';
 

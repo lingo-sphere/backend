@@ -1,3 +1,8 @@
+/**
+ * @file outbox-event.schema.ts
+ * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể outbox-event
+ */
+
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 

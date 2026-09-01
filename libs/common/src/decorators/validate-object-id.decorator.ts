@@ -1,3 +1,8 @@
+/**
+ * @file validate-object-id.decorator.ts
+ * @description Decorator tùy biến hỗ trợ trích xuất dữ liệu yêu cầu hoặc metadata
+ */
+
 import { BadRequestException } from '@nestjs/common';
 import { Types } from 'mongoose';
 

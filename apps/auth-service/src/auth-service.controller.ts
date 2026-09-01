@@ -1,3 +1,8 @@
+/**
+ * @file auth-service.controller.ts
+ * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ auth-service
+ */
+
 import { AuthServiceService } from '@apps/auth-service/src/auth-service.service';
 import { RbacService } from '@apps/auth-service/src/services/rbac.service';
 import { ChangePasswordDto } from '@apps/auth-service/src/dto/change-password.dto';

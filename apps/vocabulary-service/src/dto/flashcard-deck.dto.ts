@@ -1,3 +1,8 @@
+/**
+ * @file flashcard-deck.dto.ts
+ * @description DTO quản lý bộ Flashcard từ vựng
+ */
+
 import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class CreateFlashcardDeckDto {

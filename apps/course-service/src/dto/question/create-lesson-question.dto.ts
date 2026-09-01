@@ -1,3 +1,8 @@
+/**
+ * @file create-lesson-question.dto.ts
+ * @description DTO xác thực dữ liệu khi tạo câu hỏi trắc nghiệm/bài tập cho bài học
+ */
+
 import { Type } from 'class-transformer';
 import {
   IsArray,

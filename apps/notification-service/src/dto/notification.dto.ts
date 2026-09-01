@@ -1,3 +1,8 @@
+/**
+ * @file notification.dto.ts
+ * @description DTO gửi và quản lý thông báo người dùng
+ */
+
 import { IsArray, IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { NotificationCategory } from '@apps/notification-service/src/schemas/notification.schema';
 

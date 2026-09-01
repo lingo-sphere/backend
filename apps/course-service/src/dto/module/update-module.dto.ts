@@ -1,3 +1,8 @@
+/**
+ * @file update-module.dto.ts
+ * @description DTO xác thực dữ liệu khi cập nhật chương học
+ */
+
 import { IsBoolean, IsInt, IsOptional, IsString, Min } from 'class-validator';
 
 export class UpdateModuleDto {

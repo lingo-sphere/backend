@@ -1,3 +1,8 @@
+/**
+ * @file exam-service.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ exam-service
+ */
+
 import { CreateToeicExamDto } from '@apps/exam-service/src/dto/exam/create-toeic-exam.dto';
 import { UpdateToeicExamDto } from '@apps/exam-service/src/dto/exam/update-toeic-exam.dto';
 import { AddQuestionsToExamDto } from '@apps/exam-service/src/dto/exam/add-questions-to-exam.dto';

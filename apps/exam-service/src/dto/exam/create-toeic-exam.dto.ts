@@ -1,3 +1,8 @@
+/**
+ * @file create-toeic-exam.dto.ts
+ * @description DTO xác thực dữ liệu khi tạo đề thi TOEIC mới
+ */
+
 import { IsBoolean, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
 import { ExamType } from '@apps/exam-service/src/schemas/toeic-exam.schema';
 

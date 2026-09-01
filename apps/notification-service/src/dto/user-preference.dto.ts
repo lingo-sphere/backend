@@ -1,3 +1,8 @@
+/**
+ * @file user-preference.dto.ts
+ * @description DTO tùy chọn nhận thông báo của người dùng
+ */
+
 import { IsBoolean, IsOptional, IsString } from 'class-validator';
 
 export class UpdateUserPreferenceDto {

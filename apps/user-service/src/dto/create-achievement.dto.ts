@@ -1,3 +1,8 @@
+/**
+ * @file create-achievement.dto.ts
+ * @description DTO xác thực dữ liệu khi tạo mới danh hiệu/thành tích (Achievement)
+ */
+
 import { IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
 import { AchievementRarity, AchievementType } from '@apps/user-service/src/schemas/achievement.schema';
 

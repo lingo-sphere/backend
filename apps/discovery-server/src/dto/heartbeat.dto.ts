@@ -1,3 +1,8 @@
+/**
+ * @file heartbeat.dto.ts
+ * @description DTO gửi tín hiệu sống (heartbeat) định kỳ của microservice
+ */
+
 import { IsInt, IsNotEmpty, IsString, Max, Min } from 'class-validator';
 
 export class HeartbeatDto {

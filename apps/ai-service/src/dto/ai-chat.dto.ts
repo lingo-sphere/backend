@@ -1,3 +1,8 @@
+/**
+ * @file ai-chat.dto.ts
+ * @description DTO giao tiếp với trợ lý học tập AI thông minh
+ */
+
 import { IsEnum, IsNotEmpty, IsObject, IsOptional, IsString } from 'class-validator';
 import { AiChatSessionType } from '@apps/ai-service/src/schemas/ai-chat-session.schema';
 import { AiChatMessageType } from '@apps/ai-service/src/schemas/ai-chat-message.schema';

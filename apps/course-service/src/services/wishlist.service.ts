@@ -1,3 +1,8 @@
+/**
+ * @file wishlist.service.ts
+ * @description Service quản lý danh sách khóa học yêu thích của học viên
+ */
+
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';

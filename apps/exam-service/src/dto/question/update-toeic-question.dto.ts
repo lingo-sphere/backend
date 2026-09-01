@@ -1,3 +1,8 @@
+/**
+ * @file update-toeic-question.dto.ts
+ * @description DTO cập nhật thông tin câu hỏi bài thi TOEIC
+ */
+
 import { Type } from 'class-transformer';
 import { IsArray, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { ToeicQuestionOptionDto } from '@apps/exam-service/src/dto/question/toeic-question-option.dto';

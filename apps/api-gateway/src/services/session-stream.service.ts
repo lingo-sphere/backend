@@ -1,3 +1,8 @@
+/**
+ * @file session-stream.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ session-stream
+ */
+
 import { RabbitMQService } from '@libs/common/src/rabbitmq/rabbitmq.service';
 import { RedisService } from '@libs/common/src/redis/redis.service';
 import { Injectable, Logger, MessageEvent, OnModuleInit } from '@nestjs/common';

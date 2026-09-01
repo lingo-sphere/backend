@@ -1,3 +1,8 @@
+/**
+ * @file better-stack.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ better-stack
+ */
+
 import { Injectable, Logger } from '@nestjs/common';
 import * as https from 'https';
 

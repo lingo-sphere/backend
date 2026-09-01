@@ -1,3 +1,8 @@
+/**
+ * @file discovery-client.service.ts
+ * @description Cấu hình cổng dịch vụ và môi trường cho các microservices
+ */
+
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 

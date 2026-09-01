@@ -1,3 +1,8 @@
+/**
+ * @file listening-exercise.dto.ts
+ * @description DTO bài tập luyện nghe và điền từ
+ */
+
 import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class CreateListeningExerciseDto {

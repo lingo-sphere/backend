@@ -1,3 +1,8 @@
+/**
+ * @file device-registration.dto.ts
+ * @description DTO đăng ký thiết bị nhận thông báo đẩy (Push Notification)
+ */
+
 import { IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { DevicePlatform } from '@apps/notification-service/src/schemas/device-registration.schema';
 

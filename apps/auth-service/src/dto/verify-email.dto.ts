@@ -1,3 +1,8 @@
+/**
+ * @file verify-email.dto.ts
+ * @description DTO xác thực địa chỉ email tài khoản
+ */
+
 import { IsEmail, IsNotEmpty, IsOptional, IsString, Length } from 'class-validator';
 
 export class VerifyEmailOtpDto {

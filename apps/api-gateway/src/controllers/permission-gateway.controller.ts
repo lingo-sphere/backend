@@ -1,3 +1,8 @@
+/**
+ * @file permission-gateway.controller.ts
+ * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ permission-gateway
+ */
+
 import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { ResponseMessage } from '@libs/common/src';

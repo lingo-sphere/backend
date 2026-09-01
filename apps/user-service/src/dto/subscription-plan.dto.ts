@@ -1,3 +1,8 @@
+/**
+ * @file subscription-plan.dto.ts
+ * @description DTO định nghĩa gói dịch vụ thành viên (Subscription Plan)
+ */
+
 import { IsBoolean, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
 import { PlanType } from '@apps/user-service/src/schemas/subscription-plan.schema';
 

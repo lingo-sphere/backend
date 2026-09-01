@@ -1,3 +1,8 @@
+/**
+ * @file update-user-settings.dto.ts
+ * @description DTO xác thực dữ liệu khi cập nhật cài đặt ứng dụng của người dùng
+ */
+
 import { IsBoolean, IsOptional, IsString, Matches } from 'class-validator';
 
 export class UpdateUserSettingsDto {

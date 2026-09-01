@@ -1,3 +1,8 @@
+/**
+ * @file video-transcoder.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ video-transcoder
+ */
+
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import ffmpeg from 'fluent-ffmpeg';
 import * as ffmpegInstaller from '@ffmpeg-installer/ffmpeg';

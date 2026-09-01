@@ -1,3 +1,8 @@
+/**
+ * @file gateway-root.controller.ts
+ * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ gateway-root
+ */
+
 import { Controller, Get, Res } from '@nestjs/common';
 import { Response } from 'express';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';

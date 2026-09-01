@@ -1,3 +1,8 @@
+/**
+ * @file transform.interceptor.ts
+ * @description Interceptor can thiệp và chuẩn hóa dữ liệu phản hồi API
+ */
+
 import {
   CallHandler,
   ExecutionContext,

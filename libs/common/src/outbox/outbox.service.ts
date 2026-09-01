@@ -1,3 +1,8 @@
+/**
+ * @file outbox.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ outbox
+ */
+
 import {
   Injectable,
   Logger,

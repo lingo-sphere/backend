@@ -1,3 +1,8 @@
+/**
+ * @file establish-baseline.dto.ts
+ * @description DTO thiết lập điểm nền tảng (Baseline Score) cho học viên
+ */
+
 import { IsEnum, IsInt, IsNotEmpty, IsObject, IsOptional, Max, Min } from 'class-validator';
 import { BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 

@@ -1,3 +1,8 @@
+/**
+ * @file vocabulary-gateway.controller.ts
+ * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ vocabulary-gateway
+ */
+
 import { Body, Controller, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';

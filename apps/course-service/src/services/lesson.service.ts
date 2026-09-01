@@ -1,3 +1,8 @@
+/**
+ * @file lesson.service.ts
+ * @description Service xử lý nghiệp vụ chương học, bài giảng video và quản lý tiến độ bài học
+ */
+
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';

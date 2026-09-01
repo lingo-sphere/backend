@@ -1,3 +1,8 @@
+/**
+ * @file all-exceptions.filter.ts
+ * @description Exception Filter xử lý và định dạng lỗi ngoại lệ toàn hệ thống
+ */
+
 import {
   ArgumentsHost,
   Catch,

@@ -1,3 +1,8 @@
+/**
+ * @file upload-media.dto.ts
+ * @description DTO tải lên file đa phương tiện (ảnh, video, audio) lên Cloudflare R2
+ */
+
 import { IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 import { MediaContentType, MediaOwnerType } from '@apps/media-service/src/schemas/media-file.schema';
 

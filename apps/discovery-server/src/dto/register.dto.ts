@@ -1,3 +1,8 @@
+/**
+ * @file register.dto.ts
+ * @description DTO đăng ký microservice vào Discovery Registry
+ */
+
 import { IsInt, IsNotEmpty, IsString, Max, Min } from 'class-validator';
 
 export class RegisterDto {

@@ -1,3 +1,8 @@
+/**
+ * @file device-registration.schema.ts
+ * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể device-registration
+ */
+
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';

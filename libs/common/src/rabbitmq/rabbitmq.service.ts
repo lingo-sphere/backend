@@ -1,3 +1,8 @@
+/**
+ * @file rabbitmq.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ rabbitmq
+ */
+
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as amqp from 'amqplib';

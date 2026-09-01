@@ -1,3 +1,8 @@
+/**
+ * @file ai-engine.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ ai-engine
+ */
+
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 

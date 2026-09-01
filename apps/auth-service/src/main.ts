@@ -1,3 +1,8 @@
+/**
+ * @file main.ts
+ * @description Mã nguồn thành phần main.ts
+ */
+
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { AuthServiceModule } from '@apps/auth-service/src/auth-service.module';

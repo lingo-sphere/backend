@@ -1,3 +1,8 @@
+/**
+ * @file create-lesson.dto.ts
+ * @description DTO xác thực dữ liệu khi tạo mới bài học video/lý thuyết
+ */
+
 import { IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 import { LessonType } from '@apps/course-service/src/schemas/course-lesson.schema';
 

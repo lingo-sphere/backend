@@ -1,3 +1,8 @@
+/**
+ * @file submit-lesson-quiz.dto.ts
+ * @description DTO nộp bài kiểm tra trắc nghiệm nhanh của bài học
+ */
+
 import { Type } from 'class-transformer';
 import { IsArray, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
 

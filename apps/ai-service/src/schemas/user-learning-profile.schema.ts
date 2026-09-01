@@ -1,3 +1,8 @@
+/**
+ * @file user-learning-profile.schema.ts
+ * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể user-learning-profile
+ */
+
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { softDeletePlugin } from 'soft-delete-plugin-mongoose';

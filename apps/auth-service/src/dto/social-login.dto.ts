@@ -1,3 +1,8 @@
+/**
+ * @file social-login.dto.ts
+ * @description DTO đăng nhập qua tài khoản mạng xã hội (Google, Facebook...)
+ */
+
 import { IsEnum, IsNotEmpty, IsString } from 'class-validator';
 import { AuthProvider } from '@apps/auth-service/src/schemas/auth-account.schema';
 

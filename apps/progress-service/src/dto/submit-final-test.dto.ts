@@ -1,3 +1,8 @@
+/**
+ * @file submit-final-test.dto.ts
+ * @description DTO nộp bài kiểm tra tốt nghiệp khóa học (Final Test)
+ */
+
 import { IsArray, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 
 export class SubmitFinalTestDto {

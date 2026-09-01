@@ -1,3 +1,8 @@
+/**
+ * @file create-user-profile.dto.ts
+ * @description DTO xác thực dữ liệu khi khởi tạo hồ sơ người dùng
+ */
+
 import { IsEmail, IsNotEmpty, IsString } from 'class-validator';
 
 export class CreateUserProfileDto {

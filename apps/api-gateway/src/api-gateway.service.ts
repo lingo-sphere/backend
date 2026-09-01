@@ -1,3 +1,8 @@
+/**
+ * @file api-gateway.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ api-gateway
+ */
+
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';

@@ -1,3 +1,8 @@
+/**
+ * @file user-conversation-context.schema.ts
+ * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể user-conversation-context
+ */
+
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { softDeletePlugin } from 'soft-delete-plugin-mongoose';

@@ -1,3 +1,8 @@
+/**
+ * @file user-subscription.service.ts
+ * @description Service xử lý thông tin tài khoản, thống kê học tập, thành tích và gói cước
+ */
+
 import { BadRequestException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';

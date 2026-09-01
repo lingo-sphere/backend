@@ -1,3 +1,8 @@
+/**
+ * @file submit-post-mini.dto.ts
+ * @description DTO nộp bài thi kiểm tra Mini-test cuối chương
+ */
+
 import { IsArray, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 
 export class SubmitPostMiniDto {

@@ -1,3 +1,8 @@
+/**
+ * @file discovery-server.module.ts
+ * @description Module cấu hình các thành phần (controllers, providers) cho discovery-server
+ */
+
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { DiscoveryServerController } from '@apps/discovery-server/src/discovery-server.controller';

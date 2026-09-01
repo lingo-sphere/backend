@@ -1,3 +1,8 @@
+/**
+ * @file login.dto.ts
+ * @description DTO xác thực thông tin đăng nhập tài khoản
+ */
+
 import { IsEmail, IsNotEmpty, IsString } from 'class-validator';
 
 export class LoginDto {

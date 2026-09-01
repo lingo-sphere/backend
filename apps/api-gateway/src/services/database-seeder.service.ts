@@ -1,3 +1,8 @@
+/**
+ * @file database-seeder.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ database-seeder
+ */
+
 import { Injectable, OnApplicationBootstrap, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import mongoose from 'mongoose';

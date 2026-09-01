@@ -1,3 +1,8 @@
+/**
+ * @file create-course.dto.ts
+ * @description DTO xác thực dữ liệu khi tạo mới khóa học
+ */
+
 import { IsArray, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Max, Min } from 'class-validator';
 import { CourseCategory, CourseLevel, SkillType } from '@apps/course-service/src/schemas/course.schema';
 

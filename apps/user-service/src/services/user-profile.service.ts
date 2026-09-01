@@ -1,3 +1,8 @@
+/**
+ * @file user-profile.service.ts
+ * @description Service xử lý thông tin tài khoản, thống kê học tập, thành tích và gói cước
+ */
+
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';

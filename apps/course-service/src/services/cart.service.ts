@@ -1,3 +1,8 @@
+/**
+ * @file cart.service.ts
+ * @description Service quản lý giỏ hàng của học viên
+ */
+
 import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';

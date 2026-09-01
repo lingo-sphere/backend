@@ -1,3 +1,8 @@
+/**
+ * @file refresh-token.dto.ts
+ * @description DTO làm mới Access Token bằng Refresh Token
+ */
+
 import { IsNotEmpty, IsString } from 'class-validator';
 
 export class RefreshTokenDto {

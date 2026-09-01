@@ -1,3 +1,8 @@
+/**
+ * @file user-service.controller.ts
+ * @description Controller tiếp nhận các API quản lý hồ sơ người dùng, gamification và thanh toán
+ */
+
 import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { Request } from 'express';
 import { UserServiceService } from '@apps/user-service/src/user-service.service';

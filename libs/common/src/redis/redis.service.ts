@@ -1,3 +1,8 @@
+/**
+ * @file redis.service.ts
+ * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ redis
+ */
+
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import Redis from 'ioredis';
 

@@ -1,3 +1,8 @@
+/**
+ * @file add-questions-to-exam.dto.ts
+ * @description DTO gán danh sách câu hỏi vào đề thi TOEIC
+ */
+
 import { Type } from 'class-transformer';
 import { IsArray, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
 
