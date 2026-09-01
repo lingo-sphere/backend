@@ -54,12 +54,13 @@ export class CourseService {
       }
     }
 
+    const isPub = typeof dto.is_published === 'boolean' ? dto.is_published : true;
     const course = await this.courseModel.create({
       ...dto,
       skills: courseSkills,
       author_id: authorId,
-      is_published: dto.is_published ?? true,
-      approval_status: 'PUBLISHED',
+      is_published: isPub,
+      approval_status: isPub ? 'PUBLISHED' : 'DRAFT',
     });
 
     const modulesPayload = (dto as unknown as { modules?: Array<Record<string, unknown>> }).modules;
@@ -268,7 +269,21 @@ export class CourseService {
       throw new NotFoundException(`Không tìm thấy khóa học cho ID hoặc Slug: ${id}`);
     }
 
-    const { title, description, thumbnail_url, category, skills, level, price, discount_price, pre_test_exam_id, final_test_exam_id } = dto;
+    const {
+      title,
+      slug,
+      description,
+      thumbnail_url,
+      category,
+      skills,
+      level,
+      target_score,
+      price,
+      discount_price,
+      pre_test_exam_id,
+      final_test_exam_id,
+      is_published,
+    } = dto;
     const final_test_questions = (dto as Record<string, unknown>).final_test_questions;
     const final_test_passing_score = (dto as Record<string, unknown>).final_test_passing_score;
     const courseId = course._id.toString();
@@ -278,16 +293,24 @@ export class CourseService {
       {
         $set: {
           title,
+          ...(slug ? { slug } : {}),
           description,
           thumbnail_url,
           category,
           skills,
           level,
+          ...(typeof target_score === 'number' ? { target_score } : {}),
           price,
           discount_price,
           pre_test_exam_id,
           final_test_exam_id,
           final_test_passing_score: typeof final_test_passing_score === 'number' ? final_test_passing_score : 70,
+          ...(typeof is_published === 'boolean'
+            ? {
+                is_published,
+                approval_status: is_published ? 'PUBLISHED' : 'DRAFT',
+              }
+            : {}),
           ...(Array.isArray(final_test_questions) ? { final_test_questions } : {}),
         },
       },

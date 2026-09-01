@@ -79,6 +79,10 @@ export class UpdateCourseDto {
   @IsOptional()
   title?: string;
 
+  @IsString({ message: 'Slug khóa học phải là chuỗi ký tự' })
+  @IsOptional()
+  slug?: string;
+
   @IsString({ message: 'Mô tả khóa học phải là chuỗi ký tự' })
   @IsOptional()
   description?: string;
@@ -86,6 +90,9 @@ export class UpdateCourseDto {
   @IsString({ message: 'Ảnh đại diện khóa học phải là chuỗi ký tự' })
   @IsOptional()
   thumbnail_url?: string;
+
+  @IsOptional()
+  target_score?: number;
 
   @IsEnum(CourseCategory, { message: 'Danh mục khóa học không hợp lệ' })
   @IsOptional()
