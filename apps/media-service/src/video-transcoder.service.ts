@@ -1,6 +1,6 @@
 /**
  * @file video-transcoder.service.ts
- * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ video-transcoder
+ * @description Service xử lý nén và phân đoạn video HLS (Adaptive Bitrate 1080p, 720p, 360p)
  */
 
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
@@ -10,7 +10,53 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { v4 as uuidv4 } from 'uuid';
+import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 
+export interface HlsRendition {
+  id: string;
+  label: string;
+  height: number;
+  videoBitrate: string;
+  audioBitrate: string;
+  bandwidth: number;
+  crf: number;
+}
+
+export interface HlsTranscodeResult {
+  masterUrl: string;
+  qualities: Record<string, string>;
+  totalSegmentsCount: number;
+}
+
+export const HLS_RENDITIONS: HlsRendition[] = [
+  {
+    id: '1080p',
+    label: '1080p Full HD',
+    height: 1080,
+    videoBitrate: '2200k',
+    audioBitrate: '128k',
+    bandwidth: 2400000,
+    crf: 23,
+  },
+  {
+    id: '720p',
+    label: '720p HD',
+    height: 720,
+    videoBitrate: '1200k',
+    audioBitrate: '96k',
+    bandwidth: 1300000,
+    crf: 24,
+  },
+  {
+    id: '360p',
+    label: '360p Mobile',
+    height: 360,
+    videoBitrate: '400k',
+    audioBitrate: '64k',
+    bandwidth: 480000,
+    crf: 26,
+  },
+];
 export interface TranscodeProfile {
   id: string;
   label: string;
@@ -39,11 +85,156 @@ export class VideoTranscoderService implements OnModuleInit {
     try {
       if (ffmpegInstaller && ffmpegInstaller.path) {
         ffmpeg.setFfmpegPath(ffmpegInstaller.path);
-        this.logger.log(`[VideoTranscoderService] FFmpeg engine đã được khởi tạo: ${ffmpegInstaller.path}`);
+        this.logger.log(`[VideoTranscoderService] FFmpeg engine đã khởi tạo: ${ffmpegInstaller.path}`);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.warn(`[VideoTranscoderService] Không thể cấu hình FFmpeg binary: ${msg}`);
+    }
+  }
+
+  async transcodeToHls(
+    inputBuffer: Buffer,
+    folder: string,
+    s3Client: S3Client,
+    bucketName: string,
+    publicUrl: string,
+    renditions: HlsRendition[] = HLS_RENDITIONS,
+  ): Promise<HlsTranscodeResult> {
+    const tempDir = os.tmpdir();
+    const jobId = `${Date.now()}_${uuidv4().substring(0, 8)}`;
+    const tempInputPath = path.join(tempDir, `input_${jobId}.mp4`);
+    const tempHlsDir = path.join(tempDir, `hls_${jobId}`);
+
+    await fs.promises.writeFile(tempInputPath, new Uint8Array(inputBuffer));
+    await fs.promises.mkdir(tempHlsDir, { recursive: true });
+
+    const activeRenditions: HlsRendition[] = [];
+
+    try {
+      for (const rendition of renditions) {
+        const renditionDir = path.join(tempHlsDir, rendition.id);
+        await fs.promises.mkdir(renditionDir, { recursive: true });
+
+        const playlistPath = path.join(renditionDir, 'playlist.m3u8');
+        const segmentPattern = path.join(renditionDir, 'seg_%03d.ts');
+
+        try {
+          await new Promise<void>((resolve, reject) => {
+            ffmpeg(tempInputPath)
+              .outputOptions([
+                `-vf scale=-2:${rendition.height}`,
+                '-c:v libx264',
+                `-crf ${rendition.crf}`,
+                `-b:v ${rendition.videoBitrate}`,
+                `-maxrate ${rendition.videoBitrate}`,
+                `-bufsize ${rendition.videoBitrate}`,
+                '-c:a aac',
+                `-b:a ${rendition.audioBitrate}`,
+                '-preset veryfast',
+                '-g 48',
+                '-keyint_min 48',
+                '-sc_threshold 0',
+                '-hls_time 4',
+                '-hls_list_size 0',
+                `-hls_segment_filename ${segmentPattern}`,
+                '-f hls',
+              ])
+              .output(playlistPath)
+              .on('end', () => resolve())
+              .on('error', (err: Error) => reject(err))
+              .run();
+          });
+
+          if (fs.existsSync(playlistPath)) {
+            activeRenditions.push(rendition);
+            this.logger.log(`[VideoTranscoderService] Transcode thành công rendition ${rendition.id}`);
+          }
+        } catch (renditionError: unknown) {
+          const msg = renditionError instanceof Error ? renditionError.message : String(renditionError);
+          this.logger.warn(`[VideoTranscoderService] Lỗi transcode rendition ${rendition.id}: ${msg}`);
+        }
+      }
+
+      if (activeRenditions.length === 0) {
+        throw new Error('Không thể tạo bất kỳ rendition HLS nào');
+      }
+
+      let masterContent = '#EXTM3U\n#EXT-X-VERSION:3\n';
+      for (const ren of activeRenditions) {
+        const width = Math.round((ren.height * 16) / 9);
+        masterContent += `#EXT-X-STREAM-INF:BANDWIDTH=${ren.bandwidth},RESOLUTION=${width}x${ren.height},NAME="${ren.label}"\n`;
+        masterContent += `${ren.id}/playlist.m3u8\n`;
+      }
+
+      const masterPlaylistPath = path.join(tempHlsDir, 'master.m3u8');
+      await fs.promises.writeFile(masterPlaylistPath, masterContent, 'utf8');
+
+      let uploadedSegmentsCount = 0;
+      const uploadQueue: Array<{ filePath: string; storageKey: string; contentType: string }> = [];
+
+      uploadQueue.push({
+        filePath: masterPlaylistPath,
+        storageKey: `${folder}/hls/master.m3u8`,
+        contentType: 'application/vnd.apple.mpegurl',
+      });
+
+      for (const ren of activeRenditions) {
+        const renditionDir = path.join(tempHlsDir, ren.id);
+        const files = await fs.promises.readdir(renditionDir);
+
+        for (const f of files) {
+          const filePath = path.join(renditionDir, f);
+          const isPlaylist = f.endsWith('.m3u8');
+          const isSegment = f.endsWith('.ts');
+
+          if (isPlaylist || isSegment) {
+            uploadQueue.push({
+              filePath,
+              storageKey: `${folder}/hls/${ren.id}/${f}`,
+              contentType: isPlaylist ? 'application/vnd.apple.mpegurl' : 'video/mp2t',
+            });
+          }
+        }
+      }
+
+      const BATCH_SIZE = 8;
+      for (let i = 0; i < uploadQueue.length; i += BATCH_SIZE) {
+        const batch = uploadQueue.slice(i, i + BATCH_SIZE);
+        await Promise.all(
+          batch.map(async (item) => {
+            const fileBuffer = await fs.promises.readFile(item.filePath);
+            await s3Client.send(
+              new PutObjectCommand({
+                Bucket: bucketName,
+                Key: item.storageKey,
+                Body: fileBuffer,
+                ContentType: item.contentType,
+              }),
+            );
+            if (item.filePath.endsWith('.ts')) {
+              uploadedSegmentsCount++;
+            }
+          }),
+        );
+      }
+
+      const qualities: Record<string, string> = {
+        auto: `${publicUrl}/${folder}/hls/master.m3u8`,
+      };
+
+      for (const ren of activeRenditions) {
+        qualities[ren.id] = `${publicUrl}/${folder}/hls/${ren.id}/playlist.m3u8`;
+      }
+
+      return {
+        masterUrl: `${publicUrl}/${folder}/hls/master.m3u8`,
+        qualities,
+        totalSegmentsCount: uploadedSegmentsCount,
+      };
+    } finally {
+      await fs.promises.unlink(tempInputPath).catch(() => {});
+      await fs.promises.rm(tempHlsDir, { recursive: true, force: true }).catch(() => {});
     }
   }
 

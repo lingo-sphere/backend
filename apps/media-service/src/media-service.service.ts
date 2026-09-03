@@ -97,42 +97,66 @@ export class MediaServiceService implements OnApplicationBootstrap {
     const folder = dto?.folder ? dto.folder.replace(/^\/+|\/+$/g, '') : `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}`;
     const storageKey = `${folder}/${sanitizedFilename}`;
 
-    const command = new PutObjectCommand({
-      Bucket: this.bucketName,
-      Key: storageKey,
-      Body: file.buffer,
-      ContentType: file.mimetype,
-    });
-
-    try {
-      await this.s3Client.send(command);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.logger.error(`[R2 Upload Error] Lỗi tải lên Cloudflare R2: ${msg}`);
-      await this.uploadLogModel.create({
-        user_id: userId,
-        filename: file.originalname,
-        file_size_bytes: file.size,
-        mime_type: file.mimetype,
-        storage_key: storageKey,
-        upload_method: 'DIRECT',
-        status: 'FAILED',
-        rejection_reason: msg,
-        upload_duration_ms: Date.now() - startTime,
-      });
-
-      if (msg.includes('SSL') || msg.includes('handshake')) {
-        throw new BadRequestException(
-          'Lỗi kết nối SSL tới Cloudflare R2! Vui lòng kiểm tra R2 subscription và Account ID trên Cloudflare Dashboard.',
-        );
-      }
-      throw new BadRequestException(`Lỗi khi tải file lên Cloudflare R2: ${msg}`);
-    }
-
-    const fileUrl = `${this.publicUrl}/${storageKey}`;
-    const initialQualities: Record<string, string> = {
+    const isVideo = file.mimetype.startsWith('video/') || sanitizedFilename.toLowerCase().endsWith('.mp4');
+    let fileUrl = `${this.publicUrl}/${storageKey}`;
+    let initialQualities: Record<string, string> = {
       '1080p': fileUrl,
     };
+    let isHlsProcessed = false;
+
+    if (isVideo) {
+      try {
+        this.logger.log(`[HLS Transcode] Bắt đầu xử lý luồng HLS cho video: ${sanitizedFilename}`);
+        const hlsResult = await this.videoTranscoderService.transcodeToHls(
+          file.buffer,
+          folder,
+          this.s3Client,
+          this.bucketName,
+          this.publicUrl,
+        );
+        fileUrl = hlsResult.masterUrl;
+        initialQualities = hlsResult.qualities;
+        isHlsProcessed = true;
+        this.logger.log(`[HLS Transcode] Thành công: ${fileUrl} (${hlsResult.totalSegmentsCount} segments)`);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`[HLS Transcode Warning] Lỗi HLS, fallback tải MP4 thông thường: ${msg}`);
+      }
+    }
+
+    if (!isHlsProcessed) {
+      const command = new PutObjectCommand({
+        Bucket: this.bucketName,
+        Key: storageKey,
+        Body: file.buffer,
+        ContentType: file.mimetype,
+      });
+
+      try {
+        await this.s3Client.send(command);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.error(`[R2 Upload Error] Lỗi tải lên Cloudflare R2: ${msg}`);
+        await this.uploadLogModel.create({
+          user_id: userId,
+          filename: file.originalname,
+          file_size_bytes: file.size,
+          mime_type: file.mimetype,
+          storage_key: storageKey,
+          upload_method: 'DIRECT',
+          status: 'FAILED',
+          rejection_reason: msg,
+          upload_duration_ms: Date.now() - startTime,
+        });
+
+        if (msg.includes('SSL') || msg.includes('handshake')) {
+          throw new BadRequestException(
+            'Lỗi kết nối SSL tới Cloudflare R2! Vui lòng kiểm tra R2 subscription và Account ID trên Cloudflare Dashboard.',
+          );
+        }
+        throw new BadRequestException(`Lỗi khi tải file lên Cloudflare R2: ${msg}`);
+      }
+    }
 
     const mediaDoc = await this.mediaFileModel.create({
       filename: file.originalname,
