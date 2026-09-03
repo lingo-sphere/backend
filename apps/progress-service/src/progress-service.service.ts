@@ -80,9 +80,23 @@ export class ProgressServiceService {
     return progress;
   }
 
+  private async resolveCourseIdForUser(userId: string, courseId: string): Promise<string> {
+    if (!courseId) return courseId;
+    const existing = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
+    if (existing) return courseId;
+    const allUserProgresses = await this.courseProgressModel.find({ user_id: userId });
+    if (allUserProgresses.length === 1) {
+      return allUserProgresses[0].course_id;
+    }
+    const matched = allUserProgresses.find(p => p.course_id === courseId);
+    if (matched) return matched.course_id;
+    return courseId;
+  }
+
   async establishBaseline(userId: string, courseId: string, dto: EstablishBaselineDto) {
+    const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
     const { baseline_source, baseline_score, baseline_skills } = dto;
-    const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
+    const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
     if (!progress) {
       throw new NotFoundException('Học viên chưa ghi danh khóa học này');
     }
@@ -114,13 +128,14 @@ export class ProgressServiceService {
   }
 
   async submitModuleChallenge(userId: string, courseId: string, moduleId: string, dto: SubmitChallengeDto) {
+    const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
     const { score, passing_score, challenge_attempt_id, order_index } = dto;
     const attemptId = challenge_attempt_id || `att_ch_${Date.now()}`;
     const orderIdx = order_index && order_index > 0 ? Number(order_index) : 1;
 
     let moduleProgress = await this.moduleProgressModel.findOne({
       user_id: userId,
-      course_id: courseId,
+      course_id: targetCourseId,
       $or: [
         { module_id: moduleId },
         { order_index: orderIdx },
@@ -130,7 +145,7 @@ export class ProgressServiceService {
     if (!moduleProgress) {
       moduleProgress = await this.moduleProgressModel.create({
         user_id: userId,
-        course_id: courseId,
+        course_id: targetCourseId,
         module_id: moduleId,
         order_index: orderIdx,
         status: ModuleProgressStatus.IN_PROGRESS,
@@ -160,7 +175,7 @@ export class ProgressServiceService {
       const nextOrder = moduleProgress.order_index + 1;
       let nextModule = await this.moduleProgressModel.findOne({
         user_id: userId,
-        course_id: courseId,
+        course_id: targetCourseId,
         order_index: nextOrder,
       });
       if (nextModule) {
@@ -169,14 +184,14 @@ export class ProgressServiceService {
       } else {
         await this.moduleProgressModel.create({
           user_id: userId,
-          course_id: courseId,
-          module_id: `mod_${courseId}_${nextOrder}`,
+          course_id: targetCourseId,
+          module_id: `mod_${targetCourseId}_${nextOrder}`,
           order_index: nextOrder,
           status: ModuleProgressStatus.IN_PROGRESS,
         });
       }
 
-      const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
+      const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
       if (courseProgress) {
         courseProgress.completed_modules_count += 1;
         courseProgress.last_accessed_at = new Date();
@@ -186,7 +201,7 @@ export class ProgressServiceService {
       await this.outboxService.createEvent('user_queue', 'CHALLENGE_TEST_PASSED', {
         event: 'CHALLENGE_TEST_PASSED',
         user_id: userId,
-        course_id: courseId,
+        course_id: targetCourseId,
         module_id: moduleId,
         xp_earned: 50,
         timestamp: new Date().toISOString(),
@@ -208,7 +223,7 @@ export class ProgressServiceService {
       const nextOrder = moduleProgress.order_index + 1;
       let nextModule = await this.moduleProgressModel.findOne({
         user_id: userId,
-        course_id: courseId,
+        course_id: targetCourseId,
         order_index: nextOrder,
       });
       if (nextModule) {
@@ -217,8 +232,8 @@ export class ProgressServiceService {
       } else {
         await this.moduleProgressModel.create({
           user_id: userId,
-          course_id: courseId,
-          module_id: `mod_${courseId}_${nextOrder}`,
+          course_id: targetCourseId,
+          module_id: `mod_${targetCourseId}_${nextOrder}`,
           order_index: nextOrder,
           status: ModuleProgressStatus.IN_PROGRESS,
         });
@@ -235,13 +250,14 @@ export class ProgressServiceService {
   }
 
   async submitModulePostMini(userId: string, courseId: string, moduleId: string, dto: SubmitPostMiniDto) {
+    const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
     const { score, post_mini_attempt_id, order_index } = dto;
     const attemptId = post_mini_attempt_id || `att_pm_${Date.now()}`;
     const orderIdx = order_index && order_index > 0 ? Number(order_index) : 1;
 
     let moduleProgress = await this.moduleProgressModel.findOne({
       user_id: userId,
-      course_id: courseId,
+      course_id: targetCourseId,
       $or: [
         { module_id: moduleId },
         { order_index: orderIdx },
@@ -251,7 +267,7 @@ export class ProgressServiceService {
     if (!moduleProgress) {
       moduleProgress = await this.moduleProgressModel.create({
         user_id: userId,
-        course_id: courseId,
+        course_id: targetCourseId,
         module_id: moduleId,
         order_index: orderIdx,
         status: ModuleProgressStatus.IN_PROGRESS,
@@ -269,7 +285,7 @@ export class ProgressServiceService {
     moduleProgress.status = ModuleProgressStatus.COMPLETED;
     moduleProgress.completed_at = new Date();
 
-    const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
+    const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
 
     let previousStage = 'Chưa có mốc tham chiếu';
     let previousScore = 0;
@@ -293,7 +309,7 @@ export class ProgressServiceService {
     } else {
       const prevModule = await this.moduleProgressModel.findOne({
         user_id: userId,
-        course_id: courseId,
+        course_id: targetCourseId,
         order_index: moduleProgress.order_index - 1,
       });
 
@@ -323,7 +339,7 @@ export class ProgressServiceService {
     const nextOrder = moduleProgress.order_index + 1;
     let nextModule = await this.moduleProgressModel.findOne({
       user_id: userId,
-      course_id: courseId,
+      course_id: targetCourseId,
       order_index: nextOrder,
     });
     if (nextModule) {
@@ -332,8 +348,8 @@ export class ProgressServiceService {
     } else {
       nextModule = await this.moduleProgressModel.create({
         user_id: userId,
-        course_id: courseId,
-        module_id: `mod_${courseId}_${nextOrder}`,
+        course_id: targetCourseId,
+        module_id: `mod_${targetCourseId}_${nextOrder}`,
         order_index: nextOrder,
         status: ModuleProgressStatus.IN_PROGRESS,
       });
@@ -357,7 +373,7 @@ export class ProgressServiceService {
     await this.outboxService.createEvent('user_queue', 'POST_MINI_TEST_COMPLETED', {
       event: 'POST_MINI_TEST_COMPLETED',
       user_id: userId,
-      course_id: courseId,
+      course_id: targetCourseId,
       module_id: moduleId,
       score,
       xp_earned: 35,
@@ -374,12 +390,13 @@ export class ProgressServiceService {
   }
 
   async submitCourseFinalTest(userId: string, courseId: string, dto: SubmitFinalTestDto) {
+    const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
     const { score, final_test_attempt_id } = dto;
-    let courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
+    let courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
     if (!courseProgress) {
       courseProgress = await this.courseProgressModel.create({
         user_id: userId,
-        course_id: courseId,
+        course_id: targetCourseId,
         total_lessons_count: 1,
         total_modules_count: 1,
         status: ProgressStatus.IN_PROGRESS,
@@ -420,17 +437,17 @@ export class ProgressServiceService {
     await this.outboxService.createEvent('user_queue', 'COURSE_COMPLETED', {
       event: 'COURSE_COMPLETED',
       user_id: userId,
-      course_id: courseProgress.course_id || courseId,
+      course_id: courseProgress.course_id || targetCourseId,
       final_score: score,
       xp_earned: 100,
       timestamp: new Date().toISOString(),
     });
 
-    this.logger.log(`🎓 Học viên [${userId}] đã TỐT NGHIỆP khóa học [${courseId}] với Final Score: ${score} (Tăng trưởng: +${courseProgress.total_score_growth} điểm)`);
+    this.logger.log(`🎓 Học viên [${userId}] đã TỐT NGHIỆP khóa học [${targetCourseId}] với Final Score: ${score} (Tăng trưởng: +${courseProgress.total_score_growth} điểm)`);
 
     return {
       message: 'Chúc mừng bạn đã hoàn thành toàn bộ khóa học!',
-      course_id: courseProgress.course_id || courseId,
+      course_id: courseProgress.course_id || targetCourseId,
       final_test_score: score,
       baseline_score: courseProgress.baseline_score,
       total_score_growth: courseProgress.total_score_growth,
@@ -441,13 +458,14 @@ export class ProgressServiceService {
   }
 
   async getCourseProgressDetail(userId: string, courseId: string) {
-    const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
+    const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
+    const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
     const moduleProgresses = await this.moduleProgressModel
-      .find({ user_id: userId, course_id: courseId })
+      .find({ user_id: userId, course_id: targetCourseId })
       .sort({ order_index: 1 })
       .exec();
     const lessonRecords = await this.lessonRecordModel
-      .find({ user_id: userId, course_id: courseId, is_completed: true })
+      .find({ user_id: userId, course_id: targetCourseId, is_completed: true })
       .exec();
 
     return {
@@ -458,13 +476,14 @@ export class ProgressServiceService {
   }
 
   async getGrowthChart(userId: string, courseId: string) {
-    const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
+    const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
+    const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
     if (!progress) {
       throw new NotFoundException('Không tìm thấy tiến độ của khóa học này');
     }
 
     return {
-      course_id: courseId,
+      course_id: targetCourseId,
       baseline_source: progress.baseline_source,
       baseline_score: progress.baseline_score,
       is_baseline_established: progress.is_baseline_established,
@@ -476,6 +495,7 @@ export class ProgressServiceService {
 
   async completeLesson(userId: string, dto: CompleteLessonDto) {
     const { course_id, module_id, lesson_id, score, time_spent_seconds, is_completed } = dto;
+    const targetCourseId = await this.resolveCourseIdForUser(userId, course_id);
     const targetCompleted = is_completed !== undefined ? is_completed : true;
 
     let record = await this.lessonRecordModel.findOne({ user_id: userId, lesson_id });
@@ -486,7 +506,7 @@ export class ProgressServiceService {
         record.is_completed = false;
         await record.save();
 
-        const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id });
+        const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
         if (progress && progress.completed_lessons_count > 0) {
           progress.completed_lessons_count -= 1;
           progress.progress_percentage = progress.total_lessons_count > 0
@@ -504,7 +524,7 @@ export class ProgressServiceService {
     if (!record) {
       record = await this.lessonRecordModel.create({
         user_id: userId,
-        course_id,
+        course_id: targetCourseId,
         module_id,
         lesson_id,
         is_completed: true,

@@ -30,7 +30,8 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/baseline/${user.user_id}`, body, headers);
+    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/baseline/${userId}`, body, headers);
   }
 
   @ResponseMessage('Lấy chi tiết tiến độ khóa học & các chương thành công')
@@ -58,7 +59,8 @@ export class ProgressGatewayController {
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${courseId}/growth-chart/${user.user_id}`, undefined, headers);
+    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${courseId}/growth-chart/${userId}`, undefined, headers);
   }
 
   @ResponseMessage('Nộp bài Challenge Test đầu chương thành công')
@@ -70,7 +72,8 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/modules/${moduleId}/challenge/${user.user_id}`, body, headers);
+    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/modules/${moduleId}/challenge/${userId}`, body, headers);
   }
 
   @ResponseMessage('Nộp bài Post-mini Test cuối chương thành công')
@@ -82,7 +85,8 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/modules/${moduleId}/post-mini/${user.user_id}`, body, headers);
+    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/modules/${moduleId}/post-mini/${userId}`, body, headers);
   }
 
   @ResponseMessage('Nộp bài Final Test tốt nghiệp khóa học thành công')
@@ -93,7 +97,8 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/final-test/${user.user_id}`, body, headers);
+    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/final-test/${userId}`, body, headers);
   }
 
   @ResponseMessage('Hoàn thành bài học thành công')
@@ -103,13 +108,15 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/lessons/complete/${user.user_id}`, body, headers);
+    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/lessons/complete/${userId}`, body, headers);
   }
 
   @ResponseMessage('Lấy tiến độ học tập thành công')
   @Get('courses')
   async getMyProgress(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${user.user_id}`, undefined, headers);
+    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${userId}`, undefined, headers);
   }
 
   @ResponseMessage('Lấy danh sách tiến độ toàn bộ học viên trong khóa học thành công')
@@ -129,7 +136,8 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/explain-errors/${user.user_id}`, body, headers);
+    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/explain-errors/${userId}`, body, headers);
   }
 
   @ResponseMessage('Lấy dữ liệu giám sát hệ thống BetterStack thành công')
@@ -166,12 +174,13 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
     const payload = {
       ...body,
-      user_name: user.email ? user.email.split('@')[0] : 'Học viên',
-      user_email: user.email,
+      user_name: user?.email ? user.email.split('@')[0] : 'Học viên',
+      user_email: user?.email,
     };
-    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/speaking/${user.user_id}`, payload, headers);
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/speaking/${userId}`, payload, headers);
   }
 
   @ResponseMessage('Nộp bài kiểm tra Viết (Writing) thành công')
@@ -182,12 +191,13 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
     const payload = {
       ...body,
-      user_name: user.email ? user.email.split('@')[0] : 'Học viên',
-      user_email: user.email,
+      user_name: user?.email ? user.email.split('@')[0] : 'Học viên',
+      user_email: user?.email,
     };
-    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/writing/${user.user_id}`, payload, headers);
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/writing/${userId}`, payload, headers);
   }
 
   @ResponseMessage('Lấy danh sách bài nộp kỹ năng của khóa học thành công')
@@ -212,10 +222,11 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
     const payload = {
       ...body,
-      teacher_id: user.user_id,
-      teacher_name: user.email ? user.email.split('@')[0] : 'Giảng viên LingoSphere',
+      teacher_id: userId,
+      teacher_name: user?.email ? user.email.split('@')[0] : 'Giảng viên LingoSphere',
     };
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/teacher/submissions/${submissionId}/review`, payload, headers);
   }

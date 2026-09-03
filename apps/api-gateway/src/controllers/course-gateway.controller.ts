@@ -346,9 +346,10 @@ export class CourseGatewayController {
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
     const customHeaders = {
       ...headers,
-      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(userId ? { 'x-user-id': userId } : {}),
       ...(user?.email ? { 'x-user-email': user.email } : {}),
       ...(user?.role ? { 'x-user-role': user.role } : {}),
     };
