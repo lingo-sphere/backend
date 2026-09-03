@@ -49,6 +49,9 @@ export class CourseLesson {
   @Prop({ default: 0 })
   duration_seconds: number;
 
+  @Prop({ default: false })
+  is_free_preview: boolean;
+
   @Prop({ required: true })
   order_index: number;
 

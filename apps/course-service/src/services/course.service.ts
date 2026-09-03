@@ -126,6 +126,7 @@ export class CourseService {
               video_url: (lesData.video_url as string) || '',
               content_html: (lesData.content_html || lesData.content || '') as string,
               duration_seconds: typeof lesData.duration_seconds === 'number' ? lesData.duration_seconds : typeof lesData.duration_minutes === 'number' ? Number(lesData.duration_minutes) * 60 : 600,
+              is_free_preview: Boolean(lesData.is_free_preview || lesData.is_preview),
               order_index: typeof lesData.lesson_order === 'number' ? lesData.lesson_order : typeof lesData.order_index === 'number' ? lesData.order_index : lIdx + 1,
             });
           }
@@ -463,6 +464,7 @@ export class CourseService {
               lesson_type: lesData.lesson_type,
               video_url: lesData.video_url,
               content_html: lesData.content,
+              is_free_preview: Boolean(lesData.is_free_preview || lesData.is_preview),
               duration_seconds:
                 typeof lesData.duration_seconds === 'number' && Number(lesData.duration_seconds) > 0
                   ? Number(lesData.duration_seconds)
