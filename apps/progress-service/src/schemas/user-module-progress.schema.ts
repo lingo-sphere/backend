@@ -65,6 +65,9 @@ export class UserModuleProgress {
   challenge_score: number;
 
   @Prop({ default: false })
+  challenge_taken: boolean;
+
+  @Prop({ default: false })
   is_passed_by_challenge: boolean;
 
   @Prop({ required: false })

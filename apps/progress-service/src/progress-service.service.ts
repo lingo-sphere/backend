@@ -121,7 +121,7 @@ export class ProgressServiceService {
       });
     }
 
-    if (moduleProgress.challenge_attempt_id || moduleProgress.is_passed_by_challenge || moduleProgress.challenge_score > 0) {
+    if (moduleProgress.challenge_taken || moduleProgress.challenge_attempt_id || moduleProgress.is_passed_by_challenge || moduleProgress.challenge_score > 0) {
       throw new BadRequestException('Bạn đã thực hiện bài Challenge Test của chương này rồi. Challenge Test chỉ được thực hiện duy nhất 1 lần.');
     }
 
@@ -130,6 +130,7 @@ export class ProgressServiceService {
 
     moduleProgress.challenge_attempt_id = challenge_attempt_id;
     moduleProgress.challenge_score = score;
+    moduleProgress.challenge_taken = true;
     moduleProgress.is_passed_by_challenge = isPassed;
 
     if (isPassed) {
