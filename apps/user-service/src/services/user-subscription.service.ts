@@ -271,7 +271,13 @@ export class UserSubscriptionService {
       else if (plan.billing_cycle === 'LIFETIME') plan.price_lifetime = Number(dto.price);
     }
     if (dto.original_price !== undefined) plan.original_price = Number(dto.original_price);
-    if (dto.discount !== undefined) plan.discount = dto.discount;
+    if (plan.original_price && plan.original_price > plan.price) {
+      plan.discount = `-${Math.round(((plan.original_price - plan.price) / plan.original_price) * 100)}%`;
+    } else if (dto.discount !== undefined) {
+      plan.discount = dto.discount;
+    } else {
+      plan.discount = '';
+    }
     if (dto.duration_days !== undefined) plan.duration_days = Number(dto.duration_days);
     if (dto.features !== undefined) plan.features = dto.features;
     if (dto.is_popular !== undefined) plan.is_popular = Boolean(dto.is_popular);
