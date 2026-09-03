@@ -33,27 +33,27 @@ export const HLS_RENDITIONS: HlsRendition[] = [
     id: '1080p',
     label: '1080p Full HD',
     height: 1080,
-    videoBitrate: '2200k',
+    videoBitrate: '3500k',
     audioBitrate: '128k',
-    bandwidth: 2400000,
-    crf: 23,
+    bandwidth: 3800000,
+    crf: 20,
   },
   {
     id: '720p',
     label: '720p HD',
     height: 720,
-    videoBitrate: '1200k',
+    videoBitrate: '1800k',
     audioBitrate: '96k',
-    bandwidth: 1300000,
-    crf: 24,
+    bandwidth: 2000000,
+    crf: 22,
   },
   {
     id: '360p',
     label: '360p Mobile',
     height: 360,
-    videoBitrate: '400k',
+    videoBitrate: '450k',
     audioBitrate: '64k',
-    bandwidth: 480000,
+    bandwidth: 550000,
     crf: 26,
   },
 ];
@@ -72,9 +72,9 @@ export interface TranscodeResult {
 }
 
 export const DEFAULT_TRANSCODE_PROFILES: TranscodeProfile[] = [
-  { id: '720p', label: '720p HD', height: 720, videoBitrate: '1200k', audioBitrate: '128k' },
-  { id: '480p', label: '480p SD', height: 480, videoBitrate: '600k', audioBitrate: '96k' },
-  { id: '360p', label: '360p Mobile', height: 360, videoBitrate: '350k', audioBitrate: '64k' },
+  { id: '720p', label: '720p HD', height: 720, videoBitrate: '1800k', audioBitrate: '128k' },
+  { id: '480p', label: '480p SD', height: 480, videoBitrate: '900k', audioBitrate: '96k' },
+  { id: '360p', label: '360p Mobile', height: 360, videoBitrate: '450k', audioBitrate: '64k' },
 ];
 
 @Injectable()
@@ -118,6 +118,7 @@ export class VideoTranscoderService implements OnModuleInit {
 
         const playlistPath = path.join(renditionDir, 'playlist.m3u8');
         const segmentPattern = path.join(renditionDir, 'seg_%03d.ts');
+        const bufSize = `${parseInt(rendition.videoBitrate, 10) * 2}k`;
 
         try {
           await new Promise<void>((resolve, reject) => {
@@ -126,12 +127,12 @@ export class VideoTranscoderService implements OnModuleInit {
                 `-vf scale=-2:${rendition.height}`,
                 '-c:v libx264',
                 `-crf ${rendition.crf}`,
-                `-b:v ${rendition.videoBitrate}`,
                 `-maxrate ${rendition.videoBitrate}`,
-                `-bufsize ${rendition.videoBitrate}`,
+                `-bufsize ${bufSize}`,
+                '-pix_fmt yuv420p',
                 '-c:a aac',
                 `-b:a ${rendition.audioBitrate}`,
-                '-preset veryfast',
+                '-preset fast',
                 '-g 48',
                 '-keyint_min 48',
                 '-sc_threshold 0',
