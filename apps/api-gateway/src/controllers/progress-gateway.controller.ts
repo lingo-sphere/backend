@@ -40,7 +40,15 @@ export class ProgressGatewayController {
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${courseId}/detail/${user.user_id}`, undefined, headers);
+    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    if (!userId) {
+      return {
+        course_progress: null,
+        modules_progress: [],
+        completed_lesson_ids: [],
+      };
+    }
+    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${courseId}/detail/${userId}`, undefined, headers);
   }
 
   @ResponseMessage('Lấy biểu đồ tăng trưởng năng lực thành công')

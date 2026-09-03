@@ -9,6 +9,7 @@ import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
 import { OutboxService, RabbitMQService } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserModuleProgress, UserModuleProgressModel, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { UserLessonRecord, UserLessonRecordModel } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
@@ -37,6 +38,7 @@ export class ProgressServiceService {
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
     private readonly outboxService: OutboxService,
+    private readonly discoveryClientService: DiscoveryClientService,
   ) {}
 
   async enrollCourse(userId: string, dto: EnrollCourseDto) {
@@ -114,7 +116,7 @@ export class ProgressServiceService {
   async submitModuleChallenge(userId: string, courseId: string, moduleId: string, dto: SubmitChallengeDto) {
     const { score, passing_score, challenge_attempt_id, order_index } = dto;
     const attemptId = challenge_attempt_id || `att_ch_${Date.now()}`;
-    const orderIdx = order_index && order_index > 0 ? order_index : 1;
+    const orderIdx = order_index && order_index > 0 ? Number(order_index) : 1;
 
     let moduleProgress = await this.moduleProgressModel.findOne({
       user_id: userId,
@@ -235,7 +237,7 @@ export class ProgressServiceService {
   async submitModulePostMini(userId: string, courseId: string, moduleId: string, dto: SubmitPostMiniDto) {
     const { score, post_mini_attempt_id, order_index } = dto;
     const attemptId = post_mini_attempt_id || `att_pm_${Date.now()}`;
-    const orderIdx = order_index && order_index > 0 ? order_index : 1;
+    const orderIdx = order_index && order_index > 0 ? Number(order_index) : 1;
 
     let moduleProgress = await this.moduleProgressModel.findOne({
       user_id: userId,
@@ -373,9 +375,15 @@ export class ProgressServiceService {
 
   async submitCourseFinalTest(userId: string, courseId: string, dto: SubmitFinalTestDto) {
     const { score, final_test_attempt_id } = dto;
-    const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
+    let courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
     if (!courseProgress) {
-      throw new NotFoundException('Học viên chưa ghi danh khóa học này');
+      courseProgress = await this.courseProgressModel.create({
+        user_id: userId,
+        course_id: courseId,
+        total_lessons_count: 1,
+        total_modules_count: 1,
+        status: ProgressStatus.IN_PROGRESS,
+      });
     }
 
     const prevBestFinal = courseProgress.final_test_score || 0;
@@ -412,7 +420,7 @@ export class ProgressServiceService {
     await this.outboxService.createEvent('user_queue', 'COURSE_COMPLETED', {
       event: 'COURSE_COMPLETED',
       user_id: userId,
-      course_id: courseId,
+      course_id: courseProgress.course_id || courseId,
       final_score: score,
       xp_earned: 100,
       timestamp: new Date().toISOString(),
@@ -422,7 +430,7 @@ export class ProgressServiceService {
 
     return {
       message: 'Chúc mừng bạn đã hoàn thành toàn bộ khóa học!',
-      course_id: courseId,
+      course_id: courseProgress.course_id || courseId,
       final_test_score: score,
       baseline_score: courseProgress.baseline_score,
       total_score_growth: courseProgress.total_score_growth,
@@ -563,8 +571,15 @@ export class ProgressServiceService {
     ]);
 
     try {
-      const courseHost = this.configService.get<string>('course.host') || process.env.COURSE_SERVICE_HOST || '127.0.0.1';
-      const coursePort = this.configService.get<number>('course.port') || process.env.COURSE_SERVICE_PORT || 3002;
+      let courseHost = this.configService.get<string>('course.host');
+      let coursePort = this.configService.get<number>('course.port');
+
+      const discoveredCourse = await this.discoveryClientService.resolveService('course-service');
+      if (discoveredCourse?.host && discoveredCourse?.port) {
+        courseHost = discoveredCourse.host;
+        coursePort = discoveredCourse.port;
+      }
+
       const res = await firstValueFrom(
         this.httpService.get(`http://${courseHost}:${coursePort}/courses/${courseId}/students`, { timeout: 2000 })
       );
@@ -580,8 +595,15 @@ export class ProgressServiceService {
 
     const userProfilesMap = new Map<string, any>();
     try {
-      const userHost = this.configService.get<string>('user.host') || process.env.USER_SERVICE_HOST || '127.0.0.1';
-      const userPort = this.configService.get<number>('user.port') || process.env.USER_SERVICE_PORT || 3001;
+      let userHost = this.configService.get<string>('user.host') || process.env.USER_SERVICE_HOST || '127.0.0.1';
+      let userPort = this.configService.get<number>('user.port') || process.env.USER_SERVICE_PORT || 3001;
+
+      const discoveredUser = await this.discoveryClientService.resolveService('user-service');
+      if (discoveredUser?.host && discoveredUser?.port) {
+        userHost = discoveredUser.host;
+        userPort = discoveredUser.port;
+      }
+
       const profilesRes = await Promise.all(
         allUserIds.map((uid) =>
           firstValueFrom(
