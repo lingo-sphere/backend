@@ -137,6 +137,16 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'POST', '/users/subscriptions/plans', body, headers);
   }
 
+  @ResponseMessage('Cập nhật gói dịch vụ Subscription thành công')
+  @Put('subscriptions/plans/:id')
+  async updateSubscriptionPlan(
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('user', 'PUT', `/users/subscriptions/plans/${id}`, body, headers);
+  }
+
   @ResponseMessage('Tạo đơn hàng thanh toán gói dịch vụ thành công')
   @Post('subscriptions/orders')
   async createPaymentOrder(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {

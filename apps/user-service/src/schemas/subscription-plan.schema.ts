@@ -36,6 +36,27 @@ export class SubscriptionPlan {
   tier: number;
 
   @Prop({ default: 0 })
+  price: number;
+
+  @Prop({ default: 0 })
+  original_price: number;
+
+  @Prop({ default: '' })
+  discount: string;
+
+  @Prop({ default: 30 })
+  duration_days: number;
+
+  @Prop({ default: 'MONTHLY' })
+  billing_cycle: string;
+
+  @Prop({ type: [String], default: [] })
+  features: string[];
+
+  @Prop({ default: false })
+  is_popular: boolean;
+
+  @Prop({ default: 0 })
   price_monthly: number;
 
   @Prop({ default: 0 })

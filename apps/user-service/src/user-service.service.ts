@@ -11,7 +11,7 @@ import { UpdateUserProfileDto } from '@apps/user-service/src/dto/update-user-pro
 import { UpdateUserSettingsDto } from '@apps/user-service/src/dto/update-user-settings.dto';
 import { TrackBehaviorDto } from '@apps/user-service/src/dto/track-behavior.dto';
 import { CreateAchievementDto } from '@apps/user-service/src/dto/create-achievement.dto';
-import { CreateSubscriptionPlanDto } from '@apps/user-service/src/dto/subscription-plan.dto';
+import { CreateSubscriptionPlanDto, UpdateSubscriptionPlanDto } from '@apps/user-service/src/dto/subscription-plan.dto';
 import { CancelSubscriptionDto, SubscribePlanDto } from '@apps/user-service/src/dto/user-subscription.dto';
 import { CreatePaymentOrderDto, SePayWebhookDto } from '@apps/user-service/src/dto/payment-order.dto';
 import { SetDailyGoalDto } from '@apps/user-service/src/dto/user-daily-goal.dto';
@@ -223,6 +223,10 @@ export class UserServiceService implements OnModuleInit {
 
   createSubscriptionPlan(dto: CreateSubscriptionPlanDto) {
     return this.subscriptionService.createSubscriptionPlan(dto);
+  }
+
+  updateSubscriptionPlan(id: string, dto: UpdateSubscriptionPlanDto) {
+    return this.subscriptionService.updateSubscriptionPlan(id, dto);
   }
 
   getAllSubscriptionPlans() {

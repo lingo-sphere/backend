@@ -12,7 +12,7 @@ import { UpdateUserSettingsDto } from '@apps/user-service/src/dto/update-user-se
 import { AddXpDto } from '@apps/user-service/src/dto/update-gamification.dto';
 import { TrackBehaviorDto } from '@apps/user-service/src/dto/track-behavior.dto';
 import { CreateAchievementDto } from '@apps/user-service/src/dto/create-achievement.dto';
-import { CreateSubscriptionPlanDto } from '@apps/user-service/src/dto/subscription-plan.dto';
+import { CreateSubscriptionPlanDto, UpdateSubscriptionPlanDto } from '@apps/user-service/src/dto/subscription-plan.dto';
 import { CancelSubscriptionDto, SubscribePlanDto } from '@apps/user-service/src/dto/user-subscription.dto';
 import { CreatePaymentOrderDto, SePayWebhookDto } from '@apps/user-service/src/dto/payment-order.dto';
 import { SetDailyGoalDto } from '@apps/user-service/src/dto/user-daily-goal.dto';
@@ -94,6 +94,11 @@ export class UserServiceController {
   @Post('subscriptions/plans')
   async createSubscriptionPlan(@Body() dto: CreateSubscriptionPlanDto) {
     return this.userServiceService.createSubscriptionPlan(dto);
+  }
+
+  @Put('subscriptions/plans/:id')
+  async updateSubscriptionPlan(@Param('id') id: string, @Body() dto: UpdateSubscriptionPlanDto) {
+    return this.userServiceService.updateSubscriptionPlan(id, dto);
   }
 
   @Get('subscriptions/plans')
