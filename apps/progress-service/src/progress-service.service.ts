@@ -958,16 +958,27 @@ export class ProgressServiceService {
     let whisperTranscript = '';
 
     try {
-      const whisperUrl = this.configService.get<string>('whisper.url') || 'http://localhost:8080/inference';
-      const whisperResponse = await firstValueFrom(
-        this.httpService.post(
-          whisperUrl,
-          { audio_url },
-          { timeout: 5000, headers: { 'Content-Type': 'application/json' } }
-        )
-      );
-      if (whisperResponse?.data?.text) {
-        whisperTranscript = String(whisperResponse.data.text).trim();
+      const whisperUrl = this.configService.get<string>('whisper.url');
+      if (audio_url && typeof audio_url === 'string' && audio_url.startsWith('http')) {
+        const audioRes = await firstValueFrom(
+          this.httpService.get(audio_url, { responseType: 'arraybuffer', timeout: 8000 })
+        );
+        if (audioRes?.data) {
+          const formData = new FormData();
+          const audioBlob = new Blob([audioRes.data], { type: 'audio/wav' });
+          formData.append('file', audioBlob, 'speaking_input.wav');
+          formData.append('temperature', '0.0');
+          formData.append('response_format', 'json');
+
+          const whisperResponse = await firstValueFrom(
+            this.httpService.post(whisperUrl, formData, {
+              timeout: 15000,
+            })
+          );
+          if (whisperResponse?.data?.text) {
+            whisperTranscript = String(whisperResponse.data.text).trim();
+          }
+        }
       }
     } catch {
       whisperTranscript = prompt
