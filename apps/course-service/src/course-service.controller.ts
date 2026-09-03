@@ -146,7 +146,7 @@ export class CourseServiceController {
   async createCourseQnA(
     @Param('courseId') courseId: string,
     @User() user: IUser,
-    @Body() body: { lesson_id?: string; lesson_title?: string; title: string; body?: string; author_name?: string; author_avatar?: string },
+    @Body() body: { lesson_id?: string; lesson_title?: string; title: string; body?: string; author_name?: string; author_avatar?: string; is_anonymous?: boolean },
   ) {
     const userId = user?.user_id || 'guest_user';
     return this.courseServiceService.createCourseQnA(courseId, userId, body, user?.role as string);

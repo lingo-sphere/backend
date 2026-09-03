@@ -988,11 +988,20 @@ export class CourseService {
   async createCourseQnA(
     courseId: string,
     userId: string,
-    payload: { lesson_id?: string; lesson_title?: string; title: string; body?: string; author_name?: string; author_avatar?: string },
+    payload: {
+      lesson_id?: string;
+      lesson_title?: string;
+      title: string;
+      body?: string;
+      author_name?: string;
+      author_avatar?: string;
+      is_anonymous?: boolean;
+    },
     role?: string,
   ) {
     await this.verifyUserEnrollment(userId, courseId, role, 'đặt câu hỏi Hỏi & Đáp');
     const { primaryId } = await this.resolveCourseIdentifiers(courseId);
+    const isAnonymous = Boolean(payload.is_anonymous);
     const question = await this.qnaModel.create({
       course_id: primaryId,
       user_id: userId,
@@ -1000,6 +1009,7 @@ export class CourseService {
       lesson_title: payload.lesson_title || 'Bài học hiện tại',
       author_name: payload.author_name || 'Học viên',
       author_avatar: payload.author_avatar || '',
+      is_anonymous: isAnonymous,
       title: payload.title,
       body: payload.body || '',
       upvotes: 0,
@@ -1009,7 +1019,7 @@ export class CourseService {
         {
           id: `ans-${Date.now()}`,
           author: 'LingoSphere AI Tutor',
-          authorRole: 'Gia sư AI',
+          author_role: 'Gia sư AI',
           body: `Chào bạn! Cảm ơn câu hỏi về "${payload.title}". Giảng viên và Trợ lý AI đã ghi nhận thắc mắc và sẽ phản hồi chi tiết trong giây lát!`,
           upvotes: 0,
           created_at: new Date(),
@@ -1028,7 +1038,17 @@ export class CourseService {
     if (lessonId) {
       filter.lesson_id = lessonId;
     }
-    return this.qnaModel.find(filter).sort({ upvotes: -1, created_at: -1 }).exec();
+    const list = await this.qnaModel.find(filter).sort({ upvotes: -1, created_at: -1 }).lean().exec();
+    return list.map((item) => {
+      if (item.is_anonymous) {
+        return {
+          ...item,
+          author_name: 'Học viên ẩn danh',
+          author_avatar: '',
+        };
+      }
+      return item;
+    });
   }
 
   async addQnAAnswer(
@@ -1041,12 +1061,16 @@ export class CourseService {
     if (!qna) {
       throw new NotFoundException('Không tìm thấy câu hỏi Q&A');
     }
+    const isStaff = role === 'INSTRUCTOR' || role === 'ADMIN';
+    if (!isStaff) {
+      throw new ForbiddenException('Chỉ Giảng viên hoặc Quản trị viên mới có quyền giải đáp câu hỏi này.');
+    }
     await this.verifyUserEnrollment(userId, qna.course_id, role, 'gửi câu trả lời Q&A');
     const newAnswer = {
       id: `ans-${Date.now()}`,
       user_id: userId,
-      author: payload.author || 'Thành viên',
-      author_role: payload.author_role || (role === 'INSTRUCTOR' ? 'Giảng viên' : role === 'ADMIN' ? 'Quản trị viên' : 'Học viên'),
+      author: payload.author || (role === 'INSTRUCTOR' ? 'Giảng viên' : 'Quản trị viên'),
+      author_role: payload.author_role || (role === 'INSTRUCTOR' ? 'Giảng viên' : 'Quản trị viên'),
       author_avatar: payload.author_avatar || '',
       body: payload.body,
       upvotes: 0,

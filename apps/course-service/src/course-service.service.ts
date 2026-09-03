@@ -183,7 +183,7 @@ export class CourseServiceService {
     return this.courseService.deleteCourseNote(noteId, userId);
   }
 
-  createCourseQnA(courseId: string, userId: string, payload: { lesson_id?: string; lesson_title?: string; title: string; body?: string; author_name?: string; author_avatar?: string }, role?: string) {
+  createCourseQnA(courseId: string, userId: string, payload: { lesson_id?: string; lesson_title?: string; title: string; body?: string; author_name?: string; author_avatar?: string; is_anonymous?: boolean }, role?: string) {
     return this.courseService.createCourseQnA(courseId, userId, payload, role);
   }
 

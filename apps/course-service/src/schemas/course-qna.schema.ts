@@ -62,6 +62,9 @@ export class CourseQnA {
   @Prop({ required: false })
   author_avatar?: string;
 
+  @Prop({ default: false })
+  is_anonymous: boolean;
+
   @Prop({ required: true })
   title: string;
 
