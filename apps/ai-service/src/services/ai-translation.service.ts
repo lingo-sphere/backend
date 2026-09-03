@@ -3,7 +3,7 @@
  * @description DTO dịch thuật ngữ cảnh và giải thích ngữ pháp bằng AI
  */
 
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import {
@@ -29,17 +29,29 @@ export class AiTranslationService {
     private readonly aiEngineService: AiEngineService,
     private readonly aiQuotaService: AiQuotaService,
     private readonly aiCacheService: AiCacheService,
-  ) { }
+  ) {}
 
   async translateText(dto: TranslateTextDto, userId: string) {
-    const { source_text, source_language, target_language, requested_tone } = dto;
-    const srcLang = source_language;
-    const tgtLang = target_language;
-    const cleanSourceText = source_text.trim();
-    const wordCount = source_text.split(/\s+/).length;
-    const charCount = source_text.length;
+    const rawText = dto.source_text || dto.text || '';
+    const cleanSourceText = rawText.trim();
+    if (!cleanSourceText) {
+      throw new BadRequestException('Vui lòng cung cấp văn bản cần dịch.');
+    }
+
+    const srcLang = dto.source_language || dto.source_lang || 'en';
+    const tgtLang = dto.target_language || dto.target_lang || 'vi';
+    const requestedTone = dto.requested_tone || 'học thuật';
+    const wordCount = cleanSourceText.split(/\s+/).length;
+    const charCount = cleanSourceText.length;
 
     const quota = await this.aiQuotaService.checkAndDeductQuota(userId, 'TRANSLATION', 0.001);
+
+    const estimatedTokens = this.aiEngineService.estimateTokens(cleanSourceText);
+    if (!quota.isPremium && estimatedTokens > quota.contextTokenLimit) {
+      throw new BadRequestException(
+        `Đoạn văn bản quá dài (~${estimatedTokens} tokens) vượt quá giới hạn 1.000 tokens của gói Miễn phí. Vui lòng rút gọn nội dung hoặc nâng cấp gói Premium để dịch không giới hạn!`,
+      );
+    }
 
     const memMatch = await this.memoryModel.findOne({
       source_text: cleanSourceText,
@@ -48,30 +60,42 @@ export class AiTranslationService {
     });
 
     if (memMatch) {
-      this.memoryModel.updateOne({ _id: memMatch._id }, { $inc: { usage_count: 1 }, $set: { last_used_at: new Date() } }).exec();
+      this.memoryModel
+        .updateOne(
+          { _id: memMatch._id },
+          { $inc: { usage_count: 1 }, $set: { last_used_at: new Date() } },
+        )
+        .exec();
 
       const session = await this.sessionModel.create({
         user_id: userId,
         is_premium_at_time: quota.isPremium,
         plan_type_at_time: quota.planType,
-        source_text,
+        source_text: cleanSourceText,
         source_language: srcLang,
         target_language: tgtLang,
         translated_text: memMatch.translated_text,
-        context_explanation: 'Bản dịch từ Bộ nhớ Dịch Thuật (Translation Memory)',
+        context_explanation: 'Bản dịch nhanh từ Bộ nhớ Dịch Thuật (Translation Memory)',
         word_count: wordCount,
         character_count: charCount,
         status: AiTranslationStatus.COMPLETED,
       });
 
-      return session;
+      return {
+        ...session.toObject(),
+        quota: {
+          is_premium: quota.isPremium,
+          remaining: quota.remainingQuota,
+          limit: quota.isPremium ? null : 5,
+        },
+      };
     }
 
     const cached = await this.aiCacheService.getCachedResponse(AiCacheType.TRANSLATION, {
-      text: source_text,
+      text: cleanSourceText,
       from: srcLang,
       to: tgtLang,
-      tone: requested_tone,
+      tone: requestedTone,
     });
 
     if (cached) {
@@ -79,7 +103,7 @@ export class AiTranslationService {
         user_id: userId,
         is_premium_at_time: quota.isPremium,
         plan_type_at_time: quota.planType,
-        source_text,
+        source_text: cleanSourceText,
         source_language: srcLang,
         target_language: tgtLang,
         translated_text: cached.translated_text,
@@ -88,32 +112,52 @@ export class AiTranslationService {
         character_count: charCount,
         status: AiTranslationStatus.COMPLETED,
       });
-      return session;
+
+      return {
+        ...session.toObject(),
+        quota: {
+          is_premium: quota.isPremium,
+          remaining: quota.remainingQuota,
+          limit: quota.isPremium ? null : 5,
+        },
+      };
     }
 
-    const systemPrompt = `Bạn là dịch giả Tiếng Anh & Tiếng Việt chuyên nghiệp.
-Hãy dịch đoạn văn bản được cung cấp với phong cách ${requested_tone}.
-Định dạng đầu ra bắt buộc là JSON:
+    const systemPrompt = `Bạn là Dịch giả Tiếng Anh & Tiếng Việt chuyên sâu của hệ sinh thái học tiếng Anh LingoSphere.
+NGUYÊN TẮC BẮT BUỘC:
+1. Bạn CHỈ THỰC HIỆN dịch thuật hai chiều giữa TIẾNG ANH và TIẾNG VIỆT phục vụ mục đích tra cứu và học tập ngôn ngữ.
+2. NẾU người dùng yêu cầu dịch sang một ngôn ngữ không phải Tiếng Anh hoặc Tiếng Việt, hoặc văn bản không hợp lệ, hãy lịch sự thông báo hệ thống chuyên biệt cho việc học tiếng Anh - tiếng Việt.
+3. Phong cách dịch: ${requestedTone}. Đảm bảo tự nhiên, chuẩn văn phong, phân tích ngữ pháp hoặc từ vựng hữu ích.
+Định dạng đầu ra bắt buộc là JSON thuần túy:
 {
-  "translated_text": "Bản dịch tiếng Việt chính xác và mượt mà",
-  "context_explanation": "Giải thích ngữ cảnh, thành ngữ, cấu trúc ngữ pháp đặc biệt nếu có"
+  "translated_text": "Bản dịch tiếng Việt hoặc tiếng Anh chuẩn xác, mượt mà",
+  "context_explanation": "Giải thích ngữ cảnh sử dụng, cấu trúc câu hoặc thành ngữ đáng chú ý",
+  "key_vocabulary": [
+    { "word": "từ khóa quan trọng", "meaning": "nghĩa", "part_of_speech": "loại từ" }
+  ],
+  "grammar_notes": [
+    "Điểm ngữ pháp cần lưu ý trong câu"
+  ]
 }`;
 
-    const userPrompt = `Dịch từ ${srcLang} sang ${tgtLang}:\n"${source_text}"`;
+    const userPrompt = `Dịch từ ${srcLang === 'en' ? 'Tiếng Anh' : 'Tiếng Việt'} sang ${tgtLang === 'vi' ? 'Tiếng Việt' : 'Tiếng Anh'}:\n"${cleanSourceText}"`;
 
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
-    const transResult = completion.json
+    const transResult = completion.json || {
+      translated_text: completion.text,
+      context_explanation: 'Bản dịch tự động bởi Gia sư AI',
+    };
 
     const session = await this.sessionModel.create({
       user_id: userId,
       is_premium_at_time: quota.isPremium,
       plan_type_at_time: quota.planType,
-      source_text,
+      source_text: cleanSourceText,
       source_language: srcLang,
       target_language: tgtLang,
       translated_text: transResult.translated_text,
       context_explanation: transResult.context_explanation,
-      requested_tone,
+      requested_tone: requestedTone,
       word_count: wordCount,
       character_count: charCount,
       tokens_used: completion.tokens_used,
@@ -134,13 +178,22 @@ Hãy dịch đoạn văn bản được cung cấp với phong cách ${requested
 
       await this.aiCacheService.setCachedResponse(
         AiCacheType.TRANSLATION,
-        { text: source_text, from: srcLang, to: tgtLang, tone: requested_tone },
+        { text: cleanSourceText, from: srcLang, to: tgtLang, tone: requestedTone },
         transResult,
         86400 * 7,
       );
     }
 
-    return session;
+    return {
+      ...session.toObject(),
+      key_vocabulary: transResult.key_vocabulary || [],
+      grammar_notes: transResult.grammar_notes || [],
+      quota: {
+        is_premium: quota.isPremium,
+        remaining: quota.remainingQuota,
+        limit: quota.isPremium ? null : 5,
+      },
+    };
   }
 
   async getMyTranslations(userId: string) {

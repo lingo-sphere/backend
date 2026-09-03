@@ -15,6 +15,7 @@ import { DiscoveryClientService } from '@libs/config/src';
 const PERMITTED_PREFIXES = [
   '/auth',
   '/progress',
+  '/ai',
   '/notifications',
   '/practice',
   '/vocabulary',

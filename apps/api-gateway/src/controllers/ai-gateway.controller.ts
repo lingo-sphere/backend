@@ -12,11 +12,24 @@ import { ResponseMessage, User, IUser, Public } from '@libs/common/src';
 export class AiGatewayController {
   constructor(private readonly apiGatewayService: ApiGatewayService) {}
 
+  @ResponseMessage('Lấy hạn mức sử dụng Gia sư AI thành công')
+  @Get('quota')
+  async getAiQuota(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/quota/${userId}`, undefined, headers);
+  }
+
   @Public()
   @ResponseMessage('Trò chuyện với Gia sư AI thành công')
   @Post('chat')
-  async chatWithAi(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('ai', 'POST', '/ai/chat', body, headers);
+  async chatWithAi(
+    @User() user: IUser,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const path = userId ? `/ai/chat/${userId}` : '/ai/chat';
+    return this.apiGatewayService.forwardRequest('ai', 'POST', path, body, headers);
   }
 
   @ResponseMessage('Sinh nội dung AI thành công')

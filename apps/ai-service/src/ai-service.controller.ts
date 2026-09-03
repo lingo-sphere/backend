@@ -36,20 +36,42 @@ export class AiServiceController {
     return this.aiServiceService.getHello();
   }
 
+  @Get('quota/:userId')
+  async getUserQuota(@Param('userId') userId: string) {
+    return this.quotaService.getUserQuotaStatus(userId);
+  }
+
   @Post('generate')
   async generate(@Body() dto: GenerateAiDto) {
     return this.aiServiceService.generateRawText(dto.prompt);
   }
 
   @Post('chat')
-  async chatWithAi(@Body() body: { message?: string; prompt?: string; history?: any[] }) {
+  async chatWithAi(@Body() body: { message?: string; prompt?: string; history?: any[]; user_id?: string }) {
     const promptText = body.message ? body.message : (body.prompt ? body.prompt : '');
-    const result = await this.aiServiceService.chat(promptText, body.history);
+    const result = await this.aiServiceService.chat(promptText, body.history, body.user_id);
     return {
       response: result.text,
       model: result.model,
       tokens_used: result.tokens_used,
       processing_time_ms: result.processing_time_ms,
+      quota: (result as any).quota,
+    };
+  }
+
+  @Post('chat/:userId')
+  async chatWithAiUser(
+    @Param('userId') userId: string,
+    @Body() body: { message?: string; prompt?: string; history?: any[] },
+  ) {
+    const promptText = body.message ? body.message : (body.prompt ? body.prompt : '');
+    const result = await this.aiServiceService.chat(promptText, body.history, userId);
+    return {
+      response: result.text,
+      model: result.model,
+      tokens_used: result.tokens_used,
+      processing_time_ms: result.processing_time_ms,
+      quota: (result as any).quota,
     };
   }
 

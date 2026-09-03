@@ -3,12 +3,16 @@
  * @description DTO dịch thuật ngữ cảnh và giải thích ngữ pháp bằng AI
  */
 
-import { IsBoolean, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsOptional, IsString } from 'class-validator';
 
 export class TranslateTextDto {
-  @IsNotEmpty({ message: 'source_text không được để trống' })
+  @IsOptional()
   @IsString()
-  source_text: string;
+  source_text?: string;
+
+  @IsOptional()
+  @IsString()
+  text?: string;
 
   @IsOptional()
   @IsString()
@@ -16,7 +20,15 @@ export class TranslateTextDto {
 
   @IsOptional()
   @IsString()
+  source_lang?: string;
+
+  @IsOptional()
+  @IsString()
   target_language?: string;
+
+  @IsOptional()
+  @IsString()
+  target_lang?: string;
 
   @IsOptional()
   @IsString()
