@@ -57,7 +57,7 @@ export class ApiGatewayService {
     private readonly betterStackService: BetterStackService,
   ) {}
 
-  private async getServiceUrl(serviceName: MicroserviceName): Promise<string> {
+  public async getServiceUrl(serviceName: MicroserviceName): Promise<string> {
 
     try {
       const discovered = await this.discoveryClientService.resolveService(`${serviceName}-service`);

@@ -9,13 +9,19 @@ import {
   Delete,
   Get,
   Headers,
+  Options,
   Param,
   Post,
   Query,
+  Req,
+  Res,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Request, Response } from 'express';
+import * as http from 'http';
+import * as https from 'https';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
@@ -23,6 +29,53 @@ import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
 @Controller('media')
 export class MediaGatewayController {
   constructor(private readonly apiGatewayService: ApiGatewayService) {}
+
+  @Public()
+  @Get('stream/*')
+  async streamMedia(@Req() req: Request, @Res() res: Response) {
+    const storageKey = (req.params as any)[0] || (req.params as any)['*'] || '';
+    const mediaBaseUrl = await this.apiGatewayService.getServiceUrl('media');
+    const targetUrl = `${mediaBaseUrl}/media/stream/${storageKey}`;
+
+    const proxyHeaders: Record<string, string | string[] | undefined> = {
+      ...req.headers,
+    };
+    delete proxyHeaders.host;
+
+    const client = targetUrl.startsWith('https:') ? https : http;
+    const proxyReq = client.request(
+      targetUrl,
+      {
+        method: 'GET',
+        headers: proxyHeaders,
+      },
+      (proxyRes) => {
+        const responseHeaders = {
+          ...proxyRes.headers,
+          'access-control-allow-origin': '*',
+          'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+          'access-control-allow-headers': '*',
+        };
+        res.writeHead(proxyRes.statusCode || 200, responseHeaders);
+        proxyRes.pipe(res);
+      },
+    );
+
+    proxyReq.on('error', () => {
+      res.status(502).json({ statusCode: 502, message: 'Bad Gateway - Media Stream Error' });
+    });
+
+    req.pipe(proxyReq);
+  }
+
+  @Public()
+  @Options('stream/*')
+  handleStreamOptions(@Res() res: Response) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', '*');
+    res.status(204).end();
+  }
 
   @ResponseMessage('Tải lên file media lên Cloudflare R2 thành công')
   @Post('upload')

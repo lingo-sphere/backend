@@ -7,8 +7,9 @@ import { BadRequestException, Injectable, Logger, NotFoundException, OnApplicati
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
-import { S3Client, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command, GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { MediaFile, MediaFileModel, MediaOwnerType, MediaContentType, MediaStatus } from '@apps/media-service/src/schemas/media-file.schema';
 import { MediaCollection, MediaCollectionModel } from '@apps/media-service/src/schemas/media-collection.schema';
@@ -103,11 +104,11 @@ export class MediaServiceService implements OnApplicationBootstrap {
     const storageKey = `${folder}/${uniqueFilename}`;
 
     const isVideo = file.mimetype.startsWith('video/') || sanitizedFilename.toLowerCase().endsWith('.mp4');
-    let fileUrl = `${this.publicUrl}/${storageKey}`;
+    const gatewayBaseUrl = this.configService.get<string>('API_GATEWAY_URL') || 'http://localhost:8080';
+    let fileUrl = `${gatewayBaseUrl}/media/stream/${storageKey}`;
     let initialQualities: Record<string, string> = {
       '1080p': fileUrl,
     };
-    let isHlsProcessed = false;
 
     if (isVideo) {
       try {
@@ -119,9 +120,17 @@ export class MediaServiceService implements OnApplicationBootstrap {
           this.bucketName,
           this.publicUrl,
         );
-        fileUrl = hlsResult.masterUrl;
-        initialQualities = hlsResult.qualities;
-        isHlsProcessed = true;
+        fileUrl = `${gatewayBaseUrl}/media/stream/${folder}/hls/master.m3u8`;
+        initialQualities = {};
+        for (const [qKey, qVal] of Object.entries(hlsResult.qualities)) {
+          if (qVal.includes('hls/')) {
+            const pathAfterDomain = qVal.replace(/^https?:\/\/[^/]+/, '');
+            initialQualities[qKey] = `${gatewayBaseUrl}/media/stream${pathAfterDomain}`;
+          } else {
+            initialQualities[qKey] = qVal;
+          }
+        }
+        initialQualities['direct_mp4'] = `${gatewayBaseUrl}/media/stream/${storageKey}`;
         this.logger.log(`[HLS Transcode] Thành công: ${fileUrl} (${hlsResult.totalSegmentsCount} segments)`);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -129,13 +138,12 @@ export class MediaServiceService implements OnApplicationBootstrap {
       }
     }
 
-    if (!isHlsProcessed) {
-      const command = new PutObjectCommand({
-        Bucket: this.bucketName,
-        Key: storageKey,
-        Body: file.buffer,
-        ContentType: file.mimetype,
-      });
+    const command = new PutObjectCommand({
+      Bucket: this.bucketName,
+      Key: storageKey,
+      Body: file.buffer,
+      ContentType: file.mimetype,
+    });
 
       try {
         await this.s3Client.send(command);
@@ -159,9 +167,8 @@ export class MediaServiceService implements OnApplicationBootstrap {
             'Lỗi kết nối SSL tới Cloudflare R2! Vui lòng kiểm tra R2 subscription và Account ID trên Cloudflare Dashboard.',
           );
         }
-        throw new BadRequestException(`Lỗi khi tải file lên Cloudflare R2: ${msg}`);
+        throw new BadRequestException(`Lỗi khi tải file lên máy chủ lưu trữ: ${msg}`);
       }
-    }
 
     let mediaDoc: any;
     try {
@@ -671,6 +678,61 @@ export class MediaServiceService implements OnApplicationBootstrap {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.error(`[Media Cleanup Cron Global Error] Lỗi dọn dẹp file rác: ${msg}`);
+    }
+  }
+
+  async streamMedia(storageKey: string, req: Request, res: Response) {
+    const range = req.headers.range;
+    const cleanKey = storageKey.replace(/^\/+/, '');
+
+    const command = new GetObjectCommand({
+      Bucket: this.bucketName,
+      Key: cleanKey,
+      Range: range,
+    });
+
+    try {
+      const s3Res = await this.s3Client.send(command);
+
+      let contentType = s3Res.ContentType;
+      if (cleanKey.endsWith('.m3u8')) {
+        contentType = 'application/vnd.apple.mpegurl';
+      } else if (cleanKey.endsWith('.ts')) {
+        contentType = 'video/mp2t';
+      } else if (cleanKey.endsWith('.mp4')) {
+        contentType = 'video/mp4';
+      } else if (cleanKey.endsWith('.mp3')) {
+        contentType = 'audio/mpeg';
+      } else if (cleanKey.endsWith('.png')) {
+        contentType = 'image/png';
+      } else if (cleanKey.endsWith('.jpg') || cleanKey.endsWith('.jpeg')) {
+        contentType = 'image/jpeg';
+      } else if (cleanKey.endsWith('.webp')) {
+        contentType = 'image/webp';
+      }
+
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', '*');
+      res.setHeader('Content-Type', contentType || 'application/octet-stream');
+      res.setHeader('Accept-Ranges', 'bytes');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
+
+      if (s3Res.ContentLength) {
+        res.setHeader('Content-Length', s3Res.ContentLength);
+      }
+
+      if (s3Res.ContentRange) {
+        res.setHeader('Content-Range', s3Res.ContentRange);
+        res.status(206);
+      } else {
+        res.status(200);
+      }
+
+      (s3Res.Body as NodeJS.ReadableStream).pipe(res);
+    } catch (err: unknown) {
+      this.logger.error(`[Stream Error] Không tìm thấy file: ${cleanKey}`);
+      res.status(404).json({ statusCode: 404, message: 'Media not found' });
     }
   }
 }

@@ -8,12 +8,16 @@ import {
   Controller,
   Delete,
   Get,
+  Options,
   Param,
   Post,
   Query,
+  Req,
+  Res,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
+import { Request, Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { MediaServiceService } from '@apps/media-service/src/media-service.service';
 import { PresignedUploadDto, UploadMediaDto } from '@apps/media-service/src/dto/upload-media.dto';
@@ -27,6 +31,20 @@ export class MediaServiceController {
   @Get('hello')
   getHello(): string {
     return this.mediaServiceService.getHello();
+  }
+
+  @Get('stream/*')
+  async streamMedia(@Req() req: Request, @Res() res: Response) {
+    const storageKey = (req.params as any)[0] || (req.params as any)['*'] || '';
+    return this.mediaServiceService.streamMedia(storageKey, req, res);
+  }
+
+  @Options('stream/*')
+  handleStreamOptions(@Res() res: Response) {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', '*');
+    res.status(204).end();
   }
 
   @Post('upload')
