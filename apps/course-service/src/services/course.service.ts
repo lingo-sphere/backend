@@ -173,10 +173,34 @@ export class CourseService {
   }
 
   async getAllCourses(query?: Record<string, unknown> | string) {
-    return paginateWithAqp(this.courseModel, query, {
+    const result = await paginateWithAqp(this.courseModel, query, {
       defaultLimit: 20,
       defaultSort: { created_at: -1 },
     });
+
+    if (result && Array.isArray((result as any).result)) {
+      const courseIds = (result as any).result.map((c: any) => c._id.toString());
+      const enrollmentCounts = await this.enrollmentModel.aggregate([
+        { $match: { course_id: { $in: courseIds }, isDeleted: false } },
+        { $group: { _id: '$course_id', count: { $sum: 1 } } },
+      ]);
+      const countMap = new Map<string, number>(
+        enrollmentCounts.map((ec: any) => [ec._id.toString(), ec.count])
+      );
+      (result as any).result = (result as any).result.map((c: any) => {
+        const idStr = c._id.toString();
+        const actualCount = countMap.get(idStr) || 0;
+        c.students_count = Math.max(c.students_count || 0, actualCount);
+        return c;
+      });
+    }
+
+    return result;
+  }
+
+  async getCourseEnrollments(courseId: string) {
+    const { allIds } = await this.resolveCourseIdentifiers(courseId);
+    return this.enrollmentModel.find({ course_id: { $in: allIds }, isDeleted: false }).sort({ enrolled_at: -1 }).exec();
   }
 
   async getRecommendedCourses(query: {

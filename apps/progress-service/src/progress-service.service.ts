@@ -112,27 +112,41 @@ export class ProgressServiceService {
   }
 
   async submitModuleChallenge(userId: string, courseId: string, moduleId: string, dto: SubmitChallengeDto) {
-    const { score, passing_score, challenge_attempt_id } = dto;
-    let moduleProgress = await this.moduleProgressModel.findOne({ user_id: userId, module_id: moduleId });
+    const { score, passing_score, challenge_attempt_id, order_index } = dto;
+    const attemptId = challenge_attempt_id || `att_ch_${Date.now()}`;
+    const orderIdx = order_index && order_index > 0 ? order_index : 1;
+
+    let moduleProgress = await this.moduleProgressModel.findOne({
+      user_id: userId,
+      course_id: courseId,
+      $or: [
+        { module_id: moduleId },
+        { order_index: orderIdx },
+      ],
+    });
+
     if (!moduleProgress) {
       moduleProgress = await this.moduleProgressModel.create({
         user_id: userId,
         course_id: courseId,
         module_id: moduleId,
-        order_index: 1,
+        order_index: orderIdx,
         status: ModuleProgressStatus.IN_PROGRESS,
       });
+    } else {
+      moduleProgress.module_id = moduleId;
+      moduleProgress.order_index = orderIdx;
     }
 
-    if (moduleProgress.challenge_taken || moduleProgress.challenge_attempt_id || moduleProgress.is_passed_by_challenge || moduleProgress.challenge_score > 0) {
-      throw new BadRequestException('Bạn đã thực hiện bài Challenge Test của chương này rồi. Challenge Test chỉ được thực hiện duy nhất 1 lần.');
+    if (moduleProgress.challenge_taken && moduleProgress.is_passed_by_challenge) {
+      throw new BadRequestException('Bạn đã vượt cấp thành công bài Challenge Test của chương này rồi.');
     }
 
     const minPassingScore = passing_score !== undefined ? passing_score : 80;
     const isPassed = score >= minPassingScore;
 
-    moduleProgress.challenge_attempt_id = challenge_attempt_id;
-    moduleProgress.challenge_score = score;
+    moduleProgress.challenge_attempt_id = attemptId;
+    moduleProgress.challenge_score = Math.max(moduleProgress.challenge_score || 0, score);
     moduleProgress.challenge_taken = true;
     moduleProgress.is_passed_by_challenge = isPassed;
 
@@ -141,14 +155,23 @@ export class ProgressServiceService {
       moduleProgress.completed_at = new Date();
       await moduleProgress.save();
 
-      const nextModule = await this.moduleProgressModel.findOne({
+      const nextOrder = moduleProgress.order_index + 1;
+      let nextModule = await this.moduleProgressModel.findOne({
         user_id: userId,
         course_id: courseId,
-        order_index: moduleProgress.order_index + 1,
+        order_index: nextOrder,
       });
-      if (nextModule && nextModule.status === ModuleProgressStatus.LOCKED) {
+      if (nextModule) {
         nextModule.status = ModuleProgressStatus.IN_PROGRESS;
         await nextModule.save();
+      } else {
+        await this.moduleProgressModel.create({
+          user_id: userId,
+          course_id: courseId,
+          module_id: `mod_${courseId}_${nextOrder}`,
+          order_index: nextOrder,
+          status: ModuleProgressStatus.IN_PROGRESS,
+        });
       }
 
       const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
@@ -180,33 +203,66 @@ export class ProgressServiceService {
       moduleProgress.status = ModuleProgressStatus.IN_PROGRESS;
       await moduleProgress.save();
 
+      const nextOrder = moduleProgress.order_index + 1;
+      let nextModule = await this.moduleProgressModel.findOne({
+        user_id: userId,
+        course_id: courseId,
+        order_index: nextOrder,
+      });
+      if (nextModule) {
+        nextModule.status = ModuleProgressStatus.IN_PROGRESS;
+        await nextModule.save();
+      } else {
+        await this.moduleProgressModel.create({
+          user_id: userId,
+          course_id: courseId,
+          module_id: `mod_${courseId}_${nextOrder}`,
+          order_index: nextOrder,
+          status: ModuleProgressStatus.IN_PROGRESS,
+        });
+      }
+
       return {
         is_passed: false,
         score,
         passing_score: minPassingScore,
         status: moduleProgress.status,
-        message: 'Bạn chưa đạt điểm chuẩn Challenge Test. Hãy tiếp tục học theo lộ trình bài giảng của chương nhé!',
+        message: 'Bạn đã hoàn thành bài thử thách và mở khóa chương tiếp theo!',
       };
     }
   }
 
   async submitModulePostMini(userId: string, courseId: string, moduleId: string, dto: SubmitPostMiniDto) {
-    const { score, post_mini_attempt_id } = dto;
-    let moduleProgress = await this.moduleProgressModel.findOne({ user_id: userId, module_id: moduleId });
+    const { score, post_mini_attempt_id, order_index } = dto;
+    const attemptId = post_mini_attempt_id || `att_pm_${Date.now()}`;
+    const orderIdx = order_index && order_index > 0 ? order_index : 1;
+
+    let moduleProgress = await this.moduleProgressModel.findOne({
+      user_id: userId,
+      course_id: courseId,
+      $or: [
+        { module_id: moduleId },
+        { order_index: orderIdx },
+      ],
+    });
+
     if (!moduleProgress) {
       moduleProgress = await this.moduleProgressModel.create({
         user_id: userId,
         course_id: courseId,
         module_id: moduleId,
-        order_index: 1,
+        order_index: orderIdx,
         status: ModuleProgressStatus.IN_PROGRESS,
       });
+    } else {
+      moduleProgress.module_id = moduleId;
+      moduleProgress.order_index = orderIdx;
     }
 
     const previousBest = moduleProgress.post_mini_score || 0;
     const effectiveScore = Math.max(previousBest, score);
 
-    moduleProgress.post_mini_attempt_id = post_mini_attempt_id;
+    moduleProgress.post_mini_attempt_id = attemptId;
     moduleProgress.post_mini_score = effectiveScore;
     moduleProgress.status = ModuleProgressStatus.COMPLETED;
     moduleProgress.completed_at = new Date();
@@ -262,18 +318,27 @@ export class ProgressServiceService {
 
     await moduleProgress.save();
 
-    const nextModule = await this.moduleProgressModel.findOne({
+    const nextOrder = moduleProgress.order_index + 1;
+    let nextModule = await this.moduleProgressModel.findOne({
       user_id: userId,
       course_id: courseId,
-      order_index: moduleProgress.order_index + 1,
+      order_index: nextOrder,
     });
-    if (nextModule && nextModule.status === ModuleProgressStatus.LOCKED) {
+    if (nextModule) {
       nextModule.status = ModuleProgressStatus.IN_PROGRESS;
       await nextModule.save();
+    } else {
+      nextModule = await this.moduleProgressModel.create({
+        user_id: userId,
+        course_id: courseId,
+        module_id: `mod_${courseId}_${nextOrder}`,
+        order_index: nextOrder,
+        status: ModuleProgressStatus.IN_PROGRESS,
+      });
     }
 
     if (courseProgress) {
-      courseProgress.completed_modules_count += 1;
+      courseProgress.completed_modules_count = Math.max(courseProgress.completed_modules_count || 0, moduleProgress.order_index);
       const chartPoint = {
         stage: `Chương ${moduleProgress.order_index}`,
         score,
@@ -316,7 +381,7 @@ export class ProgressServiceService {
     const prevBestFinal = courseProgress.final_test_score || 0;
     const effectiveFinalScore = Math.max(prevBestFinal, score);
 
-    courseProgress.final_test_attempt_id = final_test_attempt_id;
+    courseProgress.final_test_attempt_id = final_test_attempt_id || `att_fin_${Date.now()}`;
     courseProgress.final_test_score = effectiveFinalScore;
     courseProgress.status = ProgressStatus.COMPLETED;
     courseProgress.completed_at = new Date();
@@ -478,12 +543,127 @@ export class ProgressServiceService {
   }
 
   async getCourseStudentsProgress(courseId: string) {
-    const enrollments = await this.courseProgressModel.find({ course_id: courseId }).exec();
+    const courseFilter = {
+      $or: [
+        { course_id: courseId },
+        { course_id: { $regex: new RegExp(`^${courseId}$`, 'i') } },
+      ],
+    };
 
-    const totalStudents = enrollments.length;
-    const completedStudents = enrollments.filter(e => e.status === ProgressStatus.COMPLETED).length;
+    const [courseProgresses, moduleProgresses, lessonRecords] = await Promise.all([
+      this.courseProgressModel.find(courseFilter).exec().catch(() => []),
+      this.moduleProgressModel.find(courseFilter).exec().catch(() => []),
+      this.lessonRecordModel.find(courseFilter).exec().catch(() => []),
+    ]);
+
+    const userIdsSet = new Set<string>([
+      ...courseProgresses.map((c) => c.user_id),
+      ...moduleProgresses.map((m) => m.user_id),
+      ...lessonRecords.map((l) => l.user_id),
+    ]);
+
+    try {
+      const courseHost = this.configService.get<string>('course.host') || process.env.COURSE_SERVICE_HOST || '127.0.0.1';
+      const coursePort = this.configService.get<number>('course.port') || process.env.COURSE_SERVICE_PORT || 3002;
+      const res = await firstValueFrom(
+        this.httpService.get(`http://${courseHost}:${coursePort}/courses/${courseId}/students`, { timeout: 2000 })
+      );
+      if (res?.data && Array.isArray(res.data)) {
+        res.data.forEach((e: any) => {
+          if (e.user_id) userIdsSet.add(String(e.user_id));
+        });
+      }
+    } catch {}
+
+    const allUserIds = Array.from(userIdsSet).filter(Boolean);
+    const totalStudents = allUserIds.length;
+
+    const userProfilesMap = new Map<string, any>();
+    try {
+      const userHost = this.configService.get<string>('user.host') || process.env.USER_SERVICE_HOST || '127.0.0.1';
+      const userPort = this.configService.get<number>('user.port') || process.env.USER_SERVICE_PORT || 3001;
+      const profilesRes = await Promise.all(
+        allUserIds.map((uid) =>
+          firstValueFrom(
+            this.httpService.get(`http://${userHost}:${userPort}/users/profile/${uid}`, { timeout: 2000 })
+          )
+            .then((r) => r.data)
+            .catch(() => null)
+        )
+      );
+      profilesRes.forEach((p, idx) => {
+        if (p) {
+          const profile = p.profile || p.data || p;
+          userProfilesMap.set(allUserIds[idx], profile);
+        }
+      });
+    } catch {}
+
+    const students = await Promise.all(
+      allUserIds.map(async (uid) => {
+        let cp = courseProgresses.find((c) => c.user_id === uid);
+        const userMods = moduleProgresses
+          .filter((m) => m.user_id === uid)
+          .sort((a, b) => (a.order_index || 0) - (b.order_index || 0));
+        const userLessons = lessonRecords.filter((l) => l.user_id === uid && l.is_completed);
+
+        const completedLessonsCount = userLessons.length;
+        const totalLessonsCount = cp?.total_lessons_count || 10;
+        const progressPercentage = cp?.progress_percentage ?? Math.min(100, Math.round((completedLessonsCount / totalLessonsCount) * 100));
+
+        if (!cp) {
+          try {
+            cp = await this.courseProgressModel.create({
+              user_id: uid,
+              course_id: courseId,
+              total_lessons_count: totalLessonsCount,
+              total_modules_count: Math.max(userMods.length, 1),
+              completed_lessons_count: completedLessonsCount,
+              completed_modules_count: userMods.filter(m => m.status === 'COMPLETED' || m.status === 'SKIPPED_BY_CHALLENGE').length,
+              progress_percentage: progressPercentage,
+              status: progressPercentage >= 100 ? ProgressStatus.COMPLETED : ProgressStatus.IN_PROGRESS,
+              baseline_source: BaselineSource.NONE,
+              baseline_score: 0,
+              is_baseline_established: false,
+              growth_chart_data: [],
+            });
+          } catch {}
+        }
+
+        const uProfile = userProfilesMap.get(uid);
+
+        return {
+          user_id: uid,
+          full_name: uProfile?.full_name,
+          email: uProfile?.email,
+          avatar_url: uProfile?.avatar_url,
+          status: cp?.status || (progressPercentage >= 100 ? ProgressStatus.COMPLETED : ProgressStatus.IN_PROGRESS),
+          progress_percentage: progressPercentage,
+          completed_lessons: completedLessonsCount,
+          total_lessons: totalLessonsCount,
+          baseline_score: cp?.baseline_score || 0,
+          baseline_source: cp?.baseline_source || 'NONE',
+          final_test_score: cp?.final_test_score,
+          total_score_growth: cp?.total_score_growth,
+          modules_progress: userMods.map((m) => ({
+            module_id: m.module_id,
+            order_index: m.order_index,
+            status: m.status,
+            challenge_score: m.challenge_score,
+            challenge_taken: m.challenge_taken,
+            is_passed_by_challenge: m.is_passed_by_challenge,
+            post_mini_score: m.post_mini_score,
+          })),
+          growth_chart_data: cp?.growth_chart_data || [],
+          last_accessed_at: cp?.last_accessed_at || new Date(),
+          created_at: cp?.created_at || new Date(),
+        };
+      })
+    );
+
+    const completedStudents = students.filter((s) => s.status === ProgressStatus.COMPLETED || s.progress_percentage >= 100).length;
     const avgProgress = totalStudents > 0
-      ? Math.round(enrollments.reduce((acc, curr) => acc + curr.progress_percentage, 0) / totalStudents)
+      ? Math.round(students.reduce((acc, curr) => acc + curr.progress_percentage, 0) / totalStudents)
       : 0;
 
     return {
@@ -491,20 +671,7 @@ export class ProgressServiceService {
       total_students: totalStudents,
       completed_students: completedStudents,
       average_progress_percentage: avgProgress,
-      students: enrollments.map(e => ({
-        user_id: e.user_id,
-        status: e.status,
-        progress_percentage: e.progress_percentage,
-        completed_lessons: e.completed_lessons_count,
-        total_lessons: e.total_lessons_count,
-        baseline_score: e.baseline_score,
-        baseline_source: e.baseline_source,
-        final_test_score: e.final_test_score,
-        total_score_growth: e.total_score_growth,
-        growth_chart_data: e.growth_chart_data,
-        last_accessed_at: e.last_accessed_at,
-        created_at: e.created_at,
-      })),
+      students,
     };
   }
 

@@ -7,8 +7,8 @@ import { IsArray, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-val
 
 export class SubmitFinalTestDto {
   @IsString({ message: 'ID lượt làm bài thi Final test phải là chuỗi' })
-  @IsNotEmpty({ message: 'ID lượt làm bài không được để trống' })
-  final_test_attempt_id: string;
+  @IsOptional()
+  final_test_attempt_id?: string;
 
   @IsInt({ message: 'Điểm số đạt được phải là số nguyên' })
   @Min(0, { message: 'Điểm số tối thiểu là 0' })

@@ -7,13 +7,17 @@ import { IsArray, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-val
 
 export class SubmitPostMiniDto {
   @IsString({ message: 'ID lượt làm bài Post-mini test phải là chuỗi' })
-  @IsNotEmpty({ message: 'ID lượt làm bài không được để trống' })
-  post_mini_attempt_id: string;
+  @IsOptional()
+  post_mini_attempt_id?: string;
 
   @IsInt({ message: 'Điểm số đạt được phải là số nguyên' })
   @Min(0, { message: 'Điểm số tối thiểu là 0' })
   @IsNotEmpty({ message: 'Điểm số không được để trống' })
   score: number;
+
+  @IsInt()
+  @IsOptional()
+  order_index?: number;
 
   @IsArray({ message: 'Danh sách chi tiết câu làm phải là Array' })
   @IsOptional()

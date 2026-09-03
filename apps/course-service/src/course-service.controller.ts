@@ -202,6 +202,11 @@ export class CourseServiceController {
     return this.courseServiceService.getCourseById(id);
   }
 
+  @Get(':id/students')
+  async getCourseStudents(@Param('id') id: string) {
+    return this.courseServiceService.getCourseEnrollments(id);
+  }
+
   @Get(':id/curriculum')
   async getCourseCurriculum(@Param('id') id: string) {
     return this.courseServiceService.getCourseCurriculum(id);

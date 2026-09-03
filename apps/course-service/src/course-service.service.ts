@@ -59,6 +59,10 @@ export class CourseServiceService {
     return this.courseService.getCourseById(id);
   }
 
+  getCourseEnrollments(courseId: string) {
+    return this.courseService.getCourseEnrollments(courseId);
+  }
+
   getCourseCurriculum(courseId: string) {
     return this.courseService.getCourseCurriculum(courseId);
   }
