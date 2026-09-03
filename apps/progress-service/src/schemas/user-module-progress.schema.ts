@@ -38,6 +38,30 @@ export class ProgressionComparison {
   comparison_note: string;
 }
 
+@Schema({ _id: false })
+export class TestAttemptRecord {
+  @Prop({ required: true })
+  attempt_id: string;
+
+  @Prop({ required: true })
+  test_type: string;
+
+  @Prop({ required: true, default: 0 })
+  score: number;
+
+  @Prop({ required: false, default: 0 })
+  correct_count?: number;
+
+  @Prop({ required: false, default: 0 })
+  total_questions?: number;
+
+  @Prop({ required: true, default: false })
+  is_passed: boolean;
+
+  @Prop({ default: () => new Date() })
+  submitted_at: Date;
+}
+
 @Schema({
   collection: 'user_module_progress',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -78,6 +102,9 @@ export class UserModuleProgress {
 
   @Prop({ type: ProgressionComparison, required: false })
   progression_comparison?: ProgressionComparison;
+
+  @Prop({ type: [TestAttemptRecord], default: [] })
+  attempts?: TestAttemptRecord[];
 
   @Prop({ required: false })
   completed_at?: Date;

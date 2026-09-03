@@ -167,6 +167,17 @@ export class ProgressServiceService {
     moduleProgress.challenge_taken = true;
     moduleProgress.is_passed_by_challenge = isPassed;
 
+    const challengeAttempt = {
+      attempt_id: attemptId,
+      test_type: 'challenge',
+      score,
+      correct_count: dto.correct_count || 0,
+      total_questions: dto.total_questions || 0,
+      is_passed: isPassed,
+      submitted_at: new Date(),
+    };
+    moduleProgress.attempts = [...(moduleProgress.attempts || []), challengeAttempt];
+
     if (isPassed) {
       moduleProgress.status = ModuleProgressStatus.SKIPPED_BY_CHALLENGE;
       moduleProgress.completed_at = new Date();
@@ -212,8 +223,10 @@ export class ProgressServiceService {
       return {
         is_passed: true,
         score,
+        highest_score: moduleProgress.challenge_score,
         passing_score: minPassingScore,
         status: moduleProgress.status,
+        attempts: moduleProgress.attempts || [],
         message: 'Chúc mừng! Bạn đã vượt qua bài Challenge Test và mở khóa chương tiếp theo!',
       };
     } else {
@@ -242,8 +255,10 @@ export class ProgressServiceService {
       return {
         is_passed: false,
         score,
+        highest_score: moduleProgress.challenge_score,
         passing_score: minPassingScore,
         status: moduleProgress.status,
+        attempts: moduleProgress.attempts || [],
         message: 'Bạn đã hoàn thành bài thử thách và mở khóa chương tiếp theo!',
       };
     }
@@ -284,6 +299,17 @@ export class ProgressServiceService {
     moduleProgress.post_mini_score = effectiveScore;
     moduleProgress.status = ModuleProgressStatus.COMPLETED;
     moduleProgress.completed_at = new Date();
+
+    const postMiniAttempt = {
+      attempt_id: attemptId,
+      test_type: 'post-mini',
+      score,
+      correct_count: dto.correct_count || 0,
+      total_questions: dto.total_questions || 0,
+      is_passed: score >= 70,
+      submitted_at: new Date(),
+    };
+    moduleProgress.attempts = [...(moduleProgress.attempts || []), postMiniAttempt];
 
     const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
 
@@ -384,6 +410,9 @@ export class ProgressServiceService {
       message: 'Hoàn thành bài kiểm tra cuối chương thành công',
       module_id: moduleId,
       score,
+      highest_score: effectiveScore,
+      is_new_high_score: score > previousBest,
+      attempts: moduleProgress.attempts || [],
       progression_comparison: moduleProgress.progression_comparison,
       next_module_unlocked: nextModule ? nextModule.module_id : null,
     };
@@ -432,6 +461,19 @@ export class ProgressServiceService {
       finalChartPoint,
     ];
 
+    const finalAttempt = {
+      attempt_id: courseProgress.final_test_attempt_id,
+      score,
+      correct_count: dto.correct_count || 0,
+      total_questions: dto.total_questions || 0,
+      is_passed: score >= 70,
+      submitted_at: new Date(),
+    };
+    courseProgress.final_test_attempts = [
+      ...(courseProgress.final_test_attempts || []),
+      finalAttempt,
+    ];
+
     await courseProgress.save();
 
     await this.outboxService.createEvent('user_queue', 'COURSE_COMPLETED', {
@@ -449,6 +491,9 @@ export class ProgressServiceService {
       message: 'Chúc mừng bạn đã hoàn thành toàn bộ khóa học!',
       course_id: courseProgress.course_id || targetCourseId,
       final_test_score: score,
+      highest_score: effectiveFinalScore,
+      is_new_high_score: score > prevBestFinal,
+      final_test_attempts: courseProgress.final_test_attempts || [],
       baseline_score: courseProgress.baseline_score,
       total_score_growth: courseProgress.total_score_growth,
       total_growth_percentage: courseProgress.total_growth_percentage,

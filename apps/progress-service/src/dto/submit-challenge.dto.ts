@@ -23,4 +23,12 @@ export class SubmitChallengeDto {
   @IsInt()
   @IsOptional()
   order_index?: number;
+
+  @IsInt()
+  @IsOptional()
+  correct_count?: number;
+
+  @IsInt()
+  @IsOptional()
+  total_questions?: number;
 }

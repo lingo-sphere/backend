@@ -15,6 +15,14 @@ export class SubmitFinalTestDto {
   @IsNotEmpty({ message: 'Điểm số không được để trống' })
   score: number;
 
+  @IsInt()
+  @IsOptional()
+  correct_count?: number;
+
+  @IsInt()
+  @IsOptional()
+  total_questions?: number;
+
   @IsArray({ message: 'Danh sách chi tiết câu làm phải là Array' })
   @IsOptional()
   answers?: Array<{

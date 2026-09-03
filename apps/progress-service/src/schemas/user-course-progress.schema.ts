@@ -36,6 +36,27 @@ export class GrowthChartPoint {
   timestamp?: Date;
 }
 
+@Schema({ _id: false })
+export class FinalTestAttemptRecord {
+  @Prop({ required: true })
+  attempt_id: string;
+
+  @Prop({ required: true, default: 0 })
+  score: number;
+
+  @Prop({ required: false, default: 0 })
+  correct_count?: number;
+
+  @Prop({ required: false, default: 0 })
+  total_questions?: number;
+
+  @Prop({ required: true, default: false })
+  is_passed: boolean;
+
+  @Prop({ default: () => new Date() })
+  submitted_at: Date;
+}
+
 @Schema({
   collection: 'user_course_progress',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -85,6 +106,9 @@ export class UserCourseProgress {
 
   @Prop({ default: 0 })
   final_test_score: number;
+
+  @Prop({ type: [FinalTestAttemptRecord], default: [] })
+  final_test_attempts?: FinalTestAttemptRecord[];
 
   @Prop({ default: 0 })
   total_score_growth: number;
