@@ -1,6 +1,6 @@
 /**
  * @file progress-service.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ progress-service
+ * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ progress-service bao gồm tiến độ học tập, bài thi các giai đoạn và nộp/chấm bài 4 kỹ năng Speaking, Writing
  */
 
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
@@ -12,6 +12,7 @@ import { SubmitChallengeDto } from '@apps/progress-service/src/dto/submit-challe
 import { SubmitPostMiniDto } from '@apps/progress-service/src/dto/submit-post-mini.dto';
 import { SubmitFinalTestDto } from '@apps/progress-service/src/dto/submit-final-test.dto';
 import { ExplainTestMistakesDto } from '@apps/progress-service/src/dto/explain-mistakes.dto';
+import { SubmitSpeakingDto, SubmitWritingDto, TeacherReviewSubmissionDto } from '@apps/progress-service/src/dto/skill-submission.dto';
 
 @Controller('progress')
 export class ProgressServiceController {
@@ -121,5 +122,41 @@ export class ProgressServiceController {
     const pageNum = Math.max(1, parseInt(page || '1', 10) || 1);
     const limitNum = Math.min(100, Math.max(1, parseInt(limit || '10', 10) || 10));
     return this.progressServiceService.getPostHogAnalytics(pageNum, limitNum, search);
+  }
+
+  @Post('courses/:courseId/speaking/:userId')
+  async submitSpeakingSubmission(
+    @Param('courseId') courseId: string,
+    @Param('userId') userId: string,
+    @Body() dto: SubmitSpeakingDto,
+  ) {
+    return this.progressServiceService.submitSpeakingSubmission(userId, courseId, dto);
+  }
+
+  @Post('courses/:courseId/writing/:userId')
+  async submitWritingSubmission(
+    @Param('courseId') courseId: string,
+    @Param('userId') userId: string,
+    @Body() dto: SubmitWritingDto,
+  ) {
+    return this.progressServiceService.submitWritingSubmission(userId, courseId, dto);
+  }
+
+  @Get('teacher/courses/:courseId/submissions')
+  async getCourseSubmissions(
+    @Param('courseId') courseId: string,
+    @Query('moduleId') moduleId?: string,
+  ) {
+    return this.progressServiceService.getCourseSubmissions(courseId, moduleId);
+  }
+
+  @Post('teacher/submissions/:submissionId/review')
+  async teacherReviewSubmission(
+    @Param('submissionId') submissionId: string,
+    @Body() dto: TeacherReviewSubmissionDto & { teacher_id?: string; teacher_name?: string },
+  ) {
+    const teacherId = dto.teacher_id || 'teacher_admin';
+    const teacherName = dto.teacher_name || 'Giảng viên LingoSphere';
+    return this.progressServiceService.teacherReviewSubmission(submissionId, teacherId, teacherName, dto);
   }
 }

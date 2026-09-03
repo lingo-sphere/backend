@@ -1,0 +1,70 @@
+/**
+ * @file skill-submission.dto.ts
+ * @description DTO định nghĩa dữ liệu cho bài nộp Speaking, Writing và cập nhật điểm giáo viên
+ */
+
+import { IsNotEmpty, IsOptional, IsString, IsNumber, Min, Max } from 'class-validator';
+
+export class SubmitSpeakingDto {
+  @IsNotEmpty()
+  @IsString()
+  audio_url: string;
+
+  @IsOptional()
+  @IsString()
+  module_id?: string;
+
+  @IsOptional()
+  @IsString()
+  test_type?: string;
+
+  @IsOptional()
+  @IsString()
+  prompt?: string;
+
+  @IsOptional()
+  @IsString()
+  user_name?: string;
+
+  @IsOptional()
+  @IsString()
+  user_email?: string;
+}
+
+export class SubmitWritingDto {
+  @IsNotEmpty()
+  @IsString()
+  essay_text: string;
+
+  @IsOptional()
+  @IsString()
+  module_id?: string;
+
+  @IsOptional()
+  @IsString()
+  test_type?: string;
+
+  @IsOptional()
+  @IsString()
+  prompt?: string;
+
+  @IsOptional()
+  @IsString()
+  user_name?: string;
+
+  @IsOptional()
+  @IsString()
+  user_email?: string;
+}
+
+export class TeacherReviewSubmissionDto {
+  @IsNotEmpty()
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  teacher_score: number;
+
+  @IsOptional()
+  @IsString()
+  teacher_feedback?: string;
+}

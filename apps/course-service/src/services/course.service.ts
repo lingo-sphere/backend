@@ -3,7 +3,7 @@
  * @description Service xử lý logic lưu trữ, tạo mới, cập nhật và tìm kiếm khóa học
  */
 
-import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
@@ -59,6 +59,14 @@ export class CourseService {
     const existing = await this.courseModel.findOne({ slug });
     if (existing) {
       throw new ConflictException('Slug khóa học đã tồn tại');
+    }
+
+    if (dto.discount_price !== undefined && dto.discount_price !== null && Number(dto.discount_price) > 0) {
+      const price = Number(dto.price || 0);
+      const discountPrice = Number(dto.discount_price);
+      if (discountPrice >= price) {
+        throw new BadRequestException('Giá khuyến mãi phải thấp hơn giá gốc của khóa học');
+      }
     }
 
     let courseSkills = skills;
@@ -309,6 +317,14 @@ export class CourseService {
     const final_test_questions = (dto as Record<string, unknown>).final_test_questions;
     const final_test_passing_score = (dto as Record<string, unknown>).final_test_passing_score;
     const courseId = course._id.toString();
+
+    if (discount_price !== undefined && discount_price !== null && Number(discount_price) > 0) {
+      const effectivePrice = price !== undefined ? Number(price) : Number(course.price || 0);
+      const effectiveDiscount = Number(discount_price);
+      if (effectiveDiscount >= effectivePrice) {
+        throw new BadRequestException('Giá khuyến mãi phải thấp hơn giá gốc của khóa học');
+      }
+    }
 
     // Track obsolete and new media keys to auto-clean old files on Cloudflare R2
     const obsoleteMediaKeys: string[] = [];

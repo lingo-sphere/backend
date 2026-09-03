@@ -17,6 +17,7 @@ import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
 import { UserCourseProgress, UserCourseProgressSchema } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserModuleProgress, UserModuleProgressSchema } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { UserLessonRecord, UserLessonRecordSchema } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
+import { UserSkillSubmission, UserSkillSubmissionSchema } from '@apps/progress-service/src/schemas/user-skill-submission.schema';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { UserLessonRecord, UserLessonRecordSchema } from '@apps/progress-service
       { name: UserCourseProgress.name, schema: UserCourseProgressSchema },
       { name: UserModuleProgress.name, schema: UserModuleProgressSchema },
       { name: UserLessonRecord.name, schema: UserLessonRecordSchema },
+      { name: UserSkillSubmission.name, schema: UserSkillSubmissionSchema },
     ]),
     RedisModule,
     RabbitMQModule,

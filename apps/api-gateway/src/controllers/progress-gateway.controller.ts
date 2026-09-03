@@ -149,4 +149,66 @@ export class ProgressGatewayController {
       : '/progress/analytics/posthog';
     return this.apiGatewayService.forwardRequest('progress', 'GET', path, undefined, headers);
   }
+
+  @ResponseMessage('Nộp bài kiểm tra Nói (Speaking) thành công')
+  @Post('courses/:courseId/speaking')
+  async submitSpeakingSubmission(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const payload = {
+      ...body,
+      user_name: user.email ? user.email.split('@')[0] : 'Học viên',
+      user_email: user.email,
+    };
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/speaking/${user.user_id}`, payload, headers);
+  }
+
+  @ResponseMessage('Nộp bài kiểm tra Viết (Writing) thành công')
+  @Post('courses/:courseId/writing')
+  async submitWritingSubmission(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const payload = {
+      ...body,
+      user_name: user.email ? user.email.split('@')[0] : 'Học viên',
+      user_email: user.email,
+    };
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/writing/${user.user_id}`, payload, headers);
+  }
+
+  @ResponseMessage('Lấy danh sách bài nộp kỹ năng của khóa học thành công')
+  @Get('teacher/courses/:courseId/submissions')
+  async getCourseSubmissions(
+    @Param('courseId') courseId: string,
+    @Query() query: Record<string, string>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const queryString = new URLSearchParams(query).toString();
+    const path = queryString
+      ? `/progress/teacher/courses/${courseId}/submissions?${queryString}`
+      : `/progress/teacher/courses/${courseId}/submissions`;
+    return this.apiGatewayService.forwardRequest('progress', 'GET', path, undefined, headers);
+  }
+
+  @ResponseMessage('Giáo viên duyệt và sửa điểm bài làm thành công')
+  @Post('teacher/submissions/:submissionId/review')
+  async teacherReviewSubmission(
+    @Param('submissionId') submissionId: string,
+    @User() user: IUser,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const payload = {
+      ...body,
+      teacher_id: user.user_id,
+      teacher_name: user.email ? user.email.split('@')[0] : 'Giảng viên LingoSphere',
+    };
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/teacher/submissions/${submissionId}/review`, payload, headers);
+  }
 }
