@@ -27,4 +27,7 @@ export class CompleteLessonDto {
   @Min(0, { message: 'Thời gian học không được nhỏ hơn 0' })
   @IsOptional()
   time_spent_seconds?: number;
+
+  @IsOptional()
+  is_completed?: boolean;
 }

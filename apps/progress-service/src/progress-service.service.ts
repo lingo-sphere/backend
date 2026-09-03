@@ -398,8 +398,30 @@ export class ProgressServiceService {
   }
 
   async completeLesson(userId: string, dto: CompleteLessonDto) {
-    const { course_id, module_id, lesson_id, score, time_spent_seconds } = dto;
+    const { course_id, module_id, lesson_id, score, time_spent_seconds, is_completed } = dto;
+    const targetCompleted = is_completed !== undefined ? is_completed : true;
+
     let record = await this.lessonRecordModel.findOne({ user_id: userId, lesson_id });
+
+    // Handle student unticking completion
+    if (!targetCompleted) {
+      if (record && record.is_completed) {
+        record.is_completed = false;
+        await record.save();
+
+        const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id });
+        if (progress && progress.completed_lessons_count > 0) {
+          progress.completed_lessons_count -= 1;
+          progress.progress_percentage = progress.total_lessons_count > 0
+            ? Math.round((progress.completed_lessons_count / progress.total_lessons_count) * 100)
+            : 0;
+          progress.last_accessed_at = new Date();
+          await progress.save();
+        }
+      }
+      return record || { message: 'Bài học chưa hoàn thành' };
+    }
+
     const isFirstTime = !record ? true : !record.is_completed;
 
     if (!record) {
