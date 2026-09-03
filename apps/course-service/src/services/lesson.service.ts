@@ -185,7 +185,31 @@ export class LessonService {
 
   @ValidateObjectId()
   async updateLesson(lessonId: string, dto: UpdateLessonDto) {
+    const lesson = await this.courseLessonModel.findById(lessonId);
+    if (!lesson) {
+      throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
+    }
+
     const { title, video_url, content_html, exam_id, duration_seconds, order_index } = dto;
+
+    if (video_url !== undefined && lesson.video_url && lesson.video_url !== video_url) {
+      const mediaKeys: string[] = [];
+      const oldVidKey = extractR2StorageKey(lesson.video_url);
+      if (oldVidKey) mediaKeys.push(oldVidKey);
+
+      if (lesson.qualities && typeof lesson.qualities === 'object') {
+        Object.values(lesson.qualities).forEach((val) => {
+          const qk = extractR2StorageKey(val as string);
+          if (qk) mediaKeys.push(qk);
+        });
+      }
+
+      if (mediaKeys.length > 0) {
+        await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, mediaKeys, this.logger);
+        this.logger.log(`[Lesson Video Cleanup] Đã xóa video cũ trên R2 khi cập nhật bài học ${lessonId}: ${mediaKeys.join(', ')}`);
+      }
+    }
+
     const updated = await this.courseLessonModel.findByIdAndUpdate(
       lessonId,
       {
@@ -200,11 +224,8 @@ export class LessonService {
       },
       { new: true },
     );
-    if (!updated) {
-      throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
-    }
 
-    await this.redisService.del(`course:curriculum:${updated.course_id}`);
+    await this.redisService.del(`course:curriculum:${updated!.course_id}`);
 
     return updated;
   }

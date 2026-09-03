@@ -310,6 +310,22 @@ export class CourseService {
     const final_test_passing_score = (dto as Record<string, unknown>).final_test_passing_score;
     const courseId = course._id.toString();
 
+    // Track obsolete and new media keys to auto-clean old files on Cloudflare R2
+    const obsoleteMediaKeys: string[] = [];
+    const newMediaKeys = new Set<string>();
+
+    if (thumbnail_url) {
+      const newThumbKey = extractR2StorageKey(thumbnail_url);
+      if (newThumbKey) newMediaKeys.add(newThumbKey);
+    }
+
+    if (thumbnail_url !== undefined && course.thumbnail_url && course.thumbnail_url !== thumbnail_url) {
+      const oldThumbKey = extractR2StorageKey(course.thumbnail_url);
+      if (oldThumbKey && !newMediaKeys.has(oldThumbKey)) {
+        obsoleteMediaKeys.push(oldThumbKey);
+      }
+    }
+
     const updated = await this.courseModel.findByIdAndUpdate(
       courseId,
       {
@@ -346,6 +362,59 @@ export class CourseService {
 
     const modulesPayload = (dto as unknown as { modules?: Array<Record<string, unknown>> }).modules;
     if (Array.isArray(modulesPayload) && modulesPayload.length > 0) {
+      for (const modData of modulesPayload) {
+        if (Array.isArray(modData.challenge_questions)) {
+          modData.challenge_questions.forEach((q: any) => {
+            const k = extractR2StorageKey(q?.media_url);
+            if (k) newMediaKeys.add(k);
+          });
+        }
+        if (Array.isArray(modData.post_mini_questions)) {
+          modData.post_mini_questions.forEach((q: any) => {
+            const k = extractR2StorageKey(q?.media_url);
+            if (k) newMediaKeys.add(k);
+          });
+        }
+        const lessonsPayload = modData.lessons as Array<Record<string, unknown>> | undefined;
+        if (Array.isArray(lessonsPayload)) {
+          for (const lesData of lessonsPayload) {
+            const k = extractR2StorageKey(lesData.video_url as string);
+            if (k) newMediaKeys.add(k);
+          }
+        }
+      }
+
+      const oldLessons = await this.courseLessonModel.find({ course_id: courseId }).exec();
+      const oldModules = await this.courseModuleModel.find({ course_id: courseId }).exec();
+
+      for (const les of oldLessons) {
+        const vidKey = extractR2StorageKey(les.video_url);
+        if (vidKey && !newMediaKeys.has(vidKey)) {
+          obsoleteMediaKeys.push(vidKey);
+          if (les.qualities && typeof les.qualities === 'object') {
+            Object.values(les.qualities).forEach((val) => {
+              const qk = extractR2StorageKey(val as string);
+              if (qk && !newMediaKeys.has(qk)) obsoleteMediaKeys.push(qk);
+            });
+          }
+        }
+      }
+
+      for (const mod of oldModules) {
+        if (Array.isArray(mod.challenge_questions)) {
+          mod.challenge_questions.forEach((q: any) => {
+            const k = extractR2StorageKey(q?.media_url);
+            if (k && !newMediaKeys.has(k)) obsoleteMediaKeys.push(k);
+          });
+        }
+        if (Array.isArray(mod.post_mini_questions)) {
+          mod.post_mini_questions.forEach((q: any) => {
+            const k = extractR2StorageKey(q?.media_url);
+            if (k && !newMediaKeys.has(k)) obsoleteMediaKeys.push(k);
+          });
+        }
+      }
+
       await this.courseModuleModel.deleteMany({ course_id: courseId });
       await this.courseLessonModel.deleteMany({ course_id: courseId });
 
@@ -395,6 +464,24 @@ export class CourseService {
         updated.total_lessons = totalLessons;
         await updated.save();
       }
+    }
+
+    if (Array.isArray(final_test_questions)) {
+      final_test_questions.forEach((q: any) => {
+        const k = extractR2StorageKey(q?.media_url);
+        if (k) newMediaKeys.add(k);
+      });
+      if (Array.isArray(course.final_test_questions)) {
+        course.final_test_questions.forEach((q: any) => {
+          const k = extractR2StorageKey(q?.media_url);
+          if (k && !newMediaKeys.has(k)) obsoleteMediaKeys.push(k);
+        });
+      }
+    }
+
+    if (obsoleteMediaKeys.length > 0) {
+      await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, obsoleteMediaKeys, this.logger);
+      this.logger.log(`[Course Update Cleanup] Đã tự động dọn dẹp ${obsoleteMediaKeys.length} file ảnh/video cũ trên Cloudflare R2 cho khóa học ${courseId}`);
     }
 
     await this.redisService.del(`course:curriculum:${courseId}`);
