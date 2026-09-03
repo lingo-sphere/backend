@@ -12,8 +12,8 @@ export class CreateCourseDto {
   title: string;
 
   @IsString({ message: 'Slug khóa học phải là chuỗi ký tự' })
-  @IsNotEmpty({ message: 'Slug khóa học không được để trống' })
-  slug: string;
+  @IsOptional()
+  slug?: string;
 
   @IsString({ message: 'Mô tả khóa học phải là chuỗi ký tự' })
   @IsOptional()

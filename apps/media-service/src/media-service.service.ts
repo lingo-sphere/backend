@@ -95,7 +95,12 @@ export class MediaServiceService implements OnApplicationBootstrap {
     const contentType = customContentType ? customContentType : this.detectContentType(file.mimetype);
     const sanitizedFilename = file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
     const folder = dto?.folder ? dto.folder.replace(/^\/+|\/+$/g, '') : `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}`;
-    const storageKey = `${folder}/${sanitizedFilename}`;
+
+    const extMatch = sanitizedFilename.match(/(\.[^.]+)$/);
+    const ext = extMatch ? extMatch[1] : '';
+    const nameWithoutExt = ext ? sanitizedFilename.slice(0, -ext.length) : sanitizedFilename;
+    const uniqueFilename = `${nameWithoutExt}-${Date.now()}_${uuidv4().substring(0, 6)}${ext}`;
+    const storageKey = `${folder}/${uniqueFilename}`;
 
     const isVideo = file.mimetype.startsWith('video/') || sanitizedFilename.toLowerCase().endsWith('.mp4');
     let fileUrl = `${this.publicUrl}/${storageKey}`;
@@ -158,25 +163,53 @@ export class MediaServiceService implements OnApplicationBootstrap {
       }
     }
 
-    const mediaDoc = await this.mediaFileModel.create({
-      filename: file.originalname,
-      storage_key: storageKey,
-      file_path: fileUrl,
-      qualities: initialQualities,
-      mime_type: file.mimetype,
-      file_size_bytes: file.size,
-      media_owner_type: ownerType,
-      content_type: contentType,
-      user_id: userId,
-      user_content_type,
-      content_id,
-      meaning_index,
-      alt_text_en,
-      alt_text_vi,
-      is_active: true,
-      status: MediaStatus.TEMP,
-      is_verified: true,
-    });
+    let mediaDoc: any;
+    try {
+      mediaDoc = await this.mediaFileModel.create({
+        filename: file.originalname,
+        storage_key: storageKey,
+        file_path: fileUrl,
+        qualities: initialQualities,
+        mime_type: file.mimetype,
+        file_size_bytes: file.size,
+        media_owner_type: ownerType,
+        content_type: contentType,
+        user_id: userId,
+        user_content_type,
+        content_id,
+        meaning_index,
+        alt_text_en,
+        alt_text_vi,
+        is_active: true,
+        status: MediaStatus.TEMP,
+        is_verified: true,
+      });
+    } catch (createErr: unknown) {
+      const errCode = (createErr as { code?: number })?.code;
+      if (errCode === 11000) {
+        mediaDoc = await this.mediaFileModel.findOneAndUpdate(
+          { storage_key: storageKey },
+          {
+            $set: {
+              filename: file.originalname,
+              file_path: fileUrl,
+              qualities: initialQualities,
+              mime_type: file.mimetype,
+              file_size_bytes: file.size,
+              media_owner_type: ownerType,
+              content_type: contentType,
+              user_id: userId,
+              is_active: true,
+              status: MediaStatus.TEMP,
+              is_verified: true,
+            },
+          },
+          { new: true, upsert: true },
+        );
+      } else {
+        throw createErr;
+      }
+    }
 
     await this.uploadLogModel.create({
       user_id: userId,

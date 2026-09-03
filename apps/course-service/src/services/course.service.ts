@@ -54,12 +54,42 @@ export class CourseService {
     this.r2Context = createR2Client(this.configService);
   }
 
-  async createCourse(dto: CreateCourseDto, authorId?: string) {
-    const { slug, category, skills } = dto;
-    const existing = await this.courseModel.findOne({ slug });
-    if (existing) {
-      throw new ConflictException('Slug khóa học đã tồn tại');
+  async generateUniqueSlug(titleOrSlug: string, excludeCourseId?: string): Promise<string> {
+    let baseSlug = (titleOrSlug || '')
+      .toLowerCase()
+      .trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[đĐ]/g, 'd')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+
+    if (!baseSlug) {
+      baseSlug = 'khoa-hoc';
     }
+
+    let finalSlug = baseSlug;
+    let counter = 1;
+
+    while (true) {
+      const query: Record<string, unknown> = { slug: finalSlug };
+      if (excludeCourseId) {
+        query._id = { $ne: excludeCourseId };
+      }
+      const exists = await this.courseModel.exists(query);
+      if (!exists) {
+        break;
+      }
+      finalSlug = `${baseSlug}-${counter}`;
+      counter++;
+    }
+
+    return finalSlug;
+  }
+
+  async createCourse(dto: CreateCourseDto, authorId?: string) {
+    const finalSlug = await this.generateUniqueSlug(dto.slug || dto.title);
+    const { category, skills } = dto;
 
     if (dto.discount_price !== undefined && dto.discount_price !== null && Number(dto.discount_price) > 0) {
       const price = Number(dto.price || 0);
@@ -82,6 +112,7 @@ export class CourseService {
     const authorPayload = dto as unknown as Record<string, unknown>;
     const course = await this.courseModel.create({
       ...dto,
+      slug: finalSlug,
       skills: courseSkills,
       author_id: authorId || authorPayload.author_id,
       author_name: authorPayload.author_name || 'Đội ngũ Giảng viên LingoSphere',
@@ -343,12 +374,17 @@ export class CourseService {
       }
     }
 
+    let finalSlug = slug;
+    if (slug && slug !== course.slug) {
+      finalSlug = await this.generateUniqueSlug(slug, courseId);
+    }
+
     const updated = await this.courseModel.findByIdAndUpdate(
       courseId,
       {
         $set: {
           title,
-          ...(slug ? { slug } : {}),
+          ...(finalSlug ? { slug: finalSlug } : {}),
           description,
           thumbnail_url,
           category,
