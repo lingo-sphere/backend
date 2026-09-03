@@ -12,6 +12,42 @@ import { IS_PUBLIC_KEY, ROLES_KEY, UserRole } from '@libs/common/src/decorators/
 import { RedisService } from '@libs/common/src/redis/redis.service';
 import { DiscoveryClientService } from '@libs/config/src';
 
+const PERMITTED_PREFIXES = [
+  '/auth',
+  '/progress',
+  '/notifications',
+  '/practice',
+  '/vocabulary',
+  '/exams',
+  '/courses/cart',
+  '/courses/wishlist',
+  '/courses/lessons',
+  '/courses/questions',
+  '/courses/learning-progress',
+  '/courses/recommendations',
+  '/users/settings',
+  '/users/profile',
+  '/users/gamification',
+  '/users/subscriptions',
+];
+
+const PERMITTED_SUBPATHS = [
+  '/qna',
+  '/notes',
+  '/reviews',
+  '/enroll',
+  '/complete',
+  '/quiz/submit',
+];
+
+function isPermittedByDefault(path?: string): boolean {
+  if (!path) return false;
+  return (
+    PERMITTED_PREFIXES.some((prefix) => path.startsWith(prefix)) ||
+    PERMITTED_SUBPATHS.some((sub) => path.includes(sub))
+  );
+}
+
 @Injectable()
 export class RolesGuard implements CanActivate {
   constructor(
@@ -70,29 +106,7 @@ export class RolesGuard implements CanActivate {
         const targetRoutePath = request.route?.path;
         const targetPath = request.path || targetRoutePath;
 
-        if (
-          targetPath?.startsWith('/auth') ||
-          targetPath?.startsWith('/courses/cart') ||
-          targetPath?.startsWith('/courses/wishlist') ||
-          targetPath?.startsWith('/courses/lessons') ||
-          targetPath?.startsWith('/courses/questions') ||
-          targetPath?.startsWith('/courses/learning-progress') ||
-          targetPath?.startsWith('/courses/recommendations') ||
-          targetPath?.includes('/qna') ||
-          targetPath?.includes('/notes') ||
-          targetPath?.includes('/reviews') ||
-          targetPath?.includes('/enroll') ||
-          targetPath?.includes('/complete') ||
-          targetPath?.includes('/quiz/submit') ||
-          targetPath?.startsWith('/users/settings') ||
-          targetPath?.startsWith('/users/profile') ||
-          targetPath?.startsWith('/users/gamification') ||
-          targetPath?.startsWith('/users/subscriptions') ||
-          targetPath?.startsWith('/notifications') ||
-          targetPath?.startsWith('/practice') ||
-          targetPath?.startsWith('/vocabulary') ||
-          targetPath?.startsWith('/exams')
-        ) {
+        if (isPermittedByDefault(targetPath)) {
           return true;
         }
 
