@@ -48,6 +48,33 @@ export class UserProfile {
   @Prop({ default: 0 })
   current_estimated_score: number;
 
+  @Prop({ required: false, default: 0 })
+  placement_test_score?: number;
+
+  @Prop({ required: false, default: 0 })
+  placement_listening_score?: number;
+
+  @Prop({ required: false, default: 0 })
+  placement_reading_score?: number;
+
+  @Prop({ required: false, default: 0 })
+  placement_speaking_score?: number;
+
+  @Prop({ required: false, default: 0 })
+  placement_writing_score?: number;
+
+  @Prop({ required: false, default: '2SKILLS' })
+  placement_skills_type?: string;
+
+  @Prop({ required: false })
+  placement_tested_at?: Date;
+
+  @Prop({ default: false })
+  is_score_manually_edited: boolean;
+
+  @Prop({ required: false, default: 'BEGINNER' })
+  estimated_level?: string;
+
   @Prop({ default: 20 })
   learning_goal_minutes_per_day: number;
 

@@ -50,6 +50,9 @@ export class ToeicExam {
   @Prop({ default: true, index: true })
   is_official: boolean;
 
+  @Prop({ default: false, index: true })
+  is_system_placement: boolean;
+
   @Prop({ default: 100 })
   listening_question_count: number;
 
@@ -121,3 +124,4 @@ export const ToeicExamSchema = SchemaFactory.createForClass(ToeicExam);
 ToeicExamSchema.plugin(softDeletePlugin);
 ToeicExamSchema.index({ exam_type: 1, status: 1 });
 ToeicExamSchema.index({ exam_series: 1, is_official: 1 });
+ToeicExamSchema.index({ is_system_placement: 1 });

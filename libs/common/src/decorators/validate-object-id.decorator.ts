@@ -25,10 +25,24 @@ export function ValidateObjectId(...paramIndices: number[]): MethodDecorator {
       for (const index of indicesToValidate) {
         const paramValue = args[index];
         if (typeof paramValue === 'string' && paramValue.length > 0) {
-          const isBusinessUserId = paramValue.startsWith('usr_') && paramValue.length >= 10;
+          const isBusinessId =
+            paramValue.startsWith('usr_') ||
+            paramValue.startsWith('exam_') ||
+            paramValue.startsWith('course_') ||
+            paramValue.startsWith('ch_') ||
+            paramValue.startsWith('ch-') ||
+            paramValue.startsWith('les_') ||
+            paramValue.startsWith('les-') ||
+            paramValue.startsWith('deck_') ||
+            paramValue.startsWith('sub_') ||
+            paramValue.startsWith('pkg_') ||
+            paramValue.startsWith('att_') ||
+            paramValue.startsWith('test_') ||
+            paramValue.includes('-') ||
+            paramValue.includes('_');
           const isValidObjectId = Types.ObjectId.isValid(paramValue);
 
-          if (!isBusinessUserId && !isValidObjectId) {
+          if (!isBusinessId && !isValidObjectId) {
             throw new BadRequestException(`ID không hợp lệ: ${paramValue}`);
           }
         }

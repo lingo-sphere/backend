@@ -29,6 +29,7 @@ import { ToeicScoringUtil } from '@apps/exam-service/src/utils/toeic-scoring.uti
 import { OutboxService, RabbitMQService, RedisService, ValidateObjectId } from '@libs/common/src';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
 
 @Injectable()
 export class ExamServiceService {
@@ -88,14 +89,47 @@ export class ExamServiceService {
 
   @ValidateObjectId()
   async getExamById(id: string) {
-    const [exam, totalQuestionsLinked] = await Promise.all([
-      this.examModel.findById(id),
-      this.examQuestionModel.countDocuments({ exam_id: id }),
-    ]);
+    const isObjectId = Types.ObjectId.isValid(id);
+    const filter = isObjectId ? { $or: [{ _id: id }, { code: id }] } : { code: id };
+    let exam = await this.examModel.findOne(filter);
+
+    if (!exam && (id === 'exam_placement_2skills_lr' || id === 'exam_placement_4skills_full' || id.includes('placement'))) {
+      const is4Skills = id.includes('4skills') || id.includes('4_skills');
+      exam = await this.examModel.findOneAndUpdate(
+        { code: id },
+        {
+          $setOnInsert: {
+            title: is4Skills
+              ? 'Bài Test Năng Lực Đầu Vào Toàn Hệ Thống (TOEIC 4 Kỹ Năng)'
+              : 'Bài Test Năng Lực Đầu Vào Toàn Hệ Thống (TOEIC 2 Kỹ Năng LR)',
+            code: id,
+            description: is4Skills
+              ? 'Đánh giá toàn diện 4 kỹ năng Listening, Reading, Speaking và Writing chuẩn quốc tế'
+              : 'Đánh giá trình độ Listening & Reading từ 10 - 990 điểm chuẩn cấu trúc ETS mới nhất',
+            exam_type: 'DIAGNOSTIC_TEST',
+            skills_enabled: is4Skills ? 'ALL' : 'LR',
+            is_system_placement: true,
+            is_official: true,
+            is_published: true,
+            total_questions: is4Skills ? 120 : 100,
+            duration_minutes: is4Skills ? 90 : 60,
+            target_score: 750,
+            release_year: 2024,
+            exam_series: 'SYSTEM_PLACEMENT',
+          },
+        },
+        { upsert: true, new: true },
+      );
+    }
 
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi cho ID: ${id}`);
     }
+
+    const examIdStr = String(exam._id);
+    const totalQuestionsLinked = await this.examQuestionModel.countDocuments({
+      $or: [{ exam_id: examIdStr }, { exam_id: id }],
+    });
 
     return {
       ...exam.toObject(),
@@ -240,13 +274,16 @@ export class ExamServiceService {
     const cached = await this.redisService.get<Record<string, unknown>>(cacheKey);
     if (cached) return cached;
 
-    const exam = await this.examModel.findById(examId);
+    const isObjectId = Types.ObjectId.isValid(examId);
+    const filter = isObjectId ? { $or: [{ _id: examId }, { code: examId }] } : { code: examId };
+    const exam = await this.examModel.findOne(filter);
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${examId}`);
     }
 
+    const realExamId = String(exam._id);
     const examQuestions = await this.examQuestionModel
-      .find({ exam_id: examId })
+      .find({ $or: [{ exam_id: realExamId }, { exam_id: examId }] })
       .populate('question_id')
       .sort({ question_number: 1 })
       .exec();
@@ -283,14 +320,17 @@ export class ExamServiceService {
 
   @ValidateObjectId()
   async startExamAttempt(examId: string, userId: string, dto?: StartExamAttemptDto) {
-    const { attempt_type, target_part, target_parts } = dto;
-    const exam = await this.examModel.findById(examId);
+    const { attempt_type, target_part, target_parts } = dto || {};
+    const isObjectId = Types.ObjectId.isValid(examId);
+    const filter = isObjectId ? { $or: [{ _id: examId }, { code: examId }] } : { code: examId };
+    const exam = await this.examModel.findOne(filter);
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${examId}`);
     }
 
+    const realExamId = String(exam._id);
     const attempt = await this.attemptModel.create({
-      exam_id: examId,
+      exam_id: realExamId,
       user_id: userId,
       status: AttemptStatus.IN_PROGRESS,
       started_at: new Date(),
@@ -299,7 +339,7 @@ export class ExamServiceService {
       target_parts: target_parts,
     });
 
-    const structure = await this.getExamStructure(examId);
+    const structure = await this.getExamStructure(realExamId);
 
     return {
       attempt_id: attempt._id,
