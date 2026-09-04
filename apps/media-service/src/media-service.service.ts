@@ -101,7 +101,7 @@ export class MediaServiceService implements OnApplicationBootstrap {
     const ext = extMatch ? extMatch[1] : '';
     const nameWithoutExt = ext ? sanitizedFilename.slice(0, -ext.length) : sanitizedFilename;
     const uniqueFilename = `${nameWithoutExt}-${Date.now()}_${uuidv4().substring(0, 6)}${ext}`;
-    const storageKey = `${folder}/${uniqueFilename}`;
+    let storageKey = `${folder}/${uniqueFilename}`;
 
     const isVideo = file.mimetype.startsWith('video/') || sanitizedFilename.toLowerCase().endsWith('.mp4');
     const gatewayBaseUrl = this.configService.get<string>('API_GATEWAY_URL') || 'http://localhost:8080';
@@ -109,6 +109,7 @@ export class MediaServiceService implements OnApplicationBootstrap {
     let initialQualities: Record<string, string> = {
       '1080p': fileUrl,
     };
+    let hlsSuccess = false;
 
     if (isVideo) {
       try {
@@ -121,6 +122,7 @@ export class MediaServiceService implements OnApplicationBootstrap {
           this.publicUrl,
         );
         fileUrl = `${gatewayBaseUrl}/media/stream/${folder}/hls/master.m3u8`;
+        storageKey = `${folder}/hls/master.m3u8`;
         initialQualities = {};
         for (const [qKey, qVal] of Object.entries(hlsResult.qualities)) {
           if (qVal.includes('hls/')) {
@@ -130,20 +132,21 @@ export class MediaServiceService implements OnApplicationBootstrap {
             initialQualities[qKey] = qVal;
           }
         }
-        initialQualities['direct_mp4'] = `${gatewayBaseUrl}/media/stream/${storageKey}`;
-        this.logger.log(`[HLS Transcode] Thành công: ${fileUrl} (${hlsResult.totalSegmentsCount} segments)`);
+        hlsSuccess = true;
+        this.logger.log(`[HLS Transcode] Thành công: ${fileUrl} (${hlsResult.totalSegmentsCount} segments). Bỏ qua lưu trữ file MP4 gốc để tiết kiệm dung lượng.`);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         this.logger.warn(`[HLS Transcode Warning] Lỗi HLS, fallback tải MP4 thông thường: ${msg}`);
       }
     }
 
-    const command = new PutObjectCommand({
-      Bucket: this.bucketName,
-      Key: storageKey,
-      Body: file.buffer,
-      ContentType: file.mimetype,
-    });
+    if (!hlsSuccess) {
+      const command = new PutObjectCommand({
+        Bucket: this.bucketName,
+        Key: storageKey,
+        Body: file.buffer,
+        ContentType: file.mimetype,
+      });
 
       try {
         await this.s3Client.send(command);
@@ -169,6 +172,7 @@ export class MediaServiceService implements OnApplicationBootstrap {
         }
         throw new BadRequestException(`Lỗi khi tải file lên máy chủ lưu trữ: ${msg}`);
       }
+    }
 
     let mediaDoc: any;
     try {
@@ -319,11 +323,32 @@ export class MediaServiceService implements OnApplicationBootstrap {
     }
 
     try {
-      const command = new DeleteObjectCommand({
-        Bucket: this.bucketName,
-        Key: media.storage_key,
-      });
-      await this.s3Client.send(command);
+      if (media.storage_key && media.storage_key.includes('/hls/')) {
+        const folderPrefix = media.storage_key.substring(0, media.storage_key.indexOf('/hls/') + 5);
+        const listCmd = new ListObjectsV2Command({
+          Bucket: this.bucketName,
+          Prefix: folderPrefix,
+        });
+        const listed = await this.s3Client.send(listCmd);
+        if (listed.Contents && listed.Contents.length > 0) {
+          for (const item of listed.Contents) {
+            if (item.Key) {
+              await this.s3Client.send(
+                new DeleteObjectCommand({
+                  Bucket: this.bucketName,
+                  Key: item.Key,
+                }),
+              );
+            }
+          }
+        }
+      } else {
+        const command = new DeleteObjectCommand({
+          Bucket: this.bucketName,
+          Key: media.storage_key,
+        });
+        await this.s3Client.send(command);
+      }
     } catch {}
 
     await this.mediaFileModel.softDelete({ _id: id });
