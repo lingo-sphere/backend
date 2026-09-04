@@ -40,4 +40,20 @@ export class UpdateModuleDto {
   @Min(0, { message: 'Điểm tối thiểu là 0' })
   @IsOptional()
   post_mini_passing_score?: number;
+
+  @IsString({ message: 'Đề bài Speaking phải là chuỗi' })
+  @IsOptional()
+  speaking_prompt?: string;
+
+  @IsString({ message: 'URL file đề bài Speaking phải là chuỗi' })
+  @IsOptional()
+  speaking_file_url?: string;
+
+  @IsString({ message: 'Đề bài Writing phải là chuỗi' })
+  @IsOptional()
+  writing_prompt?: string;
+
+  @IsString({ message: 'URL file đề bài Writing phải là chuỗi' })
+  @IsOptional()
+  writing_file_url?: string;
 }

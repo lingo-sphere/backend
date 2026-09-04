@@ -121,6 +121,18 @@ export class Course {
   @Prop({ required: false })
   final_test_audio_url?: string;
 
+  @Prop({ required: false })
+  final_test_speaking_prompt?: string;
+
+  @Prop({ required: false })
+  final_test_speaking_file_url?: string;
+
+  @Prop({ required: false })
+  final_test_writing_prompt?: string;
+
+  @Prop({ required: false })
+  final_test_writing_file_url?: string;
+
   @Prop({ default: false })
   isDeleted?: boolean;
 

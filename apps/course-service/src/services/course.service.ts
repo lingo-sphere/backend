@@ -145,6 +145,10 @@ export class CourseService {
           test_audio_url: (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || (modData.audio_url as string) || undefined,
           challenge_audio_url: (modData.challenge_audio_url as string) || (modData.test_audio_url as string) || (modData.audio_url as string) || undefined,
           audio_url: (modData.audio_url as string) || (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || undefined,
+          speaking_prompt: (modData.speaking_prompt as string) || undefined,
+          speaking_file_url: (modData.speaking_file_url as string) || undefined,
+          writing_prompt: (modData.writing_prompt as string) || undefined,
+          writing_file_url: (modData.writing_file_url as string) || undefined,
         });
 
         const lessonsPayload = modData.lessons as Array<Record<string, unknown>> | undefined;
@@ -544,6 +548,10 @@ export class CourseService {
           test_audio_url: (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || (modData.audio_url as string) || undefined,
           challenge_audio_url: (modData.challenge_audio_url as string) || (modData.test_audio_url as string) || (modData.audio_url as string) || undefined,
           audio_url: (modData.audio_url as string) || (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || undefined,
+          speaking_prompt: (modData.speaking_prompt as string) || undefined,
+          speaking_file_url: (modData.speaking_file_url as string) || undefined,
+          writing_prompt: (modData.writing_prompt as string) || undefined,
+          writing_file_url: (modData.writing_file_url as string) || undefined,
         });
 
         const lessonsPayload = modData.lessons as Array<Record<string, unknown>> | undefined;

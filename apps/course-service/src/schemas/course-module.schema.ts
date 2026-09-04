@@ -80,6 +80,18 @@ export class CourseModule {
   @Prop({ required: false })
   audio_url?: string;
 
+  @Prop({ required: false })
+  speaking_prompt?: string;
+
+  @Prop({ required: false })
+  speaking_file_url?: string;
+
+  @Prop({ required: false })
+  writing_prompt?: string;
+
+  @Prop({ required: false })
+  writing_file_url?: string;
+
   @Prop({ default: false })
   isDeleted?: boolean;
 
