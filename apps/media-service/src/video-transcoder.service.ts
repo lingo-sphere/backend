@@ -112,54 +112,59 @@ export class VideoTranscoderService implements OnModuleInit {
     const activeRenditions: HlsRendition[] = [];
 
     try {
-      for (const rendition of renditions) {
-        const renditionDir = path.join(tempHlsDir, rendition.id);
-        await fs.promises.mkdir(renditionDir, { recursive: true });
+      await Promise.all(
+        renditions.map(async (rendition) => {
+          const renditionDir = path.join(tempHlsDir, rendition.id);
+          await fs.promises.mkdir(renditionDir, { recursive: true });
 
-        const playlistPath = path.join(renditionDir, 'playlist.m3u8');
-        const segmentPattern = path.join(renditionDir, 'seg_%03d.ts');
-        const bufSize = `${parseInt(rendition.videoBitrate, 10) * 2}k`;
+          const playlistPath = path.join(renditionDir, 'playlist.m3u8');
+          const segmentPattern = path.join(renditionDir, 'seg_%03d.ts');
+          const bufSize = `${parseInt(rendition.videoBitrate, 10) * 2}k`;
 
-        try {
-          await new Promise<void>((resolve, reject) => {
-            ffmpeg(tempInputPath)
-              .outputOptions([
-                `-vf scale=-2:${rendition.height}`,
-                '-c:v libx264',
-                `-crf ${rendition.crf}`,
-                `-maxrate ${rendition.videoBitrate}`,
-                `-bufsize ${bufSize}`,
-                '-pix_fmt yuv420p',
-                '-c:a aac',
-                `-b:a ${rendition.audioBitrate}`,
-                '-preset fast',
-                '-g 48',
-                '-keyint_min 48',
-                '-sc_threshold 0',
-                '-hls_time 4',
-                '-hls_list_size 0',
-                `-hls_segment_filename ${segmentPattern}`,
-                '-f hls',
-              ])
-              .output(playlistPath)
-              .on('end', () => resolve())
-              .on('error', (err: Error) => reject(err))
-              .run();
-          });
+          try {
+            await new Promise<void>((resolve, reject) => {
+              ffmpeg(tempInputPath)
+                .outputOptions([
+                  `-vf scale=-2:${rendition.height}`,
+                  '-c:v libx264',
+                  `-crf ${rendition.crf}`,
+                  `-maxrate ${rendition.videoBitrate}`,
+                  `-bufsize ${bufSize}`,
+                  '-pix_fmt yuv420p',
+                  '-c:a aac',
+                  `-b:a ${rendition.audioBitrate}`,
+                  '-preset veryfast',
+                  '-g 48',
+                  '-keyint_min 48',
+                  '-sc_threshold 0',
+                  '-hls_time 4',
+                  '-hls_list_size 0',
+                  `-hls_segment_filename ${segmentPattern}`,
+                  '-f hls',
+                ])
+                .output(playlistPath)
+                .on('end', () => resolve())
+                .on('error', (err: Error) => reject(err))
+                .run();
+            });
 
-          if (fs.existsSync(playlistPath)) {
-            activeRenditions.push(rendition);
-            this.logger.log(`[VideoTranscoderService] Transcode thành công rendition ${rendition.id}`);
+            if (fs.existsSync(playlistPath)) {
+              activeRenditions.push(rendition);
+              this.logger.log(`[VideoTranscoderService] Transcode thành công rendition ${rendition.id}`);
+            }
+          } catch (renditionError: unknown) {
+            const msg = renditionError instanceof Error ? renditionError.message : String(renditionError);
+            this.logger.warn(`[VideoTranscoderService] Lỗi transcode rendition ${rendition.id}: ${msg}`);
           }
-        } catch (renditionError: unknown) {
-          const msg = renditionError instanceof Error ? renditionError.message : String(renditionError);
-          this.logger.warn(`[VideoTranscoderService] Lỗi transcode rendition ${rendition.id}: ${msg}`);
-        }
-      }
+        }),
+      );
 
       if (activeRenditions.length === 0) {
         throw new Error('Không thể tạo bất kỳ rendition HLS nào');
       }
+
+      // Sắp xếp thứ tự độ phân giải cao nhất xuống thấp nhất
+      activeRenditions.sort((a, b) => b.height - a.height);
 
       let masterContent = '#EXTM3U\n#EXT-X-VERSION:3\n';
       for (const ren of activeRenditions) {
@@ -199,7 +204,7 @@ export class VideoTranscoderService implements OnModuleInit {
         }
       }
 
-      const BATCH_SIZE = 8;
+      const BATCH_SIZE = 16;
       for (let i = 0; i < uploadQueue.length; i += BATCH_SIZE) {
         const batch = uploadQueue.slice(i, i + BATCH_SIZE);
         await Promise.all(

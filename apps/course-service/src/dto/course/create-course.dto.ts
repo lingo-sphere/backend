@@ -76,6 +76,22 @@ export class CreateCourseDto {
   @IsOptional()
   final_test_audio_url?: string;
 
+  @IsString({ message: 'Đề bài thi Nói cuối khóa phải là chuỗi' })
+  @IsOptional()
+  final_test_speaking_prompt?: string;
+
+  @IsString({ message: 'URL file đề thi Nói cuối khóa phải là chuỗi' })
+  @IsOptional()
+  final_test_speaking_file_url?: string;
+
+  @IsString({ message: 'Đề bài thi Viết cuối khóa phải là chuỗi' })
+  @IsOptional()
+  final_test_writing_prompt?: string;
+
+  @IsString({ message: 'URL file đề thi Viết cuối khóa phải là chuỗi' })
+  @IsOptional()
+  final_test_writing_file_url?: string;
+
   @IsOptional()
   is_published?: boolean;
 

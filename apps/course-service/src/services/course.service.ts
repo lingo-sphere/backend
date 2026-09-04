@@ -380,6 +380,10 @@ export class CourseService {
     const final_test_questions = (dto as Record<string, unknown>).final_test_questions;
     const final_test_passing_score = (dto as Record<string, unknown>).final_test_passing_score;
     const final_test_audio_url = (dto as Record<string, unknown>).final_test_audio_url;
+    const final_test_speaking_prompt = (dto as Record<string, unknown>).final_test_speaking_prompt;
+    const final_test_speaking_file_url = (dto as Record<string, unknown>).final_test_speaking_file_url;
+    const final_test_writing_prompt = (dto as Record<string, unknown>).final_test_writing_prompt;
+    const final_test_writing_file_url = (dto as Record<string, unknown>).final_test_writing_file_url;
     const courseId = course._id.toString();
 
     if (discount_price !== undefined && discount_price !== null && Number(discount_price) > 0) {
@@ -422,6 +426,38 @@ export class CourseService {
       }
     }
 
+    if (typeof final_test_speaking_file_url === 'string' && final_test_speaking_file_url) {
+      const newKey = extractR2StorageKey(final_test_speaking_file_url);
+      if (newKey) newMediaKeys.add(newKey);
+    }
+
+    if (
+      final_test_speaking_file_url !== undefined &&
+      course.final_test_speaking_file_url &&
+      course.final_test_speaking_file_url !== final_test_speaking_file_url
+    ) {
+      const oldKey = extractR2StorageKey(course.final_test_speaking_file_url);
+      if (oldKey && !newMediaKeys.has(oldKey)) {
+        obsoleteMediaKeys.push(oldKey);
+      }
+    }
+
+    if (typeof final_test_writing_file_url === 'string' && final_test_writing_file_url) {
+      const newKey = extractR2StorageKey(final_test_writing_file_url);
+      if (newKey) newMediaKeys.add(newKey);
+    }
+
+    if (
+      final_test_writing_file_url !== undefined &&
+      course.final_test_writing_file_url &&
+      course.final_test_writing_file_url !== final_test_writing_file_url
+    ) {
+      const oldKey = extractR2StorageKey(course.final_test_writing_file_url);
+      if (oldKey && !newMediaKeys.has(oldKey)) {
+        obsoleteMediaKeys.push(oldKey);
+      }
+    }
+
     let finalSlug = slug;
     if (slug && slug !== course.slug) {
       finalSlug = await this.generateUniqueSlug(slug, courseId);
@@ -445,6 +481,10 @@ export class CourseService {
           final_test_exam_id,
           final_test_passing_score: typeof final_test_passing_score === 'number' ? final_test_passing_score : 70,
           ...(typeof final_test_audio_url === 'string' ? { final_test_audio_url } : {}),
+          ...(typeof final_test_speaking_prompt === 'string' ? { final_test_speaking_prompt } : {}),
+          ...(typeof final_test_speaking_file_url === 'string' ? { final_test_speaking_file_url } : {}),
+          ...(typeof final_test_writing_prompt === 'string' ? { final_test_writing_prompt } : {}),
+          ...(typeof final_test_writing_file_url === 'string' ? { final_test_writing_file_url } : {}),
           ...(typeof is_published === 'boolean'
             ? {
                 is_published,
@@ -604,7 +644,11 @@ export class CourseService {
       this.logger.log(`[Course Update Cleanup] Đã tự động dọn dẹp ${obsoleteMediaKeys.length} file ảnh/video cũ trên Cloudflare R2 cho khóa học ${courseId}`);
     }
 
-    await this.redisService.del(`course:curriculum:${courseId}`);
+    await Promise.all([
+      this.redisService.del(`course:curriculum:${courseId}`),
+      this.redisService.del(`course:detail:${courseId}`),
+      this.redisService.del(`course:${courseId}`),
+    ]).catch(() => null);
     return updated;
   }
 

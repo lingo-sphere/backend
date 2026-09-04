@@ -109,38 +109,86 @@ export class MediaServiceService implements OnApplicationBootstrap {
     let initialQualities: Record<string, string> = {
       '1080p': fileUrl,
     };
-    let hlsSuccess = false;
 
     if (isVideo) {
+      const rawStorageKey = storageKey;
+      const hlsMasterKey = `${folder}/hls/master.m3u8`;
+      fileUrl = `${gatewayBaseUrl}/media/stream/${hlsMasterKey}`;
+      initialQualities = {
+        auto: fileUrl,
+        '1080p': `${gatewayBaseUrl}/media/stream/${folder}/hls/1080p/playlist.m3u8`,
+        '720p': `${gatewayBaseUrl}/media/stream/${folder}/hls/720p/playlist.m3u8`,
+        '360p': `${gatewayBaseUrl}/media/stream/${folder}/hls/360p/playlist.m3u8`,
+      };
+
+      // 1. Lưu file MP4 gốc lên Cloudflare R2 ngay lập tức (~0.2s - 0.5s)
+      const command = new PutObjectCommand({
+        Bucket: this.bucketName,
+        Key: rawStorageKey,
+        Body: file.buffer,
+        ContentType: file.mimetype,
+      });
+
       try {
-        this.logger.log(`[HLS Transcode] Bắt đầu xử lý luồng HLS cho video: ${sanitizedFilename}`);
-        const hlsResult = await this.videoTranscoderService.transcodeToHls(
+        await this.s3Client.send(command);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.error(`[R2 Upload Error] Lỗi tải lên Cloudflare R2: ${msg}`);
+        await this.uploadLogModel.create({
+          user_id: userId,
+          filename: file.originalname,
+          file_size_bytes: file.size,
+          mime_type: file.mimetype,
+          storage_key: rawStorageKey,
+          upload_method: 'DIRECT',
+          status: 'FAILED',
+          rejection_reason: msg,
+          upload_duration_ms: Date.now() - startTime,
+        });
+        throw new BadRequestException(`Lỗi khi tải file lên máy chủ lưu trữ: ${msg}`);
+      }
+
+      // 2. Chạy Background Worker nén HLS ngầm và XÓA file MP4 gốc sau khi hoàn thành
+      this.logger.log(`[HLS Transcode Queue] Bắt đầu tác vụ nén HLS ngầm cho video: ${sanitizedFilename}`);
+      this.videoTranscoderService
+        .transcodeToHls(
           file.buffer,
           folder,
           this.s3Client,
           this.bucketName,
           this.publicUrl,
-        );
-        fileUrl = `${gatewayBaseUrl}/media/stream/${folder}/hls/master.m3u8`;
-        storageKey = `${folder}/hls/master.m3u8`;
-        initialQualities = {};
-        for (const [qKey, qVal] of Object.entries(hlsResult.qualities)) {
-          if (qVal.includes('hls/')) {
-            const pathAfterDomain = qVal.replace(/^https?:\/\/[^/]+/, '');
-            initialQualities[qKey] = `${gatewayBaseUrl}/media/stream${pathAfterDomain}`;
-          } else {
-            initialQualities[qKey] = qVal;
-          }
-        }
-        hlsSuccess = true;
-        this.logger.log(`[HLS Transcode] Thành công: ${fileUrl} (${hlsResult.totalSegmentsCount} segments). Bỏ qua lưu trữ file MP4 gốc để tiết kiệm dung lượng.`);
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.logger.warn(`[HLS Transcode Warning] Lỗi HLS, fallback tải MP4 thông thường: ${msg}`);
-      }
-    }
+        )
+        .then(async (hlsResult) => {
+          this.logger.log(`[HLS Transcode] Đã nén thành công (${hlsResult.totalSegmentsCount} segments). Đang xóa file MP4 gốc (${rawStorageKey}) để giải phóng dung lượng...`);
+          // Xóa file MP4 gốc khỏi R2 để tiết kiệm dung lượng
+          await this.s3Client
+            .send(
+              new DeleteObjectCommand({
+                Bucket: this.bucketName,
+                Key: rawStorageKey,
+              }),
+            )
+            .catch((delErr) => this.logger.warn(`[Delete Raw MP4 Warning] Không thể xóa file gốc: ${delErr.message}`));
 
-    if (!hlsSuccess) {
+          // Cập nhật Document MediaFile
+          await this.mediaFileModel
+            .updateOne(
+              { storage_key: hlsMasterKey },
+              {
+                $set: {
+                  is_high_quality: true,
+                  qualities: initialQualities,
+                },
+              },
+            )
+            .catch(() => {});
+        })
+        .catch((err) => {
+          this.logger.error(`[HLS Background Error] Lỗi nén HLS ngầm cho video ${sanitizedFilename}: ${err.message}`);
+        });
+
+      storageKey = hlsMasterKey;
+    } else {
       const command = new PutObjectCommand({
         Bucket: this.bucketName,
         Key: storageKey,
@@ -709,6 +757,44 @@ export class MediaServiceService implements OnApplicationBootstrap {
 
       (s3Res.Body as NodeJS.ReadableStream).pipe(res);
     } catch (err: unknown) {
+      if (cleanKey.includes('/hls/')) {
+        const folder = cleanKey.split('/hls/')[0];
+        try {
+          const listRes = await this.s3Client.send(
+            new ListObjectsV2Command({
+              Bucket: this.bucketName,
+              Prefix: `${folder}/`,
+              MaxKeys: 10,
+            }),
+          );
+          const rawVideoObj = listRes.Contents?.find(
+            (item) => item.Key && (item.Key.endsWith('.mp4') || item.Key.endsWith('.webm') || item.Key.endsWith('.mov')),
+          );
+          if (rawVideoObj?.Key) {
+            const rawCommand = new GetObjectCommand({
+              Bucket: this.bucketName,
+              Key: rawVideoObj.Key,
+              Range: range,
+            });
+            const rawS3Res = await this.s3Client.send(rawCommand);
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+            res.setHeader('Access-Control-Allow-Headers', '*');
+            res.setHeader('Content-Type', 'video/mp4');
+            res.setHeader('Accept-Ranges', 'bytes');
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+            if (rawS3Res.ContentLength) res.setHeader('Content-Length', rawS3Res.ContentLength);
+            if (rawS3Res.ContentRange) {
+              res.setHeader('Content-Range', rawS3Res.ContentRange);
+              res.status(206);
+            } else {
+              res.status(200);
+            }
+            return (rawS3Res.Body as NodeJS.ReadableStream).pipe(res);
+          }
+        } catch {}
+      }
+
       this.logger.error(`[Stream Error] Không tìm thấy file: ${cleanKey}`);
       res.status(404).json({ statusCode: 404, message: 'Media not found' });
     }
