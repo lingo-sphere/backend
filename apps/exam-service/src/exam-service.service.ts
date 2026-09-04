@@ -93,35 +93,6 @@ export class ExamServiceService {
     const filter = isObjectId ? { $or: [{ _id: id }, { code: id }] } : { code: id };
     let exam = await this.examModel.findOne(filter);
 
-    if (!exam && (id === 'exam_placement_2skills_lr' || id === 'exam_placement_4skills_full' || id.includes('placement'))) {
-      const is4Skills = id.includes('4skills') || id.includes('4_skills');
-      exam = await this.examModel.findOneAndUpdate(
-        { code: id },
-        {
-          $setOnInsert: {
-            title: is4Skills
-              ? 'Bài Test Năng Lực Đầu Vào Toàn Hệ Thống (TOEIC 4 Kỹ Năng)'
-              : 'Bài Test Năng Lực Đầu Vào Toàn Hệ Thống (TOEIC 2 Kỹ Năng LR)',
-            code: id,
-            description: is4Skills
-              ? 'Đánh giá toàn diện 4 kỹ năng Listening, Reading, Speaking và Writing chuẩn quốc tế'
-              : 'Đánh giá trình độ Listening & Reading từ 10 - 990 điểm chuẩn cấu trúc ETS mới nhất',
-            exam_type: 'DIAGNOSTIC_TEST',
-            skills_enabled: is4Skills ? 'ALL' : 'LR',
-            is_system_placement: true,
-            is_official: true,
-            is_published: true,
-            total_questions: is4Skills ? 120 : 100,
-            duration_minutes: is4Skills ? 90 : 60,
-            target_score: 750,
-            release_year: 2024,
-            exam_series: 'SYSTEM_PLACEMENT',
-          },
-        },
-        { upsert: true, new: true },
-      );
-    }
-
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi cho ID: ${id}`);
     }
