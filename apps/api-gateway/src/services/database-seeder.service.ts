@@ -13,15 +13,6 @@ import {
   INIT_ACCOUNTS,
   INIT_USER_PROFILES,
   INIT_GAMIFICATIONS,
-  INIT_TOPICS,
-  INIT_LEXICAL_ITEMS,
-  INIT_FLASHCARD_DECKS,
-  INIT_IPA_SOUNDS,
-  INIT_GRAMMAR_POINTS,
-  INIT_LISTENING_EXERCISES,
-  INIT_SPEAKING_EXERCISES,
-  INIT_WRITING_EXERCISES,
-  INIT_TOEIC_EXAMS,
 } from 'db/sample';
 
 @Injectable()
@@ -42,52 +33,23 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
   async verifyAndSeedDatabases() {
     const authUri = this.configService.getOrThrow<string>('mongo.authUri');
     const userUri = this.configService.getOrThrow<string>('mongo.userUri');
-    const vocabUri = this.configService.getOrThrow<string>('mongo.vocabUri');
-    const examUri = this.configService.getOrThrow<string>('mongo.examUri');
-    const practiceUri = this.configService.getOrThrow<string>('mongo.practiceUri');
 
-    this.logger.log('🔍 [DatabaseSeeder] Đang kiểm tra tính toàn vẹn dữ liệu trên toàn bộ Microservices...');
+    this.logger.log('🔍 [DatabaseSeeder] Đang kiểm tra tính toàn vẹn dữ liệu Tài khoản & Phân quyền...');
 
-    const [authConn, userConn, vocabConn, examConn, practiceConn] = await Promise.all([
+    const [authConn, userConn] = await Promise.all([
       mongoose.createConnection(authUri).asPromise(),
       mongoose.createConnection(userUri).asPromise(),
-      mongoose.createConnection(vocabUri).asPromise(),
-      mongoose.createConnection(examUri).asPromise(),
-      mongoose.createConnection(practiceUri).asPromise(),
     ]);
 
     try {
-      const [
-        accountCount,
-        permCount,
-        roleCount,
-        profileCount,
-        gamifyCount,
-        lexicalCount,
-        topicCount,
-        ipaCount,
-        grammarCount,
-        deckCount,
-        examCount,
-        listeningCount,
-        speakingCount,
-        writingCount,
-      ] = await Promise.all([
-        authConn.collection('auth_accounts').countDocuments(),
-        authConn.collection('permissions').countDocuments(),
-        authConn.collection('roles').countDocuments(),
-        userConn.collection('user_profiles').countDocuments(),
-        userConn.collection('gamifications').countDocuments(),
-        vocabConn.collection('lexical_items').countDocuments(),
-        vocabConn.collection('topics').countDocuments(),
-        vocabConn.collection('ipa_symbols').countDocuments(),
-        vocabConn.collection('grammar_points').countDocuments(),
-        vocabConn.collection('flashcard_decks').countDocuments(),
-        examConn.collection('toeic_exams').countDocuments(),
-        practiceConn.collection('listening_exercises').countDocuments(),
-        practiceConn.collection('speaking_exercises').countDocuments(),
-        practiceConn.collection('writing_exercises').countDocuments(),
-      ]);
+      const [accountCount, permCount, roleCount, profileCount, gamifyCount] =
+        await Promise.all([
+          authConn.collection('auth_accounts').countDocuments(),
+          authConn.collection('permissions').countDocuments(),
+          authConn.collection('roles').countDocuments(),
+          userConn.collection('user_profiles').countDocuments(),
+          userConn.collection('gamifications').countDocuments(),
+        ]);
 
       if (permCount === 0) {
         this.logger.log('📦 Nạp Permissions...');
@@ -144,114 +106,9 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
         await userConn.collection('gamifications').insertMany(INIT_GAMIFICATIONS);
       }
 
-      if (topicCount === 0 || !(await vocabConn.collection('topics').findOne({ status: 'ACTIVE' }))) {
-        this.logger.log('📦 Nạp Topics...');
-        await vocabConn.collection('topics').deleteMany({});
-        await vocabConn.collection('topics').insertMany(
-          INIT_TOPICS.map((t) => ({
-            ...t,
-            _id: new mongoose.Types.ObjectId(t._id),
-          })),
-        );
-      }
-
-      if (lexicalCount === 0) {
-        this.logger.log('📦 Nạp Lexical Items...');
-        await vocabConn.collection('lexical_items').insertMany(
-          INIT_LEXICAL_ITEMS.map((l) => ({
-            ...l,
-            _id: new mongoose.Types.ObjectId(l._id),
-          })),
-        );
-      }
-
-      if (ipaCount === 0) {
-        this.logger.log('📦 Nạp IPA Symbols...');
-        await vocabConn.collection('ipa_symbols').insertMany(
-          INIT_IPA_SOUNDS.map((s) => ({
-            ...s,
-            created_at: new Date(),
-          })),
-        );
-      }
-
-      if (grammarCount === 0 || !(await vocabConn.collection('grammar_points').findOne({ status: 'ACTIVE' }))) {
-        this.logger.log('📦 Nạp Grammar Points...');
-        await vocabConn.collection('grammar_points').deleteMany({});
-        await vocabConn.collection('grammar_points').insertMany(
-          INIT_GRAMMAR_POINTS.map((g) => ({
-            ...g,
-            created_at: new Date(),
-            updated_at: new Date(),
-          })),
-        );
-      }
-
-      if (deckCount === 0 || !(await vocabConn.collection('flashcard_decks').findOne({ visibility: 'PUBLIC' }))) {
-        this.logger.log('📦 Nạp Flashcard Decks...');
-        await vocabConn.collection('flashcard_decks').deleteMany({});
-        await vocabConn.collection('flashcard_decks').insertMany(
-          INIT_FLASHCARD_DECKS.map((d) => ({
-            ...d,
-            _id: new mongoose.Types.ObjectId(d._id),
-            created_at: new Date(),
-            updated_at: new Date(),
-          })),
-        );
-      }
-
-      if (examCount === 0) {
-        this.logger.log('📦 Nạp TOEIC Exams...');
-        await examConn.collection('toeic_exams').insertMany(
-          INIT_TOEIC_EXAMS.map((e) => ({
-            ...e,
-            _id: new mongoose.Types.ObjectId(e._id),
-          })),
-        );
-      }
-
-      if (listeningCount === 0) {
-        this.logger.log('📦 Nạp Listening Exercises...');
-        await practiceConn.collection('listening_exercises').insertMany(
-          INIT_LISTENING_EXERCISES.map((l) => ({
-            ...l,
-            created_at: new Date(),
-            updated_at: new Date(),
-          })),
-        );
-      }
-
-      if (speakingCount === 0) {
-        this.logger.log('📦 Nạp Speaking Exercises...');
-        await practiceConn.collection('speaking_exercises').insertMany(
-          INIT_SPEAKING_EXERCISES.map((s) => ({
-            ...s,
-            created_at: new Date(),
-            updated_at: new Date(),
-          })),
-        );
-      }
-
-      if (writingCount === 0) {
-        this.logger.log('📦 Nạp Writing Exercises...');
-        await practiceConn.collection('writing_exercises').insertMany(
-          INIT_WRITING_EXERCISES.map((w) => ({
-            ...w,
-            created_at: new Date(),
-            updated_at: new Date(),
-          })),
-        );
-      }
-
-      this.logger.log('✅ [DatabaseSeeder] Hoàn thành kiểm tra và đồng bộ dữ liệu Microservices.');
+      this.logger.log('✅ [DatabaseSeeder] Hoàn thành kiểm tra và nạp tài khoản / quyền hạn thành công.');
     } finally {
-      await Promise.all([
-        authConn.close(),
-        userConn.close(),
-        vocabConn.close(),
-        examConn.close(),
-        practiceConn.close(),
-      ]);
+      await Promise.all([authConn.close(), userConn.close()]);
     }
   }
 
