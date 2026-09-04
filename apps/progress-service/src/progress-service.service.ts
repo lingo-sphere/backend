@@ -93,6 +93,27 @@ export class ProgressServiceService {
     return courseId;
   }
 
+  private async getCourseCurriculumFromService(courseId: string): Promise<any> {
+    try {
+      let courseHost = this.configService.get<string>('course.host') || '127.0.0.1';
+      let coursePort = this.configService.get<number>('course.port') || 3002;
+
+      const discoveredCourse = await this.discoveryClientService.resolveService('course-service');
+      if (discoveredCourse?.host && discoveredCourse?.port) {
+        courseHost = discoveredCourse.host;
+        coursePort = discoveredCourse.port;
+      }
+
+      const res = await firstValueFrom(
+        this.httpService.get(`http://${courseHost}:${coursePort}/courses/${courseId}/curriculum`, { timeout: 3000 })
+      );
+      return res?.data?.data || res?.data;
+    } catch (err: any) {
+      this.logger.warn(`Could not get course curriculum for [${courseId}]: ${err.message}`);
+      return null;
+    }
+  }
+
   async establishBaseline(userId: string, courseId: string, dto: EstablishBaselineDto) {
     const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
     const { baseline_source, baseline_score, baseline_skills } = dto;
@@ -188,23 +209,35 @@ export class ProgressServiceService {
       await moduleProgress.save();
 
       const nextOrder = moduleProgress.order_index + 1;
-      let nextModule = await this.moduleProgressModel.findOne({
-        user_id: userId,
-        course_id: targetCourseId,
-        order_index: nextOrder,
-      });
-      if (nextModule) {
-        if (nextModule.status === ModuleProgressStatus.LOCKED) {
-          nextModule.status = ModuleProgressStatus.IN_PROGRESS;
-          await nextModule.save();
-        }
-      } else {
-        await this.moduleProgressModel.create({
+      const curriculum = await this.getCourseCurriculumFromService(targetCourseId);
+      const totalModules = curriculum?.total_modules || 3;
+
+      if (nextOrder <= totalModules) {
+        let nextModule = await this.moduleProgressModel.findOne({
           user_id: userId,
           course_id: targetCourseId,
-          module_id: `mod_${targetCourseId}_${nextOrder}`,
           order_index: nextOrder,
-          status: ModuleProgressStatus.IN_PROGRESS,
+        });
+        if (nextModule) {
+          if (nextModule.status === ModuleProgressStatus.LOCKED) {
+            nextModule.status = ModuleProgressStatus.IN_PROGRESS;
+            await nextModule.save();
+          }
+        } else {
+          const matchedMod = curriculum?.curriculum?.find((m: any) => m.order_index === nextOrder);
+          await this.moduleProgressModel.create({
+            user_id: userId,
+            course_id: targetCourseId,
+            module_id: matchedMod?._id?.toString() || `mod_${targetCourseId}_${nextOrder}`,
+            order_index: nextOrder,
+            status: ModuleProgressStatus.IN_PROGRESS,
+          });
+        }
+      } else {
+        await this.moduleProgressModel.deleteMany({
+          user_id: userId,
+          course_id: targetCourseId,
+          order_index: { $gt: totalModules },
         });
       }
 
@@ -360,23 +393,35 @@ export class ProgressServiceService {
     let nextModule: any = null;
     if (isPassed) {
       const nextOrder = moduleProgress.order_index + 1;
-      nextModule = await this.moduleProgressModel.findOne({
-        user_id: userId,
-        course_id: targetCourseId,
-        order_index: nextOrder,
-      });
-      if (nextModule) {
-        if (nextModule.status === ModuleProgressStatus.LOCKED) {
-          nextModule.status = ModuleProgressStatus.IN_PROGRESS;
-          await nextModule.save();
-        }
-      } else {
-        nextModule = await this.moduleProgressModel.create({
+      const curriculum = await this.getCourseCurriculumFromService(targetCourseId);
+      const totalModules = curriculum?.total_modules || 3;
+
+      if (nextOrder <= totalModules) {
+        nextModule = await this.moduleProgressModel.findOne({
           user_id: userId,
           course_id: targetCourseId,
-          module_id: `mod_${targetCourseId}_${nextOrder}`,
           order_index: nextOrder,
-          status: ModuleProgressStatus.IN_PROGRESS,
+        });
+        if (nextModule) {
+          if (nextModule.status === ModuleProgressStatus.LOCKED) {
+            nextModule.status = ModuleProgressStatus.IN_PROGRESS;
+            await nextModule.save();
+          }
+        } else {
+          const matchedMod = curriculum?.curriculum?.find((m: any) => m.order_index === nextOrder);
+          nextModule = await this.moduleProgressModel.create({
+            user_id: userId,
+            course_id: targetCourseId,
+            module_id: matchedMod?._id?.toString() || `mod_${targetCourseId}_${nextOrder}`,
+            order_index: nextOrder,
+            status: ModuleProgressStatus.IN_PROGRESS,
+          });
+        }
+      } else {
+        await this.moduleProgressModel.deleteMany({
+          user_id: userId,
+          course_id: targetCourseId,
+          order_index: { $gt: totalModules },
         });
       }
     }
@@ -423,13 +468,24 @@ export class ProgressServiceService {
     const { score, final_test_attempt_id } = dto;
     let courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
     if (!courseProgress) {
+      const curriculum = await this.getCourseCurriculumFromService(targetCourseId);
+      const totalLessons = curriculum?.total_lessons || 5;
+      const totalModules = curriculum?.total_modules || 3;
       courseProgress = await this.courseProgressModel.create({
         user_id: userId,
         course_id: targetCourseId,
-        total_lessons_count: 1,
-        total_modules_count: 1,
+        total_lessons_count: totalLessons,
+        total_modules_count: totalModules,
+        completed_lessons_count: totalLessons,
+        completed_modules_count: totalModules,
         status: ProgressStatus.IN_PROGRESS,
       });
+    } else {
+      if (courseProgress.total_lessons_count <= 1 || courseProgress.total_modules_count <= 1) {
+        const curriculum = await this.getCourseCurriculumFromService(targetCourseId);
+        if (curriculum?.total_lessons) courseProgress.total_lessons_count = curriculum.total_lessons;
+        if (curriculum?.total_modules) courseProgress.total_modules_count = curriculum.total_modules;
+      }
     }
 
     const prevBestFinal = courseProgress.final_test_score || 0;
@@ -585,12 +641,24 @@ export class ProgressServiceService {
     }
 
     if (isFirstTime) {
-      const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id });
+      let progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
+      if (!progress) {
+        progress = await this.courseProgressModel.findOne({ user_id: userId, course_id });
+      }
       if (progress) {
-        progress.completed_lessons_count += 1;
-        progress.progress_percentage = Math.round(
-          (progress.completed_lessons_count / progress.total_lessons_count) * 100,
-        );
+        if (progress.total_lessons_count <= 1) {
+          const curriculum = await this.getCourseCurriculumFromService(targetCourseId);
+          if (curriculum?.total_lessons) {
+            progress.total_lessons_count = curriculum.total_lessons;
+          }
+        }
+        progress.completed_lessons_count = await this.lessonRecordModel.countDocuments({
+          user_id: userId,
+          course_id: { $in: [targetCourseId, course_id] },
+          is_completed: true,
+        });
+        const totalL = progress.total_lessons_count > 0 ? progress.total_lessons_count : 1;
+        progress.progress_percentage = Math.min(100, Math.round((progress.completed_lessons_count / totalL) * 100));
         progress.last_accessed_at = new Date();
         await progress.save();
       }
@@ -655,6 +723,22 @@ export class ProgressServiceService {
       }
     } catch {}
 
+    const curriculumData = await this.getCourseCurriculumFromService(courseId);
+    const realCurriculumModules = Array.isArray(curriculumData?.curriculum) ? curriculumData.curriculum : [];
+    const realTotalModules = curriculumData?.total_modules || realCurriculumModules.length || 0;
+    const realTotalLessons = curriculumData?.total_lessons || 0;
+
+    if (realTotalModules > 0) {
+      await this.moduleProgressModel.deleteMany({
+        course_id: courseId,
+        order_index: { $gt: realTotalModules },
+      }).catch(() => {});
+    }
+
+    const validModuleProgresses = realTotalModules > 0
+      ? moduleProgresses.filter((m) => !m.order_index || m.order_index <= realTotalModules)
+      : moduleProgresses;
+
     const allUserIds = Array.from(userIdsSet).filter(Boolean);
     const totalStudents = allUserIds.length;
 
@@ -689,14 +773,20 @@ export class ProgressServiceService {
     const students = await Promise.all(
       allUserIds.map(async (uid) => {
         let cp = courseProgresses.find((c) => c.user_id === uid);
-        const userMods = moduleProgresses
+        const userMods = validModuleProgresses
           .filter((m) => m.user_id === uid)
           .sort((a, b) => (a.order_index || 0) - (b.order_index || 0));
         const userLessons = lessonRecords.filter((l) => l.user_id === uid && l.is_completed);
 
         const completedLessonsCount = userLessons.length;
-        const totalLessonsCount = cp?.total_lessons_count || 10;
-        const progressPercentage = cp?.progress_percentage ?? Math.min(100, Math.round((completedLessonsCount / totalLessonsCount) * 100));
+        const totalLessonsCount = realTotalLessons > 0
+          ? realTotalLessons
+          : (cp?.total_lessons_count || Math.max(completedLessonsCount, 1));
+
+        const isCourseCompleted = cp?.status === ProgressStatus.COMPLETED || completedLessonsCount >= totalLessonsCount;
+        const progressPercentage = isCourseCompleted
+          ? 100
+          : Math.min(100, Math.round((completedLessonsCount / totalLessonsCount) * 100));
 
         if (!cp) {
           try {
@@ -704,17 +794,29 @@ export class ProgressServiceService {
               user_id: uid,
               course_id: courseId,
               total_lessons_count: totalLessonsCount,
-              total_modules_count: Math.max(userMods.length, 1),
+              total_modules_count: Math.max(realTotalModules, userMods.length, 1),
               completed_lessons_count: completedLessonsCount,
               completed_modules_count: userMods.filter(m => m.status === 'COMPLETED' || m.status === 'SKIPPED_BY_CHALLENGE').length,
               progress_percentage: progressPercentage,
-              status: progressPercentage >= 100 ? ProgressStatus.COMPLETED : ProgressStatus.IN_PROGRESS,
+              status: isCourseCompleted ? ProgressStatus.COMPLETED : ProgressStatus.IN_PROGRESS,
               baseline_source: BaselineSource.NONE,
               baseline_score: 0,
               is_baseline_established: false,
               growth_chart_data: [],
             });
           } catch {}
+        } else if (
+          cp.total_lessons_count !== totalLessonsCount ||
+          (realTotalModules > 0 && cp.total_modules_count !== realTotalModules) ||
+          cp.progress_percentage > 100 ||
+          (isCourseCompleted && cp.progress_percentage < 100)
+        ) {
+          cp.total_lessons_count = totalLessonsCount;
+          if (realTotalModules > 0) cp.total_modules_count = realTotalModules;
+          cp.completed_lessons_count = completedLessonsCount;
+          cp.progress_percentage = progressPercentage;
+          if (isCourseCompleted) cp.status = ProgressStatus.COMPLETED;
+          cp.save().catch(() => {});
         }
 
         const uProfile = userProfilesMap.get(uid);
@@ -724,7 +826,7 @@ export class ProgressServiceService {
           full_name: uProfile?.full_name,
           email: uProfile?.email,
           avatar_url: uProfile?.avatar_url,
-          status: cp?.status || (progressPercentage >= 100 ? ProgressStatus.COMPLETED : ProgressStatus.IN_PROGRESS),
+          status: cp?.status || (isCourseCompleted ? ProgressStatus.COMPLETED : ProgressStatus.IN_PROGRESS),
           progress_percentage: progressPercentage,
           completed_lessons: completedLessonsCount,
           total_lessons: totalLessonsCount,
@@ -732,15 +834,26 @@ export class ProgressServiceService {
           baseline_source: cp?.baseline_source || 'NONE',
           final_test_score: cp?.final_test_score,
           total_score_growth: cp?.total_score_growth,
-          modules_progress: userMods.map((m) => ({
-            module_id: m.module_id,
-            order_index: m.order_index,
-            status: m.status,
-            challenge_score: m.challenge_score,
-            challenge_taken: m.challenge_taken,
-            is_passed_by_challenge: m.is_passed_by_challenge,
-            post_mini_score: m.post_mini_score,
-          })),
+          modules_progress: userMods.map((m) => {
+            const modInfo = realCurriculumModules.find(
+              (cm: any) => cm._id?.toString() === m.module_id || cm.order_index === m.order_index
+            );
+            const challengeScore = typeof m.challenge_score === 'number' ? m.challenge_score : -1;
+            const postMiniScore = typeof m.post_mini_score === 'number' ? m.post_mini_score : -1;
+            const maxScore = Math.max(challengeScore, postMiniScore);
+
+            return {
+              module_id: m.module_id,
+              title: modInfo?.title || `Chương ${m.order_index || 1}`,
+              order_index: m.order_index,
+              status: m.status,
+              challenge_score: m.challenge_score,
+              challenge_taken: m.challenge_taken,
+              is_passed_by_challenge: m.is_passed_by_challenge,
+              post_mini_score: m.post_mini_score,
+              best_score: maxScore >= 0 ? maxScore : undefined,
+            };
+          }),
           growth_chart_data: cp?.growth_chart_data || [],
           last_accessed_at: cp?.last_accessed_at || new Date(),
           created_at: cp?.created_at || new Date(),
