@@ -56,6 +56,9 @@ export class CourseModule {
   @Prop({ default: 80 })
   challenge_passing_score: number;
 
+  @Prop({ default: 15 })
+  challenge_duration_minutes: number;
+
   @Prop({ type: [ModuleTestQuestion], default: [] })
   challenge_questions: ModuleTestQuestion[];
 

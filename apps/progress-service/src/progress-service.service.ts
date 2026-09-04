@@ -155,9 +155,11 @@ export class ProgressServiceService {
       moduleProgress.order_index = orderIdx;
     }
 
-    if (moduleProgress.challenge_taken && moduleProgress.is_passed_by_challenge) {
-      throw new BadRequestException('Bạn đã vượt cấp thành công bài Challenge Test của chương này rồi.');
-    }
+    const wasAlreadyPassed = Boolean(
+      moduleProgress.is_passed_by_challenge ||
+      moduleProgress.status === ModuleProgressStatus.COMPLETED ||
+      moduleProgress.status === ModuleProgressStatus.SKIPPED_BY_CHALLENGE
+    );
 
     const minPassingScore = passing_score !== undefined ? passing_score : 80;
     const isPassed = score >= minPassingScore;
@@ -165,7 +167,9 @@ export class ProgressServiceService {
     moduleProgress.challenge_attempt_id = attemptId;
     moduleProgress.challenge_score = Math.max(moduleProgress.challenge_score || 0, score);
     moduleProgress.challenge_taken = true;
-    moduleProgress.is_passed_by_challenge = isPassed;
+    if (isPassed || wasAlreadyPassed) {
+      moduleProgress.is_passed_by_challenge = true;
+    }
 
     const challengeAttempt = {
       attempt_id: attemptId,
@@ -179,8 +183,8 @@ export class ProgressServiceService {
     moduleProgress.attempts = [...(moduleProgress.attempts || []), challengeAttempt];
 
     if (isPassed) {
-      moduleProgress.status = ModuleProgressStatus.SKIPPED_BY_CHALLENGE;
-      moduleProgress.completed_at = new Date();
+      moduleProgress.status = ModuleProgressStatus.COMPLETED;
+      moduleProgress.completed_at = moduleProgress.completed_at || new Date();
       await moduleProgress.save();
 
       const nextOrder = moduleProgress.order_index + 1;
@@ -190,8 +194,10 @@ export class ProgressServiceService {
         order_index: nextOrder,
       });
       if (nextModule) {
-        nextModule.status = ModuleProgressStatus.IN_PROGRESS;
-        await nextModule.save();
+        if (nextModule.status === ModuleProgressStatus.LOCKED) {
+          nextModule.status = ModuleProgressStatus.IN_PROGRESS;
+          await nextModule.save();
+        }
       } else {
         await this.moduleProgressModel.create({
           user_id: userId,
@@ -203,7 +209,7 @@ export class ProgressServiceService {
       }
 
       const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
-      if (courseProgress) {
+      if (courseProgress && !wasAlreadyPassed) {
         courseProgress.completed_modules_count += 1;
         courseProgress.last_accessed_at = new Date();
         await courseProgress.save();
@@ -214,11 +220,11 @@ export class ProgressServiceService {
         user_id: userId,
         course_id: targetCourseId,
         module_id: moduleId,
-        xp_earned: 50,
+        xp_earned: wasAlreadyPassed ? 10 : 50,
         timestamp: new Date().toISOString(),
       });
 
-      this.logger.log(`⚡ Học viên [${userId}] đã pass Challenge Test Chương [${moduleId}] với ${score} điểm -> Nhảy cóc chương thành công!`);
+      this.logger.log(`⚡ Học viên [${userId}] đã pass Challenge Test Chương [${moduleId}] với ${score} điểm (yêu cầu ${minPassingScore}%) -> Mở khóa chương tiếp theo thành công!`);
 
       return {
         is_passed: true,
@@ -227,30 +233,16 @@ export class ProgressServiceService {
         passing_score: minPassingScore,
         status: moduleProgress.status,
         attempts: moduleProgress.attempts || [],
-        message: 'Chúc mừng! Bạn đã vượt qua bài Challenge Test và mở khóa chương tiếp theo!',
+        message: 'Chúc mừng! Bạn đã vượt qua bài Test Thử Thách và mở khóa chương tiếp theo!',
       };
     } else {
-      moduleProgress.status = ModuleProgressStatus.IN_PROGRESS;
+      if (!wasAlreadyPassed) {
+        moduleProgress.status = ModuleProgressStatus.IN_PROGRESS;
+      }
       await moduleProgress.save();
 
-      const nextOrder = moduleProgress.order_index + 1;
-      let nextModule = await this.moduleProgressModel.findOne({
-        user_id: userId,
-        course_id: targetCourseId,
-        order_index: nextOrder,
-      });
-      if (nextModule) {
-        nextModule.status = ModuleProgressStatus.IN_PROGRESS;
-        await nextModule.save();
-      } else {
-        await this.moduleProgressModel.create({
-          user_id: userId,
-          course_id: targetCourseId,
-          module_id: `mod_${targetCourseId}_${nextOrder}`,
-          order_index: nextOrder,
-          status: ModuleProgressStatus.IN_PROGRESS,
-        });
-      }
+      // DO NOT unlock nextModule! nextModule remains LOCKED.
+      this.logger.log(`⚠️ Học viên [${userId}] làm bài Challenge Test Chương [${moduleId}] chưa đạt: ${score} điểm (yêu cầu ${minPassingScore}%) -> Chương sau vẫn bị khóa.`);
 
       return {
         is_passed: false,
@@ -259,7 +251,7 @@ export class ProgressServiceService {
         passing_score: minPassingScore,
         status: moduleProgress.status,
         attempts: moduleProgress.attempts || [],
-        message: 'Bạn đã hoàn thành bài thử thách và mở khóa chương tiếp theo!',
+        message: `Bạn đạt ${score}/${minPassingScore} điểm. Cần tối thiểu ${minPassingScore}% để vượt qua chương này và mở khóa chương tiếp theo. Vui lòng xem lại kiến thức và thử sức lại nhé!`,
       };
     }
   }
@@ -292,13 +284,16 @@ export class ProgressServiceService {
       moduleProgress.order_index = orderIdx;
     }
 
+    const isPassed = score >= 80;
     const previousBest = moduleProgress.post_mini_score || 0;
     const effectiveScore = Math.max(previousBest, score);
 
     moduleProgress.post_mini_attempt_id = attemptId;
     moduleProgress.post_mini_score = effectiveScore;
-    moduleProgress.status = ModuleProgressStatus.COMPLETED;
-    moduleProgress.completed_at = new Date();
+    if (isPassed) {
+      moduleProgress.status = ModuleProgressStatus.COMPLETED;
+      moduleProgress.completed_at = moduleProgress.completed_at || new Date();
+    }
 
     const postMiniAttempt = {
       attempt_id: attemptId,
@@ -306,7 +301,7 @@ export class ProgressServiceService {
       score,
       correct_count: dto.correct_count || 0,
       total_questions: dto.total_questions || 0,
-      is_passed: score >= 70,
+      is_passed: isPassed,
       submitted_at: new Date(),
     };
     moduleProgress.attempts = [...(moduleProgress.attempts || []), postMiniAttempt];
@@ -362,23 +357,28 @@ export class ProgressServiceService {
 
     await moduleProgress.save();
 
-    const nextOrder = moduleProgress.order_index + 1;
-    let nextModule = await this.moduleProgressModel.findOne({
-      user_id: userId,
-      course_id: targetCourseId,
-      order_index: nextOrder,
-    });
-    if (nextModule) {
-      nextModule.status = ModuleProgressStatus.IN_PROGRESS;
-      await nextModule.save();
-    } else {
-      nextModule = await this.moduleProgressModel.create({
+    let nextModule: any = null;
+    if (isPassed) {
+      const nextOrder = moduleProgress.order_index + 1;
+      nextModule = await this.moduleProgressModel.findOne({
         user_id: userId,
         course_id: targetCourseId,
-        module_id: `mod_${targetCourseId}_${nextOrder}`,
         order_index: nextOrder,
-        status: ModuleProgressStatus.IN_PROGRESS,
       });
+      if (nextModule) {
+        if (nextModule.status === ModuleProgressStatus.LOCKED) {
+          nextModule.status = ModuleProgressStatus.IN_PROGRESS;
+          await nextModule.save();
+        }
+      } else {
+        nextModule = await this.moduleProgressModel.create({
+          user_id: userId,
+          course_id: targetCourseId,
+          module_id: `mod_${targetCourseId}_${nextOrder}`,
+          order_index: nextOrder,
+          status: ModuleProgressStatus.IN_PROGRESS,
+        });
+      }
     }
 
     if (courseProgress) {
