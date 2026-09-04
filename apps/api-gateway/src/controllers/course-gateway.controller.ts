@@ -237,13 +237,19 @@ export class CourseGatewayController {
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    const userPayload = user as unknown as Record<string, unknown>;
     const customHeaders = {
       ...headers,
       ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
       ...(user?.email ? { 'x-user-email': user.email } : {}),
       ...(user?.role ? { 'x-user-role': user.role } : {}),
     };
-    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/${courseId}/qna`, body, customHeaders);
+    const bodyWithAuthor = {
+      ...body,
+      author_name: body.author_name || userPayload?.full_name || userPayload?.name || user?.email?.split('@')[0] || 'Học viên',
+      author_avatar: body.author_avatar || userPayload?.avatar || userPayload?.avatar_url || '',
+    };
+    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/${courseId}/qna`, bodyWithAuthor, customHeaders);
   }
 
   @Public()
@@ -266,13 +272,19 @@ export class CourseGatewayController {
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    const userPayload = user as unknown as Record<string, unknown>;
     const customHeaders = {
       ...headers,
       ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
       ...(user?.email ? { 'x-user-email': user.email } : {}),
       ...(user?.role ? { 'x-user-role': user.role } : {}),
     };
-    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/qna/${qnaId}/answers`, body, customHeaders);
+    const bodyWithAuthor = {
+      ...body,
+      author: body.author || userPayload?.full_name || userPayload?.name || (user?.role === 'INSTRUCTOR' ? 'Giảng viên' : 'Quản trị viên'),
+      author_avatar: body.author_avatar || userPayload?.avatar || userPayload?.avatar_url || '',
+    };
+    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/qna/${qnaId}/answers`, bodyWithAuthor, customHeaders);
   }
 
   @ResponseMessage('Upvote câu hỏi Q&A thành công')
