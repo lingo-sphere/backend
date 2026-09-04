@@ -235,12 +235,6 @@ export class MediaServiceService implements OnApplicationBootstrap {
       await this.updateUserQuotaUsage(userId, file.size, 1);
     }
 
-    if (file.mimetype.startsWith('video/')) {
-      const mediaId = mediaDoc._id.toString();
-      const baseKeyWithoutExt = storageKey.replace(/\.[^/.]+$/, '');
-      this.runBackgroundVideoTranscoding(mediaId, file.buffer, baseKeyWithoutExt);
-    }
-
     return {
       id: mediaDoc._id,
       filename: mediaDoc.filename,
@@ -252,47 +246,6 @@ export class MediaServiceService implements OnApplicationBootstrap {
       file_size_bytes: mediaDoc.file_size_bytes,
       media_owner_type: mediaDoc.media_owner_type,
     };
-  }
-
-  private async runBackgroundVideoTranscoding(
-    mediaId: string,
-    fileBuffer: Buffer,
-    baseStorageKey: string,
-  ): Promise<void> {
-    try {
-      this.logger.log(`[VideoTranscode Background] Bắt đầu xử lý đa độ phân giải cho Media ID: ${mediaId}`);
-      const renditions = await this.videoTranscoderService.transcodeAllProfiles(fileBuffer);
-      const updatedQualities: Record<string, string> = {};
-
-      for (const rendition of renditions) {
-        const renditionKey = `${baseStorageKey}_${rendition.quality}.mp4`;
-        await this.s3Client.send(
-          new PutObjectCommand({
-            Bucket: this.bucketName,
-            Key: renditionKey,
-            Body: rendition.buffer,
-            ContentType: 'video/mp4',
-          }),
-        );
-        updatedQualities[rendition.quality] = `${this.publicUrl}/${renditionKey}`;
-      }
-
-      if (Object.keys(updatedQualities).length > 0) {
-        await this.mediaFileModel.findByIdAndUpdate(mediaId, {
-          $set: {
-            [`qualities.720p`]: updatedQualities['720p'],
-            [`qualities.480p`]: updatedQualities['480p'],
-            [`qualities.360p`]: updatedQualities['360p'],
-          },
-        });
-        this.logger.log(
-          `[VideoTranscode Background] Hoàn thành nén thành công Media ID: ${mediaId} (${Object.keys(updatedQualities).join(', ')})`,
-        );
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.logger.error(`[VideoTranscode Background Error] Media ID: ${mediaId}, Lỗi: ${msg}`);
-    }
   }
 
   async getPresignedUploadUrl(dto: PresignedUploadDto, userId?: string) {
