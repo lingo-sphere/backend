@@ -473,6 +473,11 @@ export class CourseService {
             if (k) newMediaKeys.add(k);
           });
         }
+        const modAudio = (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || (modData.audio_url as string);
+        if (modAudio) {
+          const k = extractR2StorageKey(modAudio);
+          if (k) newMediaKeys.add(k);
+        }
         const lessonsPayload = modData.lessons as Array<Record<string, unknown>> | undefined;
         if (Array.isArray(lessonsPayload)) {
           for (const lesData of lessonsPayload) {
@@ -510,6 +515,11 @@ export class CourseService {
             const k = extractR2StorageKey(q?.media_url);
             if (k && !newMediaKeys.has(k)) obsoleteMediaKeys.push(k);
           });
+        }
+        const oldModAudio = mod.test_audio_url || mod.challenge_audio_url || mod.audio_url;
+        if (oldModAudio) {
+          const k = extractR2StorageKey(oldModAudio);
+          if (k && !newMediaKeys.has(k)) obsoleteMediaKeys.push(k);
         }
       }
 
