@@ -118,6 +118,9 @@ export class Course {
   @Prop({ type: [ModuleTestQuestionSchema], default: [] })
   final_test_questions?: ModuleTestQuestion[];
 
+  @Prop({ required: false })
+  final_test_audio_url?: string;
+
   @Prop({ default: false })
   isDeleted?: boolean;
 

@@ -71,6 +71,15 @@ export class CourseModule {
   @Prop({ type: [ModuleTestQuestion], default: [] })
   post_mini_questions: ModuleTestQuestion[];
 
+  @Prop({ required: false })
+  test_audio_url?: string;
+
+  @Prop({ required: false })
+  challenge_audio_url?: string;
+
+  @Prop({ required: false })
+  audio_url?: string;
+
   @Prop({ default: false })
   isDeleted?: boolean;
 

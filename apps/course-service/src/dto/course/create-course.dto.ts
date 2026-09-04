@@ -72,6 +72,10 @@ export class CreateCourseDto {
   @IsOptional()
   final_test_questions?: Array<Record<string, unknown>>;
 
+  @IsString({ message: 'URL audio bài thi cuối khóa phải là chuỗi' })
+  @IsOptional()
+  final_test_audio_url?: string;
+
   @IsOptional()
   is_published?: boolean;
 

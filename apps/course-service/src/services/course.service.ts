@@ -142,6 +142,9 @@ export class CourseService {
           post_mini_test_exam_id: modData.post_mini_test_exam_id ? String(modData.post_mini_test_exam_id) : undefined,
           post_mini_passing_score: typeof modData.post_mini_passing_score === 'number' ? modData.post_mini_passing_score : 60,
           post_mini_questions: Array.isArray(modData.post_mini_questions) ? modData.post_mini_questions : [],
+          test_audio_url: (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || (modData.audio_url as string) || undefined,
+          challenge_audio_url: (modData.challenge_audio_url as string) || (modData.test_audio_url as string) || (modData.audio_url as string) || undefined,
+          audio_url: (modData.audio_url as string) || (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || undefined,
         });
 
         const lessonsPayload = modData.lessons as Array<Record<string, unknown>> | undefined;
@@ -372,6 +375,7 @@ export class CourseService {
     } = dto;
     const final_test_questions = (dto as Record<string, unknown>).final_test_questions;
     const final_test_passing_score = (dto as Record<string, unknown>).final_test_passing_score;
+    const final_test_audio_url = (dto as Record<string, unknown>).final_test_audio_url;
     const courseId = course._id.toString();
 
     if (discount_price !== undefined && discount_price !== null && Number(discount_price) > 0) {
@@ -398,6 +402,22 @@ export class CourseService {
       }
     }
 
+    if (typeof final_test_audio_url === 'string' && final_test_audio_url) {
+      const newAudioKey = extractR2StorageKey(final_test_audio_url);
+      if (newAudioKey) newMediaKeys.add(newAudioKey);
+    }
+
+    if (
+      final_test_audio_url !== undefined &&
+      course.final_test_audio_url &&
+      course.final_test_audio_url !== final_test_audio_url
+    ) {
+      const oldAudioKey = extractR2StorageKey(course.final_test_audio_url);
+      if (oldAudioKey && !newMediaKeys.has(oldAudioKey)) {
+        obsoleteMediaKeys.push(oldAudioKey);
+      }
+    }
+
     let finalSlug = slug;
     if (slug && slug !== course.slug) {
       finalSlug = await this.generateUniqueSlug(slug, courseId);
@@ -420,6 +440,7 @@ export class CourseService {
           pre_test_exam_id,
           final_test_exam_id,
           final_test_passing_score: typeof final_test_passing_score === 'number' ? final_test_passing_score : 70,
+          ...(typeof final_test_audio_url === 'string' ? { final_test_audio_url } : {}),
           ...(typeof is_published === 'boolean'
             ? {
                 is_published,
@@ -510,6 +531,9 @@ export class CourseService {
           post_mini_test_exam_id: modData.post_mini_test_exam_id,
           post_mini_passing_score: typeof modData.post_mini_passing_score === 'number' ? modData.post_mini_passing_score : 60,
           post_mini_questions: Array.isArray(modData.post_mini_questions) ? modData.post_mini_questions : [],
+          test_audio_url: (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || (modData.audio_url as string) || undefined,
+          challenge_audio_url: (modData.challenge_audio_url as string) || (modData.test_audio_url as string) || (modData.audio_url as string) || undefined,
+          audio_url: (modData.audio_url as string) || (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || undefined,
         });
 
         const lessonsPayload = modData.lessons as Array<Record<string, unknown>> | undefined;
@@ -606,6 +630,7 @@ export class CourseService {
     };
 
     addKey(course.thumbnail_url);
+    if (course.final_test_audio_url) addKey(course.final_test_audio_url);
 
     if (Array.isArray(course.final_test_questions)) {
       course.final_test_questions.forEach((q) => {
@@ -614,6 +639,9 @@ export class CourseService {
     }
 
     for (const mod of modules) {
+      if (mod.test_audio_url) addKey(mod.test_audio_url);
+      if (mod.challenge_audio_url) addKey(mod.challenge_audio_url);
+      if (mod.audio_url) addKey(mod.audio_url);
       if (Array.isArray(mod.challenge_questions)) {
         mod.challenge_questions.forEach((q) => {
           if (q?.media_url) addKey(q.media_url);
