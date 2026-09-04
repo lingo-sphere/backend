@@ -140,14 +140,18 @@
         </div>
 
         <% if (locals.verification_url) { %>
-        <p style="font-size: 14px; font-weight: 700; color: #374151; margin: 15px 0 10px 0;">Cách 2: Bấm nút kích hoạt trực tiếp</p>
-        <div>
-          <a href="<%= verification_url %>" target="_blank" class="btn-verify">Kích Hoạt Tài Khoản Ngay</a>
+        <p style="font-size: 14px; font-weight: 700; color: #374151; margin: 20px 0 10px 0;">Cách 2: Bấm nút kích hoạt trực tiếp</p>
+        <div style="margin: 15px 0 20px 0;">
+          <a href="<%= verification_url %>" target="_blank" class="btn-verify" style="display: inline-block; background: #2563eb; background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%); color: #ffffff !important; text-decoration: none; font-weight: 700; font-size: 15px; padding: 14px 32px; border-radius: 10px; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25); text-align: center;">Kích Hoạt Tài Khoản Ngay</a>
+        </div>
+        <div style="font-size: 12px; color: #6b7280; margin-bottom: 20px; word-break: break-all; line-height: 1.5; background: #f8fafc; padding: 10px 14px; border-radius: 8px; border: 1px solid #e2e8f0;">
+          Nếu không bấm được nút trên, hãy sao chép và dán liên kết sau vào trình duyệt:<br/>
+          <a href="<%= verification_url %>" target="_blank" style="color: #2563eb; text-decoration: underline;"><%= verification_url %></a>
         </div>
         <% } %>
 
-        <div>
-          <span class="timer-warning">⏱️ Mã và liên kết có hiệu lực trong vòng <%= expire_minutes || 5 %> phút</span>
+        <div style="margin-top: 15px;">
+          <span class="timer-warning" style="display: inline-flex; align-items: center; background-color: #fef2f2; color: #dc2626; font-size: 13px; font-weight: 600; padding: 8px 16px; border-radius: 20px;">⏱️ Mã và liên kết có hiệu lực trong vòng <%= expire_minutes || 15 %> phút</span>
         </div>
 
         <div class="text" style="font-size: 13px; color: #6b7280; margin-top: 15px;">

@@ -169,8 +169,8 @@ export class AuthServiceService {
     const { email, full_name, password_hash, role } = data;
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
     const token = uuidv4();
-    const frontendUrl = this.configService.getOrThrow<string>('frontendUrl');
-    const verificationUrl = `${frontendUrl}/verify-email?token=${token}&email=${encodeURIComponent(email)}`;
+    const frontendUrl = this.configService.get<string>('frontendUrl') || process.env.FRONTEND_URL || 'http://localhost:5174';
+    const verificationUrl = `${frontendUrl.replace(/\/$/, '')}/verify-email?token=${token}&email=${encodeURIComponent(email)}`;
 
     const pendingData: PendingRegistrationData = {
       email,
@@ -182,14 +182,14 @@ export class AuthServiceService {
     };
 
     await Promise.all([
-      this.redisService.set(`register_pending:${email}`, JSON.stringify(pendingData), 300),
+      this.redisService.set(`register_pending:${email}`, JSON.stringify(pendingData), 900),
       this.redisService.set(`register_token:${token}`, email, 900),
       this.outboxService.createEvent('notification_queue', 'OTP_VERIFICATION', {
         event: 'OTP_VERIFICATION',
         email,
         full_name,
         otp,
-        expire_minutes: 5,
+        expire_minutes: 15,
         verification_url: verificationUrl,
         timestamp: new Date().toISOString(),
       }),
@@ -198,7 +198,7 @@ export class AuthServiceService {
     return {
       message: 'Mã OTP và liên kết kích hoạt đã được gửi tới email của bạn. Vui lòng kiểm tra hộp thư.',
       email,
-      expire_minutes: 5,
+      expire_minutes: 15,
     };
   }
 
@@ -302,7 +302,7 @@ export class AuthServiceService {
       }
     }
 
-     await this.authRefreshTokenModel.updateMany(
+    await this.authRefreshTokenModel.updateMany(
       { account_id: account._id.toString(), is_revoked: false },
       { $set: { is_revoked: true } },
     );
