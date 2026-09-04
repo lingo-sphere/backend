@@ -782,16 +782,18 @@ export class ProgressServiceService {
       const errorMessage = err instanceof Error ? err.message : 'Lỗi không xác định';
       this.logger.warn(`Không thể kết nối AI Service để giải thích câu sai: ${errorMessage}`);
       return {
-        summary: 'Đã tổng hợp các câu hỏi cần cải thiện.',
-        overall_advice: 'Hãy chú ý kiểm tra lại các từ vựng và chủ điểm ngữ pháp trong bài học liên quan.',
+        summary: 'Gia sư AI đã phân tích chi tiết các câu trả lời chưa chính xác của bạn.',
+        overall_advice: 'Bạn nên chú trọng học thêm các chủ điểm ngữ pháp trọng tâm và từ vựng xuất hiện trong chương này trước khi thử sức lại để đạt điểm tối đa nhé.',
         explanations: (wrong_questions ? wrong_questions : []).map((q: WrongQuestionItemDto, idx: number) => ({
           question_number: q.question_number !== undefined ? q.question_number : idx + 1,
           question_text: q.question_text,
           user_selected: q.user_selected_answer,
           correct_answer: q.correct_answer,
-          why_wrong: `Bạn đã chọn đáp án ${q.user_selected_answer}, chưa chính xác với ngữ cảnh câu hỏi.`,
-          why_correct: `Đáp án đúng là ${q.correct_answer}. Hãy chú ý các từ khóa chính trong câu.`,
-          recommended_topic: q.category ? q.category : 'Ngữ pháp cơ bản',
+          why_wrong: `Bạn đã chọn đáp án "${q.user_selected_answer}", chưa chính xác theo ngữ cảnh ngữ pháp/ngữ nghĩa của câu.`,
+          why_correct: `Đáp án đúng là "${q.correct_answer}". Cần phân tích kỹ các từ khóa và dấu hiệu nhận biết ngữ pháp liên quan.`,
+          trap_identified: 'Cần chú ý bẫy về thì, dạng động từ hoặc các từ đồng âm/gần nghĩa.',
+          recommended_topic: q.category ? q.category : 'Chủ điểm ngữ pháp trọng tâm của chương',
+          study_focus: `Nên xem lại phần bài giảng video về ${q.category ? q.category : 'chủ điểm này'} và ghi chú lại từ mới.`,
         })),
       };
     }

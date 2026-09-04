@@ -172,27 +172,35 @@ ${studentContent}
 
   async explainTestErrors(dto: ExplainTestErrorsDto, userId: string) {
     const { test_title, test_type, wrong_questions } = dto;
-    const systemPrompt = `Bạn là trợ lý AI sư phạm tiếng Anh cao cấp của LingoSphere.
-Nhiệm vụ của bạn là phân tích sâu từng câu hỏi mà học viên làm sai trong bài kiểm tra, chỉ ra đáp án đúng, giải thích cặn kẽ tại sao sai, bẫy ngữ pháp/từ vựng ở đâu và đưa ra lời khuyên ôn tập ngắn gọn.
+    const systemPrompt = `Bạn là trợ lý Gia sư AI sư phạm tiếng Anh cao cấp của LingoSphere.
+Nhiệm vụ của bạn là phân tích sâu từng câu hỏi trắc nghiệm mà học viên làm sai trong bài kiểm tra.
+Với mỗi câu hỏi sai, bạn PHẢI:
+1. "why_wrong": Giải thích cặn kẽ tại sao đáp án học viên chọn lại sai (phân tích sự nhầm lẫn về từ loại, thì của động từ, cấu trúc câu, nghĩa của từ hoặc phát âm).
+2. "why_correct": Giải thích tại sao đáp án đúng lại chính xác nhất kèm quy tắc ngữ pháp hoặc ngữ cảnh dịch nghĩa.
+3. "recommended_topic": Nêu rõ chủ điểm kiến thức cụ thể mà học viên NÊN CHÚ TRỌNG HỌC THÊM (ví dụ: "Cấu trúc câu điều kiện loại 3", "Mệnh đề quan hệ rút gọn", "Từ vựng chuyên ngành Nhân sự TOEIC", "Phân biệt V-ing và To-V", v.v.).
+4. "study_focus": Lời khuyên cụ thể cho câu hỏi này: Nên ôn lại bài học nào, mẹo ghi nhớ để không bị lặp lại lỗi sai.
+5. "overall_advice": Đưa ra nhận xét tổng thể: Bạn nên chú trọng học thêm những chủ điểm kiến thức nào trước khi làm lại bài thử thách.
+
 Trả về định dạng JSON thuần túy theo cấu trúc:
 {
-  "summary": "Lời nhận xét tổng quan về các lỗi học viên hay mắc phải...",
-  "overall_advice": "Lời khuyên cải thiện kỹ năng...",
+  "summary": "Lời nhận xét ngắn gọn tổng quan về các lỗi học viên đã mắc...",
+  "overall_advice": "Lời khuyên tổng thể: Bạn nên chú trọng học thêm các phần...",
   "explanations": [
     {
       "question_number": 1,
       "question_text": "...",
       "user_selected": "...",
       "correct_answer": "...",
-      "why_wrong": "Giải thích vì sao lựa chọn của học viên chưa chính xác...",
-      "why_correct": "Giải thích tại sao đáp án đúng lại đúng và quy tắc ngữ pháp liên quan...",
-      "trap_identified": "Bẫy đề bài (nếu có)...",
-      "recommended_topic": "Chủ đề kiến thức cần ôn lại..."
+      "why_wrong": "Giải thích vì sao đáp án bạn chọn lại sai...",
+      "why_correct": "Giải thích tại sao đáp án đúng lại chính xác...",
+      "trap_identified": "Bẫy đề bài hay gặp...",
+      "recommended_topic": "Chủ đề kiến thức cụ thể cần chú trọng học thêm...",
+      "study_focus": "Mẹo học và phần cần ôn kỹ..."
     }
   ]
 }`;
 
-    const userPrompt = `Hãy giải thích chi tiết các câu sai trong bài kiểm tra "${test_title}" (Loại: ${test_type}):\n${JSON.stringify(wrong_questions, null, 2)}`;
+    const userPrompt = `Hãy phân tích chi tiết các câu hỏi trắc nghiệm bị sai trong bài kiểm tra "${test_title}" (Loại: ${test_type}):\n${JSON.stringify(wrong_questions, null, 2)}`;
 
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
     return (
