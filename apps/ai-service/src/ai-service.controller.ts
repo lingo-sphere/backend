@@ -41,6 +41,11 @@ export class AiServiceController {
     return this.quotaService.getUserQuotaStatus(userId);
   }
 
+  @Get('analytics/metrics')
+  async getAnalyticsMetrics() {
+    return this.aiServiceService.getAnalyticsMetrics();
+  }
+
   @Post('generate')
   async generate(@Body() dto: GenerateAiDto) {
     return this.aiServiceService.generateRawText(dto.prompt);

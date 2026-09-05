@@ -20,6 +20,13 @@ export class AiGatewayController {
   }
 
   @Public()
+  @ResponseMessage('Lấy thống kê chỉ số mô hình AI toàn sàn thành công')
+  @Get('analytics/metrics')
+  async getAiAnalyticsMetrics(@Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('ai', 'GET', '/ai/analytics/metrics', undefined, headers);
+  }
+
+  @Public()
   @ResponseMessage('Trò chuyện với Gia sư AI thành công')
   @Post('chat')
   async chatWithAi(

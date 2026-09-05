@@ -61,6 +61,11 @@ export class ExamServiceController {
     return this.examServiceService.addQuestionsToExam(id, dto);
   }
 
+  @Get('analytics/overview')
+  async getAnalyticsOverview() {
+    return this.examServiceService.getAnalyticsOverview();
+  }
+
   @Get(':id')
   async getExamById(@Param('id') id: string) {
     return this.examServiceService.getExamById(id);

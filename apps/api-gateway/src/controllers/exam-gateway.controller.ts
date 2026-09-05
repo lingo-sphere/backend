@@ -58,6 +58,13 @@ export class ExamGatewayController {
   }
 
   @Public()
+  @ResponseMessage('Lấy thống kê TOEIC toàn nền tảng thành công')
+  @Get('analytics/overview')
+  async getExamAnalyticsOverview(@Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('exam', 'GET', '/exams/analytics/overview', undefined, headers);
+  }
+
+  @Public()
   @ResponseMessage('Lấy chi tiết đề thi thành công')
   @Get(':id')
   async getExamById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
