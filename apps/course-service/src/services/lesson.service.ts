@@ -72,6 +72,21 @@ export class LessonService {
   }
 
   @ValidateObjectId()
+  async updateModule(moduleId: string, dto: Record<string, unknown>) {
+    const module = await this.courseModuleModel.findByIdAndUpdate(
+      moduleId,
+      { $set: dto },
+      { new: true },
+    );
+    if (!module) {
+      throw new NotFoundException(`Không tìm thấy chương học cho ID: ${moduleId}`);
+    }
+    await this.redisService.del(`course:curriculum:${module.course_id}`);
+    return module;
+  }
+
+
+  @ValidateObjectId()
   async deleteModule(moduleId: string) {
     const module = await this.courseModuleModel.findById(moduleId);
     if (!module) {

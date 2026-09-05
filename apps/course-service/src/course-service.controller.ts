@@ -287,6 +287,15 @@ export class CourseServiceController {
     return this.courseServiceService.deleteModule(moduleId);
   }
 
+  @Put('modules/:moduleId')
+  async updateModule(
+    @Param('moduleId') moduleId: string,
+    @Body() dto: Record<string, unknown>,
+  ) {
+    return this.courseServiceService.updateModule(moduleId, dto);
+  }
+
+
   @Post(':courseId/modules/:moduleId/lessons')
   async createLesson(
     @Param('courseId') courseId: string,

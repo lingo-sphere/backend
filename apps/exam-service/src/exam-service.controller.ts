@@ -31,8 +31,9 @@ export class ExamServiceController {
     @Query('isOfficial') isOfficial?: boolean,
     @Query('isSystemPlacement') isSystemPlacement?: boolean,
     @Query('skillsEnabled') skillsEnabled?: string,
+    @Query('isPublished') isPublished?: string,
   ) {
-    return this.examServiceService.getAllExams(category, examType, releaseYear, isOfficial, isSystemPlacement, skillsEnabled);
+    return this.examServiceService.getAllExams(category, examType, releaseYear, isOfficial, isSystemPlacement, skillsEnabled, isPublished);
   }
 
   @Get('parts')

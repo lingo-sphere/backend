@@ -87,6 +87,11 @@ export class CourseServiceService {
     return this.lessonService.deleteModule(moduleId);
   }
 
+  updateModule(moduleId: string, dto: Record<string, unknown>) {
+    return this.lessonService.updateModule(moduleId, dto);
+  }
+
+
   createLesson(courseId: string, moduleId: string, dto: CreateLessonDto) {
     return this.lessonService.createLesson(courseId, moduleId, dto);
   }

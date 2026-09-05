@@ -454,6 +454,13 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/modules/${moduleId}`, undefined, headers);
   }
 
+  @ResponseMessage('Cập nhật chương học thành công')
+  @Put('modules/:moduleId')
+  async updateModule(@Param('moduleId') moduleId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('course', 'PUT', `/courses/modules/${moduleId}`, body, headers);
+  }
+
+
   @ResponseMessage('Tạo bài học/video bài giảng mới thành công')
   @Post(':courseId/modules/:moduleId/lessons')
   async createLesson(

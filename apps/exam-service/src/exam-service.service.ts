@@ -70,16 +70,21 @@ export class ExamServiceService {
     });
   }
 
-  async getAllExams(category?: string, examType?: string, releaseYear?: number, isOfficial?: boolean, isSystemPlacement?: boolean, skillsEnabled?: string) {
-    const filter: Record<string, unknown> = { is_published: true };
+  async getAllExams(category?: string, examType?: string, releaseYear?: number, isOfficial?: boolean, isSystemPlacement?: boolean, skillsEnabled?: string, isPublished?: string) {
+    const filter: Record<string, unknown> = {};
     if (category) filter.category = category;
     if (examType) filter.exam_type = examType;
     if (releaseYear) filter.release_year = Number(releaseYear);
     if (isOfficial !== undefined) filter.is_official = String(isOfficial) === 'true';
     if (isSystemPlacement !== undefined) filter.is_system_placement = String(isSystemPlacement) === 'true';
     if (skillsEnabled) filter.skills_enabled = skillsEnabled;
+    if (isPublished === 'true') {
+      filter.is_published = true;
+    } else if (isPublished === 'false') {
+      filter.is_published = false;
+    }
 
-    return this.examModel.find(filter).sort({ release_year: -1, code: 1 }).exec();
+    return this.examModel.find(filter).sort({ is_system_placement: -1, release_year: -1, code: 1, created_at: -1 }).exec();
   }
 
   @ValidateObjectId()
