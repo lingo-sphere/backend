@@ -58,6 +58,22 @@ export class ExamServiceService {
       throw new ConflictException(`Mã đề thi "${code}" đã tồn tại.`);
     }
 
+    const isPublished = dto.is_published !== undefined ? dto.is_published : true;
+    if (dto.is_system_placement && isPublished) {
+      const skills = dto.skills_enabled === 'ALL' || dto.placement_type === '4SKILLS' ? 'ALL' : 'LR';
+      const existingActive = await this.examModel.findOne({
+        is_system_placement: true,
+        skills_enabled: skills,
+        is_published: true,
+        isDeleted: false,
+      });
+      if (existingActive) {
+        throw new BadRequestException(
+          `Hệ thống chỉ cho phép duy nhất 1 bài thi Public cho loại ${skills === 'ALL' ? '4 Kỹ Năng' : '2 Kỹ Năng'}. Vui lòng tạo bài thi mới ở chế độ Private (Bản nháp) hoặc chuyển bài thi hiện tại về Private trước.`
+        );
+      }
+    }
+
     const totalQuestions = dto.questions && Array.isArray(dto.questions) && dto.questions.length > 0
       ? dto.questions.length
       : (dto.total_questions || 30);
@@ -66,7 +82,7 @@ export class ExamServiceService {
       ...dto,
       code,
       total_questions: totalQuestions,
-      is_published: dto.is_published !== undefined ? dto.is_published : true,
+      is_published: isPublished,
     });
   }
 
@@ -118,6 +134,28 @@ export class ExamServiceService {
     const updateData: Record<string, any> = { ...dto };
     if (dto.questions && Array.isArray(dto.questions)) {
       updateData.total_questions = dto.questions.length;
+    }
+
+    if (dto.is_published === true) {
+      const current = await this.examModel.findById(id);
+      const isSystemPlacement = (dto as any).is_system_placement !== undefined ? (dto as any).is_system_placement : current?.is_system_placement;
+      if (current && isSystemPlacement) {
+        const skills = (dto as any).skills_enabled || current.skills_enabled;
+        const placementType = (dto as any).placement_type || current.placement_type;
+        const normalizedSkills = skills === 'ALL' || placementType === '4SKILLS' ? 'ALL' : 'LR';
+        const existingActive = await this.examModel.findOne({
+          _id: { $ne: id },
+          is_system_placement: true,
+          skills_enabled: normalizedSkills,
+          is_published: true,
+          isDeleted: false,
+        });
+        if (existingActive) {
+          throw new BadRequestException(
+            `Hệ thống chỉ cho phép duy nhất 1 bài thi Public cho loại ${normalizedSkills === 'ALL' ? '4 Kỹ Năng' : '2 Kỹ Năng'}. Vui lòng chuyển bài thi hiện tại về Private/Bản nháp trước khi xuất bản bài này.`
+          );
+        }
+      }
     }
 
     const updated = await this.examModel.findByIdAndUpdate(
