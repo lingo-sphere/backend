@@ -20,13 +20,35 @@
     "forceConsistentCasingInFileNames": false,
     "noFallthroughCasesInSwitch": false,
     "paths": {
-      "@/*": ["src/*"],
-      "@libs/*": ["libs/*"],
-      "@apps/*": ["apps/*"],
+      "@/*": [
+        "src/*"
+      ],
+      "@libs/*": [
+        "libs/*"
+      ],
+      "@apps/*": [
+        "apps/*"
+      ],
       "soft-delete-plugin-mongoose": [
         "node_modules/soft-delete-plugin-mongoose/dist/src/index",
         "node_modules/soft-delete-plugin-mongoose/dist/index"
       ]
     }
+  },
+  "exclude": [
+    "node_modules",
+    "dist",
+    "test",
+    "**/*spec.ts"
+  ],
+  "watchOptions": {
+    "watchFile": "useFsEvents",
+    "watchDirectory": "useFsEvents",
+    "fallbackPolling": "dynamicPriority",
+    "synchronousWatchDirectory": true,
+    "excludeDirectories": [
+      "**/node_modules",
+      "**/dist"
+    ]
   }
 }

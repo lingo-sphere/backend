@@ -5,11 +5,60 @@
     "outDir": "../../dist/apps/discovery-server",
     "baseUrl": "../..",
     "paths": {
-      "@/*": ["src/*"],
-      "@libs/*": ["libs/*"],
-      "@apps/*": ["apps/*"]
+      "@/*": [
+        "src/*"
+      ],
+      "@libs/*": [
+        "libs/*"
+      ],
+      "@apps/discovery-server/*": [
+        "apps/discovery-server/*"
+      ]
     }
   },
-  "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist", "test", "**/*spec.ts"]
+  "include": [
+    "src/**/*"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "../../dist",
+    "test",
+    "**/*spec.ts",
+    "../../apps/ai-service",
+    "../../apps/api-gateway",
+    "../../apps/auth-service",
+    "../../apps/community-service",
+    "../../apps/course-service",
+    "../../apps/exam-service",
+    "../../apps/media-service",
+    "../../apps/notification-service",
+    "../../apps/practice-service",
+    "../../apps/progress-service",
+    "../../apps/user-service",
+    "../../apps/vocabulary-service"
+  ],
+  "watchOptions": {
+    "watchFile": "useFsEvents",
+    "watchDirectory": "useFsEvents",
+    "fallbackPolling": "dynamicPriority",
+    "synchronousWatchDirectory": true,
+    "excludeDirectories": [
+      "**/node_modules",
+      "**/dist",
+      "../../dist",
+      "../../apps/ai-service",
+      "../../apps/api-gateway",
+      "../../apps/auth-service",
+      "../../apps/community-service",
+      "../../apps/course-service",
+      "../../apps/exam-service",
+      "../../apps/media-service",
+      "../../apps/notification-service",
+      "../../apps/practice-service",
+      "../../apps/progress-service",
+      "../../apps/user-service",
+      "../../apps/vocabulary-service"
+    ]
+  }
 }
