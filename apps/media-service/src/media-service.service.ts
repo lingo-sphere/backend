@@ -291,6 +291,8 @@ export class MediaServiceService implements OnApplicationBootstrap {
       id: mediaDoc._id,
       filename: mediaDoc.filename,
       url: mediaDoc.file_path,
+      file_url: mediaDoc.file_path,
+      public_url: mediaDoc.file_path,
       qualities: initialQualities,
       storage_key: mediaDoc.storage_key,
       mime_type: mediaDoc.mime_type,
@@ -729,6 +731,14 @@ export class MediaServiceService implements OnApplicationBootstrap {
         contentType = 'video/mp4';
       } else if (cleanKey.endsWith('.mp3')) {
         contentType = 'audio/mpeg';
+      } else if (cleanKey.endsWith('.webm')) {
+        contentType = 'audio/webm';
+      } else if (cleanKey.endsWith('.wav')) {
+        contentType = 'audio/wav';
+      } else if (cleanKey.endsWith('.ogg')) {
+        contentType = 'audio/ogg';
+      } else if (cleanKey.endsWith('.m4a')) {
+        contentType = 'audio/mp4';
       } else if (cleanKey.endsWith('.png')) {
         contentType = 'image/png';
       } else if (cleanKey.endsWith('.jpg') || cleanKey.endsWith('.jpeg')) {
