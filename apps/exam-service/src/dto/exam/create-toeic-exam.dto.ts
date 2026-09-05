@@ -62,4 +62,47 @@ export class CreateToeicExamDto {
   @IsOptional()
   @IsString()
   thumbnail_url?: string;
+
+  @IsOptional()
+  questions?: any[];
+
+  @IsOptional()
+  @IsString()
+  audio_url?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  is_system_placement?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  is_published?: boolean;
+
+  @IsOptional()
+  @IsString()
+  placement_type?: string;
+
+  @IsOptional()
+  @IsNumber()
+  passing_score?: number;
+
+  @IsOptional()
+  @IsString()
+  course_id?: string;
+
+  @IsOptional()
+  @IsString()
+  course_title?: string;
+
+  @IsOptional()
+  @IsString()
+  module_id?: string;
+
+  @IsOptional()
+  @IsString()
+  module_title?: string;
+
+  @IsOptional()
+  @IsString()
+  author_id?: string;
 }

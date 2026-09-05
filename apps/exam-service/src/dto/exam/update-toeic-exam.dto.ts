@@ -30,4 +30,51 @@ export class UpdateToeicExamDto {
   @IsOptional()
   @IsString()
   thumbnail_url?: string;
+
+  @IsOptional()
+  questions?: any[];
+
+  @IsOptional()
+  @IsString()
+  audio_url?: string;
+
+  @IsOptional()
+  @IsNumber()
+  total_questions?: number;
+
+  @IsOptional()
+  @IsNumber()
+  duration_minutes?: number;
+
+  @IsOptional()
+  @IsNumber()
+  passing_score?: number;
+
+  @IsOptional()
+  @IsString()
+  skills_enabled?: string;
+
+  @IsOptional()
+  @IsString()
+  placement_type?: string;
+
+  @IsOptional()
+  @IsString()
+  course_id?: string;
+
+  @IsOptional()
+  @IsString()
+  course_title?: string;
+
+  @IsOptional()
+  @IsString()
+  module_id?: string;
+
+  @IsOptional()
+  @IsString()
+  module_title?: string;
+
+  @IsOptional()
+  @IsString()
+  author_id?: string;
 }

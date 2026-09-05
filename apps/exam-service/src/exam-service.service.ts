@@ -52,28 +52,21 @@ export class ExamServiceService {
   ) {}
 
   async createExam(dto: CreateToeicExamDto) {
-    const { title, code, description, exam_type, skills_enabled, release_year, exam_series, is_official, listening_duration_minutes, reading_duration_minutes, duration_minutes, total_questions, target_score, thumbnail_url } = dto;
+    const code = dto.code || `exam_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const existing = await this.examModel.findOne({ code });
     if (existing) {
       throw new ConflictException(`Mã đề thi "${code}" đã tồn tại.`);
     }
 
+    const totalQuestions = dto.questions && Array.isArray(dto.questions) && dto.questions.length > 0
+      ? dto.questions.length
+      : (dto.total_questions || 30);
+
     return this.examModel.create({
-      title,
+      ...dto,
       code,
-      description,
-      exam_type,
-      skills_enabled,
-      release_year,
-      exam_series,
-      is_official,
-      listening_duration_minutes,
-      reading_duration_minutes,
-      duration_minutes,
-      total_questions,
-      target_score,
-      thumbnail_url,
-      is_published: true,
+      total_questions: totalQuestions,
+      is_published: dto.is_published !== undefined ? dto.is_published : true,
     });
   }
 
@@ -117,19 +110,14 @@ export class ExamServiceService {
 
   @ValidateObjectId()
   async updateExam(id: string, dto: UpdateToeicExamDto) {
-    const { title, description, exam_type, target_score, is_published, thumbnail_url } = dto;
+    const updateData: Record<string, any> = { ...dto };
+    if (dto.questions && Array.isArray(dto.questions)) {
+      updateData.total_questions = dto.questions.length;
+    }
+
     const updated = await this.examModel.findByIdAndUpdate(
       id,
-      {
-        $set: {
-          title,
-          description,
-          exam_type,
-          target_score,
-          is_published,
-          thumbnail_url,
-        },
-      },
+      { $set: updateData },
       { new: true },
     );
     if (!updated) {

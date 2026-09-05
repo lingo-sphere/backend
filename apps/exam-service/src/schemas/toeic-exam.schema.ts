@@ -113,6 +113,30 @@ export class ToeicExam {
   @Prop({ default: 0 })
   avg_score: number;
 
+  @Prop({ type: Array, default: [] })
+  questions: any[];
+
+  @Prop({ required: false })
+  audio_url?: string;
+
+  @Prop({ required: false })
+  course_id?: string;
+
+  @Prop({ required: false })
+  course_title?: string;
+
+  @Prop({ required: false })
+  module_id?: string;
+
+  @Prop({ required: false })
+  module_title?: string;
+
+  @Prop({ required: false })
+  author_id?: string;
+
+  @Prop({ required: false })
+  placement_type?: string;
+
   @Prop({ default: false })
   isDeleted?: boolean;
 
