@@ -580,7 +580,7 @@ export class CourseService {
           course_id: courseId,
           title: modData.title,
           description: modData.description,
-          order_index: modData.module_order,
+          order_index: modData.order_index ?? modData.module_order ?? mIdx + 1,
           is_free_preview: modData.is_free_preview,
           challenge_test_exam_id: modData.challenge_test_exam_id,
           challenge_passing_score: typeof modData.challenge_passing_score === 'number' ? modData.challenge_passing_score : 80,
@@ -608,15 +608,15 @@ export class CourseService {
               title: lesData.title,
               lesson_type: lesData.lesson_type,
               video_url: lesData.video_url,
-              content_html: lesData.content,
-              is_free_preview: Boolean(lesData.is_free_preview || lesData.is_preview),
+              content_html: (lesData.content_html as string) || (lesData.content as string) || '',
+              is_free_preview: Boolean(lesData.is_free_preview ?? lesData.is_preview),
               duration_seconds:
                 typeof lesData.duration_seconds === 'number' && Number(lesData.duration_seconds) > 0
                   ? Number(lesData.duration_seconds)
                   : typeof lesData.duration_minutes === 'number' && Number(lesData.duration_minutes) > 0
                   ? Number(lesData.duration_minutes) * 60
                   : 600,
-              order_index: lesData.lesson_order || lIdx + 1,
+              order_index: (lesData.order_index as number) ?? (lesData.lesson_order as number) ?? lIdx + 1,
             });
           }
         }
