@@ -29,7 +29,7 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     return this.apiGatewayService.forwardRequest('progress', 'POST', '/progress/roadmaps/enroll', {
       ...body,
       user_id: userId,
@@ -43,7 +43,7 @@ export class ProgressGatewayController {
     @Query('roadmap_id') roadmapId: string,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     if (!userId) return null;
     const queryStr = roadmapId ? `?roadmap_id=${encodeURIComponent(roadmapId)}` : '';
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/roadmaps/my/${userId}${queryStr}`, undefined, headers);
@@ -56,7 +56,7 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     return this.apiGatewayService.forwardRequest('progress', 'POST', '/progress/roadmaps/checkpoint', {
       ...body,
       user_id: userId,
@@ -71,7 +71,7 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/baseline/${userId}`, body, headers);
   }
 
@@ -82,7 +82,7 @@ export class ProgressGatewayController {
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     if (!userId) {
       return {
         course_progress: null,
@@ -100,7 +100,7 @@ export class ProgressGatewayController {
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${courseId}/growth-chart/${userId}`, undefined, headers);
   }
 
@@ -113,7 +113,7 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/modules/${moduleId}/challenge/${userId}`, body, headers);
   }
 
@@ -126,7 +126,7 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/modules/${moduleId}/post-mini/${userId}`, body, headers);
   }
 
@@ -138,7 +138,7 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/final-test/${userId}`, body, headers);
   }
 
@@ -149,14 +149,14 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/lessons/complete/${userId}`, body, headers);
   }
 
   @ResponseMessage('Lấy tiến độ học tập thành công')
   @Get('courses')
   async getMyProgress(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${userId}`, undefined, headers);
   }
 
@@ -177,7 +177,7 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/explain-errors/${userId}`, body, headers);
   }
 
@@ -215,7 +215,7 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     const payload = {
       ...body,
       user_name: user?.email ? user.email.split('@')[0] : 'Học viên',
@@ -232,7 +232,7 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     const payload = {
       ...body,
       user_name: user?.email ? user.email.split('@')[0] : 'Học viên',
@@ -263,7 +263,7 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     const payload = {
       ...body,
       teacher_id: userId,

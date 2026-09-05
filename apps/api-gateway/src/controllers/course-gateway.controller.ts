@@ -15,15 +15,14 @@ export class CourseGatewayController {
   @ResponseMessage('Tạo khóa học thành công')
   @Post()
   async createCourse(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const userPayload = user as unknown as Record<string, unknown>;
     return this.apiGatewayService.forwardRequest('course', 'POST', '/courses', {
       ...body,
-      author_id: user?.user_id || body.author_id,
-      author_name: body.author_name || userPayload?.name || userPayload?.full_name || user?.email,
-      author_email: user?.email || body.author_email,
-      author_avatar: userPayload?.avatar || body.author_avatar,
-      author_title: body.author_title || (user?.role === 'INSTRUCTOR' ? 'Giảng viên chuyên môn' : 'Quản trị viên học thuật'),
-      author_bio: body.author_bio || userPayload?.bio,
+      author_id: user?.user_id,
+      author_name: (body.author_name as string) || user?.email,
+      author_email: user?.email,
+      author_avatar: (body.author_avatar as string) || '',
+      author_title: (body.author_title as string) || (user?.role === 'INSTRUCTOR' ? 'Giảng viên chuyên môn' : 'Quản trị viên học thuật'),
+      author_bio: (body.author_bio as string) || '',
     }, headers);
   }
 
@@ -269,7 +268,6 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/notes/${noteId}`, undefined, customHeaders);
   }
 
-  // ==================== Q&A (HỎI & ĐÁP) ====================
   @ResponseMessage('Tạo câu hỏi Q&A thành công')
   @Post(':courseId/qna')
   async createCourseQnA(
@@ -278,7 +276,6 @@ export class CourseGatewayController {
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userPayload = user as unknown as Record<string, unknown>;
     const customHeaders = {
       ...headers,
       ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
@@ -287,8 +284,8 @@ export class CourseGatewayController {
     };
     const bodyWithAuthor = {
       ...body,
-      author_name: body.author_name || userPayload?.full_name || userPayload?.name || user?.email?.split('@')[0] || 'Học viên',
-      author_avatar: body.author_avatar || userPayload?.avatar || userPayload?.avatar_url || '',
+      author_name: (body.author_name as string) || user?.email?.split('@')[0] || 'Học viên',
+      author_avatar: (body.author_avatar as string) || '',
     };
     return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/${courseId}/qna`, bodyWithAuthor, customHeaders);
   }
@@ -313,7 +310,6 @@ export class CourseGatewayController {
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userPayload = user as unknown as Record<string, unknown>;
     const customHeaders = {
       ...headers,
       ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
@@ -322,8 +318,8 @@ export class CourseGatewayController {
     };
     const bodyWithAuthor = {
       ...body,
-      author: body.author || userPayload?.full_name || userPayload?.name || (user?.role === 'INSTRUCTOR' ? 'Giảng viên' : 'Quản trị viên'),
-      author_avatar: body.author_avatar || userPayload?.avatar || userPayload?.avatar_url || '',
+      author: (body.author as string) || (user?.role === 'INSTRUCTOR' ? 'Giảng viên' : 'Quản trị viên'),
+      author_avatar: (body.author_avatar as string) || '',
     };
     return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/qna/${qnaId}/answers`, bodyWithAuthor, customHeaders);
   }
@@ -399,7 +395,7 @@ export class CourseGatewayController {
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     const customHeaders = {
       ...headers,
       ...(userId ? { 'x-user-id': userId } : {}),

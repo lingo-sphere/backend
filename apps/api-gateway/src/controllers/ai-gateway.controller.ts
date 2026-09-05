@@ -15,7 +15,7 @@ export class AiGatewayController {
   @ResponseMessage('Lấy hạn mức sử dụng Gia sư AI thành công')
   @Get('quota')
   async getAiQuota(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/quota/${userId}`, undefined, headers);
   }
 
@@ -34,7 +34,7 @@ export class AiGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id || (user as any)?.id || (user as any)?._id || (user as any)?.sub;
+    const userId = user?.user_id;
     const path = userId ? `/ai/chat/${userId}` : '/ai/chat';
     return this.apiGatewayService.forwardRequest('ai', 'POST', path, body, headers);
   }
