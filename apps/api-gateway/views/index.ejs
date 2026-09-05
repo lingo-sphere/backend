@@ -83,7 +83,7 @@
       
       <div class="cta-group">
         <a href="/api/docs" class="btn btn-primary">📖 Xem Tài Liệu API (Swagger UI)</a>
-        <a href="http://localhost:8500" target="_blank" class="btn btn-secondary">📡 Discovery Server (Port 8500)</a>
+        <a href="<%= typeof discoveryUrl !== 'undefined' && discoveryUrl ? discoveryUrl : '#' %>" target="_blank" class="btn btn-secondary">📡 Discovery Server</a>
         <a href="/health" class="btn btn-secondary">💚 Health Status</a>
       </div>
     </section>

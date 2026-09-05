@@ -599,7 +599,7 @@ export class UserSubscriptionService {
         amount: order.amount,
         course_ids: order.course_ids,
         course_names: 'Khóa học LingoSphere',
-        app_url: this.configService.get<string>('app.frontendUrl') || 'http://localhost:5174',
+        app_url: this.configService.get<string>('frontendUrl') || '',
       });
     } else {
       await this.subscribePlan(order.user_id, {
@@ -670,7 +670,7 @@ export class UserSubscriptionService {
         amount: order.amount,
         course_ids: order.course_ids,
         course_names: 'Khóa học LingoSphere',
-        app_url: this.configService.get<string>('app.frontendUrl') || 'http://localhost:5174',
+        app_url: this.configService.get<string>('frontendUrl') || '',
       });
     } else {
       await this.subscribePlan(order.user_id, {

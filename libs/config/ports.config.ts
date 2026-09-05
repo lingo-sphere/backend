@@ -49,7 +49,7 @@ export const AUTH_SERVICE_CONFIG = () => ({
     accessExpiresIn: process.env.JWT_ACCESS_EXPIRES_IN,
     refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN,
   },
-  frontendUrl: process.env.FRONTEND_URL || 'http://localhost:5174',
+  frontendUrl: process.env.FRONTEND_URL,
   google: {
     clientId: process.env.GOOGLE_CLIENT_ID,
     clientSecret: process.env.GOOGLE_CLIENT_SECRET,
@@ -57,6 +57,10 @@ export const AUTH_SERVICE_CONFIG = () => ({
 });
 
 export const USER_SERVICE_CONFIG = () => ({
+  frontendUrl: process.env.FRONTEND_URL,
+  app: {
+    frontendUrl: process.env.FRONTEND_URL,
+  },
   user: {
     name: 'user-service',
     port: parseInt(process.env.USER_SERVICE_PORT, 10),
@@ -123,7 +127,7 @@ export const PRACTICE_SERVICE_CONFIG = () => ({
     port: parseInt(process.env.AI_SERVICE_PORT, 10),
   },
   whisper: {
-    port: parseInt(process.env.WHISPER_PORT || '8081', 10),
+    port: parseInt(process.env.WHISPER_PORT, 10),
     url: process.env.WHISPER_URL,
   },
   mongo: {
@@ -163,6 +167,15 @@ export const EXAM_SERVICE_CONFIG = () => ({
 });
 
 export const PROGRESS_SERVICE_CONFIG = () => ({
+  user: {
+    host: process.env.USER_SERVICE_HOST,
+    port: parseInt(process.env.USER_SERVICE_PORT, 10),
+  },
+  whisper: {
+    port: parseInt(process.env.WHISPER_PORT, 10),
+    url: process.env.WHISPER_URL,
+  },
+  gatewayUrl: process.env.API_GATEWAY_URL,
   progress: {
     name: 'progress-service',
     port: parseInt(process.env.PROGRESS_SERVICE_PORT, 10),
@@ -188,6 +201,7 @@ export const PROGRESS_SERVICE_CONFIG = () => ({
 });
 
 export const NOTIFICATION_SERVICE_CONFIG = () => ({
+  frontendUrl: process.env.FRONTEND_URL,
   notification: {
     name: 'notification-service',
     port: parseInt(process.env.NOTIFICATION_SERVICE_PORT, 10),
@@ -267,6 +281,7 @@ export const VOCABULARY_SERVICE_CONFIG = () => ({
 });
 
 export const MEDIA_SERVICE_CONFIG = () => ({
+  gatewayUrl: process.env.API_GATEWAY_URL,
   media: {
     name: 'media-service',
     port: parseInt(process.env.MEDIA_SERVICE_PORT, 10),
@@ -320,6 +335,7 @@ export const API_GATEWAY_CONFIG = () => ({
     name: 'api-gateway',
     port: parseInt(process.env.API_GATEWAY_PORT, 10),
     host: process.env.API_GATEWAY_HOST,
+    url: process.env.API_GATEWAY_URL,
     nodeEnv: process.env.NODE_ENV,
     corsOrigins: (process.env.CORS_ORIGINS)
       .split(',')

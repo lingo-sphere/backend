@@ -80,7 +80,7 @@ export class UserProfileService {
           reminder_time: setting.reminder_time || timeStr,
           duration_minutes: setting.study_duration_minutes || 30,
           streak_days: gamification?.current_streak || 1,
-          app_url: process.env.FRONTEND_URL || 'http://localhost:3000',
+          app_url: process.env.FRONTEND_URL || '',
         });
       }
     } catch (err: unknown) {

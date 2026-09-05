@@ -62,12 +62,14 @@ export const AUTH_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'JWT_REFRESH_SECRET', required: true, description: 'JWT refresh token secret' },
     { name: 'JWT_ACCESS_EXPIRES_IN', required: false, description: 'Access token expiry' },
     { name: 'JWT_REFRESH_EXPIRES_IN', required: false, description: 'Refresh token expiry' },
+    { name: 'FRONTEND_URL', required: false, description: 'Frontend web application URL' },
   ],
 };
 
 export const USER_SERVICE_ENV: ServiceEnvConfig = {
   serviceName: 'user-service',
   variables: [
+    { name: 'FRONTEND_URL', required: false, description: 'Frontend web application URL' },
     { name: 'USER_SERVICE_PORT', required: true, description: 'Service port' },
     { name: 'USER_SERVICE_HOST', required: true, description: 'Service host' },
     { name: 'MONGODB_URI_USER', required: true, description: 'MongoDB connection URI' },
@@ -120,6 +122,8 @@ export const EXAM_SERVICE_ENV: ServiceEnvConfig = {
 export const PROGRESS_SERVICE_ENV: ServiceEnvConfig = {
   serviceName: 'progress-service',
   variables: [
+    { name: 'WHISPER_URL', required: false, description: 'Whisper STT service URL' },
+    { name: 'API_GATEWAY_URL', required: false, description: 'API Gateway public URL' },
     { name: 'PROGRESS_SERVICE_PORT', required: true, description: 'Service port' },
     { name: 'PROGRESS_SERVICE_HOST', required: true, description: 'Service host' },
     { name: 'MONGODB_URI_PROGRESS', required: true, description: 'MongoDB connection URI' },
@@ -145,6 +149,7 @@ export const NOTIFICATION_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'MAIL_USER', required: false, description: 'SMTP username/email' },
     { name: 'MAIL_PASS', required: false, description: 'SMTP password' },
     { name: 'MAIL_FROM', required: false, description: 'Default sender address' },
+    { name: 'FRONTEND_URL', required: false, description: 'Frontend web application URL' },
   ],
 };
 
@@ -180,6 +185,7 @@ export const VOCABULARY_SERVICE_ENV: ServiceEnvConfig = {
 export const MEDIA_SERVICE_ENV: ServiceEnvConfig = {
   serviceName: 'media-service',
   variables: [
+    { name: 'API_GATEWAY_URL', required: false, description: 'API Gateway public URL' },
     { name: 'MEDIA_SERVICE_PORT', required: true, description: 'Service port' },
     { name: 'MEDIA_SERVICE_HOST', required: true, description: 'Service host' },
     { name: 'MONGODB_URI_MEDIA', required: true, description: 'MongoDB connection URI' },
@@ -219,6 +225,7 @@ export const API_GATEWAY_ENV: ServiceEnvConfig = {
     { name: 'BETTERSTACK_SOURCE_TOKEN', required: false, description: 'Better Stack source token for cloud logging' },
     { name: 'BETTERSTACK_INGEST_HOST', required: false, description: 'Better Stack ingestion host' },
     { name: 'CORS_ORIGINS', required: false, description: 'Allowed CORS origins' },
+    { name: 'API_GATEWAY_URL', required: false, description: 'API Gateway public URL' },
   ],
 };
 

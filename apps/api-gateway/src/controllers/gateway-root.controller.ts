@@ -18,6 +18,7 @@ export class GatewayRootController {
     return res.render('index', {
       title: 'LingoSphere Platform - Microservices API Gateway',
       totalServices: 13,
+      discoveryUrl: process.env.DISCOVERY_URL || '',
     });
   }
 

@@ -744,8 +744,8 @@ export class ProgressServiceService {
 
     const userProfilesMap = new Map<string, any>();
     try {
-      let userHost = this.configService.get<string>('user.host') || process.env.USER_SERVICE_HOST || '127.0.0.1';
-      let userPort = this.configService.get<number>('user.port') || process.env.USER_SERVICE_PORT || 3001;
+      let userHost = this.configService.get<string>('user.host') || '127.0.0.1';
+      let userPort = this.configService.get<number>('user.port') || 3001;
 
       const discoveredUser = await this.discoveryClientService.resolveService('user-service');
       if (discoveredUser?.host && discoveredUser?.port) {
@@ -1346,7 +1346,7 @@ export class ProgressServiceService {
 
     let audioReceived = false;
     try {
-      const whisperRawUrl = this.configService.get<string>('whisper.url') || process.env.WHISPER_URL || 'http://localhost:8081';
+      const whisperRawUrl = this.configService.get<string>('whisper.url') || '';
       const whisperEndpoint = whisperRawUrl.endsWith('/inference') ? whisperRawUrl : `${whisperRawUrl.replace(/\/+$/, '')}/inference`;
 
       if (audio_url && typeof audio_url === 'string') {
@@ -1359,7 +1359,7 @@ export class ProgressServiceService {
         } else {
           let fetchUrl = audio_url;
           if (fetchUrl.startsWith('/')) {
-            const gatewayBase = (this.configService.get<string>('API_GATEWAY_URL') || process.env.API_GATEWAY_URL || 'http://localhost:8080').replace(/\/+$/, '');
+            const gatewayBase = (this.configService.get<string>('gatewayUrl') || '').replace(/\/+$/, '');
             fetchUrl = `${gatewayBase}${fetchUrl}`;
           }
 

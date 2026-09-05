@@ -94,7 +94,7 @@ export class EmailService {
       context: {
         email,
         full_name: fullName,
-        app_url: appUrl,
+        app_url: appUrl || this.configService.get<string>('frontendUrl') || '',
       },
     });
   }
@@ -155,7 +155,7 @@ export class EmailService {
         amount: amount || 499000,
         billing_cycle: billingCycle || '1 Năm',
         expires_at: expiresAt,
-        app_url: appUrl || 'http://localhost:5174/home',
+        app_url: appUrl || ((this.configService.get<string>('frontendUrl') || '').replace(/\/+$/, '') + '/home'),
       },
     });
   }
@@ -178,7 +178,7 @@ export class EmailService {
         reminder_time: reminderTime || '20:00',
         duration_minutes: durationMinutes || 30,
         streak_days: streakDays || 1,
-        app_url: appUrl || 'http://localhost:3000',
+        app_url: appUrl || this.configService.get<string>('frontendUrl') || '',
       },
     });
   }
@@ -201,7 +201,7 @@ export class EmailService {
         order_code: orderCode,
         course_names: courseNames || 'Khóa học LingoSphere',
         amount: amount || 0,
-        app_url: appUrl || 'http://localhost:5174/courses',
+        app_url: appUrl || ((this.configService.get<string>('frontendUrl') || '').replace(/\/+$/, '') + '/courses'),
       },
     });
   }
