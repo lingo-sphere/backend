@@ -794,11 +794,14 @@ export class CourseService {
       };
     });
 
+    const courseObj = (course as any).toObject ? (course as any).toObject() : course;
     const result = {
-      course,
+      ...courseObj,
+      course: courseObj,
       total_modules: modules.length,
       total_lessons: lessons.length,
       curriculum: structuredModules,
+      modules: structuredModules,
     };
 
     await this.redisService.set(cacheKey, result, 3600);

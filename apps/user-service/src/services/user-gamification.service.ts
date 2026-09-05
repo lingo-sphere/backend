@@ -154,10 +154,13 @@ export class UserGamificationService {
         rank: i + 1,
         user_id: g.user_id,
         full_name: profile?.full_name ? profile.full_name : 'Học viên ẩn danh',
+        user_name: profile?.full_name ? profile.full_name : 'Học viên ẩn danh',
         avatar_url: profile?.avatar_url,
+        user_avatar: profile?.avatar_url,
         xp: g[sortField] !== undefined ? g[sortField] : 0,
         level: g.level,
         current_streak: g.current_streak,
+        streak_days: g.current_streak,
         league: g.league,
       });
     }
