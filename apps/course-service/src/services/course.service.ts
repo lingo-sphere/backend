@@ -17,6 +17,8 @@ import { CourseReview, CourseReviewModel } from '@apps/course-service/src/schema
 import { CourseNote, CourseNoteModel } from '@apps/course-service/src/schemas/course-note.schema';
 import { CourseQnA, CourseQnAModel } from '@apps/course-service/src/schemas/course-qna.schema';
 import { CourseEnrollment, CourseEnrollmentModel } from '@apps/course-service/src/schemas/course-enrollment.schema';
+import { LearningRoadmap, LearningRoadmapModel } from '@apps/course-service/src/schemas/learning-roadmap.schema';
+import { CreateLearningRoadmapDto } from '@apps/course-service/src/dto/course/create-learning-roadmap.dto';
 import { CreateCourseDto } from '@apps/course-service/src/dto/course/create-course.dto';
 import { UpdateCourseDto } from '@apps/course-service/src/dto/course/update-course.dto';
 import {
@@ -47,6 +49,7 @@ export class CourseService {
     @InjectModel(CourseNote.name) private readonly noteModel: CourseNoteModel,
     @InjectModel(CourseQnA.name) private readonly qnaModel: CourseQnAModel,
     @InjectModel(CourseEnrollment.name) private readonly enrollmentModel: CourseEnrollmentModel,
+    @InjectModel(LearningRoadmap.name) private readonly roadmapModel: LearningRoadmapModel,
     private readonly redisService: RedisService,
     private readonly configService: ConfigService,
     private readonly outboxService: OutboxService,
@@ -1185,5 +1188,203 @@ export class CourseService {
     }
     qna.upvotes = qna.upvoted_user_ids.length;
     return qna.save();
+  }
+  // ==========================================
+  // LEARNING ROADMAP (LỘ TRÌNH HỌC TẬP)
+  // ==========================================
+  async createRoadmap(dto: CreateLearningRoadmapDto) {
+    const slug = dto.slug || (await this.generateUniqueSlug(dto.title));
+    const created = await this.roadmapModel.create({
+      ...dto,
+      slug,
+      is_published: dto.is_published !== undefined ? dto.is_published : true,
+    });
+    return created;
+  }
+
+  async getAllRoadmaps(query?: { skills_focus?: string; target_score?: number }) {
+    const filter: Record<string, any> = { is_published: true };
+    if (query?.skills_focus) filter.skills_focus = query.skills_focus;
+    if (query?.target_score) filter.target_score = { $gte: Number(query.target_score) };
+    return this.roadmapModel.find(filter).sort({ target_score: 1, created_at: -1 }).exec();
+  }
+
+  @ValidateObjectId()
+  async getRoadmapById(id: string) {
+    const isObjectId = Types.ObjectId.isValid(id);
+    const filter = isObjectId ? { $or: [{ _id: id }, { slug: id }] } : { slug: id };
+    const roadmap = await this.roadmapModel.findOne(filter).exec();
+    if (!roadmap) {
+      throw new NotFoundException(`Không tìm thấy lộ trình cho ID: ${id}`);
+    }
+
+    const courseIds = (roadmap.stages || []).map((s) => s.course_id).filter(Boolean);
+    const courses = await this.courseModel
+      .find({ _id: { $in: courseIds } }, 'title slug thumbnail_url price discount_price target_score skills category')
+      .exec();
+
+    const courseMap = new Map(courses.map((c) => [c._id.toString(), c]));
+
+    const populatedStages = (roadmap.stages || []).map((st: any) => ({
+      ...(st && typeof st.toObject === 'function' ? st.toObject() : st),
+      course: courseMap.get(st.course_id) || null,
+    }));
+
+    return {
+      ...roadmap.toObject(),
+      stages: populatedStages,
+    };
+  }
+
+  @ValidateObjectId()
+  async updateRoadmap(id: string, dto: Partial<CreateLearningRoadmapDto>) {
+    const updated = await this.roadmapModel.findByIdAndUpdate(id, { $set: dto }, { new: true });
+    if (!updated) {
+      throw new NotFoundException(`Không tìm thấy lộ trình: ${id}`);
+    }
+    return updated;
+  }
+
+  @ValidateObjectId()
+  async deleteRoadmap(id: string) {
+    const deleted = await this.roadmapModel.softDelete({ _id: id });
+    return { message: 'Đã xóa lộ trình thành công', result: deleted };
+  }
+
+  async getRecommendedRoadmap(query: {
+    total_score?: number;
+    listening_score?: number;
+    reading_score?: number;
+    speaking_score?: number;
+    writing_score?: number;
+    skills_type?: string;
+  }) {
+    const totalScore = Number(query.total_score || 0);
+    const skillsType = (query.skills_type || '2SKILLS').toUpperCase();
+
+    const candidateRoadmaps = await this.roadmapModel
+      .find({
+        is_published: true,
+        skills_focus: skillsType,
+        min_entry_score: { $lte: totalScore },
+        max_entry_score: { $gte: totalScore },
+      })
+      .sort({ target_score: 1 })
+      .exec();
+
+    let selectedRoadmap = candidateRoadmaps[0];
+
+    if (!selectedRoadmap) {
+      selectedRoadmap = await this.roadmapModel
+        .findOne({ is_published: true, skills_focus: skillsType })
+        .sort({ target_score: 1 })
+        .exec();
+    }
+
+    let stagesWithCourses: any[] = [];
+    let individualCourses: any[] = [];
+
+    if (selectedRoadmap && selectedRoadmap.stages && selectedRoadmap.stages.length > 0) {
+      const courseIds = selectedRoadmap.stages.map((s) => s.course_id);
+      const courses = await this.courseModel
+        .find({ _id: { $in: courseIds }, is_published: true })
+        .exec();
+
+      const courseMap = new Map(courses.map((c) => [c._id.toString(), c]));
+
+      stagesWithCourses = selectedRoadmap.stages.map((s: any) => ({
+        ...(s && typeof s.toObject === 'function' ? s.toObject() : s),
+        course: courseMap.get(s.course_id) || null,
+      }));
+
+      individualCourses = courses;
+    } else {
+      const allCourses = await this.courseModel
+        .find({ is_published: true, approval_status: 'PUBLISHED' })
+        .sort({ target_score: 1 })
+        .exec();
+
+      const stage1Course = allCourses.find((c) => (c.target_score || 0) <= 500) || allCourses[0];
+      const stage2Course = allCourses.find((c) => (c.target_score || 0) > 500 && (c.target_score || 0) <= 700) || allCourses[1] || allCourses[0];
+      const stage3Course = allCourses.find((c) => (c.target_score || 0) > 700) || allCourses[2] || stage2Course;
+
+      const dynamicStages = [
+        {
+          stage_order: 1,
+          stage_title: 'Chặng 1: Nền tảng Từ vựng & Ngữ pháp Cốt lõi',
+          stage_description: 'Lấy lại căn bản, phát âm chuẩn và làm quen với cấu trúc câu giao tiếp và đề thi',
+          course_id: stage1Course?._id?.toString(),
+          target_band: '450 - 550+',
+          passing_score: 65,
+          course: stage1Course,
+        },
+        {
+          stage_order: 2,
+          stage_title: 'Chặng 2: Bứt phá Phản xạ & Chiến thuật Xử lý Đề',
+          stage_description: 'Nâng cao vốn từ chuyên sâu, bẫy đề thi và phản xạ trả lời nhanh',
+          course_id: stage2Course?._id?.toString(),
+          target_band: '650 - 750+',
+          passing_score: 70,
+          course: stage2Course,
+        },
+        {
+          stage_order: 3,
+          stage_title: 'Chặng 3: Luyện Đề Chuyên Sâu & Chinh Phục Điểm Cao',
+          stage_description: 'Giải đề thực tế, làm chủ áp lực thời gian và tối ưu điểm số',
+          course_id: stage3Course?._id?.toString(),
+          target_band: '800 - 990+',
+          passing_score: 75,
+          course: stage3Course,
+        },
+      ].filter((s) => Boolean(s.course));
+
+      const uniqueStages = [];
+      const seenIds = new Set();
+      for (const st of dynamicStages) {
+        if (!seenIds.has(st.course_id)) {
+          seenIds.add(st.course_id);
+          uniqueStages.push(st);
+        }
+      }
+
+      const rawTotalPrice = uniqueStages.reduce((acc, st) => acc + (st.course?.price || 499000), 0);
+      const bundlePrice = Math.round((rawTotalPrice * 0.75) / 1000) * 1000;
+
+      selectedRoadmap = {
+        title: skillsType === '4SKILLS' ? 'Lộ Trình TOEIC 4 Kỹ Năng Toàn Diện' : 'Lộ Trình TOEIC 2 Kỹ Năng Bứt Phá Mục Tiêu',
+        slug: `roadmap-${skillsType.toLowerCase()}-personalized`,
+        description: 'Lộ trình được hệ thống tự động tối ưu hóa dựa trên bài kiểm tra năng lực đầu vào của bạn',
+        skills_focus: skillsType,
+        target_score: totalScore < 450 ? 650 : totalScore < 650 ? 800 : 950,
+        bundle_price: bundlePrice,
+        original_price: rawTotalPrice,
+        stages: uniqueStages as any,
+      } as any;
+
+      stagesWithCourses = uniqueStages;
+      individualCourses = uniqueStages.map((s) => s.course).filter(Boolean);
+    }
+
+    const weakSkills: string[] = [];
+    if (query.listening_score && Number(query.listening_score) < 250) weakSkills.push('LISTENING');
+    if (query.reading_score && Number(query.reading_score) < 250) weakSkills.push('READING');
+    if (query.speaking_score && Number(query.speaking_score) < 120) weakSkills.push('SPEAKING');
+    if (query.writing_score && Number(query.writing_score) < 120) weakSkills.push('WRITING');
+
+    return {
+      recommended_roadmap: {
+        ...(selectedRoadmap.toObject ? selectedRoadmap.toObject() : selectedRoadmap),
+        stages: stagesWithCourses,
+        savings_percentage: 25,
+      },
+      individual_courses: individualCourses,
+      assessment_summary: {
+        baseline_total: totalScore,
+        target_goal: selectedRoadmap.target_score || (totalScore + 200),
+        estimated_study_months: stagesWithCourses.length * 2,
+        weak_skills: weakSkills,
+        skills_type: skillsType,
+      },
+    };
   }
 }

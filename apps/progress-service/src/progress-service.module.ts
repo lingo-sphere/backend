@@ -18,6 +18,7 @@ import { UserCourseProgress, UserCourseProgressSchema } from '@apps/progress-ser
 import { UserModuleProgress, UserModuleProgressSchema } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { UserLessonRecord, UserLessonRecordSchema } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
 import { UserSkillSubmission, UserSkillSubmissionSchema } from '@apps/progress-service/src/schemas/user-skill-submission.schema';
+import { UserRoadmapProgress, UserRoadmapProgressSchema } from '@apps/progress-service/src/schemas/user-roadmap-progress.schema';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { UserSkillSubmission, UserSkillSubmissionSchema } from '@apps/progress-s
       { name: UserModuleProgress.name, schema: UserModuleProgressSchema },
       { name: UserLessonRecord.name, schema: UserLessonRecordSchema },
       { name: UserSkillSubmission.name, schema: UserSkillSubmissionSchema },
+      { name: UserRoadmapProgress.name, schema: UserRoadmapProgressSchema },
     ]),
     RedisModule,
     RabbitMQModule,

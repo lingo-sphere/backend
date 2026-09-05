@@ -28,6 +28,7 @@ import { CourseReview, CourseReviewSchema } from '@apps/course-service/src/schem
 import { CourseNote, CourseNoteSchema } from '@apps/course-service/src/schemas/course-note.schema';
 import { CourseQnA, CourseQnASchema } from '@apps/course-service/src/schemas/course-qna.schema';
 import { CourseEnrollment, CourseEnrollmentSchema } from '@apps/course-service/src/schemas/course-enrollment.schema';
+import { LearningRoadmap, LearningRoadmapSchema } from '@apps/course-service/src/schemas/learning-roadmap.schema';
 
 @Module({
   imports: [
@@ -53,6 +54,7 @@ import { CourseEnrollment, CourseEnrollmentSchema } from '@apps/course-service/s
       { name: CourseNote.name, schema: CourseNoteSchema },
       { name: CourseQnA.name, schema: CourseQnASchema },
       { name: CourseEnrollment.name, schema: CourseEnrollmentSchema },
+      { name: LearningRoadmap.name, schema: LearningRoadmapSchema },
     ]),
     RedisModule,
     RabbitMQModule,

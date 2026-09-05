@@ -77,12 +77,14 @@ export class ExamServiceService {
     });
   }
 
-  async getAllExams(category?: string, examType?: string, releaseYear?: number, isOfficial?: boolean) {
+  async getAllExams(category?: string, examType?: string, releaseYear?: number, isOfficial?: boolean, isSystemPlacement?: boolean, skillsEnabled?: string) {
     const filter: Record<string, unknown> = { is_published: true };
     if (category) filter.category = category;
     if (examType) filter.exam_type = examType;
     if (releaseYear) filter.release_year = Number(releaseYear);
     if (isOfficial !== undefined) filter.is_official = String(isOfficial) === 'true';
+    if (isSystemPlacement !== undefined) filter.is_system_placement = String(isSystemPlacement) === 'true';
+    if (skillsEnabled) filter.skills_enabled = skillsEnabled;
 
     return this.examModel.find(filter).sort({ release_year: -1, code: 1 }).exec();
   }
@@ -92,6 +94,11 @@ export class ExamServiceService {
     const isObjectId = Types.ObjectId.isValid(id);
     const filter = isObjectId ? { $or: [{ _id: id }, { code: id }] } : { code: id };
     let exam = await this.examModel.findOne(filter);
+
+    if (!exam && (id.includes('placement_2skills') || id.includes('placement_4skills'))) {
+      const skills = id.includes('4skills') ? 'ALL' : 'LR';
+      exam = await this.examModel.findOne({ is_system_placement: true, skills_enabled: skills });
+    }
 
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi cho ID: ${id}`);
