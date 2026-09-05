@@ -3,7 +3,7 @@
   "collection": "@nestjs/schematics",
   "sourceRoot": "apps/auth-service/src",
   "compilerOptions": {
-    "deleteOutDir": false,
+    "deleteOutDir": true,
     "tsConfigPath": "apps/auth-service/tsconfig.app.json"
   },
   "library": {

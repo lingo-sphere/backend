@@ -131,20 +131,26 @@ export class ExamServiceService {
 
   @ValidateObjectId()
   async updateExam(id: string, dto: UpdateToeicExamDto) {
-    const updateData: Record<string, any> = { ...dto };
+    const isObjectId = Types.ObjectId.isValid(id);
+    const filter = isObjectId ? { $or: [{ _id: id }, { code: id }] } : { code: id };
+    const current = await this.examModel.findOne(filter);
+    if (!current) {
+      throw new NotFoundException(`Không tìm thấy đề thi cho ID: ${id}`);
+    }
+
+    const updateData: Record<string, unknown> = { ...dto };
     if (dto.questions && Array.isArray(dto.questions)) {
       updateData.total_questions = dto.questions.length;
     }
 
     if (dto.is_published === true) {
-      const current = await this.examModel.findById(id);
-      const isSystemPlacement = (dto as any).is_system_placement !== undefined ? (dto as any).is_system_placement : current?.is_system_placement;
+      const isSystemPlacement = dto.is_system_placement !== undefined ? dto.is_system_placement : current.is_system_placement;
       if (current && isSystemPlacement) {
-        const skills = (dto as any).skills_enabled || current.skills_enabled;
-        const placementType = (dto as any).placement_type || current.placement_type;
+        const skills = dto.skills_enabled || current.skills_enabled;
+        const placementType = dto.placement_type || current.placement_type;
         const normalizedSkills = skills === 'ALL' || placementType === '4SKILLS' ? 'ALL' : 'LR';
         const existingActive = await this.examModel.findOne({
-          _id: { $ne: id },
+          _id: { $ne: current._id },
           is_system_placement: true,
           skills_enabled: normalizedSkills,
           is_published: true,
@@ -158,22 +164,28 @@ export class ExamServiceService {
       }
     }
 
-    const updated = await this.examModel.findByIdAndUpdate(
-      id,
+    const updated = await this.examModel.findOneAndUpdate(
+      filter,
       { $set: updateData },
       { new: true },
     );
     if (!updated) {
       throw new NotFoundException(`Không tìm thấy đề thi cho ID: ${id}`);
     }
-    await this.redisService.del(`exam:structure:${id}`);
+    await this.redisService.del(`exam:structure:${current._id}`);
     return updated;
   }
 
   @ValidateObjectId()
   async deleteExam(id: string) {
-    const deleted = await this.examModel.softDelete({ _id: id });
-    await this.redisService.del(`exam:structure:${id}`);
+    const isObjectId = Types.ObjectId.isValid(id);
+    const filter = isObjectId ? { $or: [{ _id: id }, { code: id }] } : { code: id };
+    const current = await this.examModel.findOne(filter);
+    if (!current) {
+      throw new NotFoundException(`Không tìm thấy đề thi cho ID: ${id}`);
+    }
+    const deleted = await this.examModel.softDelete({ _id: current._id });
+    await this.redisService.del(`exam:structure:${current._id}`);
     return { message: 'Đã xóa mềm đề thi thành công', result: deleted };
   }
 

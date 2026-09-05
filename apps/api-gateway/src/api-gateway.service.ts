@@ -146,22 +146,39 @@ export class ApiGatewayService {
       },
     };
 
-    try {
-      const response = await firstValueFrom(this.httpService.request(config));
-      return response.data;
-    } catch (error: unknown) {
-      const axiosError = error as AxiosError;
-      this.logger.error(`Forward failed [${method}] ${targetUrl}: ${axiosError.message}`, axiosError.stack);
-      if (axiosError.response) {
+    const maxRetries = 3;
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        const response = await firstValueFrom(this.httpService.request(config));
+        return response.data;
+      } catch (error: unknown) {
+        const axiosError = error as AxiosError;
+        if (axiosError.response) {
+          throw new HttpException(
+            axiosError.response.data as Record<string, unknown>,
+            axiosError.response.status,
+          );
+        }
+        const isConnectionError =
+          axiosError.code === 'ECONNREFUSED' ||
+          axiosError.code === 'ETIMEDOUT' ||
+          axiosError.code === 'ECONNRESET' ||
+          (typeof axiosError.message === 'string' && axiosError.message.includes('ECONNREFUSED'));
+
+        if (isConnectionError && attempt < maxRetries) {
+          this.logger.warn(
+            `[Trace: ${correlationId}] [${serviceName}-service] chưa sẵn sàng (${axiosError.code || axiosError.message}). Đang thử lại lần ${attempt}/${maxRetries} sau ${attempt * 800}ms...`,
+          );
+          await new Promise((resolve) => setTimeout(resolve, attempt * 800));
+          continue;
+        }
+
+        this.logger.error(`Forward failed [${method}] ${targetUrl}: ${axiosError.message}`, axiosError.stack);
         throw new HttpException(
-          axiosError.response.data as Record<string, unknown>,
-          axiosError.response.status,
+          `Service ${serviceName} is unavailable: ${axiosError.message}`,
+          HttpStatus.SERVICE_UNAVAILABLE,
         );
       }
-      throw new HttpException(
-        `Service ${serviceName} is unavailable: ${axiosError.message}`,
-        HttpStatus.SERVICE_UNAVAILABLE,
-      );
     }
   }
 

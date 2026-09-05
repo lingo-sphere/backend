@@ -28,6 +28,10 @@ export class UpdateToeicExamDto {
   is_published?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  is_system_placement?: boolean;
+
+  @IsOptional()
   @IsString()
   thumbnail_url?: string;
 
