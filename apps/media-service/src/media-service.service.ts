@@ -73,7 +73,7 @@ export class MediaServiceService implements OnApplicationBootstrap {
     return 'Media Service is running!';
   }
 
-  async uploadFile(file: Express.Multer.File, userId?: string, dto?: UploadMediaDto) {
+  async uploadFile(file: Express.Multer.File, userId?: string, dto?: UploadMediaDto, userRole?: string) {
     if (!file) {
       throw new BadRequestException('Vui lòng chọn file để tải lên');
     }
@@ -90,9 +90,17 @@ export class MediaServiceService implements OnApplicationBootstrap {
     } = dto ? dto : ({} as UploadMediaDto);
 
     const startTime = Date.now();
-    await this.checkStorageQuota(file.size, userId);
+    const isAdmin = userRole === 'ADMIN' || media_owner_type === MediaOwnerType.SYSTEM;
+    const ownerType: MediaOwnerType =
+      media_owner_type === MediaOwnerType.SYSTEM
+        ? MediaOwnerType.SYSTEM
+        : media_owner_type === MediaOwnerType.USER
+          ? MediaOwnerType.USER
+          : isAdmin
+            ? MediaOwnerType.SYSTEM
+            : (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
 
-    const ownerType = media_owner_type ? media_owner_type : (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
+    await this.checkStorageQuota(file.size, userId, userRole, ownerType);
     const contentType = customContentType ? customContentType : this.detectContentType(file.mimetype);
     const sanitizedFilename = file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
     const folder = dto?.folder ? dto.folder.replace(/^\/+|\/+$/g, '') : `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}`;
@@ -621,7 +629,12 @@ export class MediaServiceService implements OnApplicationBootstrap {
     return result[0]?.totalBytes !== undefined ? result[0].totalBytes : 0;
   }
 
-  private async checkStorageQuota(incomingBytes: number, userId?: string): Promise<void> {
+  private async checkStorageQuota(
+    incomingBytes: number,
+    userId?: string,
+    userRole?: string,
+    ownerType?: MediaOwnerType,
+  ): Promise<void> {
     const currentTotal = await this.getTotalStorageUsed();
     if (currentTotal + incomingBytes > this.maxStorageBytes) {
       throw new BadRequestException(
@@ -629,7 +642,7 @@ export class MediaServiceService implements OnApplicationBootstrap {
       );
     }
 
-    if (userId) {
+    if (userId && userRole !== 'ADMIN' && ownerType !== MediaOwnerType.SYSTEM) {
       const userQuota = await this.getUserQuota(userId);
       const limit = userQuota.override_max_storage_bytes ? userQuota.override_max_storage_bytes : userQuota.plan_max_storage_bytes;
       if (userQuota.current_storage_bytes + incomingBytes > limit) {

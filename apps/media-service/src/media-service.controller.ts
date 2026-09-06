@@ -8,6 +8,7 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   Options,
   Param,
   Post,
@@ -53,8 +54,9 @@ export class MediaServiceController {
     @UploadedFile() file: Express.Multer.File,
     @Body() dto: UploadMediaDto,
     @Query('userId') userId?: string,
+    @Headers('x-user-role') userRole?: string,
   ) {
-    return this.mediaServiceService.uploadFile(file, userId, dto);
+    return this.mediaServiceService.uploadFile(file, userId, dto, userRole);
   }
 
   @Post('presigned-url')

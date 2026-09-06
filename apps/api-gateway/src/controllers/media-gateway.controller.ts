@@ -87,7 +87,16 @@ export class MediaGatewayController {
     @Headers() headers: IncomingHttpHeaders,
   ) {
     const userIdQuery = user ? `?userId=${user.user_id}` : '';
-    return this.apiGatewayService.forwardUpload('media', `/media/upload${userIdQuery}`, file, body, headers);
+    const enhancedHeaders: Record<string, string | string[] | undefined> = {
+      ...headers,
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+    };
+    const enhancedBody: Record<string, unknown> = {
+      ...body,
+      ...(user?.role === 'ADMIN' ? { media_owner_type: 'SYSTEM' } : {}),
+    };
+    return this.apiGatewayService.forwardUpload('media', `/media/upload${userIdQuery}`, file, enhancedBody, enhancedHeaders);
   }
 
   @ResponseMessage('Tạo URL tải lên trực tiếp Cloudflare R2 thành công')
