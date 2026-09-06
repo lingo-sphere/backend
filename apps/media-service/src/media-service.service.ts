@@ -690,17 +690,33 @@ export class MediaServiceService implements OnApplicationBootstrap {
       return { deleted_count: 0 };
     }
     const cleanUrls = fileUrls.filter(Boolean);
-    const tempFiles = await this.mediaFileModel.find({
-      status: MediaStatus.TEMP,
+    const lookupKeys = new Set<string>();
+    for (const u of cleanUrls) {
+      lookupKeys.add(u);
+      const rawPath = u.split('?')[0];
+      lookupKeys.add(rawPath);
+      const streamMatch = rawPath.match(/\/media\/stream\/(.+)$/);
+      if (streamMatch && streamMatch[1]) {
+        lookupKeys.add(streamMatch[1]);
+        try {
+          lookupKeys.add(decodeURIComponent(streamMatch[1]));
+        } catch {}
+      }
+    }
+    const keysArray = Array.from(lookupKeys);
+
+    const targetFiles = await this.mediaFileModel.find({
       $or: [
-        { file_path: { $in: cleanUrls } },
-        { storage_key: { $in: cleanUrls } },
-        { 'qualities.1080p': { $in: cleanUrls } },
+        { file_path: { $in: keysArray } },
+        { storage_key: { $in: keysArray } },
+        { 'qualities.1080p': { $in: keysArray } },
       ],
     });
 
     let deletedCount = 0;
-    for (const file of tempFiles) {
+    const processedKeys = new Set<string>();
+    for (const file of targetFiles) {
+      processedKeys.add(file.storage_key);
       try {
         await this.s3Client.send(
           new DeleteObjectCommand({
@@ -709,13 +725,30 @@ export class MediaServiceService implements OnApplicationBootstrap {
           }),
         );
         await this.mediaFileModel.findByIdAndDelete(file._id);
+        if (file.user_id && file.file_size_bytes) {
+          await this.updateUserQuotaUsage(file.user_id, -file.file_size_bytes, -1);
+        }
         deletedCount++;
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
-        this.logger.warn(`[Cleanup Temp Media] Không thể xóa file ${file.storage_key}: ${msg}`);
+        this.logger.warn(`[Cleanup Media] Không thể xóa file ${file.storage_key}: ${msg}`);
       }
     }
-    this.logger.log(`[Cleanup Temp Media] Đã xóa ngay lập tức ${deletedCount} file TEMP theo yêu cầu hủy của người dùng.`);
+
+    for (const key of keysArray) {
+      if (!key.startsWith('http://') && !key.startsWith('https://') && !processedKeys.has(key)) {
+        try {
+          await this.s3Client.send(
+            new DeleteObjectCommand({
+              Bucket: this.bucketName,
+              Key: key,
+            }),
+          );
+        } catch {}
+      }
+    }
+
+    this.logger.log(`[Cleanup Media] Đã xóa ngay lập tức ${deletedCount} file trên R2 và DB.`);
     return { deleted_count: deletedCount };
   }
 
