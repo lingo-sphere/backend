@@ -146,8 +146,9 @@ export class ProgressServiceController {
   async getCourseSubmissions(
     @Param('courseId') courseId: string,
     @Query('moduleId') moduleId?: string,
+    @Query('userId') userId?: string,
   ) {
-    return this.progressServiceService.getCourseSubmissions(courseId, moduleId);
+    return this.progressServiceService.getCourseSubmissions(courseId, moduleId, userId);
   }
 
   @Post('teacher/submissions/:submissionId/review')

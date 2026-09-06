@@ -1653,9 +1653,10 @@ export class ProgressServiceService {
     return submission;
   }
 
-  async getCourseSubmissions(courseId: string, moduleId?: string) {
-    const filter: any = { course_id: courseId };
+  async getCourseSubmissions(courseId: string, moduleId?: string, userId?: string) {
+    const filter: Record<string, unknown> = { course_id: courseId };
     if (moduleId) filter.module_id = moduleId;
+    if (userId) filter.user_id = userId;
     return this.skillSubmissionModel.find(filter).sort({ created_at: -1 }).exec();
   }
 

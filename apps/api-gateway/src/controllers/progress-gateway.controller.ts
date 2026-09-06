@@ -169,6 +169,16 @@ export class ProgressGatewayController {
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/teacher/courses/${courseId}/students`, undefined, headers);
   }
 
+  @ResponseMessage('Lấy chi tiết tiến độ khóa học của học viên thành công')
+  @Get('teacher/courses/:courseId/students/:userId/detail')
+  async getStudentCourseProgressDetail(
+    @Param('courseId') courseId: string,
+    @Param('userId') userId: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${courseId}/detail/${userId}`, undefined, headers);
+  }
+
   @ResponseMessage('AI phân tích và giải thích chi tiết câu sai thành công')
   @Post('courses/:courseId/explain-errors')
   async explainTestMistakes(
