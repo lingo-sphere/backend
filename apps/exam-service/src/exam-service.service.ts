@@ -103,25 +103,79 @@ export class ExamServiceService {
     return this.examModel.find(filter).sort({ is_system_placement: -1, release_year: -1, code: 1, created_at: -1 }).exec();
   }
 
-  @ValidateObjectId()
-  async getExamById(id: string) {
+  private async resolveExamByIdOrPlacementSlug(id: string) {
+    const isPlacementSlug =
+      id.includes('placement_2skills') ||
+      id.includes('placement_4skills') ||
+      id.includes('placement_test') ||
+      id.includes('exam_placement');
+
+    if (isPlacementSlug) {
+      const is4Skills = id.includes('4skills') || id.includes('full');
+      const skills = is4Skills ? 'ALL' : 'LR';
+      const placementType = is4Skills ? '4SKILLS' : '2SKILLS';
+
+      let exam = await this.examModel
+        .findOne({
+          is_system_placement: true,
+          is_published: true,
+          $or: [{ skills_enabled: skills }, { placement_type: placementType }],
+          'questions.0': { $exists: true },
+        })
+        .sort({ updated_at: -1, created_at: -1 });
+
+      if (!exam) {
+        exam = await this.examModel
+          .findOne({
+            is_system_placement: true,
+            is_published: true,
+            'questions.0': { $exists: true },
+          })
+          .sort({ updated_at: -1, created_at: -1 });
+      }
+
+      if (!exam) {
+        exam = await this.examModel
+          .findOne({
+            is_system_placement: true,
+            is_published: true,
+            $or: [{ skills_enabled: skills }, { placement_type: placementType }],
+          })
+          .sort({ updated_at: -1, created_at: -1 });
+      }
+
+      if (!exam) {
+        exam = await this.examModel
+          .findOne({
+            is_system_placement: true,
+            is_published: true,
+          })
+          .sort({ updated_at: -1, created_at: -1 });
+      }
+
+      if (exam) return exam;
+    }
+
     const isObjectId = Types.ObjectId.isValid(id);
     const filter = isObjectId ? { $or: [{ _id: id }, { code: id }] } : { code: id };
-    let exam = await this.examModel.findOne(filter);
+    return this.examModel.findOne(filter);
+  }
 
-    if (!exam && (id.includes('placement_2skills') || id.includes('placement_4skills'))) {
-      const skills = id.includes('4skills') ? 'ALL' : 'LR';
-      exam = await this.examModel.findOne({ is_system_placement: true, skills_enabled: skills });
-    }
+  @ValidateObjectId()
+  async getExamById(id: string) {
+    const exam = await this.resolveExamByIdOrPlacementSlug(id);
 
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi cho ID: ${id}`);
     }
 
     const examIdStr = String(exam._id);
-    const totalQuestionsLinked = await this.examQuestionModel.countDocuments({
-      $or: [{ exam_id: examIdStr }, { exam_id: id }],
-    });
+    const isIdObjectId = Types.ObjectId.isValid(id);
+    const examQuestionFilter = isIdObjectId
+      ? { $or: [{ exam_id: examIdStr }, { exam_id: id }] }
+      : { exam_id: examIdStr };
+
+    const totalQuestionsLinked = await this.examQuestionModel.countDocuments(examQuestionFilter);
 
     return {
       ...exam.toObject(),
@@ -295,16 +349,19 @@ export class ExamServiceService {
     const cached = await this.redisService.get<Record<string, unknown>>(cacheKey);
     if (cached) return cached;
 
-    const isObjectId = Types.ObjectId.isValid(examId);
-    const filter = isObjectId ? { $or: [{ _id: examId }, { code: examId }] } : { code: examId };
-    const exam = await this.examModel.findOne(filter);
+    const exam = await this.resolveExamByIdOrPlacementSlug(examId);
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${examId}`);
     }
 
     const realExamId = String(exam._id);
+    const isExamIdObjectId = Types.ObjectId.isValid(examId);
+    const examQuestionsFilter = isExamIdObjectId
+      ? { $or: [{ exam_id: realExamId }, { exam_id: examId }] }
+      : { exam_id: realExamId };
+
     const examQuestions = await this.examQuestionModel
-      .find({ $or: [{ exam_id: realExamId }, { exam_id: examId }] })
+      .find(examQuestionsFilter)
       .populate('question_id')
       .sort({ question_number: 1 })
       .exec();
@@ -342,9 +399,7 @@ export class ExamServiceService {
   @ValidateObjectId()
   async startExamAttempt(examId: string, userId: string, dto?: StartExamAttemptDto) {
     const { attempt_type, target_part, target_parts } = dto || {};
-    const isObjectId = Types.ObjectId.isValid(examId);
-    const filter = isObjectId ? { $or: [{ _id: examId }, { code: examId }] } : { code: examId };
-    const exam = await this.examModel.findOne(filter);
+    const exam = await this.resolveExamByIdOrPlacementSlug(examId);
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${examId}`);
     }
