@@ -672,6 +672,40 @@ export class MediaServiceService implements OnApplicationBootstrap {
     return result;
   }
 
+  async cleanupTempMedia(fileUrls: string[]) {
+    if (!fileUrls || fileUrls.length === 0) {
+      return { deleted_count: 0 };
+    }
+    const cleanUrls = fileUrls.filter(Boolean);
+    const tempFiles = await this.mediaFileModel.find({
+      status: MediaStatus.TEMP,
+      $or: [
+        { file_path: { $in: cleanUrls } },
+        { storage_key: { $in: cleanUrls } },
+        { 'qualities.1080p': { $in: cleanUrls } },
+      ],
+    });
+
+    let deletedCount = 0;
+    for (const file of tempFiles) {
+      try {
+        await this.s3Client.send(
+          new DeleteObjectCommand({
+            Bucket: this.bucketName,
+            Key: file.storage_key,
+          }),
+        );
+        await this.mediaFileModel.findByIdAndDelete(file._id);
+        deletedCount++;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`[Cleanup Temp Media] Không thể xóa file ${file.storage_key}: ${msg}`);
+      }
+    }
+    this.logger.log(`[Cleanup Temp Media] Đã xóa ngay lập tức ${deletedCount} file TEMP theo yêu cầu hủy của người dùng.`);
+    return { deleted_count: deletedCount };
+  }
+
   @Cron('0 2 * * *', { name: 'cleanup-orphaned-temp-media' })
   async cleanupOrphanedTempMedia() {
     try {

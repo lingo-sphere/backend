@@ -104,6 +104,12 @@ export class MediaGatewayController {
     return this.apiGatewayService.forwardRequest('media', 'POST', `/media/confirm${userIdQuery}`, body, headers);
   }
 
+  @ResponseMessage('Dọn dẹp file tạm thành công')
+  @Post('cleanup-temp')
+  async cleanupTempMedia(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('media', 'POST', '/media/cleanup-temp', body, headers);
+  }
+
   @Public()
   @ResponseMessage('Lấy thông tin file media thành công')
   @Get('files/:id')

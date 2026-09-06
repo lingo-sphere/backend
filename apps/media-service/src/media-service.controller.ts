@@ -72,6 +72,13 @@ export class MediaServiceController {
     return this.mediaServiceService.confirmMedia(body.file_urls, body.content_id);
   }
 
+  @Post('cleanup-temp')
+  async cleanupTempMedia(
+    @Body() body: { file_urls: string[] },
+  ) {
+    return this.mediaServiceService.cleanupTempMedia(body.file_urls);
+  }
+
   @Get('files/:id')
   async getFileById(@Param('id') id: string, @Query('userId') userId?: string) {
     return this.mediaServiceService.getFileById(id, userId);
