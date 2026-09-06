@@ -26,6 +26,15 @@ export class ModuleTestQuestion {
 
   @Prop({ required: false })
   media_url?: string;
+
+  @Prop({ required: false })
+  image_url?: string;
+
+  @Prop({ required: false })
+  skill_type?: string;
+
+  @Prop({ required: false })
+  part_number?: number;
 }
 
 export const ModuleTestQuestionSchema = SchemaFactory.createForClass(ModuleTestQuestion);
