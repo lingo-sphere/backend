@@ -150,7 +150,7 @@ export class ApiGatewayService {
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
         const response = await firstValueFrom(this.httpService.request(config));
-        return response.data;
+        return response.data === '' ? null : response.data;
       } catch (error: unknown) {
         const axiosError = error as AxiosError;
         if (axiosError.response) {
