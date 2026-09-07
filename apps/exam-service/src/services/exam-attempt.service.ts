@@ -283,6 +283,25 @@ export class ExamAttemptService {
     }
     await attempt.save();
 
+    try {
+      const examStats = await this.attemptModel.aggregate([
+        { $match: { exam_id: attempt.exam_id, status: AttemptStatus.SUBMITTED, isDeleted: { $ne: true } } },
+        {
+          $group: {
+            _id: '$exam_id',
+            total_attempts: { $sum: 1 },
+            avg_score: { $avg: '$total_scaled_score' },
+          },
+        },
+      ]);
+      if (examStats.length > 0) {
+        await this.examModel.findByIdAndUpdate(attempt.exam_id, {
+          total_attempts: examStats[0].total_attempts || 1,
+          avg_score: Math.round(examStats[0].avg_score || 0),
+        });
+      }
+    } catch {}
+
     const partAnalysisList = [];
     for (const [partNumStr, stats] of Object.entries(partStats)) {
       const partNum = Number(partNumStr);

@@ -9,6 +9,7 @@ import { Types } from 'mongoose';
 import { ToeicExam, ToeicExamModel } from '@apps/exam-service/src/schemas/toeic-exam.schema';
 import { ToeicPart, ToeicPartModel } from '@apps/exam-service/src/schemas/toeic-part.schema';
 import { ToeicExamQuestion, ToeicExamQuestionModel } from '@apps/exam-service/src/schemas/toeic-exam-question.schema';
+import { AttemptStatus, ExamAttempt, ExamAttemptModel } from '@apps/exam-service/src/schemas/exam-attempt.schema';
 import { CreateToeicExamDto } from '@apps/exam-service/src/dto/exam/create-toeic-exam.dto';
 import { UpdateToeicExamDto } from '@apps/exam-service/src/dto/exam/update-toeic-exam.dto';
 import { RedisService } from '@libs/common/src';
@@ -19,6 +20,7 @@ export class ExamService {
     @InjectModel(ToeicExam.name) private readonly examModel: ToeicExamModel,
     @InjectModel(ToeicPart.name) private readonly partModel: ToeicPartModel,
     @InjectModel(ToeicExamQuestion.name) private readonly examQuestionModel: ToeicExamQuestionModel,
+    @InjectModel(ExamAttempt.name) private readonly attemptModel: ExamAttemptModel,
     private readonly redisService: RedisService,
   ) {}
 
@@ -79,7 +81,37 @@ export class ExamService {
       filter.is_published = false;
     }
 
-    return this.examModel.find(filter).sort({ is_system_placement: -1, release_year: -1, code: 1, created_at: -1 }).exec();
+    const exams = await this.examModel.find(filter).sort({ is_system_placement: -1, release_year: -1, code: 1, created_at: -1 }).lean().exec();
+
+    const stats = await this.attemptModel.aggregate([
+      { $match: { status: AttemptStatus.SUBMITTED, isDeleted: { $ne: true } } },
+      {
+        $group: {
+          _id: '$exam_id',
+          total_attempts: { $sum: 1 },
+          avg_score: { $avg: '$total_scaled_score' },
+        },
+      },
+    ]);
+
+    const statsMap = new Map<string, { total_attempts: number; avg_score: number }>();
+    stats.forEach((st) => {
+      const eid = String(st._id);
+      statsMap.set(eid, {
+        total_attempts: st.total_attempts || 0,
+        avg_score: Math.round(st.avg_score || 0),
+      });
+    });
+
+    return exams.map((e) => {
+      const eid = String(e._id);
+      const st = statsMap.get(eid);
+      return {
+        ...e,
+        total_attempts: st ? st.total_attempts : (e.total_attempts || 0),
+        avg_score: st ? st.avg_score : (e.avg_score || 0),
+      };
+    });
   }
 
   async resolveExamByIdOrPlacementSlug(id: string) {
