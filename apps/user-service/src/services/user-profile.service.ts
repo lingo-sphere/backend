@@ -222,21 +222,36 @@ export class UserProfileService {
 
   @ValidateObjectId()
   async updateProfile(userId: string, dto: UpdateUserProfileDto) {
-    const { full_name, avatar_url, phone_number, gender, date_of_birth, target_toeic_score, learning_goal_minutes_per_day, bio } = dto;
+    const updatePayload: Record<string, unknown> = {};
+    const allowedKeys: Array<keyof UpdateUserProfileDto> = [
+      'full_name',
+      'avatar_url',
+      'phone_number',
+      'gender',
+      'date_of_birth',
+      'target_toeic_score',
+      'learning_goal_minutes_per_day',
+      'bio',
+      'placement_test_score',
+      'placement_listening_score',
+      'placement_reading_score',
+      'placement_speaking_score',
+      'placement_writing_score',
+      'placement_skills_type',
+      'placement_tested_at',
+      'current_estimated_score',
+      'is_score_manually_edited',
+    ];
+
+    allowedKeys.forEach((key) => {
+      if (dto[key] !== undefined) {
+        updatePayload[key] = dto[key];
+      }
+    });
+
     return this.userProfileModel.findOneAndUpdate(
       { user_id: userId },
-      {
-        $set: {
-          full_name,
-          avatar_url,
-          phone_number,
-          gender,
-          date_of_birth,
-          target_toeic_score,
-          learning_goal_minutes_per_day,
-          bio,
-        },
-      },
+      { $set: updatePayload },
       { new: true, upsert: true },
     );
   }

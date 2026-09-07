@@ -1,7 +1,4 @@
-/**
- * @file exam-answer.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể exam-answer
- */
+// Schema Mongoose định nghĩa cấu trúc dữ liệu câu trả lời trong bài thi TOEIC.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Schema as MongooseSchema } from 'mongoose';
@@ -18,7 +15,7 @@ export class ExamAnswer {
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'ExamAttempt', index: true })
   attempt_id: string;
 
-  @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'ToeicQuestion', index: true })
+  @Prop({ required: true, type: MongooseSchema.Types.Mixed, index: true })
   question_id: string;
 
   @Prop({ required: false })

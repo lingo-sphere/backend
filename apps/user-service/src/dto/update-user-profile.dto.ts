@@ -1,9 +1,6 @@
-/**
- * @file update-user-profile.dto.ts
- * @description DTO xác thực dữ liệu khi cập nhật thông tin cá nhân người dùng
- */
+// DTO xác thực dữ liệu khi cập nhật thông tin cá nhân và điểm đánh giá năng lực của người dùng.
 
-import { IsDateString, IsEnum, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { IsBoolean, IsDateString, IsEnum, IsInt, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
 import { Gender } from '@apps/user-service/src/schemas/user-profile.schema';
 
 export class UpdateUserProfileDto {
@@ -41,4 +38,40 @@ export class UpdateUserProfileDto {
   @IsString({ message: 'Tiểu sử cá nhân phải là chuỗi ký tự' })
   @IsOptional()
   bio?: string;
+
+  @IsNumber({}, { message: 'Điểm test đầu vào phải là số' })
+  @IsOptional()
+  placement_test_score?: number;
+
+  @IsNumber({}, { message: 'Điểm nghe test đầu vào phải là số' })
+  @IsOptional()
+  placement_listening_score?: number;
+
+  @IsNumber({}, { message: 'Điểm đọc test đầu vào phải là số' })
+  @IsOptional()
+  placement_reading_score?: number;
+
+  @IsNumber({}, { message: 'Điểm nói test đầu vào phải là số' })
+  @IsOptional()
+  placement_speaking_score?: number;
+
+  @IsNumber({}, { message: 'Điểm viết test đầu vào phải là số' })
+  @IsOptional()
+  placement_writing_score?: number;
+
+  @IsString({ message: 'Loại bài thi đánh giá năng lực phải là chuỗi' })
+  @IsOptional()
+  placement_skills_type?: string;
+
+  @IsDateString({}, { message: 'Thời gian làm bài test đầu vào phải là ngày hợp lệ' })
+  @IsOptional()
+  placement_tested_at?: string;
+
+  @IsNumber({}, { message: 'Điểm ước tính hiện tại phải là số' })
+  @IsOptional()
+  current_estimated_score?: number;
+
+  @IsBoolean({ message: 'is_score_manually_edited phải là boolean' })
+  @IsOptional()
+  is_score_manually_edited?: boolean;
 }

@@ -337,14 +337,22 @@ export class ExamAttemptService {
 
     return {
       attempt_id: attemptId,
+      submission_id: attemptId,
+      exam_id: attempt.exam_id ? String(attempt.exam_id) : '',
       total_scaled_score: scaledScores.total_scaled,
+      total_score: scaledScores.total_scaled,
       listening_scaled_score: scaledScores.listening_scaled,
+      listening_score: scaledScores.listening_scaled,
       reading_scaled_score: scaledScores.reading_scaled,
+      reading_score: scaledScores.reading_scaled,
       listening_raw_score: listeningRawScore,
       reading_raw_score: readingRawScore,
       correct_questions: correctCount,
+      total_correct: correctCount,
       total_questions: totalQuestionsCount,
       skipped_questions: skippedCount,
+      total_skipped: skippedCount,
+      total_incorrect: Math.max(0, totalQuestionsCount - correctCount - skippedCount),
       part_analysis: partAnalysisList,
     };
   }

@@ -110,6 +110,28 @@ export class UserServiceService implements OnModuleInit {
           examsCompleted: event === 'TOEIC_ATTEMPT_SUBMITTED' ? 1 : 0,
         });
 
+        if (event === 'USER_PLACEMENT_COMPLETED') {
+          const placementPayload = data as unknown as {
+            placement_test_score?: number;
+            placement_listening_score?: number;
+            placement_reading_score?: number;
+            placement_speaking_score?: number;
+            placement_writing_score?: number;
+            placement_skills_type?: string;
+            placement_tested_at?: string;
+          };
+          await this.profileService.updateProfile(userId, {
+            placement_test_score: placementPayload.placement_test_score,
+            placement_listening_score: placementPayload.placement_listening_score,
+            placement_reading_score: placementPayload.placement_reading_score,
+            placement_speaking_score: placementPayload.placement_speaking_score,
+            placement_writing_score: placementPayload.placement_writing_score,
+            placement_skills_type: placementPayload.placement_skills_type,
+            placement_tested_at: placementPayload.placement_tested_at,
+            current_estimated_score: placementPayload.placement_test_score,
+          });
+        }
+
         await this.achievementService.checkAndUnlockAchievements(userId);
       } catch (err: unknown) {
         const msg = (err as Error)?.message || 'Lỗi không xác định';
