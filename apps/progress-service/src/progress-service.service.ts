@@ -673,6 +673,65 @@ export class ProgressServiceService {
     return this.courseProgressModel.find({ user_id: userId }).exec();
   }
 
+  async getAllUserTestAttempts(userId: string) {
+    const [courseProgresses, moduleProgresses] = await Promise.all([
+      this.courseProgressModel.find({ user_id: userId }).lean().exec().catch(() => []),
+      this.moduleProgressModel.find({ user_id: userId }).lean().exec().catch(() => []),
+    ]);
+
+    const attempts: Array<{
+      attempt_id: string;
+      test_type: string;
+      course_id: string;
+      module_id?: string;
+      order_index?: number;
+      score: number;
+      correct_count: number;
+      total_questions: number;
+      is_passed: boolean;
+      submitted_at: Date | string;
+    }> = [];
+
+    for (const cp of courseProgresses) {
+      if (Array.isArray(cp.final_test_attempts)) {
+        for (const f of cp.final_test_attempts) {
+          attempts.push({
+            attempt_id: f.attempt_id,
+            test_type: 'final-test',
+            course_id: cp.course_id,
+            score: f.score,
+            correct_count: f.correct_count ?? 0,
+            total_questions: f.total_questions ?? 0,
+            is_passed: f.is_passed,
+            submitted_at: f.submitted_at,
+          });
+        }
+      }
+    }
+
+    for (const mp of moduleProgresses) {
+      if (Array.isArray(mp.attempts)) {
+        for (const a of mp.attempts) {
+          attempts.push({
+            attempt_id: a.attempt_id,
+            test_type: a.test_type,
+            course_id: mp.course_id,
+            module_id: mp.module_id,
+            order_index: mp.order_index,
+            score: a.score,
+            correct_count: a.correct_count ?? 0,
+            total_questions: a.total_questions ?? 0,
+            is_passed: a.is_passed,
+            submitted_at: a.submitted_at,
+          });
+        }
+      }
+    }
+
+    attempts.sort((a, b) => new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime());
+    return attempts;
+  }
+
   async getCourseStudentsProgress(courseId: string) {
     const courseFilter = {
       $or: [

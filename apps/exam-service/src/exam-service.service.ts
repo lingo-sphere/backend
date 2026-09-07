@@ -1,7 +1,4 @@
-/**
- * @file exam-service.service.ts
- * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ exam-service
- */
+// Service xử lý nghiệp vụ đề thi, câu hỏi và chấm điểm thi TOEIC.
 
 import { CreateToeicExamDto } from '@apps/exam-service/src/dto/exam/create-toeic-exam.dto';
 import { UpdateToeicExamDto } from '@apps/exam-service/src/dto/exam/update-toeic-exam.dto';
@@ -279,8 +276,7 @@ export class ExamServiceService {
   }
 
   async createQuestion(dto: CreateToeicQuestionDto) {
-    const { part_id, part_number, question_type, question_text_en, question_text_vi, instruction_en, options, correct_option, explanation_en, explanation_vi, difficulty_level, skill_type, topic_id, grammar_point_id, lexical_item_ids, audio_media_id, image_media_id, passage_id } = dto;
-    return this.questionModel.create({
+    const {
       part_id,
       part_number,
       question_type,
@@ -288,7 +284,7 @@ export class ExamServiceService {
       question_text_vi,
       instruction_en,
       options,
-      correct_option: correct_option.trim().toUpperCase(),
+      correct_option,
       explanation_en,
       explanation_vi,
       difficulty_level,
@@ -299,26 +295,50 @@ export class ExamServiceService {
       audio_media_id,
       image_media_id,
       passage_id,
+    } = dto;
+
+    return this.questionModel.create({
+      part_id,
+      part_number,
+      question_type: question_type || 'MULTIPLE_CHOICE',
+      question_text_en,
+      question_text_vi,
+      instruction_en,
+      options,
+      correct_option: (correct_option ?? '').trim().toUpperCase(),
+      explanation_en,
+      explanation_vi,
+      difficulty_level: difficulty_level || 'MEDIUM',
+      skill_type,
+      topic_id,
+      grammar_point_id,
+      lexical_item_ids: lexical_item_ids || [],
+      audio_media_id,
+      image_media_id,
+      passage_id: (passage_id && Types.ObjectId.isValid(passage_id)) ? passage_id : undefined,
     });
   }
 
   @ValidateObjectId()
   async addQuestionsToExam(examId: string, dto: AddQuestionsToExamDto) {
     const { items } = dto;
-    const exam = await this.examModel.findById(examId);
+    const exam = await this.resolveExamByIdOrPlacementSlug(examId);
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${examId}`);
     }
 
+    const realExamId = String(exam._id);
     const createdList = [];
     for (const item of items) {
       const doc = await this.examQuestionModel.findOneAndUpdate(
-        { exam_id: examId, question_number: item.question_number },
+        { exam_id: realExamId, question_number: item.question_number },
         {
           $set: {
+            exam_id: realExamId,
             question_id: item.question_id,
+            question_number: item.question_number,
             part_number: item.part_number,
-            order_index: item.order_index,
+            order_index: item.order_index ?? item.question_number,
             group_index: item.group_index,
           },
         },
@@ -328,6 +348,7 @@ export class ExamServiceService {
     }
 
     await this.redisService.del(`exam:structure:${examId}`);
+    await this.redisService.del(`exam:structure:${realExamId}`);
 
     return {
       message: `Đã liên kết ${createdList.length} câu hỏi vào đề thi ${exam.code}`,
@@ -626,15 +647,16 @@ export class ExamServiceService {
       .exec();
 
     const formattedHistory = history.map((h) => {
-      const examObj = h.exam_id as any;
+      const rawExam = h.exam_id;
+      const examObj = (rawExam && typeof rawExam === 'object' && '_id' in (rawExam as object))
+        ? (rawExam as Record<string, unknown>)
+        : null;
       return {
         ...h.toObject(),
-        exam_id: examObj || {
-          _id: h.exam_id,
-          title: h.exam_title || 'Đề thi đã hoàn thành',
-          code: h.exam_code || '',
-          exam_type: h.exam_type || 'FULL_TEST',
-        },
+        exam_id: examObj ? String(examObj._id) : String(h.exam_id),
+        exam_title: examObj ? (examObj.title as string) : (h.exam_title ?? ''),
+        exam_code: examObj ? (examObj.code as string) : (h.exam_code ?? ''),
+        exam_type: examObj ? (examObj.exam_type as string) : (h.exam_type ?? 'FULL_TEST'),
       };
     });
 
@@ -643,6 +665,41 @@ export class ExamServiceService {
       part_statistics: parts,
       recent_attempts: formattedHistory,
     };
+  }
+
+  async getUserExamHistory(userId: string) {
+    const history = await this.attemptModel
+      .find({ user_id: userId, status: AttemptStatus.SUBMITTED, isDeleted: { $ne: true } })
+      .populate('exam_id')
+      .sort({ submitted_at: -1, created_at: -1 })
+      .exec();
+
+    return history.map((h) => {
+      const rawExam = h.exam_id;
+      const examObj = (rawExam && typeof rawExam === 'object' && '_id' in (rawExam as object))
+        ? (rawExam as Record<string, unknown>)
+        : null;
+      return {
+        _id: h._id,
+        user_id: h.user_id,
+        exam_id: examObj ? String(examObj._id) : String(h.exam_id),
+        exam_title: examObj ? (examObj.title as string) : (h.exam_title ?? ''),
+        exam_code: examObj ? (examObj.code as string) : (h.exam_code ?? ''),
+        exam_type: examObj ? (examObj.exam_type as string) : (h.exam_type ?? 'FULL_TEST'),
+        attempt_type: h.attempt_type,
+        total_questions: h.total_questions,
+        correct_questions: h.correct_questions,
+        incorrect_questions: h.incorrect_questions,
+        total_scaled_score: h.total_scaled_score,
+        listening_scaled_score: h.listening_scaled_score,
+        reading_scaled_score: h.reading_scaled_score,
+        total_time_seconds: h.total_time_seconds,
+        is_best_attempt: h.is_best_attempt,
+        status: h.status,
+        submitted_at: h.submitted_at,
+        created_at: h.created_at,
+      };
+    });
   }
 
   private async updateUserLearningProfile(

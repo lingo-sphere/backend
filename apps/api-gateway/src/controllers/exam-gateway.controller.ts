@@ -106,4 +106,10 @@ export class ExamGatewayController {
   async getMyExamProfile(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams/profile/my/${user.user_id}`, undefined, headers);
   }
+
+  @ResponseMessage('Lấy lịch sử làm bài thi TOEIC thành công')
+  @Get('attempts/history')
+  async getMyExamAttempts(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams/attempts/history/${user.user_id}`, undefined, headers);
+  }
 }

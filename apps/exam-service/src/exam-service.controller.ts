@@ -111,4 +111,9 @@ export class ExamServiceController {
   async getMyLearningProfile(@Param('userId') userId: string) {
     return this.examServiceService.getMyLearningProfile(userId);
   }
+
+  @Get('attempts/history/:userId')
+  async getUserExamHistory(@Param('userId') userId: string) {
+    return this.examServiceService.getUserExamHistory(userId);
+  }
 }
