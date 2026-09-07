@@ -50,6 +50,8 @@ export class CourseServiceController {
     @Query('reading_score') readingScore?: number,
     @Query('speaking_score') speakingScore?: number,
     @Query('weak_skills') weakSkills?: string,
+    @Query('category') category?: string,
+    @Query('current_course_id') currentCourseId?: string,
   ) {
     const parsedWeakSkills = weakSkills ? weakSkills.split(',') : [];
     return this.courseServiceService.getRecommendedCourses({
@@ -58,6 +60,8 @@ export class CourseServiceController {
       reading_score: readingScore ? Number(readingScore) : undefined,
       speaking_score: speakingScore ? Number(speakingScore) : undefined,
       weak_skills: parsedWeakSkills,
+      category,
+      current_course_id: currentCourseId,
     });
   }
 

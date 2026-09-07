@@ -232,21 +232,25 @@ export class ExamAttemptService {
       exam?.exam_type === 'DIAGNOSTIC_TEST'
     );
 
-    let scaledScores = ToeicScoringUtil.calculateTotalScore(listeningRawScore, readingRawScore);
-    if (isPlacement && totalQuestionsCount < 50) {
-      const listeningQuestionsCount = Object.values(partStats)
-        .filter((p) => p.section === 'LISTENING')
-        .reduce((sum, p) => sum + p.total, 0);
-      const readingQuestionsCount = Object.values(partStats)
-        .filter((p) => p.section === 'READING')
-        .reduce((sum, p) => sum + p.total, 0);
+    const listeningQuestionsCount = Object.values(partStats)
+      .filter((p) => p.section === 'LISTENING')
+      .reduce((sum, p) => sum + p.total, 0);
+    const readingQuestionsCount = Object.values(partStats)
+      .filter((p) => p.section === 'READING')
+      .reduce((sum, p) => sum + p.total, 0);
 
-      const lisScaled = listeningQuestionsCount > 0
-        ? Math.min(495, Math.max(5, Math.round(((listeningRawScore / listeningQuestionsCount) * 495) / 5) * 5))
-        : 250;
-      const readScaled = readingQuestionsCount > 0
-        ? Math.min(495, Math.max(5, Math.round(((readingRawScore / readingQuestionsCount) * 495) / 5) * 5))
-        : 250;
+    let scaledScores = ToeicScoringUtil.calculateTotalScore(listeningRawScore, readingRawScore);
+
+    if (isPlacement || totalQuestionsCount < 100 || listeningQuestionsCount < 100 || readingQuestionsCount < 100) {
+      const normalizedLisRaw = listeningQuestionsCount > 0
+        ? Math.min(100, Math.max(0, Math.round((listeningRawScore / listeningQuestionsCount) * 100)))
+        : (listeningRawScore > 0 ? Math.min(100, listeningRawScore) : 0);
+      const normalizedReadRaw = readingQuestionsCount > 0
+        ? Math.min(100, Math.max(0, Math.round((readingRawScore / readingQuestionsCount) * 100)))
+        : (readingRawScore > 0 ? Math.min(100, readingRawScore) : 0);
+
+      const lisScaled = ToeicScoringUtil.calculateListeningScore(normalizedLisRaw);
+      const readScaled = ToeicScoringUtil.calculateReadingScore(normalizedReadRaw);
 
       scaledScores = {
         listening_scaled: lisScaled,

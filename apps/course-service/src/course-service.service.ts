@@ -43,6 +43,8 @@ export class CourseServiceService {
     reading_score?: number;
     speaking_score?: number;
     weak_skills?: string[];
+    category?: string;
+    current_course_id?: string;
   }) {
     return this.courseService.getRecommendedCourses(query);
   }

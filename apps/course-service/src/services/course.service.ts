@@ -7,7 +7,7 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
-import { Course, CourseCategory, CourseModel, SkillType } from '@apps/course-service/src/schemas/course.schema';
+import { Course, CourseCategory, CourseDocument, CourseModel, SkillType } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleModel } from '@apps/course-service/src/schemas/course-module.schema';
 import { CourseLesson, CourseLessonModel, LessonType } from '@apps/course-service/src/schemas/course-lesson.schema';
 import { LessonQuestion, LessonQuestionModel } from '@apps/course-service/src/schemas/lesson-question.schema';
@@ -229,17 +229,36 @@ export class CourseService {
     reading_score?: number;
     speaking_score?: number;
     weak_skills?: string[];
+    category?: string;
+    current_course_id?: string;
   }) {
-    const totalScore = Number(query.total_score);
-    const listeningScore = Number(query.listening_score);
-    const readingScore = Number(query.reading_score);
+    const totalScore = Number(query.total_score || 0);
+    const listeningScore = Number(query.listening_score || 0);
+    const readingScore = Number(query.reading_score || 0);
     const weakSkills = query.weak_skills || [];
+    const category = query.category;
+    const currentCourseId = query.current_course_id;
 
     let targetBandMin = 450;
     let targetBandMax = 650;
     let levelLabel = 'Sơ cấp (Beginner)';
 
-    if (totalScore < 450) {
+    let currentCourse: CourseDocument | null = null;
+    if (currentCourseId) {
+      if (Types.ObjectId.isValid(currentCourseId)) {
+        currentCourse = await this.courseModel.findById(currentCourseId).exec();
+      }
+      if (!currentCourse) {
+        currentCourse = await this.courseModel.findOne({ slug: currentCourseId }).exec();
+      }
+    }
+
+    if (currentCourse) {
+      const currentTarget = Number(currentCourse.target_score || 500);
+      targetBandMin = currentTarget + 50;
+      targetBandMax = Math.min(990, currentTarget + 250);
+      levelLabel = `Khóa học nâng cấp tiếp theo: Mục tiêu ${targetBandMin} - ${targetBandMax}+`;
+    } else if (totalScore < 450) {
       targetBandMin = 450;
       targetBandMax = 600;
       levelLabel = 'Lấy lại nền tảng & Mục tiêu 450 - 550+';
@@ -262,12 +281,15 @@ export class CourseService {
       }
     }
 
-    const allPublished = await this.courseModel
-      .find({
-        is_published: true,
-        approval_status: 'PUBLISHED',
-      })
-      .exec();
+    const filter: Record<string, unknown> = {
+      is_published: true,
+      approval_status: 'PUBLISHED',
+    };
+    if (currentCourse) {
+      filter._id = { $ne: currentCourse._id };
+    }
+
+    const allPublished = await this.courseModel.find(filter).exec();
 
     const scoredCourses = allPublished.map((course) => {
       let matchScore = 0;
@@ -275,9 +297,13 @@ export class CourseService {
 
       const target = course.target_score;
       if (target && target >= targetBandMin && target <= targetBandMax) {
-        matchScore += 40;
+        matchScore += 50;
         reasons.push(`Mục tiêu tiếp theo ${targetBandMin}+`);
       } else if (target && target >= targetBandMin - 100 && target <= targetBandMax + 100) {
+        matchScore += 25;
+      }
+
+      if (category && course.category === category) {
         matchScore += 20;
       }
 
