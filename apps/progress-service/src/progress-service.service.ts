@@ -1442,7 +1442,7 @@ export class ProgressServiceService {
     } else {
       let aiEvaluated = false;
       const aiHost = this.configService.get<string>('ai.host') || 'localhost';
-      const aiPort = this.configService.get<number>('ai.port') || 3008;
+      const aiPort = this.configService.get<number>('ai.port') || 3007;
       const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/evaluate/${userId}`;
 
       try {
@@ -1482,39 +1482,7 @@ export class ProgressServiceService {
       }
 
       if (!aiEvaluated) {
-        if (wordCount < 4) {
-          overallAiScore = 15;
-          pronunciationScore = 15;
-          fluencyScore = 10;
-          grammarScore = 15;
-          vocabularyScore = 15;
-          detailedComment = `Bài nói quá ngắn (chỉ nhận diện được ${wordCount} từ: "${whisperTranscript}"). Chưa đủ dung lượng câu hoàn chỉnh để đánh giá độ trôi chảy và cấu trúc.`;
-          improvementTips = [
-            'Hãy nói thành câu hoàn chỉnh có đầy đủ chủ ngữ và vị ngữ.',
-            'Cố gắng nói liên tục từ 20 đến 60 giây.',
-          ];
-        } else {
-          let baseScore = 65;
-          if (wordCount >= 50) baseScore = 85;
-          else if (wordCount >= 25) baseScore = 78;
-          else if (wordCount >= 10) baseScore = 70;
-
-          const uniqueWords = new Set(words.map((w) => w.toLowerCase()));
-          const diversity = uniqueWords.size / wordCount;
-          const vocabBonus = Math.round(diversity * 10);
-
-          pronunciationScore = Math.min(95, Math.max(50, baseScore + vocabBonus - 2));
-          fluencyScore = Math.min(95, Math.max(50, baseScore + Math.min(10, Math.floor(wordCount / 5))));
-          grammarScore = Math.min(95, Math.max(50, baseScore + 2));
-          vocabularyScore = Math.min(95, Math.max(50, baseScore + vocabBonus));
-          overallAiScore = Math.round((pronunciationScore * 0.35) + (fluencyScore * 0.35) + (grammarScore * 0.15) + (vocabularyScore * 0.15));
-
-          detailedComment = `Whisper STT nhận diện ${wordCount} từ tiếng Anh ("${whisperTranscript}"). Phát âm đạt ${pronunciationScore}/100, lưu loát ${fluencyScore}/100.`;
-          improvementTips = [
-            'Chú ý phát âm rõ các âm đuôi (ending sounds: /s/, /t/, /d/, /ed/).',
-            'Sử dụng thêm các liên từ kết nối câu để tăng độ mạch lạc.',
-          ];
-        }
+        throw new ServiceUnavailableException('Dịch vụ nhận diện giọng nói AI hiện chưa sẵn sàng. Vui lòng kiểm tra lại mic hoặc thử lại sau ít phút.');
       }
     }
 
@@ -1587,14 +1555,11 @@ export class ProgressServiceService {
     let detailedComment = '';
     let improvementTips: string[] = [];
 
-    // Case 1: Empty text
     if (!cleanText || wordCount === 0) {
       overallAiScore = 0;
       detailedComment = 'Không có nội dung bài viết. Vui lòng nhập hoặc tải file bài luận bằng Tiếng Anh để được chấm điểm.';
       improvementTips = ['Hãy soạn thảo bài viết bằng Tiếng Anh trước khi bấm nộp bài.'];
-    }
-    // Case 2: Vietnamese text detected
-    else if (isVietnameseContent(cleanText)) {
+    } else if (isVietnameseContent(cleanText)) {
       overallAiScore = 0;
       grammarScore = 0;
       vocabularyScore = 0;
@@ -1605,9 +1570,7 @@ export class ProgressServiceService {
         'Vui lòng dịch và viết lại bài hoàn toàn bằng Tiếng Anh.',
         'Đảm bảo sử dụng vốn từ vựng và các cấu trúc câu Tiếng Anh phù hợp với chủ đề.',
       ];
-    }
-    // Case 3: Too short (< 15 words)
-    else if (wordCount < 15) {
+    } else if (wordCount < 15) {
       overallAiScore = 15;
       grammarScore = 15;
       vocabularyScore = 15;
@@ -1618,32 +1581,50 @@ export class ProgressServiceService {
         'Bổ sung thêm luận điểm, câu mở đoạn và các ví dụ minh họa để phát triển bài viết.',
         'Mục tiêu đạt độ dài tối thiểu từ 80 - 150 từ.',
       ];
-    }
-    // Case 4: Valid English Essay
-    else {
-      let lengthFactor = 65;
-      if (wordCount >= 120) lengthFactor = 85;
-      else if (wordCount >= 70) lengthFactor = 78;
-      else if (wordCount >= 35) lengthFactor = 70;
+    } else {
+      const aiHost = this.configService.get<string>('ai.host') || 'localhost';
+      const aiPort = this.configService.get<number>('ai.port') || 3007;
+      const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/evaluate/${userId}`;
 
-      const uniqueWords = new Set(words.map((w) => w.toLowerCase()));
-      const diversity = uniqueWords.size / wordCount;
-      const vocabBonus = Math.round(diversity * 10);
+      let aiEvaluated = false;
+      try {
+        const aiResponse = await firstValueFrom(
+          this.httpService.post(
+            aiUrl,
+            {
+              source_service: 'progress-service',
+              source_type: 'COURSE_WRITING',
+              source_id: courseId,
+              evaluation_type: 'WRITING',
+              input_data: {
+                task_prompt: prompt || 'Write an essay in English based on the prompt',
+                student_submission: cleanText,
+              },
+            },
+            { timeout: 20000 }
+          )
+        );
 
-      const hasLinkingWords = /however|therefore|moreover|furthermore|in addition|on the other hand|firstly|secondly|finally|in conclusion/i.test(cleanText);
-      const linkingBonus = hasLinkingWords ? 5 : 0;
+        const aiData = aiResponse?.data?.output_data || aiResponse?.data;
+        if (aiData && typeof aiData.overall_score === 'number') {
+          overallAiScore = aiData.overall_score;
+          taskScore = aiData.criteria_scores?.task_achievement || overallAiScore;
+          coherenceScore = aiData.criteria_scores?.coherence_cohesion || overallAiScore;
+          grammarScore = aiData.criteria_scores?.grammatical_accuracy || overallAiScore;
+          vocabularyScore = aiData.criteria_scores?.lexical_resource || overallAiScore;
+          detailedComment = aiData.detailed_feedback || `AI đã chấm điểm và phân tích bài viết (${wordCount} từ).`;
+          improvementTips = Array.isArray(aiData.weaknesses) && aiData.weaknesses.length > 0
+            ? aiData.weaknesses
+            : ['Chú ý đa dạng cấu trúc ngữ pháp và sử dụng từ nối linh hoạt.'];
+          aiEvaluated = true;
+        }
+      } catch {
+        aiEvaluated = false;
+      }
 
-      taskScore = Math.min(95, Math.max(50, lengthFactor + 2));
-      coherenceScore = Math.min(95, Math.max(50, lengthFactor + linkingBonus));
-      grammarScore = Math.min(95, Math.max(50, lengthFactor + 3));
-      vocabularyScore = Math.min(95, Math.max(50, lengthFactor + vocabBonus));
-      overallAiScore = Math.round((taskScore + coherenceScore + grammarScore + vocabularyScore) / 4);
-
-      detailedComment = `Bài viết dài ${wordCount} từ tiếng Anh. Bố cục câu rõ ràng (${coherenceScore}/100), ngữ pháp ổn định (${grammarScore}/100), từ vựng phong phú (${vocabularyScore}/100).`;
-      improvementTips = [
-        'Sử dụng thêm các liên từ chỉ sự tương phản và nguyên nhân (e.g. However, In contrast, Consequently).',
-        'Đa dạng hóa cấu trúc câu bằng cách kết hợp câu ghép và câu phức.',
-      ];
+      if (!aiEvaluated) {
+        throw new ServiceUnavailableException('Dịch vụ chấm điểm AI hiện chưa sẵn sàng. Vui lòng thử lại sau ít phút.');
+      }
     }
 
     const submission = await this.skillSubmissionModel.create({
