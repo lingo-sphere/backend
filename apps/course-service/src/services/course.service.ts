@@ -1273,14 +1273,7 @@ export class CourseService {
       .sort({ target_score: 1 })
       .exec();
 
-    let selectedRoadmap = candidateRoadmaps[0];
-
-    if (!selectedRoadmap) {
-      selectedRoadmap = await this.roadmapModel
-        .findOne({ is_published: true, skills_focus: skillsType })
-        .sort({ target_score: 1 })
-        .exec();
-    }
+    const selectedRoadmap = candidateRoadmaps[0] || null;
 
     let stagesWithCourses: any[] = [];
     let individualCourses: any[] = [];
@@ -1324,7 +1317,7 @@ export class CourseService {
       individual_courses: individualCourses,
       assessment_summary: {
         baseline_total: totalScore,
-        target_goal: selectedRoadmap?.target_score || (totalScore + 200),
+        target_goal: selectedRoadmap?.target_score ?? (totalScore > 0 ? Math.min(totalScore + 200, 990) : 650),
         estimated_study_months: stagesWithCourses.length > 0 ? stagesWithCourses.length * 2 : 3,
         weak_skills: weakSkills,
         skills_type: skillsType,

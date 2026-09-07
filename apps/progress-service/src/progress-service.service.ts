@@ -82,16 +82,7 @@ export class ProgressServiceService {
     return progress;
   }
 
-  private async resolveCourseIdForUser(userId: string, courseId: string): Promise<string> {
-    if (!courseId) return courseId;
-    const existing = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
-    if (existing) return courseId;
-    const allUserProgresses = await this.courseProgressModel.find({ user_id: userId });
-    if (allUserProgresses.length === 1) {
-      return allUserProgresses[0].course_id;
-    }
-    const matched = allUserProgresses.find(p => p.course_id === courseId);
-    if (matched) return matched.course_id;
+  private async resolveCourseIdForUser(_userId: string, courseId: string): Promise<string> {
     return courseId;
   }
 
@@ -643,10 +634,7 @@ export class ProgressServiceService {
     }
 
     if (isFirstTime) {
-      let progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
-      if (!progress) {
-        progress = await this.courseProgressModel.findOne({ user_id: userId, course_id });
-      }
+      const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
       if (progress) {
         if (progress.total_lessons_count <= 1) {
           const curriculum = await this.getCourseCurriculumFromService(targetCourseId);
@@ -656,7 +644,7 @@ export class ProgressServiceService {
         }
         progress.completed_lessons_count = await this.lessonRecordModel.countDocuments({
           user_id: userId,
-          course_id: { $in: [targetCourseId, course_id] },
+          course_id: targetCourseId,
           is_completed: true,
         });
         const totalL = progress.total_lessons_count > 0 ? progress.total_lessons_count : 1;
@@ -1714,7 +1702,7 @@ export class ProgressServiceService {
     const { roadmap_id, roadmap_title, baseline_score = {}, target_score = 750 } = dto;
     let record = await this.roadmapProgressModel.findOne({ user_id: userId, roadmap_id });
 
-    const baselineTotal = Number(baseline_score?.total || baseline_score?.placement_test_score || 350);
+    const baselineTotal = Number(baseline_score?.total ?? baseline_score?.placement_test_score ?? 0);
     const todayStr = new Date().toISOString().split('T')[0];
 
     if (!record) {
@@ -1774,11 +1762,10 @@ export class ProgressServiceService {
       progress = await this.enrollRoadmap(userId, { roadmap_id });
     }
 
-    const prevScore = progress.current_estimated_score?.total || progress.baseline_score?.total || 350;
+    const prevScore = progress.current_estimated_score?.total ?? progress.baseline_score?.total ?? 0;
     const scoreGrowth = Math.max(0, checkpoint_score - prevScore);
     const todayStr = new Date().toISOString().split('T')[0];
 
-    // Update milestone
     const existingMilestoneIndex = progress.stage_milestones.findIndex((m) => m.stage_order === stage_order);
     const milestoneData = {
       stage_order,
