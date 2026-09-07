@@ -12,6 +12,8 @@ import { UserProfileService } from '@apps/user-service/src/services/user-profile
 import { UserGamificationService } from '@apps/user-service/src/services/user-gamification.service';
 import { UserAchievementService } from '@apps/user-service/src/services/user-achievement.service';
 import { UserSubscriptionService } from '@apps/user-service/src/services/user-subscription.service';
+import { SubscriptionPlanService } from '@apps/user-service/src/services/subscription-plan.service';
+import { PaymentOrderService } from '@apps/user-service/src/services/payment-order.service';
 import { UserNoteService } from '@apps/user-service/src/services/user-note.service';
 import { configOptions } from '@libs/config/configuration';
 import { USER_SERVICE_CONFIG } from '@libs/config/ports.config';
@@ -75,6 +77,8 @@ import { PaymentOrder, PaymentOrderSchema } from '@apps/user-service/src/schemas
     UserProfileService,
     UserGamificationService,
     UserAchievementService,
+    SubscriptionPlanService,
+    PaymentOrderService,
     UserSubscriptionService,
     UserNoteService,
     UserServiceService,
@@ -89,6 +93,8 @@ import { PaymentOrder, PaymentOrderSchema } from '@apps/user-service/src/schemas
     UserProfileService,
     UserGamificationService,
     UserAchievementService,
+    SubscriptionPlanService,
+    PaymentOrderService,
     UserSubscriptionService,
     UserNoteService,
     UserServiceService,

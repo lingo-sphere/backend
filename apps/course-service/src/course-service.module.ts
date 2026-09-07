@@ -13,6 +13,11 @@ import { LessonService } from '@apps/course-service/src/services/lesson.service'
 import { QuizService } from '@apps/course-service/src/services/quiz.service';
 import { CartService } from '@apps/course-service/src/services/cart.service';
 import { WishlistService } from '@apps/course-service/src/services/wishlist.service';
+import { EnrollmentService } from '@apps/course-service/src/services/enrollment.service';
+import { CourseReviewService } from '@apps/course-service/src/services/course-review.service';
+import { CourseNoteService } from '@apps/course-service/src/services/course-note.service';
+import { CourseQnAService } from '@apps/course-service/src/services/course-qna.service';
+import { RoadmapService } from '@apps/course-service/src/services/roadmap.service';
 import { configOptions } from '@libs/config/configuration';
 import { COURSE_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -67,6 +72,11 @@ import { LearningRoadmap, LearningRoadmapSchema } from '@apps/course-service/src
     QuizService,
     CartService,
     WishlistService,
+    EnrollmentService,
+    CourseReviewService,
+    CourseNoteService,
+    CourseQnAService,
+    RoadmapService,
     CourseServiceService,
     ConfigService,
     {
@@ -81,6 +91,11 @@ import { LearningRoadmap, LearningRoadmapSchema } from '@apps/course-service/src
     QuizService,
     CartService,
     WishlistService,
+    EnrollmentService,
+    CourseReviewService,
+    CourseNoteService,
+    CourseQnAService,
+    RoadmapService,
     CourseServiceService,
   ],
 })

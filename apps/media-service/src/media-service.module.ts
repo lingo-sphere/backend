@@ -1,7 +1,4 @@
-/**
- * @file media-service.module.ts
- * @description Module cấu hình các thành phần (controllers, providers) cho media-service
- */
+// Module cấu hình các thành phần controllers, schemas và domain services cho media-service.
 
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -9,6 +6,11 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { ScheduleModule } from '@nestjs/schedule';
 import { MediaServiceController } from '@apps/media-service/src/media-service.controller';
 import { MediaServiceService } from '@apps/media-service/src/media-service.service';
+import { MediaStorageService } from '@apps/media-service/src/services/media-storage.service';
+import { MediaQuotaService } from '@apps/media-service/src/services/media-quota.service';
+import { MediaPronunciationService } from '@apps/media-service/src/services/media-pronunciation.service';
+import { MediaCollectionService } from '@apps/media-service/src/services/media-collection.service';
+import { VideoTranscoderService } from '@apps/media-service/src/video-transcoder.service';
 import { configOptions } from '@libs/config/configuration';
 import { MEDIA_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -27,8 +29,6 @@ import { StorageAlert, StorageAlertSchema } from '@apps/media-service/src/schema
 import { MediaAudit, MediaAuditSchema } from '@apps/media-service/src/schemas/media-audit.schema';
 import { CdnCacheStatus, CdnCacheStatusSchema } from '@apps/media-service/src/schemas/cdn-cache-status.schema';
 import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/media-service/src/schemas/media-retention-schedule.schema';
-
-import { VideoTranscoderService } from '@apps/media-service/src/video-transcoder.service';
 
 @Module({
   imports: [
@@ -64,6 +64,10 @@ import { VideoTranscoderService } from '@apps/media-service/src/video-transcoder
   controllers: [MediaServiceController],
   providers: [
     MediaServiceService,
+    MediaStorageService,
+    MediaQuotaService,
+    MediaPronunciationService,
+    MediaCollectionService,
     VideoTranscoderService,
     ConfigService,
     {
@@ -72,6 +76,13 @@ import { VideoTranscoderService } from '@apps/media-service/src/video-transcoder
       inject: [ConfigService],
     },
   ],
-  exports: [MediaServiceService, VideoTranscoderService],
+  exports: [
+    MediaServiceService,
+    MediaStorageService,
+    MediaQuotaService,
+    MediaPronunciationService,
+    MediaCollectionService,
+    VideoTranscoderService,
+  ],
 })
 export class MediaServiceModule {}

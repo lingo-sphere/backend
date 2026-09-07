@@ -1,7 +1,4 @@
-/**
- * @file notification-service.module.ts
- * @description Module cấu hình các thành phần (controllers, providers) cho notification-service
- */
+// Module cấu hình các thành phần controllers, providers và consumer xử lý sự kiện cho notification-service.
 
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -9,6 +6,9 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { ScheduleModule } from '@nestjs/schedule';
 import { NotificationServiceController } from '@apps/notification-service/src/notification-service.controller';
 import { NotificationServiceService } from '@apps/notification-service/src/notification-service.service';
+import { InAppNotificationService } from '@apps/notification-service/src/services/in-app-notification.service';
+import { NotificationCampaignService } from '@apps/notification-service/src/services/notification-campaign.service';
+import { NotificationEventConsumer } from '@apps/notification-service/src/services/notification-event.consumer';
 import { configOptions } from '@libs/config/configuration';
 import { NOTIFICATION_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -70,6 +70,9 @@ import { NotificationQueue, NotificationQueueSchema } from '@apps/notification-s
   controllers: [NotificationServiceController],
   providers: [
     NotificationServiceService,
+    InAppNotificationService,
+    NotificationCampaignService,
+    NotificationEventConsumer,
     EmailService,
     ConfigService,
     {
@@ -78,6 +81,12 @@ import { NotificationQueue, NotificationQueueSchema } from '@apps/notification-s
       inject: [ConfigService],
     },
   ],
-  exports: [NotificationServiceService, EmailService],
+  exports: [
+    NotificationServiceService,
+    InAppNotificationService,
+    NotificationCampaignService,
+    NotificationEventConsumer,
+    EmailService,
+  ],
 })
 export class NotificationServiceModule {}

@@ -1,13 +1,17 @@
-/**
- * @file practice-service.module.ts
- * @description Module cấu hình các thành phần (controllers, providers) cho practice-service
- */
+// Module cấu hình các thành phần controllers, schemas và domain services cho practice-service.
 
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
+import { HttpModule } from '@nestjs/axios';
 import { PracticeServiceController } from '@apps/practice-service/src/practice-service.controller';
 import { PracticeServiceService } from '@apps/practice-service/src/practice-service.service';
+import { PracticeSetService } from '@apps/practice-service/src/services/practice-set.service';
+import { SrsService } from '@apps/practice-service/src/services/srs.service';
+import { ListeningPracticeService } from '@apps/practice-service/src/services/listening-practice.service';
+import { SpeakingPracticeService } from '@apps/practice-service/src/services/speaking-practice.service';
+import { WritingPracticeService } from '@apps/practice-service/src/services/writing-practice.service';
+import { DailyJournalService } from '@apps/practice-service/src/services/daily-journal.service';
 import { configOptions } from '@libs/config/configuration';
 import { PRACTICE_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -32,8 +36,6 @@ import { WritingAiEvaluation, WritingAiEvaluationSchema } from '@apps/practice-s
 import { UserPracticeProfile, UserPracticeProfileSchema } from '@apps/practice-service/src/schemas/user-practice-profile.schema';
 import { UserGeneratedContent, UserGeneratedContentSchema } from '@apps/practice-service/src/schemas/user-generated-content.schema';
 import { PracticeContentStat, PracticeContentStatSchema } from '@apps/practice-service/src/schemas/practice-content-stat.schema';
-
-import { HttpModule } from '@nestjs/axios';
 import { UserDailyJournal, UserDailyJournalSchema } from '@apps/practice-service/src/schemas/user-daily-journal.schema';
 
 @Module({
@@ -79,6 +81,12 @@ import { UserDailyJournal, UserDailyJournalSchema } from '@apps/practice-service
   controllers: [PracticeServiceController],
   providers: [
     PracticeServiceService,
+    PracticeSetService,
+    SrsService,
+    ListeningPracticeService,
+    SpeakingPracticeService,
+    WritingPracticeService,
+    DailyJournalService,
     ConfigService,
     {
       provide: DiscoveryClientService,
@@ -86,6 +94,14 @@ import { UserDailyJournal, UserDailyJournalSchema } from '@apps/practice-service
       inject: [ConfigService],
     },
   ],
-  exports: [PracticeServiceService],
+  exports: [
+    PracticeServiceService,
+    PracticeSetService,
+    SrsService,
+    ListeningPracticeService,
+    SpeakingPracticeService,
+    WritingPracticeService,
+    DailyJournalService,
+  ],
 })
 export class PracticeServiceModule {}

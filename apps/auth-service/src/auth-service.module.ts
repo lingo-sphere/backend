@@ -13,6 +13,10 @@ import { AuthServiceController } from '@apps/auth-service/src/auth-service.contr
 import { AuthServiceService } from '@apps/auth-service/src/auth-service.service';
 import { RbacService } from '@apps/auth-service/src/services/rbac.service';
 import { GoogleAuthService } from '@apps/auth-service/src/services/google-auth.service';
+import { TokenService } from '@apps/auth-service/src/services/token.service';
+import { OtpService } from '@apps/auth-service/src/services/otp.service';
+import { PasswordService } from '@apps/auth-service/src/services/password.service';
+import { AuditService } from '@apps/auth-service/src/services/audit.service';
 import { configOptions } from '@libs/config/configuration';
 import { AUTH_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -65,6 +69,10 @@ import { Permission, PermissionSchema } from '@apps/auth-service/src/schemas/per
     AuthServiceService,
     GoogleAuthService,
     RbacService,
+    TokenService,
+    OtpService,
+    PasswordService,
+    AuditService,
     ConfigService,
     LocalStrategy,
     JwtStrategy,
@@ -79,6 +87,14 @@ import { Permission, PermissionSchema } from '@apps/auth-service/src/schemas/per
       inject: [ConfigService],
     },
   ],
-  exports: [AuthServiceService, GoogleAuthService, RbacService],
+  exports: [
+    AuthServiceService,
+    GoogleAuthService,
+    RbacService,
+    TokenService,
+    OtpService,
+    PasswordService,
+    AuditService,
+  ],
 })
 export class AuthServiceModule {}

@@ -21,6 +21,11 @@ import { LearningRoadmap, LearningRoadmapModel } from '@apps/course-service/src/
 import { CreateLearningRoadmapDto } from '@apps/course-service/src/dto/course/create-learning-roadmap.dto';
 import { CreateCourseDto } from '@apps/course-service/src/dto/course/create-course.dto';
 import { UpdateCourseDto } from '@apps/course-service/src/dto/course/update-course.dto';
+import { EnrollmentService } from '@apps/course-service/src/services/enrollment.service';
+import { CourseReviewService } from '@apps/course-service/src/services/course-review.service';
+import { CourseNoteService } from '@apps/course-service/src/services/course-note.service';
+import { CourseQnAService } from '@apps/course-service/src/services/course-qna.service';
+import { RoadmapService } from '@apps/course-service/src/services/roadmap.service';
 import {
   R2ClientContext,
   RedisService,
@@ -50,6 +55,11 @@ export class CourseService {
     @InjectModel(CourseQnA.name) private readonly qnaModel: CourseQnAModel,
     @InjectModel(CourseEnrollment.name) private readonly enrollmentModel: CourseEnrollmentModel,
     @InjectModel(LearningRoadmap.name) private readonly roadmapModel: LearningRoadmapModel,
+    private readonly enrollmentService: EnrollmentService,
+    private readonly courseReviewService: CourseReviewService,
+    private readonly courseNoteService: CourseNoteService,
+    private readonly courseQnAService: CourseQnAService,
+    private readonly roadmapService: RoadmapService,
     private readonly redisService: RedisService,
     private readonly configService: ConfigService,
     private readonly outboxService: OutboxService,
@@ -397,7 +407,6 @@ export class CourseService {
       }
     }
 
-    // Track obsolete and new media keys to auto-clean old files on Cloudflare R2
     const obsoleteMediaKeys: string[] = [];
     const newMediaKeys = new Set<string>();
 
@@ -833,130 +842,23 @@ export class CourseService {
   }
 
   async verifyUserEnrollment(userId: string, courseId: string, role?: string, actionName: string = 'sử dụng tính năng này'): Promise<boolean> {
-    if (!userId || userId === 'guest_user') {
-      throw new UnauthorizedException(`Vui lòng đăng nhập để ${actionName}.`);
-    }
-    const userRole = (role || '').toUpperCase();
-    if (userRole === 'ADMIN' || userRole === 'INSTRUCTOR') {
-      return true;
-    }
-    const isPremiumCached = await this.redisService.get(`user:premium:${userId}`).catch(() => null);
-    if (isPremiumCached === 'true' || isPremiumCached === '1') {
-      return true;
-    }
-    const { allIds } = await this.resolveCourseIdentifiers(courseId);
-    const enrollment = await this.enrollmentModel.findOne({
-      user_id: userId,
-      course_id: { $in: allIds },
-      isDeleted: false,
-    });
-    if (!enrollment) {
-      throw new ForbiddenException(`Bạn cần mua hoặc ghi danh khóa học này để ${actionName}.`);
-    }
-    return true;
+    return this.enrollmentService.verifyUserEnrollment(userId, courseId, role, actionName);
   }
 
   async enrollCourse(userId: string, courseId: string) {
-    if (!userId || userId === 'guest_user') {
-      throw new UnauthorizedException('Vui lòng đăng nhập để đăng ký khóa học');
-    }
-    const { primaryId } = await this.resolveCourseIdentifiers(courseId);
-    let enrollment = await this.enrollmentModel.findOne({ user_id: userId, course_id: primaryId, isDeleted: false });
-    if (!enrollment) {
-      enrollment = await this.enrollmentModel.create({
-        user_id: userId,
-        course_id: primaryId,
-        status: 'ACTIVE',
-        enrolled_at: new Date(),
-      });
-      const course = await this.courseModel.findByIdAndUpdate(primaryId, { $inc: { students_count: 1 } });
-
-      try {
-        await this.outboxService.createEvent('notification_queue', 'COURSE_ENROLLED', {
-          event: 'COURSE_ENROLLED',
-          user_id: userId,
-          course_id: primaryId,
-          course_title: course?.title || 'Khóa học LingoSphere',
-          enrolled_at: new Date().toISOString(),
-        });
-      } catch (err: unknown) {
-        this.logger.warn(`[Outbox] Không thể ghi nhận sự kiện COURSE_ENROLLED: ${(err as Error)?.message}`);
-      }
-    }
-    return enrollment;
+    return this.enrollmentService.enrollCourse(userId, courseId);
   }
 
   async unenrollCourse(userId: string, courseId: string) {
-    if (!userId || userId === 'guest_user') {
-      throw new UnauthorizedException('Vui lòng đăng nhập');
-    }
-    const { allIds, primaryId } = await this.resolveCourseIdentifiers(courseId);
-    await this.enrollmentModel.deleteMany({ user_id: userId, course_id: { $in: allIds } });
-    await this.courseModel.findByIdAndUpdate(primaryId, { $inc: { students_count: -1 } });
-    return { success: true, message: 'Đã hủy ghi danh khóa học thành công' };
+    return this.enrollmentService.unenrollCourse(userId, courseId);
   }
 
   async getMyEnrolledCourses(userId: string) {
-    if (!userId || userId === 'guest_user') {
-      return [];
-    }
-    const isPremiumCached = await this.redisService.get(`user:premium:${userId}`).catch(() => null);
-    const isVip = isPremiumCached === 'true' || isPremiumCached === '1';
-
-    const enrollments = await this.enrollmentModel.find({ user_id: userId, isDeleted: false }).sort({ enrolled_at: -1 }).exec();
-    const enrolledCourseIds = new Set(enrollments.map((e) => e.course_id));
-
-    if (isVip) {
-      const allPublishedCourses = await this.courseModel.find({ is_published: true, isDeleted: false }).exec();
-      return allPublishedCourses.map((c) => {
-        const existingEnrollment = enrollments.find((e) => e.course_id === c._id.toString());
-        return {
-          _id: existingEnrollment?._id || `vip_${c._id}`,
-          user_id: userId,
-          course_id: c._id.toString(),
-          status: 'ACTIVE',
-          enrolled_at: existingEnrollment?.enrolled_at || new Date(),
-          course: c,
-        };
-      });
-    }
-
-    const courses = await this.courseModel.find({ _id: { $in: Array.from(enrolledCourseIds) }, isDeleted: false }).exec();
-    return enrollments.map((e) => {
-      const c = courses.find((course) => course._id.toString() === e.course_id);
-      return {
-        _id: e._id,
-        user_id: e.user_id,
-        course_id: e.course_id,
-        status: e.status,
-        enrolled_at: e.enrolled_at,
-        course: c || null,
-      };
-    });
+    return this.enrollmentService.getMyEnrolledCourses(userId);
   }
 
   async getEnrollmentStatus(userId: string, courseId: string, role?: string) {
-    if (!userId || userId === 'guest_user') {
-      return { is_enrolled: false };
-    }
-    const userRole = (role || '').toUpperCase();
-    if (userRole === 'ADMIN' || userRole === 'INSTRUCTOR') {
-      return { is_enrolled: true, role: userRole };
-    }
-    const isPremiumCached = await this.redisService.get(`user:premium:${userId}`).catch(() => null);
-    if (isPremiumCached === 'true' || isPremiumCached === '1') {
-      return { is_enrolled: true, is_premium: true };
-    }
-    const { allIds } = await this.resolveCourseIdentifiers(courseId);
-    const enrollment = await this.enrollmentModel.findOne({
-      user_id: userId,
-      course_id: { $in: allIds },
-      isDeleted: false,
-    });
-    return {
-      is_enrolled: Boolean(enrollment),
-      enrolled_at: enrollment?.enrolled_at,
-    };
+    return this.enrollmentService.getEnrollmentStatus(userId, courseId, role);
   }
 
   async createCourseReview(
@@ -965,79 +867,11 @@ export class CourseService {
     payload: { rating: number; content?: string; user_name?: string; user_avatar?: string },
     role?: string,
   ) {
-    await this.verifyUserEnrollment(userId, courseId, role, 'gửi đánh giá khóa học');
-    const { primaryId, allIds } = await this.resolveCourseIdentifiers(courseId);
-    const { rating, content, user_name, user_avatar } = payload;
-    const safeRating = Math.max(1, Math.min(5, Number(rating) || 5));
-
-    const existing = await this.reviewModel.findOne({
-      course_id: { $in: allIds },
-      user_id: userId,
-      isDeleted: false,
-    });
-    let reviewDoc;
-    if (existing) {
-      existing.rating = safeRating;
-      existing.content = content || '';
-      if (user_name) existing.user_name = user_name;
-      if (user_avatar) existing.user_avatar = user_avatar;
-      reviewDoc = await existing.save();
-    } else {
-      reviewDoc = await this.reviewModel.create({
-        course_id: primaryId,
-        user_id: userId,
-        user_name: user_name || 'Học viên',
-        user_avatar: user_avatar || '',
-        rating: safeRating,
-        content: content || '',
-      });
-    }
-
-    const allReviews = await this.reviewModel.find({ course_id: { $in: allIds }, isDeleted: false });
-    const totalCount = allReviews.length;
-    const avgRating = totalCount > 0
-      ? Number((allReviews.reduce((sum, r) => sum + r.rating, 0) / totalCount).toFixed(1))
-      : 5.0;
-
-    await this.courseModel.findByIdAndUpdate(primaryId, {
-      rating: avgRating,
-      rating_count: totalCount,
-    });
-
-    await this.redisService.del(`course:${primaryId}:curriculum`);
-    await this.redisService.del(`course:${courseId}:curriculum`);
-
-    return {
-      review: reviewDoc,
-      rating: avgRating,
-      rating_count: totalCount,
-    };
+    return this.courseReviewService.createCourseReview(courseId, userId, payload, role);
   }
 
   async getCourseReviews(courseId: string) {
-    const { allIds } = await this.resolveCourseIdentifiers(courseId);
-    const reviews = await this.reviewModel
-      .find({ course_id: { $in: allIds }, isDeleted: false })
-      .sort({ created_at: -1 })
-      .exec();
-
-    const total = reviews.length;
-    const distribution = [5, 4, 3, 2, 1].map((stars) => {
-      const count = reviews.filter((r) => Math.round(r.rating) === stars).length;
-      const percent = total > 0 ? Math.round((count / total) * 100) : 0;
-      return { stars, count, percent };
-    });
-
-    const avgRating = total > 0
-      ? Number((reviews.reduce((sum, r) => sum + r.rating, 0) / total).toFixed(1))
-      : 5.0;
-
-    return {
-      reviews,
-      rating: avgRating,
-      rating_count: total,
-      distribution,
-    };
+    return this.courseReviewService.getCourseReviews(courseId);
   }
 
   async createCourseNote(
@@ -1046,37 +880,15 @@ export class CourseService {
     payload: { lesson_id: string; lesson_title?: string; timestamp: number; formatted_time?: string; content: string },
     role?: string,
   ) {
-    await this.verifyUserEnrollment(userId, courseId, role, 'tạo ghi chú bài học');
-    const { primaryId } = await this.resolveCourseIdentifiers(courseId);
-    return this.noteModel.create({
-      course_id: primaryId,
-      user_id: userId,
-      lesson_id: payload.lesson_id,
-      lesson_title: payload.lesson_title || '',
-      timestamp: Math.floor(payload.timestamp || 0),
-      formatted_time: payload.formatted_time || '00:00',
-      content: payload.content || '',
-    });
+    return this.courseNoteService.createCourseNote(courseId, userId, payload, role);
   }
 
-  async getCourseNotes(courseId: string, userId: string, lessonId?: string, role?: string) {
-    if (!userId || userId === 'guest_user') {
-      return [];
-    }
-    const { allIds } = await this.resolveCourseIdentifiers(courseId);
-    const filter: Record<string, unknown> = {
-      course_id: { $in: allIds },
-      user_id: userId,
-      isDeleted: false,
-    };
-    if (lessonId) {
-      filter.lesson_id = lessonId;
-    }
-    return this.noteModel.find(filter).sort({ timestamp: 1, created_at: -1 }).exec();
+  async getCourseNotes(courseId: string, userId: string, lessonId?: string, _role?: string) {
+    return this.courseNoteService.getCourseNotes(courseId, userId, lessonId);
   }
 
   async deleteCourseNote(noteId: string, userId: string) {
-    return this.noteModel.findOneAndDelete({ _id: noteId, user_id: userId });
+    return this.courseNoteService.deleteCourseNote(noteId, userId);
   }
 
   async createCourseQnA(
@@ -1093,56 +905,11 @@ export class CourseService {
     },
     role?: string,
   ) {
-    await this.verifyUserEnrollment(userId, courseId, role, 'đặt câu hỏi Hỏi & Đáp');
-    const { primaryId } = await this.resolveCourseIdentifiers(courseId);
-    const isAnonymous = Boolean(payload.is_anonymous);
-    const question = await this.qnaModel.create({
-      course_id: primaryId,
-      user_id: userId,
-      lesson_id: payload.lesson_id,
-      lesson_title: payload.lesson_title || 'Bài học hiện tại',
-      author_name: payload.author_name || 'Học viên',
-      author_avatar: payload.author_avatar || '',
-      is_anonymous: isAnonymous,
-      title: payload.title,
-      body: payload.body || '',
-      upvotes: 0,
-      upvoted_user_ids: [],
-      is_answered: true,
-      answers: [
-        {
-          id: `ans-${Date.now()}`,
-          author: 'LingoSphere AI Tutor',
-          author_role: 'Gia sư AI',
-          body: `Chào bạn! Cảm ơn câu hỏi về "${payload.title}". Giảng viên và Trợ lý AI đã ghi nhận thắc mắc và sẽ phản hồi chi tiết trong giây lát!`,
-          upvotes: 0,
-          created_at: new Date(),
-        },
-      ],
-    });
-    return question;
+    return this.courseQnAService.createCourseQnA(courseId, userId, payload, role);
   }
 
   async getCourseQnA(courseId: string, lessonId?: string) {
-    const { allIds } = await this.resolveCourseIdentifiers(courseId);
-    const filter: Record<string, unknown> = {
-      course_id: { $in: allIds },
-      isDeleted: false,
-    };
-    if (lessonId) {
-      filter.lesson_id = lessonId;
-    }
-    const list = await this.qnaModel.find(filter).sort({ upvotes: -1, created_at: -1 }).lean().exec();
-    return list.map((item) => {
-      if (item.is_anonymous) {
-        return {
-          ...item,
-          author_name: 'Học viên ẩn danh',
-          author_avatar: '',
-        };
-      }
-      return item;
-    });
+    return this.courseQnAService.getCourseQnA(courseId, lessonId);
   }
 
   async addQnAAnswer(
@@ -1151,108 +918,31 @@ export class CourseService {
     payload: { author: string; author_role?: string; author_avatar?: string; body: string },
     role?: string,
   ) {
-    const qna = await this.qnaModel.findById(qnaId);
-    if (!qna) {
-      throw new NotFoundException('Không tìm thấy câu hỏi Q&A');
-    }
-    const isStaff = role === 'INSTRUCTOR' || role === 'ADMIN';
-    if (!isStaff) {
-      throw new ForbiddenException('Chỉ Giảng viên hoặc Quản trị viên mới có quyền giải đáp câu hỏi này.');
-    }
-    await this.verifyUserEnrollment(userId, qna.course_id, role, 'gửi câu trả lời Q&A');
-    const newAnswer = {
-      id: `ans-${Date.now()}`,
-      user_id: userId,
-      author: payload.author || (role === 'INSTRUCTOR' ? 'Giảng viên' : 'Quản trị viên'),
-      author_role: payload.author_role || (role === 'INSTRUCTOR' ? 'Giảng viên' : 'Quản trị viên'),
-      author_avatar: payload.author_avatar || '',
-      body: payload.body,
-      upvotes: 0,
-      created_at: new Date(),
-    };
-    qna.answers.push(newAnswer);
-    qna.is_answered = true;
-    return qna.save();
+    return this.courseQnAService.addQnAAnswer(qnaId, userId, payload, role);
   }
 
   async toggleQnAUpvote(qnaId: string, userId: string, role?: string) {
-    const qna = await this.qnaModel.findById(qnaId);
-    if (!qna) {
-      throw new NotFoundException('Không tìm thấy câu hỏi Q&A');
-    }
-    await this.verifyUserEnrollment(userId, qna.course_id, role, 'bình chọn câu hỏi Q&A');
-    const userIndex = qna.upvoted_user_ids.indexOf(userId);
-    if (userIndex > -1) {
-      qna.upvoted_user_ids.splice(userIndex, 1);
-    } else {
-      qna.upvoted_user_ids.push(userId);
-    }
-    qna.upvotes = qna.upvoted_user_ids.length;
-    return qna.save();
+    return this.courseQnAService.toggleQnAUpvote(qnaId, userId, role);
   }
-  // ==========================================
-  // LEARNING ROADMAP (LỘ TRÌNH HỌC TẬP)
-  // ==========================================
+
   async createRoadmap(dto: CreateLearningRoadmapDto) {
-    const slug = dto.slug || (await this.generateUniqueSlug(dto.title));
-    const created = await this.roadmapModel.create({
-      ...dto,
-      slug,
-      is_published: dto.is_published !== undefined ? dto.is_published : true,
-    });
-    return created;
+    return this.roadmapService.createRoadmap(dto);
   }
 
   async getAllRoadmaps(query?: { skills_focus?: string; target_score?: number }) {
-    const filter: Record<string, any> = { is_published: true };
-    if (query?.skills_focus) filter.skills_focus = query.skills_focus;
-    if (query?.target_score) filter.target_score = { $gte: Number(query.target_score) };
-    return this.roadmapModel.find(filter).sort({ target_score: 1, created_at: -1 }).exec();
+    return this.roadmapService.getAllRoadmaps(query);
   }
 
-  @ValidateObjectId()
   async getRoadmapById(id: string) {
-    const isObjectId = Types.ObjectId.isValid(id);
-    const filter = isObjectId ? { $or: [{ _id: id }, { slug: id }] } : { slug: id };
-    const roadmap = await this.roadmapModel.findOne(filter).exec();
-    if (!roadmap) {
-      throw new NotFoundException(`Không tìm thấy lộ trình cho ID: ${id}`);
-    }
-
-    const courseIds = (roadmap.stages || []).map((s) => s.course_id).filter(Boolean);
-    const courses = await this.courseModel
-      .find({ _id: { $in: courseIds } }, 'title slug thumbnail_url price discount_price target_score skills category')
-      .exec();
-
-    const courseMap = new Map(courses.map((c) => [c._id.toString(), c]));
-
-    const populatedStages = (roadmap.stages || []).map((st: any) => ({
-      ...(st && typeof st.toObject === 'function' ? st.toObject() : st),
-      course: courseMap.get(st.course_id) || null,
-    }));
-
-    return {
-      ...roadmap.toObject(),
-      stages: populatedStages,
-    };
+    return this.roadmapService.getRoadmapById(id);
   }
 
-  @ValidateObjectId()
   async updateRoadmap(id: string, dto: Partial<CreateLearningRoadmapDto>) {
-    const updated = await this.roadmapModel.findByIdAndUpdate(id, { $set: dto }, { new: true });
-    if (!updated) {
-      throw new NotFoundException(`Không tìm thấy lộ trình: ${id}`);
-    }
-    return updated;
+    return this.roadmapService.updateRoadmap(id, dto);
   }
 
-  @ValidateObjectId()
   async deleteRoadmap(id: string) {
-    const deleted = await this.roadmapModel.deleteOne({ _id: id });
-    if (deleted.deletedCount === 0) {
-      throw new NotFoundException(`Không tìm thấy lộ trình cho ID: ${id}`);
-    }
-    return { message: 'Đã xóa vĩnh viễn lộ trình thành công' };
+    return this.roadmapService.deleteRoadmap(id);
   }
 
   async getRecommendedRoadmap(query: {
@@ -1263,68 +953,7 @@ export class CourseService {
     writing_score?: number;
     skills_type?: string;
   }) {
-    const totalScore = Number(query.total_score || 0);
-    const skillsType = (query.skills_type || '2SKILLS').toUpperCase();
-
-    const candidateRoadmaps = await this.roadmapModel
-      .find({
-        is_published: true,
-        skills_focus: skillsType,
-        min_entry_score: { $lte: totalScore },
-        max_entry_score: { $gte: totalScore },
-      })
-      .sort({ target_score: 1 })
-      .exec();
-
-    const selectedRoadmap = candidateRoadmaps[0] || null;
-
-    let stagesWithCourses: any[] = [];
-    let individualCourses: any[] = [];
-
-    if (selectedRoadmap && selectedRoadmap.stages && selectedRoadmap.stages.length > 0) {
-      const courseIds = selectedRoadmap.stages.map((s) => s.course_id);
-      const courses = await this.courseModel
-        .find({ _id: { $in: courseIds }, is_published: true })
-        .exec();
-
-      const courseMap = new Map(courses.map((c) => [c._id.toString(), c]));
-
-      stagesWithCourses = selectedRoadmap.stages.map((s: any) => ({
-        ...(s && typeof s.toObject === 'function' ? s.toObject() : s),
-        course: courseMap.get(s.course_id) || null,
-      }));
-
-      individualCourses = courses;
-    } else {
-      individualCourses = await this.courseModel
-        .find({ is_published: true, approval_status: 'PUBLISHED' })
-        .sort({ target_score: 1 })
-        .limit(6)
-        .exec();
-    }
-
-    const weakSkills: string[] = [];
-    if (query.listening_score && Number(query.listening_score) < 250) weakSkills.push('LISTENING');
-    if (query.reading_score && Number(query.reading_score) < 250) weakSkills.push('READING');
-    if (query.speaking_score && Number(query.speaking_score) < 120) weakSkills.push('SPEAKING');
-    if (query.writing_score && Number(query.writing_score) < 120) weakSkills.push('WRITING');
-
-    return {
-      recommended_roadmap: selectedRoadmap
-        ? {
-            ...(selectedRoadmap.toObject ? selectedRoadmap.toObject() : selectedRoadmap),
-            stages: stagesWithCourses,
-            savings_percentage: 25,
-          }
-        : null,
-      individual_courses: individualCourses,
-      assessment_summary: {
-        baseline_total: totalScore,
-        target_goal: selectedRoadmap?.target_score ?? (totalScore > 0 ? Math.min(totalScore + 200, 990) : 650),
-        estimated_study_months: stagesWithCourses.length > 0 ? stagesWithCourses.length * 2 : 3,
-        weak_skills: weakSkills,
-        skills_type: skillsType,
-      },
-    };
+    return this.roadmapService.getRecommendedRoadmap(query);
   }
 }
+

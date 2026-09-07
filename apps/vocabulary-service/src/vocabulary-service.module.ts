@@ -1,13 +1,14 @@
-/**
- * @file vocabulary-service.module.ts
- * @description Module cấu hình các thành phần (controllers, providers) cho vocabulary-service
- */
+// Module cấu hình các thành phần controllers, schemas và domain services cho vocabulary-service.
 
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { VocabularyServiceController } from '@apps/vocabulary-service/src/vocabulary-service.controller';
 import { VocabularyServiceService } from '@apps/vocabulary-service/src/vocabulary-service.service';
+import { LexicalService } from '@apps/vocabulary-service/src/services/lexical.service';
+import { GrammarService } from '@apps/vocabulary-service/src/services/grammar.service';
+import { FlashcardService } from '@apps/vocabulary-service/src/services/flashcard.service';
+import { VocabStudyService } from '@apps/vocabulary-service/src/services/vocab-study.service';
 import { configOptions } from '@libs/config/configuration';
 import { VOCABULARY_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -72,6 +73,10 @@ import { UserLearningSetting, UserLearningSettingSchema } from '@apps/vocabulary
   controllers: [VocabularyServiceController],
   providers: [
     VocabularyServiceService,
+    LexicalService,
+    GrammarService,
+    FlashcardService,
+    VocabStudyService,
     ConfigService,
     {
       provide: DiscoveryClientService,
@@ -79,6 +84,12 @@ import { UserLearningSetting, UserLearningSettingSchema } from '@apps/vocabulary
       inject: [ConfigService],
     },
   ],
-  exports: [VocabularyServiceService],
+  exports: [
+    VocabularyServiceService,
+    LexicalService,
+    GrammarService,
+    FlashcardService,
+    VocabStudyService,
+  ],
 })
 export class VocabularyServiceModule {}

@@ -1,0 +1,500 @@
+// Service quản lý tiến độ học tập khóa học, baseline, biểu đồ tăng trưởng và bài học.
+
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { HttpService } from '@nestjs/axios';
+import { ConfigService } from '@nestjs/config';
+import { firstValueFrom } from 'rxjs';
+import { OutboxService } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
+import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
+import { UserModuleProgress, UserModuleProgressModel, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
+import { UserLessonRecord, UserLessonRecordModel } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
+import { EnrollCourseDto } from '@apps/progress-service/src/dto/enroll-course.dto';
+import { CompleteLessonDto } from '@apps/progress-service/src/dto/complete-lesson.dto';
+import { EstablishBaselineDto } from '@apps/progress-service/src/dto/establish-baseline.dto';
+
+@Injectable()
+export class CourseProgressService {
+  private readonly logger = new Logger(CourseProgressService.name);
+
+  constructor(
+    @InjectModel(UserCourseProgress.name) private readonly courseProgressModel: UserCourseProgressModel,
+    @InjectModel(UserModuleProgress.name) private readonly moduleProgressModel: UserModuleProgressModel,
+    @InjectModel(UserLessonRecord.name) private readonly lessonRecordModel: UserLessonRecordModel,
+    private readonly httpService: HttpService,
+    private readonly configService: ConfigService,
+    private readonly outboxService: OutboxService,
+    private readonly discoveryClientService: DiscoveryClientService,
+  ) {}
+
+  async resolveCourseIdForUser(_userId: string, courseId: string): Promise<string> {
+    return courseId;
+  }
+
+  async getCourseCurriculumFromService(courseId: string): Promise<any> {
+    try {
+      let courseHost = this.configService.get<string>('course.host') || '127.0.0.1';
+      let coursePort = this.configService.get<number>('course.port') || 3002;
+
+      const discoveredCourse = await this.discoveryClientService.resolveService('course-service');
+      if (discoveredCourse?.host && discoveredCourse?.port) {
+        courseHost = discoveredCourse.host;
+        coursePort = discoveredCourse.port;
+      }
+
+      const res = await firstValueFrom(
+        this.httpService.get(`http://${courseHost}:${coursePort}/courses/${courseId}/curriculum`, { timeout: 3000 })
+      );
+      return res?.data?.data || res?.data;
+    } catch (err: any) {
+      this.logger.warn(`Could not get course curriculum for [${courseId}]: ${err.message}`);
+      return null;
+    }
+  }
+
+  async enrollCourse(userId: string, dto: EnrollCourseDto) {
+    const { course_id, total_lessons_count, total_modules_count } = dto;
+    let progress = await this.courseProgressModel.findOne({ user_id: userId, course_id });
+    if (progress) {
+      return progress;
+    }
+
+    progress = await this.courseProgressModel.create({
+      user_id: userId,
+      course_id,
+      total_lessons_count,
+      total_modules_count: total_modules_count ? total_modules_count : 1,
+      completed_lessons_count: 0,
+      completed_modules_count: 0,
+      progress_percentage: 0,
+      status: ProgressStatus.IN_PROGRESS,
+      baseline_source: BaselineSource.NONE,
+      baseline_score: 0,
+      is_baseline_established: false,
+      growth_chart_data: [],
+    });
+
+    const totalModules = total_modules_count ? total_modules_count : 1;
+    for (let i = 1; i <= totalModules; i++) {
+      const existingModule = await this.moduleProgressModel.findOne({ user_id: userId, course_id, order_index: i });
+      if (!existingModule) {
+        await this.moduleProgressModel.create({
+          user_id: userId,
+          course_id,
+          module_id: `mod_${course_id}_${i}`,
+          order_index: i,
+          status: i === 1 ? ModuleProgressStatus.IN_PROGRESS : ModuleProgressStatus.LOCKED,
+        });
+      }
+    }
+
+    return progress;
+  }
+
+  async establishBaseline(userId: string, courseId: string, dto: EstablishBaselineDto) {
+    const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
+    const { baseline_source, baseline_score, baseline_skills } = dto;
+    const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
+    if (!progress) {
+      throw new NotFoundException('Học viên chưa ghi danh khóa học này');
+    }
+
+    progress.baseline_source = baseline_source;
+    progress.baseline_score = baseline_score;
+    progress.baseline_skills = baseline_skills ? baseline_skills : {};
+    progress.is_baseline_established = true;
+
+    const existingChart = progress.growth_chart_data;
+    const filteredChart = existingChart.filter(p => p.stage !== 'Baseline');
+    progress.growth_chart_data = [
+      { stage: 'Baseline', score: baseline_score, timestamp: new Date() },
+      ...filteredChart,
+    ];
+
+    await progress.save();
+    this.logger.log(`Đã thiết lập Baseline cho User [${userId}], Course [${courseId}]: ${baseline_score} điểm (${baseline_source})`);
+
+    return {
+      message: 'Thiết lập mốc năng lực ban đầu thành công',
+      baseline: {
+        source: progress.baseline_source,
+        score: progress.baseline_score,
+        skills: progress.baseline_skills,
+        is_established: progress.is_baseline_established,
+      },
+    };
+  }
+
+  async getCourseProgressDetail(userId: string, courseId: string) {
+    const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
+    const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
+    const moduleProgresses = await this.moduleProgressModel
+      .find({ user_id: userId, course_id: targetCourseId })
+      .sort({ order_index: 1 })
+      .exec();
+    const lessonRecords = await this.lessonRecordModel
+      .find({ user_id: userId, course_id: targetCourseId, is_completed: true })
+      .exec();
+
+    return {
+      course_progress: courseProgress,
+      modules_progress: moduleProgresses,
+      completed_lesson_ids: lessonRecords.map((r) => r.lesson_id),
+    };
+  }
+
+  async getGrowthChart(userId: string, courseId: string) {
+    const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
+    const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
+    if (!progress) {
+      throw new NotFoundException('Không tìm thấy tiến độ của khóa học này');
+    }
+
+    return {
+      course_id: targetCourseId,
+      baseline_source: progress.baseline_source,
+      baseline_score: progress.baseline_score,
+      is_baseline_established: progress.is_baseline_established,
+      total_score_growth: progress.total_score_growth,
+      total_growth_percentage: progress.total_growth_percentage,
+      growth_chart_data: progress.growth_chart_data,
+    };
+  }
+
+  async completeLesson(userId: string, dto: CompleteLessonDto) {
+    const { course_id, module_id, lesson_id, score, time_spent_seconds, is_completed } = dto;
+    const targetCourseId = await this.resolveCourseIdForUser(userId, course_id);
+    const targetCompleted = is_completed !== undefined ? is_completed : true;
+
+    let record = await this.lessonRecordModel.findOne({ user_id: userId, lesson_id });
+
+    if (!targetCompleted) {
+      if (record && record.is_completed) {
+        record.is_completed = false;
+        await record.save();
+
+        const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
+        if (progress && progress.completed_lessons_count > 0) {
+          progress.completed_lessons_count -= 1;
+          progress.progress_percentage = progress.total_lessons_count > 0
+            ? Math.round((progress.completed_lessons_count / progress.total_lessons_count) * 100)
+            : 0;
+          progress.last_accessed_at = new Date();
+          await progress.save();
+        }
+      }
+      return record || { message: 'Bài học chưa hoàn thành' };
+    }
+
+    const isFirstTime = !record ? true : !record.is_completed;
+
+    if (!record) {
+      record = await this.lessonRecordModel.create({
+        user_id: userId,
+        course_id: targetCourseId,
+        module_id,
+        lesson_id,
+        is_completed: true,
+        score: score !== undefined ? score : 100,
+        time_spent_seconds: time_spent_seconds,
+        completed_at: new Date(),
+      });
+    } else {
+      record.is_completed = true;
+      record.score = score !== undefined ? score : record.score;
+      record.completed_at = new Date();
+      await record.save();
+    }
+
+    if (isFirstTime) {
+      const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
+      if (progress) {
+        if (progress.total_lessons_count <= 1) {
+          const curriculum = await this.getCourseCurriculumFromService(targetCourseId);
+          if (curriculum?.total_lessons) {
+            progress.total_lessons_count = curriculum.total_lessons;
+          }
+        }
+        progress.completed_lessons_count = await this.lessonRecordModel.countDocuments({
+          user_id: userId,
+          course_id: targetCourseId,
+          is_completed: true,
+        });
+        const totalL = progress.total_lessons_count > 0 ? progress.total_lessons_count : 1;
+        progress.progress_percentage = Math.min(100, Math.round((progress.completed_lessons_count / totalL) * 100));
+        progress.last_accessed_at = new Date();
+        await progress.save();
+      }
+
+      await this.outboxService.createEvent('user_queue', 'LESSON_COMPLETED', {
+        event: 'LESSON_COMPLETED',
+        user_id: userId,
+        course_id,
+        lesson_id,
+        xp_earned: 20,
+        duration_seconds: time_spent_seconds,
+        timestamp: new Date().toISOString(),
+      });
+
+      this.logger.log(`Đã gửi sự kiện hoàn thành bài học: User [${userId}], Lesson [${lesson_id}], +20 XP`);
+    }
+
+    return record;
+  }
+
+  async getUserProgress(userId: string) {
+    return this.courseProgressModel.find({ user_id: userId }).exec();
+  }
+
+  async getAllUserTestAttempts(userId: string) {
+    const [courseProgresses, moduleProgresses] = await Promise.all([
+      this.courseProgressModel.find({ user_id: userId }).lean().exec().catch(() => []),
+      this.moduleProgressModel.find({ user_id: userId }).lean().exec().catch(() => []),
+    ]);
+
+    const attempts: Array<{
+      attempt_id: string;
+      test_type: string;
+      course_id: string;
+      module_id?: string;
+      order_index?: number;
+      score: number;
+      correct_count: number;
+      total_questions: number;
+      is_passed: boolean;
+      submitted_at: Date | string;
+    }> = [];
+
+    for (const cp of courseProgresses) {
+      if (Array.isArray(cp.final_test_attempts)) {
+        for (const f of cp.final_test_attempts) {
+          attempts.push({
+            attempt_id: f.attempt_id,
+            test_type: 'final-test',
+            course_id: cp.course_id,
+            score: f.score,
+            correct_count: f.correct_count ?? 0,
+            total_questions: f.total_questions ?? 0,
+            is_passed: f.is_passed,
+            submitted_at: f.submitted_at,
+          });
+        }
+      }
+    }
+
+    for (const mp of moduleProgresses) {
+      if (Array.isArray(mp.attempts)) {
+        for (const a of mp.attempts) {
+          attempts.push({
+            attempt_id: a.attempt_id,
+            test_type: a.test_type,
+            course_id: mp.course_id,
+            module_id: mp.module_id,
+            order_index: mp.order_index,
+            score: a.score,
+            correct_count: a.correct_count ?? 0,
+            total_questions: a.total_questions ?? 0,
+            is_passed: a.is_passed,
+            submitted_at: a.submitted_at,
+          });
+        }
+      }
+    }
+
+    attempts.sort((a, b) => new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime());
+    return attempts;
+  }
+
+  async getCourseStudentsProgress(courseId: string) {
+    const courseFilter = {
+      $or: [
+        { course_id: courseId },
+        { course_id: { $regex: new RegExp(`^${courseId}$`, 'i') } },
+      ],
+    };
+
+    const [courseProgresses, moduleProgresses, lessonRecords] = await Promise.all([
+      this.courseProgressModel.find(courseFilter).exec().catch(() => []),
+      this.moduleProgressModel.find(courseFilter).exec().catch(() => []),
+      this.lessonRecordModel.find(courseFilter).exec().catch(() => []),
+    ]);
+
+    const userIdsSet = new Set<string>([
+      ...courseProgresses.map((c) => c.user_id),
+      ...moduleProgresses.map((m) => m.user_id),
+      ...lessonRecords.map((l) => l.user_id),
+    ]);
+
+    try {
+      let courseHost = this.configService.get<string>('course.host');
+      let coursePort = this.configService.get<number>('course.port');
+
+      const discoveredCourse = await this.discoveryClientService.resolveService('course-service');
+      if (discoveredCourse?.host && discoveredCourse?.port) {
+        courseHost = discoveredCourse.host;
+        coursePort = discoveredCourse.port;
+      }
+
+      const res = await firstValueFrom(
+        this.httpService.get(`http://${courseHost}:${coursePort}/courses/${courseId}/students`, { timeout: 2000 })
+      );
+      if (res?.data && Array.isArray(res.data)) {
+        res.data.forEach((e: any) => {
+          if (e.user_id) userIdsSet.add(String(e.user_id));
+        });
+      }
+    } catch {}
+
+    const curriculumData = await this.getCourseCurriculumFromService(courseId);
+    const realCurriculumModules = Array.isArray(curriculumData?.curriculum) ? curriculumData.curriculum : [];
+    const realTotalModules = curriculumData?.total_modules || realCurriculumModules.length || 0;
+    const realTotalLessons = curriculumData?.total_lessons || 0;
+
+    if (realTotalModules > 0) {
+      await this.moduleProgressModel.deleteMany({
+        course_id: courseId,
+        order_index: { $gt: realTotalModules },
+      }).catch(() => {});
+    }
+
+    const validModuleProgresses = realTotalModules > 0
+      ? moduleProgresses.filter((m) => !m.order_index || m.order_index <= realTotalModules)
+      : moduleProgresses;
+
+    const allUserIds = Array.from(userIdsSet).filter(Boolean);
+    const totalStudents = allUserIds.length;
+
+    const userProfilesMap = new Map<string, any>();
+    try {
+      let userHost = this.configService.get<string>('user.host') || '127.0.0.1';
+      let userPort = this.configService.get<number>('user.port') || 3001;
+
+      const discoveredUser = await this.discoveryClientService.resolveService('user-service');
+      if (discoveredUser?.host && discoveredUser?.port) {
+        userHost = discoveredUser.host;
+        userPort = discoveredUser.port;
+      }
+
+      const profilesRes = await Promise.all(
+        allUserIds.map((uid) =>
+          firstValueFrom(
+            this.httpService.get(`http://${userHost}:${userPort}/users/profile/${uid}`, { timeout: 2000 })
+          )
+            .then((r) => r.data)
+            .catch(() => null)
+        )
+      );
+      profilesRes.forEach((p, idx) => {
+        if (p) {
+          const profile = p.profile || p.data || p;
+          userProfilesMap.set(allUserIds[idx], profile);
+        }
+      });
+    } catch {}
+
+    const students = await Promise.all(
+      allUserIds.map(async (uid) => {
+        let cp = courseProgresses.find((c) => c.user_id === uid);
+        const userMods = validModuleProgresses
+          .filter((m) => m.user_id === uid)
+          .sort((a, b) => (a.order_index || 0) - (b.order_index || 0));
+        const userLessons = lessonRecords.filter((l) => l.user_id === uid && l.is_completed);
+
+        const completedLessonsCount = userLessons.length;
+        const totalLessonsCount = realTotalLessons > 0
+          ? realTotalLessons
+          : (cp?.total_lessons_count || Math.max(completedLessonsCount, 1));
+
+        const isCourseCompleted = cp?.status === ProgressStatus.COMPLETED || completedLessonsCount >= totalLessonsCount;
+        const progressPercentage = isCourseCompleted
+          ? 100
+          : Math.min(100, Math.round((completedLessonsCount / totalLessonsCount) * 100));
+
+        if (!cp) {
+          try {
+            cp = await this.courseProgressModel.create({
+              user_id: uid,
+              course_id: courseId,
+              total_lessons_count: totalLessonsCount,
+              total_modules_count: Math.max(realTotalModules, userMods.length, 1),
+              completed_lessons_count: completedLessonsCount,
+              completed_modules_count: userMods.filter(m => m.status === 'COMPLETED' || m.status === 'SKIPPED_BY_CHALLENGE').length,
+              progress_percentage: progressPercentage,
+              status: isCourseCompleted ? ProgressStatus.COMPLETED : ProgressStatus.IN_PROGRESS,
+              baseline_source: BaselineSource.NONE,
+              baseline_score: 0,
+              is_baseline_established: false,
+              growth_chart_data: [],
+            });
+          } catch {}
+        } else if (
+          cp.total_lessons_count !== totalLessonsCount ||
+          (realTotalModules > 0 && cp.total_modules_count !== realTotalModules) ||
+          cp.progress_percentage > 100 ||
+          (isCourseCompleted && cp.progress_percentage < 100)
+        ) {
+          cp.total_lessons_count = totalLessonsCount;
+          if (realTotalModules > 0) cp.total_modules_count = realTotalModules;
+          cp.completed_lessons_count = completedLessonsCount;
+          cp.progress_percentage = progressPercentage;
+          if (isCourseCompleted) cp.status = ProgressStatus.COMPLETED;
+          cp.save().catch(() => {});
+        }
+
+        const uProfile = userProfilesMap.get(uid);
+
+        return {
+          user_id: uid,
+          full_name: uProfile?.full_name,
+          email: uProfile?.email,
+          avatar_url: uProfile?.avatar_url,
+          status: cp?.status || (isCourseCompleted ? ProgressStatus.COMPLETED : ProgressStatus.IN_PROGRESS),
+          progress_percentage: progressPercentage,
+          completed_lessons: completedLessonsCount,
+          total_lessons: totalLessonsCount,
+          baseline_score: cp?.baseline_score || 0,
+          baseline_source: cp?.baseline_source || 'NONE',
+          final_test_score: cp?.final_test_score,
+          total_score_growth: cp?.total_score_growth,
+          modules_progress: userMods.map((m) => {
+            const modInfo = realCurriculumModules.find(
+              (cm: any) => cm._id?.toString() === m.module_id || cm.order_index === m.order_index
+            );
+            const challengeScore = typeof m.challenge_score === 'number' ? m.challenge_score : -1;
+            const postMiniScore = typeof m.post_mini_score === 'number' ? m.post_mini_score : -1;
+            const maxScore = Math.max(challengeScore, postMiniScore);
+
+            return {
+              module_id: m.module_id,
+              title: modInfo?.title || `Chương ${m.order_index || 1}`,
+              order_index: m.order_index,
+              status: m.status,
+              challenge_score: m.challenge_score,
+              challenge_taken: m.challenge_taken,
+              is_passed_by_challenge: m.is_passed_by_challenge,
+              post_mini_score: m.post_mini_score,
+              best_score: maxScore >= 0 ? maxScore : undefined,
+            };
+          }),
+          growth_chart_data: cp?.growth_chart_data || [],
+          last_accessed_at: cp?.last_accessed_at || new Date(),
+          created_at: cp?.created_at || new Date(),
+        };
+      })
+    );
+
+    const completedStudents = students.filter((s) => s.status === ProgressStatus.COMPLETED || s.progress_percentage >= 100).length;
+    const avgProgress = totalStudents > 0
+      ? Math.round(students.reduce((acc, curr) => acc + curr.progress_percentage, 0) / totalStudents)
+      : 0;
+
+    return {
+      course_id: courseId,
+      total_students: totalStudents,
+      completed_students: completedStudents,
+      average_progress_percentage: avgProgress,
+      students,
+    };
+  }
+}

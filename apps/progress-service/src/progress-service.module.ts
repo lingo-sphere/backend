@@ -1,7 +1,4 @@
-/**
- * @file progress-service.module.ts
- * @description Module cấu hình các thành phần (controllers, providers) cho progress-service
- */
+// Module cấu hình các thành phần controllers, schemas và domain services cho progress-service.
 
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -9,6 +6,11 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { HttpModule } from '@nestjs/axios';
 import { ProgressServiceController } from '@apps/progress-service/src/progress-service.controller';
 import { ProgressServiceService } from '@apps/progress-service/src/progress-service.service';
+import { CourseProgressService } from '@apps/progress-service/src/services/course-progress.service';
+import { AssessmentProgressService } from '@apps/progress-service/src/services/assessment-progress.service';
+import { SkillSubmissionService } from '@apps/progress-service/src/services/skill-submission.service';
+import { RoadmapProgressService } from '@apps/progress-service/src/services/roadmap-progress.service';
+import { ProgressAnalyticsService } from '@apps/progress-service/src/services/progress-analytics.service';
 import { configOptions } from '@libs/config/configuration';
 import { PROGRESS_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -48,6 +50,11 @@ import { UserRoadmapProgress, UserRoadmapProgressSchema } from '@apps/progress-s
   controllers: [ProgressServiceController],
   providers: [
     ProgressServiceService,
+    CourseProgressService,
+    AssessmentProgressService,
+    SkillSubmissionService,
+    RoadmapProgressService,
+    ProgressAnalyticsService,
     ConfigService,
     {
       provide: DiscoveryClientService,
@@ -55,6 +62,13 @@ import { UserRoadmapProgress, UserRoadmapProgressSchema } from '@apps/progress-s
       inject: [ConfigService],
     },
   ],
-  exports: [ProgressServiceService],
+  exports: [
+    ProgressServiceService,
+    CourseProgressService,
+    AssessmentProgressService,
+    SkillSubmissionService,
+    RoadmapProgressService,
+    ProgressAnalyticsService,
+  ],
 })
 export class ProgressServiceModule {}

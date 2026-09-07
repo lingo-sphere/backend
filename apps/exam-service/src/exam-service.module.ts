@@ -8,6 +8,11 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ExamServiceController } from '@apps/exam-service/src/exam-service.controller';
 import { ExamServiceService } from '@apps/exam-service/src/exam-service.service';
+import { ExamService } from '@apps/exam-service/src/services/exam.service';
+import { ExamContentService } from '@apps/exam-service/src/services/exam-content.service';
+import { ExamAttemptService } from '@apps/exam-service/src/services/exam-attempt.service';
+import { ExamProfileService } from '@apps/exam-service/src/services/exam-profile.service';
+import { ExamAnalyticsService } from '@apps/exam-service/src/services/exam-analytics.service';
 import { configOptions } from '@libs/config/configuration';
 import { EXAM_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -112,6 +117,11 @@ import {
   ],
   controllers: [ExamServiceController],
   providers: [
+    ExamService,
+    ExamContentService,
+    ExamAttemptService,
+    ExamProfileService,
+    ExamAnalyticsService,
     ExamServiceService,
     ConfigService,
     {
@@ -120,6 +130,13 @@ import {
       inject: [ConfigService],
     },
   ],
-  exports: [ExamServiceService],
+  exports: [
+    ExamService,
+    ExamContentService,
+    ExamAttemptService,
+    ExamProfileService,
+    ExamAnalyticsService,
+    ExamServiceService,
+  ],
 })
 export class ExamServiceModule {}
