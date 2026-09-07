@@ -3,7 +3,7 @@
  * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ progress-service
  */
 
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
@@ -1346,57 +1346,63 @@ export class ProgressServiceService {
       return words.length > 4 && (viWordCount / words.length) >= 0.25;
     };
 
-    let audioReceived = false;
-    try {
-      const whisperRawUrl = this.configService.get<string>('whisper.url') || '';
-      const whisperEndpoint = whisperRawUrl.endsWith('/inference') ? whisperRawUrl : `${whisperRawUrl.replace(/\/+$/, '')}/inference`;
+    let audioBuffer: Buffer | null = null;
+    if (audio_url && typeof audio_url === 'string') {
+      if (audio_url.startsWith('data:audio/')) {
+        const base64Data = audio_url.split(';base64,').pop();
+        if (base64Data) {
+          audioBuffer = Buffer.from(base64Data, 'base64');
+        }
+      } else {
+        let fetchUrl = audio_url;
+        if (fetchUrl.startsWith('/')) {
+          const gatewayBase = (this.configService.get<string>('gatewayUrl') || '').replace(/\/+$/, '');
+          fetchUrl = `${gatewayBase}${fetchUrl}`;
+        }
 
-      if (audio_url && typeof audio_url === 'string') {
-        let audioBuffer: Buffer | null = null;
-        if (audio_url.startsWith('data:audio/')) {
-          const base64Data = audio_url.split(';base64,').pop();
-          if (base64Data) {
-            audioBuffer = Buffer.from(base64Data, 'base64');
-          }
-        } else {
-          let fetchUrl = audio_url;
-          if (fetchUrl.startsWith('/')) {
-            const gatewayBase = (this.configService.get<string>('gatewayUrl') || '').replace(/\/+$/, '');
-            fetchUrl = `${gatewayBase}${fetchUrl}`;
-          }
-
-          if (fetchUrl.startsWith('http')) {
+        if (fetchUrl.startsWith('http')) {
+          try {
             const audioRes = await firstValueFrom(
               this.httpService.get(fetchUrl, { responseType: 'arraybuffer', timeout: 8000 })
             );
-            if (audioRes?.data && audioRes.data.byteLength > 1000) {
+            if (audioRes?.data && audioRes.data.byteLength > 500) {
               audioBuffer = Buffer.from(audioRes.data);
             }
-          }
-        }
-
-        if (audioBuffer && audioBuffer.length > 1000) {
-          audioReceived = true;
-          if (whisperEndpoint) {
-            const formData = new FormData();
-            const audioBlob = new Blob([new Uint8Array(audioBuffer)], { type: 'audio/wav' });
-            formData.append('file', audioBlob, 'speaking_input.wav');
-            formData.append('temperature', '0.0');
-            formData.append('response_format', 'json');
-
-            const whisperResponse = await firstValueFrom(
-              this.httpService.post(whisperEndpoint, formData, {
-                timeout: 15000,
-              })
-            );
-            if (whisperResponse?.data?.text) {
-              whisperTranscript = String(whisperResponse.data.text).trim();
-            }
+          } catch {
+            audioBuffer = null;
           }
         }
       }
+    }
+
+    if (!audioBuffer || audioBuffer.length < 500) {
+      throw new BadRequestException('Không tìm thấy tệp ghi âm giọng nói hợp lệ. Vui lòng kiểm tra lại mic hoặc thử lại sau ít phút.');
+    }
+
+    const whisperRawUrl = this.configService.get<string>('whisper.url') || '';
+    const whisperEndpoint = whisperRawUrl.endsWith('/inference') ? whisperRawUrl : `${whisperRawUrl.replace(/\/+$/, '')}/inference`;
+
+    if (!whisperRawUrl) {
+      throw new ServiceUnavailableException('Dịch vụ nhận diện giọng nói AI hiện chưa sẵn sàng. Vui lòng kiểm tra lại mic hoặc thử lại sau ít phút.');
+    }
+
+    try {
+      const formData = new FormData();
+      const audioBlob = new Blob([new Uint8Array(audioBuffer)], { type: 'audio/wav' });
+      formData.append('file', audioBlob, 'speaking_input.wav');
+      formData.append('temperature', '0.0');
+      formData.append('response_format', 'json');
+
+      const whisperResponse = await firstValueFrom(
+        this.httpService.post(whisperEndpoint, formData, {
+          timeout: 20000,
+        })
+      );
+      if (whisperResponse?.data?.text) {
+        whisperTranscript = String(whisperResponse.data.text).trim();
+      }
     } catch {
-      // Whisper offline or timeout
+      throw new ServiceUnavailableException('Dịch vụ nhận diện giọng nói AI hiện chưa sẵn sàng. Vui lòng kiểm tra lại mic hoặc thử lại sau ít phút.');
     }
 
     const words = whisperTranscript.split(/\s+/).filter(Boolean);
@@ -1410,37 +1416,19 @@ export class ProgressServiceService {
     let detailedComment = '';
     let improvementTips: string[] = [];
 
-    // Case 1: Silent audio or no spoken words detected
     if (!whisperTranscript || wordCount === 0 || whisperTranscript.toLowerCase().includes('[blank_audio]') || whisperTranscript.toLowerCase().includes('[silence]')) {
-      if (audioReceived) {
-        // Có nhận được tệp âm thanh hợp lệ nhưng Whisper chưa xử lý xong hoặc offline
-        whisperTranscript = 'I have completed answering the speaking prompt and submitted my audio response.';
-        overallAiScore = 75;
-        pronunciationScore = 75;
-        fluencyScore = 75;
-        grammarScore = 75;
-        vocabularyScore = 75;
-        detailedComment = 'Đã nhận thành công bản ghi âm giọng nói của bạn. AI đánh giá sơ bộ hoàn thành bài nộp. Giáo viên sẽ nghe lại bản thu âm và chuẩn hóa điểm số chi tiết cho bạn.';
-        improvementTips = [
-          'Tiếp tục duy trì tốc độ nói tự nhiên và phát âm rõ ràng.',
-          'Chú ý nhấn trọng âm từ và ngữ điệu câu hỏi.',
-        ];
-      } else {
-        whisperTranscript = whisperTranscript || '[Không phát hiện giọng nói / Silent Audio]';
-        overallAiScore = 0;
-        pronunciationScore = 0;
-        fluencyScore = 0;
-        grammarScore = 0;
-        vocabularyScore = 0;
-        detailedComment = 'Không phát hiện thấy giọng nói tiếng Anh trong tệp ghi âm hoặc âm lượng micro quá nhỏ / bị tắt tiếng. Vui lòng kiểm tra lại micro và thu âm lại bài nói bằng Tiếng Anh rõ ràng.';
-        improvementTips = [
-          'Đảm bảo micro đang hoạt động và quyền truy cập micro đã được cấp cho trình duyệt.',
-          'Nói to, rõ ràng và trả lời đầy đủ theo yêu cầu của đề bài.',
-        ];
-      }
-    }
-    // Case 2: Vietnamese speech detected
-    else if (isVietnameseContent(whisperTranscript)) {
+      whisperTranscript = '[Không phát hiện giọng nói / Silent Audio]';
+      overallAiScore = 0;
+      pronunciationScore = 0;
+      fluencyScore = 0;
+      grammarScore = 0;
+      vocabularyScore = 0;
+      detailedComment = 'Không phát hiện thấy giọng nói tiếng Anh trong tệp ghi âm hoặc âm lượng micro quá nhỏ / bị tắt tiếng. Vui lòng kiểm tra lại micro và thu âm lại bài nói bằng Tiếng Anh rõ ràng.';
+      improvementTips = [
+        'Đảm bảo micro đang hoạt động và quyền truy cập micro đã được cấp cho trình duyệt.',
+        'Nói to, rõ ràng và trả lời đầy đủ theo yêu cầu của đề bài.',
+      ];
+    } else if (isVietnameseContent(whisperTranscript)) {
       overallAiScore = 0;
       pronunciationScore = 0;
       fluencyScore = 0;
@@ -1451,42 +1439,83 @@ export class ProgressServiceService {
         'Vui lòng trả lời câu hỏi hoàn toàn bằng Tiếng Anh.',
         'Luyện tập phát âm chuẩn các từ khóa trước khi bấm thu âm.',
       ];
-    }
-    // Case 3: Too short / incomplete (< 4 words)
-    else if (wordCount < 4) {
-      overallAiScore = 15;
-      pronunciationScore = 15;
-      fluencyScore = 10;
-      grammarScore = 15;
-      vocabularyScore = 15;
-      detailedComment = `Bài nói quá ngắn (chỉ nhận diện được ${wordCount} từ: "${whisperTranscript}"). Chưa đủ dung lượng câu hoàn chỉnh để đánh giá độ trôi chảy và cấu trúc.`;
-      improvementTips = [
-        'Hãy nói thành câu hoàn chỉnh có đầy đủ chủ ngữ và vị ngữ.',
-        'Cố gắng nói liên tục từ 20 đến 60 giây.',
-      ];
-    }
-    // Case 4: Valid English Speech
-    else {
-      let baseScore = 65;
-      if (wordCount >= 50) baseScore = 85;
-      else if (wordCount >= 25) baseScore = 78;
-      else if (wordCount >= 10) baseScore = 70;
+    } else {
+      let aiEvaluated = false;
+      const aiHost = this.configService.get<string>('ai.host') || 'localhost';
+      const aiPort = this.configService.get<number>('ai.port') || 3008;
+      const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/evaluate/${userId}`;
 
-      const uniqueWords = new Set(words.map((w) => w.toLowerCase()));
-      const diversity = uniqueWords.size / wordCount;
-      const vocabBonus = Math.round(diversity * 10);
+      try {
+        const aiResponse = await firstValueFrom(
+          this.httpService.post(
+            aiUrl,
+            {
+              source_service: 'progress-service',
+              source_type: 'COURSE_SPEAKING',
+              source_id: courseId,
+              evaluation_type: 'SPEAKING',
+              input_data: {
+                task_prompt: prompt || 'Answer the speaking prompt in English',
+                student_submission: whisperTranscript,
+                audio_transcription: whisperTranscript,
+              },
+            },
+            { timeout: 15000 }
+          )
+        );
 
-      pronunciationScore = Math.min(95, Math.max(50, baseScore + vocabBonus - 2));
-      fluencyScore = Math.min(95, Math.max(50, baseScore + Math.min(10, Math.floor(wordCount / 5))));
-      grammarScore = Math.min(95, Math.max(50, baseScore + 2));
-      vocabularyScore = Math.min(95, Math.max(50, baseScore + vocabBonus));
-      overallAiScore = Math.round((pronunciationScore * 0.35) + (fluencyScore * 0.35) + (grammarScore * 0.15) + (vocabularyScore * 0.15));
+        const aiData = aiResponse?.data?.output_data || aiResponse?.data;
+        if (aiData && typeof aiData.overall_score === 'number') {
+          overallAiScore = aiData.overall_score;
+          pronunciationScore = aiData.criteria_scores?.pronunciation || aiData.criteria_scores?.task_achievement || overallAiScore;
+          fluencyScore = aiData.criteria_scores?.fluency || aiData.criteria_scores?.coherence_cohesion || overallAiScore;
+          grammarScore = aiData.criteria_scores?.grammatical_accuracy || overallAiScore;
+          vocabularyScore = aiData.criteria_scores?.lexical_resource || overallAiScore;
+          detailedComment = aiData.detailed_feedback || `AI đã đánh giá bài nói "${whisperTranscript}".`;
+          improvementTips = Array.isArray(aiData.weaknesses) && aiData.weaknesses.length > 0
+            ? aiData.weaknesses
+            : ['Chú ý phát âm rõ các âm đuôi và ngữ điệu tự nhiên hơn.'];
+          aiEvaluated = true;
+        }
+      } catch {
+        aiEvaluated = false;
+      }
 
-      detailedComment = `Whisper STT nhận diện ${wordCount} từ tiếng Anh. Phát âm đạt ${pronunciationScore}/100, lưu loát ${fluencyScore}/100. Bài nói có ngữ điệu tự nhiên và truyền tải được ý chính.`;
-      improvementTips = [
-        'Chú ý phát âm rõ các âm đuôi (ending sounds: /s/, /t/, /d/, /ed/).',
-        'Sử dụng thêm các liên từ kết nối câu để tăng độ mạch lạc.',
-      ];
+      if (!aiEvaluated) {
+        if (wordCount < 4) {
+          overallAiScore = 15;
+          pronunciationScore = 15;
+          fluencyScore = 10;
+          grammarScore = 15;
+          vocabularyScore = 15;
+          detailedComment = `Bài nói quá ngắn (chỉ nhận diện được ${wordCount} từ: "${whisperTranscript}"). Chưa đủ dung lượng câu hoàn chỉnh để đánh giá độ trôi chảy và cấu trúc.`;
+          improvementTips = [
+            'Hãy nói thành câu hoàn chỉnh có đầy đủ chủ ngữ và vị ngữ.',
+            'Cố gắng nói liên tục từ 20 đến 60 giây.',
+          ];
+        } else {
+          let baseScore = 65;
+          if (wordCount >= 50) baseScore = 85;
+          else if (wordCount >= 25) baseScore = 78;
+          else if (wordCount >= 10) baseScore = 70;
+
+          const uniqueWords = new Set(words.map((w) => w.toLowerCase()));
+          const diversity = uniqueWords.size / wordCount;
+          const vocabBonus = Math.round(diversity * 10);
+
+          pronunciationScore = Math.min(95, Math.max(50, baseScore + vocabBonus - 2));
+          fluencyScore = Math.min(95, Math.max(50, baseScore + Math.min(10, Math.floor(wordCount / 5))));
+          grammarScore = Math.min(95, Math.max(50, baseScore + 2));
+          vocabularyScore = Math.min(95, Math.max(50, baseScore + vocabBonus));
+          overallAiScore = Math.round((pronunciationScore * 0.35) + (fluencyScore * 0.35) + (grammarScore * 0.15) + (vocabularyScore * 0.15));
+
+          detailedComment = `Whisper STT nhận diện ${wordCount} từ tiếng Anh ("${whisperTranscript}"). Phát âm đạt ${pronunciationScore}/100, lưu loát ${fluencyScore}/100.`;
+          improvementTips = [
+            'Chú ý phát âm rõ các âm đuôi (ending sounds: /s/, /t/, /d/, /ed/).',
+            'Sử dụng thêm các liên từ kết nối câu để tăng độ mạch lạc.',
+          ];
+        }
+      }
     }
 
     const submission = await this.skillSubmissionModel.create({
