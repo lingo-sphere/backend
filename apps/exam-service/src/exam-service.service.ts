@@ -112,48 +112,34 @@ export class ExamServiceService {
 
     if (isPlacementSlug) {
       const is4Skills = id.includes('4skills') || id.includes('full');
-      const skills = is4Skills ? 'ALL' : 'LR';
-      const placementType = is4Skills ? '4SKILLS' : '2SKILLS';
+      const is2Skills = id.includes('2skills') || id.includes('lr');
+
+      const filter: Record<string, any> = {
+        is_system_placement: true,
+        is_published: true,
+      };
+
+      if (is4Skills) {
+        filter.$or = [{ skills_enabled: 'ALL' }, { placement_type: '4SKILLS' }];
+      } else if (is2Skills) {
+        filter.$or = [{ skills_enabled: 'LR' }, { placement_type: '2SKILLS' }];
+      }
 
       let exam = await this.examModel
         .findOne({
-          is_system_placement: true,
-          is_published: true,
-          $or: [{ skills_enabled: skills }, { placement_type: placementType }],
+          ...filter,
           'questions.0': { $exists: true },
         })
         .sort({ updated_at: -1, created_at: -1 });
 
       if (!exam) {
         exam = await this.examModel
-          .findOne({
-            is_system_placement: true,
-            is_published: true,
-            'questions.0': { $exists: true },
-          })
-          .sort({ updated_at: -1, created_at: -1 });
-      }
-
-      if (!exam) {
-        exam = await this.examModel
-          .findOne({
-            is_system_placement: true,
-            is_published: true,
-            $or: [{ skills_enabled: skills }, { placement_type: placementType }],
-          })
-          .sort({ updated_at: -1, created_at: -1 });
-      }
-
-      if (!exam) {
-        exam = await this.examModel
-          .findOne({
-            is_system_placement: true,
-            is_published: true,
-          })
+          .findOne(filter)
           .sort({ updated_at: -1, created_at: -1 });
       }
 
       if (exam) return exam;
+      return null;
     }
 
     const isObjectId = Types.ObjectId.isValid(id);
