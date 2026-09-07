@@ -11,6 +11,7 @@ export enum AttemptType {
   FULL_TEST = 'FULL_TEST',
   PART_PRACTICE = 'PART_PRACTICE',
   SECTION_PRACTICE = 'SECTION_PRACTICE',
+  PLACEMENT = 'PLACEMENT',
 }
 
 export enum AttemptStatus {
