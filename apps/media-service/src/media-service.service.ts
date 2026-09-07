@@ -409,13 +409,13 @@ export class MediaServiceService implements OnApplicationBootstrap {
       }
     } catch {}
 
-    await this.mediaFileModel.softDelete({ _id: id });
+    await this.mediaFileModel.deleteOne({ _id: id });
 
     if (userId) {
       await this.updateUserQuotaUsage(userId, -media.file_size_bytes, -1);
     }
 
-    return { message: 'Đã xóa file media thành công', id };
+    return { message: 'Đã xóa vĩnh viễn file media thành công', id };
   }
 
   async createAudioPronunciation(dto: CreateAudioPronunciationDto, userId?: string) {

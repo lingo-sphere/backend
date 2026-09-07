@@ -75,11 +75,11 @@ export class QuizService {
 
   @ValidateObjectId()
   async deleteQuestion(questionId: string) {
-    const deleted = await this.questionModel.softDelete({ _id: questionId });
-    if (!deleted) {
+    const deleted = await this.questionModel.deleteOne({ _id: questionId });
+    if (deleted.deletedCount === 0) {
       throw new NotFoundException(`Không tìm thấy câu hỏi cho ID: ${questionId}`);
     }
-    return { message: 'Đã xóa câu hỏi thành công', result: deleted };
+    return { message: 'Đã xóa vĩnh viễn câu hỏi thành công' };
   }
 
   @ValidateObjectId()

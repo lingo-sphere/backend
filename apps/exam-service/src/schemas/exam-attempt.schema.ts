@@ -34,6 +34,15 @@ export class ExamAttempt {
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'ToeicExam', index: true })
   exam_id: string;
 
+  @Prop({ required: false })
+  exam_title?: string;
+
+  @Prop({ required: false })
+  exam_code?: string;
+
+  @Prop({ required: false })
+  exam_type?: string;
+
   @Prop({ required: true, enum: AttemptType, default: AttemptType.FULL_TEST })
   attempt_type: string;
 

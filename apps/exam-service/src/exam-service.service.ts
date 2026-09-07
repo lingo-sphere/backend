@@ -224,9 +224,15 @@ export class ExamServiceService {
     if (!current) {
       throw new NotFoundException(`Không tìm thấy đề thi cho ID: ${id}`);
     }
-    const deleted = await this.examModel.softDelete({ _id: current._id });
+    const realExamId = String(current._id);
+
+    await this.examQuestionModel.deleteMany({
+      $or: [{ exam_id: realExamId }, { exam_id: current._id }],
+    });
+
+    await this.examModel.deleteOne({ _id: current._id });
     await this.redisService.del(`exam:structure:${current._id}`);
-    return { message: 'Đã xóa mềm đề thi thành công', result: deleted };
+    return { message: 'Đã xóa vĩnh viễn đề thi thành công', exam_id: realExamId };
   }
 
   async createPart(dto: CreateToeicPartDto) {
@@ -399,6 +405,9 @@ export class ExamServiceService {
       attempt_type,
       target_part,
       target_parts: target_parts,
+      exam_title: exam.title,
+      exam_code: exam.code,
+      exam_type: exam.exam_type,
     });
 
     const structure = await this.getExamStructure(realExamId);
@@ -506,7 +515,14 @@ export class ExamServiceService {
     attempt.reading_raw_score = readingRawScore;
     attempt.listening_scaled_score = scaledScores.listening_scaled;
     attempt.reading_scaled_score = scaledScores.reading_scaled;
-    attempt.total_scaled_score = scaledScores.total_scaled;
+    if (!attempt.exam_title && attempt.exam_id) {
+      const exam = await this.examModel.findById(attempt.exam_id);
+      if (exam) {
+        attempt.exam_title = exam.title;
+        attempt.exam_code = exam.code;
+        attempt.exam_type = exam.exam_type;
+      }
+    }
     await attempt.save();
 
     const partAnalysisList = [];
@@ -609,10 +625,23 @@ export class ExamServiceService {
       .limit(10)
       .exec();
 
+    const formattedHistory = history.map((h) => {
+      const examObj = h.exam_id as any;
+      return {
+        ...h.toObject(),
+        exam_id: examObj || {
+          _id: h.exam_id,
+          title: h.exam_title || 'Đề thi đã hoàn thành',
+          code: h.exam_code || '',
+          exam_type: h.exam_type || 'FULL_TEST',
+        },
+      };
+    });
+
     return {
       profile,
       part_statistics: parts,
-      recent_attempts: history,
+      recent_attempts: formattedHistory,
     };
   }
 

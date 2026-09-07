@@ -94,8 +94,15 @@ export class RbacService {
 
   @ValidateObjectId()
   async deletePermission(id: string) {
-    const deleted = await this.permissionModel.softDelete({ _id: id });
-    return { message: 'Đã xóa quyền thành công', result: deleted };
+    const deleted = await this.permissionModel.deleteOne({ _id: id });
+    if (deleted.deletedCount === 0) {
+      throw new NotFoundException(`Không tìm thấy quyền cho ID: ${id}`);
+    }
+    await this.roleModel.updateMany(
+      { permissions: id },
+      { $pull: { permissions: id } },
+    );
+    return { message: 'Đã xóa vĩnh viễn quyền thành công' };
   }
 
   async createRole(dto: CreateRoleDto) {
@@ -174,13 +181,13 @@ export class RbacService {
     const role = await this.roleModel.findById(id);
     if (!role) throw new NotFoundException(`Không tìm thấy Role [${id}]`);
 
-    await this.roleModel.softDelete({ _id: id });
+    await this.roleModel.deleteOne({ _id: id });
     await Promise.all([
       this.redisService.del(`role:permissions:${role._id}`),
       this.redisService.del(`role:permissions:${role.name}`),
     ]);
 
-    return { message: 'Đã xóa vai trò thành công', role_id: id };
+    return { message: 'Đã xóa vĩnh viễn vai trò thành công', role_id: id };
   }
 
   async getRolePermissions(roleIdOrName: string) {

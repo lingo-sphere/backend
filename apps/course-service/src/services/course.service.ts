@@ -1248,8 +1248,11 @@ export class CourseService {
 
   @ValidateObjectId()
   async deleteRoadmap(id: string) {
-    const deleted = await this.roadmapModel.softDelete({ _id: id });
-    return { message: 'Đã xóa lộ trình thành công', result: deleted };
+    const deleted = await this.roadmapModel.deleteOne({ _id: id });
+    if (deleted.deletedCount === 0) {
+      throw new NotFoundException(`Không tìm thấy lộ trình cho ID: ${id}`);
+    }
+    return { message: 'Đã xóa vĩnh viễn lộ trình thành công' };
   }
 
   async getRecommendedRoadmap(query: {
