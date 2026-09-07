@@ -295,27 +295,9 @@ export class UserSubscriptionService {
 
   async subscribePlan(userId: string, dto: SubscribePlanDto) {
     const { plan_slug, billing_cycle, payment_method, payment_id } = dto;
-    let plan = await this.planModel.findOne({ slug: plan_slug.toLowerCase(), is_active: true });
+    const plan = await this.planModel.findOne({ slug: plan_slug.toLowerCase(), is_active: true });
     if (!plan) {
-      plan = await this.planModel.findOne({ plan_type: 'PREMIUM', is_active: true });
-    }
-    if (!plan) {
-      plan = await this.planModel.create({
-        name_en: 'LingoSphere Premium',
-        name_vi: 'LingoSphere Cao Cấp',
-        slug: 'premium',
-        plan_type: 'PREMIUM',
-        tier: 1,
-        price_monthly: 79000,
-        price_yearly: 499000,
-        is_premium: true,
-        ai_evaluation_unlimited: true,
-        ai_translation_unlimited: true,
-        ai_chat_unlimited: true,
-        has_full_toeic_access: true,
-        has_full_grammar_access: true,
-        is_active: true,
-      });
+      throw new NotFoundException(`Không tìm thấy gói dịch vụ hoặc gói dịch vụ đã ngừng kích hoạt: ${plan_slug}`);
     }
 
     const cycleSlugMap: Record<string, string> = {

@@ -825,9 +825,7 @@ export class CourseService {
         allIds.push(primaryId);
         if (course.slug) allIds.push(course.slug);
       }
-    } catch {
-      // Fallback
-    }
+    } catch {}
     return {
       primaryId,
       allIds: Array.from(new Set(allIds.filter(Boolean))),
@@ -1302,70 +1300,11 @@ export class CourseService {
 
       individualCourses = courses;
     } else {
-      const allCourses = await this.courseModel
+      individualCourses = await this.courseModel
         .find({ is_published: true, approval_status: 'PUBLISHED' })
         .sort({ target_score: 1 })
+        .limit(6)
         .exec();
-
-      const stage1Course = allCourses.find((c) => (c.target_score || 0) <= 500) || allCourses[0];
-      const stage2Course = allCourses.find((c) => (c.target_score || 0) > 500 && (c.target_score || 0) <= 700) || allCourses[1] || allCourses[0];
-      const stage3Course = allCourses.find((c) => (c.target_score || 0) > 700) || allCourses[2] || stage2Course;
-
-      const dynamicStages = [
-        {
-          stage_order: 1,
-          stage_title: 'Chặng 1: Nền tảng Từ vựng & Ngữ pháp Cốt lõi',
-          stage_description: 'Lấy lại căn bản, phát âm chuẩn và làm quen với cấu trúc câu giao tiếp và đề thi',
-          course_id: stage1Course?._id?.toString(),
-          target_band: '450 - 550+',
-          passing_score: 65,
-          course: stage1Course,
-        },
-        {
-          stage_order: 2,
-          stage_title: 'Chặng 2: Bứt phá Phản xạ & Chiến thuật Xử lý Đề',
-          stage_description: 'Nâng cao vốn từ chuyên sâu, bẫy đề thi và phản xạ trả lời nhanh',
-          course_id: stage2Course?._id?.toString(),
-          target_band: '650 - 750+',
-          passing_score: 70,
-          course: stage2Course,
-        },
-        {
-          stage_order: 3,
-          stage_title: 'Chặng 3: Luyện Đề Chuyên Sâu & Chinh Phục Điểm Cao',
-          stage_description: 'Giải đề thực tế, làm chủ áp lực thời gian và tối ưu điểm số',
-          course_id: stage3Course?._id?.toString(),
-          target_band: '800 - 990+',
-          passing_score: 75,
-          course: stage3Course,
-        },
-      ].filter((s) => Boolean(s.course));
-
-      const uniqueStages = [];
-      const seenIds = new Set();
-      for (const st of dynamicStages) {
-        if (!seenIds.has(st.course_id)) {
-          seenIds.add(st.course_id);
-          uniqueStages.push(st);
-        }
-      }
-
-      const rawTotalPrice = uniqueStages.reduce((acc, st) => acc + (st.course?.price || 499000), 0);
-      const bundlePrice = Math.round((rawTotalPrice * 0.75) / 1000) * 1000;
-
-      selectedRoadmap = {
-        title: skillsType === '4SKILLS' ? 'Lộ Trình TOEIC 4 Kỹ Năng Toàn Diện' : 'Lộ Trình TOEIC 2 Kỹ Năng Bứt Phá Mục Tiêu',
-        slug: `roadmap-${skillsType.toLowerCase()}-personalized`,
-        description: 'Lộ trình được hệ thống tự động tối ưu hóa dựa trên bài kiểm tra năng lực đầu vào của bạn',
-        skills_focus: skillsType,
-        target_score: totalScore < 450 ? 650 : totalScore < 650 ? 800 : 950,
-        bundle_price: bundlePrice,
-        original_price: rawTotalPrice,
-        stages: uniqueStages as any,
-      } as any;
-
-      stagesWithCourses = uniqueStages;
-      individualCourses = uniqueStages.map((s) => s.course).filter(Boolean);
     }
 
     const weakSkills: string[] = [];
@@ -1375,16 +1314,18 @@ export class CourseService {
     if (query.writing_score && Number(query.writing_score) < 120) weakSkills.push('WRITING');
 
     return {
-      recommended_roadmap: {
-        ...(selectedRoadmap.toObject ? selectedRoadmap.toObject() : selectedRoadmap),
-        stages: stagesWithCourses,
-        savings_percentage: 25,
-      },
+      recommended_roadmap: selectedRoadmap
+        ? {
+            ...(selectedRoadmap.toObject ? selectedRoadmap.toObject() : selectedRoadmap),
+            stages: stagesWithCourses,
+            savings_percentage: 25,
+          }
+        : null,
       individual_courses: individualCourses,
       assessment_summary: {
         baseline_total: totalScore,
-        target_goal: selectedRoadmap.target_score || (totalScore + 200),
-        estimated_study_months: stagesWithCourses.length * 2,
+        target_goal: selectedRoadmap?.target_score || (totalScore + 200),
+        estimated_study_months: stagesWithCourses.length > 0 ? stagesWithCourses.length * 2 : 3,
         weak_skills: weakSkills,
         skills_type: skillsType,
       },
