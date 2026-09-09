@@ -393,6 +393,9 @@ export const API_GATEWAY_CONFIG = () => ({
   redis: {
     url: process.env.REDIS_URL,
   },
+  rabbitmq: {
+    url: process.env.RABBITMQ_URL,
+  },
   discovery: {
     url: process.env.DISCOVERY_URL,
     ttl: parseInt(process.env.DISCOVERY_TTL, 10),

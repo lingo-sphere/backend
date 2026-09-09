@@ -231,6 +231,7 @@ export const API_GATEWAY_ENV: ServiceEnvConfig = {
     { name: 'API_GATEWAY_PORT', required: true, description: 'Gateway port' },
     { name: 'API_GATEWAY_HOST', required: true, description: 'Gateway host' },
     { name: 'REDIS_URL', required: true, description: 'Redis connection URL' },
+    { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
     { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
     { name: 'BETTERSTACK_SOURCE_TOKEN', required: false, description: 'Better Stack source token for cloud logging' },
