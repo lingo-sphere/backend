@@ -1,9 +1,5 @@
-/**
- * @file audio-pronunciation.dto.ts
- * @description DTO quản lý file âm thanh phát âm từ vựng
- */
-
-import { IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+// DTO quản lý file âm thanh phát âm từ vựng
+import { IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
 import { AudioSourceType } from '@apps/media-service/src/schemas/audio-pronunciation.schema';
 
 export class CreateAudioPronunciationDto {

@@ -1,9 +1,5 @@
-/**
- * @file ai-recommendation.service.ts
- * @description DTO gợi ý lộ trình học tập cá nhân hóa từ AI
- */
-
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+// DTO gợi ý lộ trình học tập cá nhân hóa từ AI
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import {
@@ -18,8 +14,6 @@ import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 
 @Injectable()
 export class AiRecommendationService {
-  private readonly logger = new Logger(AiRecommendationService.name);
-
   constructor(
     @InjectModel(AiRecommendation.name) private readonly recommendationModel: Model<AiRecommendationDocument>,
     private readonly aiEngineService: AiEngineService,
@@ -91,7 +85,7 @@ Dựa vào thông tin điểm mạnh/yếu của học viên, hãy đề xuất 
         estimated_minutes: item.estimated_minutes,
         ai_confidence: 0.95,
         status: AiRecommendationStatus.PENDING,
-        expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // Hết hạn sau 7 ngày
+        expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
       });
       savedDocs.push(doc);
     }

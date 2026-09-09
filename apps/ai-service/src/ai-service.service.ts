@@ -1,9 +1,5 @@
-/**
- * @file ai-service.service.ts
- * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ ai-service
- */
-
-import { Injectable, Logger } from '@nestjs/common';
+// Service xử lý các logic nghiệp vụ chính cho dịch vụ ai-service
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { AiModel, AiModelDocument } from '@apps/ai-service/src/schemas/ai-model.schema';
@@ -18,8 +14,6 @@ import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 
 @Injectable()
 export class AiServiceService {
-  private readonly logger = new Logger(AiServiceService.name);
-
   constructor(
     @InjectModel(AiModel.name) private readonly aiModelModel: Model<AiModelDocument>,
     @InjectModel(AiPrompt.name) private readonly aiPromptModel: Model<AiPromptDocument>,

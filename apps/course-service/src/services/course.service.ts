@@ -1,9 +1,5 @@
-/**
- * @file course.service.ts
- * @description Service xử lý logic lưu trữ, tạo mới, cập nhật và tìm kiếm khóa học
- */
-
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+// Service xử lý logic lưu trữ, tạo mới, cập nhật và tìm kiếm khóa học
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';

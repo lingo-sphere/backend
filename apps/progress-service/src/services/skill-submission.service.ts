@@ -227,7 +227,6 @@ export class SkillSubmissionService {
     let grammarScore = 0;
     let vocabularyScore = 0;
     let coherenceScore = 0;
-    let taskScore = 0;
     let detailedComment = '';
     let improvementTips: string[] = [];
 
@@ -240,7 +239,6 @@ export class SkillSubmissionService {
       grammarScore = 0;
       vocabularyScore = 0;
       coherenceScore = 0;
-      taskScore = 0;
       detailedComment = 'Bài viết KHÔNG HỢP LỆ: Hệ thống phát hiện bài viết được soạn thảo bằng Tiếng Việt. Đề bài yêu cầu bạn phải viết hoàn toàn bằng Tiếng Anh (English) để AI đánh giá ngữ pháp, từ vựng và bố cục luận.';
       improvementTips = [
         'Vui lòng dịch và viết lại bài hoàn toàn bằng Tiếng Anh.',
@@ -251,7 +249,6 @@ export class SkillSubmissionService {
       grammarScore = 15;
       vocabularyScore = 15;
       coherenceScore = 10;
-      taskScore = 10;
       detailedComment = `Bài viết quá ngắn (chỉ có ${wordCount} từ). Độ dài chưa đạt yêu cầu tối thiểu (từ 50 đến 150 từ) để đánh giá đầy đủ kỹ năng viết luận.`;
       improvementTips = [
         'Bổ sung thêm luận điểm, câu mở đoạn và các ví dụ minh họa để phát triển bài viết.',
@@ -284,7 +281,6 @@ export class SkillSubmissionService {
         const aiData = aiResponse?.data?.output_data || aiResponse?.data;
         if (aiData && typeof aiData.overall_score === 'number') {
           overallAiScore = aiData.overall_score;
-          taskScore = aiData.criteria_scores?.task_achievement || overallAiScore;
           coherenceScore = aiData.criteria_scores?.coherence_cohesion || overallAiScore;
           grammarScore = aiData.criteria_scores?.grammatical_accuracy || overallAiScore;
           vocabularyScore = aiData.criteria_scores?.lexical_resource || overallAiScore;

@@ -1,9 +1,5 @@
-/**
- * @file wishlist.service.ts
- * @description Service quản lý danh sách khóa học yêu thích của học viên
- */
-
-import { Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+// Service quản lý danh sách khóa học yêu thích của học viên
+import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { Course, CourseModel } from '@apps/course-service/src/schemas/course.schema';
@@ -11,8 +7,6 @@ import { Wishlist, WishlistModel } from '@apps/course-service/src/schemas/wishli
 
 @Injectable()
 export class WishlistService {
-  private readonly logger = new Logger(WishlistService.name);
-
   constructor(
     @InjectModel(Wishlist.name) private readonly wishlistModel: WishlistModel,
     @InjectModel(Course.name) private readonly courseModel: CourseModel,

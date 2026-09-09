@@ -1,9 +1,5 @@
-/**
- * @file ai-evaluation.service.ts
- * @description DTO gửi bài thi Nói/Viết để AI chấm điểm và sửa lỗi
- */
-
-import { Injectable, Logger } from '@nestjs/common';
+// DTO gửi bài thi Nói/Viết để AI chấm điểm và sửa lỗi
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import {
@@ -22,8 +18,6 @@ import { v4 as uuidv4 } from 'uuid';
 
 @Injectable()
 export class AiEvaluationService {
-  private readonly logger = new Logger(AiEvaluationService.name);
-
   constructor(
     @InjectModel(AiEvaluationResult.name) private readonly evaluationModel: Model<AiEvaluationResultDocument>,
     @InjectModel(AiPrompt.name) private readonly promptModel: Model<AiPromptDocument>,
@@ -35,7 +29,7 @@ export class AiEvaluationService {
 
   async evaluateSubmission(dto: EvaluateSubmissionDto, userId: string) {
     const { source_service, source_type, source_id, evaluation_type, input_data } = dto;
-    const { task_prompt, question_context, student_submission, audio_transcription, student_answers, target_band } = input_data;
+    const { task_prompt, student_submission, target_band } = input_data;
 
     const quotaCheck = await this.aiQuotaService.checkAndDeductQuota(
       userId,

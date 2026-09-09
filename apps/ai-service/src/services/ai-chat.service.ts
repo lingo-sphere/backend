@@ -1,16 +1,11 @@
-/**
- * @file ai-chat.service.ts
- * @description DTO giao tiếp với trợ lý học tập AI thông minh
- */
-
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+// DTO giao tiếp với trợ lý học tập AI thông minh
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import {
   AiChatSession,
   AiChatSessionDocument,
   AiChatSessionStatus,
-  AiChatSessionType,
 } from '@apps/ai-service/src/schemas/ai-chat-session.schema';
 import {
   AiChatMessage,
@@ -28,8 +23,6 @@ import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 
 @Injectable()
 export class AiChatService {
-  private readonly logger = new Logger(AiChatService.name);
-
   constructor(
     @InjectModel(AiChatSession.name) private readonly sessionModel: Model<AiChatSessionDocument>,
     @InjectModel(AiChatMessage.name) private readonly messageModel: Model<AiChatMessageDocument>,

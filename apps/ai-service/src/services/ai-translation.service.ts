@@ -1,9 +1,5 @@
-/**
- * @file ai-translation.service.ts
- * @description DTO dịch thuật ngữ cảnh và giải thích ngữ pháp bằng AI
- */
-
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+// DTO dịch thuật ngữ cảnh và giải thích ngữ pháp bằng AI
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import {
@@ -21,8 +17,6 @@ import { AiCacheType } from '@apps/ai-service/src/schemas/ai-cache.schema';
 
 @Injectable()
 export class AiTranslationService {
-  private readonly logger = new Logger(AiTranslationService.name);
-
   constructor(
     @InjectModel(AiTranslationSession.name) private readonly sessionModel: Model<AiTranslationSessionDocument>,
     @InjectModel(AiTranslationMemory.name) private readonly memoryModel: Model<AiTranslationMemoryDocument>,

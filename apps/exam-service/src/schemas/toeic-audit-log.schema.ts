@@ -1,11 +1,7 @@
-/**
- * @file toeic-audit-log.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể toeic-audit-log
- */
-
+// Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể toeic-audit-log
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
-import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
+import { softDeletePlugin } from 'soft-delete-plugin-mongoose';
 
 export type ToeicQuestionVersionDocument = ToeicQuestionVersion & Document;
 export type ToeicExamVersionDocument = ToeicExamVersion & Document;

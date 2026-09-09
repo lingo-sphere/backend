@@ -1,10 +1,6 @@
-/**
- * @file grammar-point.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể grammar-point
- */
-
+// Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể grammar-point
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document, Schema as MongooseSchema } from 'mongoose';
+import { Document } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 
 export type GrammarPointDocument = GrammarPoint & Document;

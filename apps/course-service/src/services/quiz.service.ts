@@ -1,9 +1,5 @@
-/**
- * @file quiz.service.ts
- * @description Service quản lý câu hỏi bài học và chấm điểm bài trắc nghiệm
- */
-
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+// Service quản lý câu hỏi bài học và chấm điểm bài trắc nghiệm
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { CourseLesson, CourseLessonModel } from '@apps/course-service/src/schemas/course-lesson.schema';
 import { LessonQuestion, LessonQuestionModel } from '@apps/course-service/src/schemas/lesson-question.schema';
@@ -14,8 +10,6 @@ import { OutboxService, ValidateObjectId } from '@libs/common/src';
 
 @Injectable()
 export class QuizService {
-  private readonly logger = new Logger(QuizService.name);
-
   constructor(
     @InjectModel(CourseLesson.name) private readonly courseLessonModel: CourseLessonModel,
     @InjectModel(LessonQuestion.name) private readonly questionModel: LessonQuestionModel,

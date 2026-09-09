@@ -1,9 +1,5 @@
-/**
- * @file cart.service.ts
- * @description Service quản lý giỏ hàng của học viên
- */
-
-import { ConflictException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+// Service quản lý giỏ hàng của học viên
+import { ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { Course, CourseModel } from '@apps/course-service/src/schemas/course.schema';
@@ -11,8 +7,6 @@ import { Cart, CartModel } from '@apps/course-service/src/schemas/cart.schema';
 
 @Injectable()
 export class CartService {
-  private readonly logger = new Logger(CartService.name);
-
   constructor(
     @InjectModel(Cart.name) private readonly cartModel: CartModel,
     @InjectModel(Course.name) private readonly courseModel: CourseModel,
