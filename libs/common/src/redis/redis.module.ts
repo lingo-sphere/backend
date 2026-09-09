@@ -17,29 +17,12 @@ export const REDIS_CLIENT = 'REDIS_CLIENT';
     {
       provide: REDIS_CLIENT,
       useFactory: (configService: ConfigService) => {
-        const redisUrl = configService.get<string>('redis.url');
-        let client: Redis;
-
-        if (redisUrl) {
-          client = new Redis(redisUrl, {
-            lazyConnect: false,
-            enableOfflineQueue: true,
-            retryStrategy: (times) => Math.min(times * 1000, 3000),
-          });
-        } else {
-          const host = configService.get<string>('redis.host');
-          const port = Number(configService.get<number>('redis.port'));
-          const password = configService.get<string>('redis.password');
-
-          client = new Redis({
-            host,
-            port,
-            password: password || undefined,
-            lazyConnect: false,
-            enableOfflineQueue: true,
-            retryStrategy: (times) => Math.min(times * 1000, 3000),
-          });
-        }
+        const redisUrl = configService.getOrThrow<string>('redis.url');
+        const client = new Redis(redisUrl, {
+          lazyConnect: false,
+          enableOfflineQueue: true,
+          retryStrategy: (times) => Math.min(times * 1000, 3000),
+        });
 
         client.on('error', () => {});
 

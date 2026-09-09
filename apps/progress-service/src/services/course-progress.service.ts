@@ -34,8 +34,8 @@ export class CourseProgressService {
 
   async getCourseCurriculumFromService(courseId: string): Promise<any> {
     try {
-      let courseHost = this.configService.get<string>('course.host') || '127.0.0.1';
-      let coursePort = this.configService.get<number>('course.port') || 3002;
+      let courseHost = this.configService.getOrThrow<string>('course.host');
+      let coursePort = this.configService.getOrThrow<number>('course.port');
 
       const discoveredCourse = await this.discoveryClientService.resolveService('course-service');
       if (discoveredCourse?.host && discoveredCourse?.port) {
@@ -327,8 +327,8 @@ export class CourseProgressService {
     ]);
 
     try {
-      let courseHost = this.configService.get<string>('course.host');
-      let coursePort = this.configService.get<number>('course.port');
+      let courseHost = this.configService.getOrThrow<string>('course.host');
+      let coursePort = this.configService.getOrThrow<number>('course.port');
 
       const discoveredCourse = await this.discoveryClientService.resolveService('course-service');
       if (discoveredCourse?.host && discoveredCourse?.port) {
@@ -367,8 +367,8 @@ export class CourseProgressService {
 
     const userProfilesMap = new Map<string, any>();
     try {
-      let userHost = this.configService.get<string>('user.host') || '127.0.0.1';
-      let userPort = this.configService.get<number>('user.port') || 3001;
+      let userHost = this.configService.getOrThrow<string>('user.host');
+      let userPort = this.configService.getOrThrow<number>('user.port');
 
       const discoveredUser = await this.discoveryClientService.resolveService('user-service');
       if (discoveredUser?.host && discoveredUser?.port) {

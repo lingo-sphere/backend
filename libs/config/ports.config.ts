@@ -167,6 +167,10 @@ export const EXAM_SERVICE_CONFIG = () => ({
 });
 
 export const PROGRESS_SERVICE_CONFIG = () => ({
+  course: {
+    host: process.env.COURSE_SERVICE_HOST,
+    port: parseInt(process.env.COURSE_SERVICE_PORT, 10),
+  },
   user: {
     host: process.env.USER_SERVICE_HOST,
     port: parseInt(process.env.USER_SERVICE_PORT, 10),

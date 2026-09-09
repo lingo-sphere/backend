@@ -3,7 +3,8 @@
  * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ better-stack
  */
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import * as https from 'https';
 
 export interface LogPayload {
@@ -23,9 +24,9 @@ export class BetterStackService {
   private readonly isEnabled: boolean;
   private readonly httpsAgent = new https.Agent({ keepAlive: true });
 
-  constructor() {
-    this.token = process.env.BETTERSTACK_SOURCE_TOKEN;
-    this.host = process.env.BETTERSTACK_INGEST_HOST;
+  constructor(@Optional() private readonly configService?: ConfigService) {
+    this.token = this.configService?.get<string>('BETTERSTACK_SOURCE_TOKEN');
+    this.host = this.configService?.get<string>('BETTERSTACK_INGEST_HOST');
     this.isEnabled = !!this.token && !!this.host;
 
     if (this.isEnabled) {

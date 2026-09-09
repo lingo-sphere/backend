@@ -77,6 +77,11 @@ export const USER_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
     { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
+    { name: 'SEPAY_API_KEY', required: true, description: 'SePay webhook API key' },
+    { name: 'SEPAY_ACCOUNT_NUMBER', required: true, description: 'SePay bank account number' },
+    { name: 'SEPAY_ACCOUNT_NAME', required: true, description: 'SePay bank account holder name' },
+    { name: 'SEPAY_BANK_CODE', required: true, description: 'SePay bank code' },
+    { name: 'SEPAY_BANK_NAME', required: true, description: 'SePay bank name' },
   ],
 };
 
@@ -122,8 +127,14 @@ export const EXAM_SERVICE_ENV: ServiceEnvConfig = {
 export const PROGRESS_SERVICE_ENV: ServiceEnvConfig = {
   serviceName: 'progress-service',
   variables: [
+    { name: 'COURSE_SERVICE_HOST', required: true, description: 'Course service host' },
+    { name: 'COURSE_SERVICE_PORT', required: true, description: 'Course service port' },
+    { name: 'USER_SERVICE_HOST', required: true, description: 'User service host' },
+    { name: 'USER_SERVICE_PORT', required: true, description: 'User service port' },
+    { name: 'AI_SERVICE_HOST', required: true, description: 'AI service host' },
+    { name: 'AI_SERVICE_PORT', required: true, description: 'AI service port' },
     { name: 'WHISPER_URL', required: false, description: 'Whisper STT service URL' },
-    { name: 'API_GATEWAY_URL', required: false, description: 'API Gateway public URL' },
+    { name: 'API_GATEWAY_URL', required: true, description: 'API Gateway public URL' },
     { name: 'PROGRESS_SERVICE_PORT', required: true, description: 'Service port' },
     { name: 'PROGRESS_SERVICE_HOST', required: true, description: 'Service host' },
     { name: 'MONGODB_URI_PROGRESS', required: true, description: 'MongoDB connection URI' },

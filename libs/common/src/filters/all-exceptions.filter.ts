@@ -24,7 +24,8 @@ interface ExceptionResponseObject {
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
-  private readonly betterStack = new BetterStackService();
+
+  constructor(private readonly betterStack?: BetterStackService) {}
 
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
@@ -60,7 +61,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       `[Trace: ${correlationId}] [${request.method}] ${request.url} - Status: ${status} - Error: ${JSON.stringify(message)}`,
     );
 
-    this.betterStack.sendLog({
+    this.betterStack?.sendLog({
       level: status >= 500 ? 'error' : 'warn',
       message: `[${request.method}] ${request.url} ➔ Status ${status}: ${typeof message === 'object' ? JSON.stringify(message) : message}`,
       correlationId: correlationId !== 'N/A' ? correlationId : undefined,

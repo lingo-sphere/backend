@@ -42,10 +42,7 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
     if (this.channel) return this.channel;
 
     try {
-      const url = this.configService.get<string>('rabbitmq.url') || this.configService.get<string>('RABBITMQ_URL') || process.env.RABBITMQ_URL;
-      if (!url) {
-        throw new Error('RABBITMQ_URL config is missing');
-      }
+      const url = this.configService.getOrThrow<string>('rabbitmq.url');
       this.connection = await amqp.connect(url);
       this.channel = await this.connection.createChannel();
       this.reconnectDelay = 2000;

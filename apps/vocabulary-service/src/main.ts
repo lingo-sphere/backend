@@ -1,6 +1,6 @@
 /**
  * @file main.ts
- * @description Mã nguồn thành phần main.ts
+ * @description Điểm khởi động dịch vụ vocabulary-service
  */
 
 import { NestFactory } from '@nestjs/core';
@@ -13,8 +13,8 @@ async function bootstrap() {
 
   const app = await NestFactory.create(VocabularyServiceModule);
   const config = app.get(ConfigService);
-  const port = config.get<number>('vocabulary.port');
-  const host = config.get<string>('vocabulary.host');
+  const port = config.getOrThrow<number>('vocabulary.port');
+  const host = config.getOrThrow<string>('vocabulary.host');
   await app.listen(port, host);
   console.log(`vocabulary-service running on http://${host}:${port}`);
 }

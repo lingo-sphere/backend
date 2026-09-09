@@ -4,10 +4,12 @@
  */
 
 import { Global, Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { BetterStackService } from '@libs/common/src/logger/better-stack.service';
 
 @Global()
 @Module({
+  imports: [ConfigModule],
   providers: [BetterStackService],
   exports: [BetterStackService],
 })

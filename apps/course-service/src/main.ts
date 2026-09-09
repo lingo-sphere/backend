@@ -1,6 +1,6 @@
 /**
  * @file main.ts
- * @description Mã nguồn thành phần main.ts
+ * @description Điểm khởi động dịch vụ course-service
  */
 
 import { NestFactory } from '@nestjs/core';
@@ -13,8 +13,8 @@ async function bootstrap() {
 
   const app = await NestFactory.create(CourseServiceModule);
   const config = app.get(ConfigService);
-  const port = config.get<number>('course.port');
-  const host = config.get<string>('course.host');
+  const port = config.getOrThrow<number>('course.port');
+  const host = config.getOrThrow<string>('course.host');
   await app.listen(port, host);
   console.log(`course-service running on http://${host}:${port}`);
 }

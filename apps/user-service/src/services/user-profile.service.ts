@@ -4,6 +4,7 @@
  */
 
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { Cron } from '@nestjs/schedule';
@@ -28,6 +29,7 @@ export class UserProfileService {
     @InjectModel(UserBehaviorTracking.name) private readonly behaviorModel: UserBehaviorTrackingModel,
     @InjectModel(UserSubscription.name) private readonly subscriptionModel: UserSubscriptionModel,
     private readonly rabbitMQService: RabbitMQService,
+    private readonly configService: ConfigService,
   ) {}
 
   @Cron('*/1 * * * *', { name: 'study-reminder-scheduler' })
@@ -80,7 +82,7 @@ export class UserProfileService {
           reminder_time: setting.reminder_time || timeStr,
           duration_minutes: setting.study_duration_minutes || 30,
           streak_days: gamification?.current_streak || 1,
-          app_url: process.env.FRONTEND_URL || '',
+          app_url: this.configService.getOrThrow<string>('frontendUrl'),
         });
       }
     } catch (err: unknown) {

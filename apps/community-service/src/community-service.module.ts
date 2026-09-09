@@ -14,28 +14,28 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { DiscoveryClientService } from '@libs/config/src';
 
 @Module({
-    imports: [
-        ConfigModule.forRoot({
-            ...configOptions,
-            load: [COMMUNITY_SERVICE_CONFIG],
-        }),
-        MongooseModule.forRootAsync({
-            imports: [ConfigModule],
-            useFactory: (configService: ConfigService) => ({
-                uri: configService.get<string>('mongo.uri'),
-            }),
-            inject: [ConfigService],
-        }),
-    ],
-    controllers: [CommunityServiceController],
-    providers: [
-        CommunityServiceService,
-        ConfigService,
-        {
-            provide: DiscoveryClientService,
-            useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'community'),
-            inject: [ConfigService],
-        },
-    ],
+  imports: [
+    ConfigModule.forRoot({
+      ...configOptions,
+      load: [COMMUNITY_SERVICE_CONFIG],
+    }),
+    MongooseModule.forRootAsync({
+      imports: [ConfigModule],
+      useFactory: (configService: ConfigService) => ({
+        uri: configService.getOrThrow<string>('mongo.uri'),
+      }),
+      inject: [ConfigService],
+    }),
+  ],
+  controllers: [CommunityServiceController],
+  providers: [
+    CommunityServiceService,
+    ConfigService,
+    {
+      provide: DiscoveryClientService,
+      useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'community'),
+      inject: [ConfigService],
+    },
+  ],
 })
-export class CommunityServiceModule { }
+export class CommunityServiceModule {}

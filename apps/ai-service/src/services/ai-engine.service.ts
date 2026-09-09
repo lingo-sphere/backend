@@ -57,17 +57,17 @@ export interface GroqChatResponse {
 @Injectable()
 export class AiEngineService {
   private readonly logger = new Logger(AiEngineService.name);
-  private readonly geminiApiKey: string | undefined;
+  private readonly geminiApiKey: string;
   private readonly geminiModel: string;
   private readonly aiProvider: string;
-  private readonly groqApiKey: string | undefined;
+  private readonly groqApiKey: string;
   private readonly groqModel: string;
 
   constructor(private readonly configService: ConfigService) {
-    this.geminiApiKey = this.configService.get<string>('gemini.apiKey');
+    this.geminiApiKey = this.configService.getOrThrow<string>('gemini.apiKey');
     this.geminiModel = this.configService.getOrThrow<string>('gemini.model');
     this.aiProvider = this.configService.getOrThrow<string>('gemini.provider');
-    this.groqApiKey = this.configService.get<string>('groq.apiKey');
+    this.groqApiKey = this.configService.getOrThrow<string>('groq.apiKey');
     this.groqModel = this.configService.getOrThrow<string>('groq.model');
     this.logger.log(`🤖 2-Tier Cloud AI Engine Initialized: Provider [${this.aiProvider}] | Groq [${this.groqModel}] | Gemini [${this.geminiModel}]`);
   }

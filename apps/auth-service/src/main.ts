@@ -1,6 +1,6 @@
 /**
  * @file main.ts
- * @description Mã nguồn thành phần main.ts
+ * @description Điểm khởi động dịch vụ auth-service
  */
 
 import { NestFactory } from '@nestjs/core';
@@ -13,10 +13,9 @@ async function bootstrap() {
 
   const app = await NestFactory.create(AuthServiceModule);
   const config = app.get(ConfigService);
-  const port = config.get<number>('auth.port');
-  const host = config.get<string>('auth.host');
+  const port = config.getOrThrow<number>('auth.port');
+  const host = config.getOrThrow<string>('auth.host');
   await app.listen(port, host);
   console.log(`auth-service running on http://${host}:${port}`);
 }
 bootstrap();
-

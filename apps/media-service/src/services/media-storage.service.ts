@@ -92,7 +92,7 @@ export class MediaStorageService {
     let storageKey = `${folder}/${uniqueFilename}`;
 
     const isVideo = file.mimetype.startsWith('video/') || sanitizedFilename.toLowerCase().endsWith('.mp4');
-    const gatewayBaseUrl = this.configService.get<string>('gatewayUrl') || '';
+    const gatewayBaseUrl = this.configService.getOrThrow<string>('gatewayUrl');
     let fileUrl = `${gatewayBaseUrl}/media/stream/${storageKey}`;
     let initialQualities: Record<string, string> = {
       '1080p': fileUrl,

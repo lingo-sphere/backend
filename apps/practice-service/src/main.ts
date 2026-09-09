@@ -1,6 +1,6 @@
 /**
  * @file main.ts
- * @description Mã nguồn thành phần main.ts
+ * @description Điểm khởi động dịch vụ practice-service
  */
 
 import { NestFactory } from '@nestjs/core';
@@ -13,8 +13,8 @@ async function bootstrap() {
 
   const app = await NestFactory.create(PracticeServiceModule);
   const config = app.get(ConfigService);
-  const port = config.get<number>('practice.port');
-  const host = config.get<string>('practice.host');
+  const port = config.getOrThrow<number>('practice.port');
+  const host = config.getOrThrow<string>('practice.host');
   await app.listen(port, host);
   console.log(`practice-service running on http://${host}:${port}`);
 }

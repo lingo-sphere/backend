@@ -16,10 +16,10 @@ export function createR2Client(configService: ConfigService): R2ClientContext {
   const accountId = configService.get<string>('r2.accountId');
   const accessKeyId = configService.get<string>('r2.accessKeyId');
   const secretAccessKey = configService.get<string>('r2.secretAccessKey');
-  const bucketName = configService.get<string>('r2.bucketName') || '';
+  const bucketName = configService.get<string>('r2.bucketName');
 
-  if (!accountId || !accessKeyId || !secretAccessKey) {
-    return { s3Client: null, bucketName };
+  if (!accountId || !accessKeyId || !secretAccessKey || !bucketName) {
+    return { s3Client: null, bucketName: bucketName || '' };
   }
 
   const s3Client = new S3Client({

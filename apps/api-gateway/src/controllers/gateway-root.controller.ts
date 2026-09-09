@@ -5,12 +5,16 @@
 
 import { Controller, Get, Res } from '@nestjs/common';
 import { Response } from 'express';
+import { ConfigService } from '@nestjs/config';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { Public, ResponseMessage } from '@libs/common/src';
 
 @Controller()
 export class GatewayRootController {
-  constructor(private readonly apiGatewayService: ApiGatewayService) {}
+  constructor(
+    private readonly apiGatewayService: ApiGatewayService,
+    private readonly configService: ConfigService,
+  ) {}
 
   @Public()
   @Get()
@@ -18,7 +22,7 @@ export class GatewayRootController {
     return res.render('index', {
       title: 'LingoSphere Platform - Microservices API Gateway',
       totalServices: 13,
-      discoveryUrl: process.env.DISCOVERY_URL || '',
+      discoveryUrl: this.configService.getOrThrow<string>('discovery.url'),
     });
   }
 

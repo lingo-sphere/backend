@@ -134,10 +134,12 @@ export class RolesGuard implements CanActivate {
             }
 
             if (!authBaseUrl && this.configService) {
-              const rawAuthHost = this.configService.get<string>('auth.host') || '127.0.0.1';
-              const authHost = rawAuthHost === '0.0.0.0' ? '127.0.0.1' : rawAuthHost;
+              const rawAuthHost = this.configService.get<string>('auth.host');
               const authPort = this.configService.get<number>('auth.port');
-              authBaseUrl = `http://${authHost}:${authPort}`;
+              if (rawAuthHost && authPort) {
+                const authHost = rawAuthHost === '0.0.0.0' ? '127.0.0.1' : rawAuthHost;
+                authBaseUrl = `http://${authHost}:${authPort}`;
+              }
             }
 
             if (authBaseUrl) {

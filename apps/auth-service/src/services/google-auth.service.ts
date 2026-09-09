@@ -20,7 +20,7 @@ export class GoogleAuthService {
   private readonly clientId: string;
 
   constructor(private readonly configService: ConfigService) {
-    this.clientId = this.configService.get<string>('google.clientId');
+    this.clientId = this.configService.getOrThrow<string>('google.clientId');
     this.client = new OAuth2Client(this.clientId);
   }
 

@@ -1,6 +1,6 @@
 /**
  * @file main.ts
- * @description Mã nguồn thành phần main.ts
+ * @description Điểm khởi động dịch vụ discovery-server
  */
 
 import { NestFactory } from '@nestjs/core';
@@ -13,8 +13,8 @@ async function bootstrap() {
 
   const app = await NestFactory.create(DiscoveryServerModule);
   const config = app.get(ConfigService);
-  const port = config.get<number>('discovery.port');
-  const host = config.get<string>('discovery.host');
+  const port = config.getOrThrow<number>('discovery.port');
+  const host = config.getOrThrow<string>('discovery.host');
   await app.listen(port, host);
   console.log(`discovery-server running on http://${host}:${port}`);
 }

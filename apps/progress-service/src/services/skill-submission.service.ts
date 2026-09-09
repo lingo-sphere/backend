@@ -50,7 +50,7 @@ export class SkillSubmissionService {
       } else {
         let fetchUrl = audio_url;
         if (fetchUrl.startsWith('/')) {
-          const gatewayBase = (this.configService.get<string>('gatewayUrl') || '').replace(/\/+$/, '');
+          const gatewayBase = this.configService.getOrThrow<string>('gatewayUrl').replace(/\/+$/, '');
           fetchUrl = `${gatewayBase}${fetchUrl}`;
         }
 
@@ -73,7 +73,7 @@ export class SkillSubmissionService {
       throw new BadRequestException('Không tìm thấy tệp ghi âm giọng nói hợp lệ. Vui lòng kiểm tra lại mic hoặc thử lại sau ít phút.');
     }
 
-    const whisperRawUrl = this.configService.get<string>('whisper.url') || '';
+    const whisperRawUrl = this.configService.getOrThrow<string>('whisper.url');
     const whisperEndpoint = whisperRawUrl.endsWith('/inference') ? whisperRawUrl : `${whisperRawUrl.replace(/\/+$/, '')}/inference`;
 
     if (!whisperRawUrl) {
@@ -135,8 +135,8 @@ export class SkillSubmissionService {
       ];
     } else {
       let aiEvaluated = false;
-      const aiHost = this.configService.get<string>('ai.host') || 'localhost';
-      const aiPort = this.configService.get<number>('ai.port') || 3007;
+      const aiHost = this.configService.getOrThrow<string>('ai.host');
+      const aiPort = this.configService.getOrThrow<number>('ai.port');
       const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/evaluate/${userId}`;
 
       try {
@@ -255,8 +255,8 @@ export class SkillSubmissionService {
         'Mục tiêu đạt độ dài tối thiểu từ 80 - 150 từ.',
       ];
     } else {
-      const aiHost = this.configService.get<string>('ai.host') || 'localhost';
-      const aiPort = this.configService.get<number>('ai.port') || 3007;
+      const aiHost = this.configService.getOrThrow<string>('ai.host');
+      const aiPort = this.configService.getOrThrow<number>('ai.port');
       const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/evaluate/${userId}`;
 
       let aiEvaluated = false;

@@ -1,6 +1,6 @@
 /**
  * @file main.ts
- * @description Mã nguồn thành phần main.ts
+ * @description Điểm khởi động dịch vụ API Gateway
  */
 
 import { NestFactory, Reflector } from '@nestjs/core';
@@ -12,7 +12,7 @@ import cookieParser from 'cookie-parser';
 import { join } from 'path';
 import { ApiGatewayModule } from '@apps/api-gateway/src/api-gateway.module';
 import { API_GATEWAY_ENV, validateEnv } from '@libs/config/src/env.validator';
-import { AllExceptionsFilter, TransformInterceptor } from '@libs/common/src';
+import { AllExceptionsFilter, BetterStackService, TransformInterceptor } from '@libs/common/src';
 
 async function bootstrap() {
   validateEnv(API_GATEWAY_ENV);
@@ -23,7 +23,7 @@ async function bootstrap() {
 
   app.use(cookieParser());
 
-  const corsOrigins = config.get<string[]>('gateway.corsOrigins');
+  const corsOrigins = config.getOrThrow<string[]>('gateway.corsOrigins');
 
   app.enableCors({
     origin: corsOrigins,
@@ -46,7 +46,8 @@ async function bootstrap() {
   );
 
   app.useGlobalInterceptors(new TransformInterceptor(reflector));
-  app.useGlobalFilters(new AllExceptionsFilter());
+  const betterStack = app.get(BetterStackService);
+  app.useGlobalFilters(new AllExceptionsFilter(betterStack));
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle('LingoSphere Microservices API Gateway')

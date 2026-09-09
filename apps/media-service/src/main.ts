@@ -1,6 +1,6 @@
 /**
  * @file main.ts
- * @description Mã nguồn thành phần main.ts
+ * @description Điểm khởi động dịch vụ media-service
  */
 
 import { NestFactory } from '@nestjs/core';
@@ -13,8 +13,8 @@ async function bootstrap() {
 
   const app = await NestFactory.create(MediaServiceModule);
   const config = app.get(ConfigService);
-  const port = config.get<number>('media.port');
-  const host = config.get<string>('media.host');
+  const port = config.getOrThrow<number>('media.port');
+  const host = config.getOrThrow<string>('media.host');
   await app.listen(port, host);
   console.log(`media-service running on http://${host}:${port}`);
 }

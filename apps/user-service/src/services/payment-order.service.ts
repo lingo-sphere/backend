@@ -56,10 +56,10 @@ export class PaymentOrderService {
     const randomSuffix = Math.floor(1000 + Math.random() * 9000).toString();
     const orderCode = `LS${randomSuffix}`;
 
-    const bankName = this.configService.get<string>('sepay.bankName') || '';
-    const bankCode = this.configService.get<string>('sepay.bankCode') || '';
-    const accountNumber = this.configService.get<string>('sepay.accountNumber') || '';
-    const accountName = this.configService.get<string>('sepay.accountName') || '';
+    const bankName = this.configService.getOrThrow<string>('sepay.bankName');
+    const bankCode = this.configService.getOrThrow<string>('sepay.bankCode');
+    const accountNumber = this.configService.getOrThrow<string>('sepay.accountNumber');
+    const accountName = this.configService.getOrThrow<string>('sepay.accountName');
 
     const bankInfo = {
       bank_name: bankName,
@@ -162,7 +162,7 @@ export class PaymentOrderService {
         amount: order.amount,
         course_ids: order.course_ids,
         course_names: 'Khóa học LingoSphere',
-        app_url: this.configService.get<string>('frontendUrl') || '',
+        app_url: this.configService.getOrThrow<string>('frontendUrl'),
       });
     } else {
       await this.userSubscriptionService.subscribePlan(order.user_id, {
@@ -185,7 +185,7 @@ export class PaymentOrderService {
   }
 
   async handleSePayWebhook(authHeader: string | undefined, payload: SePayWebhookDto) {
-    const configuredApiKey = this.configService.get<string>('sepay.apiKey');
+    const configuredApiKey = this.configService.getOrThrow<string>('sepay.apiKey');
     if (authHeader) {
       const token = authHeader.replace(/^Apikey\s+/i, '').trim();
       if (token !== configuredApiKey && authHeader !== configuredApiKey) {
@@ -233,7 +233,7 @@ export class PaymentOrderService {
         amount: order.amount,
         course_ids: order.course_ids,
         course_names: 'Khóa học LingoSphere',
-        app_url: this.configService.get<string>('frontendUrl') || '',
+        app_url: this.configService.getOrThrow<string>('frontendUrl'),
       });
     } else {
       await this.userSubscriptionService.subscribePlan(order.user_id, {

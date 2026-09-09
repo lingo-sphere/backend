@@ -1,6 +1,6 @@
 /**
  * @file main.ts
- * @description Mã nguồn thành phần main.ts
+ * @description Điểm khởi động dịch vụ ai-service
  */
 
 import { NestFactory } from '@nestjs/core';
@@ -13,8 +13,8 @@ async function bootstrap() {
 
   const app = await NestFactory.create(AiServiceModule);
   const config = app.get(ConfigService);
-  const port = config.get<number>('ai.port');
-  const host = config.get<string>('ai.host');
+  const port = config.getOrThrow<number>('ai.port');
+  const host = config.getOrThrow<string>('ai.host');
   await app.listen(port, host);
   console.log(`ai-service running on http://${host}:${port}`);
 }

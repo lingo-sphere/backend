@@ -24,11 +24,11 @@ export class EmailService {
   private readonly fromAddress: string;
 
   constructor(private readonly configService: ConfigService) {
-    const host = this.configService.get<string>('mail.host');
-    const port = this.configService.get<number>('mail.port');
-    const user = this.configService.get<string>('mail.user');
-    const pass = this.configService.get<string>('mail.pass');
-    this.fromAddress = this.configService.get<string>('mail.from');
+    const host = this.configService.getOrThrow<string>('mail.host');
+    const port = this.configService.getOrThrow<number>('mail.port');
+    const user = this.configService.getOrThrow<string>('mail.user');
+    const pass = this.configService.getOrThrow<string>('mail.pass');
+    this.fromAddress = this.configService.getOrThrow<string>('mail.from');
 
     if (user && pass) {
       this.transporter = nodemailer.createTransport({
@@ -94,7 +94,7 @@ export class EmailService {
       context: {
         email,
         full_name: fullName,
-        app_url: appUrl || this.configService.get<string>('frontendUrl') || '',
+        app_url: appUrl || this.configService.getOrThrow<string>('frontendUrl'),
       },
     });
   }
@@ -155,7 +155,7 @@ export class EmailService {
         amount: amount || 499000,
         billing_cycle: billingCycle || '1 Năm',
         expires_at: expiresAt,
-        app_url: appUrl || ((this.configService.get<string>('frontendUrl') || '').replace(/\/+$/, '') + '/home'),
+        app_url: appUrl || (this.configService.getOrThrow<string>('frontendUrl').replace(/\/+$/, '') + '/home'),
       },
     });
   }
@@ -178,7 +178,7 @@ export class EmailService {
         reminder_time: reminderTime || '20:00',
         duration_minutes: durationMinutes || 30,
         streak_days: streakDays || 1,
-        app_url: appUrl || this.configService.get<string>('frontendUrl') || '',
+        app_url: appUrl || this.configService.getOrThrow<string>('frontendUrl'),
       },
     });
   }
@@ -201,7 +201,7 @@ export class EmailService {
         order_code: orderCode,
         course_names: courseNames || 'Khóa học LingoSphere',
         amount: amount || 0,
-        app_url: appUrl || ((this.configService.get<string>('frontendUrl') || '').replace(/\/+$/, '') + '/courses'),
+        app_url: appUrl || (this.configService.getOrThrow<string>('frontendUrl').replace(/\/+$/, '') + '/courses'),
       },
     });
   }

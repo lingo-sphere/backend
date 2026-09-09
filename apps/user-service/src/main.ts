@@ -1,6 +1,6 @@
 /**
  * @file main.ts
- * @description Mã nguồn thành phần main.ts
+ * @description Điểm khởi động dịch vụ user-service
  */
 
 import { NestFactory } from '@nestjs/core';
@@ -13,8 +13,8 @@ async function bootstrap() {
 
   const app = await NestFactory.create(UserServiceModule);
   const config = app.get(ConfigService);
-  const port = config.get<number>('user.port');
-  const host = config.get<string>('user.host');
+  const port = config.getOrThrow<number>('user.port');
+  const host = config.getOrThrow<string>('user.host');
   await app.listen(port, host);
   console.log(`user-service running on http://${host}:${port}`);
 }
