@@ -1,7 +1,4 @@
-/**
- * @file ai-service.module.ts
- * @description Module cấu hình các thành phần (controllers, providers) cho ai-service
- */
+// Module cấu hình các thành phần controllers, providers và consumers cho dịch vụ ai-service.
 
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -9,7 +6,8 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { configOptions } from '@libs/config/configuration';
 import { AI_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { RedisModule } from '@libs/common/src';
+import { IdempotencyModule, RabbitMQModule, RedisModule } from '@libs/common/src';
+import { AiQuotaConsumer } from '@apps/ai-service/src/services/ai-quota.consumer';
 
 import { AiSetting, AiSettingSchema } from '@apps/ai-service/src/schemas/ai-setting.schema';
 import { AiModel, AiModelSchema } from '@apps/ai-service/src/schemas/ai-model.schema';
@@ -120,12 +118,15 @@ import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learn
       { name: AiTrainingBatch.name, schema: AiTrainingBatchSchema },
     ]),
     RedisModule,
+    RabbitMQModule,
+    IdempotencyModule,
   ],
   controllers: [AiServiceController],
   providers: [
     AiServiceService,
     AiEngineService,
     AiQuotaService,
+    AiQuotaConsumer,
     AiCacheService,
     AiEvaluationService,
     AiRecommendationService,
@@ -143,6 +144,7 @@ import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learn
     AiServiceService,
     AiEngineService,
     AiQuotaService,
+    AiQuotaConsumer,
     AiEvaluationService,
     AiRecommendationService,
   ],

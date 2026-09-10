@@ -1,7 +1,4 @@
-/**
- * @file rabbitmq.service.ts
- * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ rabbitmq
- */
+// Service quản lý kết nối RabbitMQ, điều phối hàng đợi, xử lý thử lại và Dead Letter Queue.
 
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -17,8 +14,8 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
   private reconnectDelay = 2000;
   private reconnectTimer: NodeJS.Timeout | null = null;
   private retryCount = 0;
-  private readonly MAX_FAST_RETRIES = 5;
-  private readonly ONE_HOUR_MS = 60 * 60 * 1000;
+  private readonly MAX_RETRY_DELAY_MS = 30000;
+  private readonly MAX_CONSUMER_RETRIES = 3;
   private readonly consumers = new Map<string, RabbitMQConsumerHandler<unknown>>();
   private readonly reconnectListeners: Array<() => void> = [];
 
@@ -45,6 +42,7 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
       const url = this.configService.getOrThrow<string>('rabbitmq.url');
       this.connection = await amqp.connect(url);
       this.channel = await this.connection.createChannel();
+      await this.channel.prefetch(10);
       this.reconnectDelay = 2000;
       this.retryCount = 0;
       this.logger.log('🐇 Đã kết nối thành công tới RabbitMQ Event Bus!');
@@ -64,8 +62,9 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
       this.reconnectListeners.forEach((cb) => cb());
 
       return this.channel;
-    } catch (err: any) {
-      this.logger.error(`❌ [RabbitMQ Connect Failed]: ${err?.message || err}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error(`❌ [RabbitMQ Connect Failed]: ${msg}`);
       this.handleDisconnect();
       return null;
     }
@@ -77,22 +76,8 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
 
     if (!this.reconnectTimer) {
       this.retryCount++;
-      let delay = 0;
-
-      if (this.retryCount <= this.MAX_FAST_RETRIES) {
-
-        delay = this.reconnectDelay;
-        this.reconnectDelay = this.reconnectDelay * 2;
-        this.logger.warn(
-          `⚠️ [RabbitMQ Reconnect] Lần ${this.retryCount}/${this.MAX_FAST_RETRIES}: Thử kết nối lại sau ${delay / 1000}s...`,
-        );
-      } else {
-
-        delay = this.ONE_HOUR_MS;
-        this.logger.error(
-          `❌ [RabbitMQ Reconnect] Đã thử ${this.MAX_FAST_RETRIES} lần không thành công. Chuyển sang chế độ quét 1 tiếng (3600s) một lần!`,
-        );
-      }
+      const delay = Math.min(this.MAX_RETRY_DELAY_MS, this.reconnectDelay * Math.pow(1.5, Math.min(this.retryCount, 8)));
+      this.logger.warn(`⚠️ [RabbitMQ Reconnect] Lần ${this.retryCount}: Thử kết nối lại sau ${Math.round(delay / 1000)}s...`);
 
       this.reconnectTimer = setTimeout(async () => {
         this.reconnectTimer = null;
@@ -162,17 +147,67 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
       if (!ch) return;
 
       await ch.assertQueue(queue, { durable: true });
+      const dlqQueue = `${queue}.dlq`;
+      await ch.assertQueue(dlqQueue, { durable: true });
+
       await ch.consume(queue, async (msg) => {
         if (!msg) return;
+        const rawHeaders = (msg.properties?.headers || {}) as Record<string, unknown>;
+        const currentRetry = typeof rawHeaders['x-retry-count'] === 'number' ? rawHeaders['x-retry-count'] : 0;
+
         try {
           const parsed = JSON.parse(msg.content.toString()) as unknown;
           await onMessage(parsed);
           ch.ack(msg);
-        } catch {
-          ch.nack(msg, false, false);
+        } catch (consumerErr: unknown) {
+          const errorMsg = consumerErr instanceof Error ? consumerErr.message : 'Lỗi xử lý consumer không xác định';
+          this.logger.error(`[RabbitMQ Consumer Error] Queue: [${queue}] - Lỗi: ${errorMsg}`);
+
+          if (currentRetry < this.MAX_CONSUMER_RETRIES) {
+            const nextRetry = currentRetry + 1;
+            const backoffMs = Math.min(this.MAX_RETRY_DELAY_MS, 2000 * Math.pow(2, currentRetry));
+            this.logger.warn(`[RabbitMQ Retry] Thử lại tin nhắn Queue [${queue}] (${nextRetry}/${this.MAX_CONSUMER_RETRIES}) sau ${backoffMs / 1000}s`);
+
+            setTimeout(async () => {
+              try {
+                const parsedContent = JSON.parse(msg.content.toString()) as unknown;
+                await this.publish(queue, parsedContent, {
+                  headers: {
+                    ...rawHeaders,
+                    'x-retry-count': nextRetry,
+                    'x-last-error': errorMsg,
+                  },
+                  persistent: true,
+                });
+              } catch (retryErr: unknown) {
+                const retryMsg = retryErr instanceof Error ? retryErr.message : 'Lỗi publish retry';
+                this.logger.error(`[RabbitMQ Retry Error] Không thể re-publish: ${retryMsg}`);
+              }
+            }, backoffMs);
+
+            ch.ack(msg);
+          } else {
+            this.logger.error(`[RabbitMQ DLQ] 🚨 Tin nhắn vượt quá ${this.MAX_CONSUMER_RETRIES} lần thử lại! Đẩy vào Dead Letter Queue [${dlqQueue}]`);
+            try {
+              ch.sendToQueue(dlqQueue, msg.content, {
+                persistent: true,
+                headers: {
+                  ...rawHeaders,
+                  'x-original-queue': queue,
+                  'x-dead-letter-reason': errorMsg,
+                  'x-dead-letter-timestamp': new Date().toISOString(),
+                  'x-final-retry-count': currentRetry,
+                },
+              });
+            } catch (dlqErr: unknown) {
+              const dlqErrMsg = dlqErr instanceof Error ? dlqErr.message : 'Lỗi gửi DLQ';
+              this.logger.error(`[RabbitMQ DLQ Error] Không thể lưu vào DLQ: ${dlqErrMsg}`);
+            }
+            ch.ack(msg);
+          }
         }
       });
-      this.logger.log(`🎧 Đã đăng ký lắng nghe Queue: [${queue}]`);
+      this.logger.log(`🎧 Đã đăng ký lắng nghe Queue: [${queue}] (DLQ: [${dlqQueue}])`);
     } catch {
       this.handleDisconnect();
     }

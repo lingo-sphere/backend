@@ -1,7 +1,4 @@
-/**
- * @file user-service.module.ts
- * @description Module cấu hình các thành phần (controllers, providers) cho user-service
- */
+// Module cấu hình các thành phần controllers, providers và consumers cho user-service.
 
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -18,7 +15,7 @@ import { UserNoteService } from '@apps/user-service/src/services/user-note.servi
 import { configOptions } from '@libs/config/configuration';
 import { USER_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
+import { IdempotencyModule, OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
 
 import { UserProfile, UserProfileSchema } from '@apps/user-service/src/schemas/user-profile.schema';
 import { UserGamification, UserGamificationSchema } from '@apps/user-service/src/schemas/user-gamification.schema';
@@ -71,6 +68,7 @@ import { PaymentOrder, PaymentOrderSchema } from '@apps/user-service/src/schemas
     RedisModule,
     RabbitMQModule,
     OutboxModule,
+    IdempotencyModule,
   ],
   controllers: [UserServiceController],
   providers: [

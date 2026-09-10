@@ -1,10 +1,7 @@
-/**
- * @file user-service.service.ts
- * @description Service xử lý thông tin tài khoản, thống kê học tập, thành tích và gói cước
- */
+// Service xử lý thông tin tài khoản, thống kê học tập, thành tích và tiêu thụ sự kiện hàng đợi.
 
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { OutboxService, RabbitMQService } from '@libs/common/src';
+import { IdempotencyService, OutboxService, RabbitMQService } from '@libs/common/src';
 import { XpSourceType } from '@apps/user-service/src/schemas/user-xp-log.schema';
 import { CreateUserProfileDto } from '@apps/user-service/src/dto/create-user-profile.dto';
 import { UpdateUserProfileDto } from '@apps/user-service/src/dto/update-user-profile.dto';
@@ -24,12 +21,16 @@ import { UserSubscriptionService } from '@apps/user-service/src/services/user-su
 import { UserNoteService } from '@apps/user-service/src/services/user-note.service';
 
 interface UserProfileQueueData {
+  event_id?: string;
   user_id: string;
   email: string;
   full_name: string;
+  role?: string;
+  status?: string;
 }
 
 interface UserLearningActivityQueueData {
+  event_id?: string;
   user_id: string;
   xp_earned?: number;
   event?: string;
@@ -40,6 +41,7 @@ interface UserLearningActivityQueueData {
 }
 
 interface UserXpQueueData {
+  event_id?: string;
   user_id: string;
   xp_gained: number;
   source_id?: string;
@@ -58,6 +60,7 @@ export class UserServiceService implements OnModuleInit {
     private readonly noteService: UserNoteService,
     private readonly rabbitMQService: RabbitMQService,
     private readonly outboxService: OutboxService,
+    private readonly idempotencyService: IdempotencyService,
   ) {}
 
   async onModuleInit() {
@@ -66,30 +69,47 @@ export class UserServiceService implements OnModuleInit {
   }
 
   private async listenToUserQueues() {
-    await this.rabbitMQService.consume<UserProfileQueueData>('user_profile_queue', async (data: any) => {
-      if (data && data.user_id && data.email && data.full_name) {
-        try {
-          await this.profileService.createProfile({
-            user_id: data.user_id,
-            email: data.email,
-            full_name: data.full_name,
-            role: data.role,
-            status: data.status,
-          });
-        } catch (err: unknown) {
-          const msg = (err as Error)?.message || 'Lỗi không xác định';
-          this.logger.error(`Error processing user_profile_queue: ${msg}`);
-        }
+    await this.rabbitMQService.consume<UserProfileQueueData>('user_profile_queue', async (data) => {
+      if (!data || !data.user_id || !data.email || !data.full_name) return;
+
+      const profileKey = data.event_id || `profile:${data.user_id}`;
+      const isAllowed = await this.idempotencyService.checkAndLock(`user_profile:${profileKey}`);
+      if (!isAllowed) {
+        this.logger.warn(`[UserProfile Queue] Bỏ qua sự kiện tạo profile trùng lặp: [${profileKey}]`);
+        return;
+      }
+
+      try {
+        await this.profileService.createProfile({
+          user_id: data.user_id,
+          email: data.email,
+          full_name: data.full_name,
+          role: data.role,
+          status: data.status,
+        });
+        await this.idempotencyService.markSuccess(`user_profile:${profileKey}`);
+      } catch (err: unknown) {
+        await this.idempotencyService.unlock(`user_profile:${profileKey}`);
+        const msg = (err as Error)?.message || 'Lỗi không xác định';
+        this.logger.error(`Error processing user_profile_queue: ${msg}`);
+        throw err;
       }
     });
 
     await this.rabbitMQService.consume<UserLearningActivityQueueData>('user_queue', async (data) => {
       if (!data || !data.user_id) return;
-      try {
-        const userId = data.user_id;
-        const xp = data.xp_earned;
-        const event = data.event ? data.event : 'PRACTICE_COMPLETED';
+      const userId = data.user_id;
+      const xp = data.xp_earned;
+      const event = data.event ? data.event : 'PRACTICE_COMPLETED';
+      const eventKey = data.event_id || `${event}:${userId}:${data.session_id || data.exercise_id || data.lesson_id || 'single'}`;
 
+      const isAllowed = await this.idempotencyService.checkAndLock(`user_queue:${eventKey}`);
+      if (!isAllowed) {
+        this.logger.warn(`[User Queue] Bỏ qua sự kiện trùng lặp: [${eventKey}]`);
+        return;
+      }
+
+      try {
         this.logger.log(`📥 Nhận sự kiện [${event}] cho User: ${userId}, XP: +${xp}`);
 
         if (xp && xp > 0) {
@@ -133,17 +153,32 @@ export class UserServiceService implements OnModuleInit {
         }
 
         await this.achievementService.checkAndUnlockAchievements(userId);
+        await this.idempotencyService.markSuccess(`user_queue:${eventKey}`);
       } catch (err: unknown) {
+        await this.idempotencyService.unlock(`user_queue:${eventKey}`);
         const msg = (err as Error)?.message || 'Lỗi không xác định';
         this.logger.error(`Error processing user_queue: ${msg}`);
+        throw err;
       }
     });
 
     await this.rabbitMQService.consume<UserXpQueueData>('user_xp_queue', async (data) => {
-      if (data && data.user_id && data.xp_gained) {
-        try {
-          await this.gamificationService.addXp(data.user_id, data.xp_gained, XpSourceType.PRACTICE_COMPLETE, data.source_id, data.description);
-        } catch {}
+      if (!data || !data.user_id || !data.xp_gained) return;
+      const xpKey = data.event_id || `xp:${data.user_id}:${data.source_id || data.description || 'single'}`;
+      const isAllowed = await this.idempotencyService.checkAndLock(`user_xp_queue:${xpKey}`);
+      if (!isAllowed) {
+        this.logger.warn(`[User XP Queue] Bỏ qua sự kiện cộng XP trùng lặp: [${xpKey}]`);
+        return;
+      }
+
+      try {
+        await this.gamificationService.addXp(data.user_id, data.xp_gained, XpSourceType.PRACTICE_COMPLETE, data.source_id, data.description);
+        await this.idempotencyService.markSuccess(`user_xp_queue:${xpKey}`);
+      } catch (err: unknown) {
+        await this.idempotencyService.unlock(`user_xp_queue:${xpKey}`);
+        const msg = (err as Error)?.message || 'Lỗi không xác định';
+        this.logger.error(`Error processing user_xp_queue: ${msg}`);
+        throw err;
       }
     });
   }

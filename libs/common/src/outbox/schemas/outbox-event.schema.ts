@@ -1,7 +1,4 @@
-/**
- * @file outbox-event.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể outbox-event
- */
+// Schema Mongoose định nghĩa thực thể lưu trữ sự kiện Outbox phục vụ gửi tin cậy.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
@@ -20,6 +17,9 @@ export enum OutboxStatus {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class OutboxEvent {
+  @Prop({ required: false, index: true })
+  event_id?: string;
+
   @Prop({ required: true, index: true })
   queue_name: string;
 

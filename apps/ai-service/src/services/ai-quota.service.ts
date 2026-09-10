@@ -49,12 +49,13 @@ export class AiQuotaService {
           if (typeof cached === 'string') {
             return cached === 'true' || cached === '1' || cached.includes('"is_premium":true');
           }
-          if (typeof cached === 'object' && (cached as any).is_premium) {
+          if (typeof cached === 'object' && cached !== null && 'is_premium' in cached && Boolean((cached as Record<string, unknown>).is_premium)) {
             return true;
           }
         }
-      } catch (err: any) {
-        this.logger.warn(`Could not check premium cache for user ${userId}: ${err.message}`);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Lỗi kiểm tra cache';
+        this.logger.warn(`Could not check premium cache for user ${userId}: ${msg}`);
       }
     }
     const quota = await this.quotaModel.findOne({ user_id: userId });
@@ -73,8 +74,9 @@ export class AiQuotaService {
           evaluation_quota_monthly: Number(parsed.evaluation_quota_monthly) || DEFAULT_FREE_LIMITS.evaluation_quota_monthly,
         };
       }
-    } catch (err: any) {
-      this.logger.warn(`Error reading FREE_TIER_AI_LIMITS: ${err.message}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Lỗi đọc giới hạn miễn phí';
+      this.logger.warn(`Error reading FREE_TIER_AI_LIMITS: ${msg}`);
     }
     return DEFAULT_FREE_LIMITS;
   }
@@ -137,6 +139,57 @@ export class AiQuotaService {
     }
 
     return quota;
+  }
+
+  async syncSubscriptionQuota(payload: {
+    user_id: string;
+    plan_slug: string;
+    is_premium: boolean;
+    expires_at?: string;
+  }): Promise<void> {
+    const { user_id, is_premium, plan_slug } = payload;
+    const freeLimits = await this.getFreeTierLimits();
+
+    let quota = await this.quotaModel.findOne({ user_id });
+    if (!quota) {
+      await this.quotaModel.create({
+        user_id,
+        plan_name: is_premium ? 'Gói VIP Premium' : 'Gói Miễn Phí',
+        is_premium,
+        plan_type: is_premium ? 'PREMIUM' : 'FREE',
+        has_ai_evaluation: true,
+        has_ai_translation: true,
+        has_ai_chat: true,
+        has_ai_tutor: true,
+        evaluation_quota_monthly: is_premium ? 999999 : freeLimits.evaluation_quota_monthly,
+        translation_quota_monthly: is_premium ? 999999 : freeLimits.translation_quota_monthly,
+        chat_quota_monthly: is_premium ? 999999 : freeLimits.chat_messages_limit,
+        chat_messages_limit: is_premium ? 999999 : freeLimits.chat_messages_limit,
+        chat_unlimited: is_premium,
+        translation_unlimited: is_premium,
+        context_token_limit: is_premium ? 8000 : freeLimits.context_token_limit,
+        monthly_cost_limit_usd: is_premium ? 50.0 : 5.0,
+      });
+    } else {
+      quota.is_premium = is_premium;
+      quota.plan_type = is_premium ? 'PREMIUM' : 'FREE';
+      quota.plan_name = is_premium ? (plan_slug === 'yearly' ? 'Gói VIP 1 Năm' : 'Gói VIP Premium') : 'Gói Miễn Phí';
+      quota.chat_unlimited = is_premium;
+      quota.translation_unlimited = is_premium;
+      quota.context_token_limit = is_premium ? 8000 : freeLimits.context_token_limit;
+      quota.evaluation_quota_monthly = is_premium ? 999999 : freeLimits.evaluation_quota_monthly;
+      quota.translation_quota_monthly = is_premium ? 999999 : freeLimits.translation_quota_monthly;
+      quota.chat_quota_monthly = is_premium ? 999999 : freeLimits.chat_messages_limit;
+      quota.chat_messages_limit = is_premium ? 999999 : freeLimits.chat_messages_limit;
+      await quota.save();
+    }
+
+    if (this.redisService) {
+      await this.redisService.set(`user:premium:${user_id}`, is_premium ? 'true' : 'false', 86400);
+      await this.redisService.del(`ai_quota:${user_id}`);
+    }
+
+    this.logger.log(`[AI Quota Sync] Đã đồng bộ hạn mức AI cho User: [${user_id}], Premium: [${is_premium}]`);
   }
 
   async getUserQuotaStatus(userId: string) {

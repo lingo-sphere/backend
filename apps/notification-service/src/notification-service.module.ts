@@ -12,7 +12,7 @@ import { NotificationEventConsumer } from '@apps/notification-service/src/servic
 import { configOptions } from '@libs/config/configuration';
 import { NOTIFICATION_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { RabbitMQModule, RedisModule } from '@libs/common/src';
+import { IdempotencyModule, RabbitMQModule, RedisModule } from '@libs/common/src';
 import { EmailService } from '@apps/notification-service/src/email/email.service';
 
 import { Notification, NotificationSchema } from '@apps/notification-service/src/schemas/notification.schema';
@@ -66,6 +66,7 @@ import { NotificationQueue, NotificationQueueSchema } from '@apps/notification-s
     ]),
     RedisModule,
     RabbitMQModule,
+    IdempotencyModule,
   ],
   controllers: [NotificationServiceController],
   providers: [

@@ -2,7 +2,7 @@
 
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { RabbitMQService } from '@libs/common/src';
+import { IdempotencyService, RabbitMQService } from '@libs/common/src';
 import { NotificationCategory } from '@apps/notification-service/src/schemas/notification.schema';
 import { EmailService } from '@apps/notification-service/src/email/email.service';
 import { InAppNotificationService } from '@apps/notification-service/src/services/in-app-notification.service';
@@ -10,6 +10,8 @@ import { NotificationDeliveryLog, NotificationDeliveryLogModel } from '@apps/not
 
 export interface NotificationEventData {
   event: string;
+  event_id?: string;
+  idempotency_key?: string;
   email?: string;
   user_id?: string;
   full_name?: string;
@@ -53,6 +55,7 @@ export class NotificationEventConsumer implements OnModuleInit {
 
   constructor(
     private readonly rabbitMQService: RabbitMQService,
+    private readonly idempotencyService: IdempotencyService,
     private readonly emailService: EmailService,
     private readonly inAppNotificationService: InAppNotificationService,
     @InjectModel(NotificationDeliveryLog.name) private readonly deliveryLogModel: NotificationDeliveryLogModel,
@@ -65,6 +68,15 @@ export class NotificationEventConsumer implements OnModuleInit {
   private async listenToNotificationQueue() {
     await this.rabbitMQService.consume<NotificationEventData>('notification_queue', async (data) => {
       if (!data || !data.event) return;
+
+      const deduplicationKey = data.event_id || data.idempotency_key || (data.user_id ? `${data.event}:${data.user_id}:${data.reminder_type || data.plan_slug || data.course_id || data.lesson_id || 'single'}` : (data.email ? `${data.event}:${data.email}` : undefined));
+      if (deduplicationKey) {
+        const isAllowed = await this.idempotencyService.checkAndLock(`notification:${deduplicationKey}`);
+        if (!isAllowed) {
+          this.logger.warn(`[Notification Queue] Bỏ qua sự kiện trùng lặp: [${deduplicationKey}]`);
+          return;
+        }
+      }
 
       const target = data.email ? data.email : data.user_id;
       this.logger.log(`[Notification Queue] Đang xử lý sự kiện: [${data.event}] cho [${target}]`);
@@ -127,9 +139,17 @@ export class NotificationEventConsumer implements OnModuleInit {
           default:
             this.logger.warn(`[Notification Queue] Sự kiện chưa được hỗ trợ: ${data.event}`);
         }
+
+        if (deduplicationKey) {
+          await this.idempotencyService.markSuccess(`notification:${deduplicationKey}`);
+        }
       } catch (err: unknown) {
+        if (deduplicationKey) {
+          await this.idempotencyService.unlock(`notification:${deduplicationKey}`);
+        }
         const msg = err instanceof Error ? err.message : 'Lỗi không xác định';
         this.logger.error(`[Notification Queue] Lỗi khi xử lý sự kiện [${data.event}]: ${msg}`);
+        throw err;
       }
     });
   }
@@ -310,7 +330,8 @@ export class NotificationEventConsumer implements OnModuleInit {
           status: 'DELIVERED',
           sent_at: new Date(),
         });
-      } catch (err: any) {
+      } catch (err: unknown) {
+        const errorMsg = err instanceof Error ? err.message : 'Lỗi gửi email';
         await this.deliveryLogModel.create({
           user_id: data.user_id,
           course_id: data.course_id,
@@ -321,9 +342,10 @@ export class NotificationEventConsumer implements OnModuleInit {
           content,
           violation_count: violations,
           status: 'FAILED',
-          error_message: err?.message,
+          error_message: errorMsg,
           sent_at: new Date(),
         });
+        throw err;
       }
     }
 

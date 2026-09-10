@@ -1,7 +1,4 @@
-/**
- * @file email.service.ts
- * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ email
- */
+// Service xử lý kết nối SMTP Nodemailer, biên dịch EJS template và gửi thư điện tử.
 
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -14,7 +11,7 @@ export interface SendMailOptions {
   to: string;
   subject: string;
   templateName: string;
-  context: Record<string, any>;
+  context: Record<string, unknown>;
 }
 
 @Injectable()
@@ -82,7 +79,7 @@ export class EmailService {
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Lỗi không xác định';
       this.logger.error(`❌ [Email Error] Gửi mail thất bại tới [${options.to}]: ${msg}`);
-      return false;
+      throw new Error(`Gửi email tới [${options.to}] thất bại: ${msg}`);
     }
   }
 

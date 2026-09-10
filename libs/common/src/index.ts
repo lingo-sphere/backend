@@ -1,7 +1,4 @@
-/**
- * @file index.ts
- * @description Mã nguồn thành phần index.ts
- */
+// File xuất toàn bộ thành phần dùng chung của thư viện common.
 
 export * from '@libs/common/src/decorators/customize.decorator';
 export * from '@libs/common/src/decorators/validate-object-id.decorator';
@@ -24,3 +21,5 @@ export * from '@libs/common/src/logger/better-stack.service';
 export * from '@libs/common/src/logger/better-stack.module';
 export * from '@libs/common/src/utils/pagination.util';
 export * from '@libs/common/src/utils/r2-storage.util';
+export * from '@libs/common/src/idempotency/idempotency.service';
+export * from '@libs/common/src/idempotency/idempotency.module';

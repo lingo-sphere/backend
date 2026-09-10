@@ -11,6 +11,7 @@ import { CreateCampaignDto, CreateNotificationTemplateDto } from '@apps/notifica
 import { InAppNotificationService } from '@apps/notification-service/src/services/in-app-notification.service';
 import { EmailService } from '@apps/notification-service/src/email/email.service';
 import { DiscoveryClientService } from '@libs/config/src';
+import { RabbitMQService } from '@libs/common/src';
 
 interface RemoteLearnerUser {
   user_id: string;
@@ -31,6 +32,7 @@ export class NotificationCampaignService {
     @InjectModel(DeviceRegistration.name) private readonly deviceModel: DeviceRegistrationModel,
     private readonly inAppNotificationService: InAppNotificationService,
     private readonly emailService: EmailService,
+    private readonly rabbitMQService: RabbitMQService,
     private readonly discoveryClientService: DiscoveryClientService,
     private readonly configService: ConfigService,
   ) {}
@@ -158,21 +160,17 @@ export class NotificationCampaignService {
       inAppSentCount++;
 
       if (learner.email) {
-        try {
-          const emailSent = await this.emailService.sendStudyReminderEmail(
-            learner.email,
-            fullName,
-            '20:00',
-            duration,
-            streak,
-          );
-          if (emailSent) {
-            emailSentCount++;
-          }
-        } catch (mailErr: unknown) {
-          const msg = mailErr instanceof Error ? mailErr.message : 'Lỗi không xác định';
-          this.logger.warn(`Lỗi khi gửi email nhắc học tới [${learner.email}]: ${msg}`);
-        }
+        await this.rabbitMQService.publish('notification_queue', {
+          event: 'STUDY_REMINDER',
+          user_id: learner.user_id,
+          email: learner.email,
+          full_name: fullName,
+          reminder_time: '20:00',
+          duration_minutes: duration,
+          streak_days: streak,
+          event_id: `daily-reminder:${learner.user_id}:${new Date().toISOString().slice(0, 10)}`,
+        });
+        emailSentCount++;
       }
     }
 

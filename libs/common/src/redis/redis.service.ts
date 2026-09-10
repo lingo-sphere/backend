@@ -1,7 +1,4 @@
-/**
- * @file redis.service.ts
- * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ redis
- */
+// Service quản lý kết nối Redis, lưu trữ cache và atomic locking setNx.
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import Redis from 'ioredis';
@@ -75,6 +72,17 @@ export class RedisService {
     } catch (err: unknown) {
       const msg = (err as Error)?.message || 'Lỗi không xác định';
       this.logger.error(`[Redis Scan Error] Lỗi xóa pattern [${pattern}]: ${msg}`);
+    }
+  }
+
+  async setNx(key: string, value: string = '1', ttlSeconds: number = 86400): Promise<boolean> {
+    try {
+      const result = await this.client.set(key, value, 'EX', ttlSeconds, 'NX');
+      return result === 'OK';
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.error(`[Redis SetNx Error] Lỗi ghi key [${key}]: ${msg}`);
+      return false;
     }
   }
 }

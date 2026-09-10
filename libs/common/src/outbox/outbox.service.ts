@@ -1,7 +1,4 @@
-/**
- * @file outbox.service.ts
- * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ outbox
- */
+// Service quản lý Transactional Outbox Pattern, điều phối xuất bản sự kiện và đối soát bù dữ liệu.
 
 import {
   Injectable,
@@ -12,6 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, FilterQuery, Model } from 'mongoose';
+import { randomUUID } from 'crypto';
 import {
   OutboxEvent,
   OutboxEventDocument,
@@ -35,7 +33,6 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
   ) {}
 
   onApplicationBootstrap() {
-
     this.rabbitMQService.onReconnect(async () => {
       this.logger.log('🐇 RabbitMQ đã kết nối lại -> Tự động khôi phục và bắn bù NGAY TỨC THÌ toàn bộ Outbox!');
       await this.reconcileFailedEvents(true);
@@ -62,10 +59,18 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
     payload: Record<string, unknown>,
     session?: ClientSession,
   ): Promise<OutboxEventDocument> {
+    const eventId = typeof payload.event_id === 'string' && payload.event_id ? payload.event_id : randomUUID();
+    const enrichedPayload: Record<string, unknown> = {
+      ...payload,
+      event_id: eventId,
+      timestamp: typeof payload.timestamp === 'string' && payload.timestamp ? payload.timestamp : new Date().toISOString(),
+    };
+
     const event = new this.outboxModel({
+      event_id: eventId,
       queue_name: queueName,
       event_type: eventType,
-      payload,
+      payload: enrichedPayload,
       status: OutboxStatus.PENDING,
       retry_count: 0,
       max_retries: 5,
@@ -94,7 +99,7 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
         await this.dispatchEvent(event);
       }
     } catch (error: unknown) {
-      const msg = (error as Error)?.message || 'Lỗi không xác định';
+      const msg = error instanceof Error ? error.message : 'Lỗi không xác định';
       this.logger.error(`[Outbox] Lỗi quét sự kiện: ${msg}`);
     } finally {
       this.isProcessing = false;
@@ -116,7 +121,7 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
 
       this.logger.log(`[Outbox ➔ RabbitMQ] ✅ Gửi thành công: [${event.event_type}] ➔ [${event.queue_name}]`);
     } catch (err: unknown) {
-      const msg = (err as Error)?.message || 'Unknown RabbitMQ error';
+      const msg = err instanceof Error ? err.message : 'Unknown RabbitMQ error';
       await this.handleDispatchError(event, msg);
     }
   }
@@ -157,7 +162,7 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
         await this.processPendingEvents();
       }
     } catch (err: unknown) {
-      const msg = (err as Error)?.message || 'Lỗi không xác định';
+      const msg = err instanceof Error ? err.message : 'Lỗi không xác định';
       this.logger.warn(`[Outbox Reconciliation] Lỗi đối soát: ${msg}`);
     }
   }
