@@ -35,13 +35,19 @@ export class NotificationServiceController {
   }
 
   @Put(':id/read')
-  async markAsRead(@Param('id') id: string, @Query('userId') userId?: string) {
-    return this.notificationServiceService.markAsRead(id, userId);
+  async markAsRead(
+    @Param('id') id: string,
+    @Query('userId') userId?: string,
+    @Query('role') role?: string,
+    @Query('is_read') isRead?: boolean,
+  ) {
+    const readVal = isRead !== undefined ? String(isRead) === 'true' : true;
+    return this.notificationServiceService.markAsRead(id, userId, role, readVal);
   }
 
   @Put('my/:userId/read-all')
-  async markAllAsRead(@Param('userId') userId: string) {
-    return this.notificationServiceService.markAllAsRead(userId);
+  async markAllAsRead(@Param('userId') userId: string, @Query('role') role?: string) {
+    return this.notificationServiceService.markAllAsRead(userId, role);
   }
 
   @Delete('my/clear-all/:userId')

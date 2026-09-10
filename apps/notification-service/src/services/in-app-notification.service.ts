@@ -93,19 +93,22 @@ export class InAppNotificationService {
       .exec();
   }
 
-  async markAsRead(notificationId: string, userId?: string) {
+  async markAsRead(notificationId: string, userId?: string, role?: string, isRead = true) {
+    const isGlobalOrAdmin = role === 'ADMIN' || !userId || userId === 'admin' || userId.startsWith('adm_') || userId.includes('admin');
     const filter: Record<string, unknown> = { _id: notificationId };
-    if (userId) filter.recipient_id = userId;
+    if (userId && !isGlobalOrAdmin) {
+      filter.recipient_id = userId;
+    }
 
     return this.notificationModel.findOneAndUpdate(
       filter,
-      { $set: { is_read: true, read_at: new Date() } },
+      { $set: { is_read: isRead, read_at: isRead ? new Date() : null } },
       { new: true },
     );
   }
 
-  async markAllAsRead(userId: string) {
-    const isGlobalOrAdmin = !userId || userId === 'admin' || userId.startsWith('adm_') || userId.includes('admin');
+  async markAllAsRead(userId: string, role?: string) {
+    const isGlobalOrAdmin = role === 'ADMIN' || !userId || userId === 'admin' || userId.startsWith('adm_') || userId.includes('admin');
     const filter: Record<string, unknown> = isGlobalOrAdmin
       ? { is_read: false }
       : { recipient_id: userId, is_read: false };

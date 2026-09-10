@@ -43,15 +43,40 @@ export class NotificationGatewayController {
 
   @ResponseMessage('Đánh dấu thông báo đã đọc thành công')
   @Put(':id/read')
-  async markNotificationAsRead(@Param('id') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const userIdQuery = user ? `?userId=${user.user_id}` : '';
-    return this.apiGatewayService.forwardRequest('notification', 'PUT', `/notifications/${id}/read${userIdQuery}`, undefined, headers);
+  async markNotificationAsRead(
+    @Param('id') id: string,
+    @Query('is_read') isReadQuery: boolean,
+    @Body() body: { is_read?: boolean },
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const isRead = body?.is_read !== undefined ? body.is_read : (isReadQuery !== undefined ? isReadQuery : true);
+    const queryParams = new URLSearchParams();
+    if (user?.user_id) queryParams.append('userId', user.user_id);
+    if (user?.role) queryParams.append('role', String(user.role));
+    queryParams.append('is_read', String(isRead));
+    const queryString = queryParams.toString();
+
+    return this.apiGatewayService.forwardRequest(
+      'notification',
+      'PUT',
+      `/notifications/${id}/read${queryString ? '?' + queryString : ''}`,
+      undefined,
+      headers,
+    );
   }
 
   @ResponseMessage('Đánh dấu tất cả thông báo đã đọc thành công')
   @Put('my/read-all')
   async markAllNotificationsAsRead(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('notification', 'PUT', `/notifications/my/${user.user_id}/read-all`, undefined, headers);
+    const roleQuery = user?.role ? `?role=${user.role}` : '';
+    return this.apiGatewayService.forwardRequest(
+      'notification',
+      'PUT',
+      `/notifications/my/${user.user_id}/read-all${roleQuery}`,
+      undefined,
+      headers,
+    );
   }
 
   @ResponseMessage('Dọn dẹp tất cả thông báo thành công')
