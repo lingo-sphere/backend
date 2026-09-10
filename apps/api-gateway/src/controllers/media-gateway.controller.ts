@@ -185,6 +185,12 @@ export class MediaGatewayController {
   }
 
   @ResponseMessage('Lấy thông tin dung lượng sử dụng Cloudflare R2 thành công')
+  @Get('storage/usage')
+  async getMediaStorageUsageDirect(@Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('media', 'GET', '/media/storage/usage', undefined, headers);
+  }
+
+  @ResponseMessage('Lấy thông tin dung lượng sử dụng Cloudflare R2 thành công')
   @Get('storage-usage')
   async getMediaStorageUsage(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('media', 'GET', '/media/storage/usage', undefined, headers);
