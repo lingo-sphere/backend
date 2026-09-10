@@ -26,8 +26,8 @@ export class NotificationServiceService {
     return this.inAppNotificationService.createNotification(dto);
   }
 
-  async getUserNotifications(userId: string, isRead?: boolean, category?: string) {
-    return this.inAppNotificationService.getUserNotifications(userId, isRead, category);
+  async getUserNotifications(userId: string, isRead?: boolean, category?: string, role?: string) {
+    return this.inAppNotificationService.getUserNotifications(userId, isRead, category, role);
   }
 
   async markAsRead(notificationId: string, userId?: string) {
@@ -36,6 +36,18 @@ export class NotificationServiceService {
 
   async markAllAsRead(userId: string) {
     return this.inAppNotificationService.markAllAsRead(userId);
+  }
+
+  async deleteNotification(notificationId: string) {
+    return this.inAppNotificationService.deleteNotification(notificationId);
+  }
+
+  async deleteAllNotifications(userId?: string, role?: string) {
+    return this.inAppNotificationService.deleteAllNotifications(userId, role);
+  }
+
+  async togglePin(notificationId: string, isPinned: boolean) {
+    return this.inAppNotificationService.togglePin(notificationId, isPinned);
   }
 
   async getUserPreferences(userId: string) {

@@ -1,8 +1,6 @@
 // Service quản lý thông báo trong ứng dụng, tùy chọn nhận tin và đăng ký thiết bị người dùng.
-
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ValidateObjectId } from '@libs/common/src';
 import { Notification, NotificationModel } from '@apps/notification-service/src/schemas/notification.schema';
 import { UserNotificationPreference, UserNotificationPreferenceModel } from '@apps/notification-service/src/schemas/user-notification-preference.schema';
 import { DeviceRegistration, DeviceRegistrationModel } from '@apps/notification-service/src/schemas/device-registration.schema';
@@ -40,29 +38,32 @@ export class InAppNotificationService {
       priority,
     } = dto;
 
+    const targetRecipient = recipient_id || 'ALL_USERS';
+    const isBroadcast = targetRecipient === 'ALL' || targetRecipient === 'ALL_USERS';
+
     const notif = await this.notificationModel.create({
-      recipient_id,
-      recipient_type,
-      notification_type,
-      notification_category,
-      channels,
+      recipient_id: targetRecipient,
+      recipient_type: recipient_type || (isBroadcast ? 'BROADCAST' : 'USER'),
+      notification_type: notification_type || (isBroadcast ? 'SYSTEM_BROADCAST' : 'SYSTEM_ALERT'),
+      notification_category: notification_category || 'SYSTEM',
+      channels: channels && channels.length > 0 ? channels : ['IN_APP'],
       title,
       title_vi: title_vi ? title_vi : title,
       content,
       content_vi: content_vi ? content_vi : content,
-      data,
-      action_type,
+      data: data || {},
+      action_type: action_type || 'NAVIGATE',
       action_url,
-      source_service,
+      source_service: source_service || 'ADMIN_CONSOLE',
       source_type,
       source_id,
-      priority,
+      priority: priority || 'NORMAL',
       is_read: false,
     });
 
     await this.deliveryLogModel.create({
       notification_id: notif._id,
-      user_id: recipient_id,
+      user_id: targetRecipient,
       channel: 'IN_APP',
       status: 'DELIVERED',
     });
@@ -70,20 +71,28 @@ export class InAppNotificationService {
     return notif;
   }
 
-  @ValidateObjectId()
-  async getUserNotifications(userId: string, isRead?: boolean, category?: string) {
-    const filter: Record<string, unknown> = { recipient_id: userId };
+  async getUserNotifications(userId: string, isRead?: boolean, category?: string, role?: string) {
+    const isGlobalOrAdmin = role === 'ADMIN' || !userId || userId === 'admin' || userId.startsWith('adm_') || userId.includes('admin');
+    const filter: Record<string, unknown> = isGlobalOrAdmin
+      ? {}
+      : {
+          $or: [
+            { recipient_id: userId },
+            { recipient_id: 'ALL' },
+            { recipient_id: 'ALL_USERS' },
+          ],
+        };
+
     if (isRead !== undefined) filter.is_read = isRead;
-    if (category) filter.notification_category = category;
+    if (category && category !== 'ALL') filter.notification_category = category;
 
     return this.notificationModel
       .find(filter)
       .sort({ created_at: -1 })
-      .limit(50)
+      .limit(100)
       .exec();
   }
 
-  @ValidateObjectId()
   async markAsRead(notificationId: string, userId?: string) {
     const filter: Record<string, unknown> = { _id: notificationId };
     if (userId) filter.recipient_id = userId;
@@ -95,12 +104,30 @@ export class InAppNotificationService {
     );
   }
 
-  @ValidateObjectId()
   async markAllAsRead(userId: string) {
+    const isGlobalOrAdmin = !userId || userId === 'admin' || userId.startsWith('adm_') || userId.includes('admin');
+    const filter: Record<string, unknown> = isGlobalOrAdmin
+      ? { is_read: false }
+      : { recipient_id: userId, is_read: false };
+
     return this.notificationModel.updateMany(
-      { recipient_id: userId, is_read: false },
+      filter,
       { $set: { is_read: true, read_at: new Date() } },
     );
+  }
+
+  async deleteNotification(id: string) {
+    return this.notificationModel.findByIdAndDelete(id).exec();
+  }
+
+  async deleteAllNotifications(userId?: string, role?: string) {
+    const isAdmin = role === 'ADMIN' || userId === 'admin' || (userId && (userId.startsWith('adm_') || userId.includes('admin')));
+    const filter = isAdmin ? {} : { recipient_id: userId };
+    return this.notificationModel.deleteMany(filter).exec();
+  }
+
+  async togglePin(id: string, isPinned: boolean) {
+    return this.notificationModel.findByIdAndUpdate(id, { is_pinned: isPinned }, { new: true }).exec();
   }
 
   async getUserPreferences(userId: string) {

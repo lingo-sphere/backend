@@ -24,8 +24,9 @@ export class NotificationServiceController {
     @Param('userId') userId: string,
     @Query('is_read') isRead?: boolean,
     @Query('category') category?: string,
+    @Query('role') role?: string,
   ) {
-    return this.notificationServiceService.getUserNotifications(userId, isRead, category);
+    return this.notificationServiceService.getUserNotifications(userId, isRead, category, role);
   }
 
   @Post()
@@ -41,6 +42,21 @@ export class NotificationServiceController {
   @Put('my/:userId/read-all')
   async markAllAsRead(@Param('userId') userId: string) {
     return this.notificationServiceService.markAllAsRead(userId);
+  }
+
+  @Delete('my/clear-all/:userId')
+  async clearAllNotifications(@Param('userId') userId: string, @Query('role') role?: string) {
+    return this.notificationServiceService.deleteAllNotifications(userId, role);
+  }
+
+  @Put(':id/pin')
+  async togglePin(@Param('id') id: string, @Body() body: { is_pinned: boolean }) {
+    return this.notificationServiceService.togglePin(id, body.is_pinned);
+  }
+
+  @Delete(':id')
+  async deleteNotification(@Param('id') id: string) {
+    return this.notificationServiceService.deleteNotification(id);
   }
 
   @Get('preferences/my/:userId')

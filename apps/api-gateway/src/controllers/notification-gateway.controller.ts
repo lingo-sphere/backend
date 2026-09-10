@@ -23,6 +23,7 @@ export class NotificationGatewayController {
     const queryParams = new URLSearchParams();
     if (isRead !== undefined) queryParams.append('is_read', String(isRead));
     if (category) queryParams.append('category', category);
+    if (user?.role) queryParams.append('role', String(user.role));
     const queryString = queryParams.toString();
 
     return this.apiGatewayService.forwardRequest(
@@ -51,6 +52,25 @@ export class NotificationGatewayController {
   @Put('my/read-all')
   async markAllNotificationsAsRead(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('notification', 'PUT', `/notifications/my/${user.user_id}/read-all`, undefined, headers);
+  }
+
+  @ResponseMessage('Dọn dẹp tất cả thông báo thành công')
+  @Delete('my/clear-all')
+  async clearAllNotifications(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const roleQuery = user?.role ? `?role=${user.role}` : '';
+    return this.apiGatewayService.forwardRequest('notification', 'DELETE', `/notifications/my/clear-all/${user.user_id}${roleQuery}`, undefined, headers);
+  }
+
+  @ResponseMessage('Cập nhật trạng thái ghim thông báo thành công')
+  @Put(':id/pin')
+  async togglePinNotification(@Param('id') id: string, @Body() body: { is_pinned: boolean }, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('notification', 'PUT', `/notifications/${id}/pin`, body, headers);
+  }
+
+  @ResponseMessage('Xóa thông báo thành công')
+  @Delete(':id')
+  async deleteNotification(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('notification', 'DELETE', `/notifications/${id}`, undefined, headers);
   }
 
   @ResponseMessage('Lấy cài đặt thông báo của tôi thành công')
