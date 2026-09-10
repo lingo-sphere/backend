@@ -120,6 +120,8 @@ export class AssessmentProgressService {
         });
       }
 
+      await this.checkAndUnlockChapterIfRetestPassed(userId, targetCourseId, moduleProgress.order_index);
+
       const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
       if (courseProgress && !wasAlreadyPassed) {
         courseProgress.completed_modules_count += 1;
@@ -270,6 +272,7 @@ export class AssessmentProgressService {
 
     let nextModule: any = null;
     if (isPassed) {
+      await this.checkAndUnlockChapterIfRetestPassed(userId, targetCourseId, moduleProgress.order_index);
       const nextOrder = moduleProgress.order_index + 1;
       const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId);
       const totalModules = curriculum?.total_modules || 3;
@@ -470,6 +473,40 @@ export class AssessmentProgressService {
           study_focus: `Nên xem lại phần bài giảng video về ${q.category ? q.category : 'chủ điểm này'} và ghi chú lại từ mới.`,
         })),
       };
+    }
+  }
+
+  private async checkAndUnlockChapterIfRetestPassed(userId: string, courseId: string, passedModuleOrder: number) {
+    const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: courseId });
+    if (!courseProgress || !courseProgress.chapter_lock?.is_locked) return;
+
+    const lockedOrder = courseProgress.chapter_lock.current_chapter_order;
+    if (passedModuleOrder === lockedOrder - 1) {
+      const lockedModule = await this.moduleProgressModel.findOne({
+        user_id: userId,
+        course_id: courseId,
+        order_index: lockedOrder,
+      });
+
+      if (lockedModule) {
+        lockedModule.status = ModuleProgressStatus.IN_PROGRESS;
+        lockedModule.is_locked_by_reminder = false;
+        await lockedModule.save();
+      }
+
+      courseProgress.chapter_lock.is_locked = false;
+      courseProgress.chapter_lock.violation_count = 0;
+      await courseProgress.save();
+
+      await this.outboxService.createEvent('notification_queue', 'COURSE_CHAPTER_UNLOCKED', {
+        event: 'COURSE_CHAPTER_UNLOCKED',
+        user_id: userId,
+        course_id: courseId,
+        unlocked_chapter_order: lockedOrder,
+        timestamp: new Date().toISOString(),
+      });
+
+      this.logger.log(`🎉 [Retest Passed] Học viên [${userId}] thi đạt chương [${passedModuleOrder}] -> Đã mở khóa chương [${lockedOrder}] và reset vi phạm về 0/5.`);
     }
   }
 }

@@ -13,10 +13,36 @@ import { SubmitPostMiniDto } from '@apps/progress-service/src/dto/submit-post-mi
 import { SubmitFinalTestDto } from '@apps/progress-service/src/dto/submit-final-test.dto';
 import { ExplainTestMistakesDto } from '@apps/progress-service/src/dto/explain-mistakes.dto';
 import { SubmitSpeakingDto, SubmitWritingDto, TeacherReviewSubmissionDto } from '@apps/progress-service/src/dto/skill-submission.dto';
+import { UpdateCourseScheduleDto } from '@apps/progress-service/src/dto/course-schedule.dto';
 
 @Controller('progress')
 export class ProgressServiceController {
   constructor(private readonly progressServiceService: ProgressServiceService) {}
+
+  @Get('courses/:courseId/schedule/:userId')
+  async getCourseSchedule(
+    @Param('courseId') courseId: string,
+    @Param('userId') userId: string,
+  ) {
+    return this.progressServiceService.getCourseSchedule(userId, courseId);
+  }
+
+  @Post('courses/:courseId/schedule/:userId')
+  async updateCourseSchedule(
+    @Param('courseId') courseId: string,
+    @Param('userId') userId: string,
+    @Body() dto: UpdateCourseScheduleDto,
+  ) {
+    return this.progressServiceService.updateCourseSchedule(userId, courseId, dto);
+  }
+
+  @Post('courses/:courseId/heartbeat/:userId')
+  async recordVideoWatch(
+    @Param('courseId') courseId: string,
+    @Param('userId') userId: string,
+  ) {
+    return this.progressServiceService.recordVideoWatch(userId, courseId);
+  }
 
   @Post('enroll/:userId')
   async enrollCourse(@Param('userId') userId: string, @Body() dto: EnrollCourseDto) {

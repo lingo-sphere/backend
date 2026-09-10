@@ -1,7 +1,4 @@
-/**
- * @file user-module-progress.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể user-module-progress
- */
+// Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể user-module-progress.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
@@ -81,6 +78,9 @@ export class UserModuleProgress {
 
   @Prop({ required: true, enum: ModuleProgressStatus, default: ModuleProgressStatus.LOCKED, index: true })
   status: string;
+
+  @Prop({ default: false })
+  is_locked_by_reminder?: boolean;
 
   @Prop({ required: false })
   challenge_attempt_id?: string;

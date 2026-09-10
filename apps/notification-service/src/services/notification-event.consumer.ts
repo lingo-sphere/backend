@@ -37,6 +37,12 @@ export interface NotificationEventData {
   expires_at?: string;
   reminder_time?: string;
   duration_minutes?: number;
+  reminder_type?: string;
+  violation_count?: number;
+  is_locked?: boolean;
+  locked_chapter_order?: number;
+  unlocked_chapter_order?: number;
+  retest_required_module_id?: string;
 }
 
 @Injectable()
@@ -89,6 +95,14 @@ export class NotificationEventConsumer implements OnModuleInit {
 
           case 'STUDY_REMINDER':
             await this.handleStudyReminder(data);
+            break;
+
+          case 'COURSE_STUDY_REMINDER':
+            await this.handleCourseStudyReminder(data);
+            break;
+
+          case 'COURSE_CHAPTER_UNLOCKED':
+            await this.handleCourseChapterUnlocked(data);
             break;
 
           case 'LESSON_COMPLETED':
@@ -233,6 +247,78 @@ export class NotificationEventConsumer implements OnModuleInit {
         priority: 'HIGH',
       });
     }
+  }
+
+  private async handleCourseStudyReminder(data: NotificationEventData) {
+    const courseTitle = data.course_title || 'Khóa học';
+    const type = data.reminder_type || 'ON_TIME';
+    const violations = data.violation_count || 0;
+    const actionUrl = data.app_url || (data.course_id ? `/course/${data.course_id}` : '/courses');
+
+    let title = `⏰ [${data.reminder_time || '20:00'}] Đã đến giờ học: ${courseTitle}! 🎯`;
+    let content = `Đã đến giờ học theo lịch đăng ký của bạn cho khóa "${courseTitle}". Hãy vào học ngay để duy trì tiến độ nhé!`;
+    let priority = 'NORMAL';
+
+    if (type === 'LATE_WARNING') {
+      title = `⚠️ Cảnh báo trễ học: Bạn đã muộn 15 phút (${courseTitle})`;
+      content = `Bạn đã trễ 15 phút buổi học hôm nay và chưa xem bài giảng. Vi phạm tích lũy: ${violations}/5 lần. Nếu đủ 5 lần, chương học sẽ bị khóa và bạn phải thi lại chương trước!`;
+      priority = 'HIGH';
+    } else if (type === 'CHAPTER_LOCKED') {
+      title = `🚫 Khóa chương học: Bạn đã vi phạm vắng học 5 lần (${courseTitle})`;
+      content = `Chương ${data.locked_chapter_order || ''} của khóa "${courseTitle}" đã bị tạm khóa do bạn vắng học 5 buổi. Bạn cần làm lại bài kiểm tra của chương trước và đạt điểm sàn để mở khóa tiếp!`;
+      priority = 'URGENT';
+    } else if (type === 'WEEKLY_INACTIVE') {
+      title = `📅 Nhắc nhở học tập cuối tuần: Khóa học ${courseTitle}`;
+      content = `Tuần này bạn chưa xem video bài giảng nào cho khóa "${courseTitle}". Vi phạm tích lũy: ${violations}/5 lần. Hãy dành thời gian học ngay cuối tuần này nhé!`;
+      priority = 'HIGH';
+    }
+
+    if (data.email) {
+      await this.emailService.sendStudyReminderEmail(
+        data.email,
+        data.full_name || 'Học viên',
+        data.reminder_time || '20:00',
+        data.duration_minutes || 30,
+        data.streak_days || 1,
+        actionUrl,
+      );
+    }
+
+    if (data.user_id) {
+      await this.inAppNotificationService.createNotification({
+        recipient_id: data.user_id,
+        notification_type: 'COURSE_STUDY_REMINDER',
+        notification_category: NotificationCategory.SYSTEM,
+        title,
+        title_vi: title,
+        content,
+        content_vi: content,
+        source_service: 'PROGRESS',
+        action_type: 'NAVIGATE',
+        action_url: actionUrl,
+        priority,
+      });
+    }
+  }
+
+  private async handleCourseChapterUnlocked(data: NotificationEventData) {
+    if (!data.user_id) return;
+    const actionUrl = data.course_id ? `/course/${data.course_id}` : '/courses';
+    const order = data.unlocked_chapter_order ? `Chương ${data.unlocked_chapter_order}` : 'Chương học tiếp theo';
+
+    await this.inAppNotificationService.createNotification({
+      recipient_id: data.user_id,
+      notification_type: 'COURSE_CHAPTER_UNLOCKED',
+      notification_category: NotificationCategory.COURSE,
+      title: `🎉 Mở khóa thành công ${order}!`,
+      title_vi: `🎉 Mở khóa thành công ${order}!`,
+      content: `Chúc mừng bạn đã hoàn thành bài thi đạt yêu cầu! ${order} đã được mở khóa và số lần nhắc nhở đã được reset về 0/5. Hãy tiếp tục học tập tốt nhé!`,
+      content_vi: `Chúc mừng bạn đã hoàn thành bài thi đạt yêu cầu! ${order} đã được mở khóa và số lần nhắc nhở đã được reset về 0/5. Hãy tiếp tục học tập tốt nhé!`,
+      source_service: 'PROGRESS',
+      action_type: 'NAVIGATE',
+      action_url: actionUrl,
+      priority: 'HIGH',
+    });
   }
 
   private async handleStreakReminder(data: NotificationEventData) {

@@ -4,9 +4,12 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { HttpModule } from '@nestjs/axios';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ProgressServiceController } from '@apps/progress-service/src/progress-service.controller';
 import { ProgressServiceService } from '@apps/progress-service/src/progress-service.service';
 import { CourseProgressService } from '@apps/progress-service/src/services/course-progress.service';
+import { CourseScheduleService } from '@apps/progress-service/src/services/course-schedule.service';
+import { StudyReminderScheduler } from '@apps/progress-service/src/services/study-reminder.scheduler';
 import { AssessmentProgressService } from '@apps/progress-service/src/services/assessment-progress.service';
 import { SkillSubmissionService } from '@apps/progress-service/src/services/skill-submission.service';
 import { RoadmapProgressService } from '@apps/progress-service/src/services/roadmap-progress.service';
@@ -25,6 +28,7 @@ import { UserRoadmapProgress, UserRoadmapProgressSchema } from '@apps/progress-s
 @Module({
   imports: [
     HttpModule,
+    ScheduleModule.forRoot(),
     ConfigModule.forRoot({
       ...configOptions,
       load: [PROGRESS_SERVICE_CONFIG],
@@ -51,6 +55,8 @@ import { UserRoadmapProgress, UserRoadmapProgressSchema } from '@apps/progress-s
   providers: [
     ProgressServiceService,
     CourseProgressService,
+    CourseScheduleService,
+    StudyReminderScheduler,
     AssessmentProgressService,
     SkillSubmissionService,
     RoadmapProgressService,
@@ -65,6 +71,7 @@ import { UserRoadmapProgress, UserRoadmapProgressSchema } from '@apps/progress-s
   exports: [
     ProgressServiceService,
     CourseProgressService,
+    CourseScheduleService,
     AssessmentProgressService,
     SkillSubmissionService,
     RoadmapProgressService,

@@ -1,7 +1,4 @@
-/**
- * @file user-course-progress.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể user-course-progress
- */
+// Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể user-course-progress.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
@@ -55,6 +52,51 @@ export class FinalTestAttemptRecord {
 
   @Prop({ default: () => new Date() })
   submitted_at: Date;
+}
+
+@Schema({ _id: false })
+export class CourseStudySchedule {
+  @Prop({ default: false })
+  is_reminder_enabled: boolean;
+
+  @Prop({ required: false, default: '20:00' })
+  reminder_time?: string;
+
+  @Prop({ type: [String], default: ['T2', 'T4', 'T6'] })
+  reminder_days?: string[];
+
+  @Prop({ default: 30 })
+  study_duration_minutes: number;
+
+  @Prop({ default: true })
+  is_email_notification_enabled: boolean;
+
+  @Prop({ required: false })
+  last_step1_sent_date?: string;
+
+  @Prop({ required: false })
+  last_step2_sent_date?: string;
+}
+
+@Schema({ _id: false })
+export class CourseChapterLockState {
+  @Prop({ default: 0 })
+  violation_count: number;
+
+  @Prop({ default: false })
+  is_locked: boolean;
+
+  @Prop({ default: 1 })
+  current_chapter_order: number;
+
+  @Prop({ required: false })
+  locked_module_id?: string;
+
+  @Prop({ required: false })
+  retest_required_module_id?: string;
+
+  @Prop({ default: 70 })
+  retest_passing_score: number;
 }
 
 @Schema({
@@ -118,6 +160,15 @@ export class UserCourseProgress {
 
   @Prop({ type: [GrowthChartPoint], default: [] })
   growth_chart_data: GrowthChartPoint[];
+
+  @Prop({ type: CourseStudySchedule, default: () => ({}) })
+  study_schedule: CourseStudySchedule;
+
+  @Prop({ type: CourseChapterLockState, default: () => ({}) })
+  chapter_lock: CourseChapterLockState;
+
+  @Prop({ required: false })
+  last_video_watched_at?: Date;
 
   @Prop({ default: () => new Date() })
   last_accessed_at: Date;

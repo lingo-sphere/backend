@@ -93,6 +93,40 @@ export class ProgressGatewayController {
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${courseId}/detail/${userId}`, undefined, headers);
   }
 
+  @ResponseMessage('Lấy lịch học và trạng thái khóa chương thành công')
+  @Get('courses/:courseId/schedule')
+  async getCourseSchedule(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const userId = user?.user_id;
+    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${courseId}/schedule/${userId}`, undefined, headers);
+  }
+
+  @ResponseMessage('Cập nhật lịch học khóa học thành công')
+  @Post('courses/:courseId/schedule')
+  async updateCourseSchedule(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const userId = user?.user_id;
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/schedule/${userId}`, body, headers);
+  }
+
+  @ResponseMessage('Ghi nhận hoạt động xem bài giảng thành công')
+  @Post('courses/:courseId/heartbeat')
+  async recordVideoWatch(
+    @Param('courseId') courseId: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const userId = user?.user_id;
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/heartbeat/${userId}`, {}, headers);
+  }
+
   @ResponseMessage('Lấy biểu đồ tăng trưởng năng lực thành công')
   @Get('courses/:courseId/growth-chart')
   async getGrowthChart(

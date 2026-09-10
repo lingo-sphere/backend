@@ -14,6 +14,8 @@ import { AssessmentProgressService } from '@apps/progress-service/src/services/a
 import { SkillSubmissionService } from '@apps/progress-service/src/services/skill-submission.service';
 import { RoadmapProgressService } from '@apps/progress-service/src/services/roadmap-progress.service';
 import { ProgressAnalyticsService } from '@apps/progress-service/src/services/progress-analytics.service';
+import { CourseScheduleService } from '@apps/progress-service/src/services/course-schedule.service';
+import { UpdateCourseScheduleDto } from '@apps/progress-service/src/dto/course-schedule.dto';
 
 @Injectable()
 export class ProgressServiceService {
@@ -23,7 +25,20 @@ export class ProgressServiceService {
     private readonly skillSubmissionService: SkillSubmissionService,
     private readonly roadmapProgressService: RoadmapProgressService,
     private readonly progressAnalyticsService: ProgressAnalyticsService,
+    private readonly courseScheduleService: CourseScheduleService,
   ) {}
+
+  async getCourseSchedule(userId: string, courseId: string) {
+    return this.courseScheduleService.getCourseSchedule(userId, courseId);
+  }
+
+  async updateCourseSchedule(userId: string, courseId: string, dto: UpdateCourseScheduleDto) {
+    return this.courseScheduleService.updateCourseSchedule(userId, courseId, dto);
+  }
+
+  async recordVideoWatch(userId: string, courseId: string) {
+    return this.courseScheduleService.recordVideoWatch(userId, courseId);
+  }
 
   async enrollCourse(userId: string, dto: EnrollCourseDto) {
     return this.courseProgressService.enrollCourse(userId, dto);
