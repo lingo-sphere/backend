@@ -202,5 +202,38 @@ export class AiServiceController {
   async updateProviderConfig(@Body() body: { provider: 'gemini' | 'groq'; admin_id?: string }) {
     return this.aiServiceService.updateProviderConfig(body.provider, body.admin_id);
   }
+
+  @Get('admin/config/free-limits')
+  async getFreeTierLimits() {
+    return this.quotaService.getFreeTierLimits();
+  }
+
+  @Put('admin/config/free-limits')
+  async updateFreeTierLimits(@Body() body: { chat_messages_limit?: number; context_token_limit?: number; translation_quota_monthly?: number; evaluation_quota_monthly?: number; admin_id?: string }) {
+    return this.quotaService.updateFreeTierLimits(body, body.admin_id);
+  }
+
+  @Get('admin/users/:userId/quota')
+  async getAdminUserQuota(@Param('userId') userId: string) {
+    return this.quotaService.getUserQuotaForAdmin(userId);
+  }
+
+  @Put('admin/users/:userId/quota')
+  async updateAdminUserQuota(
+    @Param('userId') userId: string,
+    @Body() body: { chat_messages_limit?: number; context_token_limit?: number; translation_quota_monthly?: number; is_suspended?: boolean },
+  ) {
+    return this.quotaService.updateUserQuotaForAdmin(userId, body);
+  }
+
+  @Post('admin/users/:userId/quota/reset')
+  async resetUserQuota(@Param('userId') userId: string) {
+    return this.quotaService.resetUserQuota(userId);
+  }
+
+  @Post('admin/quotas/reset-all')
+  async resetAllQuotas() {
+    return this.quotaService.resetAllUsersQuota();
+  }
 }
 

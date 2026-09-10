@@ -191,5 +191,59 @@ export class AiGatewayController {
     };
     return this.apiGatewayService.forwardRequest('ai', 'PUT', '/ai/admin/config/provider', payload, headers);
   }
+
+  @ResponseMessage('Lấy cấu hình hạn mức AI gói miễn phí thành công')
+  @Get('admin/config/free-limits')
+  async getAiFreeTierLimits(@Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('ai', 'GET', '/ai/admin/config/free-limits', undefined, headers);
+  }
+
+  @ResponseMessage('Cập nhật cấu hình hạn mức AI gói miễn phí thành công')
+  @Put('admin/config/free-limits')
+  async updateAiFreeTierLimits(
+    @User() user: IUser,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const payload = {
+      ...body,
+      admin_id: user?.user_id,
+    };
+    return this.apiGatewayService.forwardRequest('ai', 'PUT', '/ai/admin/config/free-limits', payload, headers);
+  }
+
+  @ResponseMessage('Lấy thông tin hạn mức AI học viên thành công')
+  @Get('admin/users/:userId/quota')
+  async getAdminUserQuota(
+    @Param('userId') userId: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/admin/users/${userId}/quota`, undefined, headers);
+  }
+
+  @ResponseMessage('Cập nhật hạn mức AI học viên thành công')
+  @Put('admin/users/:userId/quota')
+  async updateAdminUserQuota(
+    @Param('userId') userId: string,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('ai', 'PUT', `/ai/admin/users/${userId}/quota`, body, headers);
+  }
+
+  @ResponseMessage('Reset hạn mức AI cho học viên thành công')
+  @Post('admin/users/:userId/quota/reset')
+  async resetUserQuota(
+    @Param('userId') userId: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/admin/users/${userId}/quota/reset`, undefined, headers);
+  }
+
+  @ResponseMessage('Reset hạn mức AI cho toàn bộ học viên thành công')
+  @Post('admin/quotas/reset-all')
+  async resetAllQuotas(@Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('ai', 'POST', '/ai/admin/quotas/reset-all', undefined, headers);
+  }
 }
 

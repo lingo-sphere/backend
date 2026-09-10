@@ -1,8 +1,4 @@
-/**
- * @file ai-quota.service.ts
- * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ ai-quota
- */
-
+// Service quản lý hạn mức và định mức sử dụng AI cho học viên và hệ thống.
 import { ForbiddenException, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -15,8 +11,23 @@ import {
   AiUserQuota,
   AiUserQuotaDocument,
 } from '@apps/ai-service/src/schemas/ai-user-quota.schema';
+import { AiSetting, AiSettingDocument } from '@apps/ai-service/src/schemas/ai-setting.schema';
 
 export type AiFeatureType = 'EVALUATION' | 'TRANSLATION' | 'CHAT' | 'TUTOR' | 'RAG';
+
+export interface FreeTierAiLimits {
+  chat_messages_limit: number;
+  context_token_limit: number;
+  translation_quota_monthly: number;
+  evaluation_quota_monthly: number;
+}
+
+export const DEFAULT_FREE_LIMITS: FreeTierAiLimits = {
+  chat_messages_limit: 5,
+  context_token_limit: 1000,
+  translation_quota_monthly: 5,
+  evaluation_quota_monthly: 15,
+};
 
 @Injectable()
 export class AiQuotaService {
@@ -26,6 +37,7 @@ export class AiQuotaService {
     @InjectModel(AiUserQuota.name) private readonly quotaModel: Model<AiUserQuotaDocument>,
     @InjectModel(AiPremiumAccessLog.name) private readonly accessLogModel: Model<AiPremiumAccessLogDocument>,
     @InjectModel(AiQuotaAlert.name) private readonly alertModel: Model<AiQuotaAlertDocument>,
+    @InjectModel(AiSetting.name) private readonly aiSettingModel: Model<AiSettingDocument>,
     @Optional() private readonly redisService?: RedisService,
   ) {}
 
@@ -49,8 +61,50 @@ export class AiQuotaService {
     return Boolean(quota?.is_premium);
   }
 
+  async getFreeTierLimits(): Promise<FreeTierAiLimits> {
+    try {
+      const setting = await this.aiSettingModel.findOne({ key: 'FREE_TIER_AI_LIMITS' }).lean();
+      if (setting && setting.value) {
+        const parsed = JSON.parse(setting.value);
+        return {
+          chat_messages_limit: Number(parsed.chat_messages_limit) || DEFAULT_FREE_LIMITS.chat_messages_limit,
+          context_token_limit: Number(parsed.context_token_limit) || DEFAULT_FREE_LIMITS.context_token_limit,
+          translation_quota_monthly: Number(parsed.translation_quota_monthly) || DEFAULT_FREE_LIMITS.translation_quota_monthly,
+          evaluation_quota_monthly: Number(parsed.evaluation_quota_monthly) || DEFAULT_FREE_LIMITS.evaluation_quota_monthly,
+        };
+      }
+    } catch (err: any) {
+      this.logger.warn(`Error reading FREE_TIER_AI_LIMITS: ${err.message}`);
+    }
+    return DEFAULT_FREE_LIMITS;
+  }
+
+  async updateFreeTierLimits(limits: Partial<FreeTierAiLimits>, adminId?: string): Promise<FreeTierAiLimits> {
+    const current = await this.getFreeTierLimits();
+    const updated: FreeTierAiLimits = {
+      chat_messages_limit: limits.chat_messages_limit !== undefined ? Number(limits.chat_messages_limit) : current.chat_messages_limit,
+      context_token_limit: limits.context_token_limit !== undefined ? Number(limits.context_token_limit) : current.context_token_limit,
+      translation_quota_monthly: limits.translation_quota_monthly !== undefined ? Number(limits.translation_quota_monthly) : current.translation_quota_monthly,
+      evaluation_quota_monthly: limits.evaluation_quota_monthly !== undefined ? Number(limits.evaluation_quota_monthly) : current.evaluation_quota_monthly,
+    };
+
+    await this.aiSettingModel.findOneAndUpdate(
+      { key: 'FREE_TIER_AI_LIMITS' },
+      {
+        key: 'FREE_TIER_AI_LIMITS',
+        value: JSON.stringify(updated),
+        description: 'Cấu hình hạn mức AI mặc định cho học viên gói Miễn Phí',
+        updated_by: adminId || 'admin',
+      },
+      { upsert: true, new: true },
+    );
+
+    return updated;
+  }
+
   async getOrCreateUserQuota(userId: string): Promise<AiUserQuotaDocument> {
     const isPremium = await this.isUserPremium(userId);
+    const freeLimits = await this.getFreeTierLimits();
     let quota = await this.quotaModel.findOne({ user_id: userId });
 
     if (!quota) {
@@ -63,13 +117,13 @@ export class AiQuotaService {
         has_ai_translation: true,
         has_ai_chat: true,
         has_ai_tutor: true,
-        evaluation_quota_monthly: isPremium ? 999999 : 15,
-        translation_quota_monthly: isPremium ? 999999 : 5,
-        chat_quota_monthly: isPremium ? 999999 : 5,
-        chat_messages_limit: isPremium ? 999999 : 5,
+        evaluation_quota_monthly: isPremium ? 999999 : freeLimits.evaluation_quota_monthly,
+        translation_quota_monthly: isPremium ? 999999 : freeLimits.translation_quota_monthly,
+        chat_quota_monthly: isPremium ? 999999 : freeLimits.chat_messages_limit,
+        chat_messages_limit: isPremium ? 999999 : freeLimits.chat_messages_limit,
         chat_unlimited: isPremium,
         translation_unlimited: isPremium,
-        context_token_limit: isPremium ? 8000 : 1000,
+        context_token_limit: isPremium ? 8000 : freeLimits.context_token_limit,
         monthly_cost_limit_usd: isPremium ? 50.0 : 5.0,
       });
     } else if (isPremium && !quota.is_premium) {
@@ -88,8 +142,17 @@ export class AiQuotaService {
   async getUserQuotaStatus(userId: string) {
     const quota = await this.getOrCreateUserQuota(userId);
     const isPremium = quota.is_premium;
-    const chatLimit = 5;
-    const transLimit = 5;
+    const freeLimits = await this.getFreeTierLimits();
+
+    const chatLimit = isPremium
+      ? 999999
+      : (quota.chat_messages_limit || quota.chat_quota_monthly || freeLimits.chat_messages_limit);
+    const transLimit = isPremium
+      ? 999999
+      : (quota.translation_quota_monthly || freeLimits.translation_quota_monthly);
+    const contextLimit = isPremium
+      ? 8000
+      : (quota.context_token_limit || freeLimits.context_token_limit);
 
     return {
       user_id: userId,
@@ -107,7 +170,85 @@ export class AiQuotaService {
         remaining: isPremium ? 999999 : Math.max(0, transLimit - (quota.translation_used_monthly || 0)),
         is_unlimited: isPremium,
       },
-      context_token_limit: isPremium ? 8000 : 1000,
+      context_token_limit: contextLimit,
+    };
+  }
+
+  async getUserQuotaForAdmin(userId: string) {
+    const quota = await this.getOrCreateUserQuota(userId);
+    const status = await this.getUserQuotaStatus(userId);
+    return {
+      quota,
+      status,
+    };
+  }
+
+  async updateUserQuotaForAdmin(
+    userId: string,
+    updateData: {
+      chat_messages_limit?: number;
+      context_token_limit?: number;
+      translation_quota_monthly?: number;
+      is_suspended?: boolean;
+    },
+  ) {
+    const quota = await this.getOrCreateUserQuota(userId);
+
+    if (updateData.chat_messages_limit !== undefined) {
+      quota.chat_messages_limit = Number(updateData.chat_messages_limit);
+      quota.chat_quota_monthly = Number(updateData.chat_messages_limit);
+    }
+    if (updateData.context_token_limit !== undefined) {
+      quota.context_token_limit = Number(updateData.context_token_limit);
+    }
+    if (updateData.translation_quota_monthly !== undefined) {
+      quota.translation_quota_monthly = Number(updateData.translation_quota_monthly);
+    }
+    if (updateData.is_suspended !== undefined) {
+      quota.is_suspended = Boolean(updateData.is_suspended);
+    }
+
+    await quota.save();
+    return this.getUserQuotaForAdmin(userId);
+  }
+
+  async resetUserQuota(userId: string) {
+    const quota = await this.getOrCreateUserQuota(userId);
+    quota.chat_used_monthly = 0;
+    quota.translation_used_monthly = 0;
+    quota.evaluation_used_monthly = 0;
+    quota.monthly_cost_used = 0;
+    quota.last_reset_at = new Date();
+    await quota.save();
+
+    return {
+      success: true,
+      user_id: userId,
+      message: 'Đã reset hạn mức sử dụng AI cho học viên thành công',
+      quota: await this.getUserQuotaStatus(userId),
+    };
+  }
+
+  async resetAllUsersQuota() {
+    const now = new Date();
+    const result = await this.quotaModel.updateMany(
+      {},
+      {
+        $set: {
+          chat_used_monthly: 0,
+          translation_used_monthly: 0,
+          evaluation_used_monthly: 0,
+          monthly_cost_used: 0,
+          last_reset_at: now,
+        },
+      },
+    );
+
+    return {
+      success: true,
+      message: 'Đã reset hạn mức sử dụng AI cho toàn bộ học viên trong hệ thống thành công',
+      modified_count: result.modifiedCount,
+      reset_at: now,
     };
   }
 
@@ -130,10 +271,14 @@ export class AiQuotaService {
       throw new ForbiddenException('Tài khoản AI của bạn đang bị tạm khóa. Vui lòng liên hệ hỗ trợ.');
     }
 
+    const freeLimits = await this.getFreeTierLimits();
+    const freeChatLimit = quota.chat_messages_limit || quota.chat_quota_monthly || freeLimits.chat_messages_limit;
+    const freeTransLimit = quota.translation_quota_monthly || freeLimits.translation_quota_monthly;
+    const contextTokenLimit = quota.is_premium ? 8000 : (quota.context_token_limit || freeLimits.context_token_limit);
+
     let isAllowed = true;
     let denialReason = '';
     let remainingQuota = 0;
-    const freeQuestionLimit = 5;
 
     switch (featureType) {
       case 'EVALUATION':
@@ -161,14 +306,14 @@ export class AiQuotaService {
           denialReason = 'FEATURE_DISABLED';
         } else if (!quota.is_premium && !quota.translation_unlimited) {
           const used = quota.translation_used_monthly || 0;
-          if (used >= freeQuestionLimit) {
+          if (used >= freeTransLimit) {
             isAllowed = false;
             denialReason = 'QUOTA_EXCEEDED';
             remainingQuota = 0;
           } else {
             quota.translation_used_monthly = used + 1;
             quota.translation_used_total = (quota.translation_used_total || 0) + 1;
-            remainingQuota = Math.max(0, freeQuestionLimit - quota.translation_used_monthly);
+            remainingQuota = Math.max(0, freeTransLimit - quota.translation_used_monthly);
           }
         } else {
           remainingQuota = 999999;
@@ -179,13 +324,13 @@ export class AiQuotaService {
       case 'TUTOR':
         if (!quota.is_premium && !quota.chat_unlimited) {
           const used = quota.chat_used_monthly || 0;
-          if (used >= freeQuestionLimit) {
+          if (used >= freeChatLimit) {
             isAllowed = false;
             denialReason = 'QUOTA_EXCEEDED';
             remainingQuota = 0;
           } else {
             quota.chat_used_monthly = used + 1;
-            remainingQuota = Math.max(0, freeQuestionLimit - quota.chat_used_monthly);
+            remainingQuota = Math.max(0, freeChatLimit - quota.chat_used_monthly);
           }
         } else {
           remainingQuota = 999999;
@@ -212,11 +357,11 @@ export class AiQuotaService {
     if (!isAllowed) {
       if (featureType === 'TRANSLATION') {
         throw new ForbiddenException(
-          'Bạn đã sử dụng hết 5 lượt dịch thuật miễn phí. Vui lòng nâng cấp gói thành viên Premium để dịch thuật không giới hạn!',
+          `Bạn đã sử dụng hết ${freeTransLimit} lượt dịch thuật miễn phí. Vui lòng nâng cấp gói thành viên Premium để dịch thuật không giới hạn!`,
         );
       }
       throw new ForbiddenException(
-        'Bạn đã sử dụng hết 5 câu hỏi miễn phí dành cho Gia sư AI. Vui lòng nâng cấp gói thành viên Premium để tiếp tục trò chuyện và học tập không giới hạn!',
+        `Bạn đã sử dụng hết ${freeChatLimit} câu hỏi miễn phí dành cho Gia sư AI. Vui lòng nâng cấp gói thành viên Premium để tiếp tục trò chuyện và học tập không giới hạn!`,
       );
     }
 
@@ -228,7 +373,7 @@ export class AiQuotaService {
       isPremium: quota.is_premium,
       planType: quota.plan_type,
       remainingQuota,
-      contextTokenLimit: quota.is_premium ? 8000 : (quota.context_token_limit || 1000),
+      contextTokenLimit,
     };
   }
 }
