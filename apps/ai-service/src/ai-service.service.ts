@@ -276,4 +276,13 @@ NGUYÊN TẮC BẮT BUỘC KHÔNG ĐƯỢC PHÁ VỠ:
       aiEvaluationCategories,
     };
   }
+
+  async getProviderConfig() {
+    return this.aiEngineService.getProviderConfig();
+  }
+
+  async updateProviderConfig(provider: 'gemini' | 'groq', adminId?: string) {
+    return this.aiEngineService.setActiveProvider(provider, adminId);
+  }
 }
+

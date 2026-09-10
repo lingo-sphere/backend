@@ -11,6 +11,7 @@ import { AI_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
 import { RedisModule } from '@libs/common/src';
 
+import { AiSetting, AiSettingSchema } from '@apps/ai-service/src/schemas/ai-setting.schema';
 import { AiModel, AiModelSchema } from '@apps/ai-service/src/schemas/ai-model.schema';
 import { AiPrompt, AiPromptSchema } from '@apps/ai-service/src/schemas/ai-prompt.schema';
 import { AiEvaluationResult, AiEvaluationResultSchema } from '@apps/ai-service/src/schemas/ai-evaluation-result.schema';
@@ -88,6 +89,7 @@ import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learn
       inject: [ConfigService],
     }),
     MongooseModule.forFeature([
+      { name: AiSetting.name, schema: AiSettingSchema },
       { name: AiModel.name, schema: AiModelSchema },
       { name: AiPrompt.name, schema: AiPromptSchema },
       { name: AiEvaluationResult.name, schema: AiEvaluationResultSchema },

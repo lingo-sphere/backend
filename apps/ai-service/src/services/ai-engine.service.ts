@@ -3,8 +3,13 @@
  * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ ai-engine
  */
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { RedisService } from '@libs/common/src';
+import { AiSetting, AiSettingDocument } from '@apps/ai-service/src/schemas/ai-setting.schema';
+import { AiModel, AiModelDocument } from '@apps/ai-service/src/schemas/ai-model.schema';
 
 export interface AiCompletionResult<T = Record<string, unknown>> {
   text: string;
@@ -54,22 +59,127 @@ export interface GroqChatResponse {
   choices?: GroqChoice[];
 }
 
+export interface AiProviderConfigResult {
+  primary_provider: string;
+  fallback_provider: string;
+  gemini_model: string;
+  groq_model: string;
+  updated_at?: Date;
+  updated_by?: string;
+}
+
 @Injectable()
-export class AiEngineService {
+export class AiEngineService implements OnModuleInit {
   private readonly logger = new Logger(AiEngineService.name);
   private readonly geminiApiKey: string;
   private readonly geminiModel: string;
-  private readonly aiProvider: string;
   private readonly groqApiKey: string;
   private readonly groqModel: string;
+  private aiProvider: string;
 
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly redisService: RedisService,
+    @InjectModel(AiSetting.name) private readonly aiSettingModel: Model<AiSettingDocument>,
+    @InjectModel(AiModel.name) private readonly aiModelModel: Model<AiModelDocument>,
+  ) {
     this.geminiApiKey = this.configService.getOrThrow<string>('gemini.apiKey');
     this.geminiModel = this.configService.getOrThrow<string>('gemini.model');
     this.aiProvider = this.configService.getOrThrow<string>('gemini.provider');
     this.groqApiKey = this.configService.getOrThrow<string>('groq.apiKey');
     this.groqModel = this.configService.getOrThrow<string>('groq.model');
-    this.logger.log(`🤖 2-Tier Cloud AI Engine Initialized: Provider [${this.aiProvider}] | Groq [${this.groqModel}] | Gemini [${this.geminiModel}]`);
+    this.logger.log(`🤖 2-Tier Cloud AI Engine Initialized: Default [${this.aiProvider}] | Groq [${this.groqModel}] | Gemini [${this.geminiModel}]`);
+  }
+
+  async onModuleInit(): Promise<void> {
+    const active = await this.getActiveProvider();
+    this.logger.log(`🤖 2-Tier Cloud AI Engine Active Provider: [${active}]`);
+  }
+
+  async getActiveProvider(): Promise<string> {
+    try {
+      const cached = await this.redisService.get<string>('ai:primary_provider');
+      if (cached && (cached === 'gemini' || cached === 'groq')) {
+        this.aiProvider = cached;
+        return cached;
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Redis error';
+      this.logger.warn(`Failed to read primary provider from Redis: ${msg}`);
+    }
+
+    try {
+      const setting = await this.aiSettingModel.findOne({ key: 'PRIMARY_AI_PROVIDER' }).lean();
+      if (setting?.value && (setting.value === 'gemini' || setting.value === 'groq')) {
+        this.aiProvider = setting.value;
+        await this.redisService.set('ai:primary_provider', setting.value, 86400).catch(() => {});
+        return setting.value;
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Mongo error';
+      this.logger.warn(`Failed to read primary provider from MongoDB: ${msg}`);
+    }
+
+    return this.aiProvider;
+  }
+
+  async setActiveProvider(
+    provider: 'gemini' | 'groq',
+    userId?: string,
+  ): Promise<{ primary_provider: string; fallback_provider: string; updated_at: string }> {
+    this.aiProvider = provider;
+
+    try {
+      await this.redisService.set('ai:primary_provider', provider, 86400);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Redis error';
+      this.logger.warn(`Failed to set primary provider in Redis: ${msg}`);
+    }
+
+    await this.aiSettingModel.findOneAndUpdate(
+      { key: 'PRIMARY_AI_PROVIDER' },
+      {
+        key: 'PRIMARY_AI_PROVIDER',
+        value: provider,
+        description: 'Active primary AI provider for all system requests',
+        updated_by: userId,
+        updated_at: new Date(),
+      },
+      { upsert: true, new: true },
+    );
+
+    await this.aiModelModel.updateMany(
+      { provider },
+      { $set: { is_primary: true, is_active: true } },
+    );
+    await this.aiModelModel.updateMany(
+      { provider: { $ne: provider } },
+      { $set: { is_primary: false } },
+    );
+
+    const fallback = provider === 'gemini' ? 'groq' : 'gemini';
+    this.logger.log(`Switched active AI provider to [${provider}] (Fallback: [${fallback}]) by user [${userId || 'admin'}]`);
+
+    return {
+      primary_provider: provider,
+      fallback_provider: fallback,
+      updated_at: new Date().toISOString(),
+    };
+  }
+
+  async getProviderConfig(): Promise<AiProviderConfigResult> {
+    const primary = await this.getActiveProvider();
+    const fallback = primary === 'gemini' ? 'groq' : 'gemini';
+    const setting = await this.aiSettingModel.findOne({ key: 'PRIMARY_AI_PROVIDER' }).lean();
+
+    return {
+      primary_provider: primary,
+      fallback_provider: fallback,
+      gemini_model: this.geminiModel,
+      groq_model: this.groqModel,
+      updated_at: setting?.updated_at,
+      updated_by: setting?.updated_by,
+    };
   }
 
   interpolatePrompt(template: string, variables: Record<string, unknown>): string {
@@ -100,8 +210,9 @@ export class AiEngineService {
     const systemPromptText = systemPrompt ? systemPrompt : '';
     const inputTokens = this.estimateTokens(systemPromptText + prompt);
     const fullPrompt = systemPrompt ? `System: ${systemPrompt}\n\nUser: ${prompt}` : prompt;
+    const currentProvider = await this.getActiveProvider();
 
-    if (this.aiProvider === 'groq' && this.groqApiKey) {
+    if (currentProvider === 'groq' && this.groqApiKey) {
       const groqText = await this.executeGroq(prompt, systemPrompt, options);
       if (groqText) {
         return this.buildCompletionResult<T>(groqText, `groq (${this.groqModel})`, inputTokens, startTime);
@@ -113,7 +224,7 @@ export class AiEngineService {
         }
       }
     } else {
-      if (this.geminiApiKey && this.aiProvider === 'gemini') {
+      if (this.geminiApiKey && currentProvider === 'gemini') {
         const geminiText = await this.executeGemini(fullPrompt, options);
         if (geminiText) {
           return this.buildCompletionResult<T>(geminiText, `gemini (${this.geminiModel})`, inputTokens, startTime);
@@ -128,7 +239,7 @@ export class AiEngineService {
       }
     }
 
-    const fallbackModel = this.aiProvider === 'groq' ? this.groqModel : this.geminiModel;
+    const fallbackModel = currentProvider === 'groq' ? this.groqModel : this.geminiModel;
     return this.buildFailureResult<T>(fallbackModel, inputTokens, startTime, 'Toàn bộ Cloud AI Providers (Groq, Gemini) đều không phản hồi');
   }
 
@@ -139,8 +250,9 @@ export class AiEngineService {
     const startTime = Date.now();
     const inputText = messages.map((m) => m.content).join(' ');
     const inputTokens = this.estimateTokens(inputText);
+    const currentProvider = await this.getActiveProvider();
 
-    if (this.aiProvider === 'groq' && this.groqApiKey) {
+    if (currentProvider === 'groq' && this.groqApiKey) {
       const groqText = await this.executeGroqChat(messages);
       if (groqText) {
         return this.buildCompletionResult(groqText, `groq (${this.groqModel})`, inputTokens, startTime);
@@ -153,7 +265,7 @@ export class AiEngineService {
         }
       }
     } else {
-      if (this.geminiApiKey && this.aiProvider === 'gemini') {
+      if (this.geminiApiKey && currentProvider === 'gemini') {
         const fullPrompt = messages.map((m) => `${m.role}: ${m.content}`).join('\n');
         const geminiText = await this.executeGemini(fullPrompt);
         if (geminiText) {
@@ -168,7 +280,7 @@ export class AiEngineService {
       }
     }
 
-    const fallbackModel = this.aiProvider === 'groq' ? this.groqModel : this.geminiModel;
+    const fallbackModel = currentProvider === 'groq' ? this.groqModel : this.geminiModel;
     return this.buildFailureResult(fallbackModel, inputTokens, startTime, 'Toàn bộ Cloud AI Chat Providers (Groq, Gemini) đều không phản hồi');
   }
 

@@ -192,4 +192,15 @@ export class AiServiceController {
   async createPrompt(@Body() dto: CreateAiPromptDto) {
     return this.aiServiceService.createPrompt(dto);
   }
+
+  @Get('admin/config/provider')
+  async getProviderConfig() {
+    return this.aiServiceService.getProviderConfig();
+  }
+
+  @Put('admin/config/provider')
+  async updateProviderConfig(@Body() body: { provider: 'gemini' | 'groq'; admin_id?: string }) {
+    return this.aiServiceService.updateProviderConfig(body.provider, body.admin_id);
+  }
 }
+

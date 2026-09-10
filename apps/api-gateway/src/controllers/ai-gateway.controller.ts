@@ -171,4 +171,25 @@ export class AiGatewayController {
   async createAiPrompt(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'POST', '/ai/prompts', body, headers);
   }
+
+  @ResponseMessage('Lấy cấu hình AI Provider chính thành công')
+  @Get('admin/config/provider')
+  async getAiProviderConfig(@Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('ai', 'GET', '/ai/admin/config/provider', undefined, headers);
+  }
+
+  @ResponseMessage('Cập nhật AI Provider chính thành công')
+  @Put('admin/config/provider')
+  async updateAiProviderConfig(
+    @User() user: IUser,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const payload = {
+      ...body,
+      admin_id: user?.user_id,
+    };
+    return this.apiGatewayService.forwardRequest('ai', 'PUT', '/ai/admin/config/provider', payload, headers);
+  }
 }
+
