@@ -101,7 +101,7 @@ export class NotificationServiceController {
   }
 
   @Post('cron/run-daily-reminders')
-  async triggerDailyReminders() {
-    return this.notificationServiceService.triggerDailyReminders();
+  async triggerDailyReminders(@Body() body?: { user_ids?: string[] }) {
+    return this.notificationServiceService.triggerDailyReminders(body?.user_ids);
   }
 }

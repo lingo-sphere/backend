@@ -144,7 +144,7 @@ export class NotificationGatewayController {
 
   @ResponseMessage('Kích hoạt gửi thông báo nhắc học thành công')
   @Post('cron/run-daily-reminders')
-  async triggerDailyReminders(@Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('notification', 'POST', '/notifications/cron/run-daily-reminders', undefined, headers);
+  async triggerDailyReminders(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('notification', 'POST', '/notifications/cron/run-daily-reminders', body, headers);
   }
 }

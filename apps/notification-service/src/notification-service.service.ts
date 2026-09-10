@@ -80,11 +80,11 @@ export class NotificationServiceService {
 
   @Cron('0 8 * * *', { name: 'daily-study-reminders' })
   async handleDailyScheduledCron() {
-    this.logger.log('⏰ [Cronjob] Bắt đầu quét và gửi thông báo nhắc nhở học tập buổi sáng (08:00 AM)...');
+    this.logger.log('Bắt đầu quét và gửi thông báo nhắc nhở học tập buổi sáng (08:00 AM)...');
     return this.triggerDailyReminders();
   }
 
-  async triggerDailyReminders() {
-    return this.campaignService.triggerDailyReminders();
+  async triggerDailyReminders(userIds?: string[]) {
+    return this.campaignService.triggerDailyReminders(userIds);
   }
 }

@@ -1,6 +1,7 @@
 // Service quản lý mẫu thông báo, chiến dịch gửi tin và nhắc nhở học tập hàng ngày.
 
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { NotificationCategory } from '@apps/notification-service/src/schemas/notification.schema';
 import { NotificationTemplate, NotificationTemplateModel } from '@apps/notification-service/src/schemas/notification-template.schema';
@@ -8,6 +9,17 @@ import { NotificationCampaign, NotificationCampaignModel } from '@apps/notificat
 import { DeviceRegistration, DeviceRegistrationModel } from '@apps/notification-service/src/schemas/device-registration.schema';
 import { CreateCampaignDto, CreateNotificationTemplateDto } from '@apps/notification-service/src/dto/notification-campaign.dto';
 import { InAppNotificationService } from '@apps/notification-service/src/services/in-app-notification.service';
+import { EmailService } from '@apps/notification-service/src/email/email.service';
+import { DiscoveryClientService } from '@libs/config/src';
+
+interface RemoteLearnerUser {
+  user_id: string;
+  email?: string;
+  full_name?: string;
+  current_streak?: number;
+  learning_goal_minutes_per_day?: number;
+  status?: string;
+}
 
 @Injectable()
 export class NotificationCampaignService {
@@ -18,6 +30,9 @@ export class NotificationCampaignService {
     @InjectModel(NotificationCampaign.name) private readonly campaignModel: NotificationCampaignModel,
     @InjectModel(DeviceRegistration.name) private readonly deviceModel: DeviceRegistrationModel,
     private readonly inAppNotificationService: InAppNotificationService,
+    private readonly emailService: EmailService,
+    private readonly discoveryClientService: DiscoveryClientService,
+    private readonly configService: ConfigService,
   ) {}
 
   async createTemplate(dto: CreateNotificationTemplateDto, adminId?: string) {
@@ -80,15 +95,94 @@ export class NotificationCampaignService {
     });
   }
 
-  async triggerDailyReminders() {
+  async triggerDailyReminders(targetUserIds?: string[]) {
     this.logger.log('Đang gửi thông báo nhắc nhở giữ chuỗi Streak và ôn tập Spaced Repetition...');
 
-    const activeDevices = await this.deviceModel.find({ is_active: true }).distinct('user_id').exec();
+    let learners: RemoteLearnerUser[] = [];
 
-    let sentCount = 0;
-    for (const userId of activeDevices) {
+    try {
+      let userHost = this.configService.get<string>('USER_SERVICE_HOST');
+      let userPort = Number(this.configService.get<string | number>('USER_SERVICE_PORT'))
+
+      const discoveredUser = await this.discoveryClientService.resolveService('user-service');
+      if (discoveredUser?.host && discoveredUser?.port) {
+        userHost = discoveredUser.host;
+        userPort = discoveredUser.port;
+      }
+
+      const response = await fetch(`http://${userHost}:${userPort}/users/admin/users?limit=500`);
+      if (response.ok) {
+        const body = (await response.json()) as { data?: { result?: RemoteLearnerUser[]; items?: RemoteLearnerUser[] }; result?: RemoteLearnerUser[]; items?: RemoteLearnerUser[] };
+        const rawItems = body?.data?.result || body?.result || body?.data?.items || body?.items || [];
+        if (Array.isArray(rawItems)) {
+          learners = rawItems;
+        }
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Lỗi không xác định';
+      this.logger.warn(`Không thể kết nối tới user-service để lấy danh sách học viên: ${msg}`);
+    }
+
+    if (targetUserIds && targetUserIds.length > 0) {
+      const targetSet = new Set(targetUserIds);
+      learners = learners.filter((l) => targetSet.has(l.user_id));
+    } else {
+      learners = learners.filter((l) => l.status !== 'BLOCKED');
+    }
+
+    const processedUserIds = new Set<string>();
+    let inAppSentCount = 0;
+    let emailSentCount = 0;
+
+    for (const learner of learners) {
+      if (!learner.user_id) continue;
+      processedUserIds.add(learner.user_id);
+
+      const streak = learner.current_streak && learner.current_streak > 0 ? learner.current_streak : 1;
+      const duration = learner.learning_goal_minutes_per_day || 15;
+      const fullName = learner.full_name || 'Học viên LingoSphere';
+
       await this.inAppNotificationService.createNotification({
-        recipient_id: userId,
+        recipient_id: learner.user_id,
+        notification_type: 'DAILY_STUDY_REMINDER',
+        notification_category: NotificationCategory.SYSTEM,
+        title: 'Mục tiêu học tiếng Anh hôm nay đang chờ bạn! 🎯',
+        title_vi: 'Mục tiêu học tiếng Anh hôm nay đang chờ bạn! 🎯',
+        content: `Dành ra ${duration} phút luyện tập hôm nay để giữ vững phong độ và bảo vệ chuỗi ${streak} ngày Streak nhé!`,
+        content_vi: `Dành ra ${duration} phút luyện tập hôm nay để giữ vững phong độ và bảo vệ chuỗi ${streak} ngày Streak nhé!`,
+        source_service: 'SYSTEM',
+        action_type: 'NAVIGATE',
+        action_url: '/courses',
+        priority: 'MEDIUM',
+      });
+      inAppSentCount++;
+
+      if (learner.email) {
+        try {
+          const emailSent = await this.emailService.sendStudyReminderEmail(
+            learner.email,
+            fullName,
+            '20:00',
+            duration,
+            streak,
+          );
+          if (emailSent) {
+            emailSentCount++;
+          }
+        } catch (mailErr: unknown) {
+          const msg = mailErr instanceof Error ? mailErr.message : 'Lỗi không xác định';
+          this.logger.warn(`Lỗi khi gửi email nhắc học tới [${learner.email}]: ${msg}`);
+        }
+      }
+    }
+
+    const activeDevices = await this.deviceModel.find({ is_active: true }).distinct('user_id').exec();
+    for (const devUserId of activeDevices) {
+      if (processedUserIds.has(devUserId)) continue;
+      if (targetUserIds && targetUserIds.length > 0 && !targetUserIds.includes(devUserId)) continue;
+
+      await this.inAppNotificationService.createNotification({
+        recipient_id: devUserId,
         notification_type: 'DAILY_STUDY_REMINDER',
         notification_category: NotificationCategory.SYSTEM,
         title: 'Mục tiêu học tiếng Anh hôm nay đang chờ bạn! 🎯',
@@ -97,17 +191,19 @@ export class NotificationCampaignService {
         content_vi: 'Dành ra 15 phút luyện tập hôm nay để giữ vững phong độ và không bị gián đoạn chuỗi Streak nhé!',
         source_service: 'SYSTEM',
         action_type: 'NAVIGATE',
-        action_url: '/dashboard',
+        action_url: '/courses',
         priority: 'MEDIUM',
       });
-      sentCount++;
+      inAppSentCount++;
+      processedUserIds.add(devUserId);
     }
 
-    this.logger.log(`Đã phát thành công ${sentCount} thông báo nhắc học.`);
+    this.logger.log(`Đã phát thành công ${inAppSentCount} thông báo in-app và ${emailSentCount} email nhắc học.`);
     return {
       success: true,
-      message: `Đã gửi thành công ${sentCount} thông báo nhắc nhở học tập`,
-      sent_count: sentCount,
+      message: `Đã gửi thành công ${inAppSentCount} thông báo trong ứng dụng và ${emailSentCount} email nhắc nhở học tập`,
+      sent_count: inAppSentCount,
+      email_sent_count: emailSentCount,
       triggered_at: new Date(),
     };
   }
