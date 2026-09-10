@@ -8,7 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { Cron } from '@nestjs/schedule';
-import { RabbitMQService, ValidateObjectId } from '@libs/common/src';
+import { OutboxService, RabbitMQService, ValidateObjectId } from '@libs/common/src';
 import { UserProfile, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
 import { UserGamification, UserGamificationModel } from '@apps/user-service/src/schemas/user-gamification.schema';
 import { UserSetting, UserSettingModel } from '@apps/user-service/src/schemas/user-setting.schema';
@@ -30,6 +30,7 @@ export class UserProfileService {
     @InjectModel(UserSubscription.name) private readonly subscriptionModel: UserSubscriptionModel,
     private readonly rabbitMQService: RabbitMQService,
     private readonly configService: ConfigService,
+    private readonly outboxService: OutboxService,
   ) {}
 
   @Cron('*/1 * * * *', { name: 'study-reminder-scheduler' })
@@ -74,7 +75,7 @@ export class UserProfileService {
 
         const gamification = await this.userGamificationModel.findOne({ user_id: setting.user_id });
 
-        await this.rabbitMQService.publish('notification_queue', {
+        await this.outboxService.createEvent('notification_queue', 'STUDY_REMINDER', {
           event: 'STUDY_REMINDER',
           user_id: setting.user_id,
           email: setting.is_email_notification_enabled ? profile.email : undefined,
