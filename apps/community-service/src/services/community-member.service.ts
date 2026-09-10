@@ -216,10 +216,26 @@ export class CommunityMemberService {
     return this.communityMemberModel.find({ role: 'MODERATOR' }).sort({ updated_at: -1 }).exec();
   }
 
-  async muteMember(targetUserId: string, durationMinutes: number, reason?: string, actorId?: string): Promise<CommunityMember> {
-    const target = await this.communityMemberModel.findOne({ user_id: targetUserId }).exec();
+  async muteMember(
+    targetUserId: string,
+    durationMinutes: number,
+    reason?: string,
+    actorId?: string,
+    userName?: string,
+    userAvatar?: string,
+  ): Promise<CommunityMember> {
+    let target = await this.communityMemberModel.findOne({ user_id: targetUserId }).exec();
     if (!target) {
-      throw new NotFoundException('Không tìm thấy thành viên cần cấm chat');
+      const userLevel = await this.fetchUserGamificationLevel(targetUserId);
+      target = await this.communityMemberModel.create({
+        user_id: targetUserId,
+        user_name: userName || 'Học viên',
+        user_avatar: userAvatar,
+        role: 'MEMBER',
+        badge: 'LEARNER',
+        level: userLevel,
+        qualification_type: 'REGISTERED',
+      });
     }
 
     if (target.role === 'ADMIN' || target.role === 'MODERATOR') {
@@ -227,6 +243,18 @@ export class CommunityMemberService {
     }
 
     target.muted_until = new Date(Date.now() + durationMinutes * 60 * 1000);
+    if (reason) {
+      target.banned_reason = reason;
+    }
+    if (actorId) {
+      target.banned_by = actorId;
+    }
+    if (userName && target.user_name === 'Học viên') {
+      target.user_name = userName;
+    }
+    if (userAvatar && !target.user_avatar) {
+      target.user_avatar = userAvatar;
+    }
     await target.save();
     return target;
   }
@@ -241,10 +269,26 @@ export class CommunityMemberService {
     return target;
   }
 
-  async kickMember(targetUserId: string, cooldownMinutes: number = 15, reason?: string, actorId?: string): Promise<CommunityMember> {
-    const target = await this.communityMemberModel.findOne({ user_id: targetUserId }).exec();
+  async kickMember(
+    targetUserId: string,
+    cooldownMinutes: number = 15,
+    reason?: string,
+    actorId?: string,
+    userName?: string,
+    userAvatar?: string,
+  ): Promise<CommunityMember> {
+    let target = await this.communityMemberModel.findOne({ user_id: targetUserId }).exec();
     if (!target) {
-      throw new NotFoundException('Không tìm thấy thành viên cần đuổi');
+      const userLevel = await this.fetchUserGamificationLevel(targetUserId);
+      target = await this.communityMemberModel.create({
+        user_id: targetUserId,
+        user_name: userName || 'Học viên',
+        user_avatar: userAvatar,
+        role: 'MEMBER',
+        badge: 'LEARNER',
+        level: userLevel,
+        qualification_type: 'REGISTERED',
+      });
     }
 
     if (target.role === 'ADMIN' || target.role === 'MODERATOR') {
@@ -252,6 +296,18 @@ export class CommunityMemberService {
     }
 
     target.kicked_cooldown_until = new Date(Date.now() + cooldownMinutes * 60 * 1000);
+    if (reason) {
+      target.banned_reason = reason;
+    }
+    if (actorId) {
+      target.banned_by = actorId;
+    }
+    if (userName && target.user_name === 'Học viên') {
+      target.user_name = userName;
+    }
+    if (userAvatar && !target.user_avatar) {
+      target.user_avatar = userAvatar;
+    }
     await target.save();
     return target;
   }

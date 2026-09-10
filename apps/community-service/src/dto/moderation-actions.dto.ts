@@ -15,6 +15,14 @@ export class MuteMemberDto {
   @IsOptional()
   @IsString({ message: 'Lý do phải là chuỗi' })
   reason?: string;
+
+  @IsOptional()
+  @IsString({ message: 'Tên học viên phải là chuỗi' })
+  user_name?: string;
+
+  @IsOptional()
+  @IsString({ message: 'Avatar phải là chuỗi' })
+  user_avatar?: string;
 }
 
 export class KickMemberDto {
@@ -31,6 +39,14 @@ export class KickMemberDto {
   @IsOptional()
   @IsString({ message: 'Lý do phải là chuỗi' })
   reason?: string;
+
+  @IsOptional()
+  @IsString({ message: 'Tên học viên phải là chuỗi' })
+  user_name?: string;
+
+  @IsOptional()
+  @IsString({ message: 'Avatar phải là chuỗi' })
+  user_avatar?: string;
 }
 
 export class BanMemberDto {

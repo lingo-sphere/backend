@@ -17,7 +17,7 @@ import { ChatRoomService } from '@apps/community-service/src/services/chat-room.
 import { CommunityChatGateway } from '@apps/community-service/src/gateways/community-chat.gateway';
 import { UpdateRoomSettingDto } from '@apps/community-service/src/dto/update-room-setting.dto';
 import { SetModeratorDto } from '@apps/community-service/src/dto/manage-moderator.dto';
-import { BanMemberDto } from '@apps/community-service/src/dto/moderation-actions.dto';
+import { BanMemberDto, MuteMemberDto, KickMemberDto } from '@apps/community-service/src/dto/moderation-actions.dto';
 import { ResponseMessage, User, IUser } from '@libs/common/src';
 
 @Controller('community')
@@ -160,6 +160,57 @@ export class CommunityServiceController {
       });
     }
     return banned;
+  }
+
+  @Post('mute')
+  @ResponseMessage('Tắt tiếng thành viên thành công')
+  async muteMember(
+    @Body() dto: MuteMemberDto,
+    @User() user: IUser,
+  ) {
+    const muted = await this.memberService.muteMember(
+      dto.target_user_id,
+      dto.duration_minutes,
+      dto.reason,
+      user?.user_id || 'admin',
+      dto.user_name,
+      dto.user_avatar,
+    );
+    if (this.chatGateway.server) {
+      this.chatGateway.server.to('general-lounge').emit('member:muted', {
+        target_user_id: dto.target_user_id,
+        muted_until: muted.muted_until,
+      });
+    }
+    return muted;
+  }
+
+  @Post('kick')
+  @ResponseMessage('Trục xuất thành viên khỏi phòng chat thành công')
+  async kickMember(
+    @Body() dto: KickMemberDto,
+    @User() user: IUser,
+  ) {
+    const cooldown = dto.cooldown_minutes || 15;
+    const kicked = await this.memberService.kickMember(
+      dto.target_user_id,
+      cooldown,
+      dto.reason,
+      user?.user_id || 'admin',
+      dto.user_name,
+      dto.user_avatar,
+    );
+    this.chatGateway.kickUserSockets(
+      dto.target_user_id,
+      dto.reason || 'Bạn đã bị đuổi khỏi phòng chat do vi phạm quy tắc',
+      kicked.kicked_cooldown_until,
+    );
+    if (this.chatGateway.server) {
+      this.chatGateway.server.to('general-lounge').emit('member:kicked_announcement', {
+        target_user_id: dto.target_user_id,
+      });
+    }
+    return kicked;
   }
 
   @Post('unban/:userId')

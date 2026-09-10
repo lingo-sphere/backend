@@ -350,25 +350,33 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
       const cooldown = data.cooldown_minutes || 15;
       const updated = await this.memberService.kickMember(data.target_user_id, cooldown, data.reason, user.user_id);
 
-      const targetSockets = this.userSockets.get(data.target_user_id);
-      if (targetSockets) {
-        for (const sid of targetSockets) {
-          const s = this.server.sockets.sockets.get(sid);
-          if (s) {
-            s.emit('member:kicked', {
-              message: 'Bạn đã bị đuổi khỏi phòng chat do vi phạm quy tắc',
-              kicked_cooldown_until: updated.kicked_cooldown_until,
-            });
-            s.disconnect();
-          }
-        }
-      }
+      this.kickUserSockets(
+        data.target_user_id,
+        'Bạn đã bị đuổi khỏi phòng chat do vi phạm quy tắc',
+        updated.kicked_cooldown_until,
+      );
 
       this.server.to('general-lounge').emit('member:kicked_announcement', {
         target_user_id: data.target_user_id,
       });
     } catch (err: unknown) {
       client.emit('error', { message: (err as Error).message });
+    }
+  }
+
+  kickUserSockets(targetUserId: string, message: string, kickedCooldownUntil?: Date) {
+    const targetSockets = this.userSockets.get(targetUserId);
+    if (targetSockets && this.server?.sockets?.sockets) {
+      for (const sid of targetSockets) {
+        const s = this.server.sockets.sockets.get(sid);
+        if (s) {
+          s.emit('member:kicked', {
+            message,
+            kicked_cooldown_until: kickedCooldownUntil,
+          });
+          s.disconnect();
+        }
+      }
     }
   }
 

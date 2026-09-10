@@ -43,7 +43,7 @@ export class ChatRoomService {
 
     const currentPins = room.pinned_message_ids.map((id) => id.toString());
     if (!currentPins.includes(messageId)) {
-      if (currentPins.length >= 5) {
+      if (currentPins.length >= 3) {
         room.pinned_message_ids.shift();
       }
       room.pinned_message_ids.push(objectId);

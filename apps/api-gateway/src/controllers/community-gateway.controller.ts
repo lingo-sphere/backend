@@ -230,6 +230,48 @@ export class CommunityGatewayController {
     );
   }
 
+  @Post('mute')
+  @ResponseMessage('Tắt tiếng thành viên thành công')
+  async muteMember(
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      'x-user-id': user?.user_id || 'admin',
+      'x-user-role': String(user?.role || 'ADMIN'),
+    };
+    return this.apiGatewayService.forwardRequest(
+      'community',
+      'POST',
+      '/community/mute',
+      body,
+      customHeaders,
+    );
+  }
+
+  @Post('kick')
+  @ResponseMessage('Trục xuất thành viên khỏi phòng chat thành công')
+  async kickMember(
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      'x-user-id': user?.user_id || 'admin',
+      'x-user-role': String(user?.role || 'ADMIN'),
+    };
+    return this.apiGatewayService.forwardRequest(
+      'community',
+      'POST',
+      '/community/kick',
+      body,
+      customHeaders,
+    );
+  }
+
   @Post('unban/:userId')
   @ResponseMessage('Gỡ cấm thành viên thành công')
   async unbanMember(
