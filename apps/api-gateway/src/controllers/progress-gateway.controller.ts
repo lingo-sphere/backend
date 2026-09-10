@@ -322,4 +322,14 @@ export class ProgressGatewayController {
     };
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/teacher/submissions/${submissionId}/review`, payload, headers);
   }
+
+  @ResponseMessage('Mở khóa thủ công chương học cho học viên thành công')
+  @Post('courses/:courseId/manual-unlock/:userId')
+  async manualUnlockChapter(
+    @Param('courseId') courseId: string,
+    @Param('userId') userId: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/manual-unlock/${userId}`, {}, headers);
+  }
 }

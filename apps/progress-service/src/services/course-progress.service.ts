@@ -14,6 +14,20 @@ import { EnrollCourseDto } from '@apps/progress-service/src/dto/enroll-course.dt
 import { CompleteLessonDto } from '@apps/progress-service/src/dto/complete-lesson.dto';
 import { EstablishBaselineDto } from '@apps/progress-service/src/dto/establish-baseline.dto';
 
+export interface CourseCurriculumModuleItem {
+  _id?: string | { toString(): string };
+  order_index?: number;
+  title?: string;
+  total_lessons?: number;
+}
+
+export interface CourseCurriculumData {
+  total_lessons?: number;
+  total_modules?: number;
+  curriculum?: CourseCurriculumModuleItem[];
+  [key: string]: unknown;
+}
+
 @Injectable()
 export class CourseProgressService {
   private readonly logger = new Logger(CourseProgressService.name);
@@ -32,7 +46,7 @@ export class CourseProgressService {
     return courseId;
   }
 
-  async getCourseCurriculumFromService(courseId: string): Promise<any> {
+  async getCourseCurriculumFromService(courseId: string): Promise<CourseCurriculumData | null> {
     try {
       let courseHost = this.configService.getOrThrow<string>('course.host');
       let coursePort = this.configService.getOrThrow<number>('course.port');
@@ -46,9 +60,10 @@ export class CourseProgressService {
       const res = await firstValueFrom(
         this.httpService.get(`http://${courseHost}:${coursePort}/courses/${courseId}/curriculum`, { timeout: 3000 })
       );
-      return res?.data?.data || res?.data;
-    } catch (err: any) {
-      this.logger.warn(`Could not get course curriculum for [${courseId}]: ${err.message}`);
+      return (res?.data?.data || res?.data || null) as CourseCurriculumData | null;
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Could not get course curriculum for [${courseId}]: ${message}`);
       return null;
     }
   }
@@ -365,7 +380,7 @@ export class CourseProgressService {
     const allUserIds = Array.from(userIdsSet).filter(Boolean);
     const totalStudents = allUserIds.length;
 
-    const userProfilesMap = new Map<string, any>();
+    const userProfilesMap = new Map<string, Record<string, unknown>>();
     try {
       let userHost = this.configService.getOrThrow<string>('user.host');
       let userPort = this.configService.getOrThrow<number>('user.port');
@@ -459,7 +474,7 @@ export class CourseProgressService {
           total_score_growth: cp?.total_score_growth,
           modules_progress: userMods.map((m) => {
             const modInfo = realCurriculumModules.find(
-              (cm: any) => cm._id?.toString() === m.module_id || cm.order_index === m.order_index
+              (cm) => cm._id?.toString() === m.module_id || cm.order_index === m.order_index
             );
             const challengeScore = typeof m.challenge_score === 'number' ? m.challenge_score : -1;
             const postMiniScore = typeof m.post_mini_score === 'number' ? m.post_mini_score : -1;
@@ -478,6 +493,25 @@ export class CourseProgressService {
             };
           }),
           growth_chart_data: cp?.growth_chart_data || [],
+          schedule: cp?.study_schedule
+            ? {
+                reminder_time: cp.study_schedule.reminder_time || '20:00',
+                days_of_week: cp.study_schedule.reminder_days || ['T2', 'T4', 'T6'],
+                duration_minutes: cp.study_schedule.study_duration_minutes || 30,
+                is_active: cp.study_schedule.is_reminder_enabled,
+                consecutive_missed_sessions: cp.chapter_lock?.violation_count || 0,
+                last_reminded_at: cp.study_schedule.last_step1_sent_date,
+              }
+            : null,
+          lock_state: {
+            is_locked: cp?.chapter_lock?.is_locked || false,
+            violation_count: cp?.chapter_lock?.violation_count || 0,
+            locked_chapter_order: cp?.chapter_lock?.locked_chapter_order || cp?.chapter_lock?.current_chapter_order || 1,
+            retest_required_module_id: cp?.chapter_lock?.retest_required_module_id,
+            locked_at: cp?.chapter_lock?.locked_at,
+            unlocked_at: cp?.chapter_lock?.unlocked_at,
+          },
+          last_video_watched_at: cp?.last_video_watched_at,
           last_accessed_at: cp?.last_accessed_at || new Date(),
           created_at: cp?.created_at || new Date(),
         };
@@ -495,6 +529,46 @@ export class CourseProgressService {
       completed_students: completedStudents,
       average_progress_percentage: avgProgress,
       students,
+    };
+  }
+
+  async manualUnlockChapter(userId: string, courseId: string) {
+    const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
+    const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
+    if (!progress) {
+      throw new NotFoundException('Không tìm thấy tiến độ của học viên');
+    }
+
+    if (progress.chapter_lock) {
+      progress.chapter_lock.is_locked = false;
+      progress.chapter_lock.violation_count = 0;
+      progress.chapter_lock.unlocked_at = new Date();
+      progress.chapter_lock.reason = 'Được mở khóa thủ công bởi quản trị viên';
+      await progress.save();
+    }
+
+    await this.moduleProgressModel.updateMany(
+      { user_id: userId, course_id: targetCourseId, is_locked_by_reminder: true },
+      { $set: { is_locked_by_reminder: false } }
+    );
+
+    await this.outboxService.createEvent('notification_queue', 'COURSE_CHAPTER_UNLOCKED', {
+      event: 'COURSE_CHAPTER_UNLOCKED',
+      user_id: userId,
+      course_id: targetCourseId,
+      unlocked_chapter_order: progress.chapter_lock?.locked_chapter_order || progress.chapter_lock?.current_chapter_order,
+      timestamp: new Date().toISOString(),
+    });
+
+    return {
+      success: true,
+      message: 'Đã mở khóa chương học và đặt lại số lần vi phạm về 0 thành công!',
+      lock_state: {
+        is_locked: false,
+        violation_count: 0,
+        locked_chapter_order: progress.chapter_lock?.locked_chapter_order || progress.chapter_lock?.current_chapter_order,
+        unlocked_at: progress.chapter_lock?.unlocked_at,
+      },
     };
   }
 }

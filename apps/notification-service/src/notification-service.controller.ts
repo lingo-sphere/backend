@@ -104,4 +104,12 @@ export class NotificationServiceController {
   async triggerDailyReminders(@Body() body?: { user_ids?: string[] }) {
     return this.notificationServiceService.triggerDailyReminders(body?.user_ids);
   }
+
+  @Get('admin/learners/:userId/reminders')
+  async getLearnerReminderTimeline(
+    @Param('userId') userId: string,
+    @Query('courseId') courseId?: string,
+  ) {
+    return this.notificationServiceService.getLearnerReminderTimeline(userId, courseId);
+  }
 }

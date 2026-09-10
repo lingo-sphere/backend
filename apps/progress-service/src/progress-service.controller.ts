@@ -205,4 +205,12 @@ export class ProgressServiceController {
   async recordCheckpointResult(@Body() body: { user_id: string; roadmap_id: string; stage_order: number; course_id: string; checkpoint_score: number; total_questions?: number; correct_count?: number }) {
     return this.progressServiceService.recordCheckpointResult(body.user_id, body);
   }
+
+  @Post('courses/:courseId/manual-unlock/:userId')
+  async manualUnlockChapter(
+    @Param('courseId') courseId: string,
+    @Param('userId') userId: string,
+  ) {
+    return this.progressServiceService.manualUnlockChapter(userId, courseId);
+  }
 }

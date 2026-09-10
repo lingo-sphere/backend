@@ -1,10 +1,12 @@
 // Consumer lắng nghe các sự kiện RabbitMQ và điều hướng gửi email thông báo hoặc tạo thông báo in-app.
 
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
 import { RabbitMQService } from '@libs/common/src';
 import { NotificationCategory } from '@apps/notification-service/src/schemas/notification.schema';
 import { EmailService } from '@apps/notification-service/src/email/email.service';
 import { InAppNotificationService } from '@apps/notification-service/src/services/in-app-notification.service';
+import { NotificationDeliveryLog, NotificationDeliveryLogModel } from '@apps/notification-service/src/schemas/notification-delivery-log.schema';
 
 export interface NotificationEventData {
   event: string;
@@ -53,6 +55,7 @@ export class NotificationEventConsumer implements OnModuleInit {
     private readonly rabbitMQService: RabbitMQService,
     private readonly emailService: EmailService,
     private readonly inAppNotificationService: InAppNotificationService,
+    @InjectModel(NotificationDeliveryLog.name) private readonly deliveryLogModel: NotificationDeliveryLogModel,
   ) {}
 
   onModuleInit() {
@@ -223,14 +226,26 @@ export class NotificationEventConsumer implements OnModuleInit {
 
   private async handleStudyReminder(data: NotificationEventData) {
     if (data.email) {
-      await this.emailService.sendStudyReminderEmail(
-        data.email,
-        data.full_name || 'Học viên',
-        data.reminder_time || '20:00',
-        data.duration_minutes || 30,
-        data.streak_days || 1,
-        data.app_url,
-      );
+      try {
+        await this.emailService.sendStudyReminderEmail(
+          data.email,
+          data.full_name || 'Học viên',
+          data.reminder_time || '20:00',
+          data.duration_minutes || 30,
+          data.streak_days || 1,
+          data.app_url,
+        );
+        await this.deliveryLogModel.create({
+          user_id: data.user_id,
+          recipient_email: data.email,
+          channel: 'EMAIL',
+          event_type: 'ON_TIME',
+          title: `⏰ [${data.reminder_time || '20:00'}] Đã đến giờ học tiếng Anh hôm nay rồi! 🎯`,
+          content: `Dành ra ${data.duration_minutes || 30} phút hôm nay để giữ vững phong độ và đạt mục tiêu TOEIC nhé!`,
+          status: 'DELIVERED',
+          sent_at: new Date(),
+        });
+      } catch {}
     }
     if (data.user_id) {
       await this.inAppNotificationService.createNotification({
@@ -274,14 +289,42 @@ export class NotificationEventConsumer implements OnModuleInit {
     }
 
     if (data.email) {
-      await this.emailService.sendStudyReminderEmail(
-        data.email,
-        data.full_name || 'Học viên',
-        data.reminder_time || '20:00',
-        data.duration_minutes || 30,
-        data.streak_days || 1,
-        actionUrl,
-      );
+      try {
+        await this.emailService.sendStudyReminderEmail(
+          data.email,
+          data.full_name || 'Học viên',
+          data.reminder_time || '20:00',
+          data.duration_minutes || 30,
+          data.streak_days || 1,
+          actionUrl,
+        );
+        await this.deliveryLogModel.create({
+          user_id: data.user_id,
+          course_id: data.course_id,
+          recipient_email: data.email,
+          channel: 'EMAIL',
+          event_type: type,
+          title,
+          content,
+          violation_count: violations,
+          status: 'DELIVERED',
+          sent_at: new Date(),
+        });
+      } catch (err: any) {
+        await this.deliveryLogModel.create({
+          user_id: data.user_id,
+          course_id: data.course_id,
+          recipient_email: data.email,
+          channel: 'EMAIL',
+          event_type: type,
+          title,
+          content,
+          violation_count: violations,
+          status: 'FAILED',
+          error_message: err?.message,
+          sent_at: new Date(),
+        });
+      }
     }
 
     if (data.user_id) {
@@ -305,6 +348,23 @@ export class NotificationEventConsumer implements OnModuleInit {
     if (!data.user_id) return;
     const actionUrl = data.course_id ? `/course/${data.course_id}` : '/courses';
     const order = data.unlocked_chapter_order ? `Chương ${data.unlocked_chapter_order}` : 'Chương học tiếp theo';
+
+    if (data.email) {
+      try {
+        await this.deliveryLogModel.create({
+          user_id: data.user_id,
+          course_id: data.course_id,
+          recipient_email: data.email,
+          channel: 'EMAIL',
+          event_type: 'CHAPTER_UNLOCKED',
+          title: `🎉 Mở khóa thành công ${order}!`,
+          content: `Chúc mừng bạn đã hoàn thành bài thi đạt yêu cầu! ${order} đã được mở khóa và số lần nhắc nhở đã được reset về 0/5. Hãy tiếp tục học tập tốt nhé!`,
+          violation_count: 0,
+          status: 'DELIVERED',
+          sent_at: new Date(),
+        });
+      } catch {}
+    }
 
     await this.inAppNotificationService.createNotification({
       recipient_id: data.user_id,

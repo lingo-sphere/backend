@@ -90,13 +90,28 @@ export class CourseChapterLockState {
   current_chapter_order: number;
 
   @Prop({ required: false })
+  locked_chapter_order?: number;
+
+  @Prop({ required: false })
   locked_module_id?: string;
 
   @Prop({ required: false })
   retest_required_module_id?: string;
 
+  @Prop({ required: false })
+  retest_module_id?: string;
+
   @Prop({ default: 70 })
   retest_passing_score: number;
+
+  @Prop({ required: false })
+  locked_at?: Date;
+
+  @Prop({ required: false })
+  unlocked_at?: Date;
+
+  @Prop({ required: false })
+  reason?: string;
 }
 
 @Schema({

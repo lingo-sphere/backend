@@ -149,4 +149,8 @@ export class ProgressServiceService {
   }) {
     return this.roadmapProgressService.recordCheckpointResult(userId, dto);
   }
+
+  async manualUnlockChapter(userId: string, courseId: string) {
+    return this.courseProgressService.manualUnlockChapter(userId, courseId);
+  }
 }

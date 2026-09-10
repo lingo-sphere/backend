@@ -1,7 +1,4 @@
-/**
- * @file notification-delivery-log.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể notification-delivery-log
- */
+// Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể notification-delivery-log
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Schema as MongooseSchema } from 'mongoose';
@@ -15,11 +12,29 @@ export type NotificationDeliveryLogModel = SoftDeleteModel<NotificationDeliveryL
   timestamps: { createdAt: 'created_at', updatedAt: false },
 })
 export class NotificationDeliveryLog {
-  @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'Notification', index: true })
-  notification_id: string;
+  @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'Notification', index: true })
+  notification_id?: string;
 
   @Prop({ required: false, index: true })
   user_id?: string;
+
+  @Prop({ required: false, index: true })
+  course_id?: string;
+
+  @Prop({ required: false })
+  recipient_email?: string;
+
+  @Prop({ required: false })
+  event_type?: string;
+
+  @Prop({ required: false })
+  title?: string;
+
+  @Prop({ required: false })
+  content?: string;
+
+  @Prop({ required: false })
+  violation_count?: number;
 
   @Prop({ required: true, index: true })
   channel: string;

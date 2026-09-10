@@ -147,4 +147,21 @@ export class NotificationGatewayController {
   async triggerDailyReminders(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('notification', 'POST', '/notifications/cron/run-daily-reminders', body, headers);
   }
+
+  @ResponseMessage('Lấy lịch sử nhắc nhở của học viên thành công')
+  @Get('admin/learners/:userId/reminders')
+  async getLearnerReminders(
+    @Param('userId') userId: string,
+    @Query('course_id') courseId: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const queryStr = courseId ? `?course_id=${encodeURIComponent(courseId)}` : '';
+    return this.apiGatewayService.forwardRequest(
+      'notification',
+      'GET',
+      `/notifications/admin/learners/${userId}/reminders${queryStr}`,
+      undefined,
+      headers,
+    );
+  }
 }

@@ -1,6 +1,7 @@
 // Facade Service điều phối thông báo trong ứng dụng, chiến dịch gửi tin và tiến trình quét lịch định kỳ.
 
 import { Injectable, Logger } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
 import { Cron } from '@nestjs/schedule';
 import { CreateNotificationDto } from '@apps/notification-service/src/dto/notification.dto';
 import { UpdateUserPreferenceDto } from '@apps/notification-service/src/dto/user-preference.dto';
@@ -8,6 +9,8 @@ import { RegisterDeviceDto } from '@apps/notification-service/src/dto/device-reg
 import { CreateCampaignDto, CreateNotificationTemplateDto } from '@apps/notification-service/src/dto/notification-campaign.dto';
 import { InAppNotificationService } from '@apps/notification-service/src/services/in-app-notification.service';
 import { NotificationCampaignService } from '@apps/notification-service/src/services/notification-campaign.service';
+import { NotificationDeliveryLog, NotificationDeliveryLogModel } from '@apps/notification-service/src/schemas/notification-delivery-log.schema';
+import { Notification, NotificationModel } from '@apps/notification-service/src/schemas/notification.schema';
 
 @Injectable()
 export class NotificationServiceService {
@@ -16,6 +19,8 @@ export class NotificationServiceService {
   constructor(
     private readonly inAppNotificationService: InAppNotificationService,
     private readonly campaignService: NotificationCampaignService,
+    @InjectModel(NotificationDeliveryLog.name) private readonly deliveryLogModel: NotificationDeliveryLogModel,
+    @InjectModel(Notification.name) private readonly notificationModel: NotificationModel,
   ) {}
 
   getHello(): string {
@@ -86,5 +91,70 @@ export class NotificationServiceService {
 
   async triggerDailyReminders(userIds?: string[]) {
     return this.campaignService.triggerDailyReminders(userIds);
+  }
+
+  async getLearnerReminderTimeline(userId: string, courseId?: string) {
+    const deliveryFilter: any = { user_id: userId };
+    const notifFilter: any = {
+      recipient_id: userId,
+      notification_type: { $in: ['COURSE_STUDY_REMINDER', 'COURSE_CHAPTER_UNLOCKED', 'DAILY_STUDY_REMINDER'] },
+    };
+
+    if (courseId) {
+      deliveryFilter.$or = [{ course_id: courseId }, { course_id: { $exists: false } }];
+    }
+
+    const [logs, notifs] = await Promise.all([
+      this.deliveryLogModel.find(deliveryFilter).sort({ sent_at: -1 }).limit(100).lean().exec().catch(() => []),
+      this.notificationModel.find(notifFilter).sort({ created_at: -1 }).limit(100).lean().exec().catch(() => []),
+    ]);
+
+    const timeline: Array<{
+      id: string;
+      channel: string;
+      event_type: string;
+      title: string;
+      content: string;
+      violation_count?: number;
+      status: string;
+      sent_at: Date | string;
+      course_id?: string;
+      recipient_email?: string;
+    }> = logs.map((l: any) => ({
+      id: l._id?.toString() || `log_${Math.random()}`,
+      channel: l.channel || 'EMAIL',
+      event_type: l.event_type || 'REMINDER',
+      title: l.title || 'Nhắc nhở học tập',
+      content: l.content || '',
+      violation_count: l.violation_count,
+      status: l.status || 'DELIVERED',
+      sent_at: l.sent_at || l.created_at,
+      course_id: l.course_id,
+      recipient_email: l.recipient_email,
+    }));
+
+    notifs.forEach((n: any) => {
+      const exists = timeline.some((t) =>
+        Math.abs(new Date(t.sent_at).getTime() - new Date(n.created_at).getTime()) < 3000 &&
+        t.title === (n.title_vi || n.title)
+      );
+      if (!exists) {
+        timeline.push({
+          id: n._id?.toString() || `notif_${Math.random()}`,
+          channel: 'IN_APP',
+          event_type: n.data?.reminder_type || (n.notification_type === 'COURSE_CHAPTER_UNLOCKED' ? 'CHAPTER_UNLOCKED' : 'REMINDER'),
+          title: n.title_vi || n.title,
+          content: n.content_vi || n.content,
+          violation_count: n.data?.violation_count,
+          status: 'DELIVERED',
+          sent_at: n.created_at,
+          course_id: n.data?.course_id,
+          recipient_email: undefined,
+        });
+      }
+    });
+
+    timeline.sort((a, b) => new Date(b.sent_at).getTime() - new Date(a.sent_at).getTime());
+    return timeline;
   }
 }
