@@ -1,7 +1,4 @@
-/**
- * @file api-gateway.module.ts
- * @description Module cấu hình các thành phần (controllers, providers) cho api-gateway
- */
+// Module cấu hình các thành phần controllers, providers, guards và middleware cho api-gateway.
 
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -84,7 +81,6 @@ import {
     ApiGatewayService,
     SessionStreamService,
     DatabaseSeederService,
-    ConfigService,
     JwtStrategy,
     {
       provide: APP_GUARD,

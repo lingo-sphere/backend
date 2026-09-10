@@ -80,7 +80,6 @@ import { PaymentOrder, PaymentOrderSchema } from '@apps/user-service/src/schemas
     UserSubscriptionService,
     UserNoteService,
     UserServiceService,
-    ConfigService,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'user'),

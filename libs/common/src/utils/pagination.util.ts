@@ -1,10 +1,7 @@
-/**
- * @file pagination.util.ts
- * @description Hàm tiện ích dùng chung cho toàn bộ backend microservices
- */
+// Hàm tiện ích phân trang với api-query-params dùng chung cho toàn bộ backend microservices.
 
 import aqp from 'api-query-params';
-import { Model } from 'mongoose';
+import { FilterQuery, Model, PopulateOptions } from 'mongoose';
 
 export interface PaginationMeta {
   current: number;
@@ -20,15 +17,15 @@ export interface PaginatedResponse<T> {
 
 export interface PaginateOptions<T> {
   defaultLimit?: number;
-  populate?: any;
-  defaultSort?: any;
+  populate?: string | PopulateOptions | (string | PopulateOptions)[];
+  defaultSort?: string | Record<string, 1 | -1>;
   extraFilter?: Record<string, unknown>;
-  transform?: (item: any) => T;
-  select?: any;
+  transform?: (item: unknown) => T;
+  select?: string | Record<string, number | boolean>;
 }
 
-export async function paginateWithAqp<T>(
-  model: Model<any>,
+export async function paginateWithAqp<T, TDoc = Record<string, unknown>>(
+  model: Model<TDoc>,
   queryString: string | Record<string, unknown> = '',
   options?: PaginateOptions<T>,
 ): Promise<PaginatedResponse<T>> {
@@ -57,28 +54,28 @@ export async function paginateWithAqp<T>(
   const limit = pageSizeRaw && Number(pageSizeRaw) > 0 ? Math.min(100, Number(pageSizeRaw)) : (options?.defaultLimit || 10);
   const offset = (page - 1) * limit;
 
-  const mergedFilter = { ...filter, ...(options?.extraFilter || {}) };
-  const finalSort = sort || options?.defaultSort || { created_at: -1 };
+  const mergedFilter = { ...filter, ...(options?.extraFilter || {}) } as FilterQuery<TDoc>;
+  const finalSort = (sort || options?.defaultSort || { created_at: -1 }) as string | Record<string, 1 | -1>;
   const finalPopulate = population || options?.populate;
-  const finalSelect = projection || options?.select;
+  const finalSelect = (projection || options?.select) as string | Record<string, number | boolean>;
 
-  let queryBuilder = model
+  const query = model
     .find(mergedFilter)
     .skip(offset)
     .limit(limit)
-    .sort(finalSort as any);
+    .sort(finalSort);
 
   if (finalPopulate) {
-    queryBuilder = queryBuilder.populate(finalPopulate as any);
+    query.populate(finalPopulate as PopulateOptions);
   }
 
   if (finalSelect) {
-    queryBuilder = queryBuilder.select(finalSelect);
+    query.select(finalSelect);
   }
 
   const [totalItems, rawResult] = await Promise.all([
     model.countDocuments(mergedFilter),
-    queryBuilder.exec(),
+    query.exec(),
   ]);
 
   const totalPages = Math.ceil(totalItems / limit) || 1;

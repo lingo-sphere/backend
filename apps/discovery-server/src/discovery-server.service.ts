@@ -1,7 +1,4 @@
-/**
- * @file discovery-server.service.ts
- * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ discovery-server
- */
+// Service xử lý quản lý đăng ký và phát hiện dịch vụ discovery-server.
 
 import { Injectable, Logger, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -20,8 +17,7 @@ export class DiscoveryServerService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit() {
     this.evictionTimer = setInterval(() => this.evictStaleServices(), 10000);
-    this.logger.log(`Discovery Server initialized with TTL=${this.ttl}s`);
-    console.log(`📡 [DISCOVERY SERVER] Started successfully on port ${this.configService.getOrThrow<number>('discovery.port')}`);
+    this.logger.log(`Discovery Server initialized with TTL=${this.ttl}s on port ${this.configService.getOrThrow<number>('discovery.port')}`);
   }
 
   onModuleDestroy() {
@@ -51,8 +47,6 @@ export class DiscoveryServerService implements OnModuleInit, OnModuleDestroy {
     }
 
     this.registry.set(name, instances);
-    
-    console.log(`🔌 [DISCOVERY SERVER] 👉 Service Connected & Registered: [${name}] -> http://${host}:${port}`);
     this.logger.log(`Registered service: ${name} at http://${host}:${port}`);
     return instance;
   }
@@ -82,7 +76,6 @@ export class DiscoveryServerService implements OnModuleInit, OnModuleDestroy {
       this.registry.delete(name);
     }
 
-    console.log(`❌ [DISCOVERY SERVER] 👈 Service Disconnected & Deregistered: [${name}] -> http://${host}:${port}`);
     this.logger.log(`Deregistered service: ${name} at http://${host}:${port}`);
     return true;
   }
@@ -111,7 +104,6 @@ export class DiscoveryServerService implements OnModuleInit, OnModuleDestroy {
         } else {
           this.registry.delete(name);
         }
-        console.log(`⚠️ [DISCOVERY SERVER] Evicted stale instance(s) for service: [${name}]`);
         this.logger.warn(`Evicted stale instance(s) for service: ${name}`);
       }
     }

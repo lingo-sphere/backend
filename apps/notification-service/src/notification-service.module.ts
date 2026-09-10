@@ -2,6 +2,7 @@
 
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { HttpModule } from '@nestjs/axios';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ScheduleModule } from '@nestjs/schedule';
 import { NotificationServiceController } from '@apps/notification-service/src/notification-service.controller';
@@ -41,6 +42,10 @@ import { NotificationQueue, NotificationQueueSchema } from '@apps/notification-s
       ...configOptions,
       load: [NOTIFICATION_SERVICE_CONFIG],
     }),
+    HttpModule.register({
+      timeout: 10000,
+      maxRedirects: 3,
+    }),
     MongooseModule.forRootAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({
@@ -75,7 +80,6 @@ import { NotificationQueue, NotificationQueueSchema } from '@apps/notification-s
     NotificationCampaignService,
     NotificationEventConsumer,
     EmailService,
-    ConfigService,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'notification'),

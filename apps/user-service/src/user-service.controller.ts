@@ -1,10 +1,6 @@
-/**
- * @file user-service.controller.ts
- * @description Controller tiếp nhận các API quản lý hồ sơ người dùng, gamification và thanh toán
- */
+// Controller tiếp nhận các API quản lý hồ sơ người dùng, gamification và thanh toán.
 
-import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
-import { Request } from 'express';
+import { Body, Controller, Delete, Get, Headers, Ip, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { UserServiceService } from '@apps/user-service/src/user-service.service';
 import { CreateUserProfileDto } from '@apps/user-service/src/dto/create-user-profile.dto';
 import { UpdateUserProfileDto } from '@apps/user-service/src/dto/update-user-profile.dto';
@@ -209,11 +205,14 @@ export class UserServiceController {
   async trackBehavior(
     @Param('userId') userId: string,
     @Body() dto: TrackBehaviorDto,
-    @Req() req: Request,
+    @Ip() clientIp: string,
+    @Headers('x-forwarded-for') forwardedHeader?: string | string[],
+    @Headers('user-agent') userAgentHeader?: string,
   ) {
-    const forwardedHeader = req.headers['x-forwarded-for'];
-    const ip = typeof forwardedHeader === 'string' ? forwardedHeader : (Array.isArray(forwardedHeader) ? forwardedHeader[0] : (req.ip ? req.ip : '127.0.0.1'));
-    const userAgent = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : 'Unknown Agent';
+    const ip = typeof forwardedHeader === 'string'
+      ? forwardedHeader
+      : (Array.isArray(forwardedHeader) && forwardedHeader.length > 0 ? forwardedHeader[0] : (clientIp || '127.0.0.1'));
+    const userAgent = userAgentHeader || 'Unknown Agent';
     return this.userServiceService.trackBehavior(userId, dto, ip, userAgent);
   }
 

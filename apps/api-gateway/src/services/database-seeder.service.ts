@@ -1,7 +1,4 @@
-/**
- * @file database-seeder.service.ts
- * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ database-seeder
- */
+// Service xử lý kiểm tra và nạp dữ liệu mẫu ban đầu cho hệ thống.
 
 import { Injectable, OnApplicationBootstrap, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -36,12 +33,13 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
 
     this.logger.log('🔍 [DatabaseSeeder] Đang kiểm tra tính toàn vẹn dữ liệu Tài khoản & Phân quyền...');
 
-    const [authConn, userConn] = await Promise.all([
-      mongoose.createConnection(authUri).asPromise(),
-      mongoose.createConnection(userUri).asPromise(),
-    ]);
+    let authConn: mongoose.Connection | null = null;
+    let userConn: mongoose.Connection | null = null;
 
     try {
+      authConn = await mongoose.createConnection(authUri).asPromise();
+      userConn = await mongoose.createConnection(userUri).asPromise();
+
       const [accountCount, permCount, roleCount, profileCount, gamifyCount] =
         await Promise.all([
           authConn.collection('auth_accounts').countDocuments(),
@@ -108,7 +106,12 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
 
       this.logger.log('✅ [DatabaseSeeder] Hoàn thành kiểm tra và nạp tài khoản / quyền hạn thành công.');
     } finally {
-      await Promise.all([authConn.close(), userConn.close()]);
+      const closeTasks: Promise<void>[] = [];
+      if (authConn) closeTasks.push(authConn.close());
+      if (userConn) closeTasks.push(userConn.close());
+      if (closeTasks.length > 0) {
+        await Promise.all(closeTasks);
+      }
     }
   }
 

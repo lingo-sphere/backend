@@ -1,7 +1,4 @@
-/**
- * @file permission-gateway.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ permission-gateway
- */
+// Controller tiếp nhận và xử lý các tuyến API HTTP quản lý quyền hạn hệ thống.
 
 import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
@@ -13,32 +10,48 @@ export class PermissionGatewayController {
 
   @ResponseMessage('Tạo quyền mới thành công')
   @Post()
-  async createPermission(@Body() body: Record<string, unknown>, @Headers() headers: Record<string, unknown>) {
-    return this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/permissions', body, headers as any);
+  async createPermission(
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ) {
+    return this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/permissions', body, headers);
   }
 
   @ResponseMessage('Lấy danh sách quyền thành công')
   @Get()
-  async getAllPermissions(@Query() query: Record<string, string>, @Headers() headers: Record<string, unknown>) {
+  async getAllPermissions(
+    @Query() query: Record<string, string>,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ) {
     const queryString = new URLSearchParams(query).toString();
-    return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/permissions${queryString ? '?' + queryString : ''}`, undefined, headers as any);
+    return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/permissions${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
 
   @ResponseMessage('Lấy chi tiết quyền thành công')
   @Get(':id')
-  async getPermissionById(@Param('id') id: string, @Headers() headers: Record<string, unknown>) {
-    return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/permissions/${id}`, undefined, headers as any);
+  async getPermissionById(
+    @Param('id') id: string,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ) {
+    return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/permissions/${id}`, undefined, headers);
   }
 
   @ResponseMessage('Cập nhật quyền thành công')
   @Put(':id')
-  async updatePermission(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: Record<string, unknown>) {
-    return this.apiGatewayService.forwardRequest('auth', 'POST', `/auth/permissions/${id}/update`, body, headers as any);
+  async updatePermission(
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ) {
+    return this.apiGatewayService.forwardRequest('auth', 'POST', `/auth/permissions/${id}/update`, body, headers);
   }
 
   @ResponseMessage('Xóa quyền thành công')
   @Delete(':id')
-  async deletePermission(@Param('id') id: string, @Headers() headers: Record<string, unknown>) {
-    return this.apiGatewayService.forwardRequest('auth', 'POST', `/auth/permissions/${id}/delete`, undefined, headers as any);
+  async deletePermission(
+    @Param('id') id: string,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ) {
+    return this.apiGatewayService.forwardRequest('auth', 'POST', `/auth/permissions/${id}/delete`, undefined, headers);
   }
 }

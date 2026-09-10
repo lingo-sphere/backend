@@ -2,7 +2,9 @@
 
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { HttpService } from '@nestjs/axios';
 import { InjectModel } from '@nestjs/mongoose';
+import { firstValueFrom } from 'rxjs';
 import { NotificationCategory } from '@apps/notification-service/src/schemas/notification.schema';
 import { NotificationTemplate, NotificationTemplateModel } from '@apps/notification-service/src/schemas/notification-template.schema';
 import { NotificationCampaign, NotificationCampaignModel } from '@apps/notification-service/src/schemas/notification-campaign.schema';
@@ -35,6 +37,7 @@ export class NotificationCampaignService {
     private readonly rabbitMQService: RabbitMQService,
     private readonly discoveryClientService: DiscoveryClientService,
     private readonly configService: ConfigService,
+    private readonly httpService: HttpService,
   ) {}
 
   async createTemplate(dto: CreateNotificationTemplateDto, adminId?: string) {
@@ -112,13 +115,13 @@ export class NotificationCampaignService {
         userPort = discoveredUser.port;
       }
 
-      const response = await fetch(`http://${userHost}:${userPort}/users/admin/users?limit=500`);
-      if (response.ok) {
-        const body = (await response.json()) as { data?: { result?: RemoteLearnerUser[]; items?: RemoteLearnerUser[] }; result?: RemoteLearnerUser[]; items?: RemoteLearnerUser[] };
-        const rawItems = body?.data?.result || body?.result || body?.data?.items || body?.items || [];
-        if (Array.isArray(rawItems)) {
-          learners = rawItems;
-        }
+      const res = await firstValueFrom(
+        this.httpService.get<{ meta: unknown; result: RemoteLearnerUser[] }>(
+          `http://${userHost}:${userPort}/users/admin/users?limit=100`,
+        ),
+      );
+      if (Array.isArray(res.data?.result)) {
+        learners = res.data.result;
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Lỗi không xác định';

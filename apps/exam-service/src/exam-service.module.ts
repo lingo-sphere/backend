@@ -1,7 +1,4 @@
-/**
- * @file exam-service.module.ts
- * @description Module cấu hình các thành phần (controllers, providers) cho exam-service
- */
+// Module cấu hình các thành phần controllers, providers và schemas cho exam-service.
 
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -123,7 +120,6 @@ import {
     ExamProfileService,
     ExamAnalyticsService,
     ExamServiceService,
-    ConfigService,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'exam'),

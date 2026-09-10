@@ -87,7 +87,6 @@ import { UserDailyJournal, UserDailyJournalSchema } from '@apps/practice-service
     SpeakingPracticeService,
     WritingPracticeService,
     DailyJournalService,
-    ConfigService,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'practice'),

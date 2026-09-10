@@ -69,7 +69,6 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
     MediaPronunciationService,
     MediaCollectionService,
     VideoTranscoderService,
-    ConfigService,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'media'),

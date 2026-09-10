@@ -1,7 +1,4 @@
-/**
- * @file ai-service.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ ai-service
- */
+// Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ AI gia sư và đánh giá học tập.
 
 import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { AiServiceService } from '@apps/ai-service/src/ai-service.service';
@@ -52,7 +49,7 @@ export class AiServiceController {
   }
 
   @Post('chat')
-  async chatWithAi(@Body() body: { message?: string; prompt?: string; history?: any[]; user_id?: string }) {
+  async chatWithAi(@Body() body: { message?: string; prompt?: string; history?: Array<{ role: string; content: string }>; user_id?: string }) {
     const promptText = body.message ? body.message : (body.prompt ? body.prompt : '');
     const result = await this.aiServiceService.chat(promptText, body.history, body.user_id);
     return {
@@ -60,14 +57,14 @@ export class AiServiceController {
       model: result.model,
       tokens_used: result.tokens_used,
       processing_time_ms: result.processing_time_ms,
-      quota: (result as any).quota,
+      quota: result.quota,
     };
   }
 
   @Post('chat/:userId')
   async chatWithAiUser(
     @Param('userId') userId: string,
-    @Body() body: { message?: string; prompt?: string; history?: any[] },
+    @Body() body: { message?: string; prompt?: string; history?: Array<{ role: string; content: string }> },
   ) {
     const promptText = body.message ? body.message : (body.prompt ? body.prompt : '');
     const result = await this.aiServiceService.chat(promptText, body.history, userId);
@@ -76,7 +73,7 @@ export class AiServiceController {
       model: result.model,
       tokens_used: result.tokens_used,
       processing_time_ms: result.processing_time_ms,
-      quota: (result as any).quota,
+      quota: result.quota,
     };
   }
 

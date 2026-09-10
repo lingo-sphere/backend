@@ -77,7 +77,6 @@ import { UserLearningSetting, UserLearningSettingSchema } from '@apps/vocabulary
     GrammarService,
     FlashcardService,
     VocabStudyService,
-    ConfigService,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'vocabulary'),

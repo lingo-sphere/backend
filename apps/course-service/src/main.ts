@@ -4,18 +4,30 @@
  */
 
 import { NestFactory } from '@nestjs/core';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CourseServiceModule } from '@apps/course-service/src/course-service.module';
 import { COURSE_SERVICE_ENV, validateEnv } from '@libs/config/src/env.validator';
+import { AllExceptionsFilter } from '@libs/common/src';
 
 async function bootstrap() {
   validateEnv(COURSE_SERVICE_ENV);
 
   const app = await NestFactory.create(CourseServiceModule);
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      transform: true,
+      forbidNonWhitelisted: false,
+    }),
+  );
+  app.useGlobalFilters(new AllExceptionsFilter());
+
   const config = app.get(ConfigService);
   const port = config.getOrThrow<number>('course.port');
   const host = config.getOrThrow<string>('course.host');
   await app.listen(port, host);
-  console.log(`course-service running on http://${host}:${port}`);
+  const logger = new Logger('Bootstrap');
+  logger.log(`course-service running on http://${host}:${port}`);
 }
 bootstrap();

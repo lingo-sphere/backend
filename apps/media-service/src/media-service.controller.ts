@@ -1,7 +1,4 @@
-/**
- * @file media-service.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ media-service
- */
+// Controller tiếp nhận và xử lý các tuyến API HTTP quản lý media, upload và stream tệp tin.
 
 import {
   Body,
@@ -36,7 +33,8 @@ export class MediaServiceController {
 
   @Get('stream/*')
   async streamMedia(@Req() req: Request, @Res() res: Response) {
-    const storageKey = (req.params as any)[0] || (req.params as any)['*'] || '';
+    const params = req.params as Record<string, string | undefined>;
+    const storageKey = params['0'] || params['*'] || '';
     return this.mediaServiceService.streamMedia(storageKey, req, res);
   }
 

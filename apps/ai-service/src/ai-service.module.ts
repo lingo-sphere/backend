@@ -133,7 +133,6 @@ import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learn
     AiTranslationService,
     AiChatService,
     AiLearningProfileService,
-    ConfigService,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'ai'),

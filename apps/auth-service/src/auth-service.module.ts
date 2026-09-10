@@ -1,7 +1,4 @@
-/**
- * @file auth-service.module.ts
- * @description Module cấu hình các thành phần (controllers, providers) cho auth-service
- */
+// Module cấu hình các thành phần controllers, providers và chiến lược xác thực cho auth-service.
 
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -73,7 +70,6 @@ import { Permission, PermissionSchema } from '@apps/auth-service/src/schemas/per
     OtpService,
     PasswordService,
     AuditService,
-    ConfigService,
     LocalStrategy,
     JwtStrategy,
     LocalAuthGuard,

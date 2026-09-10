@@ -6,7 +6,7 @@
 import { NestFactory, Reflector } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import { join } from 'path';
@@ -61,8 +61,8 @@ async function bootstrap() {
 
   const port = config.getOrThrow<number>('gateway.port');
   const host = config.getOrThrow<string>('gateway.host');
-  await app.listen(port, host);
-  console.log(`🚀 API Gateway running on http://${host}:${port}`);
-  console.log(`📖 Swagger API Docs available at http://${host}:${port}/api/docs`);
+  const logger = new Logger('Bootstrap');
+  logger.log(`🚀 API Gateway running on http://${host}:${port}`);
+  logger.log(`📖 Swagger API Docs available at http://${host}:${port}/api/docs`);
 }
 bootstrap();

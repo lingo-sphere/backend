@@ -61,7 +61,6 @@ import { UserRoadmapProgress, UserRoadmapProgressSchema } from '@apps/progress-s
     SkillSubmissionService,
     RoadmapProgressService,
     ProgressAnalyticsService,
-    ConfigService,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'progress'),

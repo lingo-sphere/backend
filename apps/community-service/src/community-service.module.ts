@@ -1,7 +1,4 @@
-/**
- * @file community-service.module.ts
- * @description Module cấu hình các thành phần (controllers, providers) cho community-service
- */
+// Module cấu hình các thành phần controllers, schemas và domain services cho community-service.
 
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -30,7 +27,6 @@ import { DiscoveryClientService } from '@libs/config/src';
   controllers: [CommunityServiceController],
   providers: [
     CommunityServiceService,
-    ConfigService,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'community'),

@@ -1,7 +1,4 @@
-/**
- * @file course-service.module.ts
- * @description Module cấu hình các thành phần (controllers, providers) cho course-service
- */
+// Module cấu hình các thành phần controllers, providers và schemas cho course-service.
 
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -78,7 +75,6 @@ import { LearningRoadmap, LearningRoadmapSchema } from '@apps/course-service/src
     CourseQnAService,
     RoadmapService,
     CourseServiceService,
-    ConfigService,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'course'),

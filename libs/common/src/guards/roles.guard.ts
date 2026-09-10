@@ -1,9 +1,6 @@
-/**
- * @file roles.guard.ts
- * @description Guard bảo vệ định tuyến và kiểm tra quyền truy cập API
- */
+// Guard bảo vệ định tuyến và kiểm tra quyền truy cập API theo vai trò và quyền hạn RBAC.
 
-import { Injectable, CanActivate, ExecutionContext, ForbiddenException, Optional } from '@nestjs/common';
+import { Injectable, CanActivate, ExecutionContext, ForbiddenException, Logger, Optional } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
@@ -11,6 +8,14 @@ import { firstValueFrom } from 'rxjs';
 import { IS_PUBLIC_KEY, ROLES_KEY, UserRole } from '@libs/common/src/decorators/customize.decorator';
 import { RedisService } from '@libs/common/src/redis/redis.service';
 import { DiscoveryClientService } from '@libs/config/src';
+
+export interface RolePermissionItem {
+  _id?: string;
+  method: string;
+  api_path: string;
+  module?: string;
+  name?: string;
+}
 
 const PERMITTED_PREFIXES = [
   '/auth',
@@ -51,6 +56,8 @@ function isPermittedByDefault(path?: string): boolean {
 
 @Injectable()
 export class RolesGuard implements CanActivate {
+  private readonly logger = new Logger(RolesGuard.name);
+
   constructor(
     private reflector: Reflector,
     @Optional() private redisService?: RedisService,
@@ -144,16 +151,15 @@ export class RolesGuard implements CanActivate {
 
             if (authBaseUrl) {
               const res = await firstValueFrom(
-                this.httpService.get<any>(
+                this.httpService.get<RolePermissionItem[]>(
                   `${authBaseUrl}/auth/roles/${encodeURIComponent(roleKey)}/permissions`,
                 ),
               );
-              const raw = res?.data?.data !== undefined ? res.data.data : res?.data;
-              permissions = Array.isArray(raw) ? raw : [];
+              permissions = Array.isArray(res.data) ? res.data : [];
               await this.redisService.set(cacheKey, JSON.stringify(permissions), 3600);
             }
           } catch (err) {
-            console.error(`[RolesGuard] Error loading permissions for role [${roleKey}]:`, err);
+            this.logger.error(`Error loading permissions for role [${roleKey}]: ${err instanceof Error ? err.message : 'Unknown error'}`);
             permissions = [];
           }
         }

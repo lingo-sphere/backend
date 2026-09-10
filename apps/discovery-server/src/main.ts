@@ -4,6 +4,7 @@
  */
 
 import { NestFactory } from '@nestjs/core';
+import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DiscoveryServerModule } from '@apps/discovery-server/src/discovery-server.module';
 import { DISCOVERY_SERVER_ENV, validateEnv } from '@libs/config/src/env.validator';
@@ -16,6 +17,7 @@ async function bootstrap() {
   const port = config.getOrThrow<number>('discovery.port');
   const host = config.getOrThrow<string>('discovery.host');
   await app.listen(port, host);
-  console.log(`discovery-server running on http://${host}:${port}`);
+  const logger = new Logger('Bootstrap');
+  logger.log(`discovery-server running on http://${host}:${port}`);
 }
 bootstrap();

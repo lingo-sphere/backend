@@ -1,10 +1,7 @@
-/**
- * @file validate-object-id.decorator.ts
- * @description Decorator tùy biến hỗ trợ trích xuất dữ liệu yêu cầu hoặc metadata
- */
+// Decorator kiểm tra tính hợp lệ của tham số ID thực thể trong phương thức dịch vụ.
 
 import { BadRequestException } from '@nestjs/common';
-import { Types } from 'mongoose';
+import { isValidEntityId } from '@libs/common/src/pipes/parse-object-id.pipe';
 
 export function ValidateObjectId(...paramIndices: number[]): MethodDecorator {
   return function <T>(
@@ -16,40 +13,21 @@ export function ValidateObjectId(...paramIndices: number[]): MethodDecorator {
 
     if (typeof originalMethod !== 'function') return descriptor;
 
-    descriptor.value = function (this: unknown, ...args: unknown[]) {
-      const indicesToValidate =
-        paramIndices.length > 0
-          ? paramIndices
-          : [0];
+    const indicesToValidate = paramIndices.length > 0 ? paramIndices : [0];
 
+    const wrapped = function (this: unknown, ...args: unknown[]) {
       for (const index of indicesToValidate) {
         const paramValue = args[index];
         if (typeof paramValue === 'string' && paramValue.length > 0) {
-          const isBusinessId =
-            paramValue.startsWith('usr_') ||
-            paramValue.startsWith('exam_') ||
-            paramValue.startsWith('course_') ||
-            paramValue.startsWith('ch_') ||
-            paramValue.startsWith('ch-') ||
-            paramValue.startsWith('les_') ||
-            paramValue.startsWith('les-') ||
-            paramValue.startsWith('deck_') ||
-            paramValue.startsWith('sub_') ||
-            paramValue.startsWith('pkg_') ||
-            paramValue.startsWith('att_') ||
-            paramValue.startsWith('test_') ||
-            paramValue.includes('-') ||
-            paramValue.includes('_');
-          const isValidObjectId = Types.ObjectId.isValid(paramValue);
-
-          if (!isBusinessId && !isValidObjectId) {
+          if (!isValidEntityId(paramValue)) {
             throw new BadRequestException(`ID không hợp lệ: ${paramValue}`);
           }
         }
       }
-      return originalMethod.apply(this, args);
-    } as unknown as T;
+      return (originalMethod as (...a: unknown[]) => unknown).apply(this, args);
+    };
 
+    descriptor.value = wrapped as unknown as T;
     return descriptor;
   };
 }
