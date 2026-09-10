@@ -18,6 +18,7 @@ import { NotificationGatewayController } from '@apps/api-gateway/src/controllers
 import { AiGatewayController } from '@apps/api-gateway/src/controllers/ai-gateway.controller';
 import { PracticeGatewayController } from '@apps/api-gateway/src/controllers/practice-gateway.controller';
 import { VocabularyGatewayController } from '@apps/api-gateway/src/controllers/vocabulary-gateway.controller';
+import { CommunityGatewayController } from '@apps/api-gateway/src/controllers/community-gateway.controller';
 import { RoleGatewayController } from '@apps/api-gateway/src/controllers/role-gateway.controller';
 import { PermissionGatewayController } from '@apps/api-gateway/src/controllers/permission-gateway.controller';
 
@@ -74,6 +75,7 @@ import {
     AiGatewayController,
     PracticeGatewayController,
     VocabularyGatewayController,
+    CommunityGatewayController,
     RoleGatewayController,
     PermissionGatewayController,
   ],

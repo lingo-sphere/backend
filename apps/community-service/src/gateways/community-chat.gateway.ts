@@ -1,0 +1,432 @@
+// WebSocket Gateway tiếp nhận và điều phối luồng giao tiếp thời gian thực cho phòng chat cộng đồng.
+import {
+  ConnectedSocket,
+  MessageBody,
+  OnGatewayConnection,
+  OnGatewayDisconnect,
+  SubscribeMessage,
+  WebSocketGateway,
+  WebSocketServer,
+} from '@nestjs/websockets';
+import { Logger } from '@nestjs/common';
+import { Server, Socket } from 'socket.io';
+import { JwtService } from '@nestjs/jwt';
+import { ConfigService } from '@nestjs/config';
+import { CommunityMemberService } from '@apps/community-service/src/services/community-member.service';
+import { ChatMessageService, ChatSenderContext } from '@apps/community-service/src/services/chat-message.service';
+import { ChatRoomService } from '@apps/community-service/src/services/chat-room.service';
+import { SendMessageDto } from '@apps/community-service/src/dto/send-message.dto';
+import { RedisService } from '@libs/common/src';
+
+interface SocketUserContext {
+  user_id: string;
+  user_name: string;
+  user_avatar?: string;
+  role: string;
+  badge: string;
+  level: number;
+}
+
+@WebSocketGateway({
+  cors: {
+    origin: '*',
+    credentials: true,
+  },
+  namespace: '/',
+})
+export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
+  @WebSocketServer()
+  server: Server;
+
+  private readonly logger = new Logger(CommunityChatGateway.name);
+  private readonly userSockets = new Map<string, Set<string>>();
+
+  constructor(
+    private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
+    private readonly memberService: CommunityMemberService,
+    private readonly chatMessageService: ChatMessageService,
+    private readonly chatRoomService: ChatRoomService,
+    private readonly redisService: RedisService,
+  ) {}
+
+  async handleConnection(client: Socket) {
+    try {
+      const rawToken =
+        client.handshake.auth?.token ||
+        (client.handshake.headers?.authorization ? client.handshake.headers.authorization.replace('Bearer ', '') : undefined);
+
+      if (!rawToken) {
+        client.emit('auth:error', { message: 'Thiếu mã xác thực phiên đăng nhập' });
+        client.disconnect();
+        return;
+      }
+
+      const secret = this.configService.getOrThrow<string>('jwt.accessSecret');
+      const payload = await this.jwtService.verifyAsync<{
+        sub: string;
+        user_id: string;
+        email: string;
+        role: string;
+        name?: string;
+        full_name?: string;
+        avatar?: string;
+        avatar_url?: string;
+      }>(rawToken, { secret });
+
+      const userId = payload.user_id || payload.sub;
+      const userName = payload.name || payload.full_name || payload.email.split('@')[0];
+      const userAvatar = payload.avatar || payload.avatar_url;
+
+      const eligibility = await this.memberService.checkEligibility(userId, payload.role, userName, userAvatar);
+
+      if (!eligibility.is_eligible) {
+        client.emit('auth:forbidden', eligibility);
+        client.disconnect();
+        return;
+      }
+
+      const userContext: SocketUserContext = {
+        user_id: userId,
+        user_name: eligibility.member?.user_name || userName,
+        user_avatar: eligibility.member?.user_avatar || userAvatar,
+        role: eligibility.member?.role || 'MEMBER',
+        badge: eligibility.member?.badge || 'LEARNER',
+        level: eligibility.member?.level || eligibility.level || 1,
+      };
+
+      client.data.user = userContext;
+
+      if (!this.userSockets.has(userId)) {
+        this.userSockets.set(userId, new Set());
+      }
+      this.userSockets.get(userId)?.add(client.id);
+
+      await client.join('general-lounge');
+
+      this.server.to('general-lounge').emit('presence:online_count', {
+        online_count: this.userSockets.size,
+      });
+    } catch {
+      client.emit('auth:error', { message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn' });
+      client.disconnect();
+    }
+  }
+
+  async handleDisconnect(client: Socket) {
+    const user = client.data?.user as SocketUserContext | undefined;
+    if (user && user.user_id) {
+      const socketSet = this.userSockets.get(user.user_id);
+      if (socketSet) {
+        socketSet.delete(client.id);
+        if (socketSet.size === 0) {
+          this.userSockets.delete(user.user_id);
+        }
+      }
+      this.server.to('general-lounge').emit('presence:online_count', {
+        online_count: this.userSockets.size,
+      });
+    }
+  }
+
+  @SubscribeMessage('send_message')
+  async handleSendMessage(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() payload: SendMessageDto,
+  ) {
+    const user = client.data?.user as SocketUserContext | undefined;
+    if (!user) {
+      client.emit('error', { message: 'Vui lòng xác thực trước khi gửi tin nhắn' });
+      return;
+    }
+
+    const room = await this.chatRoomService.getOrCreateGeneralRoom();
+    const member = await this.memberService.getMember(user.user_id);
+
+    if (member?.is_banned) {
+      client.emit('error', { message: 'Tài khoản của bạn đã bị cấm tham gia cộng đồng' });
+      client.disconnect();
+      return;
+    }
+
+    if (member?.muted_until && new Date(member.muted_until) > new Date()) {
+      client.emit('error', {
+        message: 'Bạn đang bị cấm phát ngôn trong phòng chat',
+        muted_until: member.muted_until,
+      });
+      return;
+    }
+
+    const isPrivileged = user.role === 'ADMIN' || user.role === 'MODERATOR';
+
+    if (!room.is_chat_enabled && !isPrivileged) {
+      client.emit('error', { message: 'Phòng chat hiện đang tạm thời bị khóa bởi quản trị viên' });
+      return;
+    }
+
+    if (!isPrivileged && room.slow_mode_seconds > 0) {
+      const slowKey = `slow_mode:general-lounge:${user.user_id}`;
+      const isThrottled = await this.redisService.get<string>(slowKey);
+      if (isThrottled) {
+        client.emit('error', {
+          message: `Chế độ nhắn chậm đang bật. Vui lòng đợi ${room.slow_mode_seconds} giây giữa các tin nhắn.`,
+        });
+        return;
+      }
+      await this.redisService.set(slowKey, '1', room.slow_mode_seconds);
+    }
+
+    const senderContext: ChatSenderContext = {
+      user_id: user.user_id,
+      sender_name: user.user_name,
+      sender_avatar: user.user_avatar,
+      sender_role: user.role,
+      sender_badge: user.badge,
+      sender_level: user.level || 1,
+    };
+
+    const savedMessage = await this.chatMessageService.createMessage('general-lounge', senderContext, payload);
+
+    this.server.to('general-lounge').emit('message:new', savedMessage);
+  }
+
+  @SubscribeMessage('delete_message')
+  async handleDeleteMessage(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { message_id: string },
+  ) {
+    const user = client.data?.user as SocketUserContext | undefined;
+    if (!user || !data?.message_id) return;
+
+    const member = await this.memberService.getMember(user.user_id);
+    const canDelete =
+      user.role === 'ADMIN' ||
+      (user.role === 'MODERATOR' && member?.moderator_permissions?.can_delete_messages);
+
+    try {
+      const deleted = await this.chatMessageService.deleteMessage(data.message_id, user.user_id, Boolean(canDelete));
+      this.server.to('general-lounge').emit('message:deleted', {
+        message_id: deleted._id,
+        deleted_by: user.user_id,
+      });
+    } catch (err: unknown) {
+      client.emit('error', { message: (err as Error).message });
+    }
+  }
+
+  @SubscribeMessage('pin_message')
+  async handlePinMessage(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { message_id: string },
+  ) {
+    const user = client.data?.user as SocketUserContext | undefined;
+    if (!user || !data?.message_id) return;
+
+    const member = await this.memberService.getMember(user.user_id);
+    const canPin =
+      user.role === 'ADMIN' ||
+      (user.role === 'MODERATOR' && member?.moderator_permissions?.can_pin_messages);
+
+    if (!canPin) {
+      client.emit('error', { message: 'Bạn không có quyền ghim tin nhắn' });
+      return;
+    }
+
+    try {
+      await this.chatMessageService.setPinnedStatus(data.message_id, true);
+      const room = await this.chatRoomService.pinMessage(data.message_id);
+      this.server.to('general-lounge').emit('message:pinned', {
+        message_id: data.message_id,
+        pinned_message_ids: room.pinned_message_ids,
+      });
+    } catch (err: unknown) {
+      client.emit('error', { message: (err as Error).message });
+    }
+  }
+
+  @SubscribeMessage('unpin_message')
+  async handleUnpinMessage(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { message_id: string },
+  ) {
+    const user = client.data?.user as SocketUserContext | undefined;
+    if (!user || !data?.message_id) return;
+
+    const member = await this.memberService.getMember(user.user_id);
+    const canPin =
+      user.role === 'ADMIN' ||
+      (user.role === 'MODERATOR' && member?.moderator_permissions?.can_pin_messages);
+
+    if (!canPin) {
+      client.emit('error', { message: 'Bạn không có quyền bỏ ghim tin nhắn' });
+      return;
+    }
+
+    try {
+      await this.chatMessageService.setPinnedStatus(data.message_id, false);
+      const room = await this.chatRoomService.unpinMessage(data.message_id);
+      this.server.to('general-lounge').emit('message:unpinned', {
+        message_id: data.message_id,
+        pinned_message_ids: room.pinned_message_ids,
+      });
+    } catch (err: unknown) {
+      client.emit('error', { message: (err as Error).message });
+    }
+  }
+
+  @SubscribeMessage('toggle_room_chat')
+  async handleToggleRoomChat(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { is_chat_enabled: boolean },
+  ) {
+    const user = client.data?.user as SocketUserContext | undefined;
+    if (!user) return;
+
+    const member = await this.memberService.getMember(user.user_id);
+    const canToggle =
+      user.role === 'ADMIN' ||
+      (user.role === 'MODERATOR' && member?.moderator_permissions?.can_toggle_room_chat);
+
+    if (!canToggle) {
+      client.emit('error', { message: 'Bạn không có quyền bật/tắt chat phòng' });
+      return;
+    }
+
+    const updatedRoom = await this.chatRoomService.updateRoomSettings({
+      is_chat_enabled: Boolean(data.is_chat_enabled),
+    });
+
+    this.server.to('general-lounge').emit('room:setting_updated', updatedRoom);
+  }
+
+  @SubscribeMessage('mute_member')
+  async handleMuteMember(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { target_user_id: string; duration_minutes: number; reason?: string },
+  ) {
+    const user = client.data?.user as SocketUserContext | undefined;
+    if (!user || !data?.target_user_id) return;
+
+    const member = await this.memberService.getMember(user.user_id);
+    const canMute =
+      user.role === 'ADMIN' ||
+      (user.role === 'MODERATOR' && member?.moderator_permissions?.can_mute_members);
+
+    if (!canMute) {
+      client.emit('error', { message: 'Bạn không có quyền cấm phát ngôn thành viên' });
+      return;
+    }
+
+    try {
+      const updated = await this.memberService.muteMember(data.target_user_id, data.duration_minutes, data.reason, user.user_id);
+      this.server.to('general-lounge').emit('member:muted', {
+        target_user_id: data.target_user_id,
+        muted_until: updated.muted_until,
+      });
+    } catch (err: unknown) {
+      client.emit('error', { message: (err as Error).message });
+    }
+  }
+
+  @SubscribeMessage('kick_member')
+  async handleKickMember(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { target_user_id: string; cooldown_minutes?: number; reason?: string },
+  ) {
+    const user = client.data?.user as SocketUserContext | undefined;
+    if (!user || !data?.target_user_id) return;
+
+    const member = await this.memberService.getMember(user.user_id);
+    const canKick =
+      user.role === 'ADMIN' ||
+      (user.role === 'MODERATOR' && member?.moderator_permissions?.can_kick_members);
+
+    if (!canKick) {
+      client.emit('error', { message: 'Bạn không có quyền đuổi thành viên' });
+      return;
+    }
+
+    try {
+      const cooldown = data.cooldown_minutes || 15;
+      const updated = await this.memberService.kickMember(data.target_user_id, cooldown, data.reason, user.user_id);
+
+      const targetSockets = this.userSockets.get(data.target_user_id);
+      if (targetSockets) {
+        for (const sid of targetSockets) {
+          const s = this.server.sockets.sockets.get(sid);
+          if (s) {
+            s.emit('member:kicked', {
+              message: 'Bạn đã bị đuổi khỏi phòng chat do vi phạm quy tắc',
+              kicked_cooldown_until: updated.kicked_cooldown_until,
+            });
+            s.disconnect();
+          }
+        }
+      }
+
+      this.server.to('general-lounge').emit('member:kicked_announcement', {
+        target_user_id: data.target_user_id,
+      });
+    } catch (err: unknown) {
+      client.emit('error', { message: (err as Error).message });
+    }
+  }
+
+  @SubscribeMessage('ban_member')
+  async handleBanMember(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { target_user_id: string; reason: string },
+  ) {
+    const user = client.data?.user as SocketUserContext | undefined;
+    if (!user || !data?.target_user_id || !data?.reason) return;
+
+    const member = await this.memberService.getMember(user.user_id);
+    const canBan =
+      user.role === 'ADMIN' ||
+      (user.role === 'MODERATOR' && member?.moderator_permissions?.can_ban_members);
+
+    if (!canBan) {
+      client.emit('error', { message: 'Bạn không có quyền cấm vĩnh viễn thành viên' });
+      return;
+    }
+
+    try {
+      await this.memberService.banMember(data.target_user_id, data.reason, user.user_id);
+
+      const targetSockets = this.userSockets.get(data.target_user_id);
+      if (targetSockets) {
+        for (const sid of targetSockets) {
+          const s = this.server.sockets.sockets.get(sid);
+          if (s) {
+            s.emit('member:banned', {
+              message: 'Bạn đã bị cấm tham gia cộng đồng LingoSphere vĩnh viễn',
+              reason: data.reason,
+            });
+            s.disconnect();
+          }
+        }
+      }
+
+      this.server.to('general-lounge').emit('member:banned_announcement', {
+        target_user_id: data.target_user_id,
+      });
+    } catch (err: unknown) {
+      client.emit('error', { message: (err as Error).message });
+    }
+  }
+
+  @SubscribeMessage('typing')
+  handleTyping(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { is_typing: boolean },
+  ) {
+    const user = client.data?.user as SocketUserContext | undefined;
+    if (!user) return;
+
+    client.to('general-lounge').emit('member:typing', {
+      user_id: user.user_id,
+      user_name: user.user_name,
+      is_typing: Boolean(data.is_typing),
+    });
+  }
+}

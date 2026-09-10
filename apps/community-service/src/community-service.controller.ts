@@ -1,17 +1,176 @@
-/**
- * @file community-service.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ community-service
- */
+// Controller tiếp nhận và điều phối các yêu cầu REST API cho dịch vụ cộng đồng.
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  Param,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
+import { IncomingHttpHeaders } from 'http';
+import { CommunityMemberService } from '@apps/community-service/src/services/community-member.service';
+import { ChatMessageService } from '@apps/community-service/src/services/chat-message.service';
+import { ChatRoomService } from '@apps/community-service/src/services/chat-room.service';
+import { CommunityChatGateway } from '@apps/community-service/src/gateways/community-chat.gateway';
+import { UpdateRoomSettingDto } from '@apps/community-service/src/dto/update-room-setting.dto';
+import { SetModeratorDto } from '@apps/community-service/src/dto/manage-moderator.dto';
+import { BanMemberDto } from '@apps/community-service/src/dto/moderation-actions.dto';
+import { ResponseMessage, User, IUser } from '@libs/common/src';
 
-import { Controller, Get } from '@nestjs/common';
-import { CommunityServiceService } from '@apps/community-service/src/community-service.service';
-
-@Controller()
+@Controller('community')
 export class CommunityServiceController {
-  constructor(private readonly communityServiceService: CommunityServiceService) {}
+  constructor(
+    private readonly memberService: CommunityMemberService,
+    private readonly messageService: ChatMessageService,
+    private readonly roomService: ChatRoomService,
+    private readonly chatGateway: CommunityChatGateway,
+  ) {}
 
-  @Get()
-  getHello(): string {
-    return this.communityServiceService.getHello();
+  @Get('eligibility')
+  @ResponseMessage('Kiểm tra quyền gia nhập cộng đồng thành công')
+  async checkEligibility(
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const userName = (headers['x-user-name'] as string) || (headers['x-user-email'] as string)?.split('@')[0] || 'Học viên';
+    const userAvatar = headers['x-user-avatar'] as string | undefined;
+    return this.memberService.checkEligibility(user.user_id, user.role, userName, userAvatar);
+  }
+
+  @Get('room')
+  @ResponseMessage('Lấy thông tin phòng chat thành công')
+  async getRoom() {
+    return this.roomService.getOrCreateGeneralRoom();
+  }
+
+  @Put('room/settings')
+  @ResponseMessage('Cập nhật cài đặt phòng chat thành công')
+  async updateRoomSettings(@Body() dto: UpdateRoomSettingDto) {
+    const updated = await this.roomService.updateRoomSettings(dto);
+    if (this.chatGateway.server) {
+      this.chatGateway.server.to('general-lounge').emit('room:setting_updated', updated);
+    }
+    return updated;
+  }
+
+  @Get('messages')
+  @ResponseMessage('Lấy danh sách tin nhắn thành công')
+  async getMessages(
+    @Query('limit') limit?: string,
+    @Query('before_id') beforeId?: string,
+    @Query('order') order?: 'asc' | 'desc',
+  ) {
+    const parsedLimit = limit ? parseInt(limit, 10) : 50;
+    return this.messageService.getMessages('general-lounge', parsedLimit, beforeId, order);
+  }
+
+  @Get('messages/pinned')
+  @ResponseMessage('Lấy danh sách tin nhắn ghim thành công')
+  async getPinnedMessages() {
+    return this.messageService.getPinnedMessages('general-lounge');
+  }
+
+  @Delete('messages/:id')
+  @ResponseMessage('Xóa tin nhắn thành công')
+  async deleteMessage(
+    @Param('id') id: string,
+    @User() user: IUser,
+  ) {
+    const deleted = await this.messageService.deleteMessage(id, user?.user_id || 'admin', true);
+    if (this.chatGateway.server) {
+      this.chatGateway.server.to('general-lounge').emit('message:deleted', {
+        message_id: id,
+        deleted_by: user?.user_id || 'admin',
+      });
+    }
+    return deleted;
+  }
+
+  @Post('messages/:id/pin')
+  @ResponseMessage('Ghim tin nhắn thành công')
+  async pinMessage(@Param('id') id: string) {
+    const updated = await this.messageService.setPinnedStatus(id, true);
+    const room = await this.roomService.pinMessage(id);
+    if (this.chatGateway.server) {
+      this.chatGateway.server.to('general-lounge').emit('message:pinned', {
+        message_id: id,
+        pinned_message_ids: room.pinned_message_ids,
+      });
+    }
+    return updated;
+  }
+
+  @Post('messages/:id/unpin')
+  @ResponseMessage('Bỏ ghim tin nhắn thành công')
+  async unpinMessage(@Param('id') id: string) {
+    const updated = await this.messageService.setPinnedStatus(id, false);
+    const room = await this.roomService.unpinMessage(id);
+    if (this.chatGateway.server) {
+      this.chatGateway.server.to('general-lounge').emit('message:unpinned', {
+        message_id: id,
+        pinned_message_ids: room.pinned_message_ids,
+      });
+    }
+    return updated;
+  }
+
+  @Post('moderators')
+  @ResponseMessage('Bổ nhiệm phó nhóm thành công')
+  async setModerator(@Body() dto: SetModeratorDto) {
+    return this.memberService.setModerator(dto);
+  }
+
+  @Delete('moderators/:userId')
+  @ResponseMessage('Tước quyền phó nhóm thành công')
+  async removeModerator(@Param('userId') userId: string) {
+    return this.memberService.removeModerator(userId);
+  }
+
+  @Get('moderators')
+  @ResponseMessage('Lấy danh sách phó nhóm thành công')
+  async getModerators() {
+    return this.memberService.getAllModerators();
+  }
+
+  @Get('banned-members')
+  @ResponseMessage('Lấy danh sách thành viên bị cấm/phạt thành công')
+  async getBannedMembers() {
+    return this.memberService.getBannedAndMutedMembers();
+  }
+
+  @Post('ban')
+  @ResponseMessage('Cấm học viên tham gia phòng chat thành công')
+  async banMember(
+    @Body() dto: BanMemberDto,
+    @User() user: IUser,
+  ) {
+    const banned = await this.memberService.banMember(
+      dto.target_user_id,
+      dto.reason,
+      user?.user_id || 'admin',
+      dto.user_name,
+      dto.user_avatar,
+    );
+    if (this.chatGateway.server) {
+      this.chatGateway.server.to('general-lounge').emit('member:banned_announcement', {
+        target_user_id: dto.target_user_id,
+      });
+    }
+    return banned;
+  }
+
+  @Post('unban/:userId')
+  @ResponseMessage('Gỡ cấm thành viên thành công')
+  async unbanMember(@Param('userId') userId: string) {
+    return this.memberService.unbanMember(userId);
+  }
+
+  @Post('unmute/:userId')
+  @ResponseMessage('Mở khóa chat thành viên thành công')
+  async unmuteMember(@Param('userId') userId: string) {
+    return this.memberService.unmuteMember(userId);
   }
 }

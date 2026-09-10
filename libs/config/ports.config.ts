@@ -86,6 +86,9 @@ export const USER_SERVICE_CONFIG = () => ({
     url: process.env.DISCOVERY_URL,
     ttl: parseInt(process.env.DISCOVERY_TTL, 10),
   },
+  jwt: {
+    accessSecret: process.env.JWT_ACCESS_SECRET,
+  },
 });
 
 export const COURSE_SERVICE_CONFIG = () => ({
@@ -331,6 +334,9 @@ export const COMMUNITY_SERVICE_CONFIG = () => ({
   discovery: {
     url: process.env.DISCOVERY_URL,
     ttl: parseInt(process.env.DISCOVERY_TTL, 10),
+  },
+  jwt: {
+    accessSecret: process.env.JWT_ACCESS_SECRET,
   },
 });
 

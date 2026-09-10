@@ -13,6 +13,7 @@ import { join } from 'path';
 import { ApiGatewayModule } from '@apps/api-gateway/src/api-gateway.module';
 import { API_GATEWAY_ENV, validateEnv } from '@libs/config/src/env.validator';
 import { AllExceptionsFilter, BetterStackService, TransformInterceptor } from '@libs/common/src';
+import { createProxyMiddleware } from 'http-proxy-middleware';
 
 async function bootstrap() {
   validateEnv(API_GATEWAY_ENV);
@@ -30,6 +31,19 @@ async function bootstrap() {
     credentials: true,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
   });
+
+  const rawCommunityHost = config.getOrThrow<string>('community.host');
+  const communityPort = config.getOrThrow<number>('community.port');
+  const communityHost = rawCommunityHost === '0.0.0.0' ? '127.0.0.1' : rawCommunityHost;
+
+  app.use(
+    '/socket.io',
+    createProxyMiddleware({
+      target: `http://${communityHost}:${communityPort}`,
+      ws: true,
+      changeOrigin: true,
+    }),
+  );
 
   app.setBaseViewsDir([
     join(process.cwd(), 'apps', 'api-gateway', 'views'),
@@ -61,6 +75,7 @@ async function bootstrap() {
 
   const port = config.getOrThrow<number>('gateway.port');
   const host = config.getOrThrow<string>('gateway.host');
+  await app.listen(port, host);
   const logger = new Logger('Bootstrap');
   logger.log(`🚀 API Gateway running on http://${host}:${port}`);
   logger.log(`📖 Swagger API Docs available at http://${host}:${port}/api/docs`);

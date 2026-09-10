@@ -1,20 +1,31 @@
-// Module cấu hình các thành phần controllers, schemas và domain services cho community-service.
-
+// Module cấu hình các thành phần schemas, services, websocket gateway cho community-service.
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { MongooseModule } from '@nestjs/mongoose';
+import { JwtModule } from '@nestjs/jwt';
+import { HttpModule } from '@nestjs/axios';
 import { CommunityServiceController } from '@apps/community-service/src/community-service.controller';
-import { CommunityServiceService } from '@apps/community-service/src/community-service.service';
+import { ChatRoom, ChatRoomSchema } from '@apps/community-service/src/schemas/chat-room.schema';
+import { ChatMessage, ChatMessageSchema } from '@apps/community-service/src/schemas/chat-message.schema';
+import { CommunityMember, CommunityMemberSchema } from '@apps/community-service/src/schemas/community-member.schema';
+import { ChatRoomService } from '@apps/community-service/src/services/chat-room.service';
+import { ChatMessageService } from '@apps/community-service/src/services/chat-message.service';
+import { CommunityMemberService } from '@apps/community-service/src/services/community-member.service';
+import { CommunityChatGateway } from '@apps/community-service/src/gateways/community-chat.gateway';
 import { configOptions } from '@libs/config/configuration';
 import { COMMUNITY_SERVICE_CONFIG } from '@libs/config/ports.config';
-
-import { MongooseModule } from '@nestjs/mongoose';
 import { DiscoveryClientService } from '@libs/config/src';
+import { RedisModule } from '@libs/common/src';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       ...configOptions,
       load: [COMMUNITY_SERVICE_CONFIG],
+    }),
+    HttpModule.register({
+      timeout: 5000,
+      maxRedirects: 3,
     }),
     MongooseModule.forRootAsync({
       imports: [ConfigModule],
@@ -23,15 +34,32 @@ import { DiscoveryClientService } from '@libs/config/src';
       }),
       inject: [ConfigService],
     }),
+    MongooseModule.forFeature([
+      { name: ChatRoom.name, schema: ChatRoomSchema },
+      { name: ChatMessage.name, schema: ChatMessageSchema },
+      { name: CommunityMember.name, schema: CommunityMemberSchema },
+    ]),
+    RedisModule,
+    JwtModule.registerAsync({
+      imports: [ConfigModule],
+      useFactory: (configService: ConfigService) => ({
+        secret: configService.getOrThrow<string>('jwt.accessSecret'),
+      }),
+      inject: [ConfigService],
+    }),
   ],
   controllers: [CommunityServiceController],
   providers: [
-    CommunityServiceService,
+    ChatRoomService,
+    ChatMessageService,
+    CommunityMemberService,
+    CommunityChatGateway,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'community'),
       inject: [ConfigService],
     },
   ],
+  exports: [ChatRoomService, ChatMessageService, CommunityMemberService],
 })
 export class CommunityServiceModule {}
