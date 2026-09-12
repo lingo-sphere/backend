@@ -54,6 +54,32 @@ export class CommunityMemberService {
     }
   }
 
+  async fetchUserProfile(userId: string): Promise<{ role?: string; full_name?: string; avatar_url?: string } | null> {
+    try {
+      let userHost = '127.0.0.1';
+      let userPort = 3001;
+
+      const discovered = await this.discoveryClientService.resolveService('user-service');
+      if (discovered?.host && discovered?.port) {
+        userHost = discovered.host === '0.0.0.0' ? '127.0.0.1' : discovered.host;
+        userPort = discovered.port;
+      }
+
+      const res = await firstValueFrom(
+        this.httpService.get<{ profile?: { role?: string; full_name?: string; avatar_url?: string } }>(
+          `http://${userHost}:${userPort}/users/profile/${userId}`,
+          {
+            timeout: 4000,
+          },
+        ),
+      );
+
+      return res?.data?.profile || null;
+    } catch {
+      return null;
+    }
+  }
+
   async checkEligibility(
     userId: string,
     userRole?: string,
@@ -146,12 +172,22 @@ export class CommunityMemberService {
   }
 
   async setModerator(dto: SetModeratorDto): Promise<CommunityMember> {
+    const userProfile = await this.fetchUserProfile(dto.user_id);
+    if (userProfile) {
+      const role = (userProfile.role || '').toUpperCase();
+      const isAllowedRole = role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'INSTRUCTOR' || role === 'TEACHER';
+      if (!isAllowedRole) {
+        throw new BadRequestException('Chỉ có thể bổ nhiệm tài khoản Quản trị viên hoặc Giáo viên làm phó nhóm');
+      }
+    }
+
     let member = await this.communityMemberModel.findOne({ user_id: dto.user_id }).exec();
     if (!member) {
       const userLevel = await this.fetchUserGamificationLevel(dto.user_id);
       member = await this.communityMemberModel.create({
         user_id: dto.user_id,
-        user_name: 'Học viên',
+        user_name: userProfile?.full_name || 'Phó nhóm',
+        user_avatar: userProfile?.avatar_url,
         role: 'MODERATOR',
         badge: 'MODERATOR',
         level: userLevel,
@@ -168,12 +204,10 @@ export class CommunityMemberService {
       return member;
     }
 
-    if (member.role === 'ADMIN') {
-      throw new BadRequestException('Không thể bổ nhiệm tài khoản Quản trị viên tối cao thành phó nhóm');
-    }
-
     member.role = 'MODERATOR';
     member.badge = 'MODERATOR';
+    if (userProfile?.full_name) member.user_name = userProfile.full_name;
+    if (userProfile?.avatar_url) member.user_avatar = userProfile.avatar_url;
     member.moderator_permissions = {
       can_delete_messages: Boolean(dto.permissions.can_delete_messages),
       can_mute_members: Boolean(dto.permissions.can_mute_members),
@@ -193,19 +227,19 @@ export class CommunityMemberService {
       throw new NotFoundException('Không tìm thấy thành viên');
     }
 
-    if (member.role === 'ADMIN') {
-      throw new BadRequestException('Không thể tước quyền tài khoản Quản trị viên tối cao');
-    }
+    const userProfile = await this.fetchUserProfile(userId);
+    const role = (userProfile?.role || '').toUpperCase();
+    const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'INSTRUCTOR' || role === 'TEACHER';
 
-    member.role = 'MEMBER';
-    member.badge = 'LEARNER';
+    member.role = isAdmin ? 'ADMIN' : 'MEMBER';
+    member.badge = isAdmin ? 'ADMIN' : 'LEARNER';
     member.moderator_permissions = {
-      can_delete_messages: false,
-      can_mute_members: false,
-      can_kick_members: false,
-      can_ban_members: false,
-      can_toggle_room_chat: false,
-      can_pin_messages: false,
+      can_delete_messages: isAdmin,
+      can_mute_members: isAdmin,
+      can_kick_members: isAdmin,
+      can_ban_members: isAdmin,
+      can_toggle_room_chat: isAdmin,
+      can_pin_messages: isAdmin,
     };
 
     await member.save();
