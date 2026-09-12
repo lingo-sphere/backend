@@ -172,7 +172,6 @@ export class CommunityGatewayController {
       'x-user-email': user.email,
       'x-user-role': String(user.role),
     };
-    if (user.name) customHeaders['x-user-name'] = user.name;
     return this.apiGatewayService.forwardRequest(
       'community',
       'POST',
