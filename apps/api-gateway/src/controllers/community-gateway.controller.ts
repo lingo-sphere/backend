@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { ResponseMessage, User, IUser, Public } from '@libs/common/src';
+import { ResponseMessage, User, IUser, Public, Roles, UserRole } from '@libs/common/src';
 
 @Controller('community')
 export class CommunityGatewayController {
@@ -52,6 +52,7 @@ export class CommunityGatewayController {
     );
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Put('room/settings')
   @ResponseMessage('Cập nhật cài đặt phòng chat thành công')
   async updateRoomSettings(
@@ -125,6 +126,7 @@ export class CommunityGatewayController {
     );
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('messages/:id/pin')
   @ResponseMessage('Ghim tin nhắn thành công')
   async pinMessage(
@@ -140,6 +142,7 @@ export class CommunityGatewayController {
     );
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('messages/:id/unpin')
   @ResponseMessage('Bỏ ghim tin nhắn thành công')
   async unpinMessage(
@@ -155,6 +158,31 @@ export class CommunityGatewayController {
     );
   }
 
+  @Post('messages/:id/reactions')
+  @ResponseMessage('Thao tác cảm xúc tin nhắn thành công')
+  async toggleReaction(
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders: Record<string, string | undefined> = {
+      ...(headers as Record<string, string | undefined>),
+      'x-user-id': user.user_id,
+      'x-user-email': user.email,
+      'x-user-role': String(user.role),
+    };
+    if (user.name) customHeaders['x-user-name'] = user.name;
+    return this.apiGatewayService.forwardRequest(
+      'community',
+      'POST',
+      `/community/messages/${id}/reactions`,
+      body,
+      customHeaders,
+    );
+  }
+
+  @Roles(UserRole.ADMIN)
   @Post('moderators')
   @ResponseMessage('Bổ nhiệm phó nhóm thành công')
   async setModerator(
@@ -170,6 +198,7 @@ export class CommunityGatewayController {
     );
   }
 
+  @Roles(UserRole.ADMIN)
   @Delete('moderators/:userId')
   @ResponseMessage('Tước quyền phó nhóm thành công')
   async removeModerator(
@@ -185,6 +214,7 @@ export class CommunityGatewayController {
     );
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('moderators')
   @ResponseMessage('Lấy danh sách phó nhóm thành công')
   async getModerators(@Headers() headers: IncomingHttpHeaders) {
@@ -197,6 +227,7 @@ export class CommunityGatewayController {
     );
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('banned-members')
   @ResponseMessage('Lấy danh sách thành viên bị cấm/phạt thành công')
   async getBannedMembers(@Headers() headers: IncomingHttpHeaders) {
@@ -209,6 +240,7 @@ export class CommunityGatewayController {
     );
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('ban')
   @ResponseMessage('Cấm học viên tham gia phòng chat thành công')
   async banMember(
@@ -230,6 +262,7 @@ export class CommunityGatewayController {
     );
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('mute')
   @ResponseMessage('Tắt tiếng thành viên thành công')
   async muteMember(
@@ -251,6 +284,7 @@ export class CommunityGatewayController {
     );
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('kick')
   @ResponseMessage('Trục xuất thành viên khỏi phòng chat thành công')
   async kickMember(
@@ -272,6 +306,7 @@ export class CommunityGatewayController {
     );
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('unban/:userId')
   @ResponseMessage('Gỡ cấm thành viên thành công')
   async unbanMember(
@@ -287,6 +322,7 @@ export class CommunityGatewayController {
     );
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('unmute/:userId')
   @ResponseMessage('Mở khóa chat thành viên thành công')
   async unmuteMember(

@@ -47,7 +47,7 @@ export class ChatMessage {
   @Prop({ required: false, default: 1 })
   sender_level: number;
 
-  @Prop({ required: true })
+  @Prop({ required: false, default: '' })
   content: string;
 
   @Prop({ type: [String], default: [] })
@@ -69,6 +69,39 @@ export class ChatMessage {
 
   @Prop({ default: false })
   is_pinned: boolean;
+
+  @Prop({
+    type: [
+      {
+        emoji: { type: String, required: true },
+        count: { type: Number, required: true, default: 1 },
+        user_ids: { type: [String], required: true, default: [] },
+        users: {
+          type: [
+            {
+              user_id: { type: String, required: true },
+              user_name: { type: String, required: true },
+              user_avatar: { type: String, required: false },
+              count: { type: Number, required: false, default: 1 },
+            },
+          ],
+          default: [],
+        },
+      },
+    ],
+    default: [],
+  })
+  reactions: {
+    emoji: string;
+    count: number;
+    user_ids: string[];
+    users: {
+      user_id: string;
+      user_name: string;
+      user_avatar?: string;
+      count?: number;
+    }[];
+  }[];
 
   @Prop({ default: false, index: true })
   is_deleted: boolean;

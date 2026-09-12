@@ -117,6 +117,36 @@ export class CommunityServiceController {
     return updated;
   }
 
+  @Post('messages/:id/reactions')
+  @ResponseMessage('Thao tác cảm xúc tin nhắn thành công')
+  async toggleReaction(
+    @Param('id') id: string,
+    @Body('emoji') emoji: string,
+    @Body('action') action: 'add' | 'remove' | undefined,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const userName = (headers['x-user-name'] as string) || (headers['x-user-email'] as string)?.split('@')[0] || 'Học viên';
+    const userAvatar = headers['x-user-avatar'] as string | undefined;
+    const reactions = await this.messageService.toggleReaction(
+      id,
+      {
+        user_id: user?.user_id,
+        user_name: userName,
+        user_avatar: userAvatar,
+      },
+      emoji,
+      action,
+    );
+    if (this.chatGateway.server) {
+      this.chatGateway.server.to('general-lounge').emit('message:reaction', {
+        message_id: id,
+        reactions,
+      });
+    }
+    return { reactions };
+  }
+
   @Post('moderators')
   @ResponseMessage('Bổ nhiệm phó nhóm thành công')
   async setModerator(@Body() dto: SetModeratorDto) {

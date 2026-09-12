@@ -1,7 +1,4 @@
-/**
- * @file user-profile.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể user-profile
- */
+// Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể user-profile.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
@@ -42,8 +39,8 @@ export class UserProfile {
   @Prop({ required: false })
   date_of_birth?: Date;
 
-  @Prop({ default: 650 })
-  target_toeic_score: number;
+  @Prop({ required: false, default: null })
+  target_toeic_score?: number;
 
   @Prop({ default: 0 })
   current_estimated_score: number;

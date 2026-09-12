@@ -176,6 +176,13 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
       await this.redisService.set(slowKey, '1', room.slow_mode_seconds);
     }
 
+    const hasContent = Boolean(payload?.content && payload.content.trim());
+    const hasAttachments = Boolean(payload?.attachments && payload.attachments.length > 0);
+    if (!hasContent && !hasAttachments) {
+      client.emit('error', { message: 'Nội dung hoặc tệp đính kèm không được để trống' });
+      return;
+    }
+
     const senderContext: ChatSenderContext = {
       user_id: user.user_id,
       sender_name: user.user_name,
@@ -268,6 +275,34 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
       this.server.to('general-lounge').emit('message:unpinned', {
         message_id: data.message_id,
         pinned_message_ids: room.pinned_message_ids,
+      });
+    } catch (err: unknown) {
+      client.emit('error', { message: (err as Error).message });
+    }
+  }
+
+  @SubscribeMessage('react_message')
+  async handleReactMessage(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { message_id: string; emoji: string; action?: 'add' | 'remove' },
+  ) {
+    const user = client.data?.user as SocketUserContext | undefined;
+    if (!user || !data?.message_id || !data?.emoji) return;
+
+    try {
+      const reactions = await this.chatMessageService.toggleReaction(
+        data.message_id,
+        {
+          user_id: user.user_id,
+          user_name: user.user_name,
+          user_avatar: user.user_avatar,
+        },
+        data.emoji,
+        data.action,
+      );
+      this.server.to('general-lounge').emit('message:reaction', {
+        message_id: data.message_id,
+        reactions,
       });
     } catch (err: unknown) {
       client.emit('error', { message: (err as Error).message });

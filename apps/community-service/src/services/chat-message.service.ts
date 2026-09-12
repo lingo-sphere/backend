@@ -78,7 +78,7 @@ export class ChatMessageService {
       sender_role: sender.sender_role,
       sender_badge: sender.sender_badge,
       sender_level: sender.sender_level || 1,
-      content: dto.content,
+      content: dto.content?.trim() || '',
       attachments: dto.attachments || [],
       reply_to: replyPayload,
       is_deleted: false,
@@ -133,5 +133,100 @@ export class ChatMessageService {
       .sort({ created_at: -1 })
       .limit(10)
       .exec();
+  }
+
+  async toggleReaction(
+    messageId: string,
+    user: { user_id: string; user_name: string; user_avatar?: string },
+    emoji: string,
+    action?: 'add' | 'remove',
+  ): Promise<ChatMessage['reactions']> {
+    if (!Types.ObjectId.isValid(messageId)) {
+      throw new NotFoundException('ID tin nhắn không hợp lệ');
+    }
+
+    const cleanEmoji = emoji?.trim();
+    if (!cleanEmoji) {
+      throw new NotFoundException('Emoji không hợp lệ');
+    }
+
+    const msg = await this.chatMessageModel.findById(messageId).exec();
+    if (!msg || msg.is_deleted) {
+      throw new NotFoundException('Không tìm thấy tin nhắn hoặc tin nhắn đã bị xóa');
+    }
+
+    const reactions = msg.reactions || [];
+    const existingIndex = reactions.findIndex((r) => r.emoji === cleanEmoji);
+
+    if (action === 'remove') {
+      if (existingIndex > -1) {
+        const reaction = reactions[existingIndex];
+        const userIndex = (reaction.users || []).findIndex((u) => u.user_id === user.user_id);
+        if (userIndex > -1) {
+          const u = reaction.users[userIndex];
+          const userRemovedCount = u.count ?? 1;
+          reaction.users.splice(userIndex, 1);
+          reaction.user_ids = reaction.user_ids.filter((id) => id !== user.user_id);
+          reaction.count = Math.max(0, reaction.count - userRemovedCount);
+          if (reaction.count === 0 || reaction.users.length === 0) {
+            reactions.splice(existingIndex, 1);
+          }
+        }
+      }
+    } else {
+      const MAX_PER_USER_PER_MESSAGE = 30;
+      let totalUserReactionsOnMsg = 0;
+      for (const r of reactions) {
+        const found = (r.users || []).find((u) => u.user_id === user.user_id);
+        if (found) {
+          totalUserReactionsOnMsg += found.count ?? 1;
+        }
+      }
+
+      if (totalUserReactionsOnMsg < MAX_PER_USER_PER_MESSAGE) {
+        if (existingIndex > -1) {
+          const reaction = reactions[existingIndex];
+          if (!reaction.users) reaction.users = [];
+          const existingUser = reaction.users.find((u) => u.user_id === user.user_id);
+
+          if (existingUser) {
+            existingUser.count = (existingUser.count ?? 1) + 1;
+            existingUser.user_name = user.user_name || existingUser.user_name;
+            if (user.user_avatar) existingUser.user_avatar = user.user_avatar;
+          } else {
+            reaction.users.push({
+              user_id: user.user_id,
+              user_name: user.user_name,
+              user_avatar: user.user_avatar,
+              count: 1,
+            });
+            if (!reaction.user_ids.includes(user.user_id)) {
+              reaction.user_ids.push(user.user_id);
+            }
+          }
+          reaction.count = (reaction.count ?? 0) + 1;
+        } else {
+          reactions.push({
+            emoji: cleanEmoji,
+            count: 1,
+            user_ids: [user.user_id],
+            users: [
+              {
+                user_id: user.user_id,
+                user_name: user.user_name,
+                user_avatar: user.user_avatar,
+                count: 1,
+              },
+            ],
+          });
+        }
+      }
+    }
+
+    msg.reactions = reactions;
+    msg.markModified('reactions');
+    await msg.save();
+
+    return msg.reactions;
   }
 }

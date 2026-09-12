@@ -1,7 +1,4 @@
-/**
- * @file exam.service.ts
- * @description Service quản lý danh mục đề thi TOEIC, cấu trúc đề thi và phân giải mã đề thi kiểm tra đầu vào
- */
+// Service quản lý danh mục đề thi TOEIC, cấu trúc đề thi và phân giải mã đề thi kiểm tra đầu vào
 
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -147,6 +144,15 @@ export class ExamService {
         exam = await this.examModel
           .findOne({
             is_system_placement: true,
+            'questions.0': { $exists: true },
+          })
+          .sort({ updated_at: -1, created_at: -1 });
+      }
+
+      if (!exam) {
+        exam = await this.examModel
+          .findOne({
+            is_published: true,
             'questions.0': { $exists: true },
           })
           .sort({ updated_at: -1, created_at: -1 });

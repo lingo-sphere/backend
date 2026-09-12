@@ -21,7 +21,7 @@ import * as http from 'http';
 import * as https from 'https';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
+import { Public, ResponseMessage, User, IUser, Roles, UserRole } from '@libs/common/src';
 
 @Controller('media')
 export class MediaGatewayController {
@@ -111,6 +111,7 @@ export class MediaGatewayController {
     return this.apiGatewayService.forwardRequest('media', 'POST', `/media/confirm${userIdQuery}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Dọn dẹp file tạm thành công')
   @Post('cleanup-temp')
   async cleanupTempMedia(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -182,12 +183,14 @@ export class MediaGatewayController {
     return this.apiGatewayService.forwardRequest('media', 'POST', `/media/collections/${id}/files${userIdQuery}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy thông tin dung lượng sử dụng Cloudflare R2 thành công')
   @Get('storage/usage')
   async getMediaStorageUsageDirect(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('media', 'GET', '/media/storage/usage', undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy thông tin dung lượng sử dụng Cloudflare R2 thành công')
   @Get('storage-usage')
   async getMediaStorageUsage(@Headers() headers: IncomingHttpHeaders) {

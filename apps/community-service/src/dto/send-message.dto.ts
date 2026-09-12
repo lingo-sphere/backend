@@ -2,10 +2,10 @@
 import { IsArray, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class SendMessageDto {
-  @IsNotEmpty({ message: 'Nội dung tin nhắn không được để trống' })
+  @IsOptional()
   @IsString({ message: 'Nội dung tin nhắn phải là chuỗi ký tự' })
   @MaxLength(2000, { message: 'Tin nhắn không được vượt quá 2000 ký tự' })
-  content: string;
+  content?: string;
 
   @IsOptional()
   @IsArray({ message: 'Danh sách tệp đính kèm phải là mảng' })

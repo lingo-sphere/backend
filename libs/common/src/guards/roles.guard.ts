@@ -35,6 +35,10 @@ const PERMITTED_PREFIXES = [
   '/users/profile',
   '/users/gamification',
   '/users/subscriptions',
+  '/community/eligibility',
+  '/community/room',
+  '/community/messages',
+  '/media',
 ];
 
 const PERMITTED_SUBPATHS = [
