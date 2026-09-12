@@ -1,7 +1,4 @@
-/**
- * @file main.ts
- * @description Điểm khởi động dịch vụ API Gateway
- */
+// Điểm khởi động dịch vụ API Gateway.
 
 import { NestFactory, Reflector } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
@@ -36,14 +33,16 @@ async function bootstrap() {
   const communityPort = config.getOrThrow<number>('community.port');
   const communityHost = rawCommunityHost === '0.0.0.0' ? '127.0.0.1' : rawCommunityHost;
 
-  app.use(
-    '/socket.io',
-    createProxyMiddleware({
-      target: `http://${communityHost}:${communityPort}`,
-      ws: true,
-      changeOrigin: true,
-    }),
-  );
+  const socketProxy = createProxyMiddleware({
+    target: `http://${communityHost}:${communityPort}`,
+    pathFilter: '/socket.io',
+    ws: true,
+    changeOrigin: true,
+  });
+
+  app.use(socketProxy);
+  const server = app.getHttpServer();
+  server.on('upgrade', socketProxy.upgrade);
 
   app.setBaseViewsDir([
     join(process.cwd(), 'apps', 'api-gateway', 'views'),
