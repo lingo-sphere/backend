@@ -23,6 +23,14 @@ export class UpdateCourseDto {
   @IsOptional()
   thumbnail_url?: string;
 
+  @IsString({ message: 'URL tài liệu tổng quan khóa học phải là chuỗi ký tự' })
+  @IsOptional()
+  document_url?: string;
+
+  @IsString({ message: 'Tên tài liệu tổng quan khóa học phải là chuỗi ký tự' })
+  @IsOptional()
+  document_name?: string;
+
   @IsOptional()
   target_score?: number;
 

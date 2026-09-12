@@ -43,7 +43,7 @@ export class LessonService {
 
   @ValidateObjectId()
   async createModule(courseId: string, dto: CreateModuleDto) {
-    const { title, description, order_index, is_free_preview } = dto;
+    const { title, description, order_index, is_free_preview, theory_file_url, theory_file_name } = dto;
     const course = await this.courseModel.findById(courseId);
     if (!course) {
       throw new NotFoundException(`Không tìm thấy khóa học cho ID: ${courseId}`);
@@ -56,6 +56,8 @@ export class LessonService {
       description: description,
       order_index: order_index,
       is_free_preview: is_free_preview,
+      theory_file_url,
+      theory_file_name,
     });
 
     course.total_modules = count + 1;
@@ -152,7 +154,7 @@ export class LessonService {
 
   @ValidateObjectId()
   async createLesson(courseId: string, moduleId: string, dto: CreateLessonDto) {
-    const { title, lesson_type, video_url, content_html, exam_id, duration_seconds, order_index } = dto;
+    const { title, lesson_type, video_url, content_html, exam_id, duration_seconds, order_index, theory_file_url, theory_file_name } = dto;
     const course = await this.courseModel.findById(courseId);
     if (!course) {
       throw new NotFoundException(`Không tìm thấy khóa học cho ID: ${courseId}`);
@@ -170,6 +172,8 @@ export class LessonService {
       title,
       lesson_type,
       video_url: video_url,
+      theory_file_url,
+      theory_file_name,
       content_html: content_html,
       exam_id: exam_id,
       duration_seconds: duration_seconds,
@@ -205,7 +209,7 @@ export class LessonService {
       throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
     }
 
-    const { title, video_url, content_html, exam_id, duration_seconds, order_index } = dto;
+    const { title, video_url, content_html, exam_id, duration_seconds, order_index, theory_file_url, theory_file_name } = dto;
 
     if (video_url !== undefined && lesson.video_url && lesson.video_url !== video_url) {
       const mediaKeys: string[] = [];
@@ -231,6 +235,8 @@ export class LessonService {
         $set: {
           title,
           video_url,
+          ...(theory_file_url !== undefined ? { theory_file_url } : {}),
+          ...(theory_file_name !== undefined ? { theory_file_name } : {}),
           content_html,
           exam_id,
           duration_seconds,

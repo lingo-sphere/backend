@@ -19,6 +19,14 @@ export class CreateLessonDto {
   @IsOptional()
   video_url?: string;
 
+  @IsString({ message: 'URL file lý thuyết của bài học phải là chuỗi' })
+  @IsOptional()
+  theory_file_url?: string;
+
+  @IsString({ message: 'Tên file lý thuyết của bài học phải là chuỗi' })
+  @IsOptional()
+  theory_file_name?: string;
+
   @IsString({ message: 'Nội dung bài học HTML phải là chuỗi ký tự' })
   @IsOptional()
   content_html?: string;

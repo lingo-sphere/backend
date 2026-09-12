@@ -158,6 +158,8 @@ export class CourseService {
           speaking_file_url: (modData.speaking_file_url as string) || undefined,
           writing_prompt: (modData.writing_prompt as string) || undefined,
           writing_file_url: (modData.writing_file_url as string) || undefined,
+          theory_file_url: (modData.theory_file_url as string) || undefined,
+          theory_file_name: (modData.theory_file_name as string) || undefined,
         });
 
         const lessonsPayload = modData.lessons as Array<Record<string, unknown>> | undefined;
@@ -165,17 +167,43 @@ export class CourseService {
           totalLessons += lessonsPayload.length;
           for (let lIdx = 0; lIdx < lessonsPayload.length; lIdx++) {
             const lesData = lessonsPayload[lIdx];
-            await this.courseLessonModel.create({
+            const createdLesson = await this.courseLessonModel.create({
               course_id: courseId,
               module_id: createdModule._id.toString(),
               title: (lesData.title as string) || `Bài học ${lIdx + 1}`,
               lesson_type: (lesData.lesson_type as string) || (lesData.video_url ? LessonType.VIDEO : LessonType.READING),
               video_url: (lesData.video_url as string) || '',
+              theory_file_url: (lesData.theory_file_url as string) || undefined,
+              theory_file_name: (lesData.theory_file_name as string) || undefined,
               content_html: (lesData.content_html || lesData.content || '') as string,
               duration_seconds: typeof lesData.duration_seconds === 'number' ? lesData.duration_seconds : typeof lesData.duration_minutes === 'number' ? Number(lesData.duration_minutes) * 60 : 600,
               is_free_preview: Boolean(lesData.is_free_preview || lesData.is_preview),
               order_index: typeof lesData.lesson_order === 'number' ? lesData.lesson_order : typeof lesData.order_index === 'number' ? lesData.order_index : lIdx + 1,
             });
+
+            const questionsPayload = (lesData.questions || lesData.lesson_questions) as Array<Record<string, unknown>> | undefined;
+            if (Array.isArray(questionsPayload) && questionsPayload.length > 0) {
+              for (let qIdx = 0; qIdx < questionsPayload.length; qIdx++) {
+                const q = questionsPayload[qIdx];
+                const rawOptions = Array.isArray(q.options) ? q.options : [];
+                const formattedOptions = rawOptions.map((opt: any, optIdx: number) => {
+                  if (typeof opt === 'string') {
+                    const keys = ['A', 'B', 'C', 'D', 'E', 'F'];
+                    return { key: keys[optIdx] || String(optIdx + 1), text: opt };
+                  }
+                  return { key: String(opt?.key || optIdx + 1), text: String(opt?.text || '') };
+                });
+                await this.questionModel.create({
+                  lesson_id: createdLesson._id.toString(),
+                  question_type: (q.question_type as string) || 'MULTIPLE_CHOICE',
+                  prompt: (q.prompt || q.question_text || '') as string,
+                  options: formattedOptions,
+                  correct_option: String(q.correct_option || q.correct_answer || 'A'),
+                  explanation: (q.explanation as string) || '',
+                  order_index: typeof q.order_index === 'number' ? q.order_index : qIdx + 1,
+                });
+              }
+            }
           }
         }
       }
@@ -505,6 +533,8 @@ export class CourseService {
           ...(finalSlug ? { slug: finalSlug } : {}),
           description,
           thumbnail_url,
+          ...((dto as Record<string, unknown>).document_url ? { document_url: (dto as Record<string, unknown>).document_url } : {}),
+          ...((dto as Record<string, unknown>).document_name ? { document_name: (dto as Record<string, unknown>).document_name } : {}),
           category,
           skills,
           level,
@@ -601,8 +631,12 @@ export class CourseService {
         }
       }
 
-      await this.courseModuleModel.deleteMany({ course_id: courseId });
-      await this.courseLessonModel.deleteMany({ course_id: courseId });
+      const oldLessonIds = oldLessons.map((l) => l._id.toString());
+      await Promise.all([
+        this.questionModel.deleteMany({ lesson_id: { $in: oldLessonIds } }),
+        this.courseModuleModel.deleteMany({ course_id: courseId }),
+        this.courseLessonModel.deleteMany({ course_id: courseId }),
+      ]);
 
       let totalLessons = 0;
       for (let mIdx = 0; mIdx < modulesPayload.length; mIdx++) {
@@ -613,6 +647,8 @@ export class CourseService {
           description: modData.description,
           order_index: modData.order_index ?? modData.module_order ?? mIdx + 1,
           is_free_preview: modData.is_free_preview,
+          theory_file_url: (modData.theory_file_url as string) || undefined,
+          theory_file_name: (modData.theory_file_name as string) || undefined,
           challenge_test_exam_id: modData.challenge_test_exam_id,
           challenge_passing_score: typeof modData.challenge_passing_score === 'number' ? modData.challenge_passing_score : 80,
           challenge_questions: Array.isArray(modData.challenge_questions) ? modData.challenge_questions : [],
@@ -633,12 +669,14 @@ export class CourseService {
           totalLessons += lessonsPayload.length;
           for (let lIdx = 0; lIdx < lessonsPayload.length; lIdx++) {
             const lesData = lessonsPayload[lIdx];
-            await this.courseLessonModel.create({
+            const createdLesson = await this.courseLessonModel.create({
               course_id: courseId,
               module_id: createdModule._id.toString(),
               title: lesData.title,
               lesson_type: lesData.lesson_type,
               video_url: lesData.video_url,
+              theory_file_url: (lesData.theory_file_url as string) || undefined,
+              theory_file_name: (lesData.theory_file_name as string) || undefined,
               content_html: (lesData.content_html as string) || (lesData.content as string) || '',
               is_free_preview: Boolean(lesData.is_free_preview ?? lesData.is_preview),
               duration_seconds:
@@ -649,6 +687,30 @@ export class CourseService {
                   : 600,
               order_index: (lesData.order_index as number) ?? (lesData.lesson_order as number) ?? lIdx + 1,
             });
+
+            const questionsPayload = (lesData.questions || lesData.lesson_questions) as Array<Record<string, unknown>> | undefined;
+            if (Array.isArray(questionsPayload) && questionsPayload.length > 0) {
+              for (let qIdx = 0; qIdx < questionsPayload.length; qIdx++) {
+                const q = questionsPayload[qIdx];
+                const rawOptions = Array.isArray(q.options) ? q.options : [];
+                const formattedOptions = rawOptions.map((opt: any, optIdx: number) => {
+                  if (typeof opt === 'string') {
+                    const keys = ['A', 'B', 'C', 'D', 'E', 'F'];
+                    return { key: keys[optIdx] || String(optIdx + 1), text: opt };
+                  }
+                  return { key: String(opt?.key || optIdx + 1), text: String(opt?.text || '') };
+                });
+                await this.questionModel.create({
+                  lesson_id: createdLesson._id.toString(),
+                  question_type: (q.question_type as string) || 'MULTIPLE_CHOICE',
+                  prompt: (q.prompt || q.question_text || '') as string,
+                  options: formattedOptions,
+                  correct_option: String(q.correct_option || q.correct_answer || 'A'),
+                  explanation: (q.explanation as string) || '',
+                  order_index: typeof q.order_index === 'number' ? q.order_index : qIdx + 1,
+                });
+              }
+            }
           }
         }
       }
@@ -817,8 +879,25 @@ export class CourseService {
       .sort({ order_index: 1 })
       .exec();
 
+    const lessonIds = lessons.map((l) => l._id.toString());
+    const lessonQuestions = await this.questionModel
+      .find({ lesson_id: { $in: lessonIds } })
+      .sort({ order_index: 1 })
+      .exec();
+
     const structuredModules = modules.map((mod) => {
-      const moduleLessons = lessons.filter((les) => les.module_id.toString() === mod._id.toString());
+      const moduleLessons = lessons
+        .filter((les) => les.module_id.toString() === mod._id.toString())
+        .map((les) => {
+          const qList = lessonQuestions.filter(
+            (q) => q.lesson_id.toString() === les._id.toString()
+          );
+          return {
+            ...les.toObject(),
+            questions: qList,
+            question_count: qList.length,
+          };
+        });
       return {
         ...mod.toObject(),
         lessons: moduleLessons,
