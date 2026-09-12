@@ -10,6 +10,8 @@ import { DiscoveryClientService } from '@libs/config/src';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserModuleProgress, UserModuleProgressModel, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { UserLessonRecord, UserLessonRecordModel } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
+import { UserSkillSubmission, UserSkillSubmissionModel } from '@apps/progress-service/src/schemas/user-skill-submission.schema';
+import { UserRoadmapProgress, UserRoadmapProgressModel } from '@apps/progress-service/src/schemas/user-roadmap-progress.schema';
 import { EnrollCourseDto } from '@apps/progress-service/src/dto/enroll-course.dto';
 import { CompleteLessonDto } from '@apps/progress-service/src/dto/complete-lesson.dto';
 import { EstablishBaselineDto } from '@apps/progress-service/src/dto/establish-baseline.dto';
@@ -36,6 +38,8 @@ export class CourseProgressService {
     @InjectModel(UserCourseProgress.name) private readonly courseProgressModel: UserCourseProgressModel,
     @InjectModel(UserModuleProgress.name) private readonly moduleProgressModel: UserModuleProgressModel,
     @InjectModel(UserLessonRecord.name) private readonly lessonRecordModel: UserLessonRecordModel,
+    @InjectModel(UserSkillSubmission.name) private readonly skillSubmissionModel: UserSkillSubmissionModel,
+    @InjectModel(UserRoadmapProgress.name) private readonly roadmapProgressModel: UserRoadmapProgressModel,
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
     private readonly outboxService: OutboxService,
@@ -570,5 +574,19 @@ export class CourseProgressService {
         unlocked_at: progress.chapter_lock?.unlocked_at,
       },
     };
+  }
+
+  async resetUserProgress(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+    await Promise.all([
+      this.courseProgressModel.deleteMany({ user_id: userId }).exec(),
+      this.moduleProgressModel.deleteMany({ user_id: userId }).exec(),
+      this.lessonRecordModel.deleteMany({ user_id: userId }).exec(),
+      this.skillSubmissionModel.deleteMany({ user_id: userId }).exec(),
+      this.roadmapProgressModel.deleteMany({ user_id: userId }).exec(),
+    ]);
+    return { success: true, message: 'Đã xóa toàn bộ tiến độ học tập của người dùng thành công' };
   }
 }

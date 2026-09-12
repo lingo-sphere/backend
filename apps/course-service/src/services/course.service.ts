@@ -1056,5 +1056,16 @@ export class CourseService {
   }) {
     return this.roadmapService.getRecommendedRoadmap(query);
   }
+
+  async resetUserData(userId: string) {
+    await this.enrollmentService.resetUserEnrollments(userId);
+    await Promise.all([
+      this.cartModel.deleteMany({ user_id: userId }).exec(),
+      this.wishlistModel.deleteMany({ user_id: userId }).exec(),
+      this.noteModel.deleteMany({ user_id: userId }).exec(),
+      this.reviewModel.deleteMany({ user_id: userId }).exec(),
+    ]);
+    return { success: true, message: 'Đã đặt lại dữ liệu khóa học thành công' };
+  }
 }
 

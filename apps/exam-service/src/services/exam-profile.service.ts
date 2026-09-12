@@ -145,4 +145,15 @@ export class ExamProfileService {
       { upsert: true },
     );
   }
+
+  async resetUserProfile(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+    await Promise.all([
+      this.profileModel.deleteMany({ user_id: userId }).exec(),
+      this.profilePartModel.deleteMany({ user_id: userId }).exec(),
+    ]);
+    return { success: true };
+  }
 }

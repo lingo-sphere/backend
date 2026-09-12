@@ -251,4 +251,29 @@ export class UserGatewayController {
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/admin/users${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
+
+  @ResponseMessage('Khởi tạo lại toàn bộ dữ liệu học tập của học viên thành công')
+  @Post('admin/:userId/reset-data')
+  async resetStudentData(
+    @Param('userId') userId: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const results = await Promise.allSettled([
+      this.apiGatewayService.forwardRequest('course', 'POST', `/courses/admin/users/${userId}/reset`, undefined, headers),
+      this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/admin/users/${userId}/reset`, undefined, headers),
+      this.apiGatewayService.forwardRequest('user', 'POST', `/users/admin/${userId}/reset-data`, undefined, headers),
+      this.apiGatewayService.forwardRequest('exam', 'POST', `/exams/admin/users/${userId}/reset`, undefined, headers),
+    ]);
+
+    return {
+      success: true,
+      message: 'Khởi tạo lại dữ liệu học viên thành công',
+      details: {
+        course: results[0].status === 'fulfilled' ? results[0].value : null,
+        progress: results[1].status === 'fulfilled' ? results[1].value : null,
+        user: results[2].status === 'fulfilled' ? results[2].value : null,
+        exam: results[3].status === 'fulfilled' ? results[3].value : null,
+      },
+    };
+  }
 }

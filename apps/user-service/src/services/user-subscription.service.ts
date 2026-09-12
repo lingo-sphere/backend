@@ -273,4 +273,25 @@ export class UserSubscriptionService {
   async getSubscriptionHistory(userId: string) {
     return this.subscriptionHistoryModel.find({ user_id: userId }).sort({ created_at: -1 }).exec();
   }
+
+  async resetUserSubscriptions(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+    await Promise.all([
+      this.subscriptionModel.deleteMany({ user_id: userId }).exec(),
+      this.subscriptionHistoryModel.deleteMany({ user_id: userId }).exec(),
+      this.subscriptionEventModel.deleteMany({ user_id: userId }).exec(),
+      this.userProfileModel.updateOne(
+        { user_id: userId },
+        { $set: { is_premium: false, premium_expires_at: null, current_plan_slug: 'free' } },
+      ).exec(),
+      this.redisService.del(`user:premium:${userId}`).catch(() => null),
+    ]);
+    return { success: true };
+  }
+
+  async resetUserOrders(userId: string) {
+    return this.paymentOrderService.resetUserOrders(userId);
+  }
 }

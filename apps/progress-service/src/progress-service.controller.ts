@@ -213,4 +213,9 @@ export class ProgressServiceController {
   ) {
     return this.progressServiceService.manualUnlockChapter(userId, courseId);
   }
+
+  @Post('admin/users/:userId/reset')
+  async resetUserData(@Param('userId') userId: string) {
+    return this.progressServiceService.resetUserData(userId);
+  }
 }

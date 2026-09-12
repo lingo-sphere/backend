@@ -189,4 +189,18 @@ export class EnrollmentService {
       enrolled_at: enrollment?.enrolled_at,
     };
   }
+
+  async resetUserEnrollments(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+    const enrollments = await this.enrollmentModel.find({ user_id: userId }).exec();
+    for (const enrollment of enrollments) {
+      if (enrollment.course_id) {
+        await this.courseModel.findByIdAndUpdate(enrollment.course_id, { $inc: { students_count: -1 } }).exec();
+      }
+    }
+    await this.enrollmentModel.deleteMany({ user_id: userId }).exec();
+    return { success: true, count: enrollments.length };
+  }
 }

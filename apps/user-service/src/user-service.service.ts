@@ -345,4 +345,15 @@ export class UserServiceService implements OnModuleInit {
   trackBehavior(userId: string, dto: TrackBehaviorDto, ip?: string, userAgent?: string) {
     return this.noteService.trackBehavior(userId, dto, ip, userAgent);
   }
+
+  async resetUserData(userId: string) {
+    await Promise.all([
+      this.subscriptionService.resetUserSubscriptions(userId),
+      this.subscriptionService.resetUserOrders(userId),
+      this.gamificationService.resetUserGamification(userId),
+      this.achievementService.resetUserAchievements(userId),
+      this.noteService.resetUserNotesAndBehavior(userId),
+    ]);
+    return { success: true, message: 'Đã đặt lại dữ liệu người dùng thành công' };
+  }
 }

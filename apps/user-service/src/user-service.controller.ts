@@ -251,4 +251,9 @@ export class UserServiceController {
       sortOrder,
     });
   }
+
+  @Post('admin/:userId/reset-data')
+  async resetUserData(@Param('userId') userId: string) {
+    return this.userServiceService.resetUserData(userId);
+  }
 }

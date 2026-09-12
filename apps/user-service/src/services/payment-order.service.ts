@@ -253,4 +253,12 @@ export class PaymentOrderService {
       order_code: orderCode,
     };
   }
+
+  async resetUserOrders(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+    await this.paymentOrderModel.deleteMany({ user_id: userId }).exec();
+    return { success: true };
+  }
 }

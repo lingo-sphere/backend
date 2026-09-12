@@ -153,4 +153,8 @@ export class ProgressServiceService {
   async manualUnlockChapter(userId: string, courseId: string) {
     return this.courseProgressService.manualUnlockChapter(userId, courseId);
   }
+
+  async resetUserData(userId: string) {
+    return this.courseProgressService.resetUserProgress(userId);
+  }
 }

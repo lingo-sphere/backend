@@ -256,4 +256,34 @@ export class UserGamificationService {
       }
     }
   }
+
+  async resetUserGamification(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+    await Promise.all([
+      this.userGamificationModel.findOneAndUpdate(
+        { user_id: userId },
+        {
+          $set: {
+            total_xp: 0,
+            weekly_xp: 0,
+            monthly_xp: 0,
+            level: 1,
+            current_streak: 0,
+            longest_streak: 0,
+            streak_freezes_left: 2,
+            gems: 50,
+            league: 'BRONZE',
+            unlocked_badges: [],
+          },
+        },
+        { upsert: true },
+      ).exec(),
+      this.xpLogModel.deleteMany({ user_id: userId }).exec(),
+      this.dailyActivityModel.deleteMany({ user_id: userId }).exec(),
+      this.dailyGoalModel.deleteMany({ user_id: userId }).exec(),
+    ]);
+    return { success: true };
+  }
 }

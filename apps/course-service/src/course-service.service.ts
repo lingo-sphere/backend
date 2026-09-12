@@ -244,4 +244,8 @@ export class CourseServiceService {
   getRecommendedRoadmap(query: any) {
     return this.courseService.getRecommendedRoadmap(query);
   }
+
+  resetUserData(userId: string) {
+    return this.courseService.resetUserData(userId);
+  }
 }

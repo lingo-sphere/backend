@@ -116,4 +116,9 @@ export class ExamServiceController {
   async getUserExamHistory(@Param('userId') userId: string) {
     return this.examServiceService.getUserExamHistory(userId);
   }
+
+  @Post('admin/users/:userId/reset')
+  async resetUserData(@Param('userId') userId: string) {
+    return this.examServiceService.resetUserData(userId);
+  }
 }

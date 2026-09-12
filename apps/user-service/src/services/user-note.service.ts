@@ -80,4 +80,15 @@ export class UserNoteService {
       user_agent: userAgent,
     });
   }
+
+  async resetUserNotesAndBehavior(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+    await Promise.all([
+      this.noteModel.deleteMany({ user_id: userId }).exec(),
+      this.behaviorModel.deleteMany({ user_id: userId }).exec(),
+    ]);
+    return { success: true };
+  }
 }

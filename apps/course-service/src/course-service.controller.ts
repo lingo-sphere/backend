@@ -366,4 +366,9 @@ export class CourseServiceController {
   ) {
     return this.courseServiceService.submitLessonQuiz(lessonId, user?.user_id, dto);
   }
+
+  @Post('admin/users/:userId/reset')
+  async resetUserData(@Param('userId') userId: string) {
+    return this.courseServiceService.resetUserData(userId);
+  }
 }

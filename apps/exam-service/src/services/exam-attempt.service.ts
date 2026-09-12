@@ -438,4 +438,17 @@ export class ExamAttemptService {
       answers: mappedAnswers,
     };
   }
+
+  async resetUserData(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+    await Promise.all([
+      this.attemptModel.deleteMany({ user_id: userId }).exec(),
+      this.answerModel.deleteMany({ user_id: userId }).exec(),
+      this.partAnalysisModel.deleteMany({ user_id: userId }).exec(),
+      this.examProfileService.resetUserProfile(userId),
+    ]);
+    return { success: true, message: 'Đã xóa toàn bộ lịch sử thi của người dùng thành công' };
+  }
 }

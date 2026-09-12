@@ -103,4 +103,8 @@ export class ExamServiceService {
   async getAnalyticsOverview() {
     return this.examAnalyticsService.getAnalyticsOverview();
   }
+
+  async resetUserData(userId: string) {
+    return this.examAttemptService.resetUserData(userId);
+  }
 }
