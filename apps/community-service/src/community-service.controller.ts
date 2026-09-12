@@ -51,7 +51,7 @@ export class CommunityServiceController {
   async updateRoomSettings(@Body() dto: UpdateRoomSettingDto) {
     const updated = await this.roomService.updateRoomSettings(dto);
     if (this.chatGateway.server) {
-      this.chatGateway.server.to('general-lounge').emit('room:setting_updated', updated);
+      this.chatGateway.server.to('general-lounge').emit('room:setting_updated', JSON.parse(JSON.stringify(updated)));
     }
     return updated;
   }
@@ -98,6 +98,7 @@ export class CommunityServiceController {
       this.chatGateway.server.to('general-lounge').emit('message:pinned', {
         message_id: id,
         pinned_message_ids: room.pinned_message_ids,
+        message: JSON.parse(JSON.stringify(updated)),
       });
     }
     return updated;
@@ -112,6 +113,7 @@ export class CommunityServiceController {
       this.chatGateway.server.to('general-lounge').emit('message:unpinned', {
         message_id: id,
         pinned_message_ids: room.pinned_message_ids,
+        message: JSON.parse(JSON.stringify(updated)),
       });
     }
     return updated;

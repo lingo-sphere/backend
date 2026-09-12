@@ -240,11 +240,12 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     }
 
     try {
-      await this.chatMessageService.setPinnedStatus(data.message_id, true);
+      const updated = await this.chatMessageService.setPinnedStatus(data.message_id, true);
       const room = await this.chatRoomService.pinMessage(data.message_id);
       this.server.to('general-lounge').emit('message:pinned', {
         message_id: data.message_id,
         pinned_message_ids: room.pinned_message_ids,
+        message: JSON.parse(JSON.stringify(updated)),
       });
     } catch (err: unknown) {
       client.emit('error', { message: (err as Error).message });
@@ -270,11 +271,12 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     }
 
     try {
-      await this.chatMessageService.setPinnedStatus(data.message_id, false);
+      const updated = await this.chatMessageService.setPinnedStatus(data.message_id, false);
       const room = await this.chatRoomService.unpinMessage(data.message_id);
       this.server.to('general-lounge').emit('message:unpinned', {
         message_id: data.message_id,
         pinned_message_ids: room.pinned_message_ids,
+        message: JSON.parse(JSON.stringify(updated)),
       });
     } catch (err: unknown) {
       client.emit('error', { message: (err as Error).message });
@@ -331,7 +333,7 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
       is_chat_enabled: Boolean(data.is_chat_enabled),
     });
 
-    this.server.to('general-lounge').emit('room:setting_updated', updatedRoom);
+    this.server.to('general-lounge').emit('room:setting_updated', JSON.parse(JSON.stringify(updatedRoom)));
   }
 
   @SubscribeMessage('mute_member')
