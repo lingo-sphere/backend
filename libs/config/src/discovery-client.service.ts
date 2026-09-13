@@ -1,8 +1,4 @@
-/**
- * @file discovery-client.service.ts
- * @description Cấu hình cổng dịch vụ và môi trường cho các microservices
- */
-
+// Cấu hình cổng dịch vụ và môi trường cho các microservices với tính năng gọi liên dịch vụ tổng quát.
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
@@ -11,6 +7,13 @@ export interface DiscoveredInstance {
   host: string;
   port: number;
   lastHeartbeat: number;
+}
+
+export interface CallServiceOptions {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  body?: unknown;
+  headers?: Record<string, string>;
+  timeout?: number;
 }
 
 interface CacheEntry {
@@ -77,8 +80,9 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
       } else {
         this.logger.warn(`Failed to register [${this.serviceName}] with Discovery Server: ${response.statusText}`);
       }
-    } catch (err: any) {
-      this.logger.warn(`Discovery Server connection error during registration: ${err.message}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unknown error';
+      this.logger.warn(`Discovery Server connection error during registration: ${msg}`);
     }
   }
 
@@ -93,8 +97,9 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
           port: this.port,
         }),
       });
-    } catch (err: any) {
-      this.logger.debug(`Discovery Server heartbeat failed for [${this.serviceName}]: ${err.message}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unknown error';
+      this.logger.debug(`Discovery Server heartbeat failed for [${this.serviceName}]: ${msg}`);
     }
   }
 
@@ -110,8 +115,9 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
         }),
       });
       this.logger.log(`Deregistered [${this.serviceName}] from Discovery Server`);
-    } catch (err: any) {
-      this.logger.warn(`Discovery Server connection error during deregistration: ${err.message}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unknown error';
+      this.logger.warn(`Discovery Server connection error during deregistration: ${msg}`);
     }
   }
 
@@ -121,7 +127,6 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
       : [`${targetServiceName}-service`, targetServiceName];
 
     for (const name of namesToTry) {
-
       const cached = this.serviceCache.get(name);
       if (cached && Date.now() < cached.expiresAt && cached.instances.length > 0) {
         const randomIndex = Math.floor(Math.random() * cached.instances.length);
@@ -141,8 +146,9 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
             return instances[randomIndex];
           }
         }
-      } catch (err: any) {
-        this.logger.warn(`Failed to resolve service [${name}] via Discovery Server: ${err.message}`);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Unknown error';
+        this.logger.warn(`Failed to resolve service [${name}] via Discovery Server: ${msg}`);
       }
     }
 
@@ -155,9 +161,96 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
       if (response.ok) {
         return await response.json();
       }
-    } catch (err: any) {
-      this.logger.warn(`Failed to fetch all services from Discovery Server: ${err.message}`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unknown error';
+      this.logger.warn(`Failed to fetch all services from Discovery Server: ${msg}`);
     }
     return {};
+  }
+
+  async callService<T = unknown>(
+    targetServiceName: string,
+    endpointPath: string,
+    options?: CallServiceOptions,
+  ): Promise<T | null> {
+    let method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET';
+    let timeout = 5000;
+
+    if (options) {
+      if (options.method) {
+        method = options.method;
+      }
+      if (options.timeout) {
+        timeout = options.timeout;
+      }
+    }
+
+    const path = endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`;
+
+    let host: string | null = null;
+    let port: number | null = null;
+
+    const discovered = await this.resolveService(targetServiceName);
+    if (discovered !== null) {
+      host = discovered.host === '0.0.0.0' ? '127.0.0.1' : discovered.host;
+      port = discovered.port;
+    } else {
+      const cleanName = targetServiceName.replace(/-service$/, '');
+      try {
+        const configHost = this.configService.get<string>(`${cleanName}.host`);
+        const configPort = this.configService.get<number>(`${cleanName}.port`);
+        if (configHost && configPort) {
+          host = configHost === '0.0.0.0' ? '127.0.0.1' : configHost;
+          port = configPort;
+        }
+      } catch {
+        host = null;
+        port = null;
+      }
+    }
+
+    if (host === null || port === null) {
+      this.logger.warn(`Cannot resolve target service [${targetServiceName}] for path [${path}]`);
+      return null;
+    }
+
+    const url = `http://${host}:${port}${path}`;
+    const requestHeaders: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+
+    if (options && options.headers) {
+      Object.assign(requestHeaders, options.headers);
+    }
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeout);
+
+      const fetchOptions: RequestInit = {
+        method,
+        headers: requestHeaders,
+        signal: controller.signal,
+      };
+
+      if (options && options.body !== undefined && method !== 'GET') {
+        fetchOptions.body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+      }
+
+      const response = await fetch(url, fetchOptions);
+      clearTimeout(timer);
+
+      if (!response.ok) {
+        this.logger.warn(`Inter-service call to [${url}] returned status ${response.status}`);
+        return null;
+      }
+
+      const data = await response.json();
+      return data as T;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unknown error';
+      this.logger.warn(`Inter-service call to [${url}] failed: ${msg}`);
+      return null;
+    }
   }
 }

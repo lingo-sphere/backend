@@ -2,10 +2,8 @@
 
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { HttpService } from '@nestjs/axios';
-import { ConfigService } from '@nestjs/config';
-import { firstValueFrom } from 'rxjs';
 import { OutboxService } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserModuleProgress, UserModuleProgressModel, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { SubmitChallengeDto } from '@apps/progress-service/src/dto/submit-challenge.dto';
@@ -22,8 +20,7 @@ export class AssessmentProgressService {
     @InjectModel(UserCourseProgress.name) private readonly courseProgressModel: UserCourseProgressModel,
     @InjectModel(UserModuleProgress.name) private readonly moduleProgressModel: UserModuleProgressModel,
     private readonly courseProgressService: CourseProgressService,
-    private readonly httpService: HttpService,
-    private readonly configService: ConfigService,
+    private readonly discoveryClientService: DiscoveryClientService,
     private readonly outboxService: OutboxService,
   ) {}
 
@@ -442,19 +439,37 @@ export class AssessmentProgressService {
   async explainTestMistakes(userId: string, courseId: string, dto: ExplainTestMistakesDto) {
     const { test_title, test_type, wrong_questions } = dto;
     try {
-      const aiHost = this.configService.getOrThrow<string>('ai.host');
-      const aiPort = this.configService.getOrThrow<number>('ai.port');
-      const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/explain-test-errors/${userId}`;
+      interface AiExplanationResponse {
+        summary?: string;
+        overall_advice?: string;
+        explanations?: Array<{
+          question_number?: number;
+          question_text?: string;
+          user_selected?: string;
+          correct_answer?: string;
+          why_wrong?: string;
+          why_correct?: string;
+          trap_identified?: string;
+          recommended_topic?: string;
+          study_focus?: string;
+        }>;
+      }
 
-      const res = await firstValueFrom(
-        this.httpService.post(aiUrl, {
-          test_title: test_title ? test_title : `Bài kiểm tra khóa học ${courseId}`,
-          test_type: test_type ? test_type : 'POST_MINI_TEST',
-          wrong_questions: wrong_questions,
-        }),
+      const res = await this.discoveryClientService.callService<AiExplanationResponse>(
+        'ai-service',
+        `/ai/evaluations/explain-test-errors/${userId}`,
+        {
+          method: 'POST',
+          body: {
+            test_title: test_title ? test_title : `Bài kiểm tra khóa học ${courseId}`,
+            test_type: test_type ? test_type : 'POST_MINI_TEST',
+            wrong_questions: wrong_questions,
+          },
+          timeout: 10000,
+        },
       );
 
-      return res.data;
+      return res;
     } catch (err: unknown) {
       const errorMessage = err instanceof Error ? err.message : 'Lỗi không xác định';
       this.logger.warn(`Không thể kết nối AI Service để giải thích câu sai: ${errorMessage}`);

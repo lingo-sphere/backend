@@ -2,9 +2,6 @@
 
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { HttpService } from '@nestjs/axios';
-import { ConfigService } from '@nestjs/config';
-import { firstValueFrom } from 'rxjs';
 import { OutboxService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
@@ -40,8 +37,6 @@ export class CourseProgressService {
     @InjectModel(UserLessonRecord.name) private readonly lessonRecordModel: UserLessonRecordModel,
     @InjectModel(UserSkillSubmission.name) private readonly skillSubmissionModel: UserSkillSubmissionModel,
     @InjectModel(UserRoadmapProgress.name) private readonly roadmapProgressModel: UserRoadmapProgressModel,
-    private readonly httpService: HttpService,
-    private readonly configService: ConfigService,
     private readonly outboxService: OutboxService,
     private readonly discoveryClientService: DiscoveryClientService,
   ) {}
@@ -51,25 +46,11 @@ export class CourseProgressService {
   }
 
   async getCourseCurriculumFromService(courseId: string): Promise<CourseCurriculumData | null> {
-    try {
-      let courseHost = this.configService.getOrThrow<string>('course.host');
-      let coursePort = this.configService.getOrThrow<number>('course.port');
-
-      const discoveredCourse = await this.discoveryClientService.resolveService('course-service');
-      if (discoveredCourse?.host && discoveredCourse?.port) {
-        courseHost = discoveredCourse.host;
-        coursePort = discoveredCourse.port;
-      }
-
-      const res = await firstValueFrom(
-        this.httpService.get(`http://${courseHost}:${coursePort}/courses/${courseId}/curriculum`, { timeout: 3000 })
-      );
-      return (res?.data?.data || res?.data || null) as CourseCurriculumData | null;
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : String(err);
-      this.logger.warn(`Could not get course curriculum for [${courseId}]: ${message}`);
-      return null;
-    }
+    return this.discoveryClientService.callService<CourseCurriculumData>(
+      'course-service',
+      `/courses/${courseId}/curriculum`,
+      { timeout: 3000 },
+    );
   }
 
   async enrollCourse(userId: string, dto: EnrollCourseDto) {
@@ -346,20 +327,13 @@ export class CourseProgressService {
     ]);
 
     try {
-      let courseHost = this.configService.getOrThrow<string>('course.host');
-      let coursePort = this.configService.getOrThrow<number>('course.port');
-
-      const discoveredCourse = await this.discoveryClientService.resolveService('course-service');
-      if (discoveredCourse?.host && discoveredCourse?.port) {
-        courseHost = discoveredCourse.host;
-        coursePort = discoveredCourse.port;
-      }
-
-      const res = await firstValueFrom(
-        this.httpService.get(`http://${courseHost}:${coursePort}/courses/${courseId}/students`, { timeout: 2000 })
+      const res = await this.discoveryClientService.callService<Array<{ user_id?: string }>>(
+        'course-service',
+        `/courses/${courseId}/students`,
+        { timeout: 2000 },
       );
-      if (res?.data && Array.isArray(res.data)) {
-        res.data.forEach((e: any) => {
+      if (Array.isArray(res)) {
+        res.forEach((e) => {
           if (e.user_id) userIdsSet.add(String(e.user_id));
         });
       }
@@ -386,28 +360,28 @@ export class CourseProgressService {
 
     const userProfilesMap = new Map<string, Record<string, unknown>>();
     try {
-      let userHost = this.configService.getOrThrow<string>('user.host');
-      let userPort = this.configService.getOrThrow<number>('user.port');
-
-      const discoveredUser = await this.discoveryClientService.resolveService('user-service');
-      if (discoveredUser?.host && discoveredUser?.port) {
-        userHost = discoveredUser.host;
-        userPort = discoveredUser.port;
+      interface UserProfileResponse {
+        profile: {
+          user_id: string;
+          full_name?: string;
+          email?: string;
+          avatar_url?: string;
+        };
       }
-
       const profilesRes = await Promise.all(
         allUserIds.map((uid) =>
-          firstValueFrom(
-            this.httpService.get(`http://${userHost}:${userPort}/users/profile/${uid}`, { timeout: 2000 })
-          )
-            .then((r) => r.data)
-            .catch(() => null)
-        )
+          this.discoveryClientService
+            .callService<UserProfileResponse>(
+              'user-service',
+              `/users/profile/${uid}`,
+              { timeout: 2000 },
+            )
+            .catch(() => null),
+        ),
       );
       profilesRes.forEach((p, idx) => {
         if (p) {
-          const profile = p.profile || p.data || p;
-          userProfilesMap.set(allUserIds[idx], profile);
+          userProfilesMap.set(allUserIds[idx], p.profile);
         }
       });
     } catch {}

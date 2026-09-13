@@ -1,8 +1,6 @@
 // Service quản lý điều kiện tham gia, vai trò, kiểm duyệt vi phạm và phân quyền phó nhóm.
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { HttpService } from '@nestjs/axios';
-import { firstValueFrom } from 'rxjs';
 import { CommunityMember, CommunityMemberModel } from '@apps/community-service/src/schemas/community-member.schema';
 import { SetModeratorDto } from '@apps/community-service/src/dto/manage-moderator.dto';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -24,60 +22,41 @@ export interface EligibilityResult {
 export class CommunityMemberService {
   constructor(
     @InjectModel(CommunityMember.name) private readonly communityMemberModel: CommunityMemberModel,
-    private readonly httpService: HttpService,
     private readonly discoveryClientService: DiscoveryClientService,
   ) {}
 
   async fetchUserGamificationLevel(userId: string): Promise<number> {
-    try {
-      let userHost = '127.0.0.1';
-      let userPort = 3001;
-
-      const discovered = await this.discoveryClientService.resolveService('user-service');
-      if (discovered?.host && discovered?.port) {
-        userHost = discovered.host === '0.0.0.0' ? '127.0.0.1' : discovered.host;
-        userPort = discovered.port;
-      }
-
-      const res = await firstValueFrom(
-        this.httpService.get<{ level?: number }>(`http://${userHost}:${userPort}/users/gamification/${userId}`, {
-          timeout: 4000,
-        }),
-      );
-
-      if (res?.data?.level && typeof res.data.level === 'number') {
-        return res.data.level;
-      }
-      return 1;
-    } catch {
+    interface UserGamificationResponse {
+      level: number;
+    }
+    const res = await this.discoveryClientService.callService<UserGamificationResponse>(
+      'user-service',
+      `/users/gamification/${userId}`,
+      { timeout: 4000 },
+    );
+    if (!res) {
       return 1;
     }
+    return res.level;
   }
 
   async fetchUserProfile(userId: string): Promise<{ role?: string; full_name?: string; avatar_url?: string } | null> {
-    try {
-      let userHost = '127.0.0.1';
-      let userPort = 3001;
-
-      const discovered = await this.discoveryClientService.resolveService('user-service');
-      if (discovered?.host && discovered?.port) {
-        userHost = discovered.host === '0.0.0.0' ? '127.0.0.1' : discovered.host;
-        userPort = discovered.port;
-      }
-
-      const res = await firstValueFrom(
-        this.httpService.get<{ profile?: { role?: string; full_name?: string; avatar_url?: string } }>(
-          `http://${userHost}:${userPort}/users/profile/${userId}`,
-          {
-            timeout: 4000,
-          },
-        ),
-      );
-
-      return res?.data?.profile || null;
-    } catch {
+    interface UserProfileResponse {
+      profile: {
+        role?: string;
+        full_name?: string;
+        avatar_url?: string;
+      };
+    }
+    const res = await this.discoveryClientService.callService<UserProfileResponse>(
+      'user-service',
+      `/users/profile/${userId}`,
+      { timeout: 4000 },
+    );
+    if (!res) {
       return null;
     }
+    return res.profile;
   }
 
   async checkEligibility(

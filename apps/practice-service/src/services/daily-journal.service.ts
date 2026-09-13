@@ -2,14 +2,22 @@
 
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ConfigService } from '@nestjs/config';
-import { HttpService } from '@nestjs/axios';
-import { firstValueFrom } from 'rxjs';
 import { OutboxService } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 import { UserDailyJournal, UserDailyJournalModel } from '@apps/practice-service/src/schemas/user-daily-journal.schema';
 import { UserPracticeProfile, UserPracticeProfileModel } from '@apps/practice-service/src/schemas/user-practice-profile.schema';
 import { SubmitDailyJournalDto } from '@apps/practice-service/src/dto/daily-journal.dto';
 import { AiWritingEvaluationPayload } from '@apps/practice-service/src/services/writing-practice.service';
+
+export interface DailyJournalPromptResult {
+  theme?: string;
+  theme_vi?: string;
+  prompt_question?: string;
+  guiding_questions?: string[];
+  suggested_vocabulary?: Array<{ word?: string; meaning?: string; example?: string }>;
+  min_words?: number;
+  max_words?: number;
+}
 
 @Injectable()
 export class DailyJournalService {
@@ -18,18 +26,32 @@ export class DailyJournalService {
   constructor(
     @InjectModel(UserDailyJournal.name) private readonly journalModel: UserDailyJournalModel,
     @InjectModel(UserPracticeProfile.name) private readonly profileModel: UserPracticeProfileModel,
-    private readonly httpService: HttpService,
-    private readonly configService: ConfigService,
     private readonly outboxService: OutboxService,
+    private readonly discoveryClientService: DiscoveryClientService,
   ) {}
 
-  async getDailyJournalPrompt() {
+  async getDailyJournalPrompt(): Promise<DailyJournalPromptResult> {
     try {
-      const aiHost = this.configService.getOrThrow<string>('ai.host');
-      const aiPort = this.configService.getOrThrow<number>('ai.port');
-      const aiUrl = `http://${aiHost}:${aiPort}/ai/writing/daily-prompt`;
-      const res = await firstValueFrom(this.httpService.get(aiUrl));
-      return res.data;
+      const res = await this.discoveryClientService.callService<DailyJournalPromptResult>(
+        'ai-service',
+        '/ai/writing/daily-prompt',
+        { timeout: 5000 },
+      );
+      if (res && res.theme) {
+        return res;
+      }
+      return {
+        theme: 'Reflect on a Meaningful Moment Today',
+        theme_vi: 'Chia sẻ về một khoảnh khắc ý nghĩa trong ngày hôm nay',
+        prompt_question: 'What is one memorable thing that happened today and how did it make you feel?',
+        guiding_questions: ['What happened?', 'Who were you with?', 'What did you learn from it?'],
+        suggested_vocabulary: [
+          { word: 'memorable', meaning: 'đáng nhớ', example: 'It was a memorable day.' },
+          { word: 'gratitude', meaning: 'lòng biết ơn', example: 'I felt immense gratitude.' },
+        ],
+        min_words: 50,
+        max_words: 200,
+      };
     } catch {
       return {
         theme: 'Reflect on a Meaningful Moment Today',
@@ -54,24 +76,31 @@ export class DailyJournalService {
 
     let aiEvaluation: AiWritingEvaluationPayload | null = null;
     try {
-      const aiHost = this.configService.getOrThrow<string>('ai.host');
-      const aiPort = this.configService.getOrThrow<number>('ai.port');
-      const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/evaluate/${userId}`;
-
-      const aiResponse = await firstValueFrom(
-        this.httpService.post(aiUrl, {
-          source_service: 'practice',
-          source_type: 'DAILY_JOURNAL',
-          source_id: today,
-          evaluation_type: 'WRITING',
-          input_data: {
-            task_prompt: prompt_theme,
-            question_context: prompt_question,
-            student_submission: content,
+      interface AiEvaluationResponse {
+        output_data: AiWritingEvaluationPayload;
+      }
+      const aiResponse = await this.discoveryClientService.callService<AiEvaluationResponse>(
+        'ai-service',
+        `/ai/evaluations/evaluate/${userId}`,
+        {
+          method: 'POST',
+          body: {
+            source_service: 'practice',
+            source_type: 'DAILY_JOURNAL',
+            source_id: today,
+            evaluation_type: 'WRITING',
+            input_data: {
+              task_prompt: prompt_theme,
+              question_context: prompt_question,
+              student_submission: content,
+            },
           },
-        }),
+          timeout: 20000,
+        },
       );
-      aiEvaluation = (aiResponse?.data?.output_data ? aiResponse.data.output_data : aiResponse?.data) as AiWritingEvaluationPayload;
+      if (aiResponse) {
+        aiEvaluation = aiResponse.output_data;
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Lỗi không xác định';
       this.logger.warn(`AI Service nhật ký: ${msg}`);
