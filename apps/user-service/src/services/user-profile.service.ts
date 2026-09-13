@@ -269,6 +269,28 @@ export class UserProfileService {
   }
 
   @ValidateObjectId()
+  async resetUserProfile(userId: string) {
+    return this.userProfileModel.findOneAndUpdate(
+      { user_id: userId },
+      {
+        $set: {
+          target_toeic_score: 0,
+          current_estimated_score: 0,
+          placement_test_score: 0,
+          placement_listening_score: 0,
+          placement_reading_score: 0,
+          placement_speaking_score: 0,
+          placement_writing_score: 0,
+          placement_tested_at: null,
+          is_score_manually_edited: false,
+          estimated_level: 'BEGINNER',
+        },
+      },
+      { new: true },
+    );
+  }
+
+  @ValidateObjectId()
   async getSettings(userId: string) {
     let settings = await this.userSettingModel.findOne({ user_id: userId });
     if (!settings) {
