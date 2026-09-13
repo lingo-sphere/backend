@@ -269,7 +269,15 @@ export class CourseService {
 
     let currentCourse: CourseDocument | null = null;
     if (currentCourseId) {
-      if (Types.ObjectId.isValid(currentCourseId)) {
+      const match = currentCourseId.match(/-c([a-fA-F0-9]{24})\.html$/i) || currentCourseId.match(/c([a-fA-F0-9]{24})/i);
+      const cleanId = match ? match[1] : currentCourseId.replace(/\.html$/i, '');
+      if (Types.ObjectId.isValid(cleanId)) {
+        currentCourse = await this.courseModel.findById(cleanId).exec();
+      }
+      if (!currentCourse) {
+        currentCourse = await this.courseModel.findOne({ slug: cleanId }).exec();
+      }
+      if (!currentCourse && Types.ObjectId.isValid(currentCourseId)) {
         currentCourse = await this.courseModel.findById(currentCourseId).exec();
       }
       if (!currentCourse) {
@@ -307,7 +315,11 @@ export class CourseService {
 
     const filter: Record<string, unknown> = {
       is_published: true,
-      approval_status: 'PUBLISHED',
+      $or: [
+        { approval_status: 'PUBLISHED' },
+        { approval_status: { $exists: false } },
+        { approval_status: null },
+      ],
     };
     if (currentCourse) {
       filter._id = { $ne: currentCourse._id };

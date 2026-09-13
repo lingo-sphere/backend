@@ -286,12 +286,21 @@ export class MediaStorageService {
     };
   }
 
-  async getPresignedUploadUrl(dto: PresignedUploadDto, userId?: string) {
+  async getPresignedUploadUrl(dto: PresignedUploadDto, userId?: string, userRole?: string) {
     const { file_size_bytes, media_owner_type, filename, mime_type } = dto;
     const incomingSize = file_size_bytes !== undefined ? file_size_bytes : 10 * 1024 * 1024;
-    await this.mediaQuotaService.checkStorageQuota(incomingSize, userId);
+    const isAdmin = userRole === 'ADMIN' || media_owner_type === MediaOwnerType.SYSTEM;
+    const ownerType: MediaOwnerType =
+      media_owner_type === MediaOwnerType.SYSTEM
+        ? MediaOwnerType.SYSTEM
+        : media_owner_type === MediaOwnerType.USER
+          ? MediaOwnerType.USER
+          : isAdmin
+            ? MediaOwnerType.SYSTEM
+            : (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
 
-    const ownerType = media_owner_type ? media_owner_type : (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
+    await this.mediaQuotaService.checkStorageQuota(incomingSize, userId, userRole, ownerType);
+
     const sanitizedFilename = filename.replace(/[^a-zA-Z0-9.-]/g, '_');
     const folder = dto?.folder ? dto.folder.replace(/^\/+|\/+$/g, '') : `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}`;
     const storageKey = `${folder}/${sanitizedFilename}`;

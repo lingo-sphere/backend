@@ -2,6 +2,7 @@
 
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
 import { OutboxService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
@@ -42,6 +43,25 @@ export class CourseProgressService {
   ) {}
 
   async resolveCourseIdForUser(_userId: string, courseId: string): Promise<string> {
+    if (!courseId) return '';
+    if (Types.ObjectId.isValid(courseId)) {
+      return courseId;
+    }
+    const match = courseId.match(/-c([a-fA-F0-9]{24})\.html$/i) || courseId.match(/c([a-fA-F0-9]{24})/i);
+    if (match && match[1]) {
+      return match[1];
+    }
+    try {
+      const cleanSlug = courseId.replace(/\.html$/i, '');
+      const course = await this.discoveryClientService.callService<{ _id?: string; id?: string }>(
+        'course-service',
+        `/courses/${encodeURIComponent(cleanSlug)}`,
+        { timeout: 3000 },
+      );
+      if (course?._id || course?.id) {
+        return String(course._id || course.id);
+      }
+    } catch {}
     return courseId;
   }
 

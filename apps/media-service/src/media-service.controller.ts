@@ -61,8 +61,9 @@ export class MediaServiceController {
   async getPresignedUploadUrl(
     @Body() dto: PresignedUploadDto,
     @Query('userId') userId?: string,
+    @Headers('x-user-role') userRole?: string,
   ) {
-    return this.mediaServiceService.getPresignedUploadUrl(dto, userId);
+    return this.mediaServiceService.getPresignedUploadUrl(dto, userId, userRole);
   }
 
   @Post('confirm')

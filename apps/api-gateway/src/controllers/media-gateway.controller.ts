@@ -101,7 +101,16 @@ export class MediaGatewayController {
   @Post('presigned-url')
   async getPresignedUploadUrl(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     const userIdQuery = user ? `?userId=${user.user_id}` : '';
-    return this.apiGatewayService.forwardRequest('media', 'POST', `/media/presigned-url${userIdQuery}`, body, headers);
+    const enhancedHeaders: Record<string, string | string[] | undefined> = {
+      ...headers,
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+    };
+    const enhancedBody: Record<string, unknown> = {
+      ...body,
+      ...(user?.role === 'ADMIN' ? { media_owner_type: 'SYSTEM' } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('media', 'POST', `/media/presigned-url${userIdQuery}`, enhancedBody, enhancedHeaders);
   }
 
   @ResponseMessage('Xác nhận lưu trữ vĩnh viễn media thành công')
