@@ -410,7 +410,7 @@ export class CourseService {
     };
   }
 
-  async getCourseById(id: string) {
+  async getCourseById(id: string, sanitize = true) {
     let course = null;
     if (Types.ObjectId.isValid(id)) {
       course = await this.courseModel.findById(id);
@@ -422,7 +422,7 @@ export class CourseService {
       throw new NotFoundException(`Không tìm thấy khóa học cho ID hoặc Slug: ${id}`);
     }
 
-    return this.getCourseCurriculum(course._id.toString());
+    return this.getCourseCurriculum(course._id.toString(), sanitize);
   }
 
   async updateCourse(id: string, dto: UpdateCourseDto) {

@@ -408,8 +408,15 @@ export class CourseGatewayController {
   @Public()
   @ResponseMessage('Lấy chi tiết khóa học thành công')
   @Get(':id')
-  async getCourseById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${id}`, undefined, headers);
+  async getCourseById(
+    @Param('id') id: string,
+    @Query('sanitize') sanitize: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const isAdminOrInstructor = user?.role === UserRole.ADMIN || user?.role === UserRole.INSTRUCTOR;
+    const shouldSanitize = sanitize !== undefined ? sanitize === 'true' : !isAdminOrInstructor;
+    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${id}?sanitize=${shouldSanitize}`, undefined, headers);
   }
 
   @Public()

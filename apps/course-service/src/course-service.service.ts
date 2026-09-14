@@ -54,8 +54,8 @@ export class CourseServiceService {
     return this.courseService.updateCourseApprovalStatus(courseId, status, rejectionReason);
   }
 
-  getCourseById(id: string) {
-    return this.courseService.getCourseById(id);
+  getCourseById(id: string, sanitize = true) {
+    return this.courseService.getCourseById(id, sanitize);
   }
 
   getCourseEnrollments(courseId: string) {
