@@ -12,8 +12,11 @@ import cookieParser from 'cookie-parser';
 import { join } from 'path';
 import { ApiGatewayModule } from '@apps/api-gateway/src/api-gateway.module';
 import { API_GATEWAY_ENV, validateEnv } from '@libs/config/src/env.validator';
-import { AllExceptionsFilter, BetterStackService, TransformInterceptor } from '@libs/common/src';
+import { AllExceptionsFilter, BetterStackService, TransformInterceptor, fixDnsForAtlas } from '@libs/common/src';
 import { createProxyMiddleware } from 'http-proxy-middleware';
+
+// Fix DNS for MongoDB Atlas SRV connections
+fixDnsForAtlas();
 
 async function bootstrap() {
   validateEnv(API_GATEWAY_ENV);

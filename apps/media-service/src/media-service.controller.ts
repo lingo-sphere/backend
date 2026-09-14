@@ -21,10 +21,18 @@ import { MediaServiceService } from '@apps/media-service/src/media-service.servi
 import { PresignedUploadDto, UploadMediaDto } from '@apps/media-service/src/dto/upload-media.dto';
 import { CreateAudioPronunciationDto, GenerateTtsDto } from '@apps/media-service/src/dto/audio-pronunciation.dto';
 import { AddFilesToCollectionDto, CreateMediaCollectionDto } from '@apps/media-service/src/dto/media-collection.dto';
+import { VocabularyAudioService } from '@apps/media-service/src/services/vocabulary-audio.service';
+import {
+  GenerateVocabularyAudioDto,
+  BatchGenerateVocabularyAudioDto,
+} from '@apps/media-service/src/dto/vocabulary-audio.dto';
 
 @Controller('media')
 export class MediaServiceController {
-  constructor(private readonly mediaServiceService: MediaServiceService) {}
+  constructor(
+    private readonly mediaServiceService: MediaServiceService,
+    private readonly vocabularyAudioService: VocabularyAudioService,
+  ) {}
 
   @Get('hello')
   getHello(): string {
@@ -148,5 +156,35 @@ export class MediaServiceController {
   @Get('storage/quota/:userId')
   async getUserQuota(@Param('userId') userId: string) {
     return this.mediaServiceService.getUserQuota(userId);
+  }
+
+  // ==================== VOCABULARY AUDIO GENERATION ====================
+
+  /**
+   * Generate vocabulary audio (TTS) for a word
+   * Called by Vocabulary Service via HTTP or RabbitMQ
+   */
+  @Post('vocabulary/audio/generate')
+  async generateVocabularyAudio(@Body() dto: GenerateVocabularyAudioDto) {
+    return this.vocabularyAudioService.generateVocabularyAudio(dto);
+  }
+
+  /**
+   * Batch generate vocabulary audio for multiple words
+   */
+  @Post('vocabulary/audio/generate/batch')
+  async batchGenerateVocabularyAudio(@Body() dto: BatchGenerateVocabularyAudioDto) {
+    return this.vocabularyAudioService.batchGenerateVocabularyAudio(dto);
+  }
+
+  /**
+   * Check TTS availability and models status
+   */
+  @Get('vocabulary/audio/status')
+  async getVocabularyAudioStatus() {
+    return {
+      tts_available: this.vocabularyAudioService.isTtsAvailable(),
+      models_path: this.vocabularyAudioService.getTtsModelsPath(),
+    };
   }
 }

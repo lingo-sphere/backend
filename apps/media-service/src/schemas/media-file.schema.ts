@@ -20,6 +20,7 @@ export enum MediaOwnerType {
   VOCABULARY_AUDIO = 'VOCABULARY_AUDIO',
   USER_AVATAR = 'USER_AVATAR',
   DOCUMENT_PDF = 'DOCUMENT_PDF',
+  IPA_AUDIO = 'IPA_AUDIO', // Audio files cho IPA symbols
   OTHER = 'OTHER',
 }
 

@@ -19,10 +19,26 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', '/vocabulary/hello', undefined, headers);
   }
 
+  // ==================== LEXICAL ITEMS CRUD ====================
+
   @ResponseMessage('Tạo từ vựng thành công')
   @Post('lexical-items')
   async createLexicalItem(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('vocabulary', 'POST', '/vocabulary/lexical-items', body, headers);
+  }
+
+  // ==================== INGESTION ====================
+
+  @ResponseMessage('Tạo từ vựng tự động bằng AI thành công')
+  @Post('ingest')
+  async ingestVocabulary(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', '/vocabulary/ingest', body, headers);
+  }
+
+  @ResponseMessage('Tạo nhiều từ vựng tự động thành công')
+  @Post('ingest/batch')
+  async ingestVocabularyBatch(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', '/vocabulary/ingest/batch', body, headers);
   }
 
   @Public()
@@ -32,6 +48,14 @@ export class VocabularyGatewayController {
     const userIdQuery = user ? `&userId=${user.user_id}` : '';
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/lexical-items/search?${queryString}${userIdQuery}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách từ vựng thành công')
+  @Get('lexical-items')
+  async listLexicalItems(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/lexical-items${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
 
   @Public()

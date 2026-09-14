@@ -8,7 +8,10 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MediaServiceModule } from '@apps/media-service/src/media-service.module';
 import { MEDIA_SERVICE_ENV, validateEnv } from '@libs/config/src/env.validator';
-import { AllExceptionsFilter } from '@libs/common/src';
+import { AllExceptionsFilter, fixDnsForAtlas } from '@libs/common/src';
+
+// Fix DNS for MongoDB Atlas SRV connections
+fixDnsForAtlas();
 
 async function bootstrap() {
   validateEnv(MEDIA_SERVICE_ENV);

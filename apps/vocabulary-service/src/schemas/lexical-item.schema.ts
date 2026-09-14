@@ -24,8 +24,13 @@ export class LexicalItem {
   @Prop({ required: false, index: true })
   slug?: string;
 
-  @Prop({ required: true, default: 'WORD' })
-  word_type: string;
+  // word_type đã được chuyển vào Meaning - một từ có thể có nhiều loại từ khác nhau tùy nghĩa
+
+  @Prop({ required: false, default: 'word' })
+  lexical_type: string;
+
+  @Prop({ required: false })
+  phrase_type?: string;
 
   @Prop({ required: false, default: 'A1', index: true })
   cefr_level?: string;

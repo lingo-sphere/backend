@@ -9,6 +9,9 @@ import { LexicalService } from '@apps/vocabulary-service/src/services/lexical.se
 import { GrammarService } from '@apps/vocabulary-service/src/services/grammar.service';
 import { FlashcardService } from '@apps/vocabulary-service/src/services/flashcard.service';
 import { VocabStudyService } from '@apps/vocabulary-service/src/services/vocab-study.service';
+import { VocabularyIntegrationService } from '@apps/vocabulary-service/src/services/vocabulary-integration.service';
+import { VocabularyIngestionService } from '@apps/vocabulary-service/src/services/vocabulary-ingestion.service';
+import { IpaService } from '@apps/vocabulary-service/src/services/ipa.service';
 import { configOptions } from '@libs/config/configuration';
 import { VOCABULARY_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -77,6 +80,9 @@ import { UserLearningSetting, UserLearningSettingSchema } from '@apps/vocabulary
     GrammarService,
     FlashcardService,
     VocabStudyService,
+    VocabularyIntegrationService,
+    VocabularyIngestionService,
+    IpaService,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'vocabulary'),
@@ -89,6 +95,9 @@ import { UserLearningSetting, UserLearningSettingSchema } from '@apps/vocabulary
     GrammarService,
     FlashcardService,
     VocabStudyService,
+    VocabularyIntegrationService,
+    VocabularyIngestionService,
+    IpaService,
   ],
 })
 export class VocabularyServiceModule {}

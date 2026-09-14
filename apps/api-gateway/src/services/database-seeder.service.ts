@@ -11,6 +11,7 @@ import {
   INIT_USER_PROFILES,
   INIT_GAMIFICATIONS,
 } from 'db/sample';
+import { seedIpaSymbols } from 'db/seeds/ipa.seed';
 
 @Injectable()
 export class DatabaseSeederService implements OnApplicationBootstrap {
@@ -21,6 +22,7 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
   async onApplicationBootstrap() {
     try {
       await this.verifyAndSeedDatabases();
+      await this.seedIpaSymbols();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Lỗi không xác định';
       this.logger.error(`❌ Lỗi trong quá trình Seed Database: ${message}`);
@@ -113,6 +115,17 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
         await Promise.all(closeTasks);
       }
     }
+  }
+
+  // ==================== IPA SEEDING ====================
+
+  private async seedIpaSymbols() {
+    const vocabUri = process.env.MONGODB_URI_VOCABULARY;
+    if (!vocabUri) {
+      this.logger.warn('⏭️ MONGODB_URI_VOCABULARY not set, bỏ qua IPA seeding.');
+      return;
+    }
+    await seedIpaSymbols(vocabUri, this.logger);
   }
 
   async seedDefaultRolesAndPermissions() {
