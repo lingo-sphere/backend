@@ -3,7 +3,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
-import { ToeicExam, ToeicExamModel } from '@apps/exam-service/src/schemas/toeic-exam.schema';
+import { ExamType, ToeicExam, ToeicExamModel } from '@apps/exam-service/src/schemas/toeic-exam.schema';
 import { ToeicPart, ToeicPartModel } from '@apps/exam-service/src/schemas/toeic-part.schema';
 import { ToeicExamQuestion, ToeicExamQuestionModel } from '@apps/exam-service/src/schemas/toeic-exam-question.schema';
 import { AttemptStatus, ExamAttempt, ExamAttemptModel } from '@apps/exam-service/src/schemas/exam-attempt.schema';
@@ -48,8 +48,11 @@ export class ExamService {
       ? dto.questions.length
       : (dto.total_questions || 30);
 
+    const examType = dto.exam_type || dto.type || (dto.is_system_placement ? ExamType.DIAGNOSTIC_TEST : ExamType.FULL_TEST);
+
     return this.examModel.create({
       ...dto,
+      exam_type: examType,
       code,
       total_questions: totalQuestions,
       is_published: isPublished,
