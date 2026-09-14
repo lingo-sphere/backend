@@ -3,12 +3,13 @@
 import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
+import { Public, ResponseMessage, Roles, User, IUser, UserRole } from '@libs/common/src';
 
 @Controller('courses')
 export class CourseGatewayController {
   constructor(private readonly apiGatewayService: ApiGatewayService) {}
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo khóa học thành công')
   @Post()
   async createCourse(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -23,12 +24,14 @@ export class CourseGatewayController {
     }, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Lấy danh sách khóa học của giáo viên thành công')
   @Get('teacher/my-courses')
   async getTeacherCourses(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/teacher/my-courses/${user.user_id}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Cập nhật trạng thái phê duyệt khóa học thành công')
   @Patch(':id/approval-status')
   async updateCourseApprovalStatus(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -74,18 +77,21 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/roadmaps/${id}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo lộ trình học tập mới thành công')
   @Post('roadmaps')
   async createRoadmap(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('course', 'POST', '/courses/roadmaps', body, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Cập nhật lộ trình học tập thành công')
   @Put('roadmaps/:id')
   async updateRoadmap(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('course', 'PUT', `/courses/roadmaps/${id}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Xóa lộ trình học tập thành công')
   @Delete('roadmaps/:id')
   async deleteRoadmap(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
@@ -188,7 +194,6 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/wishlist/toggle/${courseId}`, undefined, customHeaders);
   }
 
-  // ==================== REVIEWS (ĐÁNH GIÁ) ====================
   @ResponseMessage('Đánh giá khóa học thành công')
   @Post(':courseId/reviews')
   async createCourseReview(
@@ -213,7 +218,6 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${courseId}/reviews`, undefined, headers);
   }
 
-  // ==================== NOTES (GHI CHÚ) ====================
   @ResponseMessage('Tạo ghi chú bài học thành công')
   @Post(':courseId/notes')
   async createCourseNote(
@@ -337,7 +341,6 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/qna/${qnaId}/upvote`, undefined, customHeaders);
   }
 
-  // ==================== ENROLLMENTS (GHI DANH / MUA KHÓA HỌC) ====================
   @ResponseMessage('Ghi danh khóa học thành công')
   @Post(':courseId/enroll')
   async enrollCourse(
@@ -416,18 +419,21 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${id}/curriculum`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Cập nhật khóa học thành công')
   @Put(':id')
   async updateCourse(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('course', 'PUT', `/courses/${id}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Xóa khóa học thành công')
   @Delete(':id')
   async deleteCourse(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/${id}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo chương học mới thành công')
   @Post(':courseId/modules')
   async createModule(@Param('courseId') courseId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -441,19 +447,21 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${courseId}/modules`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Xóa chương học thành công')
   @Delete('modules/:moduleId')
   async deleteModule(@Param('moduleId') moduleId: string, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/modules/${moduleId}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Cập nhật chương học thành công')
   @Put('modules/:moduleId')
   async updateModule(@Param('moduleId') moduleId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('course', 'PUT', `/courses/modules/${moduleId}`, body, headers);
   }
 
-
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bài học/video bài giảng mới thành công')
   @Post(':courseId/modules/:moduleId/lessons')
   async createLesson(
@@ -488,18 +496,21 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/lessons/${lessonId}`, undefined, customHeaders);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Cập nhật bài học thành công')
   @Put('lessons/:lessonId')
   async updateCourseLesson(@Param('lessonId') lessonId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('course', 'PUT', `/courses/lessons/${lessonId}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Xóa bài học thành công')
   @Delete('lessons/:lessonId')
   async deleteCourseLesson(@Param('lessonId') lessonId: string, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/lessons/${lessonId}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Thêm câu hỏi trắc nghiệm bài học thành công')
   @Post('lessons/:lessonId/questions')
   async createCourseLessonQuestion(@Param('lessonId') lessonId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -512,12 +523,14 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/lessons/${lessonId}/questions`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Cập nhật câu hỏi trắc nghiệm bài học thành công')
   @Put('questions/:questionId')
   async updateCourseLessonQuestion(@Param('questionId') questionId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('course', 'PUT', `/courses/questions/${questionId}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Xóa câu hỏi trắc nghiệm bài học thành công')
   @Delete('questions/:questionId')
   async deleteCourseLessonQuestion(@Param('questionId') questionId: string, @Headers() headers: IncomingHttpHeaders) {

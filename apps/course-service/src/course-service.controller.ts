@@ -259,8 +259,9 @@ export class CourseServiceController {
   }
 
   @Get(':id/curriculum')
-  async getCourseCurriculum(@Param('id') id: string) {
-    return this.courseServiceService.getCourseCurriculum(id);
+  async getCourseCurriculum(@Param('id') id: string, @Query('sanitize') sanitizeQuery?: string) {
+    const sanitize = sanitizeQuery !== 'false';
+    return this.courseServiceService.getCourseCurriculum(id, sanitize);
   }
 
   @Put(':id')

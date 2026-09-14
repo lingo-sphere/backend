@@ -107,6 +107,11 @@ export class UserServiceController {
     return this.userServiceService.createPaymentOrder(userId, dto);
   }
 
+  @Get('subscriptions/orders')
+  async getAllPaymentOrders(@Query() query: { page?: number; limit?: number; status?: string; search?: string }) {
+    return this.userServiceService.getAllOrders(query);
+  }
+
   @Get('subscriptions/orders/:orderCode/status')
   async getPaymentOrderStatus(@Param('orderCode') orderCode: string) {
     return this.userServiceService.getPaymentOrderStatus(orderCode);

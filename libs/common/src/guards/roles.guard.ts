@@ -22,11 +22,10 @@ const PERMITTED_PREFIXES = [
   '/notifications',
   '/practice',
   '/vocabulary',
-  '/exams',
+  '/exams/attempts',
+  '/exams/profile/my',
   '/courses/cart',
   '/courses/wishlist',
-  '/courses/lessons',
-  '/courses/questions',
   '/courses/learning-progress',
   '/courses/recommendations',
   '/users/settings',
@@ -46,10 +45,26 @@ const PERMITTED_SUBPATHS = [
   '/enroll',
   '/complete',
   '/quiz/submit',
+  '/start',
 ];
 
-function isPermittedByDefault(path?: string): boolean {
+const RESTRICTED_SUBPATHS = [
+  '/teacher',
+  '/simulate',
+  '/admin',
+];
+
+function isPermittedByDefault(path?: string, method?: string): boolean {
   if (!path) return false;
+  if (RESTRICTED_SUBPATHS.some((sub) => path.includes(sub))) {
+    return false;
+  }
+  if (path.startsWith('/courses/lessons') && method && method !== 'GET') {
+    return false;
+  }
+  if (path.startsWith('/courses/questions') && method && method !== 'GET') {
+    return false;
+  }
   return (
     PERMITTED_PREFIXES.some((prefix) => path.startsWith(prefix)) ||
     PERMITTED_SUBPATHS.some((sub) => path.includes(sub))
@@ -115,7 +130,7 @@ export class RolesGuard implements CanActivate {
         const targetRoutePath = request.route?.path;
         const targetPath = request.path || targetRoutePath;
 
-        if (isPermittedByDefault(targetPath)) {
+        if (isPermittedByDefault(targetPath, targetMethod)) {
           return true;
         }
 

@@ -1,9 +1,6 @@
-/**
- * @file payment-order.service.ts
- * @description Service xử lý khởi tạo đơn hàng thanh toán VietQR, kiểm tra trạng thái và xử lý webhook SePay
- */
+// Service xử lý khởi tạo đơn hàng thanh toán VietQR, kiểm tra trạng thái và xử lý webhook SePay.
 
-import { BadRequestException, forwardRef, Inject, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, forwardRef, Inject, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService, RedisService } from '@libs/common/src';
@@ -202,6 +199,10 @@ export class PaymentOrderService {
   }
 
   async simulatePaymentOrder(orderCode: string) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new ForbiddenException('Mô phỏng thanh toán không được phép trên môi trường production');
+    }
+
     const order = await this.paymentOrderModel.findOne({ order_code: orderCode.toUpperCase() });
     if (!order) {
       throw new NotFoundException(`Không tìm thấy đơn hàng ${orderCode}`);
@@ -350,6 +351,38 @@ export class PaymentOrderService {
       success: true,
       message: 'Xác thực thanh toán thành công',
       order_code: orderCode,
+    };
+  }
+
+  async getAllOrders(query: { page?: number; limit?: number; status?: string; search?: string }) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.max(1, Math.min(100, Number(query.limit) || 20));
+    const skip = (page - 1) * limit;
+
+    const filter: Record<string, unknown> = {};
+    if (query.status) {
+      filter.status = query.status.toUpperCase();
+    }
+    if (query.search) {
+      filter.$or = [
+        { order_code: { $regex: query.search.trim(), $options: 'i' } },
+        { user_id: { $regex: query.search.trim(), $options: 'i' } },
+      ];
+    }
+
+    const [items, total] = await Promise.all([
+      this.paymentOrderModel.find(filter).sort({ created_at: -1 }).skip(skip).limit(limit).exec(),
+      this.paymentOrderModel.countDocuments(filter).exec(),
+    ]);
+
+    return {
+      items,
+      meta: {
+        page,
+        limit,
+        total,
+        total_pages: Math.ceil(total / limit),
+      },
     };
   }
 

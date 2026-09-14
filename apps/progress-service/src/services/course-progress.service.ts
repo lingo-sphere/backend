@@ -65,11 +65,11 @@ export class CourseProgressService {
     return courseId;
   }
 
-  async getCourseCurriculumFromService(courseId: string): Promise<CourseCurriculumData | null> {
+  async getCourseCurriculumFromService(courseId: string, sanitize = true): Promise<CourseCurriculumData | null> {
     return this.discoveryClientService.callService<CourseCurriculumData>(
       'course-service',
-      `/courses/${courseId}/curriculum`,
-      { timeout: 3000 },
+      `/courses/${courseId}/curriculum?sanitize=${sanitize}`,
+      { timeout: 5000 },
     );
   }
 
@@ -660,6 +660,61 @@ export class CourseProgressService {
         unlocked_at: progress.chapter_lock?.unlocked_at,
       },
     };
+  }
+
+  async initializeCourseProgress(userId: string, courseId: string) {
+    const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
+    let progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
+    if (!progress) {
+      const curriculum = await this.getCourseCurriculumFromService(targetCourseId).catch(() => null);
+      const realTotalModules = curriculum?.total_modules || 1;
+      const realTotalLessons = curriculum?.total_lessons || 0;
+      progress = await this.courseProgressModel.create({
+        user_id: userId,
+        course_id: targetCourseId,
+        total_lessons_count: realTotalLessons,
+        total_modules_count: realTotalModules,
+        completed_lessons_count: 0,
+        completed_modules_count: 0,
+        progress_percentage: 0,
+        status: ProgressStatus.IN_PROGRESS,
+        growth_chart_data: [],
+      });
+
+      await this.moduleProgressModel.findOneAndUpdate(
+        { user_id: userId, course_id: targetCourseId, order_index: 1 },
+        {
+          $setOnInsert: {
+            user_id: userId,
+            course_id: targetCourseId,
+            order_index: 1,
+            status: ModuleProgressStatus.IN_PROGRESS,
+            attempts: [],
+          },
+        },
+        { upsert: true, new: true },
+      );
+    }
+    return progress;
+  }
+
+  async handleLessonDeleted(courseId: string, remainingLessonsCount?: number) {
+    const courses = await this.courseProgressModel.find({ course_id: courseId });
+    for (const courseProg of courses) {
+      if (typeof remainingLessonsCount === 'number') {
+        courseProg.total_lessons_count = remainingLessonsCount;
+      }
+      const actualCompleted = await this.lessonRecordModel.countDocuments({
+        user_id: courseProg.user_id,
+        course_id: courseId,
+        is_completed: true,
+      });
+      courseProg.completed_lessons_count = Math.min(actualCompleted, courseProg.total_lessons_count);
+      courseProg.progress_percentage = courseProg.total_lessons_count > 0
+        ? Math.min(100, Math.round((courseProg.completed_lessons_count / courseProg.total_lessons_count) * 100))
+        : 0;
+      await courseProg.save();
+    }
   }
 
   async resetUserProgress(userId: string) {

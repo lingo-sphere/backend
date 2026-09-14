@@ -137,6 +137,11 @@ export class EnrollmentService {
     }
 
     const { allIds, primaryId } = await this.resolveCourseIdentifiers(courseId);
+    const course = await this.courseModel.findById(primaryId);
+    if (course && course.price && course.price > 0) {
+      throw new ForbiddenException('Không thể tự hủy ghi danh khóa học trả phí. Vui lòng liên hệ quản trị viên để được hỗ trợ.');
+    }
+
     const deleteResult = await this.enrollmentModel.deleteMany({ user_id: userId, course_id: { $in: allIds } });
     if (deleteResult.deletedCount > 0) {
       await this.courseModel.updateOne(

@@ -133,16 +133,38 @@ export class LessonService {
     await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, mediaKeys, this.logger);
 
     await Promise.all([
-      this.questionModel.deleteMany({ lesson_id: { $in: lessonIds } }),
-      this.courseLessonModel.deleteMany({ module_id: moduleId }),
-      this.courseModuleModel.deleteOne({ _id: moduleId }),
+      this.courseModuleModel.findByIdAndUpdate(moduleId, { isDeleted: true, deletedAt: new Date() }),
+      this.courseLessonModel.updateMany({ module_id: moduleId }, { isDeleted: true, deletedAt: new Date() }),
     ]);
 
-    await this.courseModel.findByIdAndUpdate(module.course_id, {
-      $inc: { total_modules: -1, total_lessons: -lessons.length },
+    const remainingLessonsCount = await this.courseLessonModel.countDocuments({
+      course_id: module.course_id,
+      isDeleted: { $ne: true },
+    });
+    const remainingModulesCount = await this.courseModuleModel.countDocuments({
+      course_id: module.course_id,
+      isDeleted: { $ne: true },
     });
 
-    await this.redisService.del(`course:curriculum:${module.course_id}`);
+    await this.courseModel.findByIdAndUpdate(module.course_id, {
+      total_modules: remainingModulesCount,
+      total_lessons: remainingLessonsCount,
+    });
+
+    await Promise.all([
+      this.redisService.del(`course:curriculum:${module.course_id}`),
+      this.redisService.del(`course:curriculum:${module.course_id}:sanitized`),
+      this.redisService.del(`course:curriculum:${module.course_id}:full`),
+    ]);
+
+    try {
+      await this.outboxService.createEvent('progress_queue', 'MODULE_DELETED', {
+        event: 'MODULE_DELETED',
+        course_id: module.course_id.toString(),
+        module_id: moduleId,
+        remaining_lessons_count: remainingLessonsCount,
+      });
+    } catch {}
 
     return {
       message: 'Đã xóa vĩnh viễn chương học và các bài học, media liên quan thành công',
@@ -303,13 +325,34 @@ export class LessonService {
 
     await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, mediaKeys, this.logger);
 
+    await this.courseLessonModel.findByIdAndUpdate(lessonId, {
+      isDeleted: true,
+      deletedAt: new Date(),
+    });
+
+    const remainingLessonsCount = await this.courseLessonModel.countDocuments({
+      course_id: lesson.course_id,
+      isDeleted: { $ne: true },
+    });
+
+    await this.courseModel.findByIdAndUpdate(lesson.course_id, {
+      total_lessons: remainingLessonsCount,
+    });
+
     await Promise.all([
-      this.questionModel.deleteMany({ lesson_id: lessonId }),
-      this.courseLessonModel.deleteOne({ _id: lessonId }),
+      this.redisService.del(`course:curriculum:${lesson.course_id}`),
+      this.redisService.del(`course:curriculum:${lesson.course_id}:sanitized`),
+      this.redisService.del(`course:curriculum:${lesson.course_id}:full`),
     ]);
 
-    await this.courseModel.findByIdAndUpdate(lesson.course_id, { $inc: { total_lessons: -1 } });
-    await this.redisService.del(`course:curriculum:${lesson.course_id}`);
+    try {
+      await this.outboxService.createEvent('progress_queue', 'LESSON_DELETED', {
+        event: 'LESSON_DELETED',
+        course_id: lesson.course_id.toString(),
+        lesson_id: lessonId,
+        remaining_lessons_count: remainingLessonsCount,
+      });
+    } catch {}
 
     return {
       message: 'Đã xóa vĩnh viễn bài học và toàn bộ media liên quan thành công',

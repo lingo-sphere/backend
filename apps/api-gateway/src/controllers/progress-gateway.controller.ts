@@ -1,12 +1,9 @@
-/**
- * @file progress-gateway.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ progress-gateway
- */
+// Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ tiến độ học tập tại API Gateway.
 
 import { Body, Controller, Get, Headers, Param, Post, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { ResponseMessage, User, IUser } from '@libs/common/src';
+import { ResponseMessage, Roles, User, IUser, UserRole } from '@libs/common/src';
 
 @Controller('progress')
 export class ProgressGatewayController {
@@ -201,6 +198,7 @@ export class ProgressGatewayController {
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/all-test-attempts/${userId}`, undefined, headers);
   }
 
+  @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
   @ResponseMessage('Lấy danh sách tiến độ toàn bộ học viên trong khóa học thành công')
   @Get('teacher/courses/:courseId/students')
   async getCourseStudentsProgress(
@@ -210,6 +208,7 @@ export class ProgressGatewayController {
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/teacher/courses/${courseId}/students`, undefined, headers);
   }
 
+  @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
   @ResponseMessage('Lấy chi tiết tiến độ khóa học của học viên thành công')
   @Get('teacher/courses/:courseId/students/:userId/detail')
   async getStudentCourseProgressDetail(
@@ -292,6 +291,7 @@ export class ProgressGatewayController {
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/writing/${userId}`, payload, headers);
   }
 
+  @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
   @ResponseMessage('Lấy danh sách bài nộp kỹ năng của khóa học thành công')
   @Get('teacher/courses/:courseId/submissions')
   async getCourseSubmissions(
@@ -306,6 +306,7 @@ export class ProgressGatewayController {
     return this.apiGatewayService.forwardRequest('progress', 'GET', path, undefined, headers);
   }
 
+  @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
   @ResponseMessage('Giáo viên duyệt và sửa điểm bài làm thành công')
   @Post('teacher/submissions/:submissionId/review')
   async teacherReviewSubmission(
@@ -323,6 +324,7 @@ export class ProgressGatewayController {
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/teacher/submissions/${submissionId}/review`, payload, headers);
   }
 
+  @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
   @ResponseMessage('Mở khóa thủ công chương học cho học viên thành công')
   @Post('courses/:courseId/manual-unlock/:userId')
   async manualUnlockChapter(

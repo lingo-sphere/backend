@@ -9,7 +9,7 @@ import { UserModuleProgress, UserModuleProgressModel, ModuleProgressStatus } fro
 import { SubmitChallengeDto } from '@apps/progress-service/src/dto/submit-challenge.dto';
 import { SubmitPostMiniDto } from '@apps/progress-service/src/dto/submit-post-mini.dto';
 import { SubmitFinalTestDto } from '@apps/progress-service/src/dto/submit-final-test.dto';
-import { ExplainTestMistakesDto, WrongQuestionItemDto } from '@apps/progress-service/src/dto/explain-mistakes.dto';
+import { ExplainTestMistakesDto, WrongQuestionItemDto, AiExplanationResponse } from '@apps/progress-service/src/dto/explain-mistakes.dto';
 import { CourseProgressService } from '@apps/progress-service/src/services/course-progress.service';
 
 @Injectable()
@@ -24,11 +24,110 @@ export class AssessmentProgressService {
     private readonly outboxService: OutboxService,
   ) {}
 
+  private gradeTestQuestions(
+    rawQuestions: Array<Record<string, unknown>>,
+    submittedAnswers: Array<{
+      question_index?: number;
+      question_id?: string;
+      selected_option?: string;
+      selected_index?: number;
+    }>,
+    defaultCategory: string = 'Kiến thức chung',
+  ) {
+    let correctCount = 0;
+    const totalQuestions = rawQuestions.length;
+    const wrongs: Array<{
+      question_number: number;
+      question_text: string;
+      user_selected_answer: string;
+      correct_answer: string;
+      explanation?: string;
+      category?: string;
+    }> = [];
+
+    rawQuestions.forEach((q, idx) => {
+      const submitted = submittedAnswers.find(
+        (a) => a.question_index === idx || (a.question_id && a.question_id === String(q._id || q.id))
+      );
+      const options = Array.isArray(q.options) ? (q.options as string[]) : [];
+      let isCorrect = false;
+      let userSelectedText = '';
+
+      if (submitted) {
+        if (typeof submitted.selected_index === 'number' && submitted.selected_index >= 0 && submitted.selected_index < options.length) {
+          userSelectedText = options[submitted.selected_index];
+        } else if (submitted.selected_option) {
+          userSelectedText = submitted.selected_option;
+        }
+      }
+
+      const qCorrect = String(q.correct_answer || '').trim();
+      const qCorrectUpper = qCorrect.toUpperCase();
+      const optIndex = submitted?.selected_index;
+
+      if (userSelectedText && userSelectedText.toLowerCase() === qCorrect.toLowerCase()) {
+        isCorrect = true;
+      } else if (
+        (qCorrectUpper === 'A' && optIndex === 0) ||
+        (qCorrectUpper === 'B' && optIndex === 1) ||
+        (qCorrectUpper === 'C' && optIndex === 2) ||
+        (qCorrectUpper === 'D' && optIndex === 3)
+      ) {
+        isCorrect = true;
+      } else if (typeof optIndex === 'number' && options[optIndex] && options[optIndex].toLowerCase() === qCorrect.toLowerCase()) {
+        isCorrect = true;
+      }
+
+      if (isCorrect) {
+        correctCount++;
+      } else {
+        wrongs.push({
+          question_number: idx + 1,
+          question_text: String(q.question_text || `Câu hỏi ${idx + 1}`),
+          user_selected_answer: userSelectedText || 'Chưa làm',
+          correct_answer: qCorrect,
+          explanation: typeof q.explanation === 'string' ? q.explanation : '',
+          category: defaultCategory,
+        });
+      }
+    });
+
+    const calculatedScore = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 100;
+
+    return {
+      correctCount,
+      totalQuestions,
+      calculatedScore,
+      wrongs,
+    };
+  }
+
   async submitModuleChallenge(userId: string, courseId: string, moduleId: string, dto: SubmitChallengeDto) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
-    const { score, passing_score, challenge_attempt_id, order_index } = dto;
+    const { passing_score, challenge_attempt_id, order_index } = dto;
     const attemptId = challenge_attempt_id || `att_ch_${Date.now()}`;
     const orderIdx = order_index && order_index > 0 ? Number(order_index) : 1;
+
+    const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId, false);
+    const allModules = (curriculum?.curriculum || curriculum?.modules || []) as Array<Record<string, unknown>>;
+    const targetMod = allModules.find(
+      (m) => String(m._id) === String(moduleId) || Number(m.order_index) === orderIdx
+    );
+    const rawQuestions = (targetMod?.challenge_questions || []) as Array<Record<string, unknown>>;
+    const submittedAnswers = Array.isArray(dto.answers) ? dto.answers : [];
+
+    let score = typeof dto.score === 'number' ? dto.score : 0;
+    let correctCount = dto.correct_count || 0;
+    let totalQuestions = dto.total_questions || rawQuestions.length;
+    let wrongsList: Array<{ question_number: number; question_text: string; user_selected_answer: string; correct_answer: string; explanation?: string; category?: string }> = [];
+
+    if (rawQuestions.length > 0) {
+      const grading = this.gradeTestQuestions(rawQuestions, submittedAnswers, (targetMod?.title as string) || 'Thử thách');
+      score = grading.calculatedScore;
+      correctCount = grading.correctCount;
+      totalQuestions = grading.totalQuestions;
+      wrongsList = grading.wrongs;
+    }
 
     let moduleProgress = await this.moduleProgressModel.findOne({
       user_id: userId,
@@ -72,8 +171,8 @@ export class AssessmentProgressService {
       attempt_id: attemptId,
       test_type: 'challenge',
       score,
-      correct_count: dto.correct_count || 0,
-      total_questions: dto.total_questions || 0,
+      correct_count: correctCount,
+      total_questions: totalQuestions,
       is_passed: isPassed,
       submitted_at: new Date(),
     };
@@ -142,6 +241,9 @@ export class AssessmentProgressService {
         score,
         highest_score: moduleProgress.challenge_score,
         passing_score: minPassingScore,
+        correct_count: correctCount,
+        total_questions: totalQuestions,
+        wrong_questions: wrongsList,
         status: moduleProgress.status,
         attempts: moduleProgress.attempts || [],
         message: 'Chúc mừng! Bạn đã vượt qua bài Test Thử Thách và mở khóa chương tiếp theo!',
@@ -159,6 +261,9 @@ export class AssessmentProgressService {
         score,
         highest_score: moduleProgress.challenge_score,
         passing_score: minPassingScore,
+        correct_count: correctCount,
+        total_questions: totalQuestions,
+        wrong_questions: wrongsList,
         status: moduleProgress.status,
         attempts: moduleProgress.attempts || [],
         message: `Bạn đạt ${score}/${minPassingScore} điểm. Cần tối thiểu ${minPassingScore}% để vượt qua chương này và mở khóa chương tiếp theo. Vui lòng xem lại kiến thức và thử sức lại nhé!`,
@@ -168,9 +273,30 @@ export class AssessmentProgressService {
 
   async submitModulePostMini(userId: string, courseId: string, moduleId: string, dto: SubmitPostMiniDto) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
-    const { score, post_mini_attempt_id, order_index } = dto;
+    const { post_mini_attempt_id, order_index } = dto;
     const attemptId = post_mini_attempt_id || `att_pm_${Date.now()}`;
     const orderIdx = order_index && order_index > 0 ? Number(order_index) : 1;
+
+    const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId, false);
+    const allModules = (curriculum?.curriculum || curriculum?.modules || []) as Array<Record<string, unknown>>;
+    const targetMod = allModules.find(
+      (m) => String(m._id) === String(moduleId) || Number(m.order_index) === orderIdx
+    );
+    const rawQuestions = (targetMod?.post_mini_questions || []) as Array<Record<string, unknown>>;
+    const submittedAnswers = Array.isArray(dto.answers) ? dto.answers : [];
+
+    let score = typeof dto.score === 'number' ? dto.score : 0;
+    let correctCount = dto.correct_count || 0;
+    let totalQuestions = dto.total_questions || rawQuestions.length;
+    let wrongsList: Array<{ question_number: number; question_text: string; user_selected_answer: string; correct_answer: string; explanation?: string; category?: string }> = [];
+
+    if (rawQuestions.length > 0) {
+      const grading = this.gradeTestQuestions(rawQuestions, submittedAnswers, (targetMod?.title as string) || 'Kiểm tra cuối chương');
+      score = grading.calculatedScore;
+      correctCount = grading.correctCount;
+      totalQuestions = grading.totalQuestions;
+      wrongsList = grading.wrongs;
+    }
 
     let moduleProgress = await this.moduleProgressModel.findOne({
       user_id: userId,
@@ -209,8 +335,8 @@ export class AssessmentProgressService {
       attempt_id: attemptId,
       test_type: 'post-mini',
       score,
-      correct_count: dto.correct_count || 0,
-      total_questions: dto.total_questions || 0,
+      correct_count: correctCount,
+      total_questions: totalQuestions,
       is_passed: isPassed,
       submitted_at: new Date(),
     };
@@ -335,6 +461,10 @@ export class AssessmentProgressService {
       score,
       highest_score: effectiveScore,
       is_new_high_score: score > previousBest,
+      correct_count: correctCount,
+      total_questions: totalQuestions,
+      is_passed: isPassed,
+      wrong_questions: wrongsList,
       attempts: moduleProgress.attempts || [],
       progression_comparison: moduleProgress.progression_comparison,
       next_module_unlocked: nextModule ? nextModule.module_id : null,
@@ -343,10 +473,34 @@ export class AssessmentProgressService {
 
   async submitCourseFinalTest(userId: string, courseId: string, dto: SubmitFinalTestDto) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
-    const { score, final_test_attempt_id } = dto;
+    const { final_test_attempt_id } = dto;
+    const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId, false);
+    const rawQuestions = ((curriculum as Record<string, unknown>)?.final_test_questions ||
+      ((curriculum as Record<string, unknown>)?.course as Record<string, unknown>)?.final_test_questions ||
+      []) as Array<Record<string, unknown>>;
+    const submittedAnswers = Array.isArray(dto.answers) ? dto.answers : [];
+
+    const passingScoreRaw = (curriculum as Record<string, unknown>)?.final_test_passing_score ??
+      ((curriculum as Record<string, unknown>)?.course as Record<string, unknown>)?.final_test_passing_score;
+    const passingScore = typeof passingScoreRaw === 'number' ? passingScoreRaw : 70;
+
+    let score = typeof dto.score === 'number' ? dto.score : 0;
+    let correctCount = dto.correct_count || 0;
+    let totalQuestions = dto.total_questions || rawQuestions.length;
+    let wrongsList: Array<{ question_number: number; question_text: string; user_selected_answer: string; correct_answer: string; explanation?: string; category?: string }> = [];
+
+    if (rawQuestions.length > 0) {
+      const grading = this.gradeTestQuestions(rawQuestions, submittedAnswers, 'Bài thi tốt nghiệp khóa học (Final Test)');
+      score = grading.calculatedScore;
+      correctCount = grading.correctCount;
+      totalQuestions = grading.totalQuestions;
+      wrongsList = grading.wrongs;
+    }
+
+    const isPassed = score >= passingScore;
+
     let courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
     if (!courseProgress) {
-      const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId);
       const totalLessons = curriculum?.total_lessons || 5;
       const totalModules = curriculum?.total_modules || 3;
       courseProgress = await this.courseProgressModel.create({
@@ -360,7 +514,6 @@ export class AssessmentProgressService {
       });
     } else {
       if (courseProgress.total_lessons_count <= 1 || courseProgress.total_modules_count <= 1) {
-        const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId);
         if (curriculum?.total_lessons) courseProgress.total_lessons_count = curriculum.total_lessons;
         if (curriculum?.total_modules) courseProgress.total_modules_count = curriculum.total_modules;
       }
@@ -371,9 +524,12 @@ export class AssessmentProgressService {
 
     courseProgress.final_test_attempt_id = final_test_attempt_id || `att_fin_${Date.now()}`;
     courseProgress.final_test_score = effectiveFinalScore;
-    courseProgress.status = ProgressStatus.COMPLETED;
-    courseProgress.completed_at = new Date();
-    courseProgress.progress_percentage = 100;
+
+    if (isPassed) {
+      courseProgress.status = ProgressStatus.COMPLETED;
+      courseProgress.completed_at = courseProgress.completed_at || new Date();
+      courseProgress.progress_percentage = 100;
+    }
 
     if (courseProgress.is_baseline_established && courseProgress.baseline_score > 0) {
       courseProgress.total_score_growth = effectiveFinalScore - courseProgress.baseline_score;
@@ -398,9 +554,9 @@ export class AssessmentProgressService {
     const finalAttempt = {
       attempt_id: courseProgress.final_test_attempt_id,
       score,
-      correct_count: dto.correct_count || 0,
-      total_questions: dto.total_questions || 0,
-      is_passed: score >= 70,
+      correct_count: correctCount,
+      total_questions: totalQuestions,
+      is_passed: isPassed,
       submitted_at: new Date(),
     };
     courseProgress.final_test_attempts = [
@@ -410,23 +566,33 @@ export class AssessmentProgressService {
 
     await courseProgress.save();
 
-    await this.outboxService.createEvent('user_queue', 'COURSE_COMPLETED', {
-      event: 'COURSE_COMPLETED',
-      user_id: userId,
-      course_id: courseProgress.course_id || targetCourseId,
-      final_score: score,
-      xp_earned: 100,
-      timestamp: new Date().toISOString(),
-    });
-
-    this.logger.log(`Học viên [${userId}] đã TỐT NGHIỆP khóa học [${targetCourseId}] với Final Score: ${score}`);
+    if (isPassed) {
+      await this.outboxService.createEvent('user_queue', 'COURSE_COMPLETED', {
+        event: 'COURSE_COMPLETED',
+        user_id: userId,
+        course_id: courseProgress.course_id || targetCourseId,
+        final_score: score,
+        xp_earned: 100,
+        timestamp: new Date().toISOString(),
+      });
+      this.logger.log(`Học viên [${userId}] đã TỐT NGHIỆP khóa học [${targetCourseId}] với Final Score: ${score}`);
+    } else {
+      this.logger.log(`Học viên [${userId}] làm bài Final Test khóa học [${targetCourseId}] chưa đạt: ${score}/${passingScore}`);
+    }
 
     return {
-      message: 'Chúc mừng bạn đã hoàn thành toàn bộ khóa học!',
+      message: isPassed
+        ? 'Chúc mừng bạn đã hoàn thành toàn bộ khóa học!'
+        : `Bạn đạt ${score}/${passingScore} điểm. Cần tối thiểu ${passingScore}% để tốt nghiệp khóa học.`,
       course_id: courseProgress.course_id || targetCourseId,
       final_test_score: score,
       highest_score: effectiveFinalScore,
       is_new_high_score: score > prevBestFinal,
+      is_passed: isPassed,
+      passing_score: passingScore,
+      correct_count: correctCount,
+      total_questions: totalQuestions,
+      wrong_questions: wrongsList,
       final_test_attempts: courseProgress.final_test_attempts || [],
       baseline_score: courseProgress.baseline_score,
       total_score_growth: courseProgress.total_score_growth,
@@ -436,59 +602,48 @@ export class AssessmentProgressService {
     };
   }
 
-  async explainTestMistakes(userId: string, courseId: string, dto: ExplainTestMistakesDto) {
-    const { test_title, test_type, wrong_questions } = dto;
-    try {
-      interface AiExplanationResponse {
-        summary?: string;
-        overall_advice?: string;
-        explanations?: Array<{
-          question_number?: number;
-          question_text?: string;
-          user_selected?: string;
-          correct_answer?: string;
-          why_wrong?: string;
-          why_correct?: string;
-          trap_identified?: string;
-          recommended_topic?: string;
-          study_focus?: string;
-        }>;
-      }
+  async explainTestMistakes(userId: string, courseId: string, dto: ExplainTestMistakesDto): Promise<AiExplanationResponse> {
+    const { test_title, test_type, wrong_questions } = dto || {};
+    const safeWrongQuestions = Array.isArray(wrong_questions) ? wrong_questions : [];
 
+    try {
       const res = await this.discoveryClientService.callService<AiExplanationResponse>(
         'ai-service',
         `/ai/evaluations/explain-test-errors/${userId}`,
         {
           method: 'POST',
           body: {
-            test_title: test_title ? test_title : `Bài kiểm tra khóa học ${courseId}`,
-            test_type: test_type ? test_type : 'POST_MINI_TEST',
-            wrong_questions: wrong_questions,
+            test_title: test_title || `Bài kiểm tra khóa học ${courseId}`,
+            test_type: test_type || 'POST_MINI_TEST',
+            wrong_questions: safeWrongQuestions,
           },
           timeout: 10000,
         },
       );
 
-      return res;
+      if (res && Array.isArray(res.explanations) && res.explanations.length > 0) {
+        return res;
+      }
     } catch (err: unknown) {
       const errorMessage = err instanceof Error ? err.message : 'Lỗi không xác định';
       this.logger.warn(`Không thể kết nối AI Service để giải thích câu sai: ${errorMessage}`);
-      return {
-        summary: 'Gia sư AI đã phân tích chi tiết các câu trả lời chưa chính xác của bạn.',
-        overall_advice: 'Bạn nên chú trọng học thêm các chủ điểm ngữ pháp trọng tâm và từ vựng xuất hiện trong chương này trước khi thử sức lại để đạt điểm tối đa nhé.',
-        explanations: (wrong_questions ? wrong_questions : []).map((q: WrongQuestionItemDto, idx: number) => ({
-          question_number: q.question_number !== undefined ? q.question_number : idx + 1,
-          question_text: q.question_text,
-          user_selected: q.user_selected_answer,
-          correct_answer: q.correct_answer,
-          why_wrong: `Bạn đã chọn đáp án "${q.user_selected_answer}", chưa chính xác theo ngữ cảnh ngữ pháp/ngữ nghĩa của câu.`,
-          why_correct: `Đáp án đúng là "${q.correct_answer}". Cần phân tích kỹ các từ khóa và dấu hiệu nhận biết ngữ pháp liên quan.`,
-          trap_identified: 'Cần chú ý bẫy về thì, dạng động từ hoặc các từ đồng âm/gần nghĩa.',
-          recommended_topic: q.category ? q.category : 'Chủ điểm ngữ pháp trọng tâm của chương',
-          study_focus: `Nên xem lại phần bài giảng video về ${q.category ? q.category : 'chủ điểm này'} và ghi chú lại từ mới.`,
-        })),
-      };
     }
+
+    return {
+      summary: 'Gia sư AI đã phân tích chi tiết các câu trả lời chưa chính xác của bạn.',
+      overall_advice: 'Bạn nên chú trọng học thêm các chủ điểm ngữ pháp trọng tâm và từ vựng xuất hiện trong chương này trước khi thử sức lại để đạt điểm tối đa nhé.',
+      explanations: safeWrongQuestions.map((q: WrongQuestionItemDto, idx: number) => ({
+        question_number: q.question_number !== undefined ? q.question_number : idx + 1,
+        question_text: q.question_text,
+        user_selected: q.user_selected_answer,
+        correct_answer: q.correct_answer,
+        why_wrong: `Bạn đã chọn đáp án "${q.user_selected_answer}", chưa chính xác theo ngữ cảnh ngữ pháp/ngữ nghĩa của câu.`,
+        why_correct: `Đáp án đúng là "${q.correct_answer}". Cần phân tích kỹ các từ khóa và dấu hiệu nhận biết ngữ pháp liên quan.`,
+        trap_identified: 'Cần chú ý bẫy về thì, dạng động từ hoặc các từ đồng âm/gần nghĩa.',
+        recommended_topic: q.category ? q.category : 'Chủ điểm ngữ pháp trọng tâm của chương',
+        study_focus: `Nên xem lại phần bài giảng video về ${q.category ? q.category : 'chủ điểm này'} và ghi chú lại từ mới.`,
+      })),
+    };
   }
 
   private async checkAndUnlockChapterIfRetestPassed(userId: string, courseId: string, passedModuleOrder: number) {

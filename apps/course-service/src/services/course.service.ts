@@ -874,8 +874,8 @@ export class CourseService {
   }
 
   @ValidateObjectId()
-  async getCourseCurriculum(courseId: string) {
-    const cacheKey = `course:curriculum:${courseId}`;
+  async getCourseCurriculum(courseId: string, sanitize = true) {
+    const cacheKey = `course:curriculum:${courseId}:${sanitize ? 'sanitized' : 'full'}`;
 
     const cachedData = await this.redisService.get<Record<string, unknown>>(cacheKey);
     if (cachedData) {
@@ -884,7 +884,7 @@ export class CourseService {
 
     const [course, modules] = await Promise.all([
       this.courseModel.findById(courseId),
-      this.courseModuleModel.find({ course_id: courseId }).sort({ order_index: 1 }).exec(),
+      this.courseModuleModel.find({ course_id: courseId, isDeleted: { $ne: true } }).sort({ order_index: 1 }).exec(),
     ]);
 
     if (!course) {
@@ -894,7 +894,7 @@ export class CourseService {
     const moduleIds = modules.map((m) => m._id);
 
     const lessons = await this.courseLessonModel
-      .find({ module_id: { $in: moduleIds } }, { content_html: 0 })
+      .find({ module_id: { $in: moduleIds }, isDeleted: { $ne: true } }, { content_html: 0 })
       .sort({ order_index: 1 })
       .exec();
 
@@ -904,7 +904,22 @@ export class CourseService {
       .sort({ order_index: 1 })
       .exec();
 
+    const sanitizeQuestion = (q: unknown) => {
+      const qObj = (q && typeof (q as { toObject?: () => Record<string, unknown> }).toObject === 'function')
+        ? (q as { toObject: () => Record<string, unknown> }).toObject()
+        : { ...(q as Record<string, unknown>) };
+      const { correct_answer, explanation, ...safeQ } = qObj;
+      return safeQ;
+    };
+
     const structuredModules = modules.map((mod) => {
+      const modObj = mod.toObject ? mod.toObject() : mod;
+      const challengeQuestions = Array.isArray(modObj.challenge_questions)
+        ? (sanitize ? modObj.challenge_questions.map(sanitizeQuestion) : modObj.challenge_questions)
+        : [];
+      const postMiniQuestions = Array.isArray(modObj.post_mini_questions)
+        ? (sanitize ? modObj.post_mini_questions.map(sanitizeQuestion) : modObj.post_mini_questions)
+        : [];
       const moduleLessons = lessons
         .filter((les) => les.module_id.toString() === mod._id.toString())
         .map((les) => {
@@ -922,15 +937,24 @@ export class CourseService {
           };
         });
       return {
-        ...mod.toObject(),
+        ...modObj,
+        challenge_questions: challengeQuestions,
+        post_mini_questions: postMiniQuestions,
         lessons: moduleLessons,
       };
     });
 
     const courseObj = course.toObject();
-    const result = {
+    const finalTestQuestions = Array.isArray(courseObj.final_test_questions)
+      ? (sanitize ? courseObj.final_test_questions.map(sanitizeQuestion) : courseObj.final_test_questions)
+      : [];
+    const coursePayload = {
       ...courseObj,
-      course: courseObj,
+      final_test_questions: finalTestQuestions,
+    };
+    const result = {
+      ...coursePayload,
+      course: coursePayload,
       total_modules: modules.length,
       total_lessons: lessons.length,
       curriculum: structuredModules,

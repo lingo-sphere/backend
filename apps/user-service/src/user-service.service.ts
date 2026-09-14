@@ -302,6 +302,10 @@ export class UserServiceService implements OnModuleInit {
     return this.subscriptionService.createPaymentOrder(userId, dto);
   }
 
+  getAllOrders(query: { page?: number; limit?: number; status?: string; search?: string }) {
+    return this.subscriptionService.getAllOrders(query);
+  }
+
   getPaymentOrderStatus(orderCode: string) {
     return this.subscriptionService.getPaymentOrderStatus(orderCode);
   }

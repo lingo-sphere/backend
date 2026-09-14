@@ -62,8 +62,8 @@ export class CourseServiceService {
     return this.courseService.getCourseEnrollments(courseId);
   }
 
-  getCourseCurriculum(courseId: string) {
-    return this.courseService.getCourseCurriculum(courseId);
+  getCourseCurriculum(courseId: string, sanitize = true) {
+    return this.courseService.getCourseCurriculum(courseId, sanitize);
   }
 
   updateCourse(id: string, dto: UpdateCourseDto) {

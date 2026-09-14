@@ -1,12 +1,9 @@
-/**
- * @file user-gateway.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ user-gateway
- */
+// Controller tiếp nhận và chuyển tiếp các API liên quan đến người dùng và thanh toán tại API Gateway.
 
-import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Headers, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
+import { Public, ResponseMessage, Roles, User, IUser, UserRole } from '@libs/common/src';
 
 @Controller('users')
 export class UserGatewayController {
@@ -31,7 +28,11 @@ export class UserGatewayController {
 
   @ResponseMessage('Lấy thông tin hồ sơ theo ID thành công')
   @Get('profile/:userId')
-  async getProfileById(@Param('userId') userId: string, @Headers() headers: IncomingHttpHeaders) {
+  async getProfileById(@Param('userId') userId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const userRole = (user?.role || '').toUpperCase();
+    if (user?.user_id !== userId && userRole !== 'ADMIN' && userRole !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Bạn không có quyền truy cập hồ sơ của người dùng khác');
+    }
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/profile/${userId}`, undefined, headers);
   }
 
@@ -160,7 +161,15 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/subscriptions/orders/${orderCode}/status`, undefined, headers);
   }
 
-  @Public()
+  @Roles(UserRole.ADMIN)
+  @ResponseMessage('Lấy danh sách tất cả đơn hàng thành công')
+  @Get('subscriptions/orders')
+  async getAllPaymentOrders(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('user', 'GET', `/users/subscriptions/orders${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Mô phỏng thanh toán thành công')
   @Post('subscriptions/orders/:orderCode/simulate')
   async simulatePaymentOrder(@Param('orderCode') orderCode: string, @Headers() headers: IncomingHttpHeaders) {
@@ -174,6 +183,7 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'POST', '/users/subscriptions/sepay-webhook', body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Đăng ký gói dịch vụ thành công')
   @Post('subscriptions/subscribe')
   async subscribePlan(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {

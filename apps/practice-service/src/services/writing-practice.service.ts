@@ -73,7 +73,10 @@ export class WritingPracticeService {
   async getWritingExerciseById(id: string) {
     const exercise = await this.writingModel.findById(id).exec();
     if (!exercise) throw new NotFoundException(`Không tìm thấy bài viết ${id}`);
-    return exercise;
+    const exObj = exercise.toObject ? exercise.toObject() : { ...exercise };
+    delete exObj.expected_answer;
+    delete exObj.keywords;
+    return exObj;
   }
 
   async submitWritingSubmission(userId: string, dto: SubmitWritingSubmissionDto) {

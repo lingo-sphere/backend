@@ -14,6 +14,7 @@ import { AssessmentProgressService } from '@apps/progress-service/src/services/a
 import { SkillSubmissionService } from '@apps/progress-service/src/services/skill-submission.service';
 import { RoadmapProgressService } from '@apps/progress-service/src/services/roadmap-progress.service';
 import { ProgressAnalyticsService } from '@apps/progress-service/src/services/progress-analytics.service';
+import { ProgressEventConsumer } from '@apps/progress-service/src/services/progress-event.consumer';
 import { configOptions } from '@libs/config/configuration';
 import { PROGRESS_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -61,6 +62,7 @@ import { UserRoadmapProgress, UserRoadmapProgressSchema } from '@apps/progress-s
     SkillSubmissionService,
     RoadmapProgressService,
     ProgressAnalyticsService,
+    ProgressEventConsumer,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'progress'),
