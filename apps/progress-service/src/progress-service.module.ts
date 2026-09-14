@@ -18,7 +18,7 @@ import { ProgressEventConsumer } from '@apps/progress-service/src/services/progr
 import { configOptions } from '@libs/config/configuration';
 import { PROGRESS_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
+import { IdempotencyModule, OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
 
 import { UserCourseProgress, UserCourseProgressSchema } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserModuleProgress, UserModuleProgressSchema } from '@apps/progress-service/src/schemas/user-module-progress.schema';
@@ -51,6 +51,7 @@ import { UserRoadmapProgress, UserRoadmapProgressSchema } from '@apps/progress-s
     RedisModule,
     RabbitMQModule,
     OutboxModule,
+    IdempotencyModule,
   ],
   controllers: [ProgressServiceController],
   providers: [
