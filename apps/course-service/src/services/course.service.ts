@@ -882,9 +882,11 @@ export class CourseService {
       return cachedData;
     }
 
-    const [course, modules] = await Promise.all([
+    const [course, modules, actualEnrollments, actualReviews] = await Promise.all([
       this.courseModel.findById(courseId),
       this.courseModuleModel.find({ course_id: courseId, isDeleted: { $ne: true } }).sort({ order_index: 1 }).exec(),
+      this.enrollmentModel.countDocuments({ course_id: courseId, isDeleted: false }),
+      this.reviewModel.find({ course_id: courseId, isDeleted: false }).select('rating').lean(),
     ]);
 
     if (!course) {
@@ -945,11 +947,20 @@ export class CourseService {
     });
 
     const courseObj = course.toObject();
+    const effectiveStudentsCount = Math.max(courseObj.students_count || 0, actualEnrollments);
+    const reviewsCount = actualReviews.length;
+    const avgRating = reviewsCount > 0
+      ? Number((actualReviews.reduce((sum: number, r: { rating?: number }) => sum + (r.rating || 0), 0) / reviewsCount).toFixed(1))
+      : (courseObj.rating || 5.0);
+
     const finalTestQuestions = Array.isArray(courseObj.final_test_questions)
       ? (sanitize ? courseObj.final_test_questions.map(sanitizeQuestion) : courseObj.final_test_questions)
       : [];
     const coursePayload = {
       ...courseObj,
+      students_count: effectiveStudentsCount,
+      rating: avgRating,
+      rating_count: reviewsCount,
       final_test_questions: finalTestQuestions,
     };
     const result = {

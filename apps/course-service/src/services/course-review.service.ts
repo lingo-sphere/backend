@@ -65,8 +65,14 @@ export class CourseReviewService {
       rating_count: totalCount,
     });
 
-    await this.redisService.del(`course:${primaryId}:curriculum`);
-    await this.redisService.del(`course:${courseId}:curriculum`);
+    await Promise.allSettled([
+      this.redisService.del(`course:curriculum:${primaryId}:sanitized`),
+      this.redisService.del(`course:curriculum:${primaryId}:full`),
+      this.redisService.del(`course:curriculum:${primaryId}`),
+      this.redisService.del(`course:curriculum:${courseId}:sanitized`),
+      this.redisService.del(`course:curriculum:${courseId}:full`),
+      this.redisService.del(`course:curriculum:${courseId}`),
+    ]);
 
     return {
       review: reviewDoc,

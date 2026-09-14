@@ -43,7 +43,7 @@ export class PaymentOrderService {
           id?: string;
           title?: string;
           price?: number;
-          sale_price?: number;
+          discount_price?: number;
           is_published?: boolean;
           approval_status?: string;
         }>('course-service', `/courses/${cId}`, { timeout: 4000 });
@@ -67,9 +67,9 @@ export class PaymentOrderService {
           throw new BadRequestException(`Bạn đã sở hữu khóa học "${courseData.title || cId}" trong tài khoản.`);
         }
 
-        const cPrice = typeof courseData.sale_price === 'number' && courseData.sale_price > 0
-          ? courseData.sale_price
-          : (typeof courseData.price === 'number' ? courseData.price : 0);
+        const rawPrice = typeof courseData.price === 'number' ? courseData.price : 0;
+        const rawDiscount = typeof courseData.discount_price === 'number' ? courseData.discount_price : 0;
+        const cPrice = rawDiscount > 0 && rawDiscount < rawPrice ? rawDiscount : rawPrice;
 
         price += cPrice;
       }
@@ -77,6 +77,16 @@ export class PaymentOrderService {
       if (price <= 0) {
         throw new BadRequestException('Khóa học này miễn phí, bạn có thể đăng ký học trực tiếp.');
       }
+
+      await this.paymentOrderModel.updateMany(
+        {
+          user_id: userId,
+          order_type: 'COURSE',
+          status: PaymentOrderStatus.PENDING,
+          amount: { $ne: price },
+        },
+        { $set: { status: PaymentOrderStatus.CANCELLED } },
+      );
     } else {
       const cycleSlugMap: Record<string, string> = {
         MONTHLY: 'vip-1-month',
@@ -119,6 +129,7 @@ export class PaymentOrderService {
     const existingPendingOrder = await this.paymentOrderModel.findOne({
       user_id: userId,
       order_type: isCourseOrder ? 'COURSE' : 'SUBSCRIPTION',
+      amount: price,
       ...(isCourseOrder
         ? { course_ids: { $size: dto.course_ids.length, $all: dto.course_ids } }
         : { plan_slug: dto.plan_slug || 'premium', billing_cycle: billingCycle }),

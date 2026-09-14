@@ -114,6 +114,11 @@ export class EnrollmentService {
         enrolled_at: new Date(),
       });
       const course = await this.courseModel.findByIdAndUpdate(primaryId, { $inc: { students_count: 1 } });
+      await Promise.allSettled([
+        this.redisService.del(`course:curriculum:${primaryId}:sanitized`),
+        this.redisService.del(`course:curriculum:${primaryId}:full`),
+        this.redisService.del(`course:curriculum:${primaryId}`),
+      ]);
 
       try {
         await this.outboxService.createEvent('notification_queue', 'COURSE_ENROLLED', {
@@ -148,6 +153,11 @@ export class EnrollmentService {
         { _id: primaryId, students_count: { $gt: 0 } },
         { $inc: { students_count: -1 } },
       );
+      await Promise.allSettled([
+        this.redisService.del(`course:curriculum:${primaryId}:sanitized`),
+        this.redisService.del(`course:curriculum:${primaryId}:full`),
+        this.redisService.del(`course:curriculum:${primaryId}`),
+      ]);
     }
     return { success: true, message: 'Đã hủy ghi danh khóa học thành công' };
   }
