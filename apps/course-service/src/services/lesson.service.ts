@@ -5,7 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Course, CourseModel } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleModel } from '@apps/course-service/src/schemas/course-module.schema';
-import { CourseLesson, CourseLessonModel } from '@apps/course-service/src/schemas/course-lesson.schema';
+import { CourseLesson, CourseLessonModel, LessonType } from '@apps/course-service/src/schemas/course-lesson.schema';
 import { LessonQuestion, LessonQuestionModel } from '@apps/course-service/src/schemas/lesson-question.schema';
 import { CourseEnrollment, CourseEnrollmentModel } from '@apps/course-service/src/schemas/course-enrollment.schema';
 import { CreateModuleDto } from '@apps/course-service/src/dto/module/create-module.dto';
@@ -187,12 +187,14 @@ export class LessonService {
     }
 
     const count = await this.courseLessonModel.countDocuments({ module_id: moduleId });
+    const { video_url: finalVideoUrl, qualities: finalQualities } = this.normalizeVideoToHls(video_url);
     const lesson = await this.courseLessonModel.create({
       course_id: courseId,
       module_id: moduleId,
       title,
-      lesson_type,
-      video_url: video_url,
+      lesson_type: finalVideoUrl ? LessonType.VIDEO : lesson_type,
+      video_url: finalVideoUrl,
+      qualities: finalQualities,
       theory_file_url,
       theory_file_name,
       content_html: content_html,
@@ -274,12 +276,20 @@ export class LessonService {
       }
     }
 
+    let finalVideoUrl = video_url;
+    let finalQualities = lesson.qualities;
+    if (video_url !== undefined) {
+      const normalized = this.normalizeVideoToHls(video_url, lesson.qualities);
+      finalVideoUrl = normalized.video_url;
+      finalQualities = normalized.qualities;
+    }
+
     const updated = await this.courseLessonModel.findByIdAndUpdate(
       lessonId,
       {
         $set: {
           title,
-          video_url,
+          ...(finalVideoUrl !== undefined ? { video_url: finalVideoUrl, qualities: finalQualities } : {}),
           ...(theory_file_url !== undefined ? { theory_file_url } : {}),
           ...(theory_file_name !== undefined ? { theory_file_name } : {}),
           content_html,
@@ -294,6 +304,54 @@ export class LessonService {
     await this.redisService.del(`course:curriculum:${updated!.course_id}`);
 
     return updated;
+  }
+
+  private normalizeVideoToHls(videoUrl?: string, existingQualities?: Record<string, string>): {
+    video_url?: string;
+    qualities?: Record<string, string>;
+  } {
+    if (!videoUrl || !videoUrl.trim()) {
+      return { video_url: videoUrl, qualities: existingQualities };
+    }
+
+    const trimmed = videoUrl.trim();
+    if (trimmed.includes('.m3u8')) {
+      const folderMatch = trimmed.match(/(.+)\/hls\/([^/]+)\/master\.m3u8/);
+      if (folderMatch) {
+        const basePrefix = `${folderMatch[1]}/hls/${folderMatch[2]}`;
+        const autoQualities = {
+          auto: trimmed,
+          '1080p': `${basePrefix}/1080p/playlist.m3u8`,
+          '720p': `${basePrefix}/720p/playlist.m3u8`,
+          '360p': `${basePrefix}/360p/playlist.m3u8`,
+        };
+        return {
+          video_url: trimmed,
+          qualities: existingQualities && Object.keys(existingQualities).length > 0 ? existingQualities : autoQualities,
+        };
+      }
+      return { video_url: trimmed, qualities: existingQualities };
+    }
+
+    if (trimmed.includes('.mp4')) {
+      const r2Match = trimmed.match(/(https:\/\/[^/]+\/courses\/[^/]+)/);
+      if (r2Match) {
+        const basePrefix = r2Match[1];
+        const hlsMaster = `${basePrefix}/hls/master.m3u8`;
+        const autoQualities = {
+          auto: hlsMaster,
+          '1080p': `${basePrefix}/hls/1080p/playlist.m3u8`,
+          '720p': `${basePrefix}/hls/720p/playlist.m3u8`,
+          '360p': `${basePrefix}/hls/360p/playlist.m3u8`,
+        };
+        return {
+          video_url: hlsMaster,
+          qualities: existingQualities && Object.keys(existingQualities).length > 0 ? existingQualities : autoQualities,
+        };
+      }
+    }
+
+    return { video_url: trimmed, qualities: existingQualities };
   }
 
   @ValidateObjectId()
