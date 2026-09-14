@@ -282,8 +282,20 @@ export class ExamService {
       };
     });
 
+    const rawExamObj = exam ? (typeof (exam as { toObject?: () => Record<string, unknown> }).toObject === 'function' ? (exam as { toObject: () => Record<string, unknown> }).toObject() : exam) : null;
+    const sanitizedExam = rawExamObj ? { ...rawExamObj } : null;
+    if (sanitizedExam && sanitize && Array.isArray(sanitizedExam.questions)) {
+      sanitizedExam.questions = sanitizedExam.questions.map((rawQ: unknown) => {
+        const q = (rawQ && typeof (rawQ as { toObject?: () => Record<string, unknown> }).toObject === 'function')
+          ? (rawQ as { toObject: () => Record<string, unknown> }).toObject()
+          : (rawQ as Record<string, unknown>);
+        const { correct_option, correct_answer, explanation, explanation_en, explanation_vi, ...safeQ } = q || {};
+        return safeQ;
+      });
+    }
+
     const result = {
-      exam,
+      exam: sanitizedExam,
       total_questions: examQuestions.length,
       parts: structuredParts,
     };

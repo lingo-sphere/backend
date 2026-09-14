@@ -101,6 +101,18 @@ export class ExamAttemptService {
     }
 
     const exam = await this.examModel.findById(attempt.exam_id);
+    if (!exam) {
+      throw new NotFoundException(`Không tìm thấy đề thi cho bài làm: ${attempt.exam_id}`);
+    }
+
+    if (exam && typeof exam.duration_minutes === 'number' && exam.duration_minutes > 0 && attempt.started_at) {
+      const bufferMinutes = 5;
+      const maxAllowedMs = (exam.duration_minutes + bufferMinutes) * 60 * 1000;
+      const elapsedMs = Date.now() - new Date(attempt.started_at).getTime();
+      if (elapsedMs > maxAllowedMs) {
+        throw new BadRequestException('Bài thi đã vượt quá thời gian quy định cho phép nộp bài.');
+      }
+    }
     const examQuestions = await this.examQuestionModel
       .find({ exam_id: attempt.exam_id })
       .populate('question_id')

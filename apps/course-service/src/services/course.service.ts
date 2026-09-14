@@ -844,21 +844,28 @@ export class CourseService {
     await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, mediaKeys, this.logger);
 
     await Promise.all([
-      this.questionModel.deleteMany({ lesson_id: { $in: lessonIds } }),
-      this.courseLessonModel.deleteMany({
-        $or: [{ course_id: id }, { module_id: { $in: moduleIds } }],
-      }),
-      this.courseModuleModel.deleteMany({ course_id: id }),
+      this.enrollmentModel.updateMany(
+        { course_id: id },
+        { isDeleted: true, status: 'ARCHIVED' },
+      ),
+      this.courseLessonModel.updateMany(
+        { $or: [{ course_id: id }, { module_id: { $in: moduleIds } }] },
+        { isDeleted: true },
+      ),
+      this.courseModuleModel.updateMany({ course_id: id }, { isDeleted: true }),
+      this.courseModel.updateOne(
+        { _id: id },
+        { isDeleted: true, is_published: false, approval_status: 'ARCHIVED' },
+      ),
       this.cartModel.deleteMany({ 'items.course_id': id }),
       this.wishlistModel.deleteMany({ course_id: id }),
-      this.courseModel.deleteOne({ _id: id }),
     ]);
 
     await this.redisService.del(`course:curriculum:${id}`);
     await this.redisService.del(`course:detail:${id}`);
 
     return {
-      message: 'Đã xóa vĩnh viễn khóa học và toàn bộ dữ liệu, media liên quan thành công',
+      message: 'Đã chuyển khóa học sang trạng thái lưu trữ (Soft-delete) và dọn dẹp các bản ghi liên quan thành công',
       deleted_files_count: mediaKeys.length,
       deleted_lessons_count: lessons.length,
       deleted_modules_count: modules.length,

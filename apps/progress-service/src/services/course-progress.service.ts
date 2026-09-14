@@ -1,6 +1,6 @@
 // Service quản lý tiến độ học tập khóa học, baseline, biểu đồ tăng trưởng và bài học.
 
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { OutboxService } from '@libs/common/src';
@@ -273,6 +273,33 @@ export class CourseProgressService {
     }
 
     const isFirstTime = !record ? true : !record.is_completed;
+
+    if (targetCompleted && isFirstTime) {
+      const curriculum = await this.getCourseCurriculumFromService(targetCourseId).catch(() => null);
+      if (curriculum?.modules && Array.isArray(curriculum.modules)) {
+        const allLessons: Array<{ _id?: string; id?: string }> = [];
+        for (const mod of curriculum.modules as Array<{ lessons?: Array<{ _id?: string; id?: string }> }>) {
+          if (Array.isArray(mod.lessons)) {
+            allLessons.push(...mod.lessons);
+          }
+        }
+        const currentIdx = allLessons.findIndex(
+          (l) => String(l._id || l.id) === lesson_id,
+        );
+        if (currentIdx > 0) {
+          const prevLesson = allLessons[currentIdx - 1];
+          const prevLessonId = String(prevLesson._id || prevLesson.id);
+          const prevRecord = await this.lessonRecordModel.findOne({
+            user_id: userId,
+            lesson_id: prevLessonId,
+            is_completed: true,
+          });
+          if (!prevRecord) {
+            throw new BadRequestException('Vui lòng hoàn thành bài học trước đó trước khi tiếp tục.');
+          }
+        }
+      }
+    }
 
     if (!record) {
       record = await this.lessonRecordModel.create({

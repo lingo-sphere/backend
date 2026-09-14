@@ -47,10 +47,16 @@ export class PaymentOrderService {
           title?: string;
           price?: number;
           sale_price?: number;
+          is_published?: boolean;
+          approval_status?: string;
         }>('course-service', `/courses/${cId}`, { timeout: 4000 });
 
         if (!courseData) {
           throw new NotFoundException(`Không tìm thấy thông tin khóa học: ${cId}`);
+        }
+
+        if (courseData.is_published === false || (courseData.approval_status && courseData.approval_status !== 'PUBLISHED')) {
+          throw new BadRequestException(`Khóa học "${courseData.title || cId}" chưa được phát hành hoặc chưa sẵn sàng để bán.`);
         }
 
         const enrollmentStatus = await this.discoveryClientService.callService<{
@@ -259,11 +265,12 @@ export class PaymentOrderService {
 
   async handleSePayWebhook(authHeader: string | undefined, payload: SePayWebhookDto) {
     const configuredApiKey = this.configService.getOrThrow<string>('sepay.apiKey');
-    if (authHeader) {
-      const token = authHeader.replace(/^Apikey\s+/i, '').trim();
-      if (token !== configuredApiKey && authHeader !== configuredApiKey) {
-        throw new UnauthorizedException('API Key xác thực SePay không hợp lệ');
-      }
+    if (!authHeader) {
+      throw new UnauthorizedException('Thiếu header xác thực SePay');
+    }
+    const token = authHeader.replace(/^Apikey\s+/i, '').trim();
+    if (token !== configuredApiKey && authHeader !== configuredApiKey) {
+      throw new UnauthorizedException('API Key xác thực SePay không hợp lệ');
     }
 
     if (!payload || !payload.content) {
@@ -293,6 +300,11 @@ export class PaymentOrderService {
 
     if (order.status === PaymentOrderStatus.PAID) {
       return { success: true, message: 'Đơn hàng đã được thanh toán trước đó', order_code: orderCode };
+    }
+
+    if (typeof payload.transferAmount === 'number' && payload.transferAmount < order.amount) {
+      this.logger.warn(`Số tiền thanh toán ${payload.transferAmount} nhỏ hơn giá trị đơn hàng ${order.amount} cho đơn ${orderCode}`);
+      throw new BadRequestException('Số tiền thanh toán không đủ');
     }
 
     order.status = PaymentOrderStatus.PAID;
