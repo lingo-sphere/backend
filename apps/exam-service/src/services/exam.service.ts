@@ -136,32 +136,14 @@ export class ExamService {
         filter.$or = [{ skills_enabled: 'LR' }, { placement_type: '2SKILLS' }];
       }
 
-      let exam = await this.examModel
+      const exam = await this.examModel
         .findOne({
           ...filter,
           'questions.0': { $exists: true },
         })
         .sort({ updated_at: -1, created_at: -1 });
 
-      if (!exam) {
-        exam = await this.examModel
-          .findOne({
-            is_system_placement: true,
-            'questions.0': { $exists: true },
-          })
-          .sort({ updated_at: -1, created_at: -1 });
-      }
-
-      if (!exam) {
-        exam = await this.examModel
-          .findOne({
-            is_published: true,
-            'questions.0': { $exists: true },
-          })
-          .sort({ updated_at: -1, created_at: -1 });
-      }
-
-      if (exam) return exam;
+      return exam;
     }
 
     if (Types.ObjectId.isValid(id)) {
