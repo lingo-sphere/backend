@@ -1,7 +1,4 @@
-/**
- * @file course-service.controller.ts
- * @description Controller tiếp nhận các yêu cầu HTTP API quản lý khóa học, bài học, giỏ hàng, đánh giá, ghi chú và Q&A
- */
+// Controller tiếp nhận các yêu cầu HTTP API quản lý khóa học, bài học, giỏ hàng, đánh giá, ghi chú và Q&A.
 
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { CourseServiceService } from '@apps/course-service/src/course-service.service';
@@ -315,8 +312,8 @@ export class CourseServiceController {
   }
 
   @Get('lessons/:lessonId')
-  async getLessonById(@Param('lessonId') lessonId: string) {
-    return this.courseServiceService.getLessonById(lessonId);
+  async getLessonById(@Param('lessonId') lessonId: string, @User() user: IUser) {
+    return this.courseServiceService.getLessonById(lessonId, user?.user_id, user?.role as string);
   }
 
   @Put('lessons/:lessonId')

@@ -60,7 +60,13 @@ export class ExamAttemptService {
     );
     const resolvedAttemptType = isPlacement ? AttemptType.PLACEMENT : (attempt_type || AttemptType.FULL_TEST);
 
-    const attempt = await this.attemptModel.create({
+    const existingAttempt = await this.attemptModel.findOne({
+      exam_id: realExamId,
+      user_id: userId,
+      status: AttemptStatus.IN_PROGRESS,
+    });
+
+    const attempt = existingAttempt || (await this.attemptModel.create({
       exam_id: realExamId,
       user_id: userId,
       status: AttemptStatus.IN_PROGRESS,
@@ -71,7 +77,7 @@ export class ExamAttemptService {
       exam_title: exam.title,
       exam_code: exam.code,
       exam_type: isPlacement ? 'DIAGNOSTIC_TEST' : exam.exam_type,
-    });
+    }));
 
     const structure = await this.examService.getExamStructure(realExamId);
 

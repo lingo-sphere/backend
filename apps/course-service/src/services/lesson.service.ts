@@ -1,15 +1,13 @@
-/**
- * @file lesson.service.ts
- * @description Service xử lý nghiệp vụ chương học, bài giảng video và quản lý tiến độ bài học
- */
+// Service xử lý nghiệp vụ chương học, bài giảng video và quản lý tiến độ bài học.
 
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Course, CourseModel } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleModel } from '@apps/course-service/src/schemas/course-module.schema';
 import { CourseLesson, CourseLessonModel } from '@apps/course-service/src/schemas/course-lesson.schema';
 import { LessonQuestion, LessonQuestionModel } from '@apps/course-service/src/schemas/lesson-question.schema';
+import { CourseEnrollment, CourseEnrollmentModel } from '@apps/course-service/src/schemas/course-enrollment.schema';
 import { CreateModuleDto } from '@apps/course-service/src/dto/module/create-module.dto';
 import { CreateLessonDto } from '@apps/course-service/src/dto/lesson/create-lesson.dto';
 import { UpdateLessonDto } from '@apps/course-service/src/dto/lesson/update-lesson.dto';
@@ -34,6 +32,7 @@ export class LessonService {
     @InjectModel(CourseModule.name) private readonly courseModuleModel: CourseModuleModel,
     @InjectModel(CourseLesson.name) private readonly courseLessonModel: CourseLessonModel,
     @InjectModel(LessonQuestion.name) private readonly questionModel: LessonQuestionModel,
+    @InjectModel(CourseEnrollment.name) private readonly enrollmentModel: CourseEnrollmentModel,
     private readonly redisService: RedisService,
     private readonly outboxService: OutboxService,
     private readonly configService: ConfigService,
@@ -189,11 +188,35 @@ export class LessonService {
   }
 
   @ValidateObjectId()
-  async getLessonById(lessonId: string) {
+  async getLessonById(lessonId: string, userId?: string, role?: string) {
     const lesson = await this.courseLessonModel.findById(lessonId);
     if (!lesson) {
       throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
     }
+
+    const userRole = (role || '').toUpperCase();
+    if (userRole === 'ADMIN' || userRole === 'INSTRUCTOR') {
+      return lesson;
+    }
+
+    if (lesson.is_free_preview) {
+      return lesson;
+    }
+
+    if (!userId || userId === 'guest_user') {
+      throw new UnauthorizedException('Vui lòng đăng nhập để xem nội dung bài học');
+    }
+
+    const enrollment = await this.enrollmentModel.findOne({
+      user_id: userId,
+      course_id: lesson.course_id,
+      isDeleted: false,
+    });
+
+    if (!enrollment) {
+      throw new ForbiddenException('Bạn cần đăng ký khóa học này để xem nội dung bài học.');
+    }
+
     return lesson;
   }
 

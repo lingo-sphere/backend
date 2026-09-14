@@ -217,21 +217,21 @@ export class CourseService {
   }
 
   async getAllCourses(query?: Record<string, unknown> | string) {
-    const result = await paginateWithAqp(this.courseModel, query, {
+    const result = await paginateWithAqp<CourseDocument, CourseDocument>(this.courseModel, query, {
       defaultLimit: 20,
       defaultSort: { created_at: -1 },
     });
 
-    if (result && Array.isArray((result as any).result)) {
-      const courseIds = (result as any).result.map((c: any) => c._id.toString());
-      const enrollmentCounts = await this.enrollmentModel.aggregate([
+    if (result && Array.isArray(result.result)) {
+      const courseIds = result.result.map((c) => c._id.toString());
+      const enrollmentCounts = await this.enrollmentModel.aggregate<{ _id: Types.ObjectId | string; count: number }>([
         { $match: { course_id: { $in: courseIds }, isDeleted: false } },
         { $group: { _id: '$course_id', count: { $sum: 1 } } },
       ]);
       const countMap = new Map<string, number>(
-        enrollmentCounts.map((ec: any) => [ec._id.toString(), ec.count])
+        enrollmentCounts.map((ec) => [ec._id.toString(), ec.count])
       );
-      (result as any).result = (result as any).result.map((c: any) => {
+      result.result = result.result.map((c) => {
         const idStr = c._id.toString();
         const actualCount = countMap.get(idStr) || 0;
         c.students_count = Math.max(c.students_count || 0, actualCount);
@@ -901,13 +901,17 @@ export class CourseService {
       const moduleLessons = lessons
         .filter((les) => les.module_id.toString() === mod._id.toString())
         .map((les) => {
-          const qList = lessonQuestions.filter(
+          const qCount = lessonQuestions.filter(
             (q) => q.lesson_id.toString() === les._id.toString()
-          );
+          ).length;
+          const lesObj = les.toObject ? les.toObject() : les;
+          const isPreview = Boolean(les.is_free_preview);
           return {
-            ...les.toObject(),
-            questions: qList,
-            question_count: qList.length,
+            ...lesObj,
+            video_url: isPreview ? lesObj.video_url : null,
+            theory_file_url: isPreview ? lesObj.theory_file_url : null,
+            questions: [],
+            question_count: qCount,
           };
         });
       return {
@@ -916,7 +920,7 @@ export class CourseService {
       };
     });
 
-    const courseObj = (course as any).toObject ? (course as any).toObject() : course;
+    const courseObj = course.toObject();
     const result = {
       ...courseObj,
       course: courseObj,

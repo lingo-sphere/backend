@@ -80,11 +80,15 @@ export class CourseProgressService {
       return progress;
     }
 
+    const curriculum = await this.getCourseCurriculumFromService(course_id).catch(() => null);
+    const realTotalModules = curriculum?.total_modules || total_modules_count || 1;
+    const realTotalLessons = curriculum?.total_lessons || total_lessons_count || 0;
+
     progress = await this.courseProgressModel.create({
       user_id: userId,
       course_id,
-      total_lessons_count,
-      total_modules_count: total_modules_count ? total_modules_count : 1,
+      total_lessons_count: realTotalLessons,
+      total_modules_count: realTotalModules,
       completed_lessons_count: 0,
       completed_modules_count: 0,
       progress_percentage: 0,
@@ -95,17 +99,33 @@ export class CourseProgressService {
       growth_chart_data: [],
     });
 
-    const totalModules = total_modules_count ? total_modules_count : 1;
-    for (let i = 1; i <= totalModules; i++) {
-      const existingModule = await this.moduleProgressModel.findOne({ user_id: userId, course_id, order_index: i });
-      if (!existingModule) {
-        await this.moduleProgressModel.create({
-          user_id: userId,
-          course_id,
-          module_id: `mod_${course_id}_${i}`,
-          order_index: i,
-          status: i === 1 ? ModuleProgressStatus.IN_PROGRESS : ModuleProgressStatus.LOCKED,
-        });
+    if (curriculum?.modules && Array.isArray(curriculum.modules) && curriculum.modules.length > 0) {
+      for (const [idx, mod] of curriculum.modules.entries()) {
+        const modId = String(mod._id || mod.id || `mod_${course_id}_${idx + 1}`);
+        const existingModule = await this.moduleProgressModel.findOne({ user_id: userId, course_id, module_id: modId });
+        if (!existingModule) {
+          await this.moduleProgressModel.create({
+            user_id: userId,
+            course_id,
+            module_id: modId,
+            order_index: mod.order_index || idx + 1,
+            status: idx === 0 ? ModuleProgressStatus.IN_PROGRESS : ModuleProgressStatus.LOCKED,
+          });
+        }
+      }
+    } else {
+      const totalModules = realTotalModules;
+      for (let i = 1; i <= totalModules; i++) {
+        const existingModule = await this.moduleProgressModel.findOne({ user_id: userId, course_id, order_index: i });
+        if (!existingModule) {
+          await this.moduleProgressModel.create({
+            user_id: userId,
+            course_id,
+            module_id: `mod_${course_id}_${i}`,
+            order_index: i,
+            status: i === 1 ? ModuleProgressStatus.IN_PROGRESS : ModuleProgressStatus.LOCKED,
+          });
+        }
       }
     }
 
@@ -138,17 +158,47 @@ export class CourseProgressService {
     return {
       message: 'Thiết lập mốc năng lực ban đầu thành công',
       baseline: {
-        source: progress.baseline_source,
-        score: progress.baseline_score,
-        skills: progress.baseline_skills,
-        is_established: progress.is_baseline_established,
+        score: baseline_score,
+        source: baseline_source,
+        skills: baseline_skills,
       },
     };
   }
 
+  async getCourseProgress(userId: string, courseId: string) {
+    const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
+    let progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
+    if (!progress) {
+      const enrollmentStatus = await this.discoveryClientService.callService<{ is_enrolled?: boolean }>(
+        'course-service',
+        `/courses/${targetCourseId}/enrollment-status`,
+        { timeout: 3000, headers: { 'x-user-id': userId } },
+      ).catch(() => null);
+
+      if (enrollmentStatus?.is_enrolled) {
+        progress = await this.enrollCourse(userId, { course_id: targetCourseId });
+      } else {
+        throw new NotFoundException('Chưa tìm thấy dữ liệu tiến độ của khóa học này');
+      }
+    }
+    return progress;
+  }
+
   async getCourseProgressDetail(userId: string, courseId: string) {
     const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
-    const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
+    let courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
+    if (!courseProgress) {
+      const enrollmentStatus = await this.discoveryClientService.callService<{ is_enrolled?: boolean }>(
+        'course-service',
+        `/courses/${targetCourseId}/enrollment-status`,
+        { timeout: 3000, headers: { 'x-user-id': userId } },
+      ).catch(() => null);
+
+      if (enrollmentStatus?.is_enrolled) {
+        courseProgress = await this.enrollCourse(userId, { course_id: targetCourseId });
+      }
+    }
+
     const moduleProgresses = await this.moduleProgressModel
       .find({ user_id: userId, course_id: targetCourseId })
       .sort({ order_index: 1 })
@@ -185,7 +235,23 @@ export class CourseProgressService {
   async completeLesson(userId: string, dto: CompleteLessonDto) {
     const { course_id, module_id, lesson_id, score, time_spent_seconds, is_completed } = dto;
     const targetCourseId = await this.resolveCourseIdForUser(userId, course_id);
+    let progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
+    if (!progress) {
+      const enrollmentStatus = await this.discoveryClientService.callService<{ is_enrolled?: boolean }>(
+        'course-service',
+        `/courses/${targetCourseId}/enrollment-status`,
+        { timeout: 3000, headers: { 'x-user-id': userId } },
+      ).catch(() => null);
+
+      if (enrollmentStatus?.is_enrolled) {
+        progress = await this.enrollCourse(userId, { course_id: targetCourseId });
+      } else {
+        throw new NotFoundException('Học viên chưa ghi danh khóa học này.');
+      }
+    }
+
     const targetCompleted = is_completed !== undefined ? is_completed : true;
+    const safeScore = typeof score === 'number' ? Math.max(0, Math.min(100, Math.round(score))) : 100;
 
     let record = await this.lessonRecordModel.findOne({ user_id: userId, lesson_id });
 
@@ -194,8 +260,7 @@ export class CourseProgressService {
         record.is_completed = false;
         await record.save();
 
-        const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
-        if (progress && progress.completed_lessons_count > 0) {
+        if (progress.completed_lessons_count > 0) {
           progress.completed_lessons_count -= 1;
           progress.progress_percentage = progress.total_lessons_count > 0
             ? Math.round((progress.completed_lessons_count / progress.total_lessons_count) * 100)
@@ -216,13 +281,13 @@ export class CourseProgressService {
         module_id,
         lesson_id,
         is_completed: true,
-        score: score !== undefined ? score : 100,
+        score: safeScore,
         time_spent_seconds: time_spent_seconds,
         completed_at: new Date(),
       });
     } else {
       record.is_completed = true;
-      record.score = score !== undefined ? score : record.score;
+      record.score = safeScore;
       record.completed_at = new Date();
       await record.save();
     }

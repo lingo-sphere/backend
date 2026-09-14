@@ -210,8 +210,10 @@ export class ExamService {
       throw new NotFoundException(`Không tìm thấy đề thi: ${id}`);
     }
 
-    await this.redisService.del(`exam:structure:${id}`);
-    await this.redisService.del(`exam:structure:${String(current._id)}`);
+    await this.redisService.del(`exam:structure:sanitized:${id}`);
+    await this.redisService.del(`exam:structure:full:${id}`);
+    await this.redisService.del(`exam:structure:sanitized:${String(current._id)}`);
+    await this.redisService.del(`exam:structure:full:${String(current._id)}`);
 
     return updated;
   }
@@ -222,13 +224,15 @@ export class ExamService {
       throw new NotFoundException(`Không tìm thấy đề thi: ${id}`);
     }
     await this.examModel.findByIdAndDelete(current._id);
-    await this.redisService.del(`exam:structure:${id}`);
-    await this.redisService.del(`exam:structure:${String(current._id)}`);
+    await this.redisService.del(`exam:structure:sanitized:${id}`);
+    await this.redisService.del(`exam:structure:full:${id}`);
+    await this.redisService.del(`exam:structure:sanitized:${String(current._id)}`);
+    await this.redisService.del(`exam:structure:full:${String(current._id)}`);
     return { message: 'Đã xóa đề thi thành công' };
   }
 
-  async getExamStructure(examId: string) {
-    const cacheKey = `exam:structure:${examId}`;
+  async getExamStructure(examId: string, sanitize = true) {
+    const cacheKey = `exam:structure:${sanitize ? 'sanitized:' : 'full:'}${examId}`;
     const cached = await this.redisService.get<Record<string, unknown>>(cacheKey);
     if (cached) return cached;
 
@@ -259,13 +263,22 @@ export class ExamService {
         name_vi: part.name_vi,
         section: part.section,
         total_questions: questionsInPart.length,
-        questions: questionsInPart.map((eq) => ({
-          exam_question_id: eq._id,
-          question_number: eq.question_number,
-          order_index: eq.order_index,
-          group_index: eq.group_index,
-          question: eq.question_id,
-        })),
+        questions: questionsInPart.map((eq) => {
+          let questionData: unknown = eq.question_id;
+          if (sanitize && eq.question_id) {
+            const rawQ = eq.question_id as unknown as { toObject?: () => Record<string, unknown> };
+            const qObj = rawQ && typeof rawQ.toObject === 'function' ? rawQ.toObject() : (rawQ as unknown as Record<string, unknown>);
+            const { correct_option, explanation_en, explanation_vi, ...safeQuestion } = qObj;
+            questionData = safeQuestion;
+          }
+          return {
+            exam_question_id: eq._id,
+            question_number: eq.question_number,
+            order_index: eq.order_index,
+            group_index: eq.group_index,
+            question: questionData,
+          };
+        }),
       };
     });
 

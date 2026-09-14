@@ -1,7 +1,4 @@
-/**
- * @file course-service.service.ts
- * @description Service trung gian điều phối các nghiệp vụ khóa học, bài giảng và bài kiểm tra
- */
+// Service trung gian điều phối các nghiệp vụ khóa học, bài giảng và bài kiểm tra.
 
 import { Injectable } from '@nestjs/common';
 import { CourseService } from '@apps/course-service/src/services/course.service';
@@ -98,8 +95,8 @@ export class CourseServiceService {
     return this.lessonService.createLesson(courseId, moduleId, dto);
   }
 
-  getLessonById(lessonId: string) {
-    return this.lessonService.getLessonById(lessonId);
+  getLessonById(lessonId: string, userId?: string, role?: string) {
+    return this.lessonService.getLessonById(lessonId, userId, role);
   }
 
   getModuleLessons(moduleId: string) {

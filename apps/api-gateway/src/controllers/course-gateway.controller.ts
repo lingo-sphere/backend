@@ -1,7 +1,4 @@
-/**
- * @file course-gateway.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ course-gateway
- */
+// Controller điều hướng và chuyển tiếp các API liên quan đến khóa học tại API Gateway.
 
 import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
@@ -477,8 +474,18 @@ export class CourseGatewayController {
 
   @ResponseMessage('Lấy chi tiết bài học thành công')
   @Get('lessons/:lessonId')
-  async getCourseLessonById(@Param('lessonId') lessonId: string, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/lessons/${lessonId}`, undefined, headers);
+  async getCourseLessonById(
+    @Param('lessonId') lessonId: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/lessons/${lessonId}`, undefined, customHeaders);
   }
 
   @ResponseMessage('Cập nhật bài học thành công')

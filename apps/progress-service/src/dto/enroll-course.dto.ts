@@ -1,7 +1,4 @@
-/**
- * @file enroll-course.dto.ts
- * @description DTO xử lý ghi danh học viên vào khóa học
- */
+// DTO ghi danh học viên vào khóa học và khởi tạo tiến độ học tập ban đầu.
 
 import { IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 
@@ -12,7 +9,8 @@ export class EnrollCourseDto {
 
   @IsInt({ message: 'Tổng số bài học phải là số nguyên' })
   @Min(1, { message: 'Tổng số bài học của khóa học phải lớn hơn hoặc bằng 1' })
-  total_lessons_count: number;
+  @IsOptional()
+  total_lessons_count?: number;
 
   @IsInt({ message: 'Tổng số chương học phải là số nguyên' })
   @Min(1, { message: 'Tổng số chương học phải lớn hơn hoặc bằng 1' })

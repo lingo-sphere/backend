@@ -7,6 +7,7 @@ import { BadRequestException, forwardRef, Inject, Injectable, Logger, NotFoundEx
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService, RedisService } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 import { SubscriptionPlan, SubscriptionPlanModel } from '@apps/user-service/src/schemas/subscription-plan.schema';
 import { UserProfile, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
 import { PaymentOrder, PaymentOrderModel, PaymentOrderStatus } from '@apps/user-service/src/schemas/payment-order.schema';
@@ -26,14 +27,54 @@ export class PaymentOrderService {
     private readonly configService: ConfigService,
     private readonly redisService: RedisService,
     private readonly outboxService: OutboxService,
+    private readonly discoveryClientService: DiscoveryClientService,
   ) {}
 
   async createPaymentOrder(userId: string, dto: CreatePaymentOrderDto) {
     const isCourseOrder = dto.order_type === 'COURSE' || (Array.isArray(dto.course_ids) && dto.course_ids.length > 0);
     const billingCycle = dto.billing_cycle || (isCourseOrder ? 'ONCE' : 'YEARLY');
-    let price = typeof dto.amount === 'number' && dto.amount > 0 ? dto.amount : 499000;
+    let price = 0;
 
-    if (!dto.amount) {
+    if (isCourseOrder) {
+      if (!Array.isArray(dto.course_ids) || dto.course_ids.length === 0) {
+        throw new BadRequestException('Danh sách khóa học không hợp lệ');
+      }
+
+      for (const cId of dto.course_ids) {
+        const courseData = await this.discoveryClientService.callService<{
+          _id?: string;
+          id?: string;
+          title?: string;
+          price?: number;
+          sale_price?: number;
+        }>('course-service', `/courses/${cId}`, { timeout: 4000 });
+
+        if (!courseData) {
+          throw new NotFoundException(`Không tìm thấy thông tin khóa học: ${cId}`);
+        }
+
+        const enrollmentStatus = await this.discoveryClientService.callService<{
+          is_enrolled?: boolean;
+        }>('course-service', `/courses/${cId}/enrollment-status`, {
+          timeout: 4000,
+          headers: { 'x-user-id': userId },
+        });
+
+        if (enrollmentStatus?.is_enrolled) {
+          throw new BadRequestException(`Bạn đã sở hữu khóa học "${courseData.title || cId}" trong tài khoản.`);
+        }
+
+        const cPrice = typeof courseData.sale_price === 'number' && courseData.sale_price > 0
+          ? courseData.sale_price
+          : (typeof courseData.price === 'number' ? courseData.price : 0);
+
+        price += cPrice;
+      }
+
+      if (price <= 0) {
+        throw new BadRequestException('Khóa học này miễn phí, bạn có thể đăng ký học trực tiếp.');
+      }
+    } else {
       const cycleSlugMap: Record<string, string> = {
         MONTHLY: 'vip-1-month',
         QUARTERLY: 'vip-3-month',
@@ -53,8 +94,9 @@ export class PaymentOrderService {
       }
     }
 
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000).toString();
-    const orderCode = `LS${randomSuffix}`;
+    const timeSuffix = Date.now().toString(36).toUpperCase().slice(-4);
+    const randSuffix = Math.floor(1000 + Math.random() * 9000).toString();
+    const orderCode = `LS${timeSuffix}${randSuffix}`;
 
     const bankName = this.configService.getOrThrow<string>('sepay.bankName');
     const bankCode = this.configService.getOrThrow<string>('sepay.bankCode');
@@ -70,6 +112,29 @@ export class PaymentOrderService {
 
     const qrUrl = `https://img.vietqr.io/image/${bankCode}-${accountNumber}-compact2.png?amount=${price}&addInfo=${orderCode}&accountName=${encodeURIComponent(accountName)}`;
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+    const existingPendingOrder = await this.paymentOrderModel.findOne({
+      user_id: userId,
+      order_type: isCourseOrder ? 'COURSE' : 'SUBSCRIPTION',
+      ...(isCourseOrder
+        ? { course_ids: { $size: dto.course_ids.length, $all: dto.course_ids } }
+        : { plan_slug: dto.plan_slug || 'premium', billing_cycle: billingCycle }),
+      status: PaymentOrderStatus.PENDING,
+      expires_at: { $gt: new Date() },
+    });
+
+    if (existingPendingOrder) {
+      return {
+        order_code: existingPendingOrder.order_code,
+        amount: existingPendingOrder.amount,
+        billing_cycle: existingPendingOrder.billing_cycle,
+        order_type: existingPendingOrder.order_type,
+        course_ids: existingPendingOrder.course_ids,
+        qr_url: existingPendingOrder.qr_url,
+        bank_info: existingPendingOrder.bank_info,
+        expires_at: existingPendingOrder.expires_at,
+      };
+    }
 
     const order = await this.paymentOrderModel.create({
       order_code: orderCode,
@@ -153,6 +218,14 @@ export class PaymentOrderService {
 
     if (order.order_type === 'COURSE' || (Array.isArray(order.course_ids) && order.course_ids.length > 0)) {
       const userProfile = await this.userProfileModel.findOne({ user_id: order.user_id });
+      await this.outboxService.createEvent('course_queue', 'ORDER_PAID', {
+        event: 'ORDER_PAID',
+        user_id: order.user_id,
+        order_code: order.order_code,
+        course_ids: order.course_ids,
+        amount: order.amount,
+        paid_at: order.paid_at ? order.paid_at.toISOString() : new Date().toISOString(),
+      });
       await this.outboxService.createEvent('notification_queue', 'COURSE_PURCHASE_SUCCESS', {
         event: 'COURSE_PURCHASE_SUCCESS',
         user_id: order.user_id,
@@ -198,13 +271,19 @@ export class PaymentOrderService {
     }
 
     const content = payload.content.toUpperCase();
-    const match = content.match(/LS[A-Z0-9]{4,8}/i);
+    const match = content.match(/LS[A-Z0-9]{4,12}/i);
     if (!match) {
       this.logger.warn(`Webhook nhận được giao dịch không chứa mã đơn: "${payload.content}"`);
       return { success: false, message: 'Giao dịch không chứa mã đơn hàng LingoSphere' };
     }
 
     const orderCode = match[0].toUpperCase();
+    const lockKey = `lock:webhook:sepay:${orderCode}`;
+    const acquired = await this.redisService.setNx(lockKey, '1', 15);
+    if (!acquired) {
+      return { success: true, message: 'Giao dịch đang được xử lý đồng thời', order_code: orderCode };
+    }
+
     const order = await this.paymentOrderModel.findOne({ order_code: orderCode });
 
     if (!order) {
@@ -224,6 +303,14 @@ export class PaymentOrderService {
 
     if (order.order_type === 'COURSE' || (Array.isArray(order.course_ids) && order.course_ids.length > 0)) {
       const userProfile = await this.userProfileModel.findOne({ user_id: order.user_id });
+      await this.outboxService.createEvent('course_queue', 'ORDER_PAID', {
+        event: 'ORDER_PAID',
+        user_id: order.user_id,
+        order_code: order.order_code,
+        course_ids: order.course_ids,
+        amount: order.amount,
+        paid_at: order.paid_at ? order.paid_at.toISOString() : new Date().toISOString(),
+      });
       await this.outboxService.createEvent('notification_queue', 'COURSE_PURCHASE_SUCCESS', {
         event: 'COURSE_PURCHASE_SUCCESS',
         user_id: order.user_id,

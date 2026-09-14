@@ -15,10 +15,11 @@ import { CourseReviewService } from '@apps/course-service/src/services/course-re
 import { CourseNoteService } from '@apps/course-service/src/services/course-note.service';
 import { CourseQnAService } from '@apps/course-service/src/services/course-qna.service';
 import { RoadmapService } from '@apps/course-service/src/services/roadmap.service';
+import { CourseEventConsumer } from '@apps/course-service/src/services/course-event.consumer';
 import { configOptions } from '@libs/config/configuration';
 import { COURSE_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
+import { IdempotencyModule, OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
 
 import { Course, CourseSchema } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleSchema } from '@apps/course-service/src/schemas/course-module.schema';
@@ -61,6 +62,7 @@ import { LearningRoadmap, LearningRoadmapSchema } from '@apps/course-service/src
     RedisModule,
     RabbitMQModule,
     OutboxModule,
+    IdempotencyModule,
   ],
   controllers: [CourseServiceController],
   providers: [
@@ -75,6 +77,7 @@ import { LearningRoadmap, LearningRoadmapSchema } from '@apps/course-service/src
     CourseQnAService,
     RoadmapService,
     CourseServiceService,
+    CourseEventConsumer,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'course'),
