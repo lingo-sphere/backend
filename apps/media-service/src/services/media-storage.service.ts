@@ -532,103 +532,10 @@ export class MediaStorageService {
   }
 
   async streamMedia(storageKey: string, req: Request, res: Response) {
-    const range = req.headers.range;
     const cleanKey = storageKey.replace(/^\/+/, '');
-
-    const command = new GetObjectCommand({
-      Bucket: this.bucketName,
-      Key: cleanKey,
-      Range: range,
-    });
-
-    try {
-      const s3Res = await this.s3Client.send(command);
-
-      let contentType = s3Res.ContentType;
-      if (cleanKey.endsWith('.m3u8')) {
-        contentType = 'application/vnd.apple.mpegurl';
-      } else if (cleanKey.endsWith('.ts')) {
-        contentType = 'video/mp2t';
-      } else if (cleanKey.endsWith('.mp4')) {
-        contentType = 'video/mp4';
-      } else if (cleanKey.endsWith('.mp3')) {
-        contentType = 'audio/mpeg';
-      } else if (cleanKey.endsWith('.webm')) {
-        contentType = 'audio/webm';
-      } else if (cleanKey.endsWith('.wav')) {
-        contentType = 'audio/wav';
-      } else if (cleanKey.endsWith('.ogg')) {
-        contentType = 'audio/ogg';
-      } else if (cleanKey.endsWith('.m4a')) {
-        contentType = 'audio/mp4';
-      } else if (cleanKey.endsWith('.png')) {
-        contentType = 'image/png';
-      } else if (cleanKey.endsWith('.jpg') || cleanKey.endsWith('.jpeg')) {
-        contentType = 'image/jpeg';
-      } else if (cleanKey.endsWith('.webp')) {
-        contentType = 'image/webp';
-      }
-
-      res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
-      res.setHeader('Access-Control-Allow-Headers', '*');
-      res.setHeader('Content-Type', contentType || 'application/octet-stream');
-      res.setHeader('Accept-Ranges', 'bytes');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-
-      if (s3Res.ContentLength) {
-        res.setHeader('Content-Length', s3Res.ContentLength);
-      }
-
-      if (s3Res.ContentRange) {
-        res.setHeader('Content-Range', s3Res.ContentRange);
-        res.status(206);
-      } else {
-        res.status(200);
-      }
-
-      (s3Res.Body as NodeJS.ReadableStream).pipe(res);
-    } catch (err: unknown) {
-      if (cleanKey.includes('/hls/')) {
-        const folder = cleanKey.split('/hls/')[0];
-        try {
-          const listRes = await this.s3Client.send(
-            new ListObjectsV2Command({
-              Bucket: this.bucketName,
-              Prefix: `${folder}/`,
-              MaxKeys: 10,
-            }),
-          );
-          const rawVideoObj = listRes.Contents?.find(
-            (item) => item.Key && (item.Key.endsWith('.mp4') || item.Key.endsWith('.webm') || item.Key.endsWith('.mov')),
-          );
-          if (rawVideoObj?.Key) {
-            const rawCommand = new GetObjectCommand({
-              Bucket: this.bucketName,
-              Key: rawVideoObj.Key,
-              Range: range,
-            });
-            const rawS3Res = await this.s3Client.send(rawCommand);
-            res.setHeader('Access-Control-Allow-Origin', '*');
-            res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
-            res.setHeader('Access-Control-Allow-Headers', '*');
-            res.setHeader('Content-Type', 'video/mp4');
-            res.setHeader('Accept-Ranges', 'bytes');
-            res.setHeader('Cache-Control', 'public, max-age=86400');
-            if (rawS3Res.ContentLength) res.setHeader('Content-Length', rawS3Res.ContentLength);
-            if (rawS3Res.ContentRange) {
-              res.setHeader('Content-Range', rawS3Res.ContentRange);
-              res.status(206);
-            } else {
-              res.status(200);
-            }
-            return (rawS3Res.Body as NodeJS.ReadableStream).pipe(res);
-          }
-        } catch {}
-      }
-
-      this.logger.error(`[Stream Error] Không tìm thấy file: ${cleanKey}`);
-      res.status(404).json({ statusCode: 404, message: 'Media not found' });
-    }
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', '*');
+    return res.redirect(302, `${this.publicUrl}/${cleanKey}`);
   }
 }

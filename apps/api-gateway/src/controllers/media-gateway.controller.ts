@@ -20,54 +20,28 @@ import { Request, Response } from 'express';
 import * as http from 'http';
 import * as https from 'https';
 import { IncomingHttpHeaders } from 'http';
+import { ConfigService } from '@nestjs/config';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { Public, ResponseMessage, User, IUser, Roles, UserRole } from '@libs/common/src';
 
 @Controller('media')
 export class MediaGatewayController {
-  constructor(private readonly apiGatewayService: ApiGatewayService) {}
+  constructor(
+    private readonly apiGatewayService: ApiGatewayService,
+    private readonly configService: ConfigService,
+  ) {}
 
   @Public()
   @Get('stream/*')
   async streamMedia(@Req() req: Request, @Res() res: Response) {
     const params = req.params as Record<string, string | undefined>;
     const storageKey = params['0'] || params['*'] || '';
-    const mediaBaseUrl = await this.apiGatewayService.getServiceUrl('media');
-    const targetUrl = `${mediaBaseUrl}/media/stream/${storageKey}`;
-
-    const proxyHeaders: Record<string, string | string[] | undefined> = {
-      ...req.headers,
-    };
-    delete proxyHeaders.host;
-
-    const client = targetUrl.startsWith('https:') ? https : http;
-    const proxyReq = client.request(
-      targetUrl,
-      {
-        method: 'GET',
-        headers: proxyHeaders,
-      },
-      (proxyRes) => {
-        const responseHeaders = {
-          ...proxyRes.headers,
-          'access-control-allow-origin': '*',
-          'access-control-allow-methods': 'GET, HEAD, OPTIONS',
-          'access-control-allow-headers': '*',
-        };
-        res.writeHead(proxyRes.statusCode || 200, responseHeaders);
-        proxyRes.pipe(res);
-      },
-    );
-
-    proxyReq.on('error', () => {
-      res.status(502).json({ statusCode: 502, message: 'Bad Gateway - Media Stream Error' });
-    });
-
-    if (req.method === 'GET' || req.method === 'HEAD') {
-      proxyReq.end();
-    } else {
-      req.pipe(proxyReq);
-    }
+    const cleanKey = storageKey.replace(/^\/+/, '');
+    const r2PublicUrl = this.configService.getOrThrow<string>('r2.publicUrl').replace(/\/$/, '');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', '*');
+    return res.redirect(302, `${r2PublicUrl}/${cleanKey}`);
   }
 
   @Public()

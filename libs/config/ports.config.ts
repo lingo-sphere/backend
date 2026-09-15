@@ -421,6 +421,9 @@ export const API_GATEWAY_CONFIG = () => ({
     examUri: process.env.MONGODB_URI_EXAM,
     practiceUri: process.env.MONGODB_URI_PRACTICE,
   },
+  r2: {
+    publicUrl: process.env.R2_PUBLIC_URL,
+  },
 });
 
 export const DISCOVERY_SERVER_CONFIG = () => ({
