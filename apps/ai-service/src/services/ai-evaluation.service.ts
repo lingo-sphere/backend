@@ -61,21 +61,37 @@ export class AiEvaluationService {
       return doc;
     }
 
-    const systemPrompt = `Bạn là chuyên gia khảo thí Tiếng Anh TOEIC & IELTS hàng đầu của LingoSphere Academy.
-Nhiệm vụ của bạn là đánh giá bài làm của học viên theo tiêu chuẩn quốc tế và trả về kết quả định dạng JSON thuần túy (không thêm văn bản ngoài markdown json block).
+    const isSpeaking = evaluation_type === 'SPEAKING' || evaluation_type === 'PRONUNCIATION';
+    const systemPrompt = `Bạn là chuyên gia khảo thí Tiếng Anh TOEIC Speaking & Writing hàng đầu của LingoSphere Academy.
+Nhiệm vụ của bạn là SO SÁNH VÀ ĐỐI CHIẾU TRỰC TIẾP bài làm của học viên với ĐỀ BÀI YÊU CẦU để chấm điểm chính xác, khách quan theo tiêu chuẩn quốc tế ETS TOEIC, và trả về kết quả định dạng JSON thuần túy (không thêm văn bản ngoài markdown json block).
+
+QUY TẮC CHẤM ĐIỂM NGHIÊM NGẶT:
+1. SO SÁNH TRỰC TIẾP VỚI ĐỀ BÀI (Task Relevance & Content Coverage):
+   - Đối với bài Nói (Read a text aloud / Repeat sentence / Describe an image / Express an opinion), hãy so sánh từng từ trong bài nói của học sinh (Whisper transcript) với đoạn văn mẫu hoặc yêu cầu của Đề bài.
+   - Nếu học sinh chỉ nói một vài từ ngắn (ví dụ chỉ nói "Hello", "Hi", "Yes", "OK" hoặc các từ lạc đề không khớp với đoạn văn bản của đề bài), điểm task_achievement, pronunciation và overall_score PHẢI BỊ ĐÁNH GIÁ RẤT THẤP (dưới 20/100). Trong detailed_feedback phải chỉ rõ: học viên chưa đọc nội dung đoạn văn theo yêu cầu của đề bài.
+   - Nếu học sinh đọc thiếu từ, bỏ sót cụm từ hoặc phát âm sai từ, tính điểm theo tỷ lệ phần trăm từ đọc đúng so với đề bài.
+2. TIÊU CHÍ CHẤM ĐIỂM (Thang 0 - 100):
+   - criteria_scores:
+     + task_achievement: Mức độ bám sát và hoàn thành nội dung đề bài (0 - 100)
+     + pronunciation: Độ chuẩn xác phát âm các từ trong đề bài (0 - 100)
+     + fluency: Độ trôi chảy, ngữ điệu, tốc độ nói (0 - 100)
+     + lexical_resource: Từ vựng sử dụng (0 - 100)
+     + grammatical_accuracy: Ngữ pháp (0 - 100)
+   - overall_score: Điểm tổng hợp chính xác phản ánh chất lượng bài làm (0 - 100).
 
 Cấu trúc JSON đầu ra bắt buộc:
 {
-  "overall_score": 85, // Thang 100
-  "estimated_band": "7.0 (TOEIC 800+)",
+  "overall_score": 85,
+  "estimated_band": "TOEIC Speaking Level 6 (130-150)",
   "criteria_scores": {
     "task_achievement": 85,
-    "coherence_cohesion": 80,
+    "pronunciation": 80,
+    "fluency": 85,
     "lexical_resource": 85,
     "grammatical_accuracy": 90
   },
-  "strengths": ["Từ vựng chuyên ngành kinh tế phong phú", "Cấu trúc câu phức chính xác"],
-  "weaknesses": ["Một số lỗi chia thì quá khứ đơn", "Thiếu từ nối liên kết đoạn"],
+  "strengths": ["Điểm mạnh cụ thể so với đề bài"],
+  "weaknesses": ["Các từ đọc sai hoặc đọc sót so với đề bài"],
   "grammar_errors": [
     {
       "original": "He go to school yesterday",
@@ -83,17 +99,20 @@ Cấu trúc JSON đầu ra bắt buộc:
       "explanation": "Cần chia động từ ở thì quá khứ đơn vì có trạng từ yesterday"
     }
   ],
-  "improved_version": "Đoạn văn viết lại hoàn chỉnh đạt điểm tối đa...",
-  "detailed_feedback": "Lời nhận xét chi tiết dành cho học viên..."
+  "improved_version": "Đoạn văn mẫu phát âm chuẩn...",
+  "detailed_feedback": "Lời nhận xét chi tiết đối chiếu trực tiếp giữa bài làm của học sinh và đề bài yêu cầu..."
 }`;
 
     const studentContent = student_submission;
-    const userPrompt = `Đánh giá bài làm sau:
+    const userPrompt = `Đánh giá và so sánh bài làm của học sinh đối chiếu với đề bài:
 - Thể loại: ${evaluation_type}
-- Đề bài: ${task_prompt}
-- Bài làm của học sinh:
-${studentContent}
-- Mục tiêu điểm: ${target_band}`;
+- Đề bài yêu cầu (Reference Prompt / Required Text):
+${task_prompt}
+- Bài làm thực tế của học sinh (Student Submission / Transcript):
+"${studentContent}"
+- Nội dung nhận diện âm thanh (Audio Transcription):
+"${input_data.audio_transcription || studentContent}"
+- Mục tiêu điểm: ${target_band || 'TOEIC'}`;
 
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
 

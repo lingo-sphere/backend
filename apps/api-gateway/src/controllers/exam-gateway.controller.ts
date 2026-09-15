@@ -133,6 +133,17 @@ export class ExamGatewayController {
     return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams/admin/users/${userId}/attempts`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Cập nhật điểm bài thi của học viên thành công')
+  @Put('admin/attempts/:attemptId/score')
+  async updateAdminAttemptScore(
+    @Param('attemptId') attemptId: string,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('exam', 'PUT', `/exams/admin/attempts/${attemptId}/score`, body, headers);
+  }
+
   @ResponseMessage('Lấy lịch sử làm bài thi TOEIC thành công')
   @Get('attempts/history')
   async getMyExamAttempts(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {

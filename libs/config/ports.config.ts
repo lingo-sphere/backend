@@ -155,6 +155,10 @@ export const EXAM_SERVICE_CONFIG = () => ({
     port: parseInt(process.env.EXAM_SERVICE_PORT, 10),
     host: process.env.EXAM_SERVICE_HOST,
   },
+  whisper: {
+    port: parseInt(process.env.WHISPER_PORT, 10),
+    url: process.env.WHISPER_URL,
+  },
   mongo: {
     uri: process.env.MONGODB_URI_EXAM,
   },

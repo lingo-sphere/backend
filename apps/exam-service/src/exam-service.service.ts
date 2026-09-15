@@ -9,6 +9,7 @@ import { UpdateToeicExamDto } from '@apps/exam-service/src/dto/exam/update-toeic
 import { AddQuestionsToExamDto } from '@apps/exam-service/src/dto/exam/add-questions-to-exam.dto';
 import { StartExamAttemptDto } from '@apps/exam-service/src/dto/attempt/start-exam-attempt.dto';
 import { SubmitExamAttemptDto } from '@apps/exam-service/src/dto/attempt/submit-exam-attempt.dto';
+import { UpdateAttemptScoreDto } from '@apps/exam-service/src/dto/attempt/update-attempt-score.dto';
 import { CreateToeicPartDto } from '@apps/exam-service/src/dto/part/create-toeic-part.dto';
 import { CreateToeicPassageDto } from '@apps/exam-service/src/dto/passage/create-toeic-passage.dto';
 import { CreateToeicQuestionDto } from '@apps/exam-service/src/dto/question/create-toeic-question.dto';
@@ -124,6 +125,14 @@ export class ExamServiceService {
 
   async getAdminUserAttempts(userId: string) {
     return this.examAttemptService.getAdminUserAttempts(userId);
+  }
+
+  async updateAdminAttemptScore(
+    attemptId: string,
+    dto: UpdateAttemptScoreDto,
+    adminUser: { user_id?: string; email?: string; full_name?: string },
+  ) {
+    return this.examAttemptService.updateAdminAttemptScore(attemptId, dto, adminUser);
   }
 
   async resetUserData(userId: string) {

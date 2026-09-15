@@ -32,6 +32,9 @@ export interface NotificationEventData {
   total_scaled_score?: number;
   listening_scaled_score?: number;
   reading_scaled_score?: number;
+  exam_title?: string;
+  teacher_feedback?: string;
+  updated_by?: string;
   streak_days?: number;
   due_count?: number;
   plan_slug?: string;
@@ -126,6 +129,10 @@ export class NotificationEventConsumer implements OnModuleInit {
 
           case 'TOEIC_ATTEMPT_SUBMITTED':
             await this.handleToeicAttemptSubmitted(data);
+            break;
+
+          case 'EXAM_SCORE_UPDATED':
+            await this.handleExamScoreUpdated(data);
             break;
 
           case 'STREAK_REMINDER':
@@ -242,6 +249,70 @@ export class NotificationEventConsumer implements OnModuleInit {
       action_url: `/exams/attempts/${data.attempt_id}/result`,
       priority: 'HIGH',
     });
+  }
+
+  private async handleExamScoreUpdated(data: NotificationEventData) {
+    const totalScore = data.total_scaled_score !== undefined ? data.total_scaled_score : 0;
+    const listeningScore = data.listening_scaled_score !== undefined ? data.listening_scaled_score : 0;
+    const readingScore = data.reading_scaled_score !== undefined ? data.reading_scaled_score : 0;
+    const examTitle = data.exam_title || 'Bài thi TOEIC';
+    const actionUrl = data.attempt_id ? `/exam-history/${data.attempt_id}` : '/exam-history';
+
+    if (data.email) {
+      try {
+        await this.emailService.sendExamScoreUpdatedEmail({
+          email: data.email,
+          fullName: data.full_name || 'Học viên',
+          examTitle,
+          totalScore,
+          listeningScore,
+          readingScore,
+          teacherFeedback: data.teacher_feedback,
+          attemptId: data.attempt_id || '',
+          appUrl: data.app_url,
+        });
+        await this.deliveryLogModel.create({
+          user_id: data.user_id,
+          recipient_email: data.email,
+          channel: 'EMAIL',
+          event_type: 'EXAM_SCORE_UPDATED',
+          title: `📊 Cập nhật điểm bài thi TOEIC: ${examTitle}`,
+          content: `Điểm mới: ${totalScore}/990 (Listening: ${listeningScore}, Reading: ${readingScore}). Nhận xét: ${data.teacher_feedback || 'Không có'}`,
+          status: 'DELIVERED',
+          sent_at: new Date(),
+        });
+      } catch (err: unknown) {
+        const errorMsg = err instanceof Error ? err.message : 'Lỗi gửi email';
+        await this.deliveryLogModel.create({
+          user_id: data.user_id,
+          recipient_email: data.email,
+          channel: 'EMAIL',
+          event_type: 'EXAM_SCORE_UPDATED',
+          title: `📊 Cập nhật điểm bài thi TOEIC: ${examTitle}`,
+          content: `Điểm mới: ${totalScore}/990 (Listening: ${listeningScore}, Reading: ${readingScore})`,
+          status: 'FAILED',
+          error_message: errorMsg,
+          sent_at: new Date(),
+        });
+      }
+    }
+
+    if (data.user_id) {
+      await this.inAppNotificationService.createNotification({
+        recipient_id: data.user_id,
+        notification_type: 'EXAM_SCORE_UPDATED',
+        notification_category: NotificationCategory.EXAM,
+        title: 'Điểm bài thi đã được cập nhật! 📝',
+        title_vi: 'Điểm bài thi đã được cập nhật! 📝',
+        content: `Giảng viên đã cập nhật điểm bài thi "${examTitle}": ${totalScore}/990 điểm (Listening: ${listeningScore}, Reading: ${readingScore}).${data.teacher_feedback ? ` Nhận xét: ${data.teacher_feedback}` : ''}`,
+        content_vi: `Giảng viên đã cập nhật điểm bài thi "${examTitle}": ${totalScore}/990 điểm (Listening: ${listeningScore}, Reading: ${readingScore}).${data.teacher_feedback ? ` Nhận xét: ${data.teacher_feedback}` : ''}`,
+        source_service: 'EXAM',
+        source_id: data.attempt_id,
+        action_type: 'NAVIGATE',
+        action_url: actionUrl,
+        priority: 'HIGH',
+      });
+    }
   }
 
   private async handleStudyReminder(data: NotificationEventData) {
