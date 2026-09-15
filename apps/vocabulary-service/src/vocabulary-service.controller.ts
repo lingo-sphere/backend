@@ -18,24 +18,24 @@ import {
   UploadedFile,
   Logger,
 } from '@nestjs/common';
+import { Public } from '@libs/common/src';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { VocabularyServiceService } from '@apps/vocabulary-service/src/vocabulary-service.service';
 import { DiscoveryClientService } from '@libs/config/src';
 import {
-  CreateLexicalItemDto,
-  UpdateLexicalItemDto,
+  CreateVocabularyDto,
+  UpdateVocabularyDto,
   SearchVocabularyDto,
-  IngestVocabularyDto,
-  BatchIngestVocabularyDto,
-  GetByCefrLevelDto,
-  GetByLexicalTypeDto,
-  GetRandomWordsDto,
+  GetByLevelDto,
   CreateMeaningDto,
   UpdateMeaningDto,
   ReorderMeaningsDto,
   CreateExampleDto,
   UpdateExampleDto,
-} from '@apps/vocabulary-service/src/dto/lexical-item.dto';
+  LookupQueryDto,
+  SaveSearchHistoryDto,
+  SearchHistoryQueryDto,
+} from '@apps/vocabulary-service/src/dto/vocabulary.dto';
 import { UpdateIpaSymbolDto } from '@apps/vocabulary-service/src/dto/ipa-symbol.dto';
 import { CreateTopicDto } from '@apps/vocabulary-service/src/dto/topic.dto';
 
@@ -51,15 +51,10 @@ export class VocabularyServiceController {
 
   // ==================== LEXICAL ITEMS ====================
 
-  @Get('hello')
-  getHello(): string {
-    return this.vocabularyService.getHello();
-  }
-
   // --- CRUD ---
 
   @Post('lexical-items')
-  async createLexicalItem(@Body() dto: CreateLexicalItemDto) {
+  async createLexicalItem(@Body() dto: CreateVocabularyDto) {
     return this.vocabularyService.createLexicalItem(dto);
   }
 
@@ -68,30 +63,96 @@ export class VocabularyServiceController {
     return this.vocabularyService.listLexicalItems(query);
   }
 
+  // Tối ưu: Streaming list all vocabularies (cursor-based)
+  @Get('lexical-items/all')
+  async listAllVocabularies(
+    @Query('l') level?: string,
+    @Query('limit') limit?: number,
+    @Query('cursor') cursor?: string,
+  ) {
+    return this.vocabularyService.listAllVocabularies({ l: level, limit, cursor });
+  }
+
+  // Tối ưu: List với view mode (minimal, summary, full)
+  @Get('lexical-items/view/:mode')
+  async listByViewMode(
+    @Param('mode') mode: 'minimal' | 'summary',
+    @Query() query: any,
+  ) {
+    return this.vocabularyService.listLexicalItems({ ...query, view: mode });
+  }
+
   @Get('lexical-items/search')
   async searchVocabulary(@Query() query: SearchVocabularyDto, @Query('userId') userId?: string) {
     return this.vocabularyService.searchVocabulary(query, userId);
   }
 
-  @Get('lexical-items/by-cefr/:level')
-  async getLexicalItemsByCefrLevel(
-    @Param('level') level: string,
-    @Query() query: Partial<GetByCefrLevelDto>,
-  ) {
-    return this.vocabularyService.getLexicalItemsByCefrLevel({ cefr_level: level, ...query });
+  // ==================== LOOKUP (Autocomplete) ====================
+
+  /**
+   * Lookup endpoint cho autocomplete - nhẹ và nhanh
+   * GET /vocabulary/lookup?q=comp
+   *
+   * Priority: EXACT > PREFIX > FUZZY
+   * Chỉ trả tối đa 8 results
+   */
+  @Public()
+  @Get('lookup')
+  async lookup(@Query() query: LookupQueryDto) {
+    const { q = '', limit = 8 } = query;
+    // Validate limit
+    const safeLimit = Math.min(Math.max(1, limit), 20);
+    return this.vocabularyService.lookup(q, safeLimit);
   }
 
-  @Get('lexical-items/by-lexical-type/:type')
-  async getLexicalItemsByLexicalType(
-    @Param('type') type: string,
-    @Query() query: Partial<GetByLexicalTypeDto>,
+  // ==================== SEARCH HISTORY ====================
+
+  /**
+   * Lấy lịch sử tìm kiếm của user
+   * GET /vocabulary/search-history?userId=xxx&limit=10
+   */
+  @Get('search-history')
+  async getSearchHistory(
+    @Query('userId') userId: string,
+    @Query('limit') limit?: string,
   ) {
-    return this.vocabularyService.getLexicalItemsByLexicalType({ lexical_type: type, ...query });
+    // Parse limit as integer
+    const parsedLimit = limit ? parseInt(limit, 10) : 10;
+    return this.vocabularyService.getSearchHistory(userId, parsedLimit);
   }
 
-  @Get('lexical-items/random')
-  async getRandomWords(@Query() query: GetRandomWordsDto) {
-    return this.vocabularyService.getRandomWords(query);
+  /**
+   * Lưu lịch sử tìm kiếm
+   * POST /vocabulary/search-history
+   * Body: { vocabularyId, searchQuery, searchType }
+   */
+  @Post('search-history')
+  async saveSearchHistory(
+    @Query('userId') userId: string,
+    @Body() dto: SaveSearchHistoryDto,
+  ) {
+    return this.vocabularyService.saveSearchHistory(userId, dto);
+  }
+
+  /**
+   * Xóa một lịch sử tìm kiếm
+   * DELETE /vocabulary/search-history/:id?userId=xxx
+   */
+  @Delete('search-history/:id')
+  async deleteSearchHistory(
+    @Param('id') historyId: string,
+    @Query('userId') userId: string,
+  ) {
+    return this.vocabularyService.deleteSearchHistory(userId, historyId);
+  }
+
+  /**
+   * Xóa tất cả lịch sử tìm kiếm của user
+   * DELETE /vocabulary/search-history/all?userId=xxx
+   */
+  @Delete('search-history/all')
+  async clearSearchHistory(@Query('userId') userId: string) {
+    return this.vocabularyService.clearSearchHistory(userId);
   }
 
   @Get('lexical-items/:id')
@@ -100,13 +161,58 @@ export class VocabularyServiceController {
   }
 
   @Put('lexical-items/:id')
-  async updateLexicalItem(@Param('id') id: string, @Body() dto: UpdateLexicalItemDto) {
+  async updateLexicalItem(@Param('id') id: string, @Body() dto: UpdateVocabularyDto) {
     return this.vocabularyService.updateLexicalItem(id, dto);
   }
 
   @Delete('lexical-items/:id')
   async deleteLexicalItem(@Param('id') id: string) {
     return this.vocabularyService.deleteLexicalItem(id);
+  }
+
+  @Post('lexical-items/:id/upload-audio')
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadLexicalItemAudio(
+    @Param('id') id: string,
+    @UploadedFile() file: any,
+    @Body('audio_type') audioType: 'us' | 'uk' = 'us',
+  ) {
+    // Gọi media-service qua discovery
+    const mediaService = await this.discoveryClient.resolveService('media-service');
+
+    if (!mediaService) {
+      throw new Error('Media service không khả dụng');
+    }
+
+    const mediaUrl = `http://${mediaService.host}:${mediaService.port}`;
+
+    // Tạo FormData để forward file lên media-service
+    const formData = new FormData();
+    // Convert Buffer to Blob
+    const blob = new Blob([file.buffer], { type: file.mimetype });
+    formData.append('file', blob, file.originalname);
+    formData.append('media_owner_type', 'VOCABULARY');
+
+    // Gọi media-service
+    const response = await fetch(`${mediaUrl}/media/upload`, {
+      method: 'POST',
+      body: formData,
+    });
+
+    if (!response.ok) {
+      throw new Error('Upload audio thất bại');
+    }
+
+    const result = await response.json();
+
+    // Update lexical item với audio URL
+    const audioField = audioType === 'us' ? 'us' : 'uk';
+    await this.vocabularyService.updateLexicalItem(id, { [audioField]: result.storage_key });
+
+    return {
+      url: result.public_url,
+      storage_key: result.storage_key,
+    };
   }
 
   // ==================== MEANINGS ====================
@@ -151,18 +257,6 @@ export class VocabularyServiceController {
   @Delete('examples/:id')
   async deleteExample(@Param('id') id: string) {
     return this.vocabularyService.deleteExample(id);
-  }
-
-  // ==================== INGESTION ====================
-
-  @Post('ingest')
-  async ingestVocabulary(@Body() dto: IngestVocabularyDto) {
-    return this.vocabularyService.ingestVocabulary(dto);
-  }
-
-  @Post('ingest/batch')
-  async ingestVocabularyBatch(@Body() dto: BatchIngestVocabularyDto) {
-    return this.vocabularyService.ingestVocabularyBatch(dto);
   }
 
   // ==================== IPA SYMBOLS ====================
@@ -340,5 +434,90 @@ export class VocabularyServiceController {
   @Put('settings/:userId')
   async updateLearningSettings(@Param('userId') userId: string, @Body() dto: any) {
     return this.vocabularyService.updateLearningSettings(userId, dto);
+  }
+
+  // ==================== SAVED VOCABULARY (Saved by Meaning) ====================
+
+  /**
+   * Lưu một meaning vào danh sách đã lưu
+   * POST /vocabulary/saved
+   */
+  @Post('saved')
+  async saveVocabulary(
+    @Body() dto: { lexical_item_id: string; meaning_index: number },
+    @Query('user_id') userId: string,
+  ) {
+    if (!userId) {
+      throw new Error('Unauthorized: user_id is required');
+    }
+    return this.vocabularyService.saveVocabulary(userId, dto.lexical_item_id, dto.meaning_index);
+  }
+
+  /**
+   * Xóa một meaning khỏi danh sách đã lưu
+   * DELETE /vocabulary/saved/:lexicalItemId/:meaningIndex
+   */
+  @Delete('saved/:lexicalItemId/:meaningIndex')
+  async unsaveVocabulary(
+    @Param('lexicalItemId') lexicalItemId: string,
+    @Param('meaningIndex') meaningIndex: number,
+    @Query('user_id') userId: string,
+  ) {
+    if (!userId) {
+      throw new Error('Unauthorized: user_id is required');
+    }
+    return this.vocabularyService.unsaveVocabulary(userId, lexicalItemId, meaningIndex);
+  }
+
+  /**
+   * Lấy danh sách từ đã lưu của user (có pagination)
+   * GET /vocabulary/saved?user_id=xxx&page=1&limit=20
+   */
+  @Get('saved')
+  async getSavedVocabulary(
+    @Query('user_id') userId: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    if (!userId) {
+      // Return empty result for unauthenticated users
+      return { items: [], pagination: { page: 1, limit: 20, total: 0, total_pages: 0 } };
+    }
+    // Parse string params to integers
+    const parsedPage = page ? parseInt(page, 10) : 1;
+    const parsedLimit = limit ? parseInt(limit, 10) : 20;
+    return this.vocabularyService.getSavedVocabulary(userId, parsedPage, parsedLimit);
+  }
+
+  /**
+   * Kiểm tra một meaning có được lưu không
+   * GET /vocabulary/saved/check?user_id=xxx&lexical_item_id=xxx&meaning_index=0
+   */
+  @Get('saved/check')
+  async checkVocabularySaved(
+    @Query('user_id') userId: string,
+    @Query('lexical_item_id') lexicalItemId: string,
+    @Query('meaning_index') meaningIndex?: string,
+  ) {
+    if (!userId) {
+      return false;
+    }
+    const parsedIndex = meaningIndex ? parseInt(meaningIndex, 10) : 0;
+    return this.vocabularyService.isVocabularySaved(userId, lexicalItemId, parsedIndex);
+  }
+
+  /**
+   * Lấy danh sách saved meaning indices cho một vocabulary
+   * GET /vocabulary/saved/indices?user_id=xxx&lexical_item_id=xxx
+   */
+  @Get('saved/indices')
+  async getSavedMeaningIndices(
+    @Query('user_id') userId: string,
+    @Query('lexical_item_id') lexicalItemId: string,
+  ) {
+    if (!userId) {
+      return [];
+    }
+    return this.vocabularyService.getSavedMeaningIndices(userId, lexicalItemId);
   }
 }

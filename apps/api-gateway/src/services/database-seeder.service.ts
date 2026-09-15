@@ -12,6 +12,7 @@ import {
   INIT_GAMIFICATIONS,
 } from 'db/sample';
 import { seedIpaSymbols } from 'db/seeds/ipa.seed';
+import { seedVocabularyTopics } from 'db/seeds/vocabulary-topics.seed';
 
 @Injectable()
 export class DatabaseSeederService implements OnApplicationBootstrap {
@@ -23,6 +24,7 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
     try {
       await this.verifyAndSeedDatabases();
       await this.seedIpaSymbols();
+      await this.seedVocabularyTopics();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Lỗi không xác định';
       this.logger.error(`❌ Lỗi trong quá trình Seed Database: ${message}`);
@@ -126,6 +128,15 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
       return;
     }
     await seedIpaSymbols(vocabUri, this.logger);
+  }
+
+  private async seedVocabularyTopics() {
+    const vocabUri = process.env.MONGODB_URI_VOCABULARY;
+    if (!vocabUri) {
+      this.logger.warn('⏭️ MONGODB_URI_VOCABULARY not set, bỏ qua Topics seeding.');
+      return;
+    }
+    await seedVocabularyTopics(vocabUri, this.logger);
   }
 
   async seedDefaultRolesAndPermissions() {

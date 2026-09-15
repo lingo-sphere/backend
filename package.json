@@ -10,6 +10,7 @@
     "build": "nest build",
     "db:drop": "node db/drop-all-dbs.js",
     "seed:ipa": "node -e \"require('./db/seeds/ipa.seed').seedIpaSymbols(process.env.MONGODB_URI_VOCABULARY, console)\"",
+    "seed:topics": "node -e \"require('./db/seeds/vocabulary-topics.seed').seedVocabularyTopics(process.env.MONGODB_URI_VOCABULARY, console)\"",
     "format": "prettier --write \"apps/**/*.ts\" \"libs/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",

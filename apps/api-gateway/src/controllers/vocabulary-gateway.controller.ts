@@ -3,7 +3,7 @@
  * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ vocabulary-gateway
  */
 
-import { Body, Controller, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
@@ -50,6 +50,45 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/lexical-items/search?${queryString}${userIdQuery}`, undefined, headers);
   }
 
+  // ==================== LOOKUP (Autocomplete) ====================
+
+  /**
+   * Lookup endpoint cho autocomplete - nhẹ và nhanh
+   * GET /vocabulary/lookup?q=comp
+   */
+  @Public()
+  @ResponseMessage('Tra cứu nhanh thành công')
+  @Get('lookup')
+  async lookup(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/lookup${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  // ==================== SEARCH HISTORY ====================
+
+  @ResponseMessage('Lấy lịch sử tìm kiếm thành công')
+  @Get('search-history')
+  async getSearchHistory(@Query('userId') userId: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    // Parse integer params
+    const params = new URLSearchParams();
+    params.append('userId', userId);
+    if (query.limit) params.append('limit', String(parseInt(query.limit, 10)));
+    if (query.q) params.append('q', query.q);
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/search-history?${params.toString()}`, undefined, headers);
+  }
+
+  @ResponseMessage('Lưu lịch sử tìm kiếm thành công')
+  @Post('search-history')
+  async saveSearchHistory(@Query('userId') userId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/search-history?userId=${userId}`, body, headers);
+  }
+
+  @ResponseMessage('Xóa lịch sử tìm kiếm thành công')
+  @Delete('search-history/:id')
+  async deleteSearchHistory(@Param('id') historyId: string, @Query('userId') userId: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'DELETE', `/vocabulary/search-history/${historyId}?userId=${userId}`, undefined, headers);
+  }
+
   @Public()
   @ResponseMessage('Lấy danh sách từ vựng thành công')
   @Get('lexical-items')
@@ -58,11 +97,39 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/lexical-items${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
 
+  // ==================== TỐI ƯU: Cursor-based pagination cho 103k+ records ====================
+
+  @Public()
+  @ResponseMessage('Lấy tất cả từ vựng với cursor-based pagination')
+  @Get('lexical-items/all')
+  async listAllVocabularies(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/lexical-items/all${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy từ vựng theo view mode (minimal/summary/full)')
+  @Get('lexical-items/view/:mode')
+  async listVocabulariesByViewMode(
+    @Param('mode') mode: string,
+    @Query() query: Record<string, string>,
+    @Headers() headers: IncomingHttpHeaders
+  ) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/lexical-items/view/${mode}${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
   @Public()
   @ResponseMessage('Lấy chi tiết từ vựng thành công')
   @Get('lexical-items/:id')
   async getLexicalItemById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/lexical-items/${id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Cập nhật từ vựng thành công')
+  @Put('lexical-items/:id')
+  async updateLexicalItem(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'PUT', `/vocabulary/lexical-items/${id}`, body, headers);
   }
 
   @ResponseMessage('Tạo ký hiệu IPA thành công')
@@ -84,6 +151,27 @@ export class VocabularyGatewayController {
   @Get('ipa-symbols/:id')
   async getIpaSymbolById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/ipa-symbols/${id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Cập nhật ký hiệu IPA thành công')
+  @Put('ipa-symbols/:id')
+  async updateIpaSymbol(
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders
+  ) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'PUT', `/vocabulary/ipa-symbols/${id}`, body, headers);
+  }
+
+  @ResponseMessage('Upload audio IPA thành công')
+  @Post('ipa-symbols/:id/upload-audio')
+  async uploadIpaSymbolAudio(
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders
+  ) {
+    // Forward to vocabulary service for multipart handling
+    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/ipa-symbols/${id}/upload-audio`, body, headers);
   }
 
   @ResponseMessage('Tạo chủ đề thành công')
@@ -222,5 +310,115 @@ export class VocabularyGatewayController {
   @Put('settings')
   async updateMyLearningSettings(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('vocabulary', 'PUT', `/vocabulary/settings/${user.user_id}`, body, headers);
+  }
+
+  // ==================== SAVED VOCABULARY (Saved by Meaning) ====================
+
+  @ResponseMessage('Lưu từ vựng thành công')
+  @Post('saved')
+  async saveVocabulary(
+    @Body() body: { lexical_item_id: string; meaning_index: number },
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    if (!user?.user_id) {
+      throw new Error('Unauthorized: Vui lòng đăng nhập để lưu từ vựng');
+    }
+    return this.apiGatewayService.forwardRequest(
+      'vocabulary',
+      'POST',
+      `/vocabulary/saved?user_id=${user.user_id}`,
+      body,
+      headers,
+    );
+  }
+
+  @ResponseMessage('Xóa từ vựng đã lưu thành công')
+  @Delete('saved/:lexicalItemId/:meaningIndex')
+  async unsaveVocabulary(
+    @Param('lexicalItemId') lexicalItemId: string,
+    @Param('meaningIndex') meaningIndex: number,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    if (!user?.user_id) {
+      throw new Error('Unauthorized: Vui lòng đăng nhập để xóa từ vựng');
+    }
+    return this.apiGatewayService.forwardRequest(
+      'vocabulary',
+      'DELETE',
+      `/vocabulary/saved/${lexicalItemId}/${meaningIndex}?user_id=${user.user_id}`,
+      undefined,
+      headers,
+    );
+  }
+
+  @ResponseMessage('Lấy danh sách từ đã lưu thành công')
+  @Get('saved')
+  async getSavedVocabulary(
+    @Query() query: { page?: string; limit?: string },
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    if (!user?.user_id) {
+      // Return empty result for unauthenticated users
+      return { items: [], pagination: { page: 1, limit: 20, total: 0, total_pages: 0 } };
+    }
+    const params = new URLSearchParams();
+    params.append('user_id', user.user_id);
+    if (query.page) params.append('page', String(parseInt(query.page, 10)));
+    if (query.limit) params.append('limit', String(parseInt(query.limit, 10)));
+    return this.apiGatewayService.forwardRequest(
+      'vocabulary',
+      'GET',
+      `/vocabulary/saved?${params.toString()}`,
+      undefined,
+      headers,
+    );
+  }
+
+  @ResponseMessage('Kiểm tra trạng thái lưu thành công')
+  @Get('saved/check')
+  async checkVocabularySaved(
+    @Query() query: { lexical_item_id: string; meaning_index: string },
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    if (!user?.user_id) {
+      return false;
+    }
+    const params = new URLSearchParams();
+    params.append('user_id', user.user_id);
+    params.append('lexical_item_id', query.lexical_item_id);
+    params.append('meaning_index', String(parseInt(query.meaning_index, 10)));
+    return this.apiGatewayService.forwardRequest(
+      'vocabulary',
+      'GET',
+      `/vocabulary/saved/check?${params.toString()}`,
+      undefined,
+      headers,
+    );
+  }
+
+  @ResponseMessage('Lấy danh sách saved meaning indices thành công')
+  @Get('saved/indices')
+  async getSavedMeaningIndices(
+    @Query() query: { lexical_item_id: string },
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    if (!user?.user_id) {
+      return [];
+    }
+    const params = new URLSearchParams();
+    params.append('user_id', user.user_id);
+    params.append('lexical_item_id', query.lexical_item_id);
+    return this.apiGatewayService.forwardRequest(
+      'vocabulary',
+      'GET',
+      `/vocabulary/saved/indices?${params.toString()}`,
+      undefined,
+      headers,
+    );
   }
 }

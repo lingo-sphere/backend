@@ -1,78 +1,91 @@
 // LINGOSPHERE - VOCABULARY SERVICE
-// Ho tro: Tu vung, Nghia, Vi du, Am tiet, Ngu phap, Chu de, Flashcard, Review Sessions
 // ARCHITECTURE:
 //   - Vocabulary = Content + Card Progress (KHÔNG có SRS)
-//   - Vocabulary = Linguistic Content + Audio Metadata (KHÔNG có Speaking/Pronunciation Practice)
+//   - Vocabulary = Linguistic Content + Audio Metadata
 //   - Speaking/Pronunciation Practice chuyển sang Practice Service
 //   - SRS chuyển sang Practice Service
 
 // ============================================================
-// CORE VOCABULARY TABLES
+// CORE VOCABULARY - GỘP (lexical_items + meanings + examples)
 // ============================================================
 
-Table lexical_items {
+Table vocabularies {
   id varchar [pk]
-  word varchar [not null]
-  word_lowercase varchar [not null]
-  slug varchar
-  word_type varchar [not null]
-  cefr_level varchar
-  frequency_rank int
-  pronunciation_us varchar [note: 'IPA pronunciation US - chỉ metadata, không phải audio file']
-  pronunciation_uk varchar [note: 'IPA pronunciation UK - chỉ metadata, không phải audio file']
-  audio_url_us varchar [note: 'URL audio phát âm US - reference tới Media Service']
-  audio_url_uk varchar [note: 'URL audio phát âm UK - reference tới Media Service']
-  syllables int
-  stress_pattern varchar [note: 'Pattern: 1, 2, 1-2, etc.']
-  is_root_word boolean [default: false]
-  is_homograph boolean [default: false]
-  homograph_number int
-  is_irregular boolean [default: false]
-  is_verified boolean [default: false]
-  is_active boolean [default: true]
-  source varchar
-  license varchar
+
+  // Core fields
+  w varchar [not null, note: 'word - từ gốc']
+  wl varchar [not null, note: 'word_lowercase']
+  s varchar [note: 'slug']
+  t varchar [note: 'lexical_type - word, phrase, idiom']
+
+  // Pronunciation
+  p varchar [note: 'pronunciation - IPA phonetic']
+
+  // CEFR & Level
+  l varchar [note: 'cefr_level - A1, A2, B1, B2, C1, C2']
+
+  // Flags
+  r boolean [default: true, note: 'is_root_word']
+  v boolean [default: true, note: 'is_verified']
+  a boolean [default: true, note: 'is_active']
+
+  // Source
+  src varchar [note: 'source - nguồn từ vựng']
+
+  // Audio paths (RELATIVE) - VD: audio/vocabulary/us/A1/c/computer.mp3
+  us varchar [note: 'audio_us_path - đường dẫn tương đối tới file US audio trên R2']
+  uk varchar [note: 'audio_uk_path - đường dẫn tương đối tới file UK audio trên R2']
+
+  // Meanings (EMBEDDED ARRAY)
+  // Mỗi meaning chứa: order, part_of_speech, definition, synonyms, antonyms, collocations, examples
+  m array [note: 'Embedded meanings array - xem chi tiết bên dưới']
+
+  // Metadata
   created_at timestamp
   updated_at timestamp
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+
+  Indexes {
+    (wl) [unique]
+    l
+    a
+  }
+
+  Note: '''
+  Meanings structure (embedded):
+  {
+    "o": 1,           // meaning_order
+    "p": "noun",       // part_of_speech
+    "d": "máy điện toán", // definition_vi
+    "sm": "máy tính", // short_meaning
+    "syn": [],         // synonyms
+    "ant": [],         // antonyms
+    "col": [],         // collocations
+    "pri": true,       // is_primary
+    "lvl": "B1",      // cefr_level
+    "dom": "Tech",    // domain
+    "ex": [            // examples (embedded)
+      {
+        "e": "I use my computer",
+        "v": "Tôi dùng máy tính"
+      }
+    ]
+  }
+  '''
 }
 
-Table meanings {
-  id varchar [pk]
-  lexical_item_id varchar [not null]
-  meaning_order int
-  part_of_speech varchar
-  definition_en text
-  definition_vi text
-  short_meaning_vi varchar
-  definition_note text
-  examples json
-  synonyms array
-  antonyms array
-  collocations array
-  is_primary boolean [default: false]
-  cefr_level varchar
-  domain varchar
-  status varchar [default: 'ACTIVE']
-  created_at timestamp
-  updated_at timestamp
-}
+// ============================================================
+// DEPRECATED - ĐÃ GỘP VÀO vocabularies
+// ============================================================
 
-Table example_sentences {
-  id varchar [pk]
-  lexical_item_id varchar [not null]
-  meaning_id varchar
-  sentence_en text [not null]
-  sentence_vi text
-  sentence_with_blank text
-  blank_word_position int
-  audio_url varchar [note: 'URL audio câu ví dụ - reference tới Media Service']
-  audio_media_id varchar [note: 'Media ID từ Media Service']
-  difficulty_level varchar
-  usage_notes text
-  is_verified boolean [default: false]
-  status varchar [default: 'ACTIVE']
-  created_at timestamp
-}
+// Table lexical_items - DEPRECATED, gộp vào vocabularies
+// Table meanings - DEPRECATED, gộp vào vocabularies.m
+// Table example_sentences - DEPRECATED, gộp vào vocabularies.m[].ex
+
+// ============================================================
+// IPA SYMBOLS
+// ============================================================
 
 Table ipa_symbols {
   id varchar [pk]
@@ -80,17 +93,21 @@ Table ipa_symbols {
   symbol_type varchar [not null, note: 'VOWEL, CONSONANT, DIPHTHONG']
   description_en text
   description_vi text
-  example_word varchar [note: 'Một từ ví dụ cho ký hiệu IPA này (VD: "cat" cho /æ/)']
-  example_word_ipa varchar [note: 'IPA của từ ví dụ (VD: /kæt/)']
-  audio_media_id varchar [note: 'Audio phát âm ký hiệu - reference tới Media Service']
+  example_word varchar [note: 'VD: "cat" cho /æ/']
+  example_word_ipa varchar [note: 'VD: /kæt/']
+  audio_media_id varchar [note: 'Reference tới Media Service']
   audio_url varchar
-  example_audio_media_id varchar [note: 'Audio phát âm từ ví dụ - reference tới Media Service']
+  example_audio_media_id varchar
   example_audio_url varchar
   related_symbols array
   cefr_min_level varchar
   status varchar [default: 'ACTIVE']
   created_at timestamp
 }
+
+// ============================================================
+// TOPICS & CATEGORIES
+// ============================================================
 
 Table topics {
   id varchar [pk]
@@ -113,12 +130,16 @@ Table topics {
 
 Table lexical_item_topics {
   id varchar [pk]
-  lexical_item_id varchar [not null]
+  lexical_item_id varchar [not null, note: 'Reference tới vocabularies.id']
   topic_id varchar [not null]
   relevance_score float
   is_primary boolean [default: false]
   created_at timestamp
 }
+
+// ============================================================
+// GRAMMAR POINTS
+// ============================================================
 
 Table grammar_points {
   id varchar [pk]
@@ -153,7 +174,7 @@ Table grammar_examples {
   example_type varchar
   difficulty_level varchar
   usage_context varchar
-  audio_media_id varchar [note: 'Audio câu ví dụ - reference tới Media Service']
+  audio_media_id varchar
   audio_url varchar
   is_verified boolean [default: false]
   status varchar [default: 'ACTIVE']
@@ -200,29 +221,20 @@ Table flashcard_decks {
 Table flashcards {
   id varchar [pk]
   deck_id varchar [not null]
-  lexical_item_id varchar [not null]
+  lexical_item_id varchar [not null, note: 'Reference tới vocabularies.id']
   meaning_index int [default: 0]
   front_text varchar
   back_text varchar
-  front_media_id varchar [note: 'Media cho mặt trước - reference tới Media Service']
-  back_media_id varchar [note: 'Media cho mặt sau - reference tới Media Service']
+  front_media_id varchar
+  back_media_id varchar
   user_notes text
-  audio_media_id varchar [note: 'Audio từ - reference tới Media Service']
+  audio_media_id varchar
   audio_url varchar
-  image_media_id varchar [note: 'Hình ảnh - reference tới Media Service']
+  image_media_id varchar
   audio_autoplay boolean [default: false]
   order_index int
   difficulty_level varchar
   status varchar [default: 'ACTIVE']
-  created_at timestamp
-}
-
-Table flashcard_deck_translations {
-  id varchar [pk]
-  deck_id varchar [not null]
-  name_translations json
-  description_translations json
-  language_code varchar [not null]
   created_at timestamp
 }
 
@@ -240,27 +252,6 @@ Table flashcard_deck_categories {
   total_decks int [default: 0]
   created_at timestamp
 }
-
-Table flashcard_deck_categories_mapping {
-  id varchar [pk]
-  deck_id varchar [not null]
-  category_id varchar [not null]
-  is_primary boolean [default: false]
-}
-
-Table flashcard_deck_ratings {
-  id varchar [pk]
-  user_id varchar [not null]
-  deck_id varchar [not null]
-  rating int
-  review_text text
-  is_recommended boolean [default: false]
-  created_at timestamp
-}
-
-// ============================================================
-// DECK ENROLLMENTS
-// ============================================================
 
 Table flashcard_deck_enrollments {
   id varchar [pk]
@@ -282,14 +273,12 @@ Table flashcard_deck_enrollments {
 
 // ============================================================
 // VOCABULARY PROGRESS
-// Chỉ theo dõi tiến độ học từ, KHÔNG quản lý lịch SRS
-// SRS được quản lý bởi Practice Service
 // ============================================================
 
 Table user_vocabulary_progress {
   id varchar [pk]
   user_id varchar [not null]
-  lexical_item_id varchar [not null]
+  lexical_item_id varchar [not null, note: 'Reference tới vocabularies.id']
   deck_id varchar
   meaning_index int [default: 0]
   status varchar [default: 'NEW', note: 'NEW, LEARNING, MASTERED']
@@ -306,13 +295,37 @@ Table user_vocabulary_progress {
 
   Indexes {
     (user_id, lexical_item_id) [unique]
-    user_id
-    status
   }
 }
 
 // ============================================================
-// REVIEW SESSIONS & ATTEMPTS
+// SAVED VOCABULARY (Saved by Meaning)
+// ============================================================
+
+Table user_vocabulary_items {
+  id varchar [pk]
+  user_id varchar [not null, note: 'Reference tới users.user_id']
+  lexical_item_id varchar [not null, note: 'Reference tới vocabularies.id']
+  meaning_index int [not null, note: 'Index của meaning trong mảng vocabularies.m[]']
+  saved_at timestamp [default: 'now()']
+
+  Indexes {
+    (user_id, lexical_item_id, meaning_index) [unique, note: 'Mỗi user chỉ lưu 1 meaning 1 lần']
+    (user_id, saved_at) [note: 'Fetch saved items sorted by saved_at desc']
+    (user_id, lexical_item_id) [note: 'Check/lookup saved meanings for a word']
+  }
+
+  Note: '''
+  Lưu từ vựng theo từng meaning riêng biệt.
+  VD: Từ "see" có 3 meanings, user có thể lưu:
+  - see (meaning 0) = nhìn thấy
+  - see (meaning 1) = xem (phim)
+  - see (meaning 2) = hiểu
+  '''
+}
+
+// ============================================================
+// REVIEW SESSIONS
 // ============================================================
 
 Table review_sessions {
@@ -355,66 +368,8 @@ Table review_session_items {
   reviewed_at timestamp
 }
 
-Table review_attempts {
-  id varchar [pk]
-  user_id varchar [not null]
-  lexical_item_id varchar [not null]
-  review_session_id varchar
-  deck_id varchar
-  review_mode varchar [not null]
-  user_answer text
-  correct_answer text
-  is_correct boolean
-  hints_used int [default: 0]
-  time_spent_seconds int
-  audio_played_count int [default: 0]
-  example_used boolean [default: false]
-  difficulty_rating int
-  confidence_score float
-  matched_vi_item_id varchar
-  matched_en_item_id varchar
-  selected_pair_index int
-  created_at timestamp
-}
-
 // ============================================================
-// VOCABULARY ANALYTICS (CHỈ DÙNG CHO PHÂN TÍCH CHUYÊN MÔN)
-// ============================================================
-
-Table vocabulary_user_analytics {
-  id varchar [pk]
-  user_id varchar [not null]
-  date date [not null]
-  period_type varchar [not null, note: 'DAILY, WEEKLY, MONTHLY']
-  total_words_studied int [default: 0]
-  new_words_added int [default: 0]
-  words_reviewed int [default: 0]
-  words_mastered int [default: 0]
-  total_reviews int [default: 0]
-  correct_reviews int [default: 0]
-  accuracy_percent float [default: 0]
-  cefr_distribution json
-  topic_distribution json
-  created_at timestamp
-  updated_at timestamp
-}
-
-Table vocabulary_analytics {
-  id varchar [pk]
-  date date [not null]
-  period_type varchar [not null]
-  total_searches int [default: 0]
-  total_lookups int [default: 0]
-  unique_users int [default: 0]
-  top_searches array
-  top_words array
-  cefr_distribution json
-  topic_distribution json
-  created_at timestamp
-}
-
-// ============================================================
-// SEARCH & SYNONYMS
+// SEARCH & ANALYTICS
 // ============================================================
 
 Table vocabulary_search_history {
@@ -428,27 +383,11 @@ Table vocabulary_search_history {
   created_at timestamp
 }
 
-Table lexical_item_synonyms {
+Table lexical_item_relations {
   id varchar [pk]
-  lexical_item_id varchar [not null]
-  synonym_id varchar [not null]
-  synonym_type varchar
-  created_at timestamp
-}
-
-Table lexical_item_antonyms {
-  id varchar [pk]
-  lexical_item_id varchar [not null]
-  antonym_id varchar [not null]
-  created_at timestamp
-}
-
-Table lexical_item_collocations {
-  id varchar [pk]
-  lexical_item_id varchar [not null]
-  collocation varchar [not null]
-  collocation_type varchar
-  example_usage text
+  lexical_item_id varchar [not null, note: 'Reference tới vocabularies.id']
+  relation_type varchar [not null, note: 'SYNONYM, ANTONYM, COLLOCATION']
+  related_word varchar [not null]
   created_at timestamp
 }
 
@@ -479,80 +418,28 @@ Table user_learning_settings {
 }
 
 // ============================================================
-// IMPORT/EXPORT
+// CROSS-SERVICE REFERENCES
 // ============================================================
 
-Table vocabulary_import_batches {
-  id varchar [pk]
-  name varchar [not null]
-  source_type varchar [not null, note: 'CSV, JSON, EXCEL, DOCX']
-  source_name varchar
-  total_items int
-  items_processed int
-  items_success int
-  items_failed int
-  items_duplicate int
-  status varchar [not null, note: 'PENDING, PROCESSING, COMPLETED, FAILED']
-  file_path varchar
-  error_log_path varchar
-  imported_by varchar
-  started_at timestamp
-  completed_at timestamp
-  created_at timestamp
-}
+// -> Media Service:
+//    vocabularies.us -> R2 Storage (URL: {R2_PUBLIC_URL}/{us})
+//    vocabularies.uk -> R2 Storage (URL: {R2_PUBLIC_URL}/{uk})
+//
+//    Audio paths là RELATIVE:
+//    VD: audio/vocabulary/us/A1/c/computer.mp3
+//    Full URL: https://{R2_PUBLIC_URL}/audio/vocabulary/us/A1/c/computer.mp3
 
-Table vocabulary_export_batches {
-  id varchar [pk]
-  name varchar [not null]
-  export_type varchar [not null]
-  format varchar [not null, note: 'CSV, JSON, EXCEL, ANKI']
-  filters json
-  total_items int
-  file_path varchar
-  file_size_bytes bigint
-  status varchar [not null]
-  exported_by varchar
-  download_count int [default: 0]
-  expires_at timestamp
-  created_at timestamp
-}
+// -> User Service (external):
+//    user_id columns -> user_profiles.user_id
 
 // ============================================================
-// ADMIN & AUDIT
+// REFERENCES
 // ============================================================
 
-Table admin_audit_log {
-  id varchar [pk]
-  admin_id varchar [not null]
-  admin_role varchar [not null]
-  action_type varchar [not null, note: 'CREATE, UPDATE, DELETE, IMPORT, EXPORT']
-  target_type varchar [not null, note: 'LEXICAL_ITEM, TOPIC, GRAMMAR, DECK, IMPORT_BATCH']
-  target_id varchar [not null]
-  target_name varchar
-  changes_summary text
-  changes_before json
-  changes_after json
-  source_service varchar
-  ip_address varchar
-  status varchar [not null]
-  error_message text
-  created_at timestamp
-}
-
-// ============================================================
-// INTERNAL REFERENCES
-// ============================================================
-
-Ref: lexical_items.id < meanings.lexical_item_id
-Ref: lexical_items.id < example_sentences.lexical_item_id
-Ref: lexical_items.id < lexical_item_topics.lexical_item_id
-Ref: lexical_items.id < user_vocabulary_progress.lexical_item_id
-Ref: lexical_items.id < review_attempts.lexical_item_id
-Ref: lexical_items.id < lexical_item_synonyms.lexical_item_id
-Ref: lexical_items.id < lexical_item_antonyms.lexical_item_id
-Ref: lexical_items.id < lexical_item_collocations.lexical_item_id
-
-Ref: meanings.id < example_sentences.meaning_id
+Ref: vocabularies.id < lexical_item_topics.lexical_item_id
+Ref: vocabularies.id < flashcards.lexical_item_id
+Ref: vocabularies.id < user_vocabulary_progress.lexical_item_id
+Ref: vocabularies.id < user_vocabulary_items.lexical_item_id
 
 Ref: topics.id < lexical_item_topics.topic_id
 Ref: topics.id < topics.parent_topic_id
@@ -562,118 +449,3 @@ Ref: grammar_points.id < grammar_examples.grammar_point_id
 
 Ref: flashcard_decks.id < flashcards.deck_id
 Ref: flashcard_decks.id < flashcard_deck_enrollments.deck_id
-Ref: flashcard_decks.id < flashcard_deck_translations.deck_id
-Ref: flashcard_decks.id < flashcard_deck_categories_mapping.deck_id
-Ref: flashcard_decks.id < flashcard_deck_ratings.deck_id
-
-Ref: flashcard_deck_categories.id < flashcard_deck_categories_mapping.category_id
-Ref: flashcard_deck_categories.id < flashcard_deck_categories.parent_category_id
-
-Ref: review_sessions.id < review_session_items.review_session_id
-
-Ref: lexical_item_synonyms.synonym_id > lexical_items.id
-Ref: lexical_item_antonyms.antonym_id > lexical_items.id
-
-// ============================================================
-// CROSS-SERVICE REFERENCES (documentation only)
-// ============================================================
-
-// -> Media Service:
-//    lexical_items.audio_url_us -> media_files (URL reference)
-//    lexical_items.audio_url_uk -> media_files (URL reference)
-//    example_sentences.audio_media_id -> media_files.id
-//    example_sentences.audio_url -> media_files (URL reference)
-//    grammar_examples.audio_media_id -> media_files.id
-//    grammar_examples.audio_url -> media_files (URL reference)
-//    ipa_symbols.audio_media_id -> media_files.id
-//    ipa_symbols.audio_url -> media_files (URL reference)
-//    flashcards.front_media_id -> media_files.id
-//    flashcards.back_media_id -> media_files.id
-//    flashcards.audio_media_id -> media_files.id
-//    flashcards.image_media_id -> media_files.id
-//
-//    Vocabulary CHỈ lưu audio metadata, KHÔNG lưu audio file thực tế
-//
-// -> User Service (external):
-//    All user_id columns -> user_profiles.user_id
-//
-//    KHI HOÀN THÀNH VOCABULARY REVIEW:
-//      Gửi event về User Service để:
-//        - Cập nhật streak trong user_gamifications
-//        - Cập nhật XP trong user_xp_logs
-//        - Cập nhật user_daily_activities
-//        - Kiểm tra achievements
-//
-// -> Practice Service:
-//    Practice Service tham chiếu tới Vocabulary để:
-//      - Lấy lexical items, grammar points, topics cho practice
-//      - KHÔNG copy dữ liệu, chỉ reference qua ID
-//
-//    KHI Practice hoàn thành vocabulary-related practice:
-//      - Practice Service tự quản lý spaced_repetition_schedule
-//      - KHÔNG cần gửi event ngược về Vocabulary Service
-//
-// -> AI Service:
-//    AI Service có thể đọc Vocabulary data để:
-//      - Generate explanations
-//      - Link TOEIC questions với vocabulary/grammar
-//      - AI KHÔNG tự tạo vocabulary data
-//
-// -> Exam Service:
-//    toeic_questions.link tới Vocabulary Service:
-//      - grammar_point_id -> grammar_points.id
-//      - lexical_item_ids -> lexical_items.id
-//      - topic_id -> topics.id
-//
-//    toeic_answer_analyses.link tới Vocabulary:
-//      - related_grammar_id -> grammar_points.id
-//      - related_lexical_ids -> lexical_items.id
-//
-// -> Notification Service:
-//    Khi có các sự kiện sau, gửi notification:
-//      - SRS_DUE: Có thẻ cần ôn tập (Spaced Repetition)
-//      - SRS_DUE_COUNT: Số thẻ cần ôn tập (buổi sáng)
-//      - SRS_OVERDUE: Thẻ đã quá hạn
-//      - NEW_CARDS_AVAILABLE: Có từ vựng mới trong deck
-//      - DECK_COMPLETED: Hoàn thành một deck
-//      - DECK_ENROLLED: Đăng ký deck mới
-//      - VOCABULARY_MASTERED: Đã thành thạo từ mới
-//      - VOCABULARY_DUE_WARNING: Sắp quá hạn không ôn tập
-//      - REVIEW_COMPLETED: Hoàn thành buổi ôn tập
-//
-//    Notification types:
-//      notification_category = VOCABULARY
-//      source_service = VOCABULARY
-//      source_id = deck_id, lexical_item_id, review_session_id
-
-// ============================================================
-// ĐÃ XÓA (ISSUE 7 - Speaking/Pronunciation):
-// ============================================================
-// - pronunciation_recordings (chuyển sang Practice Service)
-// - shadowing_sessions (chuyển sang Practice Service)
-// - user_pronunciation_history (chuyển sang Practice Service)
-//
-// LÝ DO: Vocabulary Service CHỈ cung cấp linguistic content:
-//   - pronunciation metadata (IPA, audio URL) -> GIỮ
-//   - pronunciation practice results -> XÓA (Practice Service quản lý)
-//   - speaking practice -> Practice Service quản lý
-// ============================================================
-
-// ============================================================
-// ĐÃ XÓA (ISSUE 4 - SRS):
-// ============================================================
-// - spaced_repetition_schedule (chuyển sang Practice Service)
-// ============================================================
-
-// ============================================================
-// ĐÃ XÓA (ISSUE 2 - AI Recommendations):
-// ============================================================
-// - ai_recommendations (chuyển sang AI Service)
-// ============================================================
-
-// ============================================================
-// ĐÃ XÓA (ISSUE 5 - Daily Goals):
-// ============================================================
-// - user_daily_goals (chuyển sang User Service)
-// - learning_statistics (thay bằng vocabulary_user_analytics)
-// ============================================================

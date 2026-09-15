@@ -1,0 +1,410 @@
+/**
+ * @file vocabulary.dto.ts
+ * @description DTO cho vocabulary schema mới (gộp lexical_items, meanings, examples)
+ */
+
+import { IsOptional, IsString, IsInt, IsBoolean, IsArray, ValidateNested, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+
+// Nested DTOs
+export class VocabularyExampleDto {
+  @IsOptional()
+  @IsString()
+  e?: string;  // sentence_en
+
+  @IsOptional()
+  @IsString()
+  v?: string;  // sentence_vi
+}
+
+export class VocabularyMeaningDto {
+  @IsOptional()
+  o?: number;  // meaning_order
+
+  @IsOptional()
+  @IsString()
+  p?: string;  // part_of_speech
+
+  @IsOptional()
+  @IsString()
+  d?: string;  // definition_vi
+
+  @IsOptional()
+  @IsString()
+  sm?: string; // short_meaning
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  syn?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  ant?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  col?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  pri?: boolean;
+
+  @IsOptional()
+  @IsString()
+  lvl?: string;
+
+  @IsOptional()
+  @IsString()
+  dom?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => VocabularyExampleDto)
+  ex?: VocabularyExampleDto[];
+}
+
+// Main DTOs
+export class CreateVocabularyDto {
+  w: string;   // word (required)
+  wl?: string; // word_lowercase (auto-generated)
+  s?: string;   // slug (auto-generated)
+  t?: string;   // lexical_type
+  p?: string;   // pronunciation
+  l?: string;   // cefr_level
+  r?: boolean;  // is_root_word
+  v?: boolean;  // is_verified
+  a?: boolean;  // is_active
+  src?: string; // source
+  us?: string;  // audio_us_path (relative)
+  uk?: string;  // audio_uk_path (relative)
+  m?: VocabularyMeaningDto[]; // meanings
+}
+
+export class UpdateVocabularyDto {
+  @IsOptional()
+  @IsString()
+  w?: string;
+
+  @IsOptional()
+  @IsString()
+  p?: string;
+
+  @IsOptional()
+  @IsString()
+  l?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  v?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  a?: boolean;
+
+  @IsOptional()
+  @IsString()
+  us?: string;
+
+  @IsOptional()
+  @IsString()
+  uk?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => VocabularyMeaningDto)
+  m?: VocabularyMeaningDto[];
+}
+
+// Meaning DTOs
+export class CreateMeaningDto {
+  @IsString()
+  p: string;  // part_of_speech
+
+  @IsString()
+  d: string;  // definition
+
+  @IsOptional()
+  @IsString()
+  sm?: string;  // short_meaning
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  syn?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  ant?: string[];
+
+  @IsOptional()
+  @IsString()
+  lvl?: string;
+
+  @IsOptional()
+  @IsString()
+  dom?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => VocabularyExampleDto)
+  ex?: VocabularyExampleDto[];
+}
+
+export class UpdateMeaningDto {
+  @IsOptional()
+  @IsString()
+  p?: string;
+
+  @IsOptional()
+  @IsString()
+  d?: string;
+
+  @IsOptional()
+  @IsString()
+  sm?: string;
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  syn?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  ant?: string[];
+
+  @IsOptional()
+  @IsString()
+  lvl?: string;
+
+  @IsOptional()
+  @IsString()
+  dom?: string;
+}
+
+export class ReorderMeaningsDto {
+  @IsArray()
+  @IsString({ each: true })
+  meaning_ids: string[];
+}
+
+// Example DTOs
+export class CreateExampleDto {
+  @IsString()
+  e: string;  // sentence_en
+
+  @IsOptional()
+  @IsString()
+  v?: string;  // sentence_vi
+}
+
+export class UpdateExampleDto {
+  @IsOptional()
+  @IsString()
+  e?: string;
+
+  @IsOptional()
+  @IsString()
+  v?: string;
+
+  @IsOptional()
+  @IsString()
+  usage_notes?: string;
+
+  @IsOptional()
+  @IsString()
+  difficulty_level?: string;
+}
+
+// Query DTOs
+export class SearchVocabularyDto {
+  q?: string;
+  l?: string;  // cefr_level
+  t?: string;  // lexical_type
+  p?: string;  // part_of_speech
+  page?: number;
+  limit?: number;
+}
+
+export class GetByLevelDto {
+  l: string;  // cefr_level
+  page?: number;
+  limit?: number;
+}
+
+// ==================== LOOKUP DTOs ====================
+
+export class LookupQueryDto {
+  @IsOptional()
+  @IsString()
+  q?: string;  // query string
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  limit?: number;  // max results, default 8
+}
+
+// Lookup result item - lightweight for autocomplete
+export class LookupResultItem {
+  id: string;
+  word: string;
+  ipa?: string;
+  pos: string[];  // part of speech array
+  cefr?: string;
+  meaning?: string;  // short meaning
+  matchType: 'exact' | 'prefix' | 'fuzzy';
+}
+
+export class LookupResponse {
+  query: string;
+  results: LookupResultItem[];
+  total: number;
+}
+
+// ==================== SEARCH HISTORY DTOs ====================
+
+export class SearchHistoryQueryDto {
+  @IsOptional()
+  @IsInt()
+  limit?: number;  // default 10
+}
+
+export class SaveSearchHistoryDto {
+  @IsOptional()
+  @IsString()
+  vocabularyId?: string;
+
+  @IsOptional()
+  @IsString()
+  searchQuery?: string;
+
+  @IsOptional()
+  @IsString()
+  searchType?: string;  // 'EXACT', 'PREFIX', 'FUZZY'
+}
+
+export class SearchHistoryItem {
+  _id: string;
+  vocabularyId?: string;
+  word?: string;
+  ipa?: string;
+  cefr?: string;
+  searchQuery?: string;
+  searchType?: string;
+  searchedAt: Date;
+}
+
+export class SearchHistoryResponse {
+  results: SearchHistoryItem[];
+  total: number;
+}
+
+// Response types
+export interface VocabularyResponse {
+  _id: string;
+  w: string;
+  wl: string;
+  s: string;
+  t: string;
+  p: string;
+  l: string;
+  r: boolean;
+  v: boolean;
+  a: boolean;
+  src: string;
+  us: string;
+  uk: string;
+  m: VocabularyMeaningDto[];
+  meanings_count?: number;
+  examples_count?: number;
+  created_at: Date;
+  updated_at: Date;
+}
+
+export interface PaginatedVocabularyResult {
+  data: VocabularyResponse[];
+  total: number;
+  page: number;
+  limit: number;
+  total_pages: number;
+  has_next: boolean;
+  has_prev: boolean;
+}
+
+export interface VocabularyStats {
+  total: number;
+  byLevel: Record<string, number>;
+  byType: Record<string, number>;
+  totalMeanings: number;
+  totalExamples: number;
+}
+
+// ==================== SAVED VOCABULARY DTOs ====================
+
+export class SaveVocabularyDto {
+  @IsString()
+  lexical_item_id: string;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  meaning_index: number;
+}
+
+export class SaveVocabularyResponse {
+  success: boolean;
+  saved_id?: string;
+  message?: string;
+}
+
+export class SavedVocabularyItemDto {
+  saved_id: string;
+  lexical_item_id: string;
+  meaning_index: number;
+  saved_at: Date;
+}
+
+export class SavedVocabularyDetailDto {
+  saved_id: string;
+  lexical_item_id: string;
+  word: string;
+  ipa?: string;
+  part_of_speech: string;
+  cefr?: string;
+  meaning_index: number;
+  meaning: string;
+  examples: Array<{ en: string; vi?: string }>;
+  audio_us?: string;
+  audio_uk?: string;
+  saved_at: Date;
+}
+
+export class GetSavedVocabularyQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  page?: number = 1;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  limit?: number = 20;
+}
+
+export class GetSavedVocabularyResponse {
+  items: SavedVocabularyDetailDto[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    total_pages: number;
+  };
+}
