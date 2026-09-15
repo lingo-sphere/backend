@@ -133,7 +133,7 @@ export class ProgressServiceService {
   async enrollRoadmap(userId: string, dto: {
     roadmap_id: string;
     roadmap_title?: string;
-    baseline_score?: Record<string, any>;
+    baseline_score?: Record<string, unknown>;
     target_score?: number;
   }) {
     return this.roadmapProgressService.enrollRoadmap(userId, dto);
