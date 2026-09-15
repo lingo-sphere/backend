@@ -88,7 +88,7 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
 
   private async sendHeartbeat(): Promise<void> {
     try {
-      await fetch(`${this.discoveryUrl}/heartbeat`, {
+      const response = await fetch(`${this.discoveryUrl}/heartbeat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -97,6 +97,9 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
           port: this.port,
         }),
       });
+      if (!response.ok) {
+        await this.registerService();
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unknown error';
       this.logger.debug(`Discovery Server heartbeat failed for [${this.serviceName}]: ${msg}`);

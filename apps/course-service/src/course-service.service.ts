@@ -15,6 +15,7 @@ import { CompleteLessonDto } from '@apps/course-service/src/dto/lesson/complete-
 import { CreateLessonQuestionDto } from '@apps/course-service/src/dto/question/create-lesson-question.dto';
 import { UpdateLessonQuestionDto } from '@apps/course-service/src/dto/question/update-lesson-question.dto';
 import { SubmitLessonQuizDto } from '@apps/course-service/src/dto/question/submit-lesson-quiz.dto';
+import { DiscoveryClientService } from '@libs/config/src';
 
 @Injectable()
 export class CourseServiceService {
@@ -24,6 +25,7 @@ export class CourseServiceService {
     private readonly quizService: QuizService,
     private readonly cartService: CartService,
     private readonly wishlistService: WishlistService,
+    private readonly discoveryClientService: DiscoveryClientService,
   ) {}
 
   createCourse(dto: CreateCourseDto, authorId?: string) {
