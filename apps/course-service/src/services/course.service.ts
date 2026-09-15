@@ -83,10 +83,10 @@ export class CourseService {
     while (true) {
       const query: Record<string, unknown> = { slug: finalSlug };
       if (excludeCourseId) {
-        query._id = { $ne: excludeCourseId };
+        query._id = { $ne: Types.ObjectId.isValid(excludeCourseId) ? new Types.ObjectId(excludeCourseId) : excludeCourseId };
       }
-      const exists = await this.courseModel.exists(query);
-      if (!exists) {
+      const existsInDb = await this.courseModel.collection.findOne(query);
+      if (!existsInDb) {
         break;
       }
       finalSlug = `${baseSlug}-${counter}`;
@@ -925,11 +925,16 @@ export class CourseService {
           ).length;
           const lesObj = les.toObject ? les.toObject() : les;
           const isPreview = Boolean(les.is_free_preview);
+          const rawLessonQuestions = sanitize
+            ? []
+            : lessonQuestions
+                .filter((q) => q.lesson_id.toString() === les._id.toString())
+                .map((q) => (q.toObject ? q.toObject() : q));
           return {
             ...lesObj,
-            video_url: isPreview ? lesObj.video_url : null,
-            theory_file_url: isPreview ? lesObj.theory_file_url : null,
-            questions: [],
+            video_url: sanitize ? (isPreview ? lesObj.video_url : null) : lesObj.video_url,
+            theory_file_url: sanitize ? (isPreview ? lesObj.theory_file_url : null) : lesObj.theory_file_url,
+            questions: rawLessonQuestions,
             question_count: qCount,
           };
         });
