@@ -63,7 +63,11 @@ export class MediaGatewayController {
       res.status(502).json({ statusCode: 502, message: 'Bad Gateway - Media Stream Error' });
     });
 
-    req.pipe(proxyReq);
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      proxyReq.end();
+    } else {
+      req.pipe(proxyReq);
+    }
   }
 
   @Public()
