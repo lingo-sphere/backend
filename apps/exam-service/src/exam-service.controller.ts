@@ -117,6 +117,41 @@ export class ExamServiceController {
     return this.examServiceService.getUserExamHistory(userId);
   }
 
+  @Get('admin/placement-attempts')
+  async getAdminPlacementAttempts(
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+    @Query('search') search?: string,
+    @Query('minScore') minScore?: number,
+    @Query('maxScore') maxScore?: number,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: 'asc' | 'desc',
+  ) {
+    return this.examServiceService.getAdminPlacementAttempts({
+      page,
+      limit,
+      search,
+      minScore,
+      maxScore,
+      fromDate,
+      toDate,
+      sortBy,
+      sortOrder,
+    });
+  }
+
+  @Get('admin/attempts/:attemptId/result')
+  async getAdminAttemptResult(@Param('attemptId') attemptId: string) {
+    return this.examServiceService.getAdminAttemptResult(attemptId);
+  }
+
+  @Get('admin/users/:userId/attempts')
+  async getAdminUserAttempts(@Param('userId') userId: string) {
+    return this.examServiceService.getAdminUserAttempts(userId);
+  }
+
   @Post('admin/users/:userId/reset')
   async resetUserData(@Param('userId') userId: string) {
     return this.examServiceService.resetUserData(userId);

@@ -13,6 +13,7 @@ import { ToeicScoringUtil } from '@apps/exam-service/src/utils/toeic-scoring.uti
 import { ExamService } from '@apps/exam-service/src/services/exam.service';
 import { ExamProfileService } from '@apps/exam-service/src/services/exam-profile.service';
 import { OutboxService } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 
 interface EmbeddedQuestionItem {
   id?: string;
@@ -42,6 +43,7 @@ export class ExamAttemptService {
     private readonly examService: ExamService,
     private readonly examProfileService: ExamProfileService,
     private readonly outboxService: OutboxService,
+    private readonly discoveryClientService: DiscoveryClientService,
   ) {}
 
   async startExamAttempt(examId: string, userId: string, dto?: StartExamAttemptDto) {
@@ -455,6 +457,265 @@ export class ExamAttemptService {
       part_analysis: partAnalysis,
       answers: mappedAnswers,
     };
+  }
+
+  async getAdminPlacementAttempts(query: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    minScore?: number;
+    maxScore?: number;
+    fromDate?: string;
+    toDate?: string;
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
+  }) {
+    const page = query.page && Number(query.page) > 0 ? Number(query.page) : 1;
+    const limit = query.limit && Number(query.limit) > 0 ? Math.min(100, Number(query.limit)) : 20;
+    const skip = (page - 1) * limit;
+
+    const filter: Record<string, unknown> = {
+      status: AttemptStatus.SUBMITTED,
+      isDeleted: { $ne: true },
+      $or: [
+        { attempt_type: AttemptType.PLACEMENT },
+        { exam_type: 'DIAGNOSTIC_TEST' },
+        { exam_code: { $regex: 'placement', $options: 'i' } },
+        { exam_title: { $regex: 'đầu vào', $options: 'i' } },
+        { exam_title: { $regex: 'placement', $options: 'i' } },
+      ],
+    };
+
+    if (query.minScore !== undefined || query.maxScore !== undefined) {
+      const scoreFilter: Record<string, number> = {};
+      if (query.minScore !== undefined && !isNaN(Number(query.minScore))) {
+        scoreFilter.$gte = Number(query.minScore);
+      }
+      if (query.maxScore !== undefined && !isNaN(Number(query.maxScore))) {
+        scoreFilter.$lte = Number(query.maxScore);
+      }
+      if (Object.keys(scoreFilter).length > 0) {
+        filter.total_scaled_score = scoreFilter;
+      }
+    }
+
+    if (query.fromDate || query.toDate) {
+      const dateFilter: Record<string, Date> = {};
+      if (query.fromDate) {
+        dateFilter.$gte = new Date(query.fromDate);
+      }
+      if (query.toDate) {
+        dateFilter.$lte = new Date(query.toDate);
+      }
+      filter.submitted_at = dateFilter;
+    }
+
+    if (query.search && query.search.trim()) {
+      const searchRegex = { $regex: query.search.trim(), $options: 'i' };
+      filter.$and = [
+        {
+          $or: [
+            { exam_title: searchRegex },
+            { exam_code: searchRegex },
+            { user_id: searchRegex },
+          ],
+        },
+      ];
+    }
+
+    const sortField = query.sortBy || 'submitted_at';
+    const sortDirection = query.sortOrder === 'asc' ? 1 : -1;
+    const sort: Record<string, 1 | -1> = { [sortField]: sortDirection };
+
+    const [total, attempts, statsAggregation] = await Promise.all([
+      this.attemptModel.countDocuments(filter),
+      this.attemptModel.find(filter).sort(sort).skip(skip).limit(limit).exec(),
+      this.attemptModel.aggregate([
+        {
+          $match: {
+            status: AttemptStatus.SUBMITTED,
+            isDeleted: { $ne: true },
+            $or: [
+              { attempt_type: AttemptType.PLACEMENT },
+              { exam_type: 'DIAGNOSTIC_TEST' },
+              { exam_code: { $regex: 'placement', $options: 'i' } },
+              { exam_title: { $regex: 'đầu vào', $options: 'i' } },
+              { exam_title: { $regex: 'placement', $options: 'i' } },
+            ],
+          },
+        },
+        {
+          $group: {
+            _id: null,
+            total_attempts: { $sum: 1 },
+            unique_learners: { $addToSet: '$user_id' },
+            avg_total_score: { $avg: '$total_scaled_score' },
+            avg_listening_score: { $avg: '$listening_scaled_score' },
+            avg_reading_score: { $avg: '$reading_scaled_score' },
+            highest_score: { $max: '$total_scaled_score' },
+            lowest_score: { $min: '$total_scaled_score' },
+          },
+        },
+      ]),
+    ]);
+
+    const statsRaw = statsAggregation[0];
+    const stats = {
+      total_attempts: statsRaw?.total_attempts ?? total,
+      unique_learners_count: Array.isArray(statsRaw?.unique_learners) ? statsRaw.unique_learners.length : 0,
+      avg_total_score: Math.round(statsRaw?.avg_total_score ?? 0),
+      avg_listening_score: Math.round(statsRaw?.avg_listening_score ?? 0),
+      avg_reading_score: Math.round(statsRaw?.avg_reading_score ?? 0),
+      highest_score: statsRaw?.highest_score ?? 0,
+      lowest_score: statsRaw?.lowest_score ?? 0,
+    };
+
+    const userIds = Array.from(new Set(attempts.map((a) => a.user_id).filter(Boolean)));
+    const userProfilesMap = new Map<string, { full_name?: string; email?: string; avatar_url?: string; target_toeic_score?: number }>();
+
+    await Promise.all(
+      userIds.map(async (uId) => {
+        try {
+          const userRes = await this.discoveryClientService.callService<{
+            profile?: { full_name?: string; email?: string; avatar_url?: string; target_toeic_score?: number };
+          }>('user-service', `/users/profile/${uId}`, { timeout: 3000 });
+          if (userRes?.profile) {
+            userProfilesMap.set(uId, userRes.profile);
+          }
+        } catch {}
+      }),
+    );
+
+    const enrichedResult = attempts.map((a) => {
+      const uInfo = userProfilesMap.get(a.user_id);
+      return {
+        _id: String(a._id),
+        attempt_id: String(a._id),
+        user_id: a.user_id,
+        learner_name: uInfo?.full_name || `Học viên ${a.user_id.slice(-4)}`,
+        learner_email: uInfo?.email || '',
+        learner_avatar_url: uInfo?.avatar_url || '',
+        learner_target_score: uInfo?.target_toeic_score || 0,
+        exam_id: String(a.exam_id),
+        exam_title: a.exam_title || 'Bài kiểm tra đầu vào TOEIC',
+        exam_code: a.exam_code || 'TOEIC_PLACEMENT',
+        exam_type: 'PLACEMENT',
+        attempt_type: 'PLACEMENT',
+        total_scaled_score: a.total_scaled_score ?? 0,
+        listening_scaled_score: a.listening_scaled_score ?? 0,
+        reading_scaled_score: a.reading_scaled_score ?? 0,
+        listening_raw_score: a.listening_raw_score ?? 0,
+        reading_raw_score: a.reading_raw_score ?? 0,
+        correct_questions: a.correct_questions ?? 0,
+        incorrect_questions: a.incorrect_questions ?? 0,
+        skipped_questions: a.skipped_questions ?? 0,
+        total_questions: a.total_questions ?? 0,
+        total_time_seconds: a.total_time_seconds ?? 0,
+        started_at: a.started_at,
+        submitted_at: a.submitted_at,
+        created_at: a.created_at,
+        status: a.status,
+      };
+    });
+
+    return {
+      meta: {
+        current: page,
+        pageSize: limit,
+        pages: total > 0 ? Math.ceil(total / limit) : 1,
+        total,
+      },
+      result: enrichedResult,
+      stats,
+    };
+  }
+
+  async getAdminAttemptResult(attemptId: string) {
+    const attempt = await this.attemptModel.findById(attemptId);
+    if (!attempt) {
+      throw new NotFoundException(`Không tìm thấy kết quả bài thi cho ID: ${attemptId}`);
+    }
+
+    const answers = await this.answerModel
+      .find({ attempt_id: attemptId })
+      .populate('question_id')
+      .sort({ question_number: 1 })
+      .exec();
+
+    const partAnalysis = await this.partAnalysisModel
+      .find({ attempt_id: attemptId })
+      .sort({ part_number: 1 })
+      .exec();
+
+    const exam = await this.examModel.findById(attempt.exam_id);
+    const mappedAnswers = answers.map((ans) => {
+      const rawAns: Record<string, unknown> = ans.toObject();
+      let questionDetail: unknown = rawAns.question_id;
+
+      if ((!questionDetail || typeof questionDetail === 'string') && exam && Array.isArray(exam.questions)) {
+        const targetQId = String(ans.question_id);
+        const embeddedList = exam.questions as EmbeddedQuestionItem[];
+        const foundQ = embeddedList.find(
+          (eq, idx) =>
+            String(eq.id ?? eq._id ?? `q-${idx + 1}`) === targetQId ||
+            Number(eq.question_number ?? idx + 1) === ans.question_number,
+        );
+        if (foundQ) {
+          const optKeys = ['A', 'B', 'C', 'D'];
+          const rawOpts = Array.isArray(foundQ.options) ? foundQ.options : [];
+          const opts = rawOpts.map((o, idx) => {
+            if (typeof o === 'string') return { key: optKeys[idx] ?? 'A', text_en: o };
+            return {
+              key: String(o.key ?? optKeys[idx] ?? 'A'),
+              text_en: String(o.text ?? o.textEn ?? ''),
+            };
+          });
+          questionDetail = {
+            question_text_en: foundQ.question_text,
+            question_text_vi: foundQ.question_text_vi,
+            options: opts,
+            explanation_en: foundQ.explanation,
+            correct_option: String(foundQ.correct_answer ?? foundQ.correct_option ?? ''),
+            image_url: foundQ.image_url,
+            audio_url: foundQ.media_url ?? foundQ.audio_url,
+          };
+        }
+      }
+      return {
+        ...rawAns,
+        question_id: questionDetail,
+      };
+    });
+
+    let learnerInfo: Record<string, unknown> = { user_id: attempt.user_id };
+    try {
+      const userRes = await this.discoveryClientService.callService<{
+        profile?: Record<string, unknown>;
+      }>('user-service', `/users/profile/${attempt.user_id}`, { timeout: 3000 });
+      if (userRes?.profile) {
+        learnerInfo = userRes.profile;
+      }
+    } catch {}
+
+    return {
+      attempt,
+      part_analysis: partAnalysis,
+      answers: mappedAnswers,
+      learner: learnerInfo,
+      exam: exam
+        ? {
+            _id: exam._id,
+            title: exam.title,
+            code: exam.code,
+            duration_minutes: exam.duration_minutes,
+            total_questions: exam.total_questions,
+          }
+        : null,
+    };
+  }
+
+  async getAdminUserAttempts(userId: string) {
+    return this.examProfileService.getUserExamHistory(userId);
   }
 
   async resetUserData(userId: string) {

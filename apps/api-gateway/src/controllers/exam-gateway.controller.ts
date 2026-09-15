@@ -111,6 +111,28 @@ export class ExamGatewayController {
     return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams/profile/my/${user.user_id}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Lấy danh sách kết quả test đầu vào thành công')
+  @Get('admin/placement-attempts')
+  async getAdminPlacementAttempts(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams/admin/placement-attempts${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Lấy chi tiết bài làm của học viên thành công')
+  @Get('admin/attempts/:attemptId/result')
+  async getAdminAttemptResult(@Param('attemptId') attemptId: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams/admin/attempts/${attemptId}/result`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Lấy lịch sử làm bài thi của học viên thành công')
+  @Get('admin/users/:userId/attempts')
+  async getAdminUserAttempts(@Param('userId') userId: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams/admin/users/${userId}/attempts`, undefined, headers);
+  }
+
   @ResponseMessage('Lấy lịch sử làm bài thi TOEIC thành công')
   @Get('attempts/history')
   async getMyExamAttempts(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {

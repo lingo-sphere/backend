@@ -104,6 +104,28 @@ export class ExamServiceService {
     return this.examAnalyticsService.getAnalyticsOverview();
   }
 
+  async getAdminPlacementAttempts(query: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    minScore?: number;
+    maxScore?: number;
+    fromDate?: string;
+    toDate?: string;
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
+  }) {
+    return this.examAttemptService.getAdminPlacementAttempts(query);
+  }
+
+  async getAdminAttemptResult(attemptId: string) {
+    return this.examAttemptService.getAdminAttemptResult(attemptId);
+  }
+
+  async getAdminUserAttempts(userId: string) {
+    return this.examAttemptService.getAdminUserAttempts(userId);
+  }
+
   async resetUserData(userId: string) {
     return this.examAttemptService.resetUserData(userId);
   }
