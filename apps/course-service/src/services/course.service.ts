@@ -402,7 +402,7 @@ export class CourseService {
     }
 
     await course.save();
-    await this.redisService.del(`course:curriculum:${courseId}`);
+    await this.invalidateCourseCache(courseId);
 
     return {
       message: `Khóa học đã được cập nhật trạng thái phê duyệt: ${status}`,
@@ -752,11 +752,7 @@ export class CourseService {
       this.logger.log(`[Course Update Cleanup] Đã tự động dọn dẹp ${obsoleteMediaKeys.length} file ảnh/video cũ trên Cloudflare R2 cho khóa học ${courseId}`);
     }
 
-    await Promise.all([
-      this.redisService.del(`course:curriculum:${courseId}`),
-      this.redisService.del(`course:detail:${courseId}`),
-      this.redisService.del(`course:${courseId}`),
-    ]).catch(() => null);
+    await this.invalidateCourseCache(courseId);
     return updated;
   }
 
@@ -861,8 +857,7 @@ export class CourseService {
       this.wishlistModel.deleteMany({ course_id: id }),
     ]);
 
-    await this.redisService.del(`course:curriculum:${id}`);
-    await this.redisService.del(`course:detail:${id}`);
+    await this.invalidateCourseCache(id);
 
     return {
       message: 'Đã chuyển khóa học sang trạng thái lưu trữ (Soft-delete) và dọn dẹp các bản ghi liên quan thành công',
@@ -998,6 +993,29 @@ export class CourseService {
       primaryId,
       allIds: Array.from(new Set(allIds.filter(Boolean))),
     };
+  }
+
+  async invalidateCourseCache(courseId: string): Promise<void> {
+    try {
+      const { allIds } = await this.resolveCourseIdentifiers(courseId);
+      const keysToDelete: string[] = [];
+      for (const id of allIds) {
+        keysToDelete.push(
+          `course:curriculum:${id}`,
+          `course:curriculum:${id}:sanitized`,
+          `course:curriculum:${id}:full`,
+          `course:detail:${id}`,
+          `course:${id}`,
+        );
+      }
+      await this.redisService.del(...keysToDelete).catch(() => null);
+      for (const id of allIds) {
+        await this.redisService.delByPattern(`*course*${id}*`).catch(() => null);
+      }
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.error(`[Course Cache Invalidation Error] Lỗi xóa cache khóa học [${courseId}]: ${msg}`);
+    }
   }
 
   async verifyUserEnrollment(userId: string, courseId: string, role?: string, actionName: string = 'sử dụng tính năng này'): Promise<boolean> {

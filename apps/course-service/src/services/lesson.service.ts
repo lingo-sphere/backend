@@ -40,6 +40,20 @@ export class LessonService {
     this.r2Context = createR2Client(this.configService);
   }
 
+  private async invalidateCourseCache(courseId: string | { toString(): string }): Promise<void> {
+    const cid = courseId.toString();
+    await Promise.all([
+      this.redisService.del(
+        `course:curriculum:${cid}`,
+        `course:curriculum:${cid}:sanitized`,
+        `course:curriculum:${cid}:full`,
+        `course:detail:${cid}`,
+        `course:${cid}`,
+      ),
+      this.redisService.delByPattern(`*course*${cid}*`),
+    ]).catch(() => null);
+  }
+
   @ValidateObjectId()
   async createModule(courseId: string, dto: CreateModuleDto) {
     const { title, description, order_index, is_free_preview, theory_file_url, theory_file_name } = dto;
@@ -62,7 +76,7 @@ export class LessonService {
     course.total_modules = count + 1;
     await course.save();
 
-    await this.redisService.del(`course:curriculum:${courseId}`);
+    await this.invalidateCourseCache(courseId);
 
     return module;
   }
@@ -82,7 +96,7 @@ export class LessonService {
     if (!module) {
       throw new NotFoundException(`Không tìm thấy chương học cho ID: ${moduleId}`);
     }
-    await this.redisService.del(`course:curriculum:${module.course_id}`);
+    await this.invalidateCourseCache(module.course_id);
     return module;
   }
 
@@ -151,11 +165,7 @@ export class LessonService {
       total_lessons: remainingLessonsCount,
     });
 
-    await Promise.all([
-      this.redisService.del(`course:curriculum:${module.course_id}`),
-      this.redisService.del(`course:curriculum:${module.course_id}:sanitized`),
-      this.redisService.del(`course:curriculum:${module.course_id}:full`),
-    ]);
+    await this.invalidateCourseCache(module.course_id);
 
     try {
       await this.outboxService.createEvent('progress_queue', 'MODULE_DELETED', {
@@ -206,7 +216,7 @@ export class LessonService {
     course.total_lessons += 1;
     await course.save();
 
-    await this.redisService.del(`course:curriculum:${courseId}`);
+    await this.invalidateCourseCache(courseId);
 
     return lesson;
   }
@@ -301,7 +311,7 @@ export class LessonService {
       { new: true },
     );
 
-    await this.redisService.del(`course:curriculum:${updated!.course_id}`);
+    await this.invalidateCourseCache(updated!.course_id);
 
     return updated;
   }
@@ -397,11 +407,7 @@ export class LessonService {
       total_lessons: remainingLessonsCount,
     });
 
-    await Promise.all([
-      this.redisService.del(`course:curriculum:${lesson.course_id}`),
-      this.redisService.del(`course:curriculum:${lesson.course_id}:sanitized`),
-      this.redisService.del(`course:curriculum:${lesson.course_id}:full`),
-    ]);
+    await this.invalidateCourseCache(lesson.course_id);
 
     try {
       await this.outboxService.createEvent('progress_queue', 'LESSON_DELETED', {
