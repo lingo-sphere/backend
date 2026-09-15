@@ -1,11 +1,11 @@
 // Service quản lý kết quả bài thi thử thách, kiểm tra chương, thi tốt nghiệp và phân tích câu sai.
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
-import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
-import { UserModuleProgress, UserModuleProgressModel, UserModuleProgressDocument, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
+import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource, FinalTestAttemptRecord } from '@apps/progress-service/src/schemas/user-course-progress.schema';
+import { UserModuleProgress, UserModuleProgressModel, UserModuleProgressDocument, ModuleProgressStatus, TestAttemptRecord, AttemptAnswerRecord, GradedQuestionRecord } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { SubmitChallengeDto } from '@apps/progress-service/src/dto/submit-challenge.dto';
 import { SubmitPostMiniDto } from '@apps/progress-service/src/dto/submit-post-mini.dto';
 import { SubmitFinalTestDto } from '@apps/progress-service/src/dto/submit-final-test.dto';
@@ -223,7 +223,7 @@ export class AssessmentProgressService {
       moduleProgress.is_passed_by_challenge = true;
     }
 
-    const challengeAttempt = {
+    const challengeAttempt: TestAttemptRecord = {
       attempt_id: attemptId,
       test_type: 'challenge',
       score,
@@ -231,6 +231,8 @@ export class AssessmentProgressService {
       total_questions: totalQuestions,
       is_passed: isPassed,
       submitted_at: new Date(),
+      answers: submittedAnswers,
+      graded_questions: gradedQuestionsList,
     };
     moduleProgress.attempts = [...(moduleProgress.attempts || []), challengeAttempt];
 
@@ -402,7 +404,7 @@ export class AssessmentProgressService {
       moduleProgress.completed_at = moduleProgress.completed_at || new Date();
     }
 
-    const postMiniAttempt = {
+    const postMiniAttempt: TestAttemptRecord = {
       attempt_id: attemptId,
       test_type: 'post-mini',
       score,
@@ -410,6 +412,8 @@ export class AssessmentProgressService {
       total_questions: totalQuestions,
       is_passed: isPassed,
       submitted_at: new Date(),
+      answers: submittedAnswers,
+      graded_questions: gradedQuestionsList,
     };
     moduleProgress.attempts = [...(moduleProgress.attempts || []), postMiniAttempt];
 
@@ -636,13 +640,15 @@ export class AssessmentProgressService {
       finalChartPoint,
     ];
 
-    const finalAttempt = {
+    const finalAttempt: FinalTestAttemptRecord = {
       attempt_id: courseProgress.final_test_attempt_id,
       score,
       correct_count: correctCount,
       total_questions: totalQuestions,
       is_passed: isPassed,
       submitted_at: new Date(),
+      answers: submittedAnswers,
+      graded_questions: gradedQuestionsList,
     };
     courseProgress.final_test_attempts = [
       ...(courseProgress.final_test_attempts || []),
@@ -764,5 +770,150 @@ export class AssessmentProgressService {
 
       this.logger.log(`🎉 [Retest Passed] Học viên [${userId}] thi đạt chương [${passedModuleOrder}] -> Đã mở khóa chương [${lockedOrder}] và reset vi phạm về 0/5.`);
     }
+  }
+
+  async getCourseAttemptDetail(userId: string, attemptId: string) {
+    let targetCourseId = '';
+    let targetModuleId = '';
+    let testType = '';
+    let attemptRecord: TestAttemptRecord | FinalTestAttemptRecord | null = null;
+
+    const modProg = await this.moduleProgressModel.findOne({
+      user_id: userId,
+      'attempts.attempt_id': attemptId,
+    });
+
+    if (modProg && Array.isArray(modProg.attempts)) {
+      const found = modProg.attempts.find((a) => a.attempt_id === attemptId);
+      if (found) {
+        targetCourseId = modProg.course_id;
+        targetModuleId = modProg.module_id;
+        testType = String(found.test_type || 'challenge');
+        attemptRecord = found;
+      }
+    }
+
+    if (!attemptRecord) {
+      const courseProg = await this.courseProgressModel.findOne({
+        user_id: userId,
+        'final_test_attempts.attempt_id': attemptId,
+      });
+      if (courseProg && Array.isArray(courseProg.final_test_attempts)) {
+        const found = courseProg.final_test_attempts.find((f) => f.attempt_id === attemptId);
+        if (found) {
+          targetCourseId = courseProg.course_id;
+          testType = 'final-test';
+          attemptRecord = found;
+        }
+      }
+    }
+
+    if (!attemptRecord) {
+      throw new NotFoundException(`Không tìm thấy dữ liệu lần thi: ${attemptId}`);
+    }
+
+    const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId, false);
+    const allModules = (curriculum?.curriculum || curriculum?.modules || []) as Array<Record<string, unknown>>;
+    const targetMod = allModules.find(
+      (m) => String(m._id) === String(targetModuleId) || String(m.id) === String(targetModuleId)
+    );
+
+    let rawQuestions: Array<Record<string, unknown>> = [];
+    if (testType === 'challenge') {
+      rawQuestions = (targetMod?.challenge_questions || []) as Array<Record<string, unknown>>;
+    } else if (testType === 'post-mini') {
+      rawQuestions = (targetMod?.post_mini_questions || []) as Array<Record<string, unknown>>;
+    } else if (testType === 'final-test') {
+      rawQuestions = ((curriculum as Record<string, unknown>)?.final_test_questions ||
+        ((curriculum as Record<string, unknown>)?.course as Record<string, unknown>)?.final_test_questions ||
+        []) as Array<Record<string, unknown>>;
+    }
+
+    const savedGraded = Array.isArray(attemptRecord.graded_questions)
+      ? attemptRecord.graded_questions
+      : [];
+    const savedAnswers = Array.isArray(attemptRecord.answers)
+      ? attemptRecord.answers
+      : [];
+
+    const questions = rawQuestions.map((q, idx) => {
+      const options = Array.isArray(q.options) ? (q.options as string[]) : [];
+      const qCorrect = String(q.correct_answer || '').trim();
+      const qCorrectUpper = qCorrect.toUpperCase();
+
+      let correctIndex = -1;
+      if (qCorrectUpper === 'A') correctIndex = 0;
+      else if (qCorrectUpper === 'B') correctIndex = 1;
+      else if (qCorrectUpper === 'C') correctIndex = 2;
+      else if (qCorrectUpper === 'D') correctIndex = 3;
+      else {
+        const parsed = parseInt(qCorrect, 10);
+        if (!isNaN(parsed) && parsed >= 0 && parsed < options.length) {
+          correctIndex = parsed;
+        } else {
+          const matchIdx = options.findIndex((opt) => opt.trim().toLowerCase() === qCorrect.toLowerCase());
+          if (matchIdx !== -1) {
+            correctIndex = matchIdx;
+          }
+        }
+      }
+
+      const graded = savedGraded.find(
+        (g) => Number(g.question_index) === idx || (g.question_id && String(g.question_id) === String(q._id || q.id))
+      );
+      const answer = savedAnswers.find(
+        (a) => Number(a.question_index) === idx || (a.question_id && String(a.question_id) === String(q._id || q.id))
+      );
+
+      let isCorrect: boolean | undefined = undefined;
+      let selectedIndex: number | undefined = undefined;
+      let selectedOption: string | undefined = undefined;
+
+      if (graded) {
+        isCorrect = Boolean(graded.is_correct);
+        selectedIndex = typeof graded.selected_index === 'number' ? graded.selected_index : undefined;
+        selectedOption = typeof graded.selected_option === 'string' ? graded.selected_option : undefined;
+        if (typeof graded.correct_index === 'number' && graded.correct_index >= 0) {
+          correctIndex = graded.correct_index;
+        }
+      } else if (answer) {
+        selectedIndex = typeof answer.selected_index === 'number' ? answer.selected_index : undefined;
+        selectedOption = typeof answer.selected_option === 'string' ? answer.selected_option : undefined;
+        if (selectedIndex !== undefined && selectedIndex === correctIndex) {
+          isCorrect = true;
+        } else if (selectedOption && selectedOption.toLowerCase() === qCorrect.toLowerCase()) {
+          isCorrect = true;
+        } else {
+          isCorrect = false;
+        }
+      }
+
+      return {
+        question_number: idx + 1,
+        question_text: String(q.question_text || `Câu hỏi ${idx + 1}`),
+        options,
+        correct_answer: qCorrect,
+        correct_index: correctIndex,
+        selected_index: selectedIndex,
+        selected_option: selectedOption,
+        is_correct: isCorrect,
+        explanation: String(q.explanation || ''),
+        media_url: typeof q.media_url === 'string' ? q.media_url : undefined,
+        image_url: typeof q.image_url === 'string' ? q.image_url : undefined,
+      };
+    });
+
+    return {
+      attempt_id: attemptId,
+      test_type: testType,
+      course_id: targetCourseId,
+      module_id: targetModuleId,
+      score: attemptRecord.score,
+      correct_count: attemptRecord.correct_count,
+      total_questions: attemptRecord.total_questions,
+      is_passed: attemptRecord.is_passed,
+      submitted_at: attemptRecord.submitted_at,
+      questions,
+    };
   }
 }

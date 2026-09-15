@@ -118,6 +118,14 @@ export class ProgressServiceController {
     return this.progressServiceService.getAllUserTestAttempts(userId);
   }
 
+  @Get('attempts/:attemptId/:userId')
+  async getCourseAttemptDetail(
+    @Param('attemptId') attemptId: string,
+    @Param('userId') userId: string,
+  ) {
+    return this.progressServiceService.getCourseAttemptDetail(userId, attemptId);
+  }
+
   @Get('teacher/courses/:courseId/students')
   async getCourseStudentsProgress(@Param('courseId') courseId: string) {
     return this.progressServiceService.getCourseStudentsProgress(courseId);

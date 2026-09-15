@@ -198,6 +198,17 @@ export class ProgressGatewayController {
     return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/all-test-attempts/${userId}`, undefined, headers);
   }
 
+  @ResponseMessage('Lấy chi tiết kết quả bài kiểm tra khóa học thành công')
+  @Get('attempts/:attemptId')
+  async getCourseAttemptDetail(
+    @Param('attemptId') attemptId: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const userId = user?.user_id;
+    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/attempts/${attemptId}/${userId}`, undefined, headers);
+  }
+
   @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
   @ResponseMessage('Lấy danh sách tiến độ toàn bộ học viên trong khóa học thành công')
   @Get('teacher/courses/:courseId/students')

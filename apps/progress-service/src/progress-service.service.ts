@@ -88,6 +88,10 @@ export class ProgressServiceService {
     return this.assessmentProgressService.explainTestMistakes(userId, courseId, dto);
   }
 
+  async getCourseAttemptDetail(userId: string, attemptId: string) {
+    return this.assessmentProgressService.getCourseAttemptDetail(userId, attemptId);
+  }
+
   async getBetterStackMonitoring(
     page: number = 1,
     limit: number = 10,
