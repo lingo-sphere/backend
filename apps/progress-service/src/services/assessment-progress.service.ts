@@ -5,7 +5,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
-import { UserModuleProgress, UserModuleProgressModel, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
+import { UserModuleProgress, UserModuleProgressModel, UserModuleProgressDocument, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { SubmitChallengeDto } from '@apps/progress-service/src/dto/submit-challenge.dto';
 import { SubmitPostMiniDto } from '@apps/progress-service/src/dto/submit-post-mini.dto';
 import { SubmitFinalTestDto } from '@apps/progress-service/src/dto/submit-final-test.dto';
@@ -44,6 +44,16 @@ export class AssessmentProgressService {
       explanation?: string;
       category?: string;
     }> = [];
+    const gradedQuestions: Array<{
+      question_index: number;
+      question_id: string;
+      is_correct: boolean;
+      selected_index?: number;
+      selected_option?: string;
+      correct_index: number;
+      correct_answer: string;
+      explanation: string;
+    }> = [];
 
     rawQuestions.forEach((q, idx) => {
       const submitted = submittedAnswers.find(
@@ -65,7 +75,26 @@ export class AssessmentProgressService {
       const qCorrectUpper = qCorrect.toUpperCase();
       const optIndex = submitted?.selected_index;
 
+      let correctIndex = -1;
+      if (qCorrectUpper === 'A') correctIndex = 0;
+      else if (qCorrectUpper === 'B') correctIndex = 1;
+      else if (qCorrectUpper === 'C') correctIndex = 2;
+      else if (qCorrectUpper === 'D') correctIndex = 3;
+      else {
+        const parsed = parseInt(qCorrect, 10);
+        if (!isNaN(parsed) && parsed >= 0 && parsed < options.length) {
+          correctIndex = parsed;
+        } else {
+          const matchIdx = options.findIndex((opt) => opt.trim().toLowerCase() === qCorrect.toLowerCase());
+          if (matchIdx !== -1) {
+            correctIndex = matchIdx;
+          }
+        }
+      }
+
       if (userSelectedText && userSelectedText.toLowerCase() === qCorrect.toLowerCase()) {
+        isCorrect = true;
+      } else if (typeof optIndex === 'number' && correctIndex !== -1 && optIndex === correctIndex) {
         isCorrect = true;
       } else if (
         (qCorrectUpper === 'A' && optIndex === 0) ||
@@ -77,6 +106,21 @@ export class AssessmentProgressService {
       } else if (typeof optIndex === 'number' && options[optIndex] && options[optIndex].toLowerCase() === qCorrect.toLowerCase()) {
         isCorrect = true;
       }
+
+      if (isCorrect && correctIndex === -1 && typeof optIndex === 'number') {
+        correctIndex = optIndex;
+      }
+
+      gradedQuestions.push({
+        question_index: idx,
+        question_id: String(q._id || q.id || idx),
+        is_correct: isCorrect,
+        selected_index: optIndex,
+        selected_option: userSelectedText,
+        correct_index: correctIndex,
+        correct_answer: qCorrect,
+        explanation: typeof q.explanation === 'string' ? q.explanation : '',
+      });
 
       if (isCorrect) {
         correctCount++;
@@ -99,6 +143,7 @@ export class AssessmentProgressService {
       totalQuestions,
       calculatedScore,
       wrongs,
+      gradedQuestions,
     };
   }
 
@@ -120,6 +165,16 @@ export class AssessmentProgressService {
     let correctCount = dto.correct_count || 0;
     let totalQuestions = dto.total_questions || rawQuestions.length;
     let wrongsList: Array<{ question_number: number; question_text: string; user_selected_answer: string; correct_answer: string; explanation?: string; category?: string }> = [];
+    let gradedQuestionsList: Array<{
+      question_index: number;
+      question_id: string;
+      is_correct: boolean;
+      selected_index?: number;
+      selected_option?: string;
+      correct_index: number;
+      correct_answer: string;
+      explanation: string;
+    }> = [];
 
     if (rawQuestions.length > 0) {
       const grading = this.gradeTestQuestions(rawQuestions, submittedAnswers, (targetMod?.title as string) || 'Thử thách');
@@ -127,6 +182,7 @@ export class AssessmentProgressService {
       correctCount = grading.correctCount;
       totalQuestions = grading.totalQuestions;
       wrongsList = grading.wrongs;
+      gradedQuestionsList = grading.gradedQuestions;
     }
 
     let moduleProgress = await this.moduleProgressModel.findOne({
@@ -199,7 +255,9 @@ export class AssessmentProgressService {
             await nextModule.save();
           }
         } else {
-          const matchedMod = curriculum?.curriculum?.find((m: any) => m.order_index === nextOrder);
+          const matchedMod = (curriculum?.curriculum as Array<Record<string, unknown>> | undefined)?.find(
+            (m: Record<string, unknown>) => Number(m.order_index) === nextOrder
+          );
           await this.moduleProgressModel.create({
             user_id: userId,
             course_id: targetCourseId,
@@ -244,6 +302,7 @@ export class AssessmentProgressService {
         correct_count: correctCount,
         total_questions: totalQuestions,
         wrong_questions: wrongsList,
+        graded_questions: gradedQuestionsList,
         status: moduleProgress.status,
         attempts: moduleProgress.attempts || [],
         message: 'Chúc mừng! Bạn đã vượt qua bài Test Thử Thách và mở khóa chương tiếp theo!',
@@ -264,6 +323,7 @@ export class AssessmentProgressService {
         correct_count: correctCount,
         total_questions: totalQuestions,
         wrong_questions: wrongsList,
+        graded_questions: gradedQuestionsList,
         status: moduleProgress.status,
         attempts: moduleProgress.attempts || [],
         message: `Bạn đạt ${score}/${minPassingScore} điểm. Cần tối thiểu ${minPassingScore}% để vượt qua chương này và mở khóa chương tiếp theo. Vui lòng xem lại kiến thức và thử sức lại nhé!`,
@@ -289,6 +349,16 @@ export class AssessmentProgressService {
     let correctCount = dto.correct_count || 0;
     let totalQuestions = dto.total_questions || rawQuestions.length;
     let wrongsList: Array<{ question_number: number; question_text: string; user_selected_answer: string; correct_answer: string; explanation?: string; category?: string }> = [];
+    let gradedQuestionsList: Array<{
+      question_index: number;
+      question_id: string;
+      is_correct: boolean;
+      selected_index?: number;
+      selected_option?: string;
+      correct_index: number;
+      correct_answer: string;
+      explanation: string;
+    }> = [];
 
     if (rawQuestions.length > 0) {
       const grading = this.gradeTestQuestions(rawQuestions, submittedAnswers, (targetMod?.title as string) || 'Kiểm tra cuối chương');
@@ -296,6 +366,7 @@ export class AssessmentProgressService {
       correctCount = grading.correctCount;
       totalQuestions = grading.totalQuestions;
       wrongsList = grading.wrongs;
+      gradedQuestionsList = grading.gradedQuestions;
     }
 
     let moduleProgress = await this.moduleProgressModel.findOne({
@@ -393,7 +464,7 @@ export class AssessmentProgressService {
 
     await moduleProgress.save();
 
-    let nextModule: any = null;
+    let nextModule: UserModuleProgressDocument | null = null;
     if (isPassed) {
       await this.checkAndUnlockChapterIfRetestPassed(userId, targetCourseId, moduleProgress.order_index);
       const nextOrder = moduleProgress.order_index + 1;
@@ -412,7 +483,9 @@ export class AssessmentProgressService {
             await nextModule.save();
           }
         } else {
-          const matchedMod = curriculum?.curriculum?.find((m: any) => m.order_index === nextOrder);
+          const matchedMod = (curriculum?.curriculum as Array<Record<string, unknown>> | undefined)?.find(
+            (m: Record<string, unknown>) => Number(m.order_index) === nextOrder
+          );
           nextModule = await this.moduleProgressModel.create({
             user_id: userId,
             course_id: targetCourseId,
@@ -465,6 +538,7 @@ export class AssessmentProgressService {
       total_questions: totalQuestions,
       is_passed: isPassed,
       wrong_questions: wrongsList,
+      graded_questions: gradedQuestionsList,
       attempts: moduleProgress.attempts || [],
       progression_comparison: moduleProgress.progression_comparison,
       next_module_unlocked: nextModule ? nextModule.module_id : null,
@@ -488,6 +562,16 @@ export class AssessmentProgressService {
     let correctCount = dto.correct_count || 0;
     let totalQuestions = dto.total_questions || rawQuestions.length;
     let wrongsList: Array<{ question_number: number; question_text: string; user_selected_answer: string; correct_answer: string; explanation?: string; category?: string }> = [];
+    let gradedQuestionsList: Array<{
+      question_index: number;
+      question_id: string;
+      is_correct: boolean;
+      selected_index?: number;
+      selected_option?: string;
+      correct_index: number;
+      correct_answer: string;
+      explanation: string;
+    }> = [];
 
     if (rawQuestions.length > 0) {
       const grading = this.gradeTestQuestions(rawQuestions, submittedAnswers, 'Bài thi tốt nghiệp khóa học (Final Test)');
@@ -495,6 +579,7 @@ export class AssessmentProgressService {
       correctCount = grading.correctCount;
       totalQuestions = grading.totalQuestions;
       wrongsList = grading.wrongs;
+      gradedQuestionsList = grading.gradedQuestions;
     }
 
     const isPassed = score >= passingScore;
@@ -593,6 +678,7 @@ export class AssessmentProgressService {
       correct_count: correctCount,
       total_questions: totalQuestions,
       wrong_questions: wrongsList,
+      graded_questions: gradedQuestionsList,
       final_test_attempts: courseProgress.final_test_attempts || [],
       baseline_score: courseProgress.baseline_score,
       total_score_growth: courseProgress.total_score_growth,
