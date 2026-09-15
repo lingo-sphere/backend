@@ -122,8 +122,8 @@ export class ExamAttemptService {
 
     const userAnswersMap = new Map<string, string>();
     answers.forEach((ans) => {
-      if (ans.selected_option) {
-        userAnswersMap.set(ans.question_id, ans.selected_option.trim().toUpperCase());
+      if (ans.selected_option !== undefined && ans.selected_option !== null) {
+        userAnswersMap.set(ans.question_id, String(ans.selected_option).trim());
       }
     });
 
@@ -153,7 +153,9 @@ export class ExamAttemptService {
 
         const selected = userAnswersMap.get(q._id.toString()) || userAnswersMap.get(String(eq.question_number));
         const isSkipped = !selected;
-        const isCorrect = !isSkipped && selected === q.correct_option.toUpperCase();
+        const normalizedSelected = selected ? selected.trim().toUpperCase() : '';
+        const normalizedExpected = (q.correct_option || '').trim().toUpperCase();
+        const isCorrect = !isSkipped && normalizedExpected.length > 0 && normalizedSelected === normalizedExpected;
 
         if (isSkipped) {
           skippedCount += 1;
@@ -202,7 +204,8 @@ export class ExamAttemptService {
         const selected = userAnswersMap.get(qId) || userAnswersMap.get(String(qNum));
         const isSkipped = !selected;
         const expectedAnswer = String(q.correct_answer || q.correct_option || '').trim().toUpperCase();
-        const isCorrect = !isSkipped && selected === expectedAnswer;
+        const normalizedSelected = selected ? selected.trim().toUpperCase() : '';
+        const isCorrect = !isSkipped && expectedAnswer.length > 0 && normalizedSelected === expectedAnswer;
 
         if (isSkipped) {
           skippedCount += 1;

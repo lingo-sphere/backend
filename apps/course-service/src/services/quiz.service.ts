@@ -101,11 +101,11 @@ export class QuizService {
 
     let correctCount = 0;
     const answerMap = new Map<string, string>();
-    answers.forEach((ans) => answerMap.set(ans.question_id, ans.selected_option.trim().toUpperCase()));
+    answers.forEach((ans) => answerMap.set(ans.question_id, (ans.selected_option ?? '').trim()));
 
     const results = questions.map((q) => {
       const selected = answerMap.get(q._id.toString());
-      const isCorrect = selected === q.correct_option.toUpperCase();
+      const isCorrect = Boolean(selected && q.correct_option && selected.toUpperCase() === q.correct_option.toUpperCase());
       if (isCorrect) correctCount += 1;
 
       return {
