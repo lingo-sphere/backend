@@ -6,6 +6,7 @@
 import { NestFactory } from '@nestjs/core';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { json, urlencoded } from 'express';
 import { MediaServiceModule } from '@apps/media-service/src/media-service.module';
 import { MEDIA_SERVICE_ENV, validateEnv } from '@libs/config/src/env.validator';
 import { AllExceptionsFilter } from '@libs/common/src';
@@ -14,6 +15,8 @@ async function bootstrap() {
   validateEnv(MEDIA_SERVICE_ENV);
 
   const app = await NestFactory.create(MediaServiceModule);
+  app.use(json({ limit: '50mb' }));
+  app.use(urlencoded({ limit: '50mb', extended: true }));
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
