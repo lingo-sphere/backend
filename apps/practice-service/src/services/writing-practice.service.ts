@@ -2,10 +2,8 @@
 
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ConfigService } from '@nestjs/config';
-import { HttpService } from '@nestjs/axios';
-import { firstValueFrom } from 'rxjs';
 import { OutboxService, ValidateObjectId } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 import { WritingExercise, WritingExerciseModel } from '@apps/practice-service/src/schemas/writing-exercise.schema';
 import { WritingSubmission, WritingSubmissionModel } from '@apps/practice-service/src/schemas/writing-submission.schema';
 import { WritingAiEvaluation, WritingAiEvaluationModel } from '@apps/practice-service/src/schemas/writing-ai-evaluation.schema';
@@ -39,9 +37,8 @@ export class WritingPracticeService {
     @InjectModel(WritingExercise.name) private readonly writingModel: WritingExerciseModel,
     @InjectModel(WritingSubmission.name) private readonly writingSubmissionModel: WritingSubmissionModel,
     @InjectModel(WritingAiEvaluation.name) private readonly writingEvaluationModel: WritingAiEvaluationModel,
-    private readonly httpService: HttpService,
-    private readonly configService: ConfigService,
     private readonly outboxService: OutboxService,
+    private readonly discoveryClientService: DiscoveryClientService,
   ) {}
 
   async createWritingExercise(dto: CreateWritingExerciseDto, creatorId?: string) {
@@ -76,7 +73,10 @@ export class WritingPracticeService {
   async getWritingExerciseById(id: string) {
     const exercise = await this.writingModel.findById(id).exec();
     if (!exercise) throw new NotFoundException(`Không tìm thấy bài viết ${id}`);
-    return exercise;
+    const exObj = exercise.toObject ? exercise.toObject() : { ...exercise };
+    delete exObj.expected_answer;
+    delete exObj.keywords;
+    return exObj;
   }
 
   async submitWritingSubmission(userId: string, dto: SubmitWritingSubmissionDto) {
@@ -95,25 +95,32 @@ export class WritingPracticeService {
     let aiEvaluation: AiWritingEvaluationPayload | null = null;
 
     try {
-      const aiHost = this.configService.getOrThrow<string>('ai.host');
-      const aiPort = this.configService.getOrThrow<number>('ai.port');
-      const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/evaluate/${userId}`;
-
-      const aiResponse = await firstValueFrom(
-        this.httpService.post(aiUrl, {
-          source_service: 'practice',
-          source_type: 'WRITING_EXERCISE',
-          source_id: exercise_id,
-          evaluation_type: 'WRITING',
-          input_data: {
-            task_prompt: exercise.prompt_en ? exercise.prompt_en : exercise.title,
-            student_submission: content,
-            writing_level: exercise.writing_level,
-            exercise_type: exercise.exercise_type,
+      interface AiEvaluationResponse {
+        output_data: AiWritingEvaluationPayload;
+      }
+      const aiResponse = await this.discoveryClientService.callService<AiEvaluationResponse>(
+        'ai-service',
+        `/ai/evaluations/evaluate/${userId}`,
+        {
+          method: 'POST',
+          body: {
+            source_service: 'practice',
+            source_type: 'WRITING_EXERCISE',
+            source_id: exercise_id,
+            evaluation_type: 'WRITING',
+            input_data: {
+              task_prompt: exercise.prompt_en ? exercise.prompt_en : exercise.title,
+              student_submission: content,
+              writing_level: exercise.writing_level,
+              exercise_type: exercise.exercise_type,
+            },
           },
-        }),
+          timeout: 20000,
+        },
       );
-      aiEvaluation = (aiResponse?.data?.output_data ? aiResponse.data.output_data : aiResponse?.data) as AiWritingEvaluationPayload;
+      if (aiResponse) {
+        aiEvaluation = aiResponse.output_data;
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Lỗi không xác định';
       this.logger.warn(`AI Service chưa phản hồi (${msg}).`);

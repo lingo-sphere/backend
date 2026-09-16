@@ -1,9 +1,6 @@
-/**
- * @file enrollment.service.ts
- * @description Service quản lý việc ghi danh, xác thực quyền truy cập và kiểm tra trạng thái học tập của người dùng đối với khóa học
- */
+// Service quản lý việc ghi danh, xác thực quyền truy cập và kiểm tra trạng thái học tập của người dùng đối với khóa học.
 
-import { ForbiddenException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { Course, CourseModel } from '@apps/course-service/src/schemas/course.schema';
@@ -23,25 +20,33 @@ export class EnrollmentService {
 
   async resolveCourseIdentifiers(courseId: string): Promise<{ primaryId: string; allIds: string[] }> {
     let primaryId = courseId;
-    const allIds = [courseId];
+    let allIds = [courseId];
 
     if (Types.ObjectId.isValid(courseId)) {
       primaryId = courseId;
       const course = await this.courseModel.findById(courseId).select('slug').lean();
-      if (course && course.slug) allIds.push(course.slug);
+      if (course && course.slug) {
+        allIds.push(course.slug);
+      }
     } else {
-      const course = await this.courseModel.findOne({ slug: courseId }).select('_id slug').lean();
-      if (course) {
-        primaryId = course._id.toString();
+      const match = courseId.match(/-c([a-fA-F0-9]{24})\.html$/i) || courseId.match(/c([a-fA-F0-9]{24})/i);
+      const cleanSlug = courseId.replace(/\.html$/i, '');
+
+      if (match && match[1]) {
+        primaryId = match[1];
         allIds.push(primaryId);
-        if (course.slug) allIds.push(course.slug);
+        allIds.push(cleanSlug);
+      } else {
+        const course = await this.courseModel.findOne({ slug: cleanSlug }).select('_id slug').lean();
+        if (course) {
+          primaryId = course._id.toString();
+          allIds.push(primaryId);
+          allIds.push(cleanSlug);
+        }
       }
     }
 
-    return {
-      primaryId,
-      allIds: Array.from(new Set(allIds.filter(Boolean))),
-    };
+    return { primaryId, allIds: Array.from(new Set(allIds)) };
   }
 
   async verifyUserEnrollment(
@@ -84,6 +89,21 @@ export class EnrollmentService {
     }
 
     const { primaryId } = await this.resolveCourseIdentifiers(courseId);
+    const course = await this.courseModel.findById(primaryId);
+    if (!course) {
+      throw new NotFoundException('Khóa học không tồn tại');
+    }
+
+    const isFree = typeof course.price === 'number' && course.price <= 0;
+    if (!isFree) {
+      throw new ForbiddenException('Khóa học này yêu cầu thanh toán. Vui lòng mua khóa học trước khi đăng ký.');
+    }
+
+    return this.enrollCourseInternal(userId, primaryId, course.title);
+  }
+
+  async enrollCourseInternal(userId: string, courseId: string, courseTitle?: string) {
+    const { primaryId } = await this.resolveCourseIdentifiers(courseId);
     let enrollment = await this.enrollmentModel.findOne({ user_id: userId, course_id: primaryId, isDeleted: false });
 
     if (!enrollment) {
@@ -94,13 +114,18 @@ export class EnrollmentService {
         enrolled_at: new Date(),
       });
       const course = await this.courseModel.findByIdAndUpdate(primaryId, { $inc: { students_count: 1 } });
+      await Promise.allSettled([
+        this.redisService.del(`course:curriculum:${primaryId}:sanitized`),
+        this.redisService.del(`course:curriculum:${primaryId}:full`),
+        this.redisService.del(`course:curriculum:${primaryId}`),
+      ]);
 
       try {
         await this.outboxService.createEvent('notification_queue', 'COURSE_ENROLLED', {
           event: 'COURSE_ENROLLED',
           user_id: userId,
           course_id: primaryId,
-          course_title: course?.title || 'Khóa học LingoSphere',
+          course_title: courseTitle || course?.title || 'Khóa học LingoSphere',
           enrolled_at: new Date().toISOString(),
         });
       } catch (err: unknown) {
@@ -117,8 +142,23 @@ export class EnrollmentService {
     }
 
     const { allIds, primaryId } = await this.resolveCourseIdentifiers(courseId);
-    await this.enrollmentModel.deleteMany({ user_id: userId, course_id: { $in: allIds } });
-    await this.courseModel.findByIdAndUpdate(primaryId, { $inc: { students_count: -1 } });
+    const course = await this.courseModel.findById(primaryId);
+    if (course && course.price && course.price > 0) {
+      throw new ForbiddenException('Không thể tự hủy ghi danh khóa học trả phí. Vui lòng liên hệ quản trị viên để được hỗ trợ.');
+    }
+
+    const deleteResult = await this.enrollmentModel.deleteMany({ user_id: userId, course_id: { $in: allIds } });
+    if (deleteResult.deletedCount > 0) {
+      await this.courseModel.updateOne(
+        { _id: primaryId, students_count: { $gt: 0 } },
+        { $inc: { students_count: -1 } },
+      );
+      await Promise.allSettled([
+        this.redisService.del(`course:curriculum:${primaryId}:sanitized`),
+        this.redisService.del(`course:curriculum:${primaryId}:full`),
+        this.redisService.del(`course:curriculum:${primaryId}`),
+      ]);
+    }
     return { success: true, message: 'Đã hủy ghi danh khóa học thành công' };
   }
 
@@ -188,5 +228,19 @@ export class EnrollmentService {
       is_enrolled: Boolean(enrollment),
       enrolled_at: enrollment?.enrolled_at,
     };
+  }
+
+  async resetUserEnrollments(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+    const enrollments = await this.enrollmentModel.find({ user_id: userId }).exec();
+    for (const enrollment of enrollments) {
+      if (enrollment.course_id) {
+        await this.courseModel.findByIdAndUpdate(enrollment.course_id, { $inc: { students_count: -1 } }).exec();
+      }
+    }
+    await this.enrollmentModel.deleteMany({ user_id: userId }).exec();
+    return { success: true, count: enrollments.length };
   }
 }

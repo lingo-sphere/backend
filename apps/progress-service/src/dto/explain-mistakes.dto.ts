@@ -1,7 +1,4 @@
-/**
- * @file explain-mistakes.dto.ts
- * @description DTO gửi danh sách câu sai để AI phân tích và giải thích chi tiết
- */
+// DTO gửi danh sách câu sai và cấu trúc phản hồi giải thích câu sai từ AI.
 
 import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
@@ -38,4 +35,22 @@ export class ExplainTestMistakesDto {
   @IsArray()
   @IsNotEmpty()
   wrong_questions: WrongQuestionItemDto[];
+}
+
+export interface AiExplanationDetail {
+  question_number?: number;
+  question_text?: string;
+  user_selected?: string;
+  correct_answer?: string;
+  why_wrong?: string;
+  why_correct?: string;
+  trap_identified?: string;
+  recommended_topic?: string;
+  study_focus?: string;
+}
+
+export interface AiExplanationResponse {
+  summary?: string;
+  overall_advice?: string;
+  explanations?: AiExplanationDetail[];
 }

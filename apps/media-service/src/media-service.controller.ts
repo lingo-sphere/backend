@@ -69,8 +69,9 @@ export class MediaServiceController {
   async getPresignedUploadUrl(
     @Body() dto: PresignedUploadDto,
     @Query('userId') userId?: string,
+    @Headers('x-user-role') userRole?: string,
   ) {
-    return this.mediaServiceService.getPresignedUploadUrl(dto, userId);
+    return this.mediaServiceService.getPresignedUploadUrl(dto, userId, userRole);
   }
 
   @Post('confirm')
@@ -158,28 +159,16 @@ export class MediaServiceController {
     return this.mediaServiceService.getUserQuota(userId);
   }
 
-  // ==================== VOCABULARY AUDIO GENERATION ====================
-
-  /**
-   * Generate vocabulary audio (TTS) for a word
-   * Called by Vocabulary Service via HTTP or RabbitMQ
-   */
   @Post('vocabulary/audio/generate')
   async generateVocabularyAudio(@Body() dto: GenerateVocabularyAudioDto) {
     return this.vocabularyAudioService.generateVocabularyAudio(dto);
   }
 
-  /**
-   * Batch generate vocabulary audio for multiple words
-   */
   @Post('vocabulary/audio/generate/batch')
   async batchGenerateVocabularyAudio(@Body() dto: BatchGenerateVocabularyAudioDto) {
     return this.vocabularyAudioService.batchGenerateVocabularyAudio(dto);
   }
 
-  /**
-   * Check TTS availability and models status
-   */
   @Get('vocabulary/audio/status')
   async getVocabularyAudioStatus() {
     return {

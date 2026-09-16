@@ -1,7 +1,4 @@
-/**
- * @file course-service.controller.ts
- * @description Controller tiếp nhận các yêu cầu HTTP API quản lý khóa học, bài học, giỏ hàng, đánh giá, ghi chú và Q&A
- */
+// Controller tiếp nhận các yêu cầu HTTP API quản lý khóa học, bài học, giỏ hàng, đánh giá, ghi chú và Q&A.
 
 import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { CourseServiceService } from '@apps/course-service/src/course-service.service';
@@ -252,8 +249,9 @@ export class CourseServiceController {
   }
 
   @Get(':id')
-  async getCourseById(@Param('id') id: string) {
-    return this.courseServiceService.getCourseById(id);
+  async getCourseById(@Param('id') id: string, @Query('sanitize') sanitizeQuery?: string) {
+    const sanitize = sanitizeQuery !== 'false';
+    return this.courseServiceService.getCourseById(id, sanitize);
   }
 
   @Get(':id/students')
@@ -262,8 +260,9 @@ export class CourseServiceController {
   }
 
   @Get(':id/curriculum')
-  async getCourseCurriculum(@Param('id') id: string) {
-    return this.courseServiceService.getCourseCurriculum(id);
+  async getCourseCurriculum(@Param('id') id: string, @Query('sanitize') sanitizeQuery?: string) {
+    const sanitize = sanitizeQuery !== 'false';
+    return this.courseServiceService.getCourseCurriculum(id, sanitize);
   }
 
   @Put(':id')
@@ -315,8 +314,8 @@ export class CourseServiceController {
   }
 
   @Get('lessons/:lessonId')
-  async getLessonById(@Param('lessonId') lessonId: string) {
-    return this.courseServiceService.getLessonById(lessonId);
+  async getLessonById(@Param('lessonId') lessonId: string, @User() user: IUser) {
+    return this.courseServiceService.getLessonById(lessonId, user?.user_id, user?.role as string);
   }
 
   @Put('lessons/:lessonId')
@@ -365,5 +364,10 @@ export class CourseServiceController {
     @Body() dto: SubmitLessonQuizDto,
   ) {
     return this.courseServiceService.submitLessonQuiz(lessonId, user?.user_id, dto);
+  }
+
+  @Post('admin/users/:userId/reset')
+  async resetUserData(@Param('userId') userId: string) {
+    return this.courseServiceService.resetUserData(userId);
   }
 }

@@ -1,8 +1,6 @@
 // Service quản lý điều kiện tham gia, vai trò, kiểm duyệt vi phạm và phân quyền phó nhóm.
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { HttpService } from '@nestjs/axios';
-import { firstValueFrom } from 'rxjs';
 import { CommunityMember, CommunityMemberModel } from '@apps/community-service/src/schemas/community-member.schema';
 import { SetModeratorDto } from '@apps/community-service/src/dto/manage-moderator.dto';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -24,34 +22,41 @@ export interface EligibilityResult {
 export class CommunityMemberService {
   constructor(
     @InjectModel(CommunityMember.name) private readonly communityMemberModel: CommunityMemberModel,
-    private readonly httpService: HttpService,
     private readonly discoveryClientService: DiscoveryClientService,
   ) {}
 
   async fetchUserGamificationLevel(userId: string): Promise<number> {
-    try {
-      let userHost = '127.0.0.1';
-      let userPort = 3001;
-
-      const discovered = await this.discoveryClientService.resolveService('user-service');
-      if (discovered?.host && discovered?.port) {
-        userHost = discovered.host === '0.0.0.0' ? '127.0.0.1' : discovered.host;
-        userPort = discovered.port;
-      }
-
-      const res = await firstValueFrom(
-        this.httpService.get<{ level?: number }>(`http://${userHost}:${userPort}/users/gamification/${userId}`, {
-          timeout: 4000,
-        }),
-      );
-
-      if (res?.data?.level && typeof res.data.level === 'number') {
-        return res.data.level;
-      }
-      return 1;
-    } catch {
+    interface UserGamificationResponse {
+      level: number;
+    }
+    const res = await this.discoveryClientService.callService<UserGamificationResponse>(
+      'user-service',
+      `/users/gamification/${userId}`,
+      { timeout: 4000 },
+    );
+    if (!res) {
       return 1;
     }
+    return res.level;
+  }
+
+  async fetchUserProfile(userId: string): Promise<{ role?: string; full_name?: string; avatar_url?: string } | null> {
+    interface UserProfileResponse {
+      profile: {
+        role?: string;
+        full_name?: string;
+        avatar_url?: string;
+      };
+    }
+    const res = await this.discoveryClientService.callService<UserProfileResponse>(
+      'user-service',
+      `/users/profile/${userId}`,
+      { timeout: 4000 },
+    );
+    if (!res) {
+      return null;
+    }
+    return res.profile;
   }
 
   async checkEligibility(
@@ -146,12 +151,22 @@ export class CommunityMemberService {
   }
 
   async setModerator(dto: SetModeratorDto): Promise<CommunityMember> {
+    const userProfile = await this.fetchUserProfile(dto.user_id);
+    if (userProfile) {
+      const role = (userProfile.role || '').toUpperCase();
+      const isAllowedRole = role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'INSTRUCTOR' || role === 'TEACHER';
+      if (!isAllowedRole) {
+        throw new BadRequestException('Chỉ có thể bổ nhiệm tài khoản Quản trị viên hoặc Giáo viên làm phó nhóm');
+      }
+    }
+
     let member = await this.communityMemberModel.findOne({ user_id: dto.user_id }).exec();
     if (!member) {
       const userLevel = await this.fetchUserGamificationLevel(dto.user_id);
       member = await this.communityMemberModel.create({
         user_id: dto.user_id,
-        user_name: 'Học viên',
+        user_name: userProfile?.full_name || 'Phó nhóm',
+        user_avatar: userProfile?.avatar_url,
         role: 'MODERATOR',
         badge: 'MODERATOR',
         level: userLevel,
@@ -168,12 +183,10 @@ export class CommunityMemberService {
       return member;
     }
 
-    if (member.role === 'ADMIN') {
-      throw new BadRequestException('Không thể bổ nhiệm tài khoản Quản trị viên tối cao thành phó nhóm');
-    }
-
     member.role = 'MODERATOR';
     member.badge = 'MODERATOR';
+    if (userProfile?.full_name) member.user_name = userProfile.full_name;
+    if (userProfile?.avatar_url) member.user_avatar = userProfile.avatar_url;
     member.moderator_permissions = {
       can_delete_messages: Boolean(dto.permissions.can_delete_messages),
       can_mute_members: Boolean(dto.permissions.can_mute_members),
@@ -193,19 +206,19 @@ export class CommunityMemberService {
       throw new NotFoundException('Không tìm thấy thành viên');
     }
 
-    if (member.role === 'ADMIN') {
-      throw new BadRequestException('Không thể tước quyền tài khoản Quản trị viên tối cao');
-    }
+    const userProfile = await this.fetchUserProfile(userId);
+    const role = (userProfile?.role || '').toUpperCase();
+    const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'INSTRUCTOR' || role === 'TEACHER';
 
-    member.role = 'MEMBER';
-    member.badge = 'LEARNER';
+    member.role = isAdmin ? 'ADMIN' : 'MEMBER';
+    member.badge = isAdmin ? 'ADMIN' : 'LEARNER';
     member.moderator_permissions = {
-      can_delete_messages: false,
-      can_mute_members: false,
-      can_kick_members: false,
-      can_ban_members: false,
-      can_toggle_room_chat: false,
-      can_pin_messages: false,
+      can_delete_messages: isAdmin,
+      can_mute_members: isAdmin,
+      can_kick_members: isAdmin,
+      can_ban_members: isAdmin,
+      can_toggle_room_chat: isAdmin,
+      can_pin_messages: isAdmin,
     };
 
     await member.save();

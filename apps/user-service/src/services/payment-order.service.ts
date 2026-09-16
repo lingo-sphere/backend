@@ -1,12 +1,10 @@
-/**
- * @file payment-order.service.ts
- * @description Service xử lý khởi tạo đơn hàng thanh toán VietQR, kiểm tra trạng thái và xử lý webhook SePay
- */
+// Service xử lý khởi tạo đơn hàng thanh toán VietQR, kiểm tra trạng thái và xử lý webhook SePay.
 
-import { BadRequestException, forwardRef, Inject, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, forwardRef, Inject, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService, RedisService } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 import { SubscriptionPlan, SubscriptionPlanModel } from '@apps/user-service/src/schemas/subscription-plan.schema';
 import { UserProfile, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
 import { PaymentOrder, PaymentOrderModel, PaymentOrderStatus } from '@apps/user-service/src/schemas/payment-order.schema';
@@ -26,14 +24,70 @@ export class PaymentOrderService {
     private readonly configService: ConfigService,
     private readonly redisService: RedisService,
     private readonly outboxService: OutboxService,
+    private readonly discoveryClientService: DiscoveryClientService,
   ) {}
 
   async createPaymentOrder(userId: string, dto: CreatePaymentOrderDto) {
     const isCourseOrder = dto.order_type === 'COURSE' || (Array.isArray(dto.course_ids) && dto.course_ids.length > 0);
     const billingCycle = dto.billing_cycle || (isCourseOrder ? 'ONCE' : 'YEARLY');
-    let price = typeof dto.amount === 'number' && dto.amount > 0 ? dto.amount : 499000;
+    let price = 0;
 
-    if (!dto.amount) {
+    if (isCourseOrder) {
+      if (!Array.isArray(dto.course_ids) || dto.course_ids.length === 0) {
+        throw new BadRequestException('Danh sách khóa học không hợp lệ');
+      }
+
+      for (const cId of dto.course_ids) {
+        const courseData = await this.discoveryClientService.callService<{
+          _id?: string;
+          id?: string;
+          title?: string;
+          price?: number;
+          discount_price?: number;
+          is_published?: boolean;
+          approval_status?: string;
+        }>('course-service', `/courses/${cId}`, { timeout: 4000 });
+
+        if (!courseData) {
+          throw new NotFoundException(`Không tìm thấy thông tin khóa học: ${cId}`);
+        }
+
+        if (courseData.is_published === false || (courseData.approval_status && courseData.approval_status !== 'PUBLISHED')) {
+          throw new BadRequestException(`Khóa học "${courseData.title || cId}" chưa được phát hành hoặc chưa sẵn sàng để bán.`);
+        }
+
+        const enrollmentStatus = await this.discoveryClientService.callService<{
+          is_enrolled?: boolean;
+        }>('course-service', `/courses/${cId}/enrollment-status`, {
+          timeout: 4000,
+          headers: { 'x-user-id': userId },
+        });
+
+        if (enrollmentStatus?.is_enrolled) {
+          throw new BadRequestException(`Bạn đã sở hữu khóa học "${courseData.title || cId}" trong tài khoản.`);
+        }
+
+        const rawPrice = typeof courseData.price === 'number' ? courseData.price : 0;
+        const rawDiscount = typeof courseData.discount_price === 'number' ? courseData.discount_price : 0;
+        const cPrice = rawDiscount > 0 && rawDiscount < rawPrice ? rawDiscount : rawPrice;
+
+        price += cPrice;
+      }
+
+      if (price <= 0) {
+        throw new BadRequestException('Khóa học này miễn phí, bạn có thể đăng ký học trực tiếp.');
+      }
+
+      await this.paymentOrderModel.updateMany(
+        {
+          user_id: userId,
+          order_type: 'COURSE',
+          status: PaymentOrderStatus.PENDING,
+          amount: { $ne: price },
+        },
+        { $set: { status: PaymentOrderStatus.CANCELLED } },
+      );
+    } else {
       const cycleSlugMap: Record<string, string> = {
         MONTHLY: 'vip-1-month',
         QUARTERLY: 'vip-3-month',
@@ -53,8 +107,9 @@ export class PaymentOrderService {
       }
     }
 
-    const randomSuffix = Math.floor(1000 + Math.random() * 9000).toString();
-    const orderCode = `LS${randomSuffix}`;
+    const timeSuffix = Date.now().toString(36).toUpperCase().slice(-4);
+    const randSuffix = Math.floor(1000 + Math.random() * 9000).toString();
+    const orderCode = `LS${timeSuffix}${randSuffix}`;
 
     const bankName = this.configService.getOrThrow<string>('sepay.bankName');
     const bankCode = this.configService.getOrThrow<string>('sepay.bankCode');
@@ -70,6 +125,30 @@ export class PaymentOrderService {
 
     const qrUrl = `https://img.vietqr.io/image/${bankCode}-${accountNumber}-compact2.png?amount=${price}&addInfo=${orderCode}&accountName=${encodeURIComponent(accountName)}`;
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+    const existingPendingOrder = await this.paymentOrderModel.findOne({
+      user_id: userId,
+      order_type: isCourseOrder ? 'COURSE' : 'SUBSCRIPTION',
+      amount: price,
+      ...(isCourseOrder
+        ? { course_ids: { $size: dto.course_ids.length, $all: dto.course_ids } }
+        : { plan_slug: dto.plan_slug || 'premium', billing_cycle: billingCycle }),
+      status: PaymentOrderStatus.PENDING,
+      expires_at: { $gt: new Date() },
+    });
+
+    if (existingPendingOrder) {
+      return {
+        order_code: existingPendingOrder.order_code,
+        amount: existingPendingOrder.amount,
+        billing_cycle: existingPendingOrder.billing_cycle,
+        order_type: existingPendingOrder.order_type,
+        course_ids: existingPendingOrder.course_ids,
+        qr_url: existingPendingOrder.qr_url,
+        bank_info: existingPendingOrder.bank_info,
+        expires_at: existingPendingOrder.expires_at,
+      };
+    }
 
     const order = await this.paymentOrderModel.create({
       order_code: orderCode,
@@ -131,6 +210,10 @@ export class PaymentOrderService {
   }
 
   async simulatePaymentOrder(orderCode: string) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new ForbiddenException('Mô phỏng thanh toán không được phép trên môi trường production');
+    }
+
     const order = await this.paymentOrderModel.findOne({ order_code: orderCode.toUpperCase() });
     if (!order) {
       throw new NotFoundException(`Không tìm thấy đơn hàng ${orderCode}`);
@@ -153,6 +236,14 @@ export class PaymentOrderService {
 
     if (order.order_type === 'COURSE' || (Array.isArray(order.course_ids) && order.course_ids.length > 0)) {
       const userProfile = await this.userProfileModel.findOne({ user_id: order.user_id });
+      await this.outboxService.createEvent('course_queue', 'ORDER_PAID', {
+        event: 'ORDER_PAID',
+        user_id: order.user_id,
+        order_code: order.order_code,
+        course_ids: order.course_ids,
+        amount: order.amount,
+        paid_at: order.paid_at ? order.paid_at.toISOString() : new Date().toISOString(),
+      });
       await this.outboxService.createEvent('notification_queue', 'COURSE_PURCHASE_SUCCESS', {
         event: 'COURSE_PURCHASE_SUCCESS',
         user_id: order.user_id,
@@ -186,11 +277,12 @@ export class PaymentOrderService {
 
   async handleSePayWebhook(authHeader: string | undefined, payload: SePayWebhookDto) {
     const configuredApiKey = this.configService.getOrThrow<string>('sepay.apiKey');
-    if (authHeader) {
-      const token = authHeader.replace(/^Apikey\s+/i, '').trim();
-      if (token !== configuredApiKey && authHeader !== configuredApiKey) {
-        throw new UnauthorizedException('API Key xác thực SePay không hợp lệ');
-      }
+    if (!authHeader) {
+      throw new UnauthorizedException('Thiếu header xác thực SePay');
+    }
+    const token = authHeader.replace(/^Apikey\s+/i, '').trim();
+    if (token !== configuredApiKey && authHeader !== configuredApiKey) {
+      throw new UnauthorizedException('API Key xác thực SePay không hợp lệ');
     }
 
     if (!payload || !payload.content) {
@@ -198,13 +290,19 @@ export class PaymentOrderService {
     }
 
     const content = payload.content.toUpperCase();
-    const match = content.match(/LS[A-Z0-9]{4,8}/i);
+    const match = content.match(/LS[A-Z0-9]{4,12}/i);
     if (!match) {
       this.logger.warn(`Webhook nhận được giao dịch không chứa mã đơn: "${payload.content}"`);
       return { success: false, message: 'Giao dịch không chứa mã đơn hàng LingoSphere' };
     }
 
     const orderCode = match[0].toUpperCase();
+    const lockKey = `lock:webhook:sepay:${orderCode}`;
+    const acquired = await this.redisService.setNx(lockKey, '1', 15);
+    if (!acquired) {
+      return { success: true, message: 'Giao dịch đang được xử lý đồng thời', order_code: orderCode };
+    }
+
     const order = await this.paymentOrderModel.findOne({ order_code: orderCode });
 
     if (!order) {
@@ -216,6 +314,11 @@ export class PaymentOrderService {
       return { success: true, message: 'Đơn hàng đã được thanh toán trước đó', order_code: orderCode };
     }
 
+    if (typeof payload.transferAmount === 'number' && payload.transferAmount < order.amount) {
+      this.logger.warn(`Số tiền thanh toán ${payload.transferAmount} nhỏ hơn giá trị đơn hàng ${order.amount} cho đơn ${orderCode}`);
+      throw new BadRequestException('Số tiền thanh toán không đủ');
+    }
+
     order.status = PaymentOrderStatus.PAID;
     order.paid_at = new Date();
     order.transaction_id = String(payload.id || payload.referenceCode || Date.now());
@@ -224,6 +327,14 @@ export class PaymentOrderService {
 
     if (order.order_type === 'COURSE' || (Array.isArray(order.course_ids) && order.course_ids.length > 0)) {
       const userProfile = await this.userProfileModel.findOne({ user_id: order.user_id });
+      await this.outboxService.createEvent('course_queue', 'ORDER_PAID', {
+        event: 'ORDER_PAID',
+        user_id: order.user_id,
+        order_code: order.order_code,
+        course_ids: order.course_ids,
+        amount: order.amount,
+        paid_at: order.paid_at ? order.paid_at.toISOString() : new Date().toISOString(),
+      });
       await this.outboxService.createEvent('notification_queue', 'COURSE_PURCHASE_SUCCESS', {
         event: 'COURSE_PURCHASE_SUCCESS',
         user_id: order.user_id,
@@ -252,5 +363,45 @@ export class PaymentOrderService {
       message: 'Xác thực thanh toán thành công',
       order_code: orderCode,
     };
+  }
+
+  async getAllOrders(query: { page?: number; limit?: number; status?: string; search?: string }) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.max(1, Math.min(100, Number(query.limit) || 20));
+    const skip = (page - 1) * limit;
+
+    const filter: Record<string, unknown> = {};
+    if (query.status) {
+      filter.status = query.status.toUpperCase();
+    }
+    if (query.search) {
+      filter.$or = [
+        { order_code: { $regex: query.search.trim(), $options: 'i' } },
+        { user_id: { $regex: query.search.trim(), $options: 'i' } },
+      ];
+    }
+
+    const [items, total] = await Promise.all([
+      this.paymentOrderModel.find(filter).sort({ created_at: -1 }).skip(skip).limit(limit).exec(),
+      this.paymentOrderModel.countDocuments(filter).exec(),
+    ]);
+
+    return {
+      items,
+      meta: {
+        page,
+        limit,
+        total,
+        total_pages: Math.ceil(total / limit),
+      },
+    };
+  }
+
+  async resetUserOrders(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+    await this.paymentOrderModel.deleteMany({ user_id: userId }).exec();
+    return { success: true };
   }
 }

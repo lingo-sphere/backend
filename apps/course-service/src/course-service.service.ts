@@ -1,7 +1,4 @@
-/**
- * @file course-service.service.ts
- * @description Service trung gian điều phối các nghiệp vụ khóa học, bài giảng và bài kiểm tra
- */
+// Service trung gian điều phối các nghiệp vụ khóa học, bài giảng và bài kiểm tra.
 
 import { Injectable } from '@nestjs/common';
 import { CourseService } from '@apps/course-service/src/services/course.service';
@@ -18,6 +15,7 @@ import { CompleteLessonDto } from '@apps/course-service/src/dto/lesson/complete-
 import { CreateLessonQuestionDto } from '@apps/course-service/src/dto/question/create-lesson-question.dto';
 import { UpdateLessonQuestionDto } from '@apps/course-service/src/dto/question/update-lesson-question.dto';
 import { SubmitLessonQuizDto } from '@apps/course-service/src/dto/question/submit-lesson-quiz.dto';
+import { DiscoveryClientService } from '@libs/config/src';
 
 @Injectable()
 export class CourseServiceService {
@@ -27,6 +25,7 @@ export class CourseServiceService {
     private readonly quizService: QuizService,
     private readonly cartService: CartService,
     private readonly wishlistService: WishlistService,
+    private readonly discoveryClientService: DiscoveryClientService,
   ) {}
 
   createCourse(dto: CreateCourseDto, authorId?: string) {
@@ -57,16 +56,16 @@ export class CourseServiceService {
     return this.courseService.updateCourseApprovalStatus(courseId, status, rejectionReason);
   }
 
-  getCourseById(id: string) {
-    return this.courseService.getCourseById(id);
+  getCourseById(id: string, sanitize = true) {
+    return this.courseService.getCourseById(id, sanitize);
   }
 
   getCourseEnrollments(courseId: string) {
     return this.courseService.getCourseEnrollments(courseId);
   }
 
-  getCourseCurriculum(courseId: string) {
-    return this.courseService.getCourseCurriculum(courseId);
+  getCourseCurriculum(courseId: string, sanitize = true) {
+    return this.courseService.getCourseCurriculum(courseId, sanitize);
   }
 
   updateCourse(id: string, dto: UpdateCourseDto) {
@@ -98,8 +97,8 @@ export class CourseServiceService {
     return this.lessonService.createLesson(courseId, moduleId, dto);
   }
 
-  getLessonById(lessonId: string) {
-    return this.lessonService.getLessonById(lessonId);
+  getLessonById(lessonId: string, userId?: string, role?: string) {
+    return this.lessonService.getLessonById(lessonId, userId, role);
   }
 
   getModuleLessons(moduleId: string) {
@@ -243,5 +242,9 @@ export class CourseServiceService {
 
   getRecommendedRoadmap(query: any) {
     return this.courseService.getRecommendedRoadmap(query);
+  }
+
+  resetUserData(userId: string) {
+    return this.courseService.resetUserData(userId);
   }
 }

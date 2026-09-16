@@ -3,6 +3,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
+import { AttemptAnswerRecord, GradedQuestionRecord } from './user-module-progress.schema';
 
 export type UserCourseProgressDocument = UserCourseProgress & Document;
 export type UserCourseProgressModel = SoftDeleteModel<UserCourseProgressDocument>;
@@ -52,6 +53,12 @@ export class FinalTestAttemptRecord {
 
   @Prop({ default: () => new Date() })
   submitted_at: Date;
+
+  @Prop({ type: [Object], required: false, default: [] })
+  answers?: AttemptAnswerRecord[];
+
+  @Prop({ type: [Object], required: false, default: [] })
+  graded_questions?: GradedQuestionRecord[];
 }
 
 @Schema({ _id: false })

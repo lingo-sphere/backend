@@ -1,10 +1,7 @@
 // Service quản lý mẫu thông báo, chiến dịch gửi tin và nhắc nhở học tập hàng ngày.
 
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { HttpService } from '@nestjs/axios';
 import { InjectModel } from '@nestjs/mongoose';
-import { firstValueFrom } from 'rxjs';
 import { NotificationCategory } from '@apps/notification-service/src/schemas/notification.schema';
 import { NotificationTemplate, NotificationTemplateModel } from '@apps/notification-service/src/schemas/notification-template.schema';
 import { NotificationCampaign, NotificationCampaignModel } from '@apps/notification-service/src/schemas/notification-campaign.schema';
@@ -36,8 +33,6 @@ export class NotificationCampaignService {
     private readonly emailService: EmailService,
     private readonly rabbitMQService: RabbitMQService,
     private readonly discoveryClientService: DiscoveryClientService,
-    private readonly configService: ConfigService,
-    private readonly httpService: HttpService,
   ) {}
 
   async createTemplate(dto: CreateNotificationTemplateDto, adminId?: string) {
@@ -106,22 +101,13 @@ export class NotificationCampaignService {
     let learners: RemoteLearnerUser[] = [];
 
     try {
-      let userHost = this.configService.get<string>('USER_SERVICE_HOST');
-      let userPort = Number(this.configService.get<string | number>('USER_SERVICE_PORT'))
-
-      const discoveredUser = await this.discoveryClientService.resolveService('user-service');
-      if (discoveredUser?.host && discoveredUser?.port) {
-        userHost = discoveredUser.host;
-        userPort = discoveredUser.port;
-      }
-
-      const res = await firstValueFrom(
-        this.httpService.get<{ meta: unknown; result: RemoteLearnerUser[] }>(
-          `http://${userHost}:${userPort}/users/admin/users?limit=100`,
-        ),
+      const res = await this.discoveryClientService.callService<{ result: RemoteLearnerUser[] }>(
+        'user-service',
+        '/users/admin/users?limit=100',
+        { timeout: 4000 },
       );
-      if (Array.isArray(res.data?.result)) {
-        learners = res.data.result;
+      if (res) {
+        learners = res.result;
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Lỗi không xác định';

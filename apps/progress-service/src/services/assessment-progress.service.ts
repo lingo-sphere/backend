@@ -1,17 +1,15 @@
 // Service quản lý kết quả bài thi thử thách, kiểm tra chương, thi tốt nghiệp và phân tích câu sai.
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { HttpService } from '@nestjs/axios';
-import { ConfigService } from '@nestjs/config';
-import { firstValueFrom } from 'rxjs';
 import { OutboxService } from '@libs/common/src';
-import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
-import { UserModuleProgress, UserModuleProgressModel, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
+import { DiscoveryClientService } from '@libs/config/src';
+import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource, FinalTestAttemptRecord } from '@apps/progress-service/src/schemas/user-course-progress.schema';
+import { UserModuleProgress, UserModuleProgressModel, UserModuleProgressDocument, ModuleProgressStatus, TestAttemptRecord, AttemptAnswerRecord, GradedQuestionRecord } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { SubmitChallengeDto } from '@apps/progress-service/src/dto/submit-challenge.dto';
 import { SubmitPostMiniDto } from '@apps/progress-service/src/dto/submit-post-mini.dto';
 import { SubmitFinalTestDto } from '@apps/progress-service/src/dto/submit-final-test.dto';
-import { ExplainTestMistakesDto, WrongQuestionItemDto } from '@apps/progress-service/src/dto/explain-mistakes.dto';
+import { ExplainTestMistakesDto, WrongQuestionItemDto, AiExplanationResponse } from '@apps/progress-service/src/dto/explain-mistakes.dto';
 import { CourseProgressService } from '@apps/progress-service/src/services/course-progress.service';
 
 @Injectable()
@@ -22,16 +20,170 @@ export class AssessmentProgressService {
     @InjectModel(UserCourseProgress.name) private readonly courseProgressModel: UserCourseProgressModel,
     @InjectModel(UserModuleProgress.name) private readonly moduleProgressModel: UserModuleProgressModel,
     private readonly courseProgressService: CourseProgressService,
-    private readonly httpService: HttpService,
-    private readonly configService: ConfigService,
+    private readonly discoveryClientService: DiscoveryClientService,
     private readonly outboxService: OutboxService,
   ) {}
 
+  private gradeTestQuestions(
+    rawQuestions: Array<Record<string, unknown>>,
+    submittedAnswers: Array<{
+      question_index?: number;
+      question_id?: string;
+      selected_option?: string;
+      selected_index?: number;
+    }>,
+    defaultCategory: string = 'Kiến thức chung',
+  ) {
+    let correctCount = 0;
+    const totalQuestions = rawQuestions.length;
+    const wrongs: Array<{
+      question_number: number;
+      question_text: string;
+      user_selected_answer: string;
+      correct_answer: string;
+      explanation?: string;
+      category?: string;
+    }> = [];
+    const gradedQuestions: Array<{
+      question_index: number;
+      question_id: string;
+      is_correct: boolean;
+      selected_index?: number;
+      selected_option?: string;
+      correct_index: number;
+      correct_answer: string;
+      explanation: string;
+    }> = [];
+
+    rawQuestions.forEach((q, idx) => {
+      const submitted = submittedAnswers.find(
+        (a) => a.question_index === idx || (a.question_id && a.question_id === String(q._id || q.id))
+      );
+      const options = Array.isArray(q.options) ? (q.options as string[]) : [];
+      let isCorrect = false;
+      let userSelectedText = '';
+
+      if (submitted) {
+        if (typeof submitted.selected_index === 'number' && submitted.selected_index >= 0 && submitted.selected_index < options.length) {
+          userSelectedText = options[submitted.selected_index];
+        } else if (submitted.selected_option) {
+          userSelectedText = submitted.selected_option;
+        }
+      }
+
+      const qCorrect = String(q.correct_answer || '').trim();
+      const qCorrectUpper = qCorrect.toUpperCase();
+      const optIndex = submitted?.selected_index;
+
+      let correctIndex = -1;
+      if (qCorrectUpper === 'A') correctIndex = 0;
+      else if (qCorrectUpper === 'B') correctIndex = 1;
+      else if (qCorrectUpper === 'C') correctIndex = 2;
+      else if (qCorrectUpper === 'D') correctIndex = 3;
+      else {
+        const parsed = parseInt(qCorrect, 10);
+        if (!isNaN(parsed) && parsed >= 0 && parsed < options.length) {
+          correctIndex = parsed;
+        } else {
+          const matchIdx = options.findIndex((opt) => opt.trim().toLowerCase() === qCorrect.toLowerCase());
+          if (matchIdx !== -1) {
+            correctIndex = matchIdx;
+          }
+        }
+      }
+
+      if (userSelectedText && userSelectedText.toLowerCase() === qCorrect.toLowerCase()) {
+        isCorrect = true;
+      } else if (typeof optIndex === 'number' && correctIndex !== -1 && optIndex === correctIndex) {
+        isCorrect = true;
+      } else if (
+        (qCorrectUpper === 'A' && optIndex === 0) ||
+        (qCorrectUpper === 'B' && optIndex === 1) ||
+        (qCorrectUpper === 'C' && optIndex === 2) ||
+        (qCorrectUpper === 'D' && optIndex === 3)
+      ) {
+        isCorrect = true;
+      } else if (typeof optIndex === 'number' && options[optIndex] && options[optIndex].toLowerCase() === qCorrect.toLowerCase()) {
+        isCorrect = true;
+      }
+
+      if (isCorrect && correctIndex === -1 && typeof optIndex === 'number') {
+        correctIndex = optIndex;
+      }
+
+      gradedQuestions.push({
+        question_index: idx,
+        question_id: String(q._id || q.id || idx),
+        is_correct: isCorrect,
+        selected_index: optIndex,
+        selected_option: userSelectedText,
+        correct_index: correctIndex,
+        correct_answer: qCorrect,
+        explanation: typeof q.explanation === 'string' ? q.explanation : '',
+      });
+
+      if (isCorrect) {
+        correctCount++;
+      } else {
+        wrongs.push({
+          question_number: idx + 1,
+          question_text: String(q.question_text || `Câu hỏi ${idx + 1}`),
+          user_selected_answer: userSelectedText || 'Chưa làm',
+          correct_answer: qCorrect,
+          explanation: typeof q.explanation === 'string' ? q.explanation : '',
+          category: defaultCategory,
+        });
+      }
+    });
+
+    const calculatedScore = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 100;
+
+    return {
+      correctCount,
+      totalQuestions,
+      calculatedScore,
+      wrongs,
+      gradedQuestions,
+    };
+  }
+
   async submitModuleChallenge(userId: string, courseId: string, moduleId: string, dto: SubmitChallengeDto) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
-    const { score, passing_score, challenge_attempt_id, order_index } = dto;
+    const { passing_score, challenge_attempt_id, order_index } = dto;
     const attemptId = challenge_attempt_id || `att_ch_${Date.now()}`;
     const orderIdx = order_index && order_index > 0 ? Number(order_index) : 1;
+
+    const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId, false);
+    const allModules = (curriculum?.curriculum || curriculum?.modules || []) as Array<Record<string, unknown>>;
+    const targetMod = allModules.find(
+      (m) => String(m._id) === String(moduleId) || Number(m.order_index) === orderIdx
+    );
+    const rawQuestions = (targetMod?.challenge_questions || []) as Array<Record<string, unknown>>;
+    const submittedAnswers = Array.isArray(dto.answers) ? dto.answers : [];
+
+    let score = typeof dto.score === 'number' ? dto.score : 0;
+    let correctCount = dto.correct_count || 0;
+    let totalQuestions = dto.total_questions || rawQuestions.length;
+    let wrongsList: Array<{ question_number: number; question_text: string; user_selected_answer: string; correct_answer: string; explanation?: string; category?: string }> = [];
+    let gradedQuestionsList: Array<{
+      question_index: number;
+      question_id: string;
+      is_correct: boolean;
+      selected_index?: number;
+      selected_option?: string;
+      correct_index: number;
+      correct_answer: string;
+      explanation: string;
+    }> = [];
+
+    if (rawQuestions.length > 0) {
+      const grading = this.gradeTestQuestions(rawQuestions, submittedAnswers, (targetMod?.title as string) || 'Thử thách');
+      score = grading.calculatedScore;
+      correctCount = grading.correctCount;
+      totalQuestions = grading.totalQuestions;
+      wrongsList = grading.wrongs;
+      gradedQuestionsList = grading.gradedQuestions;
+    }
 
     let moduleProgress = await this.moduleProgressModel.findOne({
       user_id: userId,
@@ -71,14 +223,16 @@ export class AssessmentProgressService {
       moduleProgress.is_passed_by_challenge = true;
     }
 
-    const challengeAttempt = {
+    const challengeAttempt: TestAttemptRecord = {
       attempt_id: attemptId,
       test_type: 'challenge',
       score,
-      correct_count: dto.correct_count || 0,
-      total_questions: dto.total_questions || 0,
+      correct_count: correctCount,
+      total_questions: totalQuestions,
       is_passed: isPassed,
       submitted_at: new Date(),
+      answers: submittedAnswers,
+      graded_questions: gradedQuestionsList,
     };
     moduleProgress.attempts = [...(moduleProgress.attempts || []), challengeAttempt];
 
@@ -103,7 +257,9 @@ export class AssessmentProgressService {
             await nextModule.save();
           }
         } else {
-          const matchedMod = curriculum?.curriculum?.find((m: any) => m.order_index === nextOrder);
+          const matchedMod = (curriculum?.curriculum as Array<Record<string, unknown>> | undefined)?.find(
+            (m: Record<string, unknown>) => Number(m.order_index) === nextOrder
+          );
           await this.moduleProgressModel.create({
             user_id: userId,
             course_id: targetCourseId,
@@ -145,6 +301,10 @@ export class AssessmentProgressService {
         score,
         highest_score: moduleProgress.challenge_score,
         passing_score: minPassingScore,
+        correct_count: correctCount,
+        total_questions: totalQuestions,
+        wrong_questions: wrongsList,
+        graded_questions: gradedQuestionsList,
         status: moduleProgress.status,
         attempts: moduleProgress.attempts || [],
         message: 'Chúc mừng! Bạn đã vượt qua bài Test Thử Thách và mở khóa chương tiếp theo!',
@@ -162,6 +322,10 @@ export class AssessmentProgressService {
         score,
         highest_score: moduleProgress.challenge_score,
         passing_score: minPassingScore,
+        correct_count: correctCount,
+        total_questions: totalQuestions,
+        wrong_questions: wrongsList,
+        graded_questions: gradedQuestionsList,
         status: moduleProgress.status,
         attempts: moduleProgress.attempts || [],
         message: `Bạn đạt ${score}/${minPassingScore} điểm. Cần tối thiểu ${minPassingScore}% để vượt qua chương này và mở khóa chương tiếp theo. Vui lòng xem lại kiến thức và thử sức lại nhé!`,
@@ -171,9 +335,41 @@ export class AssessmentProgressService {
 
   async submitModulePostMini(userId: string, courseId: string, moduleId: string, dto: SubmitPostMiniDto) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
-    const { score, post_mini_attempt_id, order_index } = dto;
+    const { post_mini_attempt_id, order_index } = dto;
     const attemptId = post_mini_attempt_id || `att_pm_${Date.now()}`;
     const orderIdx = order_index && order_index > 0 ? Number(order_index) : 1;
+
+    const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId, false);
+    const allModules = (curriculum?.curriculum || curriculum?.modules || []) as Array<Record<string, unknown>>;
+    const targetMod = allModules.find(
+      (m) => String(m._id) === String(moduleId) || Number(m.order_index) === orderIdx
+    );
+    const rawQuestions = (targetMod?.post_mini_questions || []) as Array<Record<string, unknown>>;
+    const submittedAnswers = Array.isArray(dto.answers) ? dto.answers : [];
+
+    let score = typeof dto.score === 'number' ? dto.score : 0;
+    let correctCount = dto.correct_count || 0;
+    let totalQuestions = dto.total_questions || rawQuestions.length;
+    let wrongsList: Array<{ question_number: number; question_text: string; user_selected_answer: string; correct_answer: string; explanation?: string; category?: string }> = [];
+    let gradedQuestionsList: Array<{
+      question_index: number;
+      question_id: string;
+      is_correct: boolean;
+      selected_index?: number;
+      selected_option?: string;
+      correct_index: number;
+      correct_answer: string;
+      explanation: string;
+    }> = [];
+
+    if (rawQuestions.length > 0) {
+      const grading = this.gradeTestQuestions(rawQuestions, submittedAnswers, (targetMod?.title as string) || 'Kiểm tra cuối chương');
+      score = grading.calculatedScore;
+      correctCount = grading.correctCount;
+      totalQuestions = grading.totalQuestions;
+      wrongsList = grading.wrongs;
+      gradedQuestionsList = grading.gradedQuestions;
+    }
 
     let moduleProgress = await this.moduleProgressModel.findOne({
       user_id: userId,
@@ -208,14 +404,16 @@ export class AssessmentProgressService {
       moduleProgress.completed_at = moduleProgress.completed_at || new Date();
     }
 
-    const postMiniAttempt = {
+    const postMiniAttempt: TestAttemptRecord = {
       attempt_id: attemptId,
       test_type: 'post-mini',
       score,
-      correct_count: dto.correct_count || 0,
-      total_questions: dto.total_questions || 0,
+      correct_count: correctCount,
+      total_questions: totalQuestions,
       is_passed: isPassed,
       submitted_at: new Date(),
+      answers: submittedAnswers,
+      graded_questions: gradedQuestionsList,
     };
     moduleProgress.attempts = [...(moduleProgress.attempts || []), postMiniAttempt];
 
@@ -270,7 +468,7 @@ export class AssessmentProgressService {
 
     await moduleProgress.save();
 
-    let nextModule: any = null;
+    let nextModule: UserModuleProgressDocument | null = null;
     if (isPassed) {
       await this.checkAndUnlockChapterIfRetestPassed(userId, targetCourseId, moduleProgress.order_index);
       const nextOrder = moduleProgress.order_index + 1;
@@ -289,7 +487,9 @@ export class AssessmentProgressService {
             await nextModule.save();
           }
         } else {
-          const matchedMod = curriculum?.curriculum?.find((m: any) => m.order_index === nextOrder);
+          const matchedMod = (curriculum?.curriculum as Array<Record<string, unknown>> | undefined)?.find(
+            (m: Record<string, unknown>) => Number(m.order_index) === nextOrder
+          );
           nextModule = await this.moduleProgressModel.create({
             user_id: userId,
             course_id: targetCourseId,
@@ -338,6 +538,11 @@ export class AssessmentProgressService {
       score,
       highest_score: effectiveScore,
       is_new_high_score: score > previousBest,
+      correct_count: correctCount,
+      total_questions: totalQuestions,
+      is_passed: isPassed,
+      wrong_questions: wrongsList,
+      graded_questions: gradedQuestionsList,
       attempts: moduleProgress.attempts || [],
       progression_comparison: moduleProgress.progression_comparison,
       next_module_unlocked: nextModule ? nextModule.module_id : null,
@@ -346,10 +551,45 @@ export class AssessmentProgressService {
 
   async submitCourseFinalTest(userId: string, courseId: string, dto: SubmitFinalTestDto) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
-    const { score, final_test_attempt_id } = dto;
+    const { final_test_attempt_id } = dto;
+    const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId, false);
+    const rawQuestions = ((curriculum as Record<string, unknown>)?.final_test_questions ||
+      ((curriculum as Record<string, unknown>)?.course as Record<string, unknown>)?.final_test_questions ||
+      []) as Array<Record<string, unknown>>;
+    const submittedAnswers = Array.isArray(dto.answers) ? dto.answers : [];
+
+    const passingScoreRaw = (curriculum as Record<string, unknown>)?.final_test_passing_score ??
+      ((curriculum as Record<string, unknown>)?.course as Record<string, unknown>)?.final_test_passing_score;
+    const passingScore = typeof passingScoreRaw === 'number' ? passingScoreRaw : 70;
+
+    let score = typeof dto.score === 'number' ? dto.score : 0;
+    let correctCount = dto.correct_count || 0;
+    let totalQuestions = dto.total_questions || rawQuestions.length;
+    let wrongsList: Array<{ question_number: number; question_text: string; user_selected_answer: string; correct_answer: string; explanation?: string; category?: string }> = [];
+    let gradedQuestionsList: Array<{
+      question_index: number;
+      question_id: string;
+      is_correct: boolean;
+      selected_index?: number;
+      selected_option?: string;
+      correct_index: number;
+      correct_answer: string;
+      explanation: string;
+    }> = [];
+
+    if (rawQuestions.length > 0) {
+      const grading = this.gradeTestQuestions(rawQuestions, submittedAnswers, 'Bài thi tốt nghiệp khóa học (Final Test)');
+      score = grading.calculatedScore;
+      correctCount = grading.correctCount;
+      totalQuestions = grading.totalQuestions;
+      wrongsList = grading.wrongs;
+      gradedQuestionsList = grading.gradedQuestions;
+    }
+
+    const isPassed = score >= passingScore;
+
     let courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
     if (!courseProgress) {
-      const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId);
       const totalLessons = curriculum?.total_lessons || 5;
       const totalModules = curriculum?.total_modules || 3;
       courseProgress = await this.courseProgressModel.create({
@@ -363,7 +603,6 @@ export class AssessmentProgressService {
       });
     } else {
       if (courseProgress.total_lessons_count <= 1 || courseProgress.total_modules_count <= 1) {
-        const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId);
         if (curriculum?.total_lessons) courseProgress.total_lessons_count = curriculum.total_lessons;
         if (curriculum?.total_modules) courseProgress.total_modules_count = curriculum.total_modules;
       }
@@ -374,9 +613,12 @@ export class AssessmentProgressService {
 
     courseProgress.final_test_attempt_id = final_test_attempt_id || `att_fin_${Date.now()}`;
     courseProgress.final_test_score = effectiveFinalScore;
-    courseProgress.status = ProgressStatus.COMPLETED;
-    courseProgress.completed_at = new Date();
-    courseProgress.progress_percentage = 100;
+
+    if (isPassed) {
+      courseProgress.status = ProgressStatus.COMPLETED;
+      courseProgress.completed_at = courseProgress.completed_at || new Date();
+      courseProgress.progress_percentage = 100;
+    }
 
     if (courseProgress.is_baseline_established && courseProgress.baseline_score > 0) {
       courseProgress.total_score_growth = effectiveFinalScore - courseProgress.baseline_score;
@@ -398,13 +640,15 @@ export class AssessmentProgressService {
       finalChartPoint,
     ];
 
-    const finalAttempt = {
+    const finalAttempt: FinalTestAttemptRecord = {
       attempt_id: courseProgress.final_test_attempt_id,
       score,
-      correct_count: dto.correct_count || 0,
-      total_questions: dto.total_questions || 0,
-      is_passed: score >= 70,
+      correct_count: correctCount,
+      total_questions: totalQuestions,
+      is_passed: isPassed,
       submitted_at: new Date(),
+      answers: submittedAnswers,
+      graded_questions: gradedQuestionsList,
     };
     courseProgress.final_test_attempts = [
       ...(courseProgress.final_test_attempts || []),
@@ -413,23 +657,34 @@ export class AssessmentProgressService {
 
     await courseProgress.save();
 
-    await this.outboxService.createEvent('user_queue', 'COURSE_COMPLETED', {
-      event: 'COURSE_COMPLETED',
-      user_id: userId,
-      course_id: courseProgress.course_id || targetCourseId,
-      final_score: score,
-      xp_earned: 100,
-      timestamp: new Date().toISOString(),
-    });
-
-    this.logger.log(`Học viên [${userId}] đã TỐT NGHIỆP khóa học [${targetCourseId}] với Final Score: ${score}`);
+    if (isPassed) {
+      await this.outboxService.createEvent('user_queue', 'COURSE_COMPLETED', {
+        event: 'COURSE_COMPLETED',
+        user_id: userId,
+        course_id: courseProgress.course_id || targetCourseId,
+        final_score: score,
+        xp_earned: 100,
+        timestamp: new Date().toISOString(),
+      });
+      this.logger.log(`Học viên [${userId}] đã TỐT NGHIỆP khóa học [${targetCourseId}] với Final Score: ${score}`);
+    } else {
+      this.logger.log(`Học viên [${userId}] làm bài Final Test khóa học [${targetCourseId}] chưa đạt: ${score}/${passingScore}`);
+    }
 
     return {
-      message: 'Chúc mừng bạn đã hoàn thành toàn bộ khóa học!',
+      message: isPassed
+        ? 'Chúc mừng bạn đã hoàn thành toàn bộ khóa học!'
+        : `Bạn đạt ${score}/${passingScore} điểm. Cần tối thiểu ${passingScore}% để tốt nghiệp khóa học.`,
       course_id: courseProgress.course_id || targetCourseId,
       final_test_score: score,
       highest_score: effectiveFinalScore,
       is_new_high_score: score > prevBestFinal,
+      is_passed: isPassed,
+      passing_score: passingScore,
+      correct_count: correctCount,
+      total_questions: totalQuestions,
+      wrong_questions: wrongsList,
+      graded_questions: gradedQuestionsList,
       final_test_attempts: courseProgress.final_test_attempts || [],
       baseline_score: courseProgress.baseline_score,
       total_score_growth: courseProgress.total_score_growth,
@@ -439,41 +694,48 @@ export class AssessmentProgressService {
     };
   }
 
-  async explainTestMistakes(userId: string, courseId: string, dto: ExplainTestMistakesDto) {
-    const { test_title, test_type, wrong_questions } = dto;
-    try {
-      const aiHost = this.configService.getOrThrow<string>('ai.host');
-      const aiPort = this.configService.getOrThrow<number>('ai.port');
-      const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/explain-test-errors/${userId}`;
+  async explainTestMistakes(userId: string, courseId: string, dto: ExplainTestMistakesDto): Promise<AiExplanationResponse> {
+    const { test_title, test_type, wrong_questions } = dto || {};
+    const safeWrongQuestions = Array.isArray(wrong_questions) ? wrong_questions : [];
 
-      const res = await firstValueFrom(
-        this.httpService.post(aiUrl, {
-          test_title: test_title ? test_title : `Bài kiểm tra khóa học ${courseId}`,
-          test_type: test_type ? test_type : 'POST_MINI_TEST',
-          wrong_questions: wrong_questions,
-        }),
+    try {
+      const res = await this.discoveryClientService.callService<AiExplanationResponse>(
+        'ai-service',
+        `/ai/evaluations/explain-test-errors/${userId}`,
+        {
+          method: 'POST',
+          body: {
+            test_title: test_title || `Bài kiểm tra khóa học ${courseId}`,
+            test_type: test_type || 'POST_MINI_TEST',
+            wrong_questions: safeWrongQuestions,
+          },
+          timeout: 10000,
+        },
       );
 
-      return res.data;
+      if (res && Array.isArray(res.explanations) && res.explanations.length > 0) {
+        return res;
+      }
     } catch (err: unknown) {
       const errorMessage = err instanceof Error ? err.message : 'Lỗi không xác định';
       this.logger.warn(`Không thể kết nối AI Service để giải thích câu sai: ${errorMessage}`);
-      return {
-        summary: 'Gia sư AI đã phân tích chi tiết các câu trả lời chưa chính xác của bạn.',
-        overall_advice: 'Bạn nên chú trọng học thêm các chủ điểm ngữ pháp trọng tâm và từ vựng xuất hiện trong chương này trước khi thử sức lại để đạt điểm tối đa nhé.',
-        explanations: (wrong_questions ? wrong_questions : []).map((q: WrongQuestionItemDto, idx: number) => ({
-          question_number: q.question_number !== undefined ? q.question_number : idx + 1,
-          question_text: q.question_text,
-          user_selected: q.user_selected_answer,
-          correct_answer: q.correct_answer,
-          why_wrong: `Bạn đã chọn đáp án "${q.user_selected_answer}", chưa chính xác theo ngữ cảnh ngữ pháp/ngữ nghĩa của câu.`,
-          why_correct: `Đáp án đúng là "${q.correct_answer}". Cần phân tích kỹ các từ khóa và dấu hiệu nhận biết ngữ pháp liên quan.`,
-          trap_identified: 'Cần chú ý bẫy về thì, dạng động từ hoặc các từ đồng âm/gần nghĩa.',
-          recommended_topic: q.category ? q.category : 'Chủ điểm ngữ pháp trọng tâm của chương',
-          study_focus: `Nên xem lại phần bài giảng video về ${q.category ? q.category : 'chủ điểm này'} và ghi chú lại từ mới.`,
-        })),
-      };
     }
+
+    return {
+      summary: 'Gia sư AI đã phân tích chi tiết các câu trả lời chưa chính xác của bạn.',
+      overall_advice: 'Bạn nên chú trọng học thêm các chủ điểm ngữ pháp trọng tâm và từ vựng xuất hiện trong chương này trước khi thử sức lại để đạt điểm tối đa nhé.',
+      explanations: safeWrongQuestions.map((q: WrongQuestionItemDto, idx: number) => ({
+        question_number: q.question_number !== undefined ? q.question_number : idx + 1,
+        question_text: q.question_text,
+        user_selected: q.user_selected_answer,
+        correct_answer: q.correct_answer,
+        why_wrong: `Bạn đã chọn đáp án "${q.user_selected_answer}", chưa chính xác theo ngữ cảnh ngữ pháp/ngữ nghĩa của câu.`,
+        why_correct: `Đáp án đúng là "${q.correct_answer}". Cần phân tích kỹ các từ khóa và dấu hiệu nhận biết ngữ pháp liên quan.`,
+        trap_identified: 'Cần chú ý bẫy về thì, dạng động từ hoặc các từ đồng âm/gần nghĩa.',
+        recommended_topic: q.category ? q.category : 'Chủ điểm ngữ pháp trọng tâm của chương',
+        study_focus: `Nên xem lại phần bài giảng video về ${q.category ? q.category : 'chủ điểm này'} và ghi chú lại từ mới.`,
+      })),
+    };
   }
 
   private async checkAndUnlockChapterIfRetestPassed(userId: string, courseId: string, passedModuleOrder: number) {
@@ -508,5 +770,150 @@ export class AssessmentProgressService {
 
       this.logger.log(`🎉 [Retest Passed] Học viên [${userId}] thi đạt chương [${passedModuleOrder}] -> Đã mở khóa chương [${lockedOrder}] và reset vi phạm về 0/5.`);
     }
+  }
+
+  async getCourseAttemptDetail(userId: string, attemptId: string) {
+    let targetCourseId = '';
+    let targetModuleId = '';
+    let testType = '';
+    let attemptRecord: TestAttemptRecord | FinalTestAttemptRecord | null = null;
+
+    const modProg = await this.moduleProgressModel.findOne({
+      user_id: userId,
+      'attempts.attempt_id': attemptId,
+    });
+
+    if (modProg && Array.isArray(modProg.attempts)) {
+      const found = modProg.attempts.find((a) => a.attempt_id === attemptId);
+      if (found) {
+        targetCourseId = modProg.course_id;
+        targetModuleId = modProg.module_id;
+        testType = String(found.test_type || 'challenge');
+        attemptRecord = found;
+      }
+    }
+
+    if (!attemptRecord) {
+      const courseProg = await this.courseProgressModel.findOne({
+        user_id: userId,
+        'final_test_attempts.attempt_id': attemptId,
+      });
+      if (courseProg && Array.isArray(courseProg.final_test_attempts)) {
+        const found = courseProg.final_test_attempts.find((f) => f.attempt_id === attemptId);
+        if (found) {
+          targetCourseId = courseProg.course_id;
+          testType = 'final-test';
+          attemptRecord = found;
+        }
+      }
+    }
+
+    if (!attemptRecord) {
+      throw new NotFoundException(`Không tìm thấy dữ liệu lần thi: ${attemptId}`);
+    }
+
+    const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId, false);
+    const allModules = (curriculum?.curriculum || curriculum?.modules || []) as Array<Record<string, unknown>>;
+    const targetMod = allModules.find(
+      (m) => String(m._id) === String(targetModuleId) || String(m.id) === String(targetModuleId)
+    );
+
+    let rawQuestions: Array<Record<string, unknown>> = [];
+    if (testType === 'challenge') {
+      rawQuestions = (targetMod?.challenge_questions || []) as Array<Record<string, unknown>>;
+    } else if (testType === 'post-mini') {
+      rawQuestions = (targetMod?.post_mini_questions || []) as Array<Record<string, unknown>>;
+    } else if (testType === 'final-test') {
+      rawQuestions = ((curriculum as Record<string, unknown>)?.final_test_questions ||
+        ((curriculum as Record<string, unknown>)?.course as Record<string, unknown>)?.final_test_questions ||
+        []) as Array<Record<string, unknown>>;
+    }
+
+    const savedGraded = Array.isArray(attemptRecord.graded_questions)
+      ? attemptRecord.graded_questions
+      : [];
+    const savedAnswers = Array.isArray(attemptRecord.answers)
+      ? attemptRecord.answers
+      : [];
+
+    const questions = rawQuestions.map((q, idx) => {
+      const options = Array.isArray(q.options) ? (q.options as string[]) : [];
+      const qCorrect = String(q.correct_answer || '').trim();
+      const qCorrectUpper = qCorrect.toUpperCase();
+
+      let correctIndex = -1;
+      if (qCorrectUpper === 'A') correctIndex = 0;
+      else if (qCorrectUpper === 'B') correctIndex = 1;
+      else if (qCorrectUpper === 'C') correctIndex = 2;
+      else if (qCorrectUpper === 'D') correctIndex = 3;
+      else {
+        const parsed = parseInt(qCorrect, 10);
+        if (!isNaN(parsed) && parsed >= 0 && parsed < options.length) {
+          correctIndex = parsed;
+        } else {
+          const matchIdx = options.findIndex((opt) => opt.trim().toLowerCase() === qCorrect.toLowerCase());
+          if (matchIdx !== -1) {
+            correctIndex = matchIdx;
+          }
+        }
+      }
+
+      const graded = savedGraded.find(
+        (g) => Number(g.question_index) === idx || (g.question_id && String(g.question_id) === String(q._id || q.id))
+      );
+      const answer = savedAnswers.find(
+        (a) => Number(a.question_index) === idx || (a.question_id && String(a.question_id) === String(q._id || q.id))
+      );
+
+      let isCorrect: boolean | undefined = undefined;
+      let selectedIndex: number | undefined = undefined;
+      let selectedOption: string | undefined = undefined;
+
+      if (graded) {
+        isCorrect = Boolean(graded.is_correct);
+        selectedIndex = typeof graded.selected_index === 'number' ? graded.selected_index : undefined;
+        selectedOption = typeof graded.selected_option === 'string' ? graded.selected_option : undefined;
+        if (typeof graded.correct_index === 'number' && graded.correct_index >= 0) {
+          correctIndex = graded.correct_index;
+        }
+      } else if (answer) {
+        selectedIndex = typeof answer.selected_index === 'number' ? answer.selected_index : undefined;
+        selectedOption = typeof answer.selected_option === 'string' ? answer.selected_option : undefined;
+        if (selectedIndex !== undefined && selectedIndex === correctIndex) {
+          isCorrect = true;
+        } else if (selectedOption && selectedOption.toLowerCase() === qCorrect.toLowerCase()) {
+          isCorrect = true;
+        } else {
+          isCorrect = false;
+        }
+      }
+
+      return {
+        question_number: idx + 1,
+        question_text: String(q.question_text || `Câu hỏi ${idx + 1}`),
+        options,
+        correct_answer: qCorrect,
+        correct_index: correctIndex,
+        selected_index: selectedIndex,
+        selected_option: selectedOption,
+        is_correct: isCorrect,
+        explanation: String(q.explanation || ''),
+        media_url: typeof q.media_url === 'string' ? q.media_url : undefined,
+        image_url: typeof q.image_url === 'string' ? q.image_url : undefined,
+      };
+    });
+
+    return {
+      attempt_id: attemptId,
+      test_type: testType,
+      course_id: targetCourseId,
+      module_id: targetModuleId,
+      score: attemptRecord.score,
+      correct_count: attemptRecord.correct_count,
+      total_questions: attemptRecord.total_questions,
+      is_passed: attemptRecord.is_passed,
+      submitted_at: attemptRecord.submitted_at,
+      questions,
+    };
   }
 }

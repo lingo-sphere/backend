@@ -23,6 +23,14 @@ export class CreateCourseDto {
   @IsOptional()
   thumbnail_url?: string;
 
+  @IsString({ message: 'URL tài liệu tổng quan khóa học phải là chuỗi ký tự' })
+  @IsOptional()
+  document_url?: string;
+
+  @IsString({ message: 'Tên tài liệu tổng quan khóa học phải là chuỗi ký tự' })
+  @IsOptional()
+  document_name?: string;
+
   @IsInt({ message: 'Điểm mục tiêu phải là số nguyên' })
   @Min(0, { message: 'Điểm mục tiêu tối thiểu là 0' })
   @Max(990, { message: 'Điểm mục tiêu tối đa là 990' })

@@ -50,6 +50,28 @@ export class PracticeSetService {
     return this.setModel.find(filter).sort({ created_at: -1 }).exec();
   }
 
+  private sanitizePracticeQuestion(q: unknown) {
+    const qObj = (q && typeof (q as { toObject?: () => Record<string, unknown> }).toObject === 'function')
+      ? (q as { toObject: () => Record<string, unknown> }).toObject()
+      : { ...(q as Record<string, unknown>) };
+
+    if (qObj.question_data && typeof qObj.question_data === 'object') {
+      const qData = { ...(qObj.question_data as Record<string, unknown>) };
+      delete qData.correct_answer;
+      if (Array.isArray(qData.options)) {
+        qData.options = qData.options.map((opt: unknown) => {
+          if (opt && typeof opt === 'object') {
+            const { is_correct, ...safeOpt } = opt as Record<string, unknown>;
+            return safeOpt;
+          }
+          return opt;
+        });
+      }
+      qObj.question_data = qData;
+    }
+    return qObj;
+  }
+
   @ValidateObjectId()
   async getPracticeSetById(id: string) {
     const [set, questions] = await Promise.all([
@@ -57,7 +79,8 @@ export class PracticeSetService {
       this.questionModel.find({ set_id: id, status: 'PUBLISHED' }).exec(),
     ]);
     if (!set) throw new NotFoundException(`Không tìm thấy bộ luyện tập ${id}`);
-    return { ...set.toObject(), questions };
+    const sanitizedQuestions = questions.map((q) => this.sanitizePracticeQuestion(q));
+    return { ...set.toObject(), questions: sanitizedQuestions };
   }
 
   async createPracticeQuestion(dto: CreatePracticeQuestionDto, creatorId?: string) {
@@ -94,7 +117,8 @@ export class PracticeSetService {
 
   @ValidateObjectId()
   async getQuestionsBySetId(setId: string) {
-    return this.questionModel.find({ set_id: setId, status: 'PUBLISHED' }).exec();
+    const questions = await this.questionModel.find({ set_id: setId, status: 'PUBLISHED' }).exec();
+    return questions.map((q) => this.sanitizePracticeQuestion(q));
   }
 
   async startPracticeSession(userId: string, dto: StartPracticeSessionDto) {

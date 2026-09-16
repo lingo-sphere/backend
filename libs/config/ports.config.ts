@@ -1,7 +1,4 @@
-/**
- * @file ports.config.ts
- * @description Cấu hình cổng dịch vụ và môi trường cho các microservices
- */
+// Cấu hình cổng dịch vụ và môi trường cho các microservices.
 
 import { ConfigService } from '@nestjs/config';
 
@@ -65,6 +62,10 @@ export const USER_SERVICE_CONFIG = () => ({
     name: 'user-service',
     port: parseInt(process.env.USER_SERVICE_PORT, 10),
     host: process.env.USER_SERVICE_HOST,
+  },
+  course: {
+    host: process.env.COURSE_SERVICE_HOST,
+    port: parseInt(process.env.COURSE_SERVICE_PORT, 10),
   },
   mongo: {
     uri: process.env.MONGODB_URI_USER,
@@ -153,6 +154,10 @@ export const EXAM_SERVICE_CONFIG = () => ({
     name: 'exam-service',
     port: parseInt(process.env.EXAM_SERVICE_PORT, 10),
     host: process.env.EXAM_SERVICE_HOST,
+  },
+  whisper: {
+    port: parseInt(process.env.WHISPER_PORT, 10),
+    url: process.env.WHISPER_URL,
   },
   mongo: {
     uri: process.env.MONGODB_URI_EXAM,
@@ -419,6 +424,9 @@ export const API_GATEWAY_CONFIG = () => ({
     vocabUri: process.env.MONGODB_URI_VOCABULARY,
     examUri: process.env.MONGODB_URI_EXAM,
     practiceUri: process.env.MONGODB_URI_PRACTICE,
+  },
+  r2: {
+    publicUrl: process.env.R2_PUBLIC_URL,
   },
 });
 

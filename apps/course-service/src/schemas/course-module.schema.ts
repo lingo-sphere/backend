@@ -60,6 +60,12 @@ export class CourseModule {
   is_free_preview: boolean;
 
   @Prop({ required: false })
+  theory_file_url?: string;
+
+  @Prop({ required: false })
+  theory_file_name?: string;
+
+  @Prop({ required: false })
   challenge_test_exam_id?: string;
 
   @Prop({ default: 80 })

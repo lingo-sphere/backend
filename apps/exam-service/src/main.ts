@@ -6,17 +6,22 @@
 import { NestFactory } from '@nestjs/core';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { json, urlencoded } from 'express';
 import { ExamServiceModule } from '@apps/exam-service/src/exam-service.module';
 import { EXAM_SERVICE_ENV, validateEnv } from '@libs/config/src/env.validator';
 import { AllExceptionsFilter, fixDnsForAtlas } from '@libs/common/src';
 
 // Fix DNS for MongoDB Atlas SRV connections
-fixDnsForAtlas();
+if (typeof fixDnsForAtlas === 'function') {
+  fixDnsForAtlas();
+}
 
 async function bootstrap() {
   validateEnv(EXAM_SERVICE_ENV);
 
   const app = await NestFactory.create(ExamServiceModule);
+  app.use(json({ limit: '50mb' }));
+  app.use(urlencoded({ limit: '50mb', extended: true }));
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

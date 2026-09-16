@@ -3,10 +3,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectModel } from '@nestjs/mongoose';
-import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
-import { firstValueFrom } from 'rxjs';
 import { OutboxService } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 import {
   UserCourseProgress,
   UserCourseProgressModel,
@@ -28,7 +27,7 @@ export class StudyReminderScheduler {
     private readonly moduleProgressModel: UserModuleProgressModel,
     private readonly outboxService: OutboxService,
     private readonly configService: ConfigService,
-    private readonly httpService: HttpService,
+    private readonly discoveryClientService: DiscoveryClientService,
   ) {}
 
   @Cron('*/1 * * * *', { name: 'course-study-reminder-cron' })
@@ -301,32 +300,45 @@ export class StudyReminderScheduler {
     }
   }
 
-  private async getUserProfileInfo(userId: string) {
+  private async getUserProfileInfo(userId: string): Promise<{ email?: string; full_name?: string }> {
     try {
-      const userHost = this.configService.get('USER_SERVICE_HOST');
-      const userPort = this.configService.get('USER_SERVICE_PORT');
-      const res = await firstValueFrom(
-        this.httpService.get(`http://${userHost}:${userPort}/users/profile/${userId}`, { timeout: 2000 })
+      interface UserProfileResponse {
+        profile: {
+          email?: string;
+          full_name?: string;
+        };
+      }
+      const res = await this.discoveryClientService.callService<UserProfileResponse>(
+        'user-service',
+        `/users/profile/${userId}`,
+        { timeout: 2000 },
       );
-      const profile = res?.data?.data || res?.data;
+      if (!res) {
+        return { email: undefined, full_name: undefined };
+      }
       return {
-        email: profile?.email as string | undefined,
-        full_name: profile?.full_name as string | undefined,
+        email: res.profile.email,
+        full_name: res.profile.full_name,
       };
     } catch {
       return { email: undefined, full_name: undefined };
     }
   }
 
-  private async getCourseTitle(courseId: string) {
+  private async getCourseTitle(courseId: string): Promise<string> {
     try {
-      const courseHost = this.configService.get('COURSE_SERVICE_HOST');
-      const coursePort = this.configService.get('COURSE_SERVICE_PORT');
-      const res = await firstValueFrom(
-        this.httpService.get(`http://${courseHost}:${coursePort}/courses/${courseId}`, { timeout: 2000 })
+      interface CourseResponse {
+        title: string;
+      }
+      const res = await this.discoveryClientService.callService<CourseResponse>(
+        'course-service',
+        `/courses/${courseId}`,
+        { timeout: 2000 },
       );
-      const course = res?.data?.data || res?.data;
-      return (course?.title || 'Khóa học') as string;
+      if (!res) {
+        return 'Khóa học';
+      }
+      return res.title;
     } catch {
       return 'Khóa học';
     }

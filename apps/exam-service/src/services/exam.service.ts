@@ -3,7 +3,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
-import { ToeicExam, ToeicExamModel } from '@apps/exam-service/src/schemas/toeic-exam.schema';
+import { ExamType, ToeicExam, ToeicExamModel } from '@apps/exam-service/src/schemas/toeic-exam.schema';
 import { ToeicPart, ToeicPartModel } from '@apps/exam-service/src/schemas/toeic-part.schema';
 import { ToeicExamQuestion, ToeicExamQuestionModel } from '@apps/exam-service/src/schemas/toeic-exam-question.schema';
 import { AttemptStatus, ExamAttempt, ExamAttemptModel } from '@apps/exam-service/src/schemas/exam-attempt.schema';
@@ -48,8 +48,11 @@ export class ExamService {
       ? dto.questions.length
       : (dto.total_questions || 30);
 
+    const examType = dto.exam_type || dto.type || (dto.is_system_placement ? ExamType.DIAGNOSTIC_TEST : ExamType.FULL_TEST);
+
     return this.examModel.create({
       ...dto,
+      exam_type: examType,
       code,
       total_questions: totalQuestions,
       is_published: isPublished,
@@ -133,32 +136,14 @@ export class ExamService {
         filter.$or = [{ skills_enabled: 'LR' }, { placement_type: '2SKILLS' }];
       }
 
-      let exam = await this.examModel
+      const exam = await this.examModel
         .findOne({
           ...filter,
           'questions.0': { $exists: true },
         })
         .sort({ updated_at: -1, created_at: -1 });
 
-      if (!exam) {
-        exam = await this.examModel
-          .findOne({
-            is_system_placement: true,
-            'questions.0': { $exists: true },
-          })
-          .sort({ updated_at: -1, created_at: -1 });
-      }
-
-      if (!exam) {
-        exam = await this.examModel
-          .findOne({
-            is_published: true,
-            'questions.0': { $exists: true },
-          })
-          .sort({ updated_at: -1, created_at: -1 });
-      }
-
-      if (exam) return exam;
+      return exam;
     }
 
     if (Types.ObjectId.isValid(id)) {
@@ -210,8 +195,10 @@ export class ExamService {
       throw new NotFoundException(`Không tìm thấy đề thi: ${id}`);
     }
 
-    await this.redisService.del(`exam:structure:${id}`);
-    await this.redisService.del(`exam:structure:${String(current._id)}`);
+    await this.redisService.del(`exam:structure:sanitized:${id}`);
+    await this.redisService.del(`exam:structure:full:${id}`);
+    await this.redisService.del(`exam:structure:sanitized:${String(current._id)}`);
+    await this.redisService.del(`exam:structure:full:${String(current._id)}`);
 
     return updated;
   }
@@ -222,13 +209,15 @@ export class ExamService {
       throw new NotFoundException(`Không tìm thấy đề thi: ${id}`);
     }
     await this.examModel.findByIdAndDelete(current._id);
-    await this.redisService.del(`exam:structure:${id}`);
-    await this.redisService.del(`exam:structure:${String(current._id)}`);
+    await this.redisService.del(`exam:structure:sanitized:${id}`);
+    await this.redisService.del(`exam:structure:full:${id}`);
+    await this.redisService.del(`exam:structure:sanitized:${String(current._id)}`);
+    await this.redisService.del(`exam:structure:full:${String(current._id)}`);
     return { message: 'Đã xóa đề thi thành công' };
   }
 
-  async getExamStructure(examId: string) {
-    const cacheKey = `exam:structure:${examId}`;
+  async getExamStructure(examId: string, sanitize = true) {
+    const cacheKey = `exam:structure:${sanitize ? 'sanitized:' : 'full:'}${examId}`;
     const cached = await this.redisService.get<Record<string, unknown>>(cacheKey);
     if (cached) return cached;
 
@@ -259,18 +248,39 @@ export class ExamService {
         name_vi: part.name_vi,
         section: part.section,
         total_questions: questionsInPart.length,
-        questions: questionsInPart.map((eq) => ({
-          exam_question_id: eq._id,
-          question_number: eq.question_number,
-          order_index: eq.order_index,
-          group_index: eq.group_index,
-          question: eq.question_id,
-        })),
+        questions: questionsInPart.map((eq) => {
+          let questionData: unknown = eq.question_id;
+          if (sanitize && eq.question_id) {
+            const rawQ = eq.question_id as unknown as { toObject?: () => Record<string, unknown> };
+            const qObj = rawQ && typeof rawQ.toObject === 'function' ? rawQ.toObject() : (rawQ as unknown as Record<string, unknown>);
+            const { correct_option, explanation_en, explanation_vi, ...safeQuestion } = qObj;
+            questionData = safeQuestion;
+          }
+          return {
+            exam_question_id: eq._id,
+            question_number: eq.question_number,
+            order_index: eq.order_index,
+            group_index: eq.group_index,
+            question: questionData,
+          };
+        }),
       };
     });
 
+    const rawExamObj = exam ? (typeof (exam as { toObject?: () => Record<string, unknown> }).toObject === 'function' ? (exam as { toObject: () => Record<string, unknown> }).toObject() : exam) : null;
+    const sanitizedExam = rawExamObj ? { ...rawExamObj } : null;
+    if (sanitizedExam && sanitize && Array.isArray(sanitizedExam.questions)) {
+      sanitizedExam.questions = sanitizedExam.questions.map((rawQ: unknown) => {
+        const q = (rawQ && typeof (rawQ as { toObject?: () => Record<string, unknown> }).toObject === 'function')
+          ? (rawQ as { toObject: () => Record<string, unknown> }).toObject()
+          : (rawQ as Record<string, unknown>);
+        const { correct_option, correct_answer, explanation, explanation_en, explanation_vi, ...safeQ } = q || {};
+        return safeQ;
+      });
+    }
+
     const result = {
-      exam,
+      exam: sanitizedExam,
       total_questions: examQuestions.length,
       parts: structuredParts,
     };

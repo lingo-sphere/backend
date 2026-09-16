@@ -1,9 +1,13 @@
-/**
- * @file submit-final-test.dto.ts
- * @description DTO nộp bài kiểm tra tốt nghiệp khóa học (Final Test)
- */
+// DTO nộp kết quả bài kiểm tra tốt nghiệp khóa học Final Test.
 
-import { IsArray, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
+import { IsArray, IsInt, IsOptional, IsString, Min } from 'class-validator';
+
+export interface SubmittedFinalTestAnswerItem {
+  question_index?: number;
+  question_id?: string;
+  selected_option?: string;
+  selected_index?: number;
+}
 
 export class SubmitFinalTestDto {
   @IsString({ message: 'ID lượt làm bài thi Final test phải là chuỗi' })
@@ -12,8 +16,8 @@ export class SubmitFinalTestDto {
 
   @IsInt({ message: 'Điểm số đạt được phải là số nguyên' })
   @Min(0, { message: 'Điểm số tối thiểu là 0' })
-  @IsNotEmpty({ message: 'Điểm số không được để trống' })
-  score: number;
+  @IsOptional()
+  score?: number;
 
   @IsInt()
   @IsOptional()
@@ -23,13 +27,7 @@ export class SubmitFinalTestDto {
   @IsOptional()
   total_questions?: number;
 
-  @IsArray({ message: 'Danh sách chi tiết câu làm phải là Array' })
+  @IsArray({ message: 'Danh sách đáp án phải là mảng' })
   @IsOptional()
-  answers?: Array<{
-    question_id: string;
-    question_text?: string;
-    user_answer: string;
-    correct_answer: string;
-    is_correct: boolean;
-  }>;
+  answers?: SubmittedFinalTestAnswerItem[];
 }
