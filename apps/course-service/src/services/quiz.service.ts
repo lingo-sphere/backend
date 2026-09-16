@@ -45,7 +45,17 @@ export class QuizService {
       throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
     }
 
-    return this.questionModel.find({ lesson_id: lessonId }).sort({ order_index: 1 }).exec();
+    const questions = await this.questionModel.find({ lesson_id: lessonId }).sort({ order_index: 1 }).lean().exec();
+    return questions.map((q) => ({
+      _id: q._id,
+      lesson_id: q.lesson_id,
+      question_type: q.question_type,
+      audio_url: q.audio_url,
+      image_url: q.image_url,
+      prompt: q.prompt,
+      options: q.options,
+      order_index: q.order_index,
+    }));
   }
 
   @ValidateObjectId()
@@ -91,11 +101,11 @@ export class QuizService {
 
     let correctCount = 0;
     const answerMap = new Map<string, string>();
-    answers.forEach((ans) => answerMap.set(ans.question_id, ans.selected_option.trim().toUpperCase()));
+    answers.forEach((ans) => answerMap.set(ans.question_id, (ans.selected_option ?? '').trim()));
 
     const results = questions.map((q) => {
       const selected = answerMap.get(q._id.toString());
-      const isCorrect = selected === q.correct_option.toUpperCase();
+      const isCorrect = Boolean(selected && q.correct_option && selected.toUpperCase() === q.correct_option.toUpperCase());
       if (isCorrect) correctCount += 1;
 
       return {
@@ -130,6 +140,7 @@ export class QuizService {
 
     if (isCompleted) {
       await this.outboxService.createEvent('user_queue', 'LESSON_COMPLETED', eventPayload);
+      await this.outboxService.createEvent('progress_queue', 'LESSON_COMPLETED', eventPayload);
     }
 
     return {

@@ -15,6 +15,7 @@ export interface IUser {
   _id: string;
   user_id: string;
   email: string;
+  name?: string;
   role: UserRole | string;
 }
 

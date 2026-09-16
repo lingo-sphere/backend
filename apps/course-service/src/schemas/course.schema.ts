@@ -47,6 +47,12 @@ export class Course {
   thumbnail_url: string;
 
   @Prop({ required: false })
+  document_url?: string;
+
+  @Prop({ required: false })
+  document_name?: string;
+
+  @Prop({ required: false })
   target_score: number;
 
   @Prop({ required: true, enum: CourseCategory, index: true })

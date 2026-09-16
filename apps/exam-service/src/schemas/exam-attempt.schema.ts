@@ -101,6 +101,18 @@ export class ExamAttempt {
   @Prop({ default: 0 })
   improvement_vs_previous: number;
 
+  @Prop({ required: false })
+  teacher_feedback?: string;
+
+  @Prop({ default: false })
+  is_score_manually_edited?: boolean;
+
+  @Prop({ required: false })
+  score_edited_by?: string;
+
+  @Prop({ required: false })
+  score_edited_at?: Date;
+
   @Prop({ default: false })
   isDeleted?: boolean;
 

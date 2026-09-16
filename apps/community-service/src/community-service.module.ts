@@ -3,7 +3,6 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { JwtModule } from '@nestjs/jwt';
-import { HttpModule } from '@nestjs/axios';
 import { CommunityServiceController } from '@apps/community-service/src/community-service.controller';
 import { ChatRoom, ChatRoomSchema } from '@apps/community-service/src/schemas/chat-room.schema';
 import { ChatMessage, ChatMessageSchema } from '@apps/community-service/src/schemas/chat-message.schema';
@@ -22,10 +21,6 @@ import { RedisModule } from '@libs/common/src';
     ConfigModule.forRoot({
       ...configOptions,
       load: [COMMUNITY_SERVICE_CONFIG],
-    }),
-    HttpModule.register({
-      timeout: 5000,
-      maxRedirects: 3,
     }),
     MongooseModule.forRootAsync({
       imports: [ConfigModule],

@@ -21,5 +21,7 @@ export * from '@libs/common/src/logger/better-stack.service';
 export * from '@libs/common/src/logger/better-stack.module';
 export * from '@libs/common/src/utils/pagination.util';
 export * from '@libs/common/src/utils/r2-storage.util';
+export * from '@libs/common/src/utils/tts.util';
+export * from '@libs/common/src/utils/dns-fix';
 export * from '@libs/common/src/idempotency/idempotency.service';
 export * from '@libs/common/src/idempotency/idempotency.module';

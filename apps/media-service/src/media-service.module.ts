@@ -14,7 +14,9 @@ import { VideoTranscoderService } from '@apps/media-service/src/video-transcoder
 import { configOptions } from '@libs/config/configuration';
 import { MEDIA_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { RedisModule } from '@libs/common/src';
+import { RedisModule, RabbitMQModule } from '@libs/common/src';
+import { VocabularyAudioService } from '@apps/media-service/src/services/vocabulary-audio.service';
+import { VocabularyAudioConsumer } from '@apps/media-service/src/services/vocabulary-audio.consumer';
 
 import { MediaFile, MediaFileSchema } from '@apps/media-service/src/schemas/media-file.schema';
 import { MediaCollection, MediaCollectionSchema } from '@apps/media-service/src/schemas/media-collection.schema';
@@ -60,6 +62,7 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
     ]),
     ScheduleModule.forRoot(),
     RedisModule,
+    RabbitMQModule,
   ],
   controllers: [MediaServiceController],
   providers: [
@@ -69,6 +72,8 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
     MediaPronunciationService,
     MediaCollectionService,
     VideoTranscoderService,
+    VocabularyAudioService,
+    VocabularyAudioConsumer,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'media'),
@@ -82,6 +87,7 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
     MediaPronunciationService,
     MediaCollectionService,
     VideoTranscoderService,
+    VocabularyAudioService,
   ],
 })
 export class MediaServiceModule {}

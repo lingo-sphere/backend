@@ -238,6 +238,7 @@ export const API_GATEWAY_ENV: ServiceEnvConfig = {
     { name: 'BETTERSTACK_INGEST_HOST', required: false, description: 'Better Stack ingestion host' },
     { name: 'CORS_ORIGINS', required: false, description: 'Allowed CORS origins' },
     { name: 'API_GATEWAY_URL', required: false, description: 'API Gateway public URL' },
+    { name: 'R2_PUBLIC_URL', required: true, description: 'Cloudflare R2 Public URL' },
   ],
 };
 

@@ -1,20 +1,21 @@
 /**
  * @file ipa-symbol.dto.ts
- * @description DTO quản lý bảng ký hiệu ngữ âm quốc tế IPA và âm mẫu
+ * @description DTO quản lý bảng ký hiệu ngữ âm quốc tế IPA
  */
 
-import { IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
-import { IpaSymbolType } from '@apps/vocabulary-service/src/schemas/ipa-symbol.schema';
+import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
-export class CreateIpaSymbolDto {
+export class UploadIpaAudioDto {
   @IsNotEmpty()
   @IsString()
-  symbol: string;
+  symbol_id: string;
 
   @IsNotEmpty()
-  @IsEnum(IpaSymbolType)
-  symbol_type: string;
+  @IsString()
+  audio_type: 'symbol' | 'example';
+}
 
+export class UpdateIpaSymbolDto {
   @IsOptional()
   @IsString()
   description_en?: string;
@@ -23,19 +24,47 @@ export class CreateIpaSymbolDto {
   @IsString()
   description_vi?: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  example_word: string;
+  example_word?: string;
 
-  @IsNotEmpty()
+  @IsOptional()
   @IsString()
-  example_word_ipa: string;
+  example_word_ipa?: string;
 
+  // Direct R2 path
   @IsOptional()
   @IsString()
   audio_url?: string;
 
+  // Direct R2 path cho example word
   @IsOptional()
   @IsString()
   example_audio_url?: string;
+
+  @IsOptional()
+  @IsString()
+  cefr_min_level?: string;
+
+  @IsOptional()
+  @IsString()
+  status?: string;
+}
+
+/**
+ * Response DTO - trả về trực tiếp audio URLs (direct R2)
+ */
+export class IpaSymbolResponseDto {
+  id: string;
+  symbol: string;
+  symbol_type: string;
+  description_en?: string;
+  description_vi?: string;
+  example_word: string;
+  example_word_ipa: string;
+  audio_url?: string;
+  example_audio_url?: string;
+  related_symbols: string[];
+  cefr_min_level?: string;
+  status: string;
 }

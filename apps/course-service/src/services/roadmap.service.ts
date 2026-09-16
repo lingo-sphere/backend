@@ -29,7 +29,7 @@ export class RoadmapService {
     let slug = baseSlug;
     let counter = 1;
 
-    while (await this.roadmapModel.findOne({ slug })) {
+    while (await this.roadmapModel.collection.findOne({ slug })) {
       slug = `${baseSlug}-${counter}`;
       counter++;
     }

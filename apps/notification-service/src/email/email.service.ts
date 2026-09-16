@@ -202,4 +202,34 @@ export class EmailService {
       },
     });
   }
+
+  async sendExamScoreUpdatedEmail(params: {
+    email: string;
+    fullName: string;
+    examTitle: string;
+    totalScore: number;
+    listeningScore: number;
+    readingScore: number;
+    teacherFeedback?: string;
+    attemptId: string;
+    appUrl?: string;
+  }): Promise<boolean> {
+    return this.sendMail({
+      to: params.email,
+      subject: `📊 [LingoSphere] Điểm bài thi TOEIC của bạn đã được cập nhật bởi Giảng viên`,
+      templateName: 'exam-score-updated',
+      context: {
+        email: params.email,
+        full_name: params.fullName || 'Học viên',
+        exam_title: params.examTitle || 'Đề thi TOEIC',
+        total_scaled_score: params.totalScore,
+        listening_scaled_score: params.listeningScore,
+        reading_scaled_score: params.readingScore,
+        teacher_feedback: params.teacherFeedback || '',
+        app_url:
+          params.appUrl ||
+          `${this.configService.getOrThrow<string>('frontendUrl').replace(/\/+$/, '')}/exam-history/${params.attemptId}`,
+      },
+    });
+  }
 }

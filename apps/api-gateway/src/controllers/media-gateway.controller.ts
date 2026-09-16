@@ -20,50 +20,28 @@ import { Request, Response } from 'express';
 import * as http from 'http';
 import * as https from 'https';
 import { IncomingHttpHeaders } from 'http';
+import { ConfigService } from '@nestjs/config';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
+import { Public, ResponseMessage, User, IUser, Roles, UserRole } from '@libs/common/src';
 
 @Controller('media')
 export class MediaGatewayController {
-  constructor(private readonly apiGatewayService: ApiGatewayService) {}
+  constructor(
+    private readonly apiGatewayService: ApiGatewayService,
+    private readonly configService: ConfigService,
+  ) {}
 
   @Public()
   @Get('stream/*')
   async streamMedia(@Req() req: Request, @Res() res: Response) {
     const params = req.params as Record<string, string | undefined>;
     const storageKey = params['0'] || params['*'] || '';
-    const mediaBaseUrl = await this.apiGatewayService.getServiceUrl('media');
-    const targetUrl = `${mediaBaseUrl}/media/stream/${storageKey}`;
-
-    const proxyHeaders: Record<string, string | string[] | undefined> = {
-      ...req.headers,
-    };
-    delete proxyHeaders.host;
-
-    const client = targetUrl.startsWith('https:') ? https : http;
-    const proxyReq = client.request(
-      targetUrl,
-      {
-        method: 'GET',
-        headers: proxyHeaders,
-      },
-      (proxyRes) => {
-        const responseHeaders = {
-          ...proxyRes.headers,
-          'access-control-allow-origin': '*',
-          'access-control-allow-methods': 'GET, HEAD, OPTIONS',
-          'access-control-allow-headers': '*',
-        };
-        res.writeHead(proxyRes.statusCode || 200, responseHeaders);
-        proxyRes.pipe(res);
-      },
-    );
-
-    proxyReq.on('error', () => {
-      res.status(502).json({ statusCode: 502, message: 'Bad Gateway - Media Stream Error' });
-    });
-
-    req.pipe(proxyReq);
+    const cleanKey = storageKey.replace(/^\/+/, '');
+    const r2PublicUrl = this.configService.getOrThrow<string>('r2.publicUrl').replace(/\/$/, '');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', '*');
+    return res.redirect(302, `${r2PublicUrl}/${cleanKey}`);
   }
 
   @Public()
@@ -101,7 +79,16 @@ export class MediaGatewayController {
   @Post('presigned-url')
   async getPresignedUploadUrl(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     const userIdQuery = user ? `?userId=${user.user_id}` : '';
-    return this.apiGatewayService.forwardRequest('media', 'POST', `/media/presigned-url${userIdQuery}`, body, headers);
+    const enhancedHeaders: Record<string, string | string[] | undefined> = {
+      ...headers,
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+    };
+    const enhancedBody: Record<string, unknown> = {
+      ...body,
+      ...(user?.role === 'ADMIN' ? { media_owner_type: 'SYSTEM' } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('media', 'POST', `/media/presigned-url${userIdQuery}`, enhancedBody, enhancedHeaders);
   }
 
   @ResponseMessage('Xác nhận lưu trữ vĩnh viễn media thành công')
@@ -111,6 +98,7 @@ export class MediaGatewayController {
     return this.apiGatewayService.forwardRequest('media', 'POST', `/media/confirm${userIdQuery}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Dọn dẹp file tạm thành công')
   @Post('cleanup-temp')
   async cleanupTempMedia(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -182,12 +170,14 @@ export class MediaGatewayController {
     return this.apiGatewayService.forwardRequest('media', 'POST', `/media/collections/${id}/files${userIdQuery}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy thông tin dung lượng sử dụng Cloudflare R2 thành công')
   @Get('storage/usage')
   async getMediaStorageUsageDirect(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('media', 'GET', '/media/storage/usage', undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy thông tin dung lượng sử dụng Cloudflare R2 thành công')
   @Get('storage-usage')
   async getMediaStorageUsage(@Headers() headers: IncomingHttpHeaders) {

@@ -1,7 +1,4 @@
-/**
- * @file user-setting.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể user-setting
- */
+// Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể user-setting.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
@@ -18,13 +15,13 @@ export class UserSetting {
   @Prop({ required: true, unique: true, index: true })
   user_id: string;
 
-  @Prop({ default: '20:00' })
-  reminder_time: string;
+  @Prop({ required: false, default: null })
+  reminder_time?: string;
 
-  @Prop({ type: [String], default: ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'] })
+  @Prop({ type: [String], default: [] })
   reminder_days: string[];
 
-  @Prop({ default: true })
+  @Prop({ default: false })
   is_reminder_enabled: boolean;
 
   @Prop({ default: 30 })

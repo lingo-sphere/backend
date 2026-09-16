@@ -3,13 +3,14 @@
  * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ exam-service
  */
 
-import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { ExamServiceService } from '@apps/exam-service/src/exam-service.service';
 import { CreateToeicExamDto } from '@apps/exam-service/src/dto/exam/create-toeic-exam.dto';
 import { UpdateToeicExamDto } from '@apps/exam-service/src/dto/exam/update-toeic-exam.dto';
 import { AddQuestionsToExamDto } from '@apps/exam-service/src/dto/exam/add-questions-to-exam.dto';
 import { StartExamAttemptDto } from '@apps/exam-service/src/dto/attempt/start-exam-attempt.dto';
 import { SubmitExamAttemptDto } from '@apps/exam-service/src/dto/attempt/submit-exam-attempt.dto';
+import { UpdateAttemptScoreDto } from '@apps/exam-service/src/dto/attempt/update-attempt-score.dto';
 import { CreateToeicPartDto } from '@apps/exam-service/src/dto/part/create-toeic-part.dto';
 import { CreateToeicPassageDto } from '@apps/exam-service/src/dto/passage/create-toeic-passage.dto';
 import { CreateToeicQuestionDto } from '@apps/exam-service/src/dto/question/create-toeic-question.dto';
@@ -115,5 +116,60 @@ export class ExamServiceController {
   @Get('attempts/history/:userId')
   async getUserExamHistory(@Param('userId') userId: string) {
     return this.examServiceService.getUserExamHistory(userId);
+  }
+
+  @Get('admin/placement-attempts')
+  async getAdminPlacementAttempts(
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+    @Query('search') search?: string,
+    @Query('minScore') minScore?: number,
+    @Query('maxScore') maxScore?: number,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: 'asc' | 'desc',
+  ) {
+    return this.examServiceService.getAdminPlacementAttempts({
+      page,
+      limit,
+      search,
+      minScore,
+      maxScore,
+      fromDate,
+      toDate,
+      sortBy,
+      sortOrder,
+    });
+  }
+
+  @Get('admin/attempts/:attemptId/result')
+  async getAdminAttemptResult(@Param('attemptId') attemptId: string) {
+    return this.examServiceService.getAdminAttemptResult(attemptId);
+  }
+
+  @Get('admin/users/:userId/attempts')
+  async getAdminUserAttempts(@Param('userId') userId: string) {
+    return this.examServiceService.getAdminUserAttempts(userId);
+  }
+
+  @Put('admin/attempts/:attemptId/score')
+  async updateAdminAttemptScore(
+    @Param('attemptId') attemptId: string,
+    @Body() dto: UpdateAttemptScoreDto,
+    @Headers('x-user-id') adminId?: string,
+    @Headers('x-user-email') adminEmail?: string,
+    @Headers('x-user-name') adminName?: string,
+  ) {
+    return this.examServiceService.updateAdminAttemptScore(attemptId, dto, {
+      user_id: adminId,
+      email: adminEmail,
+      full_name: adminName,
+    });
+  }
+
+  @Post('admin/users/:userId/reset')
+  async resetUserData(@Param('userId') userId: string) {
+    return this.examServiceService.resetUserData(userId);
   }
 }

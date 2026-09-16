@@ -1,7 +1,4 @@
-/**
- * @file create-toeic-exam.dto.ts
- * @description DTO xác thực dữ liệu khi tạo đề thi TOEIC mới
- */
+// DTO xác thực dữ liệu khi tạo đề thi TOEIC mới.
 
 import { IsBoolean, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
 import { ExamType } from '@apps/exam-service/src/schemas/toeic-exam.schema';
@@ -11,9 +8,13 @@ export class CreateToeicExamDto {
   @IsString()
   title: string;
 
-  @IsNotEmpty({ message: 'Mã đề thi (code) không được để trống' })
+  @IsOptional()
   @IsString()
-  code: string;
+  code?: string;
+
+  @IsOptional()
+  @IsString()
+  type?: string;
 
   @IsOptional()
   @IsString()

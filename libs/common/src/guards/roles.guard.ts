@@ -2,9 +2,7 @@
 
 import { Injectable, CanActivate, ExecutionContext, ForbiddenException, Logger, Optional } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
-import { firstValueFrom } from 'rxjs';
 import { IS_PUBLIC_KEY, ROLES_KEY, UserRole } from '@libs/common/src/decorators/customize.decorator';
 import { RedisService } from '@libs/common/src/redis/redis.service';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -24,17 +22,20 @@ const PERMITTED_PREFIXES = [
   '/notifications',
   '/practice',
   '/vocabulary',
-  '/exams',
+  '/exams/attempts',
+  '/exams/profile/my',
   '/courses/cart',
   '/courses/wishlist',
-  '/courses/lessons',
-  '/courses/questions',
   '/courses/learning-progress',
   '/courses/recommendations',
   '/users/settings',
   '/users/profile',
   '/users/gamification',
   '/users/subscriptions',
+  '/community/eligibility',
+  '/community/room',
+  '/community/messages',
+  '/media',
 ];
 
 const PERMITTED_SUBPATHS = [
@@ -44,10 +45,26 @@ const PERMITTED_SUBPATHS = [
   '/enroll',
   '/complete',
   '/quiz/submit',
+  '/start',
 ];
 
-function isPermittedByDefault(path?: string): boolean {
+const RESTRICTED_SUBPATHS = [
+  '/teacher',
+  '/simulate',
+  '/admin',
+];
+
+function isPermittedByDefault(path?: string, method?: string): boolean {
   if (!path) return false;
+  if (RESTRICTED_SUBPATHS.some((sub) => path.includes(sub))) {
+    return false;
+  }
+  if (path.startsWith('/courses/lessons') && method && method !== 'GET') {
+    return false;
+  }
+  if (path.startsWith('/courses/questions') && method && method !== 'GET') {
+    return false;
+  }
   return (
     PERMITTED_PREFIXES.some((prefix) => path.startsWith(prefix)) ||
     PERMITTED_SUBPATHS.some((sub) => path.includes(sub))
@@ -61,7 +78,6 @@ export class RolesGuard implements CanActivate {
   constructor(
     private reflector: Reflector,
     @Optional() private redisService?: RedisService,
-    @Optional() private httpService?: HttpService,
     @Optional() private configService?: ConfigService,
     @Optional() private discoveryClientService?: DiscoveryClientService,
   ) {}
@@ -107,14 +123,14 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
-    if (this.redisService && this.httpService && (this.configService || this.discoveryClientService)) {
+    if (this.redisService && this.discoveryClientService) {
       const roleKey = (user.role || user.role_id || '').toUpperCase();
       if (roleKey) {
         const targetMethod = request.method.toUpperCase();
         const targetRoutePath = request.route?.path;
         const targetPath = request.path || targetRoutePath;
 
-        if (isPermittedByDefault(targetPath)) {
+        if (isPermittedByDefault(targetPath, targetMethod)) {
           return true;
         }
 
@@ -130,32 +146,17 @@ export class RolesGuard implements CanActivate {
           }
         } else {
           try {
-            let authBaseUrl = '';
-
             if (this.discoveryClientService) {
-              const discovered = await this.discoveryClientService.resolveService('auth-service');
-              if (discovered && discovered.host && discovered.port) {
-                const host = discovered.host === '0.0.0.0' ? '127.0.0.1' : discovered.host;
-                authBaseUrl = `http://${host}:${discovered.port}`;
-              }
-            }
-
-            if (!authBaseUrl && this.configService) {
-              const rawAuthHost = this.configService.get<string>('auth.host');
-              const authPort = this.configService.get<number>('auth.port');
-              if (rawAuthHost && authPort) {
-                const authHost = rawAuthHost === '0.0.0.0' ? '127.0.0.1' : rawAuthHost;
-                authBaseUrl = `http://${authHost}:${authPort}`;
-              }
-            }
-
-            if (authBaseUrl) {
-              const res = await firstValueFrom(
-                this.httpService.get<RolePermissionItem[]>(
-                  `${authBaseUrl}/auth/roles/${encodeURIComponent(roleKey)}/permissions`,
-                ),
+              const res = await this.discoveryClientService.callService<RolePermissionItem[]>(
+                'auth-service',
+                `/auth/roles/${encodeURIComponent(roleKey)}/permissions`,
+                { timeout: 3000 },
               );
-              permissions = Array.isArray(res.data) ? res.data : [];
+              if (res) {
+                permissions = res;
+              }
+            }
+            if (permissions.length > 0) {
               await this.redisService.set(cacheKey, JSON.stringify(permissions), 3600);
             }
           } catch (err) {

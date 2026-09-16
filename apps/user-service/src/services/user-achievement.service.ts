@@ -136,4 +136,12 @@ export class UserAchievementService {
       reward_gems: ach.gem_reward,
     };
   }
+
+  async resetUserAchievements(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+    await this.userAchievementModel.deleteMany({ user_id: userId }).exec();
+    return { success: true };
+  }
 }

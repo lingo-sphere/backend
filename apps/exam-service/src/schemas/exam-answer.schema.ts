@@ -51,6 +51,22 @@ export class ExamAnswer {
   @Prop({ default: false })
   flagged_for_review: boolean;
 
+  @Prop({ required: false })
+  whisper_transcript?: string;
+
+  @Prop({ required: false })
+  ai_score?: number;
+
+  @Prop({ required: false, type: MongooseSchema.Types.Mixed })
+  ai_feedback?: {
+    pronunciation_score?: number;
+    fluency_score?: number;
+    grammar_score?: number;
+    vocabulary_score?: number;
+    detailed_comment?: string;
+    improvement_tips?: string[];
+  };
+
   @Prop({ default: false })
   isDeleted?: boolean;
 

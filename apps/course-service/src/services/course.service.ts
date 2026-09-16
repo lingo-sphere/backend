@@ -83,10 +83,10 @@ export class CourseService {
     while (true) {
       const query: Record<string, unknown> = { slug: finalSlug };
       if (excludeCourseId) {
-        query._id = { $ne: excludeCourseId };
+        query._id = { $ne: Types.ObjectId.isValid(excludeCourseId) ? new Types.ObjectId(excludeCourseId) : excludeCourseId };
       }
-      const exists = await this.courseModel.exists(query);
-      if (!exists) {
+      const existsInDb = await this.courseModel.collection.findOne(query);
+      if (!existsInDb) {
         break;
       }
       finalSlug = `${baseSlug}-${counter}`;
@@ -158,6 +158,8 @@ export class CourseService {
           speaking_file_url: (modData.speaking_file_url as string) || undefined,
           writing_prompt: (modData.writing_prompt as string) || undefined,
           writing_file_url: (modData.writing_file_url as string) || undefined,
+          theory_file_url: (modData.theory_file_url as string) || undefined,
+          theory_file_name: (modData.theory_file_name as string) || undefined,
         });
 
         const lessonsPayload = modData.lessons as Array<Record<string, unknown>> | undefined;
@@ -165,17 +167,43 @@ export class CourseService {
           totalLessons += lessonsPayload.length;
           for (let lIdx = 0; lIdx < lessonsPayload.length; lIdx++) {
             const lesData = lessonsPayload[lIdx];
-            await this.courseLessonModel.create({
+            const createdLesson = await this.courseLessonModel.create({
               course_id: courseId,
               module_id: createdModule._id.toString(),
               title: (lesData.title as string) || `Bài học ${lIdx + 1}`,
               lesson_type: (lesData.lesson_type as string) || (lesData.video_url ? LessonType.VIDEO : LessonType.READING),
               video_url: (lesData.video_url as string) || '',
+              theory_file_url: (lesData.theory_file_url as string) || undefined,
+              theory_file_name: (lesData.theory_file_name as string) || undefined,
               content_html: (lesData.content_html || lesData.content || '') as string,
               duration_seconds: typeof lesData.duration_seconds === 'number' ? lesData.duration_seconds : typeof lesData.duration_minutes === 'number' ? Number(lesData.duration_minutes) * 60 : 600,
               is_free_preview: Boolean(lesData.is_free_preview || lesData.is_preview),
               order_index: typeof lesData.lesson_order === 'number' ? lesData.lesson_order : typeof lesData.order_index === 'number' ? lesData.order_index : lIdx + 1,
             });
+
+            const questionsPayload = (lesData.questions || lesData.lesson_questions) as Array<Record<string, unknown>> | undefined;
+            if (Array.isArray(questionsPayload) && questionsPayload.length > 0) {
+              for (let qIdx = 0; qIdx < questionsPayload.length; qIdx++) {
+                const q = questionsPayload[qIdx];
+                const rawOptions = Array.isArray(q.options) ? q.options : [];
+                const formattedOptions = rawOptions.map((opt: any, optIdx: number) => {
+                  if (typeof opt === 'string') {
+                    const keys = ['A', 'B', 'C', 'D', 'E', 'F'];
+                    return { key: keys[optIdx] || String(optIdx + 1), text: opt };
+                  }
+                  return { key: String(opt?.key || optIdx + 1), text: String(opt?.text || '') };
+                });
+                await this.questionModel.create({
+                  lesson_id: createdLesson._id.toString(),
+                  question_type: (q.question_type as string) || 'MULTIPLE_CHOICE',
+                  prompt: (q.prompt || q.question_text || '') as string,
+                  options: formattedOptions,
+                  correct_option: String(q.correct_option || q.correct_answer || 'A'),
+                  explanation: (q.explanation as string) || '',
+                  order_index: typeof q.order_index === 'number' ? q.order_index : qIdx + 1,
+                });
+              }
+            }
           }
         }
       }
@@ -189,21 +217,21 @@ export class CourseService {
   }
 
   async getAllCourses(query?: Record<string, unknown> | string) {
-    const result = await paginateWithAqp(this.courseModel, query, {
+    const result = await paginateWithAqp<CourseDocument, CourseDocument>(this.courseModel, query, {
       defaultLimit: 20,
       defaultSort: { created_at: -1 },
     });
 
-    if (result && Array.isArray((result as any).result)) {
-      const courseIds = (result as any).result.map((c: any) => c._id.toString());
-      const enrollmentCounts = await this.enrollmentModel.aggregate([
+    if (result && Array.isArray(result.result)) {
+      const courseIds = result.result.map((c) => c._id.toString());
+      const enrollmentCounts = await this.enrollmentModel.aggregate<{ _id: Types.ObjectId | string; count: number }>([
         { $match: { course_id: { $in: courseIds }, isDeleted: false } },
         { $group: { _id: '$course_id', count: { $sum: 1 } } },
       ]);
       const countMap = new Map<string, number>(
-        enrollmentCounts.map((ec: any) => [ec._id.toString(), ec.count])
+        enrollmentCounts.map((ec) => [ec._id.toString(), ec.count])
       );
-      (result as any).result = (result as any).result.map((c: any) => {
+      result.result = result.result.map((c) => {
         const idStr = c._id.toString();
         const actualCount = countMap.get(idStr) || 0;
         c.students_count = Math.max(c.students_count || 0, actualCount);
@@ -241,7 +269,15 @@ export class CourseService {
 
     let currentCourse: CourseDocument | null = null;
     if (currentCourseId) {
-      if (Types.ObjectId.isValid(currentCourseId)) {
+      const match = currentCourseId.match(/-c([a-fA-F0-9]{24})\.html$/i) || currentCourseId.match(/c([a-fA-F0-9]{24})/i);
+      const cleanId = match ? match[1] : currentCourseId.replace(/\.html$/i, '');
+      if (Types.ObjectId.isValid(cleanId)) {
+        currentCourse = await this.courseModel.findById(cleanId).exec();
+      }
+      if (!currentCourse) {
+        currentCourse = await this.courseModel.findOne({ slug: cleanId }).exec();
+      }
+      if (!currentCourse && Types.ObjectId.isValid(currentCourseId)) {
         currentCourse = await this.courseModel.findById(currentCourseId).exec();
       }
       if (!currentCourse) {
@@ -279,7 +315,11 @@ export class CourseService {
 
     const filter: Record<string, unknown> = {
       is_published: true,
-      approval_status: 'PUBLISHED',
+      $or: [
+        { approval_status: 'PUBLISHED' },
+        { approval_status: { $exists: false } },
+        { approval_status: null },
+      ],
     };
     if (currentCourse) {
       filter._id = { $ne: currentCourse._id };
@@ -362,7 +402,7 @@ export class CourseService {
     }
 
     await course.save();
-    await this.redisService.del(`course:curriculum:${courseId}`);
+    await this.invalidateCourseCache(courseId);
 
     return {
       message: `Khóa học đã được cập nhật trạng thái phê duyệt: ${status}`,
@@ -370,7 +410,7 @@ export class CourseService {
     };
   }
 
-  async getCourseById(id: string) {
+  async getCourseById(id: string, sanitize = true) {
     let course = null;
     if (Types.ObjectId.isValid(id)) {
       course = await this.courseModel.findById(id);
@@ -382,7 +422,7 @@ export class CourseService {
       throw new NotFoundException(`Không tìm thấy khóa học cho ID hoặc Slug: ${id}`);
     }
 
-    return this.getCourseCurriculum(course._id.toString());
+    return this.getCourseCurriculum(course._id.toString(), sanitize);
   }
 
   async updateCourse(id: string, dto: UpdateCourseDto) {
@@ -505,6 +545,8 @@ export class CourseService {
           ...(finalSlug ? { slug: finalSlug } : {}),
           description,
           thumbnail_url,
+          ...((dto as Record<string, unknown>).document_url ? { document_url: (dto as Record<string, unknown>).document_url } : {}),
+          ...((dto as Record<string, unknown>).document_name ? { document_name: (dto as Record<string, unknown>).document_name } : {}),
           category,
           skills,
           level,
@@ -601,8 +643,12 @@ export class CourseService {
         }
       }
 
-      await this.courseModuleModel.deleteMany({ course_id: courseId });
-      await this.courseLessonModel.deleteMany({ course_id: courseId });
+      const oldLessonIds = oldLessons.map((l) => l._id.toString());
+      await Promise.all([
+        this.questionModel.deleteMany({ lesson_id: { $in: oldLessonIds } }),
+        this.courseModuleModel.deleteMany({ course_id: courseId }),
+        this.courseLessonModel.deleteMany({ course_id: courseId }),
+      ]);
 
       let totalLessons = 0;
       for (let mIdx = 0; mIdx < modulesPayload.length; mIdx++) {
@@ -613,6 +659,8 @@ export class CourseService {
           description: modData.description,
           order_index: modData.order_index ?? modData.module_order ?? mIdx + 1,
           is_free_preview: modData.is_free_preview,
+          theory_file_url: (modData.theory_file_url as string) || undefined,
+          theory_file_name: (modData.theory_file_name as string) || undefined,
           challenge_test_exam_id: modData.challenge_test_exam_id,
           challenge_passing_score: typeof modData.challenge_passing_score === 'number' ? modData.challenge_passing_score : 80,
           challenge_questions: Array.isArray(modData.challenge_questions) ? modData.challenge_questions : [],
@@ -633,12 +681,14 @@ export class CourseService {
           totalLessons += lessonsPayload.length;
           for (let lIdx = 0; lIdx < lessonsPayload.length; lIdx++) {
             const lesData = lessonsPayload[lIdx];
-            await this.courseLessonModel.create({
+            const createdLesson = await this.courseLessonModel.create({
               course_id: courseId,
               module_id: createdModule._id.toString(),
               title: lesData.title,
               lesson_type: lesData.lesson_type,
               video_url: lesData.video_url,
+              theory_file_url: (lesData.theory_file_url as string) || undefined,
+              theory_file_name: (lesData.theory_file_name as string) || undefined,
               content_html: (lesData.content_html as string) || (lesData.content as string) || '',
               is_free_preview: Boolean(lesData.is_free_preview ?? lesData.is_preview),
               duration_seconds:
@@ -649,6 +699,30 @@ export class CourseService {
                   : 600,
               order_index: (lesData.order_index as number) ?? (lesData.lesson_order as number) ?? lIdx + 1,
             });
+
+            const questionsPayload = (lesData.questions || lesData.lesson_questions) as Array<Record<string, unknown>> | undefined;
+            if (Array.isArray(questionsPayload) && questionsPayload.length > 0) {
+              for (let qIdx = 0; qIdx < questionsPayload.length; qIdx++) {
+                const q = questionsPayload[qIdx];
+                const rawOptions = Array.isArray(q.options) ? q.options : [];
+                const formattedOptions = rawOptions.map((opt: any, optIdx: number) => {
+                  if (typeof opt === 'string') {
+                    const keys = ['A', 'B', 'C', 'D', 'E', 'F'];
+                    return { key: keys[optIdx] || String(optIdx + 1), text: opt };
+                  }
+                  return { key: String(opt?.key || optIdx + 1), text: String(opt?.text || '') };
+                });
+                await this.questionModel.create({
+                  lesson_id: createdLesson._id.toString(),
+                  question_type: (q.question_type as string) || 'MULTIPLE_CHOICE',
+                  prompt: (q.prompt || q.question_text || '') as string,
+                  options: formattedOptions,
+                  correct_option: String(q.correct_option || q.correct_answer || 'A'),
+                  explanation: (q.explanation as string) || '',
+                  order_index: typeof q.order_index === 'number' ? q.order_index : qIdx + 1,
+                });
+              }
+            }
           }
         }
       }
@@ -678,11 +752,7 @@ export class CourseService {
       this.logger.log(`[Course Update Cleanup] Đã tự động dọn dẹp ${obsoleteMediaKeys.length} file ảnh/video cũ trên Cloudflare R2 cho khóa học ${courseId}`);
     }
 
-    await Promise.all([
-      this.redisService.del(`course:curriculum:${courseId}`),
-      this.redisService.del(`course:detail:${courseId}`),
-      this.redisService.del(`course:${courseId}`),
-    ]).catch(() => null);
+    await this.invalidateCourseCache(courseId);
     return updated;
   }
 
@@ -770,21 +840,27 @@ export class CourseService {
     await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, mediaKeys, this.logger);
 
     await Promise.all([
-      this.questionModel.deleteMany({ lesson_id: { $in: lessonIds } }),
-      this.courseLessonModel.deleteMany({
-        $or: [{ course_id: id }, { module_id: { $in: moduleIds } }],
-      }),
-      this.courseModuleModel.deleteMany({ course_id: id }),
+      this.enrollmentModel.updateMany(
+        { course_id: id },
+        { isDeleted: true, status: 'ARCHIVED' },
+      ),
+      this.courseLessonModel.updateMany(
+        { $or: [{ course_id: id }, { module_id: { $in: moduleIds } }] },
+        { isDeleted: true },
+      ),
+      this.courseModuleModel.updateMany({ course_id: id }, { isDeleted: true }),
+      this.courseModel.updateOne(
+        { _id: id },
+        { isDeleted: true, is_published: false, approval_status: 'ARCHIVED' },
+      ),
       this.cartModel.deleteMany({ 'items.course_id': id }),
       this.wishlistModel.deleteMany({ course_id: id }),
-      this.courseModel.deleteOne({ _id: id }),
     ]);
 
-    await this.redisService.del(`course:curriculum:${id}`);
-    await this.redisService.del(`course:detail:${id}`);
+    await this.invalidateCourseCache(id);
 
     return {
-      message: 'Đã xóa vĩnh viễn khóa học và toàn bộ dữ liệu, media liên quan thành công',
+      message: 'Đã chuyển khóa học sang trạng thái lưu trữ (Soft-delete) và dọn dẹp các bản ghi liên quan thành công',
       deleted_files_count: mediaKeys.length,
       deleted_lessons_count: lessons.length,
       deleted_modules_count: modules.length,
@@ -793,17 +869,19 @@ export class CourseService {
   }
 
   @ValidateObjectId()
-  async getCourseCurriculum(courseId: string) {
-    const cacheKey = `course:curriculum:${courseId}`;
+  async getCourseCurriculum(courseId: string, sanitize = true) {
+    const cacheKey = `course:curriculum:${courseId}:${sanitize ? 'sanitized' : 'full'}`;
 
     const cachedData = await this.redisService.get<Record<string, unknown>>(cacheKey);
     if (cachedData) {
       return cachedData;
     }
 
-    const [course, modules] = await Promise.all([
+    const [course, modules, actualEnrollments, actualReviews] = await Promise.all([
       this.courseModel.findById(courseId),
-      this.courseModuleModel.find({ course_id: courseId }).sort({ order_index: 1 }).exec(),
+      this.courseModuleModel.find({ course_id: courseId, isDeleted: { $ne: true } }).sort({ order_index: 1 }).exec(),
+      this.enrollmentModel.countDocuments({ course_id: courseId, isDeleted: false }),
+      this.reviewModel.find({ course_id: courseId, isDeleted: false }).select('rating').lean(),
     ]);
 
     if (!course) {
@@ -813,22 +891,81 @@ export class CourseService {
     const moduleIds = modules.map((m) => m._id);
 
     const lessons = await this.courseLessonModel
-      .find({ module_id: { $in: moduleIds } }, { content_html: 0 })
+      .find({ module_id: { $in: moduleIds }, isDeleted: { $ne: true } }, { content_html: 0 })
       .sort({ order_index: 1 })
       .exec();
 
+    const lessonIds = lessons.map((l) => l._id.toString());
+    const lessonQuestions = await this.questionModel
+      .find({ lesson_id: { $in: lessonIds } })
+      .sort({ order_index: 1 })
+      .exec();
+
+    const sanitizeQuestion = (q: unknown) => {
+      const qObj = (q && typeof (q as { toObject?: () => Record<string, unknown> }).toObject === 'function')
+        ? (q as { toObject: () => Record<string, unknown> }).toObject()
+        : { ...(q as Record<string, unknown>) };
+      const { correct_answer, explanation, ...safeQ } = qObj;
+      return safeQ;
+    };
+
     const structuredModules = modules.map((mod) => {
-      const moduleLessons = lessons.filter((les) => les.module_id.toString() === mod._id.toString());
+      const modObj = mod.toObject ? mod.toObject() : mod;
+      const challengeQuestions = Array.isArray(modObj.challenge_questions)
+        ? (sanitize ? modObj.challenge_questions.map(sanitizeQuestion) : modObj.challenge_questions)
+        : [];
+      const postMiniQuestions = Array.isArray(modObj.post_mini_questions)
+        ? (sanitize ? modObj.post_mini_questions.map(sanitizeQuestion) : modObj.post_mini_questions)
+        : [];
+      const moduleLessons = lessons
+        .filter((les) => les.module_id.toString() === mod._id.toString())
+        .map((les) => {
+          const qCount = lessonQuestions.filter(
+            (q) => q.lesson_id.toString() === les._id.toString()
+          ).length;
+          const lesObj = les.toObject ? les.toObject() : les;
+          const isPreview = Boolean(les.is_free_preview);
+          const rawLessonQuestions = sanitize
+            ? []
+            : lessonQuestions
+                .filter((q) => q.lesson_id.toString() === les._id.toString())
+                .map((q) => (q.toObject ? q.toObject() : q));
+          return {
+            ...lesObj,
+            video_url: sanitize ? (isPreview ? lesObj.video_url : null) : lesObj.video_url,
+            theory_file_url: sanitize ? (isPreview ? lesObj.theory_file_url : null) : lesObj.theory_file_url,
+            questions: rawLessonQuestions,
+            question_count: qCount,
+          };
+        });
       return {
-        ...mod.toObject(),
+        ...modObj,
+        challenge_questions: challengeQuestions,
+        post_mini_questions: postMiniQuestions,
         lessons: moduleLessons,
       };
     });
 
-    const courseObj = (course as any).toObject ? (course as any).toObject() : course;
-    const result = {
+    const courseObj = course.toObject();
+    const effectiveStudentsCount = Math.max(courseObj.students_count || 0, actualEnrollments);
+    const reviewsCount = actualReviews.length;
+    const avgRating = reviewsCount > 0
+      ? Number((actualReviews.reduce((sum: number, r: { rating?: number }) => sum + (r.rating || 0), 0) / reviewsCount).toFixed(1))
+      : (courseObj.rating || 5.0);
+
+    const finalTestQuestions = Array.isArray(courseObj.final_test_questions)
+      ? (sanitize ? courseObj.final_test_questions.map(sanitizeQuestion) : courseObj.final_test_questions)
+      : [];
+    const coursePayload = {
       ...courseObj,
-      course: courseObj,
+      students_count: effectiveStudentsCount,
+      rating: avgRating,
+      rating_count: reviewsCount,
+      final_test_questions: finalTestQuestions,
+    };
+    const result = {
+      ...coursePayload,
+      course: coursePayload,
       total_modules: modules.length,
       total_lessons: lessons.length,
       curriculum: structuredModules,
@@ -861,6 +998,29 @@ export class CourseService {
       primaryId,
       allIds: Array.from(new Set(allIds.filter(Boolean))),
     };
+  }
+
+  async invalidateCourseCache(courseId: string): Promise<void> {
+    try {
+      const { allIds } = await this.resolveCourseIdentifiers(courseId);
+      const keysToDelete: string[] = [];
+      for (const id of allIds) {
+        keysToDelete.push(
+          `course:curriculum:${id}`,
+          `course:curriculum:${id}:sanitized`,
+          `course:curriculum:${id}:full`,
+          `course:detail:${id}`,
+          `course:${id}`,
+        );
+      }
+      await this.redisService.del(...keysToDelete).catch(() => null);
+      for (const id of allIds) {
+        await this.redisService.delByPattern(`*course*${id}*`).catch(() => null);
+      }
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.error(`[Course Cache Invalidation Error] Lỗi xóa cache khóa học [${courseId}]: ${msg}`);
+    }
   }
 
   async verifyUserEnrollment(userId: string, courseId: string, role?: string, actionName: string = 'sử dụng tính năng này'): Promise<boolean> {
@@ -976,6 +1136,17 @@ export class CourseService {
     skills_type?: string;
   }) {
     return this.roadmapService.getRecommendedRoadmap(query);
+  }
+
+  async resetUserData(userId: string) {
+    await this.enrollmentService.resetUserEnrollments(userId);
+    await Promise.all([
+      this.cartModel.deleteMany({ user_id: userId }).exec(),
+      this.wishlistModel.deleteMany({ user_id: userId }).exec(),
+      this.noteModel.deleteMany({ user_id: userId }).exec(),
+      this.reviewModel.deleteMany({ user_id: userId }).exec(),
+    ]);
+    return { success: true, message: 'Đã đặt lại dữ liệu khóa học thành công' };
   }
 }
 

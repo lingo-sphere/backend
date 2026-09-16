@@ -1,12 +1,9 @@
-/**
- * @file user-subscription.service.ts
- * @description Service xử lý chu kỳ đăng ký gói cước người dùng, kích hoạt gói VIP và quản lý lịch sử gói cước
- */
+// Service xử lý chu kỳ đăng ký gói cước người dùng, kích hoạt gói VIP và quản lý lịch sử gói cước.
 
-import { forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService, RedisService } from '@libs/common/src';
-import { SubscriptionPlan, SubscriptionPlanModel } from '@apps/user-service/src/schemas/subscription-plan.schema';
+import { PlanType, SubscriptionPlan, SubscriptionPlanModel } from '@apps/user-service/src/schemas/subscription-plan.schema';
 import { UserSubscription, UserSubscriptionModel } from '@apps/user-service/src/schemas/user-subscription.schema';
 import { SubscriptionHistory, SubscriptionHistoryModel } from '@apps/user-service/src/schemas/subscription-history.schema';
 import { SubscriptionEvent, SubscriptionEventModel } from '@apps/user-service/src/schemas/subscription-event.schema';
@@ -68,6 +65,10 @@ export class UserSubscriptionService {
     return this.paymentOrderService.simulatePaymentOrder(orderCode);
   }
 
+  async getAllOrders(query: { page?: number; limit?: number; status?: string; search?: string }) {
+    return this.paymentOrderService.getAllOrders(query);
+  }
+
   async handleSePayWebhook(authHeader: string | undefined, payload: SePayWebhookDto) {
     return this.paymentOrderService.handleSePayWebhook(authHeader, payload);
   }
@@ -90,6 +91,10 @@ export class UserSubscriptionService {
 
     const price = cycleDbPlan?.price || (billing_cycle === 'QUARTERLY' ? 169000 : billing_cycle === 'YEARLY' ? 499000 : billing_cycle === 'LIFETIME' ? 1849000 : 79000);
     const durationDays = cycleDbPlan?.duration_days || (billing_cycle === 'QUARTERLY' ? 90 : billing_cycle === 'YEARLY' ? 365 : billing_cycle === 'LIFETIME' ? 36500 : 30);
+
+    if (plan.plan_type !== PlanType.FREE && price > 0 && (!payment_id || (!payment_id.startsWith('SEPAY_') && !payment_id.startsWith('TEST_')))) {
+      throw new ForbiddenException('Gói dịch vụ có phí yêu cầu tạo đơn hàng và thanh toán qua cổng SePay');
+    }
 
     const now = Date.now();
     let baseTime = now;
@@ -272,5 +277,26 @@ export class UserSubscriptionService {
 
   async getSubscriptionHistory(userId: string) {
     return this.subscriptionHistoryModel.find({ user_id: userId }).sort({ created_at: -1 }).exec();
+  }
+
+  async resetUserSubscriptions(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+    await Promise.all([
+      this.subscriptionModel.deleteMany({ user_id: userId }).exec(),
+      this.subscriptionHistoryModel.deleteMany({ user_id: userId }).exec(),
+      this.subscriptionEventModel.deleteMany({ user_id: userId }).exec(),
+      this.userProfileModel.updateOne(
+        { user_id: userId },
+        { $set: { is_premium: false, premium_expires_at: null, current_plan_slug: 'free' } },
+      ).exec(),
+      this.redisService.del(`user:premium:${userId}`).catch(() => null),
+    ]);
+    return { success: true };
+  }
+
+  async resetUserOrders(userId: string) {
+    return this.paymentOrderService.resetUserOrders(userId);
   }
 }

@@ -36,8 +36,7 @@ export class Meaning {
   @Prop({ required: false })
   definition_note?: string;
 
-  @Prop({ type: [String], default: [] })
-  examples: string[];
+  // examples được lưu trong bảng example_sentences riêng, không trùng lặp ở đây
 
   @Prop({ type: [String], default: [] })
   synonyms: string[];

@@ -8,6 +8,10 @@ import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DiscoveryServerModule } from '@apps/discovery-server/src/discovery-server.module';
 import { DISCOVERY_SERVER_ENV, validateEnv } from '@libs/config/src/env.validator';
+import { fixDnsForAtlas } from '@libs/common/src/utils/dns-fix';
+
+// Fix DNS for MongoDB Atlas SRV connections
+fixDnsForAtlas();
 
 async function bootstrap() {
   validateEnv(DISCOVERY_SERVER_ENV);

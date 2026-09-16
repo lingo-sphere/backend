@@ -13,7 +13,7 @@ export class RoadmapProgressService {
   async enrollRoadmap(userId: string, dto: {
     roadmap_id: string;
     roadmap_title?: string;
-    baseline_score?: Record<string, any>;
+    baseline_score?: Record<string, unknown>;
     target_score?: number;
   }) {
     const { roadmap_id, roadmap_title, baseline_score = {}, target_score = 750 } = dto;

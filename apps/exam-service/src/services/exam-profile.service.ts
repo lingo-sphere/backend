@@ -1,7 +1,4 @@
-/**
- * @file exam-profile.service.ts
- * @description Service quản lý hồ sơ năng lực TOEIC, phân tích điểm mạnh điểm yếu và lịch sử thi của học viên
- */
+// Service quản lý hồ sơ năng lực TOEIC, phân tích điểm mạnh điểm yếu và lịch sử thi của học viên.
 
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -32,7 +29,7 @@ export class ExamProfileService {
         best_reading_score: 0,
         latest_score: 0,
         average_score: 0,
-        target_score: 750,
+        target_score: 0,
       });
     }
 
@@ -144,5 +141,16 @@ export class ExamProfileService {
       },
       { upsert: true },
     );
+  }
+
+  async resetUserProfile(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+    await Promise.all([
+      this.profileModel.deleteMany({ user_id: userId }).exec(),
+      this.profilePartModel.deleteMany({ user_id: userId }).exec(),
+    ]);
+    return { success: true };
   }
 }

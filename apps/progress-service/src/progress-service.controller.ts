@@ -1,7 +1,4 @@
-/**
- * @file progress-service.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ progress-service bao gồm tiến độ học tập, bài thi các giai đoạn và nộp/chấm bài 4 kỹ năng Speaking, Writing
- */
+// Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ progress-service.
 
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
 import { ProgressServiceService } from '@apps/progress-service/src/progress-service.service';
@@ -118,6 +115,14 @@ export class ProgressServiceController {
     return this.progressServiceService.getAllUserTestAttempts(userId);
   }
 
+  @Get('attempts/:attemptId/:userId')
+  async getCourseAttemptDetail(
+    @Param('attemptId') attemptId: string,
+    @Param('userId') userId: string,
+  ) {
+    return this.progressServiceService.getCourseAttemptDetail(userId, attemptId);
+  }
+
   @Get('teacher/courses/:courseId/students')
   async getCourseStudentsProgress(@Param('courseId') courseId: string) {
     return this.progressServiceService.getCourseStudentsProgress(courseId);
@@ -192,7 +197,7 @@ export class ProgressServiceController {
     return this.progressServiceService.teacherReviewSubmission(submissionId, teacherId, teacherName, dto);
   }
   @Post('roadmaps/enroll')
-  async enrollRoadmap(@Body() body: { user_id: string; roadmap_id: string; roadmap_title?: string; baseline_score?: any; target_score?: number }) {
+  async enrollRoadmap(@Body() body: { user_id: string; roadmap_id: string; roadmap_title?: string; baseline_score?: Record<string, unknown>; target_score?: number }) {
     return this.progressServiceService.enrollRoadmap(body.user_id, body);
   }
 
@@ -212,5 +217,10 @@ export class ProgressServiceController {
     @Param('userId') userId: string,
   ) {
     return this.progressServiceService.manualUnlockChapter(userId, courseId);
+  }
+
+  @Post('admin/users/:userId/reset')
+  async resetUserData(@Param('userId') userId: string) {
+    return this.progressServiceService.resetUserData(userId);
   }
 }

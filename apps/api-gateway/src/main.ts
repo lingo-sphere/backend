@@ -1,7 +1,4 @@
-/**
- * @file main.ts
- * @description Điểm khởi động dịch vụ API Gateway
- */
+// Điểm khởi động dịch vụ API Gateway.
 
 import { NestFactory, Reflector } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
@@ -10,10 +7,16 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import { join } from 'path';
+import { json, urlencoded } from 'express';
 import { ApiGatewayModule } from '@apps/api-gateway/src/api-gateway.module';
 import { API_GATEWAY_ENV, validateEnv } from '@libs/config/src/env.validator';
-import { AllExceptionsFilter, BetterStackService, TransformInterceptor } from '@libs/common/src';
+import { AllExceptionsFilter, BetterStackService, TransformInterceptor, fixDnsForAtlas } from '@libs/common/src';
 import { createProxyMiddleware } from 'http-proxy-middleware';
+
+// Fix DNS cho MongoDB Atlas (nếu có)
+if (typeof fixDnsForAtlas === 'function') {
+  fixDnsForAtlas();
+}
 
 async function bootstrap() {
   validateEnv(API_GATEWAY_ENV);
@@ -22,6 +25,8 @@ async function bootstrap() {
   const config = app.get(ConfigService);
   const reflector = app.get(Reflector);
 
+  app.use(json({ limit: '50mb' }));
+  app.use(urlencoded({ limit: '50mb', extended: true }));
   app.use(cookieParser());
 
   const corsOrigins = config.getOrThrow<string[]>('gateway.corsOrigins');
@@ -36,14 +41,16 @@ async function bootstrap() {
   const communityPort = config.getOrThrow<number>('community.port');
   const communityHost = rawCommunityHost === '0.0.0.0' ? '127.0.0.1' : rawCommunityHost;
 
-  app.use(
-    '/socket.io',
-    createProxyMiddleware({
-      target: `http://${communityHost}:${communityPort}`,
-      ws: true,
-      changeOrigin: true,
-    }),
-  );
+  const socketProxy = createProxyMiddleware({
+    target: `http://${communityHost}:${communityPort}`,
+    pathFilter: '/socket.io',
+    ws: true,
+    changeOrigin: true,
+  });
+
+  app.use(socketProxy);
+  const server = app.getHttpServer();
+  server.on('upgrade', socketProxy.upgrade);
 
   app.setBaseViewsDir([
     join(process.cwd(), 'apps', 'api-gateway', 'views'),

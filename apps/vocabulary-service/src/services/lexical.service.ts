@@ -1,181 +1,782 @@
-// Service quản lý từ vựng, ngữ nghĩa, phiên âm IPA và các chủ đề từ vựng.
+/**
+ * @file lexical.service.ts
+ * @description Service quản lý từ vựng - Sử dụng schema Vocabulary (embedded)
+ *
+ * Schema mới gộp lexical_items + meanings + examples thành 1 collection
+ */
 
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
 import { ValidateObjectId } from '@libs/common/src';
-import { LexicalItem, LexicalItemModel } from '@apps/vocabulary-service/src/schemas/lexical-item.schema';
-import { Meaning, MeaningModel } from '@apps/vocabulary-service/src/schemas/meaning.schema';
-import { ExampleSentence, ExampleSentenceModel } from '@apps/vocabulary-service/src/schemas/example-sentence.schema';
-import { IpaSymbol, IpaSymbolModel } from '@apps/vocabulary-service/src/schemas/ipa-symbol.schema';
-import { Topic, TopicModel } from '@apps/vocabulary-service/src/schemas/topic.schema';
-import { LexicalItemTopic, LexicalItemTopicModel } from '@apps/vocabulary-service/src/schemas/lexical-item-topic.schema';
-import { LexicalItemRelation, LexicalItemRelationModel } from '@apps/vocabulary-service/src/schemas/lexical-item-relation.schema';
-import { VocabularySearchHistory, VocabularySearchHistoryModel } from '@apps/vocabulary-service/src/schemas/vocabulary-search-history.schema';
-import { FlashcardDeck, FlashcardDeckModel } from '@apps/vocabulary-service/src/schemas/flashcard-deck.schema';
-import { CreateLexicalItemDto, SearchVocabularyDto } from '@apps/vocabulary-service/src/dto/lexical-item.dto';
-import { CreateIpaSymbolDto } from '@apps/vocabulary-service/src/dto/ipa-symbol.dto';
-import { CreateTopicDto } from '@apps/vocabulary-service/src/dto/topic.dto';
+import { Vocabulary, VocabularyDocument, VocabularyModel } from '@apps/vocabulary-service/src/schemas/vocabulary.schema';
+import { VocabularySearchHistory, VocabularySearchHistoryDocument, VocabularySearchHistoryModel } from '@apps/vocabulary-service/src/schemas/vocabulary-search-history.schema';
 
 @Injectable()
 export class LexicalService {
-  constructor(
-    @InjectModel(LexicalItem.name) private readonly lexicalModel: LexicalItemModel,
-    @InjectModel(Meaning.name) private readonly meaningModel: MeaningModel,
-    @InjectModel(ExampleSentence.name) private readonly exampleModel: ExampleSentenceModel,
-    @InjectModel(IpaSymbol.name) private readonly ipaModel: IpaSymbolModel,
-    @InjectModel(Topic.name) private readonly topicModel: TopicModel,
-    @InjectModel(LexicalItemTopic.name) private readonly itemTopicModel: LexicalItemTopicModel,
-    @InjectModel(LexicalItemRelation.name) private readonly relationModel: LexicalItemRelationModel,
-    @InjectModel(VocabularySearchHistory.name) private readonly searchHistoryModel: VocabularySearchHistoryModel,
-    @InjectModel(FlashcardDeck.name) private readonly deckModel: FlashcardDeckModel,
-  ) {}
+  private readonly logger = new Logger(LexicalService.name);
 
-  async createLexicalItem(dto: CreateLexicalItemDto) {
-    const { word, word_type, cefr_level, pronunciation_us, pronunciation_uk, audio_url_us, audio_url_uk, syllables, stress_pattern, meanings } = dto;
-    const wordLowercase = word.toLowerCase().trim();
-    const item = await this.lexicalModel.create({
-      word,
-      word_lowercase: wordLowercase,
-      slug: wordLowercase.replace(/\s+/g, '-'),
-      word_type,
-      cefr_level,
-      pronunciation_us,
-      pronunciation_uk,
-      audio_url_us,
-      audio_url_uk,
-      syllables,
-      stress_pattern,
-      is_active: true,
+  constructor(
+    @InjectModel(Vocabulary.name) private readonly vocabularyModel: VocabularyModel,
+    @InjectModel(VocabularySearchHistory.name) private readonly searchHistoryModel: VocabularySearchHistoryModel,
+  ) { }
+
+  // ==================== VOCABULARY CRUD ====================
+
+  /**
+   * Tạo vocabulary mới
+   */
+  async create(dto: {
+    w: string;
+    p?: string;
+    l?: string;
+    us?: string;
+    uk?: string;
+    m?: Array<{
+      o?: number;
+      p?: string;
+      d: string;
+      sm?: string;
+      syn?: string[];
+      ant?: string[];
+      col?: string[];
+      pri?: boolean;
+      lvl?: string;
+      dom?: string;
+      ex?: Array<{ e: string; v: string }>;
+    }>;
+  }) {
+    const wordLowercase = dto.w.toLowerCase().trim();
+
+    // Kiểm tra từ đã tồn tại chưa
+    const existing = await this.vocabularyModel.findOne({ wl: wordLowercase });
+    if (existing) {
+      throw new BadRequestException(`Từ "${dto.w}" đã tồn tại trong hệ thống`);
+    }
+
+    // Tạo slug
+    const slug = wordLowercase.replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+
+    // Sắp xếp meanings
+    const meanings = (dto.m || []).map((m, idx) => ({
+      o: m.o || idx + 1,
+      p: m.p || 'noun',
+      d: m.d,
+      sm: m.sm || m.d.substring(0, 80),
+      syn: m.syn || [],
+      ant: m.ant || [],
+      col: m.col || [],
+      pri: m.pri ?? (idx === 0),
+      lvl: m.lvl || dto.l || 'A1',
+      dom: m.dom,
+      ex: (m.ex || []).map(e => ({
+        e: e.e,
+        v: e.v,
+      })),
+    }));
+
+    const vocabulary = await this.vocabularyModel.create({
+      w: dto.w.trim(),
+      wl: wordLowercase,
+      s: slug,
+      t: 'word',
+      p: dto.p,
+      l: dto.l || 'A1',
+      r: true,
+      v: false,
+      a: true,
+      us: dto.us,
+      uk: dto.uk,
+      m: meanings,
     });
 
-    if (meanings && meanings.length > 0) {
-      for (let i = 0; i < meanings.length; i++) {
-        const m = meanings[i];
-        await this.meaningModel.create({
-          lexical_item_id: item._id,
-          meaning_order: i + 1,
-          part_of_speech: m.part_of_speech,
-          definition_en: m.definition_en,
-          definition_vi: m.definition_vi,
-          short_meaning_vi: m.short_meaning_vi,
-          examples: m.examples,
-          synonyms: m.synonyms,
-          antonyms: m.antonyms,
-          collocations: m.collocations,
-          is_primary: i === 0,
-          status: 'ACTIVE',
-        });
+    return this.findById(vocabulary._id.toString());
+  }
+
+  /**
+   * Tìm vocabulary theo ID
+   * Note: Dùng raw collection vì soft-delete plugin có thể filter document
+   */
+  @ValidateObjectId()
+  async findById(id: string) {
+    const vocab = await this.findVocabByIdRaw(id);
+    if (!vocab || vocab.isDeleted) {
+      throw new NotFoundException(`Không tìm thấy từ vựng ${id}`);
+    }
+    return this.formatResponse(vocab);
+  }
+
+  /**
+   * Helper: Tìm vocabulary theo ID, bypass soft-delete plugin filter
+   */
+  private async findVocabByIdRaw(id: string): Promise<any> {
+    const { Types } = await import('mongoose');
+    let vocab: any = null;
+
+    try {
+      const objectId = new Types.ObjectId(id);
+      vocab = await this.vocabularyModel.findOne({ _id: objectId }).exec();
+      this.logger.log(`[findVocabByIdRaw] Method 1 - vocab.w=${vocab?.w}, vocab.p=${vocab?.p}`);
+    } catch (e) {
+      this.logger.error(`[findById] Invalid ObjectId: ${id}`);
+    }
+
+    // Fallback: raw collection nếu soft-delete plugin filter ra
+    if (!vocab) {
+      this.logger.log(`[findVocabByIdRaw] Method 1 failed, trying raw collection`);
+      const rawDoc = await this.vocabularyModel.db.collection('vocabularies').findOne({ _id: id as any });
+      this.logger.log(`[findVocabByIdRaw] Raw doc found: ${rawDoc ? 'YES w=' + rawDoc.w + ', p=' + rawDoc.p : 'NO'}`);
+      if (rawDoc) {
+        vocab = await this.vocabularyModel.hydrate(rawDoc);
       }
     }
 
-    return this.getLexicalItemById(item._id.toString());
+    return vocab;
   }
 
+  /**
+   * Tìm vocabulary theo word
+   */
+  async findByWord(word: string) {
+    const vocab = await this.vocabularyModel.findOne({ wl: word.toLowerCase() });
+    if (!vocab) {
+      throw new NotFoundException(`Không tìm thấy từ "${word}"`);
+    }
+    return this.formatResponse(vocab);
+  }
+
+  /**
+   * Cập nhật vocabulary
+   */
   @ValidateObjectId()
+  async update(id: string, dto: {
+    w?: string;
+    t?: string;
+    p?: string;
+    l?: string;
+    v?: boolean;
+    a?: boolean;
+    us?: string;
+    uk?: string;
+    m?: Array<any>;
+  }) {
+    const vocab = await this.findVocabByIdRaw(id);
+    if (!vocab || vocab.isDeleted) {
+      throw new NotFoundException(`Không tìm thấy từ vựng ${id}`);
+    }
+
+    const updateData: any = {};
+
+    if (dto.w !== undefined) {
+      updateData.w = dto.w.trim();
+      updateData.wl = dto.w.toLowerCase().trim();
+      updateData.s = dto.w.toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+    }
+    if (dto.t !== undefined) updateData.t = dto.t;
+    if (dto.p !== undefined) updateData.p = dto.p;
+    if (dto.l !== undefined) updateData.l = dto.l;
+    if (dto.v !== undefined) updateData.v = dto.v;
+    if (dto.a !== undefined) updateData.a = dto.a;
+    if (dto.us !== undefined) updateData.us = dto.us;
+    if (dto.uk !== undefined) updateData.uk = dto.uk;
+    if (dto.m !== undefined) updateData.m = dto.m;
+
+    await this.vocabularyModel.findByIdAndUpdate(id, updateData);
+    return this.findById(id);
+  }
+
+  /**
+   * Xóa mềm vocabulary
+   */
+  @ValidateObjectId()
+  async delete(id: string) {
+    const vocab = await this.findVocabByIdRaw(id);
+    if (!vocab || vocab.isDeleted) {
+      throw new NotFoundException(`Không tìm thấy từ vựng ${id}`);
+    }
+
+    await this.vocabularyModel.findByIdAndUpdate(id, {
+      isDeleted: true,
+      deletedAt: new Date(),
+      a: false,
+    });
+
+    return { success: true, message: `Đã xóa từ "${vocab.w}"` };
+  }
+
+  /**
+   * Lấy chi tiết vocabulary theo ID (alias cho findById)
+   */
   async getLexicalItemById(id: string) {
-    const item = await this.lexicalModel.findById(id).exec();
-    if (!item) throw new NotFoundException(`Không tìm thấy từ vựng ${id}`);
-
-    const meanings = await this.meaningModel.find({ lexical_item_id: id }).sort({ meaning_order: 1 }).exec();
-    const examples = await this.exampleModel.find({ lexical_item_id: id }).exec();
-    const relations = await this.relationModel.find({ lexical_item_id: id }).exec();
-
-    return {
-      ...item.toObject(),
-      meanings,
-      example_sentences: examples,
-      relations,
-    };
+    return this.findById(id);
   }
 
-  async searchVocabulary(dto: SearchVocabularyDto, userId?: string) {
-    const { q, cefr_level } = dto;
-    const filter: Record<string, unknown> = {
-      is_active: true,
-    };
+  /**
+   * Cập nhật vocabulary (alias cho update)
+   */
+  @ValidateObjectId()
+  async updateLexicalItem(id: string, dto: any) {
+    return this.update(id, dto);
+  }
+
+  /**
+   * Xóa vocabulary (alias cho delete)
+   */
+  @ValidateObjectId()
+  async deleteLexicalItem(id: string) {
+    return this.delete(id);
+  }
+
+  // ==================== LIST & SEARCH ====================
+
+  /**
+   * Danh sách vocabulary với phân trang
+   */
+  async list(dto: {
+    q?: string;
+    l?: string;
+    t?: string;
+    p?: string;
+    page?: number;
+    limit?: number;
+    sort_by?: string;
+    sort_order?: 'asc' | 'desc';
+    view?: 'full' | 'summary' | 'minimal';
+    cursor?: string;
+  }) {
+    const {
+      q,
+      l,
+      t,
+      page = 1,
+      limit = 20,
+      sort_order = 'asc',
+      view = 'full',
+      cursor,
+    } = dto;
+
+    const filter: any = { isDeleted: { $ne: true }, a: true };
+
     if (q && q.trim()) {
-      const query = q.toLowerCase().trim();
-      filter.word_lowercase = { $regex: query, $options: 'i' };
+      filter.wl = { $regex: q.trim().toLowerCase(), $options: 'i' };
     }
-    if (cefr_level && cefr_level !== 'ALL') {
-      filter.cefr_level = cefr_level;
+    if (l && l !== 'ALL') {
+      filter.l = l.toUpperCase();
     }
-
-    const items = await this.lexicalModel.find(filter).sort({ created_at: -1 }).limit(100).exec();
-
-    if (userId && q) {
-      await this.searchHistoryModel.create({
-        user_id: userId,
-        search_query: q,
-        results_count: items.length,
-      });
+    if (t) {
+      filter.t = t;
     }
 
-    return items;
-  }
+    // Projection - chỉ lấy fields cần thiết
+    // Full view: lấy tất cả fields (không cần projection)
+    const projection: any = {};
+    if (view === 'minimal') {
+      projection.w = 1;
+      projection.wl = 1;
+      projection.l = 1;
+      projection._id = 1;
+    } else if (view === 'summary') {
+      projection.w = 1;
+      projection.wl = 1;
+      projection.p = 1;
+      projection.l = 1;
+      projection.t = 1;
+      projection._id = 1;
+    }
+    // view = 'full' → projection = {} (lấy tất cả)
 
-  async createIpaSymbol(dto: CreateIpaSymbolDto) {
-    const { symbol, symbol_type, description_en, description_vi, example_word, example_word_ipa, audio_url, example_audio_url } = dto;
-    return this.ipaModel.create({
-      symbol,
-      symbol_type,
-      description_en,
-      description_vi,
-      example_word,
-      example_word_ipa,
-      audio_url,
-      example_audio_url,
-      status: 'ACTIVE',
-    });
-  }
+    // Cursor-based pagination
+    if (cursor) {
+      filter._id = { $gt: cursor };
+    }
 
-  async getAllIpaSymbols(symbolType?: string) {
-    const filter: Record<string, unknown> = { status: 'ACTIVE' };
-    if (symbolType) filter.symbol_type = symbolType;
-    return this.ipaModel.find(filter).sort({ symbol_type: 1 }).exec();
-  }
+    // Sort theo bảng chữ cái (wl = word_lowercase)
+    const sortOptions: any = { wl: sort_order === 'desc' ? -1 : 1 };
 
-  @ValidateObjectId()
-  async getIpaSymbolById(id: string) {
-    const ipa = await this.ipaModel.findById(id).exec();
-    if (!ipa) throw new NotFoundException(`Không tìm thấy ký hiệu IPA ${id}`);
-    return ipa;
-  }
+    const query = this.vocabularyModel
+      .find(filter, projection)
+      .sort(sortOptions)
+      .limit(limit);
 
-  async createTopic(dto: CreateTopicDto) {
-    const { name_en, name_vi, slug, description_en, description_vi, parent_topic_id, cefr_level, icon_url, cover_image_url } = dto;
-    return this.topicModel.create({
-      name_en,
-      name_vi,
-      slug,
-      description_en,
-      description_vi,
-      parent_topic_id,
-      cefr_level,
-      icon_url,
-      cover_image_url,
-      status: 'ACTIVE',
-    });
-  }
+    // Skip cho pagination
+    if (!cursor && page > 1) {
+      query.skip((page - 1) * limit);
+    }
 
-  async getAllTopics(cefrLevel?: string) {
-    const filter: Record<string, unknown> = { status: 'ACTIVE' };
-    if (cefrLevel) filter.cefr_level = cefrLevel;
-    return this.topicModel.find(filter).sort({ display_order: 1 }).exec();
-  }
+    const [data, total] = await Promise.all([
+      query.exec(),
+      this.vocabularyModel.countDocuments(filter),
+    ]);
 
-  @ValidateObjectId()
-  async getTopicById(id: string) {
-    const topic = await this.topicModel.findById(id).exec();
-    if (!topic) throw new NotFoundException(`Không tìm thấy chủ đề ${id}`);
-
-    const itemTopics = await this.itemTopicModel.find({ topic_id: id }).populate('lexical_item_id').exec();
-    const decks = await this.deckModel.find({ topic_id: id, visibility: 'PUBLIC' }).exec();
+    // Get next cursor
+    const nextCursor = data.length > 0 ? data[data.length - 1]._id.toString() : null;
 
     return {
-      ...topic.toObject(),
-      lexical_items: itemTopics.map((it) => it.lexical_item_id),
-      flashcard_decks: decks,
+      data: data.map(v => this.formatResponse(v, { view })),
+      total,
+      page,
+      limit,
+      total_pages: Math.ceil(total / limit),
+      has_next: page < Math.ceil(total / limit) || !!nextCursor,
+      has_prev: page > 1,
+      next_cursor: nextCursor,
+      loaded: data.length,
     };
+  }
+
+  // ==================== MEANING OPERATIONS ====================
+
+  /**
+   * Thêm meaning vào vocabulary
+   */
+  @ValidateObjectId()
+  async addMeaning(id: string, dto: {
+    p?: string;
+    d: string;
+    sm?: string;
+    ex?: Array<{ e: string; v: string }>;
+  }) {
+    const vocab = await this.findVocabByIdRaw(id);
+    if (!vocab || vocab.isDeleted) {
+      throw new NotFoundException(`Không tìm thấy từ vựng ${id}`);
+    }
+
+    const meaningOrder = (vocab.m?.length || 0) + 1;
+    const newMeaning = {
+      o: meaningOrder,
+      p: dto.p || 'noun',
+      d: dto.d,
+      sm: dto.sm || dto.d.substring(0, 80),
+      syn: [],
+      ant: [],
+      col: [],
+      pri: meaningOrder === 1,
+      lvl: vocab.l,
+      dom: null,
+      ex: (dto.ex || []).map(e => ({ e: e.e, v: e.v })),
+    };
+
+    const meanings = [...(vocab.m || []), newMeaning];
+
+    if (meaningOrder === 1) {
+      meanings.forEach((m, i) => m.pri = i === 0);
+    }
+
+    await this.vocabularyModel.findByIdAndUpdate(id, { m: meanings });
+    return this.findById(id);
+  }
+
+  /**
+   * Cập nhật meaning
+   */
+  @ValidateObjectId()
+  async updateMeaning(id: string, meaningIndex: number, dto: {
+    p?: string;
+    d?: string;
+    sm?: string;
+  }) {
+    const vocab = await this.findVocabByIdRaw(id);
+    if (!vocab || vocab.isDeleted) {
+      throw new NotFoundException(`Không tìm thấy từ vựng ${id}`);
+    }
+
+    if (!vocab.m || !vocab.m[meaningIndex]) {
+      throw new NotFoundException(`Không tìm thấy nghĩa thứ ${meaningIndex + 1}`);
+    }
+
+    const meanings = [...vocab.m];
+    if (dto.p !== undefined) meanings[meaningIndex].p = dto.p;
+    if (dto.d !== undefined) {
+      meanings[meaningIndex].d = dto.d;
+      meanings[meaningIndex].sm = dto.sm || dto.d.substring(0, 80);
+    }
+    if (dto.sm !== undefined) meanings[meaningIndex].sm = dto.sm;
+
+    await this.vocabularyModel.findByIdAndUpdate(id, { m: meanings });
+    return this.findById(id);
+  }
+
+  /**
+   * Xóa meaning
+   */
+  @ValidateObjectId()
+  async deleteMeaning(id: string, meaningIndex: number) {
+    const vocab = await this.findVocabByIdRaw(id);
+    if (!vocab || vocab.isDeleted) {
+      throw new NotFoundException(`Không tìm thấy từ vựng ${id}`);
+    }
+
+    if (!vocab.m || !vocab.m[meaningIndex]) {
+      throw new NotFoundException(`Không tìm thấy nghĩa thứ ${meaningIndex + 1}`);
+    }
+
+    const meanings = vocab.m.filter((_, i) => i !== meaningIndex);
+    meanings.forEach((m, i) => {
+      m.o = i + 1;
+      m.pri = i === 0;
+    });
+
+    await this.vocabularyModel.findByIdAndUpdate(id, { m: meanings });
+    return this.findById(id);
+  }
+
+  /**
+   * Thêm example vào meaning
+   */
+  @ValidateObjectId()
+  async addExample(id: string, meaningIndex: number, dto: { e: string; v: string }) {
+    const vocab = await this.findVocabByIdRaw(id);
+    if (!vocab || vocab.isDeleted) {
+      throw new NotFoundException(`Không tìm thấy từ vựng ${id}`);
+    }
+
+    if (!vocab.m || !vocab.m[meaningIndex]) {
+      throw new NotFoundException(`Không tìm thấy nghĩa thứ ${meaningIndex + 1}`);
+    }
+
+    const meanings = [...vocab.m];
+    meanings[meaningIndex].ex = [...(meanings[meaningIndex].ex || []), { e: dto.e, v: dto.v }];
+
+    await this.vocabularyModel.findByIdAndUpdate(id, { m: meanings });
+    return this.findById(id);
+  }
+
+  // ==================== FORMAT RESPONSE ====================
+
+  /**
+   * Format response - chuyển đổi từ internal format sang API response
+   */
+  private formatResponse(vocab: any, options?: { view?: 'full' | 'summary' | 'minimal' }) {
+    const view = options?.view || 'full';
+
+    // Minimal view
+    if (view === 'minimal') {
+      return {
+        _id: vocab._id,
+        word: vocab.w,
+        cefr_level: vocab.l,
+      };
+    }
+
+    // Summary view
+    if (view === 'summary') {
+      return {
+        _id: vocab._id,
+        word: vocab.w,
+        word_lowercase: vocab.wl,
+        pronunciation: vocab.p,
+        cefr_level: vocab.l,
+        lexical_type: vocab.t,
+        primary_meaning: vocab.m?.find((m: any) => m.pri) || vocab.m?.[0] || null,
+      };
+    }
+
+    // Full view
+    const meanings_count = vocab.m?.length || 0;
+    const examples_count = vocab.m?.reduce((sum: number, m: any) => sum + (m.ex?.length || 0), 0) || 0;
+
+    return {
+      id: vocab._id?.toString(),
+      _id: vocab._id,
+      word: vocab.w,
+      word_lowercase: vocab.wl,
+      slug: vocab.s,
+      lexical_type: vocab.t,
+      pronunciation: vocab.p,
+      cefr_level: vocab.l,
+      is_root_word: vocab.r,
+      is_verified: vocab.v,
+      is_active: vocab.a,
+      source: vocab.src,
+      audio_url_us: vocab.us,
+      audio_url_uk: vocab.uk,
+      meanings: (vocab.m || []).map((m: any) => ({
+        meaning_order: m.o,
+        part_of_speech: m.p,
+        definition_en: m.d,  // Backend trả về dưới tên definition_en
+        definition_vi: m.d,
+        short_meaning_vi: m.sm,
+        synonyms: m.syn || [],
+        antonyms: m.ant || [],
+        is_primary: m.pri,
+        cefr_level: m.lvl,
+        domain: m.dom,
+        examples: (m.ex || []).map((ex: any) => ({
+          sentence_en: ex.e,
+          sentence_vi: ex.v,
+        })),
+      })),
+      meanings_count,
+      examples_count,
+      created_at: vocab.created_at,
+      updated_at: vocab.updated_at,
+    };
+  }
+
+  // ==================== LOOKUP (Autocomplete) ====================
+
+  /**
+   * Tìm kiếm nhanh cho autocomplete/dropdown
+   * Priority: EXACT > PREFIX > FUZZY
+   * - Exact: wl === query
+   * - Prefix: wl starts with query
+   * - Fuzzy: Levenshtein distance <= 1
+   */
+  async lookup(query: string, limit: number = 8) {
+    // Normalize query
+    const normalizedQuery = query.trim().toLowerCase();
+
+    if (!normalizedQuery || normalizedQuery.length < 2) {
+      return { query: normalizedQuery, results: [], total: 0 };
+    }
+
+    const results: any[] = [];
+    const seen = new Set<string>();
+
+    // 1. EXACT MATCH - Ưu tiên cao nhất
+    const exactMatch = await this.vocabularyModel.findOne({
+      wl: normalizedQuery,
+      a: true,
+      isDeleted: { $ne: true },
+    });
+
+    if (exactMatch) {
+      results.push(this.formatLookupResult(exactMatch, 'exact'));
+      seen.add(exactMatch.wl);
+    }
+
+    // 2. PREFIX SEARCH - Tìm các từ bắt đầu bằng query
+    if (results.length < limit) {
+      const prefixMatches = await this.vocabularyModel
+        .find({
+          wl: { $regex: `^${this.escapeRegex(normalizedQuery)}`, $options: 'i' },
+          a: true,
+          isDeleted: { $ne: true },
+        })
+        .sort({ wl: 1 })
+        .limit(limit - results.length)
+        .exec();
+
+      for (const vocab of prefixMatches) {
+        if (!seen.has(vocab.wl)) {
+          results.push(this.formatLookupResult(vocab, 'prefix'));
+          seen.add(vocab.wl);
+        }
+      }
+    }
+
+    // 3. FUZZY SEARCH - Chỉ khi prefix không đủ kết quả hoặc query có vẻ là typo
+    // Chỉ chạy fuzzy cho query >= 4 ký tự
+    if (results.length < limit && normalizedQuery.length >= 4) {
+      // Tìm các từ có độ dài gần với query (length diff <= 2)
+      const minLen = Math.max(2, normalizedQuery.length - 2);
+      const maxLen = normalizedQuery.length + 2;
+
+      const fuzzyMatches = await this.vocabularyModel
+        .find({
+          wl: {
+            $regex: `^${this.escapeRegex(normalizedQuery.charAt(0))}`, // Cùng chữ cái đầu
+            $options: 'i',
+          },
+          a: true,
+          isDeleted: { $ne: true },
+          $expr: {
+            $and: [
+              { $gte: [{ $strLenCP: '$wl' }, minLen] },
+              { $lte: [{ $strLenCP: '$wl' }, maxLen] },
+            ],
+          },
+        })
+        .limit(50) // Giới hạn để filter bằng JS
+        .exec();
+
+      // Filter fuzzy bằng JS (đơn giản hơn index)
+      for (const vocab of fuzzyMatches) {
+        if (seen.has(vocab.wl)) continue;
+        if (results.length >= limit) break;
+
+        const distance = this.levenshteinDistance(normalizedQuery, vocab.wl);
+        if (distance <= 1) {
+          results.push(this.formatLookupResult(vocab, 'fuzzy'));
+          seen.add(vocab.wl);
+        }
+      }
+    }
+
+    return {
+      query: normalizedQuery,
+      results,
+      total: results.length,
+    };
+  }
+
+  /**
+   * Format vocabulary thành lookup result (nhẹ)
+   */
+  private formatLookupResult(vocab: any, matchType: 'exact' | 'prefix' | 'fuzzy') {
+    // Lấy primary meaning hoặc meaning đầu tiên
+    const primaryMeaning = vocab.m?.find((m: any) => m.pri) || vocab.m?.[0];
+
+    // Lấy short meaning trước, fallback sang definition
+    const meaning = primaryMeaning?.sm || primaryMeaning?.d || '';
+
+    // Lấy các part of speech duy nhất
+    const pos = [...new Set(vocab.m?.map((m: any) => m.p) || [])];
+
+    return {
+      id: vocab._id?.toString() || vocab.id,
+      word: vocab.w,
+      ipa: vocab.p || undefined,
+      pos,
+      cefr: vocab.l || undefined,
+      meaning,
+      matchType,
+    };
+  }
+
+  /**
+   * Escape special regex characters
+   */
+  private escapeRegex(str: string): string {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  /**
+   * Calculate Levenshtein distance
+   */
+  private levenshteinDistance(a: string, b: string): number {
+    if (a.length === 0) return b.length;
+    if (b.length === 0) return a.length;
+
+    const matrix: number[][] = [];
+
+    for (let i = 0; i <= b.length; i++) {
+      matrix[i] = [i];
+    }
+
+    for (let j = 0; j <= a.length; j++) {
+      matrix[0][j] = j;
+    }
+
+    for (let i = 1; i <= b.length; i++) {
+      for (let j = 1; j <= a.length; j++) {
+        if (b.charAt(i - 1) === a.charAt(j - 1)) {
+          matrix[i][j] = matrix[i - 1][j - 1];
+        } else {
+          matrix[i][j] = Math.min(
+            matrix[i - 1][j - 1] + 1,
+            matrix[i][j - 1] + 1,
+            matrix[i - 1][j] + 1,
+          );
+        }
+      }
+    }
+
+    return matrix[b.length][a.length];
+  }
+
+  // ==================== SEARCH HISTORY ====================
+
+  /**
+   * Lấy lịch sử tìm kiếm của user
+   */
+  async getSearchHistory(userId: string, limit: number = 10) {
+    const history = await this.searchHistoryModel
+      .find({ user_id: userId, isDeleted: { $ne: true } })
+      .sort({ created_at: -1 })
+      .limit(limit)
+      .exec();
+
+    return {
+      results: history.map((h) => ({
+        _id: h._id?.toString(),
+        vocabularyId: h.clicked_item_id,
+        searchQuery: h.search_query,
+        searchType: h.search_type,
+        searchedAt: (h as VocabularySearchHistoryDocument & { created_at?: Date }).created_at,
+      })),
+      total: history.length,
+    };
+  }
+
+  /**
+   * Lưu lịch sử tìm kiếm (upsert - không tạo duplicate)
+   */
+  async saveSearchHistory(userId: string, dto: {
+    vocabularyId?: string;
+    searchQuery?: string;
+    searchType?: string;
+  }) {
+    // Chỉ lưu khi có vocabularyId hoặc searchQuery
+    if (!dto.vocabularyId && !dto.searchQuery) {
+      return { success: true, message: 'No data to save' };
+    }
+
+    // Nếu có vocabularyId, upsert theo user_id + clicked_item_id
+    if (dto.vocabularyId) {
+      const existing = await this.searchHistoryModel.findOne({
+        user_id: userId,
+        clicked_item_id: dto.vocabularyId,
+      });
+
+      if (existing) {
+        // Update existing record
+        existing.search_query = dto.searchQuery || existing.search_query;
+        existing.search_type = dto.searchType || existing.search_type;
+        existing.results_count = (existing.results_count || 0) + 1;
+        await existing.save();
+        return { success: true, id: existing._id?.toString() };
+      }
+
+      // Create new record
+      const newHistory = await this.searchHistoryModel.create({
+        user_id: userId,
+        search_query: dto.searchQuery || '',
+        results_count: 1,
+        clicked_item_id: dto.vocabularyId,
+        search_type: dto.searchType || 'EXACT',
+      });
+
+      return { success: true, id: newHistory._id?.toString() };
+    }
+
+    // Nếu chỉ có searchQuery (không click vào vocabulary)
+    const newHistory = await this.searchHistoryModel.create({
+      user_id: userId,
+      search_query: dto.searchQuery,
+      results_count: 0,
+      search_type: dto.searchType || 'EXACT',
+    });
+
+    return { success: true, id: newHistory._id?.toString() };
+  }
+
+  /**
+   * Xóa một lịch sử tìm kiếm
+   */
+  @ValidateObjectId()
+  async deleteSearchHistory(userId: string, historyId: string) {
+    const history = await this.searchHistoryModel.findOne({
+      _id: historyId as any,
+      user_id: userId,
+    });
+
+    if (!history) {
+      throw new NotFoundException('Không tìm thấy lịch sử tìm kiếm');
+    }
+
+    await this.searchHistoryModel.softDelete({ _id: historyId });
+    return { success: true };
+  }
+
+  /**
+   * Xóa tất cả lịch sử tìm kiếm của user
+   */
+  async clearSearchHistory(userId: string) {
+    await this.searchHistoryModel.updateMany(
+      { user_id: userId, isDeleted: { $ne: true } },
+      { $set: { isDeleted: true, deletedAt: new Date() } },
+    );
+    return { success: true, message: 'Đã xóa lịch sử tìm kiếm' };
   }
 }

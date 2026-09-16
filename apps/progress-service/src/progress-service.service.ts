@@ -88,6 +88,10 @@ export class ProgressServiceService {
     return this.assessmentProgressService.explainTestMistakes(userId, courseId, dto);
   }
 
+  async getCourseAttemptDetail(userId: string, attemptId: string) {
+    return this.assessmentProgressService.getCourseAttemptDetail(userId, attemptId);
+  }
+
   async getBetterStackMonitoring(
     page: number = 1,
     limit: number = 10,
@@ -129,7 +133,7 @@ export class ProgressServiceService {
   async enrollRoadmap(userId: string, dto: {
     roadmap_id: string;
     roadmap_title?: string;
-    baseline_score?: Record<string, any>;
+    baseline_score?: Record<string, unknown>;
     target_score?: number;
   }) {
     return this.roadmapProgressService.enrollRoadmap(userId, dto);
@@ -152,5 +156,9 @@ export class ProgressServiceService {
 
   async manualUnlockChapter(userId: string, courseId: string) {
     return this.courseProgressService.manualUnlockChapter(userId, courseId);
+  }
+
+  async resetUserData(userId: string) {
+    return this.courseProgressService.resetUserProgress(userId);
   }
 }

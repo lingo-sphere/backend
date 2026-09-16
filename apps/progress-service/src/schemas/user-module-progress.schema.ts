@@ -35,6 +35,24 @@ export class ProgressionComparison {
   comparison_note: string;
 }
 
+export interface AttemptAnswerRecord {
+  question_index?: number;
+  question_id?: string;
+  selected_option?: string;
+  selected_index?: number;
+}
+
+export interface GradedQuestionRecord {
+  question_index?: number;
+  question_id?: string;
+  is_correct?: boolean;
+  selected_index?: number;
+  selected_option?: string;
+  correct_index?: number;
+  correct_answer?: string;
+  explanation?: string;
+}
+
 @Schema({ _id: false })
 export class TestAttemptRecord {
   @Prop({ required: true })
@@ -57,6 +75,12 @@ export class TestAttemptRecord {
 
   @Prop({ default: () => new Date() })
   submitted_at: Date;
+
+  @Prop({ type: [Object], required: false, default: [] })
+  answers?: AttemptAnswerRecord[];
+
+  @Prop({ type: [Object], required: false, default: [] })
+  graded_questions?: GradedQuestionRecord[];
 }
 
 @Schema({

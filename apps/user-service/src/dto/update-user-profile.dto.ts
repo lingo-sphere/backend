@@ -25,7 +25,7 @@ export class UpdateUserProfileDto {
   date_of_birth?: string;
 
   @IsInt({ message: 'Điểm TOEIC mục tiêu phải là số nguyên' })
-  @Min(10, { message: 'Điểm TOEIC mục tiêu tối thiểu là 10' })
+  @Min(0, { message: 'Điểm TOEIC mục tiêu tối thiểu là 0' })
   @Max(990, { message: 'Điểm TOEIC mục tiêu tối đa là 990' })
   @IsOptional()
   target_toeic_score?: number;

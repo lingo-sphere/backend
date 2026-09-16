@@ -51,7 +51,7 @@ export class CommunityServiceController {
   async updateRoomSettings(@Body() dto: UpdateRoomSettingDto) {
     const updated = await this.roomService.updateRoomSettings(dto);
     if (this.chatGateway.server) {
-      this.chatGateway.server.to('general-lounge').emit('room:setting_updated', updated);
+      this.chatGateway.server.to('general-lounge').emit('room:setting_updated', JSON.parse(JSON.stringify(updated)));
     }
     return updated;
   }
@@ -98,6 +98,7 @@ export class CommunityServiceController {
       this.chatGateway.server.to('general-lounge').emit('message:pinned', {
         message_id: id,
         pinned_message_ids: room.pinned_message_ids,
+        message: JSON.parse(JSON.stringify(updated)),
       });
     }
     return updated;
@@ -112,21 +113,68 @@ export class CommunityServiceController {
       this.chatGateway.server.to('general-lounge').emit('message:unpinned', {
         message_id: id,
         pinned_message_ids: room.pinned_message_ids,
+        message: JSON.parse(JSON.stringify(updated)),
       });
     }
     return updated;
   }
 
+  @Post('messages/:id/reactions')
+  @ResponseMessage('Thao tác cảm xúc tin nhắn thành công')
+  async toggleReaction(
+    @Param('id') id: string,
+    @Body('emoji') emoji: string,
+    @Body('action') action: 'add' | 'remove' | undefined,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const userName = (headers['x-user-name'] as string) || (headers['x-user-email'] as string)?.split('@')[0] || 'Học viên';
+    const userAvatar = headers['x-user-avatar'] as string | undefined;
+    const reactions = await this.messageService.toggleReaction(
+      id,
+      {
+        user_id: user?.user_id,
+        user_name: userName,
+        user_avatar: userAvatar,
+      },
+      emoji,
+      action,
+    );
+    if (this.chatGateway.server) {
+      this.chatGateway.server.to('general-lounge').emit('message:reaction', {
+        message_id: id,
+        reactions,
+      });
+    }
+    return { reactions };
+  }
+
   @Post('moderators')
   @ResponseMessage('Bổ nhiệm phó nhóm thành công')
   async setModerator(@Body() dto: SetModeratorDto) {
-    return this.memberService.setModerator(dto);
+    const result = await this.memberService.setModerator(dto);
+    if (this.chatGateway.server) {
+      this.chatGateway.server.to('general-lounge').emit('member:moderator_updated', {
+        user_id: dto.user_id,
+        role: 'MODERATOR',
+        moderator_permissions: result.moderator_permissions,
+      });
+    }
+    return result;
   }
 
   @Delete('moderators/:userId')
   @ResponseMessage('Tước quyền phó nhóm thành công')
   async removeModerator(@Param('userId') userId: string) {
-    return this.memberService.removeModerator(userId);
+    const result = await this.memberService.removeModerator(userId);
+    if (this.chatGateway.server) {
+      this.chatGateway.server.to('general-lounge').emit('member:moderator_updated', {
+        user_id: userId,
+        role: 'MEMBER',
+        moderator_permissions: null,
+      });
+    }
+    return result;
   }
 
   @Get('moderators')
@@ -153,6 +201,11 @@ export class CommunityServiceController {
       user?.user_id || 'admin',
       dto.user_name,
       dto.user_avatar,
+    );
+    this.chatGateway.banUserSockets(
+      dto.target_user_id,
+      'Bạn đã bị cấm tham gia cộng đồng LingoSphere vĩnh viễn',
+      dto.reason,
     );
     if (this.chatGateway.server) {
       this.chatGateway.server.to('general-lounge').emit('member:banned_announcement', {
@@ -216,12 +269,24 @@ export class CommunityServiceController {
   @Post('unban/:userId')
   @ResponseMessage('Gỡ cấm thành viên thành công')
   async unbanMember(@Param('userId') userId: string) {
-    return this.memberService.unbanMember(userId);
+    const result = await this.memberService.unbanMember(userId);
+    if (this.chatGateway.server) {
+      this.chatGateway.server.to('general-lounge').emit('member:unbanned', {
+        target_user_id: userId,
+      });
+    }
+    return result;
   }
 
   @Post('unmute/:userId')
   @ResponseMessage('Mở khóa chat thành viên thành công')
   async unmuteMember(@Param('userId') userId: string) {
-    return this.memberService.unmuteMember(userId);
+    const result = await this.memberService.unmuteMember(userId);
+    if (this.chatGateway.server) {
+      this.chatGateway.server.to('general-lounge').emit('member:unmuted', {
+        target_user_id: userId,
+      });
+    }
+    return result;
   }
 }

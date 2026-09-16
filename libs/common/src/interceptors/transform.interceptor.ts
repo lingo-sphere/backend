@@ -34,13 +34,32 @@ export class TransformInterceptor<T> implements NestInterceptor<T, Response<T> |
     }
 
     return next.handle().pipe(
-      map((data) => ({
-        statusCode: res?.statusCode || 200,
-        message:
-          this.reflector.get<string>(RESPONSE_MESSAGE_KEY, context.getHandler()) ||
-          'Success',
-        data: data !== undefined ? data : null,
-      })),
+      map((data) => {
+        // Check if response already has pagination metadata (total, page, etc.)
+        // If so, merge it at top level instead of nesting under "data"
+        if (data && typeof data === 'object' && 'data' in data && ('total' in data || 'page' in data)) {
+          // Paginated response: { data: [...], total: 100, page: 1, ... }
+          // Transform to: { statusCode, message, ...pagination, items: [...] }
+          const { data: items, ...rest } = data as any;
+          return {
+            statusCode: res?.statusCode || 200,
+            message:
+              this.reflector.get<string>(RESPONSE_MESSAGE_KEY, context.getHandler()) ||
+              'Success',
+            ...rest,
+            items,
+          };
+        }
+
+        // Standard response
+        return {
+          statusCode: res?.statusCode || 200,
+          message:
+            this.reflector.get<string>(RESPONSE_MESSAGE_KEY, context.getHandler()) ||
+            'Success',
+          data: data !== undefined ? data : null,
+        };
+      }),
     );
   }
 }

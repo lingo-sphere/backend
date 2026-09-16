@@ -9,14 +9,16 @@ import { LexicalService } from '@apps/vocabulary-service/src/services/lexical.se
 import { GrammarService } from '@apps/vocabulary-service/src/services/grammar.service';
 import { FlashcardService } from '@apps/vocabulary-service/src/services/flashcard.service';
 import { VocabStudyService } from '@apps/vocabulary-service/src/services/vocab-study.service';
+import { IpaService } from '@apps/vocabulary-service/src/services/ipa.service';
 import { configOptions } from '@libs/config/configuration';
 import { VOCABULARY_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
 import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
 
-import { LexicalItem, LexicalItemSchema } from '@apps/vocabulary-service/src/schemas/lexical-item.schema';
-import { Meaning, MeaningSchema } from '@apps/vocabulary-service/src/schemas/meaning.schema';
-import { ExampleSentence, ExampleSentenceSchema } from '@apps/vocabulary-service/src/schemas/example-sentence.schema';
+// Import SCHEMA MỚI - Gộp lexical_items, meanings, example_sentences
+import { Vocabulary, VocabularySchema } from '@apps/vocabulary-service/src/schemas/vocabulary.schema';
+
+// Các schema khác vẫn giữ nguyên (IpaSymbol, Topic, GrammarPoint, Flashcard, etc.)
 import { IpaSymbol, IpaSymbolSchema } from '@apps/vocabulary-service/src/schemas/ipa-symbol.schema';
 import { Topic, TopicSchema } from '@apps/vocabulary-service/src/schemas/topic.schema';
 import { LexicalItemTopic, LexicalItemTopicSchema } from '@apps/vocabulary-service/src/schemas/lexical-item-topic.schema';
@@ -32,6 +34,9 @@ import { ReviewSessionItem, ReviewSessionItemSchema } from '@apps/vocabulary-ser
 import { LexicalItemRelation, LexicalItemRelationSchema } from '@apps/vocabulary-service/src/schemas/lexical-item-relation.schema';
 import { VocabularySearchHistory, VocabularySearchHistorySchema } from '@apps/vocabulary-service/src/schemas/vocabulary-search-history.schema';
 import { UserLearningSetting, UserLearningSettingSchema } from '@apps/vocabulary-service/src/schemas/user-learning-setting.schema';
+import { UserVocabularyItem, UserVocabularyItemSchema } from '@apps/vocabulary-service/src/schemas/user-vocabulary-item.schema';
+import { UserVocabularyItemService } from '@apps/vocabulary-service/src/services/user-vocabulary-item.service';
+import { IndexInitializationService } from '@apps/vocabulary-service/src/services/index-initialization.service';
 
 @Module({
   imports: [
@@ -47,9 +52,10 @@ import { UserLearningSetting, UserLearningSettingSchema } from '@apps/vocabulary
       inject: [ConfigService],
     }),
     MongooseModule.forFeature([
-      { name: LexicalItem.name, schema: LexicalItemSchema },
-      { name: Meaning.name, schema: MeaningSchema },
-      { name: ExampleSentence.name, schema: ExampleSentenceSchema },
+      // Schema MỚI - Gộp lexical_items, meanings, example_sentences
+      { name: Vocabulary.name, schema: VocabularySchema },
+
+      // Các schema khác vẫn giữ nguyên
       { name: IpaSymbol.name, schema: IpaSymbolSchema },
       { name: Topic.name, schema: TopicSchema },
       { name: LexicalItemTopic.name, schema: LexicalItemTopicSchema },
@@ -65,6 +71,7 @@ import { UserLearningSetting, UserLearningSettingSchema } from '@apps/vocabulary
       { name: LexicalItemRelation.name, schema: LexicalItemRelationSchema },
       { name: VocabularySearchHistory.name, schema: VocabularySearchHistorySchema },
       { name: UserLearningSetting.name, schema: UserLearningSettingSchema },
+      { name: UserVocabularyItem.name, schema: UserVocabularyItemSchema },
     ]),
     RedisModule,
     RabbitMQModule,
@@ -77,6 +84,9 @@ import { UserLearningSetting, UserLearningSettingSchema } from '@apps/vocabulary
     GrammarService,
     FlashcardService,
     VocabStudyService,
+    IpaService,
+    UserVocabularyItemService,
+    IndexInitializationService,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'vocabulary'),
@@ -89,6 +99,8 @@ import { UserLearningSetting, UserLearningSettingSchema } from '@apps/vocabulary
     GrammarService,
     FlashcardService,
     VocabStudyService,
+    IpaService,
+    UserVocabularyItemService,
   ],
 })
 export class VocabularyServiceModule {}

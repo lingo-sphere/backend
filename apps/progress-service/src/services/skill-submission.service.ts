@@ -6,6 +6,7 @@ import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
 import { OutboxService } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 import { UserSkillSubmission, UserSkillSubmissionModel, SkillSubmissionType, SubmissionStatus } from '@apps/progress-service/src/schemas/user-skill-submission.schema';
 import { SubmitSpeakingDto, SubmitWritingDto, TeacherReviewSubmissionDto } from '@apps/progress-service/src/dto/skill-submission.dto';
 
@@ -16,6 +17,7 @@ export class SkillSubmissionService {
     private readonly httpService: HttpService,
     private readonly configService: ConfigService,
     private readonly outboxService: OutboxService,
+    private readonly discoveryClientService: DiscoveryClientService,
   ) {}
 
   private isVietnameseContent(text: string): boolean {
@@ -135,15 +137,29 @@ export class SkillSubmissionService {
       ];
     } else {
       let aiEvaluated = false;
-      const aiHost = this.configService.getOrThrow<string>('ai.host');
-      const aiPort = this.configService.getOrThrow<number>('ai.port');
-      const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/evaluate/${userId}`;
-
       try {
-        const aiResponse = await firstValueFrom(
-          this.httpService.post(
-            aiUrl,
-            {
+        interface AiSpeakingEvalResponse {
+          output_data: {
+            overall_score: number;
+            criteria_scores?: {
+              pronunciation?: number;
+              task_achievement?: number;
+              fluency?: number;
+              coherence_cohesion?: number;
+              grammatical_accuracy?: number;
+              lexical_resource?: number;
+            };
+            detailed_feedback?: string;
+            weaknesses?: string[];
+          };
+        }
+
+        const aiResponse = await this.discoveryClientService.callService<AiSpeakingEvalResponse>(
+          'ai-service',
+          `/ai/evaluations/evaluate/${userId}`,
+          {
+            method: 'POST',
+            body: {
               source_service: 'progress-service',
               source_type: 'COURSE_SPEAKING',
               source_id: courseId,
@@ -154,12 +170,12 @@ export class SkillSubmissionService {
                 audio_transcription: whisperTranscript,
               },
             },
-            { timeout: 15000 }
-          )
+            timeout: 15000,
+          },
         );
 
-        const aiData = aiResponse?.data?.output_data || aiResponse?.data;
-        if (aiData && typeof aiData.overall_score === 'number') {
+        if (aiResponse) {
+          const aiData = aiResponse.output_data;
           overallAiScore = aiData.overall_score;
           pronunciationScore = aiData.criteria_scores?.pronunciation || aiData.criteria_scores?.task_achievement || overallAiScore;
           fluencyScore = aiData.criteria_scores?.fluency || aiData.criteria_scores?.coherence_cohesion || overallAiScore;
@@ -255,16 +271,27 @@ export class SkillSubmissionService {
         'Mục tiêu đạt độ dài tối thiểu từ 80 - 150 từ.',
       ];
     } else {
-      const aiHost = this.configService.getOrThrow<string>('ai.host');
-      const aiPort = this.configService.getOrThrow<number>('ai.port');
-      const aiUrl = `http://${aiHost}:${aiPort}/ai/evaluations/evaluate/${userId}`;
-
       let aiEvaluated = false;
       try {
-        const aiResponse = await firstValueFrom(
-          this.httpService.post(
-            aiUrl,
-            {
+        interface AiWritingEvalResponse {
+          output_data: {
+            overall_score: number;
+            criteria_scores?: {
+              coherence_cohesion?: number;
+              grammatical_accuracy?: number;
+              lexical_resource?: number;
+            };
+            detailed_feedback?: string;
+            weaknesses?: string[];
+          };
+        }
+
+        const aiResponse = await this.discoveryClientService.callService<AiWritingEvalResponse>(
+          'ai-service',
+          `/ai/evaluations/evaluate/${userId}`,
+          {
+            method: 'POST',
+            body: {
               source_service: 'progress-service',
               source_type: 'COURSE_WRITING',
               source_id: courseId,
@@ -274,12 +301,12 @@ export class SkillSubmissionService {
                 student_submission: cleanText,
               },
             },
-            { timeout: 20000 }
-          )
+            timeout: 20000,
+          },
         );
 
-        const aiData = aiResponse?.data?.output_data || aiResponse?.data;
-        if (aiData && typeof aiData.overall_score === 'number') {
+        if (aiResponse) {
+          const aiData = aiResponse.output_data;
           overallAiScore = aiData.overall_score;
           coherenceScore = aiData.criteria_scores?.coherence_cohesion || overallAiScore;
           grammarScore = aiData.criteria_scores?.grammatical_accuracy || overallAiScore;

@@ -176,6 +176,13 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
       await this.redisService.set(slowKey, '1', room.slow_mode_seconds);
     }
 
+    const hasContent = Boolean(payload?.content && payload.content.trim());
+    const hasAttachments = Boolean(payload?.attachments && payload.attachments.length > 0);
+    if (!hasContent && !hasAttachments) {
+      client.emit('error', { message: 'Nội dung hoặc tệp đính kèm không được để trống' });
+      return;
+    }
+
     const senderContext: ChatSenderContext = {
       user_id: user.user_id,
       sender_name: user.user_name,
@@ -233,11 +240,12 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     }
 
     try {
-      await this.chatMessageService.setPinnedStatus(data.message_id, true);
+      const updated = await this.chatMessageService.setPinnedStatus(data.message_id, true);
       const room = await this.chatRoomService.pinMessage(data.message_id);
       this.server.to('general-lounge').emit('message:pinned', {
         message_id: data.message_id,
         pinned_message_ids: room.pinned_message_ids,
+        message: JSON.parse(JSON.stringify(updated)),
       });
     } catch (err: unknown) {
       client.emit('error', { message: (err as Error).message });
@@ -263,11 +271,40 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     }
 
     try {
-      await this.chatMessageService.setPinnedStatus(data.message_id, false);
+      const updated = await this.chatMessageService.setPinnedStatus(data.message_id, false);
       const room = await this.chatRoomService.unpinMessage(data.message_id);
       this.server.to('general-lounge').emit('message:unpinned', {
         message_id: data.message_id,
         pinned_message_ids: room.pinned_message_ids,
+        message: JSON.parse(JSON.stringify(updated)),
+      });
+    } catch (err: unknown) {
+      client.emit('error', { message: (err as Error).message });
+    }
+  }
+
+  @SubscribeMessage('react_message')
+  async handleReactMessage(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { message_id: string; emoji: string; action?: 'add' | 'remove' },
+  ) {
+    const user = client.data?.user as SocketUserContext | undefined;
+    if (!user || !data?.message_id || !data?.emoji) return;
+
+    try {
+      const reactions = await this.chatMessageService.toggleReaction(
+        data.message_id,
+        {
+          user_id: user.user_id,
+          user_name: user.user_name,
+          user_avatar: user.user_avatar,
+        },
+        data.emoji,
+        data.action,
+      );
+      this.server.to('general-lounge').emit('message:reaction', {
+        message_id: data.message_id,
+        reactions,
       });
     } catch (err: unknown) {
       client.emit('error', { message: (err as Error).message });
@@ -296,7 +333,7 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
       is_chat_enabled: Boolean(data.is_chat_enabled),
     });
 
-    this.server.to('general-lounge').emit('room:setting_updated', updatedRoom);
+    this.server.to('general-lounge').emit('room:setting_updated', JSON.parse(JSON.stringify(updatedRoom)));
   }
 
   @SubscribeMessage('mute_member')
@@ -380,6 +417,22 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     }
   }
 
+  banUserSockets(targetUserId: string, message: string, reason?: string) {
+    const targetSockets = this.userSockets.get(targetUserId);
+    if (targetSockets && this.server?.sockets?.sockets) {
+      for (const sid of targetSockets) {
+        const s = this.server.sockets.sockets.get(sid);
+        if (s) {
+          s.emit('member:banned', {
+            message,
+            reason: reason || 'Vi phạm tiêu chuẩn cộng đồng',
+          });
+          s.disconnect();
+        }
+      }
+    }
+  }
+
   @SubscribeMessage('ban_member')
   async handleBanMember(
     @ConnectedSocket() client: Socket,
@@ -401,19 +454,11 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     try {
       await this.memberService.banMember(data.target_user_id, data.reason, user.user_id);
 
-      const targetSockets = this.userSockets.get(data.target_user_id);
-      if (targetSockets) {
-        for (const sid of targetSockets) {
-          const s = this.server.sockets.sockets.get(sid);
-          if (s) {
-            s.emit('member:banned', {
-              message: 'Bạn đã bị cấm tham gia cộng đồng LingoSphere vĩnh viễn',
-              reason: data.reason,
-            });
-            s.disconnect();
-          }
-        }
-      }
+      this.banUserSockets(
+        data.target_user_id,
+        'Bạn đã bị cấm tham gia cộng đồng LingoSphere vĩnh viễn',
+        data.reason,
+      );
 
       this.server.to('general-lounge').emit('member:banned_announcement', {
         target_user_id: data.target_user_id,

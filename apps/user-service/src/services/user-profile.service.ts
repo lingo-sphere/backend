@@ -1,7 +1,4 @@
-/**
- * @file user-profile.service.ts
- * @description Service xử lý thông tin tài khoản, thống kê học tập, thành tích và gói cước
- */
+// Service xử lý thông tin tài khoản, thống kê học tập, thành tích và gói cước.
 
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -152,7 +149,14 @@ export class UserProfileService {
       ),
       this.userSettingModel.findOneAndUpdate(
         { user_id },
-        { $setOnInsert: { user_id } },
+        {
+          $setOnInsert: {
+            user_id,
+            is_reminder_enabled: false,
+            reminder_time: null,
+            reminder_days: [],
+          },
+        },
         { upsert: true, new: true },
       ),
     ]);
@@ -198,7 +202,12 @@ export class UserProfileService {
 
     let settings = foundSettings;
     if (!settings) {
-      settings = await this.userSettingModel.create({ user_id: userId });
+      settings = await this.userSettingModel.create({
+        user_id: userId,
+        is_reminder_enabled: false,
+        reminder_time: null,
+        reminder_days: [],
+      });
     }
 
     const isPremium = profile?.is_premium || !!subscription;
@@ -260,10 +269,37 @@ export class UserProfileService {
   }
 
   @ValidateObjectId()
+  async resetUserProfile(userId: string) {
+    return this.userProfileModel.findOneAndUpdate(
+      { user_id: userId },
+      {
+        $set: {
+          target_toeic_score: 0,
+          current_estimated_score: 0,
+          placement_test_score: 0,
+          placement_listening_score: 0,
+          placement_reading_score: 0,
+          placement_speaking_score: 0,
+          placement_writing_score: 0,
+          placement_tested_at: null,
+          is_score_manually_edited: false,
+          estimated_level: 'BEGINNER',
+        },
+      },
+      { new: true },
+    );
+  }
+
+  @ValidateObjectId()
   async getSettings(userId: string) {
     let settings = await this.userSettingModel.findOne({ user_id: userId });
     if (!settings) {
-      settings = await this.userSettingModel.create({ user_id: userId });
+      settings = await this.userSettingModel.create({
+        user_id: userId,
+        is_reminder_enabled: false,
+        reminder_time: null,
+        reminder_days: [],
+      });
     }
     return settings;
   }

@@ -60,19 +60,28 @@ export class RedisService {
   }
 
   async delByPattern(pattern: string): Promise<void> {
-    try {
-      const stream = this.client.scanStream({ match: pattern, count: 100 });
-      stream.on('data', async (keys: string[]) => {
-        if (keys.length > 0) {
-          const pipeline = this.client.pipeline();
-          keys.forEach((key) => pipeline.del(key));
-          await pipeline.exec();
-        }
-      });
-    } catch (err: unknown) {
-      const msg = (err as Error)?.message || 'Lỗi không xác định';
-      this.logger.error(`[Redis Scan Error] Lỗi xóa pattern [${pattern}]: ${msg}`);
-    }
+    return new Promise((resolve) => {
+      try {
+        const stream = this.client.scanStream({ match: pattern, count: 100 });
+        stream.on('data', async (keys: string[]) => {
+          if (keys.length > 0) {
+            const pipeline = this.client.pipeline();
+            keys.forEach((key) => pipeline.del(key));
+            await pipeline.exec().catch(() => null);
+          }
+        });
+        stream.on('end', () => resolve());
+        stream.on('error', (err: unknown) => {
+          const msg = (err as Error)?.message || 'Lỗi không xác định';
+          this.logger.error(`[Redis Scan Error] Lỗi xóa pattern [${pattern}]: ${msg}`);
+          resolve();
+        });
+      } catch (err: unknown) {
+        const msg = (err as Error)?.message || 'Lỗi không xác định';
+        this.logger.error(`[Redis Scan Error] Lỗi xóa pattern [${pattern}]: ${msg}`);
+        resolve();
+      }
+    });
   }
 
   async setNx(key: string, value: string = '1', ttlSeconds: number = 86400): Promise<boolean> {

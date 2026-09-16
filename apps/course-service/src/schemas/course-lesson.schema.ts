@@ -40,6 +40,12 @@ export class CourseLesson {
   @Prop({ required: false })
   video_url: string;
 
+  @Prop({ required: false })
+  theory_file_url?: string;
+
+  @Prop({ required: false })
+  theory_file_name?: string;
+
   @Prop({ type: Object, required: false })
   qualities?: Record<string, string>;
 

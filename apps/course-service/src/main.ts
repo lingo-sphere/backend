@@ -6,14 +6,20 @@
 import { NestFactory } from '@nestjs/core';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { json, urlencoded } from 'express';
 import { CourseServiceModule } from '@apps/course-service/src/course-service.module';
 import { COURSE_SERVICE_ENV, validateEnv } from '@libs/config/src/env.validator';
-import { AllExceptionsFilter } from '@libs/common/src';
+import { AllExceptionsFilter, fixDnsForAtlas } from '@libs/common/src';
+
+// Fix DNS for MongoDB Atlas SRV connections
+fixDnsForAtlas();
 
 async function bootstrap() {
   validateEnv(COURSE_SERVICE_ENV);
 
   const app = await NestFactory.create(CourseServiceModule);
+  app.use(json({ limit: '50mb' }));
+  app.use(urlencoded({ limit: '50mb', extended: true }));
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

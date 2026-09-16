@@ -23,6 +23,14 @@ export class UpdateModuleDto {
   @IsOptional()
   is_free_preview?: boolean;
 
+  @IsString({ message: 'URL file lý thuyết của chương phải là chuỗi' })
+  @IsOptional()
+  theory_file_url?: string;
+
+  @IsString({ message: 'Tên file lý thuyết của chương phải là chuỗi' })
+  @IsOptional()
+  theory_file_name?: string;
+
   @IsString({ message: 'ID bài thi Challenge Test phải là chuỗi' })
   @IsOptional()
   challenge_test_exam_id?: string;

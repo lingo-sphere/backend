@@ -3,7 +3,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
-import { HttpModule } from '@nestjs/axios';
 import { PracticeServiceController } from '@apps/practice-service/src/practice-service.controller';
 import { PracticeServiceService } from '@apps/practice-service/src/practice-service.service';
 import { PracticeSetService } from '@apps/practice-service/src/services/practice-set.service';
@@ -40,7 +39,6 @@ import { UserDailyJournal, UserDailyJournalSchema } from '@apps/practice-service
 
 @Module({
   imports: [
-    HttpModule,
     ConfigModule.forRoot({
       ...configOptions,
       load: [PRACTICE_SERVICE_CONFIG],

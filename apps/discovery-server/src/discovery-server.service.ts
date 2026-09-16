@@ -53,7 +53,10 @@ export class DiscoveryServerService implements OnModuleInit, OnModuleDestroy {
 
   heartbeat(name: string, host: string, port: number): boolean {
     const instances = this.registry.get(name);
-    if (!instances) return false;
+    if (!instances) {
+      this.register(name, host, port);
+      return true;
+    }
 
     const instance = instances.find(inst => inst.host === host && inst.port === port);
     if (instance) {

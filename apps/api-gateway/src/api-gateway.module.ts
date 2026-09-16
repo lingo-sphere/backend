@@ -45,7 +45,7 @@ import {
       load: [API_GATEWAY_CONFIG],
     }),
     HttpModule.register({
-      timeout: 60000,
+      timeout: 120000, // 120 seconds - đủ để xử lý ingest với nhiều meanings
       maxRedirects: 5,
     }),
     PassportModule,
