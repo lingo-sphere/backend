@@ -8,6 +8,7 @@ import { AiTranslationService } from '@apps/ai-service/src/services/ai-translati
 import { AiChatService } from '@apps/ai-service/src/services/ai-chat.service';
 import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learning-profile.service';
 import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
+import { VocabularyGenerationService } from '@apps/ai-service/src/services/vocabulary-generation.service';
 import { GenerateAiDto } from '@apps/ai-service/src/dto/generate-ai.dto';
 import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
 import { GenerateRecommendationDto, ActionRecommendationDto } from '@apps/ai-service/src/dto/ai-recommendation.dto';
@@ -15,6 +16,10 @@ import { TranslateTextDto } from '@apps/ai-service/src/dto/ai-translation.dto';
 import { CreateChatSessionDto, SendChatMessageDto } from '@apps/ai-service/src/dto/ai-chat.dto';
 import { CreateAiFeedbackDto } from '@apps/ai-service/src/dto/ai-feedback.dto';
 import { CreateAiModelDto, CreateAiPromptDto } from '@apps/ai-service/src/dto/ai-model-prompt.dto';
+import {
+  GenerateVocabularyContentDto,
+  BatchGenerateVocabularyContentDto,
+} from '@apps/ai-service/src/dto/vocabulary-generation.dto';
 
 @Controller('ai')
 export class AiServiceController {
@@ -26,6 +31,7 @@ export class AiServiceController {
     private readonly chatService: AiChatService,
     private readonly learningProfileService: AiLearningProfileService,
     private readonly quotaService: AiQuotaService,
+    private readonly vocabularyGenerationService: VocabularyGenerationService,
   ) {}
 
   @Get()
@@ -231,6 +237,25 @@ export class AiServiceController {
   @Post('admin/quotas/reset-all')
   async resetAllQuotas() {
     return this.quotaService.resetAllUsersQuota();
+  }
+
+  // ==================== VOCABULARY CONTENT GENERATION ====================
+
+  /**
+   * Generate vocabulary content (meanings, definitions, examples) for a word
+   * Called by Vocabulary Service via HTTP or RabbitMQ
+   */
+  @Post('vocabulary/generate')
+  async generateVocabularyContent(@Body() dto: GenerateVocabularyContentDto) {
+    return this.vocabularyGenerationService.generateVocabularyContent(dto);
+  }
+
+  /**
+   * Batch generate vocabulary content for multiple words
+   */
+  @Post('vocabulary/generate/batch')
+  async batchGenerateVocabularyContent(@Body() dto: BatchGenerateVocabularyContentDto) {
+    return this.vocabularyGenerationService.batchGenerateVocabularyContent(dto);
   }
 }
 

@@ -8,7 +8,10 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { VocabularyServiceModule } from '@apps/vocabulary-service/src/vocabulary-service.module';
 import { VOCABULARY_SERVICE_ENV, validateEnv } from '@libs/config/src/env.validator';
-import { AllExceptionsFilter } from '@libs/common/src';
+import { AllExceptionsFilter, fixDnsForAtlas } from '@libs/common/src';
+
+// Fix DNS for MongoDB Atlas SRV connections
+fixDnsForAtlas();
 
 async function bootstrap() {
   validateEnv(VOCABULARY_SERVICE_ENV);

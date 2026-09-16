@@ -9,7 +9,12 @@ import { ConfigService } from '@nestjs/config';
 import { json, urlencoded } from 'express';
 import { ExamServiceModule } from '@apps/exam-service/src/exam-service.module';
 import { EXAM_SERVICE_ENV, validateEnv } from '@libs/config/src/env.validator';
-import { AllExceptionsFilter } from '@libs/common/src';
+import { AllExceptionsFilter, fixDnsForAtlas } from '@libs/common/src';
+
+// Fix DNS for MongoDB Atlas SRV connections
+if (typeof fixDnsForAtlas === 'function') {
+  fixDnsForAtlas();
+}
 
 async function bootstrap() {
   validateEnv(EXAM_SERVICE_ENV);

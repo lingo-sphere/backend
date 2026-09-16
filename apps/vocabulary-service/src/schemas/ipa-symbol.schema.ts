@@ -39,15 +39,14 @@ export class IpaSymbol {
   @Prop({ required: true })
   example_word_ipa: string;
 
-  @Prop({ required: false })
-  audio_media_id?: string;
-
+  // Audio URL cho IPA symbol - direct R2 path
+  // Frontend ghép: R2_BASE_URL + audio_url
+  // Ví dụ: audio_url = "audio/ipa/vowels/ilong.mp3"
   @Prop({ required: false })
   audio_url?: string;
 
-  @Prop({ required: false })
-  example_audio_media_id?: string;
-
+  // Audio URL cho example word - lấy từ vocabulary media
+  // Ví dụ: audio/vocabulary/us/see.mp3
   @Prop({ required: false })
   example_audio_url?: string;
 

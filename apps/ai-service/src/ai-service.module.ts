@@ -72,6 +72,8 @@ import { AiRecommendationService } from '@apps/ai-service/src/services/ai-recomm
 import { AiTranslationService } from '@apps/ai-service/src/services/ai-translation.service';
 import { AiChatService } from '@apps/ai-service/src/services/ai-chat.service';
 import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learning-profile.service';
+import { VocabularyGenerationService } from '@apps/ai-service/src/services/vocabulary-generation.service';
+import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/vocabulary-generation.consumer';
 
 @Module({
   imports: [
@@ -133,6 +135,8 @@ import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learn
     AiTranslationService,
     AiChatService,
     AiLearningProfileService,
+    VocabularyGenerationService,
+    VocabularyGenerationConsumer,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'ai'),
@@ -146,6 +150,7 @@ import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learn
     AiQuotaConsumer,
     AiEvaluationService,
     AiRecommendationService,
+    VocabularyGenerationService,
   ],
 })
 export class AiServiceModule {}

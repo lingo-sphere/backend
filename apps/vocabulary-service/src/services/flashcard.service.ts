@@ -14,7 +14,7 @@ export class FlashcardService {
     @InjectModel(FlashcardDeck.name) private readonly deckModel: FlashcardDeckModel,
     @InjectModel(Flashcard.name) private readonly flashcardModel: FlashcardModel,
     @InjectModel(FlashcardDeckEnrollment.name) private readonly enrollmentModel: FlashcardDeckEnrollmentModel,
-  ) {}
+  ) { }
 
   async createFlashcardDeck(dto: CreateFlashcardDeckDto, creatorId?: string) {
     const { name, name_vi, description, description_vi, topic_id, cefr_level, tags, visibility } = dto;

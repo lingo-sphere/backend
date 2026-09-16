@@ -10,8 +10,13 @@ import { join } from 'path';
 import { json, urlencoded } from 'express';
 import { ApiGatewayModule } from '@apps/api-gateway/src/api-gateway.module';
 import { API_GATEWAY_ENV, validateEnv } from '@libs/config/src/env.validator';
-import { AllExceptionsFilter, BetterStackService, TransformInterceptor } from '@libs/common/src';
+import { AllExceptionsFilter, BetterStackService, TransformInterceptor, fixDnsForAtlas } from '@libs/common/src';
 import { createProxyMiddleware } from 'http-proxy-middleware';
+
+// Fix DNS cho MongoDB Atlas (nếu có)
+if (typeof fixDnsForAtlas === 'function') {
+  fixDnsForAtlas();
+}
 
 async function bootstrap() {
   validateEnv(API_GATEWAY_ENV);
