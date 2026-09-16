@@ -18,6 +18,7 @@ import {
   UploadedFile,
   Logger,
 } from '@nestjs/common';
+import { UserVocabularyItemService } from '@apps/vocabulary-service/src/services/user-vocabulary-item.service';
 import { Public } from '@libs/common/src';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { VocabularyServiceService } from '@apps/vocabulary-service/src/vocabulary-service.service';
@@ -47,6 +48,7 @@ export class VocabularyServiceController {
   constructor(
     private readonly vocabularyService: VocabularyServiceService,
     private readonly discoveryClient: DiscoveryClientService,
+    private readonly userVocabularyItemService: UserVocabularyItemService,
   ) { }
 
   // ==================== LEXICAL ITEMS ====================
@@ -135,6 +137,15 @@ export class VocabularyServiceController {
   }
 
   /**
+   * Xóa tất cả lịch sử tìm kiếm của user
+   * DELETE /vocabulary/search-history/clear?userId=xxx
+   */
+  @Delete('search-history/clear')
+  async clearAllHistory(@Query('userId') userId: string) {
+    return this.vocabularyService.clearSearchHistory(userId);
+  }
+
+  /**
    * Xóa một lịch sử tìm kiếm
    * DELETE /vocabulary/search-history/:id?userId=xxx
    */
@@ -144,15 +155,6 @@ export class VocabularyServiceController {
     @Query('userId') userId: string,
   ) {
     return this.vocabularyService.deleteSearchHistory(userId, historyId);
-  }
-
-  /**
-   * Xóa tất cả lịch sử tìm kiếm của user
-   * DELETE /vocabulary/search-history/all?userId=xxx
-   */
-  @Delete('search-history/all')
-  async clearSearchHistory(@Query('userId') userId: string) {
-    return this.vocabularyService.clearSearchHistory(userId);
   }
 
   @Get('lexical-items/:id')
@@ -450,7 +452,7 @@ export class VocabularyServiceController {
     if (!userId) {
       throw new Error('Unauthorized: user_id is required');
     }
-    return this.vocabularyService.saveVocabulary(userId, dto.lexical_item_id, dto.meaning_index);
+    return this.userVocabularyItemService.saveVocabulary(userId, dto.lexical_item_id, dto.meaning_index);
   }
 
   /**
@@ -466,7 +468,7 @@ export class VocabularyServiceController {
     if (!userId) {
       throw new Error('Unauthorized: user_id is required');
     }
-    return this.vocabularyService.unsaveVocabulary(userId, lexicalItemId, meaningIndex);
+    return this.userVocabularyItemService.unsaveVocabulary(userId, lexicalItemId, meaningIndex);
   }
 
   /**
@@ -486,7 +488,7 @@ export class VocabularyServiceController {
     // Parse string params to integers
     const parsedPage = page ? parseInt(page, 10) : 1;
     const parsedLimit = limit ? parseInt(limit, 10) : 20;
-    return this.vocabularyService.getSavedVocabulary(userId, parsedPage, parsedLimit);
+    return this.userVocabularyItemService.getSavedVocabulary(userId, parsedPage, parsedLimit);
   }
 
   /**
@@ -503,7 +505,7 @@ export class VocabularyServiceController {
       return false;
     }
     const parsedIndex = meaningIndex ? parseInt(meaningIndex, 10) : 0;
-    return this.vocabularyService.isVocabularySaved(userId, lexicalItemId, parsedIndex);
+    return this.userVocabularyItemService.isVocabularySaved(userId, lexicalItemId, parsedIndex);
   }
 
   /**
@@ -518,6 +520,6 @@ export class VocabularyServiceController {
     if (!userId) {
       return [];
     }
-    return this.vocabularyService.getSavedMeaningIndices(userId, lexicalItemId);
+    return this.userVocabularyItemService.getSavedMeaningIndices(userId, lexicalItemId);
   }
 }

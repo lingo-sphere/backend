@@ -7,7 +7,6 @@
 
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
 import { ValidateObjectId } from '@libs/common/src';
 import { Vocabulary, VocabularyDocument, VocabularyModel } from '@apps/vocabulary-service/src/schemas/vocabulary.schema';
 import { VocabularySearchHistory, VocabularySearchHistoryDocument, VocabularySearchHistoryModel } from '@apps/vocabulary-service/src/schemas/vocabulary-search-history.schema';
@@ -211,6 +210,51 @@ export class LexicalService {
     return this.findById(id);
   }
 
+  // Debug method
+  async debugVocab(id: string) {
+    const { Types } = await import('mongoose');
+
+    const result: any = {
+      originalId: id,
+      idLength: id.length,
+      isValidObjectId: Types.ObjectId.isValid(id),
+    };
+
+    // Try findById
+    try {
+      const byFindById = await this.vocabularyModel.findById(id).lean().exec();
+      result.byFindById = byFindById ? { _id: byFindById._id?.toString(), w: byFindById.w } : null;
+    } catch (e: any) {
+      result.byFindByIdError = e.message;
+    }
+
+    // Try findOne by _id string
+    try {
+      const byStringId = await this.vocabularyModel.findOne({ _id: id }).lean().exec();
+      result.byStringId = byStringId ? { _id: byStringId._id?.toString(), w: byStringId.w } : null;
+    } catch (e: any) {
+      result.byStringIdError = e.message;
+    }
+
+    // Try findOne by id field
+    try {
+      const byIdField = await this.vocabularyModel.findOne({ id: id }).lean().exec();
+      result.byIdField = byIdField ? { _id: byIdField._id?.toString(), w: byIdField.w } : null;
+    } catch (e: any) {
+      result.byIdFieldError = e.message;
+    }
+
+    // Sample some documents to see the format
+    const samples = await this.vocabularyModel.find().limit(3).lean().exec();
+    result.sampleDocs = samples.map(s => ({
+      _id: s._id?.toString(),
+      _idLength: s._id?.toString()?.length,
+      w: s.w
+    }));
+
+    return result;
+  }
+
   /**
    * Cập nhật vocabulary (alias cho update)
    */
@@ -258,7 +302,10 @@ export class LexicalService {
     const filter: any = { isDeleted: { $ne: true }, a: true };
 
     if (q && q.trim()) {
-      filter.wl = { $regex: q.trim().toLowerCase(), $options: 'i' };
+      // Ưu tiên exact match trước, rồi prefix, rồi contains
+      const searchTerm = q.trim().toLowerCase()
+      // Tìm exact match hoặc bắt đầu bằng từ đó
+      filter.wl = { $regex: `^${searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, $options: 'i' }
     }
     if (l && l !== 'ALL') {
       filter.l = l.toUpperCase();
@@ -701,6 +748,7 @@ export class LexicalService {
 
   /**
    * Lưu lịch sử tìm kiếm (upsert - không tạo duplicate)
+   * Tự động giới hạn chỉ 10 records gần nhất
    */
   async saveSearchHistory(userId: string, dto: {
     vocabularyId?: string;
@@ -720,11 +768,13 @@ export class LexicalService {
       });
 
       if (existing) {
-        // Update existing record
-        existing.search_query = dto.searchQuery || existing.search_query;
-        existing.search_type = dto.searchType || existing.search_type;
-        existing.results_count = (existing.results_count || 0) + 1;
+        // Update existing record - đưa lên đầu (update created_at)
+        (existing as any).search_query = dto.searchQuery || existing.search_query;
+        (existing as any).search_type = dto.searchType || existing.search_type;
+        (existing as any).results_count = (existing.results_count || 0) + 1;
+        (existing as any).created_at = new Date();
         await existing.save();
+        await this.pruneSearchHistory(userId);
         return { success: true, id: existing._id?.toString() };
       }
 
@@ -737,6 +787,9 @@ export class LexicalService {
         search_type: dto.searchType || 'EXACT',
       });
 
+      // Prune old records
+      await this.pruneSearchHistory(userId);
+
       return { success: true, id: newHistory._id?.toString() };
     }
 
@@ -748,7 +801,34 @@ export class LexicalService {
       search_type: dto.searchType || 'EXACT',
     });
 
+    // Prune old records
+    await this.pruneSearchHistory(userId);
+
     return { success: true, id: newHistory._id?.toString() };
+  }
+
+  /**
+   * Xóa các records cũ, chỉ giữ 10 records gần nhất
+   */
+  private async pruneSearchHistory(userId: string, keepCount: number = 10) {
+    const count = await this.searchHistoryModel.countDocuments({ user_id: userId });
+    if (count > keepCount) {
+      // Lấy 10 records gần nhất
+      const recentRecords = await this.searchHistoryModel
+        .find({ user_id: userId })
+        .sort({ created_at: -1 })
+        .limit(keepCount)
+        .select('_id')
+        .lean();
+
+      const recentIds = recentRecords.map(r => r._id);
+
+      // Xóa các records không trong top 10
+      await this.searchHistoryModel.deleteMany({
+        user_id: userId,
+        _id: { $nin: recentIds },
+      });
+    }
   }
 
   /**
