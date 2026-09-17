@@ -199,4 +199,41 @@ export class PracticeGatewayController {
   async getUserPracticeProfile(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/profile/my/${user.user_id}`, undefined, headers);
   }
+
+  @ResponseMessage('Ghi nhận danh sách câu sai thành công')
+  @Post('mistakes/record-batch')
+  async recordBatchMistakes(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/mistakes/record-batch/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Lấy danh sách câu sai thành công')
+  @Get('mistakes/my')
+  async getMyMistakes(@Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/mistakes/my/${user.user_id}${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @ResponseMessage('Lấy danh sách câu sai cần ôn tập hôm nay thành công')
+  @Get('mistakes/srs-due')
+  async getDueMistakes(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/mistakes/srs-due/${user.user_id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Ôn tập câu sai thành công')
+  @Post('mistakes/:mistakeId/review')
+  async reviewMistake(
+    @Param('mistakeId') mistakeId: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/mistakes/${mistakeId}/review/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Lấy danh sách câu hỏi luyện đề theo chủ đề thành công')
+  @Get('topic-drill')
+  async getTopicDrillQuestions(@Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/topic-drill/${user.user_id}${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
 }

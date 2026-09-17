@@ -66,7 +66,6 @@ export class WishlistService {
         price: course.price || 0,
         discount_price: course.discount_price || 0,
         category: course.category,
-        level: course.level,
         added_at: new Date(),
       });
       wishlist.total_items = wishlist.items.length;
@@ -127,7 +126,6 @@ export class WishlistService {
         price: course.price || 0,
         discount_price: course.discount_price || 0,
         category: course.category,
-        level: course.level,
         added_at: new Date(),
       });
       isWishlisted = true;

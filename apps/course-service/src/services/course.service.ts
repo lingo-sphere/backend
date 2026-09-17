@@ -13,15 +13,12 @@ import { CourseReview, CourseReviewModel } from '@apps/course-service/src/schema
 import { CourseNote, CourseNoteModel } from '@apps/course-service/src/schemas/course-note.schema';
 import { CourseQnA, CourseQnAModel } from '@apps/course-service/src/schemas/course-qna.schema';
 import { CourseEnrollment, CourseEnrollmentModel } from '@apps/course-service/src/schemas/course-enrollment.schema';
-import { LearningRoadmap, LearningRoadmapModel } from '@apps/course-service/src/schemas/learning-roadmap.schema';
-import { CreateLearningRoadmapDto } from '@apps/course-service/src/dto/course/create-learning-roadmap.dto';
 import { CreateCourseDto } from '@apps/course-service/src/dto/course/create-course.dto';
 import { UpdateCourseDto } from '@apps/course-service/src/dto/course/update-course.dto';
 import { EnrollmentService } from '@apps/course-service/src/services/enrollment.service';
 import { CourseReviewService } from '@apps/course-service/src/services/course-review.service';
 import { CourseNoteService } from '@apps/course-service/src/services/course-note.service';
 import { CourseQnAService } from '@apps/course-service/src/services/course-qna.service';
-import { RoadmapService } from '@apps/course-service/src/services/roadmap.service';
 import {
   R2ClientContext,
   RedisService,
@@ -50,12 +47,10 @@ export class CourseService {
     @InjectModel(CourseNote.name) private readonly noteModel: CourseNoteModel,
     @InjectModel(CourseQnA.name) private readonly qnaModel: CourseQnAModel,
     @InjectModel(CourseEnrollment.name) private readonly enrollmentModel: CourseEnrollmentModel,
-    @InjectModel(LearningRoadmap.name) private readonly roadmapModel: LearningRoadmapModel,
     private readonly enrollmentService: EnrollmentService,
     private readonly courseReviewService: CourseReviewService,
     private readonly courseNoteService: CourseNoteService,
     private readonly courseQnAService: CourseQnAService,
-    private readonly roadmapService: RoadmapService,
     private readonly redisService: RedisService,
     private readonly configService: ConfigService,
     private readonly outboxService: OutboxService,
@@ -444,7 +439,6 @@ export class CourseService {
       thumbnail_url,
       category,
       skills,
-      level,
       target_score,
       price,
       discount_price,
@@ -549,7 +543,6 @@ export class CourseService {
           ...((dto as Record<string, unknown>).document_name ? { document_name: (dto as Record<string, unknown>).document_name } : {}),
           category,
           skills,
-          level,
           ...(typeof target_score === 'number' ? { target_score } : {}),
           price,
           discount_price,
@@ -779,7 +772,7 @@ export class CourseService {
     const folderPrefixes = new Set<string>();
 
     if (course.slug) {
-      folderPrefixes.add(`courses/${course.slug}`);
+      folderPrefixes.add(`courses/${course.slug}/`);
     }
 
     const addKey = (urlOrKey?: string) => {
@@ -790,17 +783,21 @@ export class CourseService {
       if (lastSlashIdx > 0) {
         const folder = key.substring(0, lastSlashIdx);
         if (folder && folder !== 'courses' && folder !== 'course_video') {
-          folderPrefixes.add(folder);
+          folderPrefixes.add(folder.endsWith('/') ? folder : `${folder}/`);
         }
       }
     };
 
     addKey(course.thumbnail_url);
+    addKey(course.document_url);
     if (course.final_test_audio_url) addKey(course.final_test_audio_url);
+    if (course.final_test_speaking_file_url) addKey(course.final_test_speaking_file_url);
+    if (course.final_test_writing_file_url) addKey(course.final_test_writing_file_url);
 
     if (Array.isArray(course.final_test_questions)) {
       course.final_test_questions.forEach((q) => {
         if (q?.media_url) addKey(q.media_url);
+        if (q?.image_url) addKey(q.image_url);
       });
     }
 
@@ -808,20 +805,26 @@ export class CourseService {
       if (mod.test_audio_url) addKey(mod.test_audio_url);
       if (mod.challenge_audio_url) addKey(mod.challenge_audio_url);
       if (mod.audio_url) addKey(mod.audio_url);
+      if (mod.theory_file_url) addKey(mod.theory_file_url);
+      if (mod.speaking_file_url) addKey(mod.speaking_file_url);
+      if (mod.writing_file_url) addKey(mod.writing_file_url);
       if (Array.isArray(mod.challenge_questions)) {
         mod.challenge_questions.forEach((q) => {
           if (q?.media_url) addKey(q.media_url);
+          if (q?.image_url) addKey(q.image_url);
         });
       }
       if (Array.isArray(mod.post_mini_questions)) {
         mod.post_mini_questions.forEach((q) => {
           if (q?.media_url) addKey(q.media_url);
+          if (q?.image_url) addKey(q.image_url);
         });
       }
     }
 
     for (const lesson of lessons) {
       addKey(lesson.video_url);
+      if (lesson.theory_file_url) addKey(lesson.theory_file_url);
       if (lesson.qualities && typeof lesson.qualities === 'object') {
         Object.values(lesson.qualities).forEach((val) => {
           if (typeof val === 'string') addKey(val);
@@ -1105,37 +1108,6 @@ export class CourseService {
 
   async toggleQnAUpvote(qnaId: string, userId: string, role?: string) {
     return this.courseQnAService.toggleQnAUpvote(qnaId, userId, role);
-  }
-
-  async createRoadmap(dto: CreateLearningRoadmapDto) {
-    return this.roadmapService.createRoadmap(dto);
-  }
-
-  async getAllRoadmaps(query?: { skills_focus?: string; target_score?: number }) {
-    return this.roadmapService.getAllRoadmaps(query);
-  }
-
-  async getRoadmapById(id: string) {
-    return this.roadmapService.getRoadmapById(id);
-  }
-
-  async updateRoadmap(id: string, dto: Partial<CreateLearningRoadmapDto>) {
-    return this.roadmapService.updateRoadmap(id, dto);
-  }
-
-  async deleteRoadmap(id: string) {
-    return this.roadmapService.deleteRoadmap(id);
-  }
-
-  async getRecommendedRoadmap(query: {
-    total_score?: number;
-    listening_score?: number;
-    reading_score?: number;
-    speaking_score?: number;
-    writing_score?: number;
-    skills_type?: string;
-  }) {
-    return this.roadmapService.getRecommendedRoadmap(query);
   }
 
   async resetUserData(userId: string) {

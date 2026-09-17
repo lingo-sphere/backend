@@ -64,4 +64,4 @@ import { CoreModule } from './modules/core/core.module';
     CoreModule,
   ],
 })
-export class PracticeServiceModule {}
+export class PracticeServiceModule { }

@@ -54,50 +54,6 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/recommendations${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
 
-  @Public()
-  @ResponseMessage('Lấy lộ trình học tập đề xuất thành công')
-  @Get('roadmaps/recommendation')
-  async getRecommendedRoadmap(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
-    const queryString = new URLSearchParams(query).toString();
-    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/roadmaps/recommendation${queryString ? '?' + queryString : ''}`, undefined, headers);
-  }
-
-  @Public()
-  @ResponseMessage('Lấy danh sách lộ trình học tập thành công')
-  @Get('roadmaps')
-  async getAllRoadmaps(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
-    const queryString = new URLSearchParams(query).toString();
-    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/roadmaps${queryString ? '?' + queryString : ''}`, undefined, headers);
-  }
-
-  @Public()
-  @ResponseMessage('Lấy chi tiết lộ trình học tập thành công')
-  @Get('roadmaps/:id')
-  async getRoadmapById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/roadmaps/${id}`, undefined, headers);
-  }
-
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
-  @ResponseMessage('Tạo lộ trình học tập mới thành công')
-  @Post('roadmaps')
-  async createRoadmap(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'POST', '/courses/roadmaps', body, headers);
-  }
-
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
-  @ResponseMessage('Cập nhật lộ trình học tập thành công')
-  @Put('roadmaps/:id')
-  async updateRoadmap(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'PUT', `/courses/roadmaps/${id}`, body, headers);
-  }
-
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
-  @ResponseMessage('Xóa lộ trình học tập thành công')
-  @Delete('roadmaps/:id')
-  async deleteRoadmap(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/roadmaps/${id}`, undefined, headers);
-  }
-
   @ResponseMessage('Lấy giỏ hàng thành công')
   @Get('cart')
   async getCart(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {

@@ -62,56 +62,6 @@ export class CourseServiceController {
     });
   }
 
-  @Get('roadmaps/recommendation')
-  async getRecommendedRoadmap(
-    @Query('total_score') totalScore?: number,
-    @Query('listening_score') listeningScore?: number,
-    @Query('reading_score') readingScore?: number,
-    @Query('speaking_score') speakingScore?: number,
-    @Query('writing_score') writingScore?: number,
-    @Query('skills_type') skillsType?: string,
-  ) {
-    return this.courseServiceService.getRecommendedRoadmap({
-      total_score: totalScore ? Number(totalScore) : undefined,
-      listening_score: listeningScore ? Number(listeningScore) : undefined,
-      reading_score: readingScore ? Number(readingScore) : undefined,
-      speaking_score: speakingScore ? Number(speakingScore) : undefined,
-      writing_score: writingScore ? Number(writingScore) : undefined,
-      skills_type: skillsType,
-    });
-  }
-
-  @Get('roadmaps')
-  async getAllRoadmaps(
-    @Query('skills_focus') skillsFocus?: string,
-    @Query('target_score') targetScore?: number,
-  ) {
-    return this.courseServiceService.getAllRoadmaps({
-      skills_focus: skillsFocus,
-      target_score: targetScore,
-    });
-  }
-
-  @Get('roadmaps/:id')
-  async getRoadmapById(@Param('id') id: string) {
-    return this.courseServiceService.getRoadmapById(id);
-  }
-
-  @Post('roadmaps')
-  async createRoadmap(@Body() dto: any) {
-    return this.courseServiceService.createRoadmap(dto);
-  }
-
-  @Put('roadmaps/:id')
-  async updateRoadmap(@Param('id') id: string, @Body() dto: any) {
-    return this.courseServiceService.updateRoadmap(id, dto);
-  }
-
-  @Delete('roadmaps/:id')
-  async deleteRoadmap(@Param('id') id: string) {
-    return this.courseServiceService.deleteRoadmap(id);
-  }
-
   @Get('cart')
   async getCart(@User() user: IUser) {
     return this.courseServiceService.getCart(user?.user_id);

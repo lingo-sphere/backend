@@ -14,7 +14,6 @@ import { EnrollmentService } from '@apps/course-service/src/services/enrollment.
 import { CourseReviewService } from '@apps/course-service/src/services/course-review.service';
 import { CourseNoteService } from '@apps/course-service/src/services/course-note.service';
 import { CourseQnAService } from '@apps/course-service/src/services/course-qna.service';
-import { RoadmapService } from '@apps/course-service/src/services/roadmap.service';
 import { CourseEventConsumer } from '@apps/course-service/src/services/course-event.consumer';
 import { configOptions } from '@libs/config/configuration';
 import { COURSE_SERVICE_CONFIG } from '@libs/config/ports.config';
@@ -31,7 +30,6 @@ import { CourseReview, CourseReviewSchema } from '@apps/course-service/src/schem
 import { CourseNote, CourseNoteSchema } from '@apps/course-service/src/schemas/course-note.schema';
 import { CourseQnA, CourseQnASchema } from '@apps/course-service/src/schemas/course-qna.schema';
 import { CourseEnrollment, CourseEnrollmentSchema } from '@apps/course-service/src/schemas/course-enrollment.schema';
-import { LearningRoadmap, LearningRoadmapSchema } from '@apps/course-service/src/schemas/learning-roadmap.schema';
 
 @Module({
   imports: [
@@ -57,7 +55,6 @@ import { LearningRoadmap, LearningRoadmapSchema } from '@apps/course-service/src
       { name: CourseNote.name, schema: CourseNoteSchema },
       { name: CourseQnA.name, schema: CourseQnASchema },
       { name: CourseEnrollment.name, schema: CourseEnrollmentSchema },
-      { name: LearningRoadmap.name, schema: LearningRoadmapSchema },
     ]),
     RedisModule,
     RabbitMQModule,
@@ -75,7 +72,6 @@ import { LearningRoadmap, LearningRoadmapSchema } from '@apps/course-service/src
     CourseReviewService,
     CourseNoteService,
     CourseQnAService,
-    RoadmapService,
     CourseServiceService,
     CourseEventConsumer,
     {
@@ -94,7 +90,6 @@ import { LearningRoadmap, LearningRoadmapSchema } from '@apps/course-service/src
     CourseReviewService,
     CourseNoteService,
     CourseQnAService,
-    RoadmapService,
     CourseServiceService,
   ],
 })

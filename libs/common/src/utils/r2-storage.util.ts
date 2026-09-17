@@ -40,14 +40,27 @@ export function extractR2StorageKey(urlOrKey?: string): string | null {
   if (!trimmed) return null;
 
   try {
+    let raw = trimmed;
     if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
       const parsedUrl = new URL(trimmed);
-      const pathname = parsedUrl.pathname.replace(/^\/+/, '');
-      return pathname || null;
+      raw = parsedUrl.pathname;
     }
-    return trimmed.replace(/^\/+/, '');
+
+    try {
+      raw = decodeURIComponent(raw);
+    } catch {
+      raw = raw;
+    }
+
+    let key = raw.replace(/^\/+/, '');
+    key = key.replace(/^(api\/)?media\/stream\//i, '');
+    key = key.replace(/^lingosphere-media\//i, '');
+    key = key.replace(/^\/+/, '');
+
+    return key || null;
   } catch {
-    return trimmed.replace(/^\/+/, '');
+    const fallback = trimmed.replace(/^(api\/)?media\/stream\//i, '').replace(/^\/+/, '');
+    return fallback || null;
   }
 }
 
@@ -86,10 +99,20 @@ export async function deleteR2ByPrefix(
   prefix: string,
   logger?: Logger,
 ): Promise<number> {
-  if (!s3Client || !bucketName || !prefix || prefix.trim() === '' || prefix === '/') return 0;
+  if (
+    !s3Client ||
+    !bucketName ||
+    !prefix ||
+    prefix.trim() === '' ||
+    prefix === '/' ||
+    prefix === 'courses' ||
+    prefix === 'courses/'
+  ) {
+    return 0;
+  }
 
   const cleanPrefix = prefix.replace(/^\/+/, '');
-  if (!cleanPrefix) return 0;
+  if (!cleanPrefix || cleanPrefix === 'courses' || cleanPrefix === 'courses/') return 0;
 
   let totalDeleted = 0;
   let continuationToken: string | undefined = undefined;
