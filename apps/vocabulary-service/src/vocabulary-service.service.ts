@@ -8,7 +8,6 @@ import { GrammarService } from '@apps/vocabulary-service/src/services/grammar.se
 import { FlashcardService } from '@apps/vocabulary-service/src/services/flashcard.service';
 import { VocabStudyService } from '@apps/vocabulary-service/src/services/vocab-study.service';
 import { IpaService } from '@apps/vocabulary-service/src/services/ipa.service';
-import { UserVocabularyItemService } from '@apps/vocabulary-service/src/services/user-vocabulary-item.service';
 import { Topic, TopicDocument } from '@apps/vocabulary-service/src/schemas/topic.schema';
 
 @Injectable()
@@ -19,7 +18,6 @@ export class VocabularyServiceService {
     private readonly flashcardService: FlashcardService,
     private readonly vocabStudyService: VocabStudyService,
     private readonly ipaService: IpaService,
-    private readonly userVocabularyItemService: UserVocabularyItemService,
     @InjectModel(Topic.name) private readonly topicModel: Model<TopicDocument>,
   ) { }
 
@@ -83,7 +81,8 @@ export class VocabularyServiceService {
   // Legacy: searchVocabulary
   async searchVocabulary(query: any, userId?: string) {
     const q = query.q || query.search;
-    return this.lexicalService.list({ q, page: query.page, limit: query.limit });
+    // Use 'summary' view to include w, wl, p, l, t, _id (not minimal)
+    return this.lexicalService.list({ q, page: query.page, limit: query.limit, view: 'summary' });
   }
 
   // Legacy methods - return "Not implemented"
@@ -391,27 +390,5 @@ export class VocabularyServiceService {
 
   async clearSearchHistory(userId: string) {
     return this.lexicalService.clearSearchHistory(userId);
-  }
-
-  // ==================== SAVED VOCABULARY (Saved by Meaning) ====================
-
-  async saveVocabulary(userId: string, lexicalItemId: string, meaningIndex: number) {
-    return this.userVocabularyItemService.saveVocabulary(userId, lexicalItemId, meaningIndex);
-  }
-
-  async unsaveVocabulary(userId: string, lexicalItemId: string, meaningIndex: number) {
-    return this.userVocabularyItemService.unsaveVocabulary(userId, lexicalItemId, meaningIndex);
-  }
-
-  async getSavedVocabulary(userId: string, page: number = 1, limit: number = 20) {
-    return this.userVocabularyItemService.getSavedVocabulary(userId, page, limit);
-  }
-
-  async isVocabularySaved(userId: string, lexicalItemId: string, meaningIndex: number) {
-    return this.userVocabularyItemService.isVocabularySaved(userId, lexicalItemId, meaningIndex);
-  }
-
-  async getSavedMeaningIndices(userId: string, lexicalItemId: string) {
-    return this.userVocabularyItemService.getSavedMeaningIndices(userId, lexicalItemId);
   }
 }
