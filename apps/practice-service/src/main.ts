@@ -6,11 +6,10 @@
 import { NestFactory } from '@nestjs/core';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { PracticeServiceModule } from '@apps/practice-service/src/practice-service.module';
+import { PracticeServiceModule } from './practice-service.module';
 import { PRACTICE_SERVICE_ENV, validateEnv } from '@libs/config/src/env.validator';
 import { AllExceptionsFilter, fixDnsForAtlas } from '@libs/common/src';
 
-// Fix DNS for MongoDB Atlas SRV connections
 fixDnsForAtlas();
 
 async function bootstrap() {

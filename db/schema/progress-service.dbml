@@ -15,32 +15,45 @@ Table user_course_progress {
   user_id varchar [not null, note: 'ID người dùng từ User Service']
   course_id varchar [not null, note: 'ID khóa học từ Course Service']
   enrolled_at timestamp [default: `now()`]
-  
+
   // Baseline Assessment (Mốc ban đầu)
   baseline_source varchar [default: 'NONE', note: 'PRE_TEST_4K, PRE_TEST_2K, SELF_DECLARED, POST_MINI_CH1, NONE']
-  baseline_score int [default: 0, note: 'Điểm tổng mốc năng lực ban đầu']
-  baseline_skills json [note: 'Chi tiết từng kỹ năng: { listening, reading, speaking, writing }']
+  baseline_score int [default: 0]
+  baseline_skills json [note: '{ listening: 400, reading: 450, speaking: 380, writing: 420 }']
   is_baseline_established boolean [default: false]
-  
+
   // Course Level Stats
   completed_lessons_count int [default: 0]
   total_lessons_count int [not null]
   completed_modules_count int [default: 0]
   total_modules_count int [default: 0]
-  progress_percentage int [default: 0, note: '(completed / total) * 100']
+  progress_percentage int [default: 0]
   status varchar [default: 'IN_PROGRESS', note: 'IN_PROGRESS, COMPLETED, ARCHIVED']
-  
-  // Final Test & Total Growth
+
+  // Final Test
   final_test_attempt_id varchar
   final_test_score int [default: 0]
-  total_score_growth int [default: 0, note: 'final_score - baseline_score']
+  final_test_attempts json [note: 'Array of { attempt_id, score, correct_count, total_questions, is_passed, submitted_at }']
+
+  // Growth Tracking
+  total_score_growth int [default: 0]
   total_growth_percentage decimal [default: 0]
-  growth_chart_data json [note: 'Array: [{ stage: "Baseline", score: 450 }, { stage: "Chương 1", score: 500 }, ..., { stage: "Final Test", score: 720 }]']
-  
+  growth_chart_data json [note: 'Array of { stage, score, timestamp }']
+
+  // Study Schedule
+  study_schedule json [note: '{ is_reminder_enabled, reminder_time, reminder_days, study_duration_minutes, is_email_notification_enabled }']
+
+  // Chapter Lock State (for sequential progression)
+  chapter_lock json [note: '{ violation_count, is_locked, current_chapter_order, locked_chapter_order, retest_passing_score }']
+
+  // Video Tracking
+  last_video_watched_at timestamp
   last_accessed_at timestamp [default: `now()`]
   completed_at timestamp
   created_at timestamp [default: `now()`]
   updated_at timestamp [default: `now()`]
+  isDeleted boolean [default: false]
+  deletedAt timestamp
 
   Indexes {
     (user_id, course_id) [unique]
@@ -52,27 +65,36 @@ Table user_course_progress {
 
 Table user_module_progress {
   id varchar [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ID người dùng từ User Service']
-  course_id varchar [not null, note: 'ID khóa học từ Course Service']
-  module_id varchar [not null, note: 'ID chương học từ Course Service']
-  order_index int [not null]
+  user_id varchar [not null]
+  course_id varchar [not null]
+  module_id varchar [not null]
+  order_index int [not null, default: 1]
   status varchar [default: 'LOCKED', note: 'LOCKED, IN_PROGRESS, COMPLETED, SKIPPED_BY_CHALLENGE']
-  
+
+  // Chapter Lock
+  is_locked_by_reminder boolean [default: false]
+
   // Challenge Test (Vượt cấp đầu chương)
   challenge_attempt_id varchar
   challenge_score int [default: 0]
+  challenge_taken boolean [default: false]
   is_passed_by_challenge boolean [default: false]
-  
+
   // Post-mini Test (Kiểm tra cuối chương)
   post_mini_attempt_id varchar
   post_mini_score int [default: 0]
-  
-  // So Sánh Cuốn Chiếu (Progression vs Previous Stage)
-  progression_comparison json [note: '{ previous_stage: "Chương 1", previous_score: 500, current_score: 550, score_diff: +50, percentage_improvement: 10, note: "Tiến bộ +50 điểm" }']
-  
+
+  // All Test Attempts (Challenge + Post-mini)
+  attempts json [note: 'Array of { attempt_id, test_type, score, correct_count, total_questions, is_passed, submitted_at, answers, graded_questions }']
+
+  // Progression Comparison (So Sánh Cuốn Chiếu)
+  progression_comparison json [note: '{ previous_stage, previous_score, current_score, score_diff, percentage_improvement, comparison_note }']
+
   completed_at timestamp
   created_at timestamp [default: `now()`]
   updated_at timestamp [default: `now()`]
+  isDeleted boolean [default: false]
+  deletedAt timestamp
 
   Indexes {
     (user_id, module_id) [unique]
@@ -85,22 +107,108 @@ Table user_module_progress {
 
 Table user_lesson_records {
   id varchar [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ID người dùng từ User Service']
-  course_id varchar [not null, note: 'ID khóa học từ Course Service']
-  module_id varchar [note: 'ID chương học từ Course Service']
-  lesson_id varchar [not null, note: 'ID bài học từ Course Service']
+  user_id varchar [not null]
+  course_id varchar [not null]
+  lesson_id varchar [not null]
   is_completed boolean [default: false]
-  score int [default: 100, note: 'Điểm số đạt được trong bài quiz/lesson']
+  score int [default: 0]
   time_spent_seconds int [default: 0]
-  completed_at timestamp [default: `now()`]
-  created_at timestamp [default: `now()`]
+  completed_at timestamp
+  isDeleted boolean [default: false]
+  deletedAt timestamp
 
   Indexes {
     (user_id, lesson_id) [unique]
     (user_id, course_id)
-    (user_id, module_id)
     user_id
     lesson_id
+  }
+}
+
+// ============================================================
+// ROADMAP PROGRESS (NEW)
+// Theo dõi tiến độ theo Lộ trình học tập
+// ============================================================
+
+Table user_roadmap_progress {
+  id varchar [pk, note: 'BSON ObjectId']
+  user_id varchar [not null]
+  roadmap_id varchar [not null]
+  roadmap_title varchar
+  status varchar [default: 'IN_PROGRESS', note: 'IN_PROGRESS, COMPLETED']
+  current_stage_order int [default: 1]
+
+  // Scores
+  baseline_score json [note: 'Điểm từ Placement Test: { toeic_score, ... }']
+  current_estimated_score json [note: 'Điểm hiện tại ước tính']
+
+  // Stage Milestones
+  stage_milestones json [note: 'Array of { stage_order, course_id, pre_stage_score, checkpoint_score, score_growth, skills_improvement, is_completed, completed_at }']
+
+  // Growth Chart
+  growth_chart_data json [note: 'Array of { label, score, date, is_target }']
+
+  enrolled_at timestamp [default: `now()`]
+  last_activity_at timestamp [default: `now()`]
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+
+  Indexes {
+    (user_id, roadmap_id) [unique]
+    user_id
+    roadmap_id
+  }
+}
+
+// ============================================================
+// SKILL SUBMISSIONS (NEW)
+// Bài nộp kỹ năng Speaking, Writing, Listening, Reading
+// ============================================================
+
+Table user_skill_submissions {
+  id varchar [pk, note: 'BSON ObjectId']
+  user_id varchar [not null]
+  user_name varchar [default: 'Học viên']
+  user_email varchar
+
+  // Context
+  course_id varchar [not null]
+  module_id varchar
+  test_type varchar [not null, default: 'POST_MINI', note: 'POST_MINI, BASELINE, FINAL']
+  skill varchar [not null, note: 'SPEAKING, WRITING, LISTENING, READING']
+
+  // Content
+  audio_url varchar [note: 'File audio cho Speaking']
+  essay_text text [note: 'Bài viết cho Writing']
+  whisper_transcript text [note: 'Bản ghi STT từ Whisper']
+
+  // AI Evaluation
+  ai_score int [default: 0]
+  ai_feedback json [note: '{ pronunciation_score, fluency_score, grammar_score, vocabulary_score, detailed_comment, improvement_tips }']
+
+  // Teacher Review
+  teacher_score int
+  teacher_feedback text
+  teacher_id varchar
+  teacher_name varchar
+  is_teacher_reviewed boolean [default: false]
+
+  // Final
+  final_score int [not null, default: 0]
+  status varchar [default: 'AI_GRADED', note: 'AI_GRADED, TEACHER_REVIEWED']
+
+  submitted_at timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+
+  Indexes {
+    user_id
+    course_id
+    skill
+    is_teacher_reviewed
+    (user_id, course_id, skill)
   }
 }
 
@@ -110,22 +218,31 @@ Table user_lesson_records {
 
 Ref: user_course_progress.user_id < user_module_progress.user_id
 Ref: user_course_progress.user_id < user_lesson_records.user_id
+Ref: user_course_progress.user_id < user_roadmap_progress.user_id
+Ref: user_course_progress.user_id < user_skill_submissions.user_id
 
 // ============================================================
-// CROSS-SERVICE REFERENCES (documentation only)
+// CROSS-SERVICE REFERENCES
 // ============================================================
 
 // -> User Service:
-//    - Lấy thông tin tự khai báo (target_toeic_score, current_estimated_score) làm Baseline dự phòng
+//    - Lấy thông tin tự khai báo (target_toeic_score, current_estimated_score)
 //    - Phát event RabbitMQ sang user_queue khi hoàn thành bài học / pass chương / hoàn thành khóa học để cộng XP & Streak
 //
 // -> Course Service:
 //    user_course_progress.course_id -> courses.id
 //    user_module_progress.module_id -> course_modules.id
 //    user_lesson_records.lesson_id -> course_lessons.id
+//    user_roadmap_progress.roadmap_id -> roadmaps.id
 //
 // -> Exam Service:
 //    - Pre-test attempt, Challenge attempt, Post-mini attempt, Final-test attempt
 //
+// -> Practice Service:
+//    user_skill_submissions.audio_url -> media_files.id (link tới Media Service)
+//    speaking/writing submissions được chấm bởi AI Service
+//
 // -> AI Service:
-//    - Gọi endpoint chẩn đoán /ai/evaluations/diagnostic khi hoàn thành Post-mini Test hoặc Final Test để phân tích từng câu sai và đưa lời khuyên ôn tập.
+//    - Gọi endpoint chẩn đoán /ai/evaluations/diagnostic khi hoàn thành Post-mini Test hoặc Final Test
+//    - AI chấm Speaking (Whisper STT + pronunciation scoring)
+//    - AI chấm Writing (grammar, vocabulary, coherence analysis)
