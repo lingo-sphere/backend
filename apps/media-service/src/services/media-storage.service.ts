@@ -226,8 +226,12 @@ export class MediaStorageService {
     await this.mediaQuotaService.checkStorageQuota(incomingSize, userId, userRole, ownerType);
 
     const sanitizedFilename = filename.replace(/[^a-zA-Z0-9.-]/g, '_');
+    const extMatch = sanitizedFilename.match(/(\.[^.]+)$/);
+    const ext = extMatch ? extMatch[1] : '';
+    const nameWithoutExt = ext ? sanitizedFilename.slice(0, -ext.length) : sanitizedFilename;
+    const uniqueFilename = `${nameWithoutExt}-${Date.now()}_${uuidv4().substring(0, 6)}${ext}`;
     const folder = dto?.folder ? dto.folder.replace(/^\/+|\/+$/g, '') : `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}`;
-    const storageKey = `${folder}/${sanitizedFilename}`;
+    const storageKey = `${folder}/${uniqueFilename}`;
 
     const command = new PutObjectCommand({
       Bucket: this.bucketName,
