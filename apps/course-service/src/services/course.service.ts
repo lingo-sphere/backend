@@ -779,7 +779,7 @@ export class CourseService {
     const folderPrefixes = new Set<string>();
 
     if (course.slug) {
-      folderPrefixes.add(`courses/${course.slug}`);
+      folderPrefixes.add(`courses/${course.slug}/`);
     }
 
     const addKey = (urlOrKey?: string) => {
@@ -790,17 +790,21 @@ export class CourseService {
       if (lastSlashIdx > 0) {
         const folder = key.substring(0, lastSlashIdx);
         if (folder && folder !== 'courses' && folder !== 'course_video') {
-          folderPrefixes.add(folder);
+          folderPrefixes.add(folder.endsWith('/') ? folder : `${folder}/`);
         }
       }
     };
 
     addKey(course.thumbnail_url);
+    addKey(course.document_url);
     if (course.final_test_audio_url) addKey(course.final_test_audio_url);
+    if (course.final_test_speaking_file_url) addKey(course.final_test_speaking_file_url);
+    if (course.final_test_writing_file_url) addKey(course.final_test_writing_file_url);
 
     if (Array.isArray(course.final_test_questions)) {
       course.final_test_questions.forEach((q) => {
         if (q?.media_url) addKey(q.media_url);
+        if (q?.image_url) addKey(q.image_url);
       });
     }
 
@@ -808,20 +812,26 @@ export class CourseService {
       if (mod.test_audio_url) addKey(mod.test_audio_url);
       if (mod.challenge_audio_url) addKey(mod.challenge_audio_url);
       if (mod.audio_url) addKey(mod.audio_url);
+      if (mod.theory_file_url) addKey(mod.theory_file_url);
+      if (mod.speaking_file_url) addKey(mod.speaking_file_url);
+      if (mod.writing_file_url) addKey(mod.writing_file_url);
       if (Array.isArray(mod.challenge_questions)) {
         mod.challenge_questions.forEach((q) => {
           if (q?.media_url) addKey(q.media_url);
+          if (q?.image_url) addKey(q.image_url);
         });
       }
       if (Array.isArray(mod.post_mini_questions)) {
         mod.post_mini_questions.forEach((q) => {
           if (q?.media_url) addKey(q.media_url);
+          if (q?.image_url) addKey(q.image_url);
         });
       }
     }
 
     for (const lesson of lessons) {
       addKey(lesson.video_url);
+      if (lesson.theory_file_url) addKey(lesson.theory_file_url);
       if (lesson.qualities && typeof lesson.qualities === 'object') {
         Object.values(lesson.qualities).forEach((val) => {
           if (typeof val === 'string') addKey(val);
