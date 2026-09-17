@@ -23,12 +23,6 @@ export enum SkillType {
   WRITING = 'WRITING',
 }
 
-export enum CourseLevel {
-  BEGINNER = 'BEGINNER',
-  INTERMEDIATE = 'INTERMEDIATE',
-  ADVANCED = 'ADVANCED',
-}
-
 @Schema({
   collection: 'courses',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -60,9 +54,6 @@ export class Course {
 
   @Prop({ type: [String], enum: SkillType, default: [SkillType.LISTENING, SkillType.READING] })
   skills: string[];
-
-  @Prop({ required: false, enum: CourseLevel })
-  level: string;
 
   @Prop({ default: 0 })
   total_modules: number;

@@ -4,7 +4,7 @@
  */
 
 import { IsArray, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Max, Min } from 'class-validator';
-import { CourseCategory, CourseLevel, SkillType } from '@apps/course-service/src/schemas/course.schema';
+import { CourseCategory, SkillType } from '@apps/course-service/src/schemas/course.schema';
 
 export class CreateCourseDto {
   @IsString({ message: 'Tên khóa học phải là chuỗi ký tự' })
@@ -45,10 +45,6 @@ export class CreateCourseDto {
   @IsEnum(SkillType, { each: true, message: 'Kỹ năng không hợp lệ (LISTENING, READING, SPEAKING, WRITING)' })
   @IsOptional()
   skills?: SkillType[];
-
-  @IsEnum(CourseLevel, { message: 'Cấp độ khóa học không hợp lệ (BEGINNER, INTERMEDIATE, ADVANCED)' })
-  @IsOptional()
-  level?: CourseLevel;
 
   @IsInt({ message: 'Giá khóa học phải là số nguyên' })
   @Min(0, { message: 'Giá khóa học không được nhỏ hơn 0' })

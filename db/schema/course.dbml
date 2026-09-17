@@ -14,7 +14,6 @@ Table courses {
   thumbnail_url varchar
   target_score int [note: '300, 500, 750, 900+']
   category varchar [not null, note: 'TOEIC_LISTENING, TOEIC_READING, GRAMMAR, VOCABULARY, TOEIC_2_SKILLS, TOEIC_4_SKILLS']
-  level varchar [note: 'BEGINNER, INTERMEDIATE, ADVANCED']
   total_modules int [default: 0]
   total_lessons int [default: 0]
   price decimal [default: 0]
