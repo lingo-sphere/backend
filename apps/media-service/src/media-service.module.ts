@@ -10,7 +10,6 @@ import { MediaStorageService } from '@apps/media-service/src/services/media-stor
 import { MediaQuotaService } from '@apps/media-service/src/services/media-quota.service';
 import { MediaPronunciationService } from '@apps/media-service/src/services/media-pronunciation.service';
 import { MediaCollectionService } from '@apps/media-service/src/services/media-collection.service';
-import { VideoTranscoderService } from '@apps/media-service/src/video-transcoder.service';
 import { configOptions } from '@libs/config/configuration';
 import { MEDIA_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -71,7 +70,6 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
     MediaQuotaService,
     MediaPronunciationService,
     MediaCollectionService,
-    VideoTranscoderService,
     VocabularyAudioService,
     VocabularyAudioConsumer,
     {
@@ -86,7 +84,6 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
     MediaQuotaService,
     MediaPronunciationService,
     MediaCollectionService,
-    VideoTranscoderService,
     VocabularyAudioService,
   ],
 })

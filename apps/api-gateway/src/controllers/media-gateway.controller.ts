@@ -37,6 +37,38 @@ export class MediaGatewayController {
     const params = req.params as Record<string, string | undefined>;
     const storageKey = params['0'] || params['*'] || '';
     const cleanKey = storageKey.replace(/^\/+/, '');
+    const isVideo =
+      cleanKey.endsWith('.mp4') ||
+      cleanKey.endsWith('.webm') ||
+      cleanKey.endsWith('.m3u8') ||
+      cleanKey.endsWith('.ts') ||
+      cleanKey.includes('/courses/') ||
+      cleanKey.includes('/lessons/');
+
+    if (isVideo) {
+      const referer = (req.headers['referer'] || req.headers['origin'] || '') as string;
+      const corsOrigins = this.configService.getOrThrow<string[]>('gateway.corsOrigins');
+      const isAllowedOrigin = Boolean(
+        referer &&
+          corsOrigins.some((allowed) => {
+            try {
+              const allowedUrl = new URL(allowed);
+              const reqUrl = new URL(referer);
+              return reqUrl.host === allowedUrl.host;
+            } catch {
+              return referer.includes(allowed);
+            }
+          }),
+      );
+
+      if (!isAllowedOrigin) {
+        return res.status(403).json({
+          statusCode: 403,
+          message: 'Truy cập tài nguyên media bị từ chối do không xuất phát từ nguồn hợp lệ',
+        });
+      }
+    }
+
     const r2PublicUrl = this.configService.getOrThrow<string>('r2.publicUrl').replace(/\/$/, '');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
