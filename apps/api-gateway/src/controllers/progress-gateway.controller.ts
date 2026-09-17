@@ -19,47 +19,6 @@ export class ProgressGatewayController {
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/enroll/${user.user_id}`, body, headers);
   }
 
-  @ResponseMessage('Đăng ký học theo lộ trình thành công')
-  @Post('roadmaps/enroll')
-  async enrollRoadmap(
-    @User() user: IUser,
-    @Body() body: Record<string, unknown>,
-    @Headers() headers: IncomingHttpHeaders,
-  ) {
-    const userId = user?.user_id;
-    return this.apiGatewayService.forwardRequest('progress', 'POST', '/progress/roadmaps/enroll', {
-      ...body,
-      user_id: userId,
-    }, headers);
-  }
-
-  @ResponseMessage('Lấy thông tin lộ trình và tăng trưởng thành công')
-  @Get('roadmaps/my')
-  async getUserRoadmapProgress(
-    @User() user: IUser,
-    @Query('roadmap_id') roadmapId: string,
-    @Headers() headers: IncomingHttpHeaders,
-  ) {
-    const userId = user?.user_id;
-    if (!userId) return null;
-    const queryStr = roadmapId ? `?roadmap_id=${encodeURIComponent(roadmapId)}` : '';
-    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/roadmaps/my/${userId}${queryStr}`, undefined, headers);
-  }
-
-  @ResponseMessage('Ghi nhận kết quả bài kiểm tra chặng thành công')
-  @Post('roadmaps/checkpoint')
-  async recordCheckpointResult(
-    @User() user: IUser,
-    @Body() body: Record<string, unknown>,
-    @Headers() headers: IncomingHttpHeaders,
-  ) {
-    const userId = user?.user_id;
-    return this.apiGatewayService.forwardRequest('progress', 'POST', '/progress/roadmaps/checkpoint', {
-      ...body,
-      user_id: userId,
-    }, headers);
-  }
-
   @ResponseMessage('Thiết lập mốc năng lực ban đầu (Baseline) thành công')
   @Post('courses/:courseId/baseline')
   async establishBaseline(

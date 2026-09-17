@@ -196,20 +196,6 @@ export class ProgressServiceController {
     const teacherName = dto.teacher_name || 'Giảng viên LingoSphere';
     return this.progressServiceService.teacherReviewSubmission(submissionId, teacherId, teacherName, dto);
   }
-  @Post('roadmaps/enroll')
-  async enrollRoadmap(@Body() body: { user_id: string; roadmap_id: string; roadmap_title?: string; baseline_score?: Record<string, unknown>; target_score?: number }) {
-    return this.progressServiceService.enrollRoadmap(body.user_id, body);
-  }
-
-  @Get('roadmaps/my/:userId')
-  async getUserRoadmapProgress(@Param('userId') userId: string, @Query('roadmap_id') roadmapId?: string) {
-    return this.progressServiceService.getUserRoadmapProgress(userId, roadmapId);
-  }
-
-  @Post('roadmaps/checkpoint')
-  async recordCheckpointResult(@Body() body: { user_id: string; roadmap_id: string; stage_order: number; course_id: string; checkpoint_score: number; total_questions?: number; correct_count?: number }) {
-    return this.progressServiceService.recordCheckpointResult(body.user_id, body);
-  }
 
   @Post('courses/:courseId/manual-unlock/:userId')
   async manualUnlockChapter(

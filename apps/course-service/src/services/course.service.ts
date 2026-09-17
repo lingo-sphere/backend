@@ -13,15 +13,12 @@ import { CourseReview, CourseReviewModel } from '@apps/course-service/src/schema
 import { CourseNote, CourseNoteModel } from '@apps/course-service/src/schemas/course-note.schema';
 import { CourseQnA, CourseQnAModel } from '@apps/course-service/src/schemas/course-qna.schema';
 import { CourseEnrollment, CourseEnrollmentModel } from '@apps/course-service/src/schemas/course-enrollment.schema';
-import { LearningRoadmap, LearningRoadmapModel } from '@apps/course-service/src/schemas/learning-roadmap.schema';
-import { CreateLearningRoadmapDto } from '@apps/course-service/src/dto/course/create-learning-roadmap.dto';
 import { CreateCourseDto } from '@apps/course-service/src/dto/course/create-course.dto';
 import { UpdateCourseDto } from '@apps/course-service/src/dto/course/update-course.dto';
 import { EnrollmentService } from '@apps/course-service/src/services/enrollment.service';
 import { CourseReviewService } from '@apps/course-service/src/services/course-review.service';
 import { CourseNoteService } from '@apps/course-service/src/services/course-note.service';
 import { CourseQnAService } from '@apps/course-service/src/services/course-qna.service';
-import { RoadmapService } from '@apps/course-service/src/services/roadmap.service';
 import {
   R2ClientContext,
   RedisService,
@@ -50,12 +47,10 @@ export class CourseService {
     @InjectModel(CourseNote.name) private readonly noteModel: CourseNoteModel,
     @InjectModel(CourseQnA.name) private readonly qnaModel: CourseQnAModel,
     @InjectModel(CourseEnrollment.name) private readonly enrollmentModel: CourseEnrollmentModel,
-    @InjectModel(LearningRoadmap.name) private readonly roadmapModel: LearningRoadmapModel,
     private readonly enrollmentService: EnrollmentService,
     private readonly courseReviewService: CourseReviewService,
     private readonly courseNoteService: CourseNoteService,
     private readonly courseQnAService: CourseQnAService,
-    private readonly roadmapService: RoadmapService,
     private readonly redisService: RedisService,
     private readonly configService: ConfigService,
     private readonly outboxService: OutboxService,
@@ -1113,37 +1108,6 @@ export class CourseService {
 
   async toggleQnAUpvote(qnaId: string, userId: string, role?: string) {
     return this.courseQnAService.toggleQnAUpvote(qnaId, userId, role);
-  }
-
-  async createRoadmap(dto: CreateLearningRoadmapDto) {
-    return this.roadmapService.createRoadmap(dto);
-  }
-
-  async getAllRoadmaps(query?: { skills_focus?: string; target_score?: number }) {
-    return this.roadmapService.getAllRoadmaps(query);
-  }
-
-  async getRoadmapById(id: string) {
-    return this.roadmapService.getRoadmapById(id);
-  }
-
-  async updateRoadmap(id: string, dto: Partial<CreateLearningRoadmapDto>) {
-    return this.roadmapService.updateRoadmap(id, dto);
-  }
-
-  async deleteRoadmap(id: string) {
-    return this.roadmapService.deleteRoadmap(id);
-  }
-
-  async getRecommendedRoadmap(query: {
-    total_score?: number;
-    listening_score?: number;
-    reading_score?: number;
-    speaking_score?: number;
-    writing_score?: number;
-    skills_type?: string;
-  }) {
-    return this.roadmapService.getRecommendedRoadmap(query);
   }
 
   async resetUserData(userId: string) {

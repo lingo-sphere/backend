@@ -220,29 +220,6 @@ export class CourseServiceService {
   getEnrollmentStatus(userId: string, courseId: string, role?: string) {
     return this.courseService.getEnrollmentStatus(userId, courseId, role);
   }
-  createRoadmap(dto: any) {
-    return this.courseService.createRoadmap(dto);
-  }
-
-  getAllRoadmaps(query?: any) {
-    return this.courseService.getAllRoadmaps(query);
-  }
-
-  getRoadmapById(id: string) {
-    return this.courseService.getRoadmapById(id);
-  }
-
-  updateRoadmap(id: string, dto: any) {
-    return this.courseService.updateRoadmap(id, dto);
-  }
-
-  deleteRoadmap(id: string) {
-    return this.courseService.deleteRoadmap(id);
-  }
-
-  getRecommendedRoadmap(query: any) {
-    return this.courseService.getRecommendedRoadmap(query);
-  }
 
   resetUserData(userId: string) {
     return this.courseService.resetUserData(userId);
