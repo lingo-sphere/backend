@@ -3,9 +3,11 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
-import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Request, Response } from 'express';
+import { Readable } from 'stream';
+import { extractR2StorageKey } from '@libs/common/src/utils/r2-storage.util';
 import { v4 as uuidv4 } from 'uuid';
 import { ValidateObjectId } from '@libs/common/src';
 import { MediaFile, MediaFileModel, MediaOwnerType, MediaContentType, MediaStatus } from '@apps/media-service/src/schemas/media-file.schema';
@@ -466,10 +468,61 @@ export class MediaStorageService {
   }
 
   async streamMedia(storageKey: string, req: Request, res: Response) {
-    const cleanKey = storageKey.replace(/^\/+/, '');
+    const cleanKey = extractR2StorageKey(storageKey) || storageKey.replace(/^\/+/, '');
+    if (!cleanKey) {
+      return res.status(404).json({ statusCode: 404, message: 'Đường dẫn tệp media không hợp lệ' });
+    }
+
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', '*');
-    return res.redirect(302, `${this.publicUrl}/${cleanKey}`);
+
+    try {
+      const rangeHeader = req.headers['range'];
+      const command = new GetObjectCommand({
+        Bucket: this.bucketName,
+        Key: cleanKey,
+        Range: rangeHeader,
+      });
+
+      const s3Res = await this.s3Client.send(command);
+
+      res.setHeader('Accept-Ranges', 'bytes');
+      if (s3Res.ContentType) {
+        res.setHeader('Content-Type', s3Res.ContentType);
+      }
+      if (s3Res.ContentLength !== undefined) {
+        res.setHeader('Content-Length', s3Res.ContentLength);
+      }
+      if (s3Res.ContentRange) {
+        res.setHeader('Content-Range', s3Res.ContentRange);
+      }
+      if (s3Res.ETag) {
+        res.setHeader('ETag', s3Res.ETag);
+      }
+      if (s3Res.LastModified) {
+        res.setHeader('Last-Modified', s3Res.LastModified.toUTCString());
+      }
+
+      const statusCode = s3Res.$metadata.httpStatusCode || (rangeHeader ? 206 : 200);
+      res.status(statusCode);
+
+      if (s3Res.Body instanceof Readable) {
+        req.on('close', () => {
+          const bodyObj = s3Res.Body as unknown as { destroy?: () => void };
+          if (typeof bodyObj?.destroy === 'function') {
+            bodyObj.destroy();
+          }
+        });
+        return s3Res.Body.pipe(res);
+      } else if (s3Res.Body && typeof (s3Res.Body as unknown as { transformToByteArray: () => Promise<Uint8Array> }).transformToByteArray === 'function') {
+        const bytes = await (s3Res.Body as unknown as { transformToByteArray: () => Promise<Uint8Array> }).transformToByteArray();
+        return res.end(Buffer.from(bytes));
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`[Media Service Stream Error] Không thể đọc file: ${cleanKey} - ${msg}`);
+      return res.status(404).json({ statusCode: 404, message: 'Không tìm thấy tệp media trên kho lưu trữ' });
+    }
   }
 }

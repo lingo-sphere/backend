@@ -6,6 +6,7 @@ import {
   Delete,
   Get,
   Headers,
+  Logger,
   Options,
   Param,
   Post,
@@ -17,35 +18,53 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
-import * as http from 'http';
-import * as https from 'https';
+import { Readable } from 'stream';
+import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { IncomingHttpHeaders } from 'http';
 import { ConfigService } from '@nestjs/config';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { Public, ResponseMessage, User, IUser, Roles, UserRole } from '@libs/common/src';
+import { createR2Client, extractR2StorageKey, R2ClientContext } from '@libs/common/src/utils/r2-storage.util';
 
 @Controller('media')
 export class MediaGatewayController {
+  private readonly logger = new Logger(MediaGatewayController.name);
+  private readonly r2Context: R2ClientContext;
+
   constructor(
     private readonly apiGatewayService: ApiGatewayService,
     private readonly configService: ConfigService,
-  ) {}
+  ) {
+    this.r2Context = createR2Client(this.configService);
+  }
 
   @Public()
   @Get('stream/*')
   async streamMedia(@Req() req: Request, @Res() res: Response) {
     const params = req.params as Record<string, string | undefined>;
     const storageKey = params['0'] || params['*'] || '';
-    const cleanKey = storageKey.replace(/^\/+/, '');
-    const isVideo =
+    const cleanKey = extractR2StorageKey(storageKey) || storageKey.replace(/^\/+/, '');
+
+    if (!cleanKey) {
+      return res.status(404).json({
+        statusCode: 404,
+        message: 'Đường dẫn tệp media không hợp lệ',
+      });
+    }
+
+    const isVideoOrAudio =
       cleanKey.endsWith('.mp4') ||
       cleanKey.endsWith('.webm') ||
       cleanKey.endsWith('.m3u8') ||
       cleanKey.endsWith('.ts') ||
+      cleanKey.endsWith('.mp3') ||
+      cleanKey.endsWith('.m4a') ||
+      cleanKey.endsWith('.wav') ||
+      cleanKey.endsWith('.ogg') ||
       cleanKey.includes('/courses/') ||
       cleanKey.includes('/lessons/');
 
-    if (isVideo) {
+    if (isVideoOrAudio) {
       const referer = (req.headers['referer'] || req.headers['origin'] || '') as string;
       const corsOrigins = this.configService.getOrThrow<string[]>('gateway.corsOrigins');
       const isAllowedOrigin = Boolean(
@@ -69,10 +88,64 @@ export class MediaGatewayController {
       }
     }
 
-    const r2PublicUrl = this.configService.getOrThrow<string>('r2.publicUrl').replace(/\/$/, '');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', '*');
+
+    if (this.r2Context.s3Client && this.r2Context.bucketName) {
+      try {
+        const rangeHeader = req.headers['range'];
+        const command = new GetObjectCommand({
+          Bucket: this.r2Context.bucketName,
+          Key: cleanKey,
+          Range: rangeHeader,
+        });
+
+        const s3Res = await this.r2Context.s3Client.send(command);
+
+        res.setHeader('Accept-Ranges', 'bytes');
+        if (s3Res.ContentType) {
+          res.setHeader('Content-Type', s3Res.ContentType);
+        }
+        if (s3Res.ContentLength !== undefined) {
+          res.setHeader('Content-Length', s3Res.ContentLength);
+        }
+        if (s3Res.ContentRange) {
+          res.setHeader('Content-Range', s3Res.ContentRange);
+        }
+        if (s3Res.ETag) {
+          res.setHeader('ETag', s3Res.ETag);
+        }
+        if (s3Res.LastModified) {
+          res.setHeader('Last-Modified', s3Res.LastModified.toUTCString());
+        }
+
+        const statusCode = s3Res.$metadata.httpStatusCode || (rangeHeader ? 206 : 200);
+        res.status(statusCode);
+
+        if (s3Res.Body instanceof Readable) {
+          req.on('close', () => {
+            const bodyObj = s3Res.Body as unknown as { destroy?: () => void };
+            if (typeof bodyObj?.destroy === 'function') {
+              bodyObj.destroy();
+            }
+          });
+          return s3Res.Body.pipe(res);
+        } else if (s3Res.Body && typeof (s3Res.Body as unknown as { transformToByteArray: () => Promise<Uint8Array> }).transformToByteArray === 'function') {
+          const bytes = await (s3Res.Body as unknown as { transformToByteArray: () => Promise<Uint8Array> }).transformToByteArray();
+          return res.end(Buffer.from(bytes));
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`[Stream Error] Không thể đọc file từ R2: ${cleanKey} - ${msg}`);
+        return res.status(404).json({
+          statusCode: 404,
+          message: 'Không tìm thấy tệp media trên kho lưu trữ',
+        });
+      }
+    }
+
+    const r2PublicUrl = this.configService.getOrThrow<string>('r2.publicUrl').replace(/\/$/, '');
     return res.redirect(302, `${r2PublicUrl}/${cleanKey}`);
   }
 
