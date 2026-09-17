@@ -1,7 +1,4 @@
-/**
- * @file spaced-repetition-schedule.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể spaced-repetition-schedule
- */
+// Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể spaced-repetition-schedule
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
@@ -14,6 +11,7 @@ export enum SrsContentType {
   VOCABULARY = 'VOCABULARY',
   GRAMMAR = 'GRAMMAR',
   IPA = 'IPA',
+  MISTAKE_QUESTION = 'MISTAKE_QUESTION',
 }
 
 export enum SrsDueType {

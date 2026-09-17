@@ -13,6 +13,9 @@ import { CreateListeningExerciseDto, CreateTranscriptSegmentDto, SubmitListening
 import { CreateSpeakingExerciseDto, SubmitSpeakingAttemptDto } from '@apps/practice-service/src/dto/speaking-exercise.dto';
 import { CreateWritingExerciseDto, SubmitWritingSubmissionDto } from '@apps/practice-service/src/dto/writing-exercise.dto';
 import { SubmitDailyJournalDto } from '@apps/practice-service/src/dto/daily-journal.dto';
+import { BatchRecordMistakesDto } from '@apps/practice-service/src/dto/mistake/record-mistake.dto';
+import { QueryMistakesDto } from '@apps/practice-service/src/dto/mistake/query-mistakes.dto';
+import { ReviewMistakeDto } from '@apps/practice-service/src/dto/mistake/review-mistake.dto';
 
 @Controller('practice')
 export class PracticeServiceController {
@@ -160,5 +163,38 @@ export class PracticeServiceController {
   @Get('profile/my/:userId')
   async getUserPracticeProfile(@Param('userId') userId: string) {
     return this.practiceService.getUserPracticeProfile(userId);
+  }
+
+  @Post('mistakes/record-batch/:userId')
+  async recordBatchMistakes(@Param('userId') userId: string, @Body() dto: BatchRecordMistakesDto) {
+    return this.practiceService.recordBatchMistakes(userId, dto.mistakes);
+  }
+
+  @Get('mistakes/my/:userId')
+  async getMyMistakes(@Param('userId') userId: string, @Query() query: QueryMistakesDto) {
+    return this.practiceService.getMyMistakes(userId, query);
+  }
+
+  @Get('mistakes/srs-due/:userId')
+  async getDueMistakes(@Param('userId') userId: string) {
+    return this.practiceService.getDueMistakes(userId);
+  }
+
+  @Post('mistakes/:mistakeId/review/:userId')
+  async reviewMistake(
+    @Param('mistakeId') mistakeId: string,
+    @Param('userId') userId: string,
+    @Body() dto: ReviewMistakeDto,
+  ) {
+    return this.practiceService.reviewMistake(userId, mistakeId, dto);
+  }
+
+  @Get('topic-drill/:userId')
+  async getTopicDrillQuestions(
+    @Param('userId') userId: string,
+    @Query('tag') tag: string,
+    @Query('limit') limit?: number,
+  ) {
+    return this.practiceService.getTopicDrillQuestions(userId, tag, limit);
   }
 }

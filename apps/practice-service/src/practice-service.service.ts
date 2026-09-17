@@ -15,6 +15,10 @@ import { ListeningPracticeService } from '@apps/practice-service/src/services/li
 import { SpeakingPracticeService } from '@apps/practice-service/src/services/speaking-practice.service';
 import { WritingPracticeService } from '@apps/practice-service/src/services/writing-practice.service';
 import { DailyJournalService } from '@apps/practice-service/src/services/daily-journal.service';
+import { MistakeService } from '@apps/practice-service/src/services/mistake.service';
+import { RecordMistakeItemDto } from '@apps/practice-service/src/dto/mistake/record-mistake.dto';
+import { QueryMistakesDto } from '@apps/practice-service/src/dto/mistake/query-mistakes.dto';
+import { ReviewMistakeDto } from '@apps/practice-service/src/dto/mistake/review-mistake.dto';
 
 @Injectable()
 export class PracticeServiceService {
@@ -25,6 +29,7 @@ export class PracticeServiceService {
     private readonly speakingService: SpeakingPracticeService,
     private readonly writingService: WritingPracticeService,
     private readonly journalService: DailyJournalService,
+    private readonly mistakeService: MistakeService,
   ) {}
 
   getHello(): string {
@@ -137,5 +142,25 @@ export class PracticeServiceService {
 
   async getUserPracticeProfile(userId: string) {
     return this.journalService.getUserPracticeProfile(userId);
+  }
+
+  async recordBatchMistakes(userId: string, mistakes: RecordMistakeItemDto[]) {
+    return this.mistakeService.recordBatchMistakes(userId, mistakes);
+  }
+
+  async getMyMistakes(userId: string, query: QueryMistakesDto) {
+    return this.mistakeService.getMyMistakes(userId, query);
+  }
+
+  async getDueMistakes(userId: string) {
+    return this.mistakeService.getDueMistakes(userId);
+  }
+
+  async reviewMistake(userId: string, mistakeId: string, dto: ReviewMistakeDto) {
+    return this.mistakeService.reviewMistake(userId, mistakeId, dto);
+  }
+
+  async getTopicDrillQuestions(userId: string, tag: string, limit?: number) {
+    return this.mistakeService.getTopicDrillQuestions(userId, tag, limit);
   }
 }

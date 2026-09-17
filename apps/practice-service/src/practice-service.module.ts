@@ -11,6 +11,7 @@ import { ListeningPracticeService } from '@apps/practice-service/src/services/li
 import { SpeakingPracticeService } from '@apps/practice-service/src/services/speaking-practice.service';
 import { WritingPracticeService } from '@apps/practice-service/src/services/writing-practice.service';
 import { DailyJournalService } from '@apps/practice-service/src/services/daily-journal.service';
+import { MistakeService } from '@apps/practice-service/src/services/mistake.service';
 import { configOptions } from '@libs/config/configuration';
 import { PRACTICE_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -36,6 +37,7 @@ import { UserPracticeProfile, UserPracticeProfileSchema } from '@apps/practice-s
 import { UserGeneratedContent, UserGeneratedContentSchema } from '@apps/practice-service/src/schemas/user-generated-content.schema';
 import { PracticeContentStat, PracticeContentStatSchema } from '@apps/practice-service/src/schemas/practice-content-stat.schema';
 import { UserDailyJournal, UserDailyJournalSchema } from '@apps/practice-service/src/schemas/user-daily-journal.schema';
+import { UserMistake, UserMistakeSchema } from '@apps/practice-service/src/schemas/user-mistake.schema';
 
 @Module({
   imports: [
@@ -71,6 +73,7 @@ import { UserDailyJournal, UserDailyJournalSchema } from '@apps/practice-service
       { name: UserGeneratedContent.name, schema: UserGeneratedContentSchema },
       { name: PracticeContentStat.name, schema: PracticeContentStatSchema },
       { name: UserDailyJournal.name, schema: UserDailyJournalSchema },
+      { name: UserMistake.name, schema: UserMistakeSchema },
     ]),
     RedisModule,
     RabbitMQModule,
@@ -85,6 +88,7 @@ import { UserDailyJournal, UserDailyJournalSchema } from '@apps/practice-service
     SpeakingPracticeService,
     WritingPracticeService,
     DailyJournalService,
+    MistakeService,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'practice'),
@@ -99,6 +103,7 @@ import { UserDailyJournal, UserDailyJournalSchema } from '@apps/practice-service
     SpeakingPracticeService,
     WritingPracticeService,
     DailyJournalService,
+    MistakeService,
   ],
 })
 export class PracticeServiceModule {}
