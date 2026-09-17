@@ -8,6 +8,9 @@ import { Document } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 import { SrsContentType, SrsDueType } from '../../common/enums';
 
+// Re-export enums for use in other modules
+export { SrsContentType, SrsDueType };
+
 export type SpacedRepetitionScheduleDocument = SpacedRepetitionSchedule & Document;
 export type SpacedRepetitionScheduleModel = SoftDeleteModel<SpacedRepetitionScheduleDocument>;
 

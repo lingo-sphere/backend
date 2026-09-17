@@ -2,7 +2,7 @@
 
 import { IsArray, IsEnum, IsNotEmpty, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
-import { MistakeSourceType } from '@apps/practice-service/src/schemas/user-mistake.schema';
+import { MistakeSourceType } from '../../common/enums';
 
 export class MistakeOptionDto {
   @IsNotEmpty({ message: 'Key đáp án không được để trống' })

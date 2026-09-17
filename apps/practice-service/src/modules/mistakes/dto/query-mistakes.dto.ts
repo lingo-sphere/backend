@@ -2,7 +2,7 @@
 
 import { IsBoolean, IsEnum, IsNumber, IsOptional, IsString } from 'class-validator';
 import { Type } from 'class-transformer';
-import { MistakeStatus } from '@apps/practice-service/src/schemas/user-mistake.schema';
+import { MistakeStatus } from '../schemas/user-mistake.schema';
 
 export class QueryMistakesDto {
   @IsOptional()

@@ -8,6 +8,9 @@ import { Document } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 import { MistakeSourceType, MistakeStatus } from '../../common/enums';
 
+// Re-export MistakeStatus for use in other modules
+export { MistakeStatus };
+
 export type UserMistakeDocument = UserMistake & Document;
 export type UserMistakeModel = SoftDeleteModel<UserMistakeDocument>;
 
