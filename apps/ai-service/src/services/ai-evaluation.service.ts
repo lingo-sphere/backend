@@ -1,4 +1,5 @@
-// DTO gửi bài thi Nói/Viết để AI chấm điểm và sửa lỗi
+// Dịch vụ AI chấm điểm bài làm, giải thích câu sai và sinh đề luyện tập theo chủ điểm.
+
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -9,7 +10,7 @@ import {
 } from '@apps/ai-service/src/schemas/ai-evaluation-result.schema';
 import { AiPrompt, AiPromptDocument } from '@apps/ai-service/src/schemas/ai-prompt.schema';
 import { AiUsageLog, AiUsageLogDocument } from '@apps/ai-service/src/schemas/ai-usage.schema';
-import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
+import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto, GenerateTopicQuestionsDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
 import { AiEngineService } from '@apps/ai-service/src/services/ai-engine.service';
 import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 import { AiCacheService } from '@apps/ai-service/src/services/ai-cache.service';
@@ -281,6 +282,42 @@ Trả về định dạng JSON thuần túy:
     return (
       completion.json
     );
+  }
+
+  async generateTopicQuestions(dto: GenerateTopicQuestionsDto, userId: string) {
+    const topic = dto.topic || 'General Grammar';
+    const count = Math.min(15, Math.max(3, Number(dto.count) || 5));
+    const difficulty = dto.difficulty || 'INTERMEDIATE';
+
+    const systemPrompt = `Bạn là chuyên gia khảo thí và biên soạn câu hỏi trắc nghiệm tiếng Anh chuyên nghiệp.
+Nhiệm vụ của bạn là tạo chính xác ${count} câu hỏi trắc nghiệm ngữ pháp/từ vựng xoay quanh chủ điểm: "${topic}".
+Độ khó: ${difficulty}.
+Trả về định dạng JSON thuần túy (không bọc trong markdown code block, không thêm văn bản giải thích ngoài JSON):
+{
+  "topic": "${topic}",
+  "difficulty": "${difficulty}",
+  "total_generated": ${count},
+  "questions": [
+    {
+      "question_number": 1,
+      "question_text": "Nội dung câu hỏi bằng tiếng Anh...",
+      "question_text_vi": "Bản dịch nghĩa câu hỏi sang tiếng Việt...",
+      "options": [
+        "Lựa chọn A",
+        "Lựa chọn B",
+        "Lựa chọn C",
+        "Lựa chọn D"
+      ],
+      "correct_answer": "Lựa chọn đúng (phải trùng khớp chính xác với 1 trong 4 lựa chọn trên)",
+      "explanation": "Lời giải thích ngữ pháp chi tiết bằng tiếng Việt..."
+    }
+  ]
+}`;
+
+    const userPrompt = `Hãy biên soạn bộ đề gồm ${count} câu trắc nghiệm thực hành chuyên sâu về chủ đề: "${topic}".`;
+    const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
+
+    return completion.json;
   }
 }
 

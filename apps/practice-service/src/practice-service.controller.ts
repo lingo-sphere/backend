@@ -1,7 +1,4 @@
-/**
- * @file practice-service.controller.ts
- * @description Controller xử lý API cho practice-service
- */
+// Controller xử lý API cho practice-service bao gồm 4 kỹ năng, SRS và Sổ tay lỗi sai.
 
 import { Body, Controller, Get, Param, Post, Put, Query, Delete } from '@nestjs/common';
 import { PracticeServiceService } from './practice-service.service';
@@ -219,9 +216,62 @@ export class PracticeServiceController {
     return this.contextService.getPhoneticsByIpa(symbol);
   }
 
-  // ============================================================================
-  // MISTAKES
-  // ============================================================================
+  @Post('mistakes/record-batch/:userId')
+  async recordBatchMistakes(
+    @Param('userId') userId: string,
+    @Body() body: { mistakes?: Array<Record<string, unknown>> },
+  ) {
+    return this.mistakeService.recordBatchMistakes(userId, (body.mistakes as any) || []);
+  }
+
+  @Get('mistakes/my/:userId')
+  async getMyMistakes(
+    @Param('userId') userId: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+    @Query('status') status?: string,
+    @Query('tag') tag?: string,
+    @Query('topic') topic?: string,
+    @Query('is_due') is_due?: string,
+    @Query('due_only') due_only?: string,
+  ) {
+    return this.mistakeService.getMyMistakes(userId, {
+      page: page ? Number(page) : undefined,
+      limit: limit ? Number(limit) : undefined,
+      status,
+      tag,
+      topic,
+      is_due: is_due === 'true',
+      due_only: due_only === 'true',
+    });
+  }
+
+  @Get('mistakes/srs-due/:userId')
+  async getDueMistakesForSrs(
+    @Param('userId') userId: string,
+    @Query('limit') limit?: number,
+  ) {
+    return this.mistakeService.getDueMistakes(userId, limit ? Number(limit) : 50);
+  }
+
+  @Post('mistakes/:mistakeId/review/:userId')
+  async reviewMistake(
+    @Param('userId') userId: string,
+    @Param('mistakeId') mistakeId: string,
+    @Body() body: { is_correct: boolean; user_answer?: string },
+  ) {
+    return this.mistakeService.reviewMistake(userId, mistakeId, body);
+  }
+
+  @Get('topic-drill/:userId')
+  async getTopicDrill(
+    @Param('userId') userId: string,
+    @Query('tag') tag?: string,
+    @Query('limit') limit?: number,
+  ) {
+    return this.mistakeService.getTopicDrillQuestions(userId, tag || '', limit ? Number(limit) : 10);
+  }
+
   @Get('mistakes/:userId')
   async getUserMistakes(@Param('userId') userId: string, @Query('status') status?: string, @Query('domain') domain?: string, @Query('grammar_knowledge_id') grammarKnowledgeId?: string, @Query('context_id') contextId?: string, @Query('limit') limit?: number, @Query('page') page?: number) {
     return this.mistakeService.getUserMistakes(userId, { status, domain, grammar_knowledge_id: grammarKnowledgeId, context_id: contextId, limit, page });

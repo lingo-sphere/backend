@@ -1,7 +1,4 @@
-/**
- * @file mistake.service.ts
- * @description Service quản lý mistakes - lưu câu sai từ Course Test
- */
+// Dịch vụ quản lý Sổ tay lỗi sai, Spaced Repetition (SRS SM-2) và Luyện đề theo chủ đề.
 
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -9,6 +6,7 @@ import { ValidateObjectId } from '@libs/common/src';
 import { UserMistake, UserMistakeModel, MistakeStatus } from '../schemas/user-mistake.schema';
 import { SpacedRepetitionSchedule, SpacedRepetitionScheduleModel, SrsContentType } from '../../srs/schemas/spaced-repetition-schedule.schema';
 import { PracticeQuestion, PracticeQuestionModel } from '../../core/schemas/practice-question.schema';
+import { MistakeSourceType } from '../../common/enums/mistake.enums';
 
 @Injectable()
 export class MistakeService {
@@ -18,9 +16,24 @@ export class MistakeService {
     @InjectModel(PracticeQuestion.name) private readonly questionModel: PracticeQuestionModel,
   ) { }
 
-  // ============================================================================
-  // CREATE & RECORD
-  // ============================================================================
+  private formatMistakeItem(doc: Record<string, unknown>) {
+    const rawOpts = doc.options;
+    const options = Array.isArray(rawOpts)
+      ? rawOpts.map((opt: unknown) => {
+          if (typeof opt === 'string') return opt;
+          if (opt && typeof opt === 'object' && 'text' in opt) {
+            return String((opt as { text: unknown }).text);
+          }
+          return String(opt);
+        })
+      : [];
+
+    return {
+      ...doc,
+      options,
+      source_context: (doc.source_title as string) || (doc.source_context as string) || 'Bài kiểm tra',
+    };
+  }
 
   async createMistake(data: {
     user_id: string; question_id: string; source_type: string; source_id?: string; source_title?: string;
@@ -58,8 +71,8 @@ export class MistakeService {
   }
 
   async recordBatchMistakes(userId: string, mistakes: Array<{
-    question_id: string; source_type: string; source_id?: string; source_title?: string;
-    question_text: string; options?: Array<{ key: string; text: string }>;
+    question_id: string; source_type?: string; source_id?: string; source_title?: string;
+    source_context?: string; question_text: string; options?: Array<{ key: string; text: string } | string>;
     user_answer: string; correct_answer: string; explanation?: string;
     topic_tags?: string[]; topic_name_vi?: string; difficulty_level?: string;
   }>) {
@@ -77,8 +90,11 @@ export class MistakeService {
         isDeleted: false,
       });
 
+      const sourceType = item.source_type || MistakeSourceType.COURSE_CHAPTER_TEST;
+      const sourceTitle = item.source_title || item.source_context || 'Bài kiểm tra';
+
       if (existing) {
-        let scheduleId = existing.srs_schedule_id;
+        const scheduleId = existing.srs_schedule_id;
         if (scheduleId) {
           await this.srsModel.findByIdAndUpdate(scheduleId, {
             $set: {
@@ -93,6 +109,8 @@ export class MistakeService {
 
         await this.mistakeModel.findByIdAndUpdate(existing._id, {
           $set: {
+            source_type: sourceType,
+            source_title: sourceTitle,
             user_answer: item.user_answer,
             correct_answer: item.correct_answer,
             explanation: item.explanation || existing.explanation,
@@ -123,9 +141,9 @@ export class MistakeService {
         await this.mistakeModel.create({
           user_id: userId,
           question_id: item.question_id,
-          source_type: item.source_type,
+          source_type: sourceType,
           source_id: item.source_id,
-          source_title: item.source_title || 'Bài kiểm tra',
+          source_title: sourceTitle,
           question_text: item.question_text,
           options: item.options,
           user_answer: item.user_answer,
@@ -138,6 +156,10 @@ export class MistakeService {
           consecutive_correct: 0,
           status: MistakeStatus.NEED_PRACTICE,
           next_due_at: tomorrow,
+          classification_snapshot: {
+            domain: 'GENERAL',
+            context_path: [],
+          },
         });
         recordedCount++;
       }
@@ -145,10 +167,6 @@ export class MistakeService {
 
     return { recorded_count: recordedCount };
   }
-
-  // ============================================================================
-  // GET METHODS
-  // ============================================================================
 
   async getUserMistakes(userId: string, options?: {
     status?: string; domain?: string; grammar_knowledge_id?: string; context_id?: string; limit?: number; page?: number;
@@ -161,33 +179,38 @@ export class MistakeService {
     if (context_id) filter['classification_snapshot.context_id'] = context_id;
     const skip = (page - 1) * limit;
     const [mistakes, total] = await Promise.all([
-      this.mistakeModel.find(filter).skip(skip).limit(limit).sort({ next_due_at: 1 }).exec(),
+      this.mistakeModel.find(filter).skip(skip).limit(limit).sort({ next_due_at: 1 }).lean().exec(),
       this.mistakeModel.countDocuments(filter).exec(),
     ]);
-    return { mistakes, pagination: { total, page, limit, total_pages: Math.ceil(total / limit) } };
+    const formatted = mistakes.map((item) => this.formatMistakeItem(item as Record<string, unknown>));
+    return { mistakes: formatted, pagination: { total, page, limit, total_pages: Math.ceil(total / limit) } };
   }
 
-  async getMyMistakes(userId: string, query: { page?: number; limit?: number; status?: string; tag?: string; is_due?: boolean }) {
+  async getMyMistakes(userId: string, query: { page?: number; limit?: number; status?: string; tag?: string; topic?: string; is_due?: boolean; due_only?: boolean }) {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
 
     const filter: Record<string, unknown> = { user_id: userId, isDeleted: false };
 
-    if (query.status && query.status !== 'ALL') {
+    if (query.status && query.status !== 'ALL' && query.status !== 'DUE') {
       filter.status = query.status;
     }
 
-    if (query.tag) {
-      filter.topic_tags = query.tag;
+    const topicFilter = query.tag || query.topic;
+    if (topicFilter && topicFilter !== 'ALL') {
+      filter.$or = [
+        { topic_tags: topicFilter },
+        { topic_name_vi: topicFilter },
+      ];
     }
 
-    if (query.is_due) {
+    if (query.is_due || query.due_only) {
       filter.next_due_at = { $lte: new Date() };
       filter.status = { $ne: MistakeStatus.MASTERED };
     }
 
-    const [items, total, dueCount, practicingCount, masteredCount, topicAggregation] = await Promise.all([
+    const [items, total, dueCount, needPracticeCount, practicingCount, masteredCount, topicAggregation] = await Promise.all([
       this.mistakeModel.find(filter).sort({ next_due_at: 1, created_at: -1 }).skip(skip).limit(limit).lean().exec(),
       this.mistakeModel.countDocuments(filter),
       this.mistakeModel.countDocuments({
@@ -197,7 +220,11 @@ export class MistakeService {
       }),
       this.mistakeModel.countDocuments({
         user_id: userId,
-        status: { $in: [MistakeStatus.NEED_PRACTICE, MistakeStatus.PRACTICING] },
+        status: MistakeStatus.NEED_PRACTICE,
+      }),
+      this.mistakeModel.countDocuments({
+        user_id: userId,
+        status: MistakeStatus.PRACTICING,
       }),
       this.mistakeModel.countDocuments({
         user_id: userId,
@@ -210,46 +237,62 @@ export class MistakeService {
       ]),
     ]);
 
+    const formattedItems = items.map((item) => this.formatMistakeItem(item as Record<string, unknown>));
+
     const topicGroups = topicAggregation.map((t) => ({
+      topic: t._id || 'Chủ đề khác',
       topic_name: t._id || 'Chủ đề khác',
       count: t.count,
       tag: Array.isArray(t.tag) && t.tag.length > 0 ? t.tag[0] : (t._id as string),
     }));
 
+    const summaryData = {
+      total_all: total,
+      total_due_today: dueCount,
+      total_need_practice: needPracticeCount,
+      total_practicing: practicingCount,
+      total_mastered: masteredCount,
+    };
+
     return {
-      items,
+      items: formattedItems,
       pagination: {
         page,
         limit,
         total,
         total_pages: Math.ceil(total / limit),
       },
-      stats: {
-        total_due_today: dueCount,
-        total_practicing: practicingCount,
-        total_mastered: masteredCount,
-        total_all: total,
-      },
+      summary: summaryData,
+      stats: summaryData,
       topic_groups: topicGroups,
     };
   }
 
-  async getDueMistakes(userId: string, limit = 20) {
+  async getDueMistakes(userId: string, limit = 50) {
     const now = new Date();
-    return this.mistakeModel.find({
-      user_id: userId, status: { $in: [MistakeStatus.NEED_PRACTICE, MistakeStatus.PRACTICING] },
-      next_due_at: { $lte: now }, isDeleted: false
-    }).limit(limit).sort({ next_due_at: 1 }).exec();
+    const rawItems = await this.mistakeModel.find({
+      user_id: userId,
+      status: { $in: [MistakeStatus.NEED_PRACTICE, MistakeStatus.PRACTICING] },
+      next_due_at: { $lte: now },
+      isDeleted: false,
+    }).limit(limit).sort({ next_due_at: 1 }).lean().exec();
+
+    const items = rawItems.map((item) => this.formatMistakeItem(item as Record<string, unknown>));
+
+    return {
+      total_due: items.length,
+      items,
+    };
   }
 
   async getMistakesByDomain(userId: string, domain: string) {
     return this.mistakeModel.find({ user_id: userId, 'classification_snapshot.domain': domain, isDeleted: false })
-      .sort({ created_at: -1 }).exec();
+      .sort({ created_at: -1 }).lean().exec();
   }
 
   async getMistakesByGrammar(userId: string, grammarKnowledgeId: string) {
     return this.mistakeModel.find({ user_id: userId, 'classification_snapshot.grammar_knowledge_id': grammarKnowledgeId, isDeleted: false })
-      .sort({ created_at: -1 }).exec();
+      .sort({ created_at: -1 }).lean().exec();
   }
 
   async getMistakeStats(userId: string) {
@@ -266,10 +309,6 @@ export class MistakeService {
       by_domain: domainStats.reduce((acc, s) => ({ ...acc, [s._id]: { count: s.count, avg_accuracy: s.avg_accuracy } }), {})
     };
   }
-
-  // ============================================================================
-  // UPDATE & REVIEW
-  // ============================================================================
 
   async markAsPracticed(userId: string, mistakeId: string, isCorrect: boolean) {
     const mistake = await this.mistakeModel.findOne({ _id: mistakeId, user_id: userId, isDeleted: false }).exec();
@@ -291,7 +330,7 @@ export class MistakeService {
   }
 
   @ValidateObjectId()
-  async reviewMistake(userId: string, mistakeId: string, dto: { is_correct: boolean }) {
+  async reviewMistake(userId: string, mistakeId: string, dto: { is_correct: boolean; user_answer?: string }) {
     const mistake = await this.mistakeModel.findOne({ _id: mistakeId, user_id: userId, isDeleted: false });
     if (!mistake) {
       throw new NotFoundException(`Không tìm thấy câu hỏi sai cho ID: ${mistakeId}`);
@@ -328,7 +367,9 @@ export class MistakeService {
         },
       },
       { new: true },
-    );
+    ).lean().exec();
+
+    const formattedMistake = updated ? this.formatMistakeItem(updated as Record<string, unknown>) : null;
 
     return {
       message: dto.is_correct
@@ -340,7 +381,7 @@ export class MistakeService {
       consecutive_correct: consecutiveCorrect,
       status: newStatus,
       next_due_at: nextDueAt,
-      mistake: updated,
+      mistake: formattedMistake,
     };
   }
 
@@ -348,20 +389,18 @@ export class MistakeService {
     return this.mistakeModel.findOneAndUpdate({ _id: mistakeId, user_id: userId, isDeleted: false }, { $set: { status } }, { new: true });
   }
 
-  // ============================================================================
-  // PRACTICE QUESTIONS
-  // ============================================================================
-
   async getPracticeQuestionsForMistakes(userId: string, limit = 10) {
-    const dueMistakes = await this.getDueMistakes(userId, limit);
+    const dueResult = await this.getDueMistakes(userId, limit);
+    const dueMistakes = dueResult.items;
     const questions = [];
     for (const mistake of dueMistakes) {
-      const classification = mistake.classification_snapshot;
+      const classification = (mistake as Record<string, unknown>).classification_snapshot as Record<string, string> | undefined;
+      if (!classification?.domain) continue;
       const similarQuestions = await this.questionModel.find({
         status: 'PUBLISHED', domain: classification.domain,
         ...(classification.grammar_knowledge_id && { grammar_knowledge_id: classification.grammar_knowledge_id }),
         ...(classification.context_id && { context_id: classification.context_id }),
-      }).where('_id').ne(mistake.question_id).limit(5).select('-question_data.options.is_correct').exec();
+      }).where('_id').ne((mistake as Record<string, unknown>).question_id).limit(5).select('-question_data.options.is_correct').exec();
       questions.push({ mistake, similar_questions: similarQuestions });
     }
     return questions;
@@ -393,30 +432,39 @@ export class MistakeService {
     return {
       topic: cleanTag,
       total_found: questions.length,
-      questions: questions.map((q) => ({
-        _id: q._id,
-        question_text: (q as any).question_text_en,
-        question_text_vi: (q as any).question_text_vi,
-        options: (q as any).question_data?.options || [],
-        correct_answer: (q as any).question_data?.correct_answer || '',
-        explanation: (q as any).question_data?.explanation || '',
-        difficulty_level: q.difficulty_level,
-        domain: q.domain,
-      })),
+      questions: questions.map((q) => {
+        const rawOptions = (q as Record<string, unknown>).question_data
+          ? ((q as Record<string, unknown>).question_data as { options?: unknown[] }).options
+          : [];
+        const normalizedOptions = Array.isArray(rawOptions)
+          ? rawOptions.map((opt: unknown) => {
+              if (typeof opt === 'string') return opt;
+              if (opt && typeof opt === 'object' && 'text' in opt) {
+                return String((opt as { text: unknown }).text);
+              }
+              return String(opt);
+            })
+          : [];
+
+        const questionData = (q as Record<string, unknown>).question_data as Record<string, unknown> | undefined;
+
+        return {
+          _id: String(q._id),
+          question_text: String((q as Record<string, unknown>).question_text_en || (q as Record<string, unknown>).question_text || ''),
+          question_text_vi: (q as Record<string, unknown>).question_text_vi ? String((q as Record<string, unknown>).question_text_vi) : undefined,
+          options: normalizedOptions,
+          correct_answer: questionData?.correct_answer ? String(questionData.correct_answer) : '',
+          explanation: questionData?.explanation ? String(questionData.explanation) : '',
+          difficulty_level: q.difficulty_level ? String(q.difficulty_level) : 'INTERMEDIATE',
+          domain: q.domain ? String(q.domain) : 'GENERAL',
+        };
+      }),
     };
   }
-
-  // ============================================================================
-  // DELETE
-  // ============================================================================
 
   async deleteMistake(userId: string, mistakeId: string) {
     return this.mistakeModel.findOneAndUpdate({ _id: mistakeId, user_id: userId }, { $set: { isDeleted: true, deletedAt: new Date() } });
   }
-
-  // ============================================================================
-  // HELPERS
-  // ============================================================================
 
   private calculateNextDueDate(consecutiveCorrect: number): Date {
     const now = new Date();

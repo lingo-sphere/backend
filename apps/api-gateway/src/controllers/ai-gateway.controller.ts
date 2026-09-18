@@ -1,7 +1,4 @@
-/**
- * @file ai-gateway.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ ai-gateway
- */
+// Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ ai-gateway.
 
 import { Body, Controller, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
@@ -67,6 +64,12 @@ export class AiGatewayController {
   @Post('teacher/generate-quiz')
   async generateQuizForTeacher(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/teacher/generate-quiz/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('AI sinh câu hỏi luyện đề theo chủ đề thành công')
+  @Post('generate-topic-questions')
+  async generateTopicQuestions(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/generate-topic-questions/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Lấy lịch sử đánh giá AI thành công')

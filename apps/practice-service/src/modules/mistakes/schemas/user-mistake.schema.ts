@@ -1,14 +1,10 @@
-/**
- * @file user-mistake.schema.ts
- * @description Schema lưu trữ câu sai của user
- */
+// Schema lưu trữ câu sai của học viên trong Sổ tay lỗi sai và Spaced Repetition (SRS).
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 import { MistakeSourceType, MistakeStatus } from '../../common/enums';
 
-// Re-export MistakeStatus for use in other modules
 export { MistakeStatus };
 
 export type UserMistakeDocument = UserMistake & Document;
@@ -73,4 +69,4 @@ UserMistakeSchema.index({ user_id: 1, next_due_at: 1 });
 UserMistakeSchema.index({ user_id: 1, 'classification_snapshot.domain': 1 });
 UserMistakeSchema.index({ user_id: 1, 'classification_snapshot.grammar_knowledge_id': 1 });
 UserMistakeSchema.index({ user_id: 1, 'classification_snapshot.context_id': 1 });
-UserMistakeSchema.index({ question_id: 1 }, { unique: true, partialFilterExpression: { user_id: { $exists: true } } });
+UserMistakeSchema.index({ user_id: 1, question_id: 1 }, { unique: true });

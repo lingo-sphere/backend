@@ -1,7 +1,4 @@
-/**
- * @file ai-evaluation.dto.ts
- * @description DTO gửi bài thi Nói/Viết để AI chấm điểm và sửa lỗi
- */
+// DTO định nghĩa dữ liệu cho đánh giá AI, giải thích câu sai và sinh câu hỏi trắc nghiệm.
 
 import { IsArray, IsEnum, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Max, Min } from 'class-validator';
 import {
@@ -99,4 +96,24 @@ export class TeacherGenerateQuizDto {
   @IsString()
   @IsOptional()
   cefr_level?: string;
+}
+
+export class GenerateTopicQuestionsDto {
+  @IsNotEmpty({ message: 'Chủ đề luyện đề không được để trống' })
+  @IsString()
+  topic: string;
+
+  @IsOptional()
+  @IsString()
+  skill?: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(20)
+  @IsOptional()
+  count?: number;
+
+  @IsString()
+  @IsOptional()
+  difficulty?: string;
 }
