@@ -118,8 +118,8 @@ export class UserServiceController {
   }
 
   @Post('subscriptions/orders/:orderCode/simulate')
-  async simulatePaymentOrder(@Param('orderCode') orderCode: string) {
-    return this.userServiceService.simulatePaymentOrder(orderCode);
+  async simulatePaymentOrder(@Param('orderCode') orderCode: string, @Body() body?: { amount?: number }) {
+    return this.userServiceService.simulatePaymentOrder(orderCode, body?.amount);
   }
 
   @Post('subscriptions/sepay-webhook')

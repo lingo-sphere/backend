@@ -61,8 +61,8 @@ export class UserSubscriptionService {
     return this.paymentOrderService.getPaymentOrderStatus(orderCode);
   }
 
-  async simulatePaymentOrder(orderCode: string) {
-    return this.paymentOrderService.simulatePaymentOrder(orderCode);
+  async simulatePaymentOrder(orderCode: string, amount?: number) {
+    return this.paymentOrderService.simulatePaymentOrder(orderCode, amount);
   }
 
   async getAllOrders(query: { page?: number; limit?: number; status?: string; search?: string }) {

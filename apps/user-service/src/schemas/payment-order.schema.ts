@@ -1,8 +1,4 @@
-/**
- * @file payment-order.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể payment-order
- */
-
+// Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể payment-order
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
@@ -13,6 +9,7 @@ export type PaymentOrderModel = SoftDeleteModel<PaymentOrderDocument>;
 export enum PaymentOrderStatus {
   PENDING = 'PENDING',
   PAID = 'PAID',
+  UNDERPAID = 'UNDERPAID',
   EXPIRED = 'EXPIRED',
   CANCELLED = 'CANCELLED',
 }
@@ -42,6 +39,12 @@ export class PaymentOrder {
 
   @Prop({ required: true })
   amount: number;
+
+  @Prop({ required: false, default: 0 })
+  received_amount?: number;
+
+  @Prop({ required: false })
+  remaining_amount?: number;
 
   @Prop({ required: true, enum: PaymentOrderStatus, default: PaymentOrderStatus.PENDING, index: true })
   status: PaymentOrderStatus;

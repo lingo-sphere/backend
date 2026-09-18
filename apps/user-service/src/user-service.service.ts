@@ -310,8 +310,8 @@ export class UserServiceService implements OnModuleInit {
     return this.subscriptionService.getPaymentOrderStatus(orderCode);
   }
 
-  simulatePaymentOrder(orderCode: string) {
-    return this.subscriptionService.simulatePaymentOrder(orderCode);
+  simulatePaymentOrder(orderCode: string, amount?: number) {
+    return this.subscriptionService.simulatePaymentOrder(orderCode, amount);
   }
 
   handleSePayWebhook(authHeader: string | undefined, payload: SePayWebhookDto) {

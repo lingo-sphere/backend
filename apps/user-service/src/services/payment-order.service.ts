@@ -191,7 +191,7 @@ export class PaymentOrderService {
       throw new NotFoundException(`Không tìm thấy đơn hàng ${orderCode}`);
     }
 
-    if (order.status === PaymentOrderStatus.PENDING) {
+    if (order.status === PaymentOrderStatus.PENDING || order.status === PaymentOrderStatus.UNDERPAID) {
       if (order.expires_at && order.expires_at.getTime() < Date.now()) {
         order.status = PaymentOrderStatus.EXPIRED;
         await order.save();
@@ -202,6 +202,13 @@ export class PaymentOrderService {
       order_code: order.order_code,
       status: order.status,
       amount: order.amount,
+      received_amount: order.received_amount ?? 0,
+      remaining_amount:
+        order.remaining_amount ??
+        (order.status === PaymentOrderStatus.UNDERPAID
+          ? Math.max(0, order.amount - (order.received_amount ?? 0))
+          : order.amount),
+      qr_url: order.qr_url,
       billing_cycle: order.billing_cycle,
       order_type: order.order_type,
       course_ids: order.course_ids,
@@ -209,7 +216,7 @@ export class PaymentOrderService {
     };
   }
 
-  async simulatePaymentOrder(orderCode: string) {
+  async simulatePaymentOrder(orderCode: string, simulateAmount?: number) {
     if (process.env.NODE_ENV === 'production') {
       throw new ForbiddenException('Mô phỏng thanh toán không được phép trên môi trường production');
     }
@@ -229,7 +236,38 @@ export class PaymentOrderService {
       };
     }
 
+    const paymentAmount = typeof simulateAmount === 'number' && simulateAmount > 0 ? simulateAmount : order.amount;
+    const previousReceived = typeof order.received_amount === 'number' ? order.received_amount : 0;
+    const totalReceived = previousReceived + paymentAmount;
+
+    if (totalReceived < order.amount) {
+      const remaining = order.amount - totalReceived;
+      order.status = PaymentOrderStatus.UNDERPAID;
+      order.received_amount = totalReceived;
+      order.remaining_amount = remaining;
+
+      const bankCode = this.configService.getOrThrow<string>('sepay.bankCode');
+      const accountNumber = this.configService.getOrThrow<string>('sepay.accountNumber');
+      const accountName = this.configService.getOrThrow<string>('sepay.accountName');
+      order.qr_url = `https://img.vietqr.io/image/${bankCode}-${accountNumber}-compact2.png?amount=${remaining}&addInfo=${order.order_code}&accountName=${encodeURIComponent(accountName)}`;
+      await order.save();
+
+      await this.redisService.set(`order:status:${order.order_code}`, 'UNDERPAID', 86400);
+
+      return {
+        success: true,
+        message: `Mô phỏng thanh toán một phần: Đã nhận ${totalReceived}/${order.amount} VND, còn thiếu ${remaining} VND`,
+        order_code: order.order_code,
+        status: PaymentOrderStatus.UNDERPAID,
+        received_amount: totalReceived,
+        remaining_amount: remaining,
+        qr_url: order.qr_url,
+      };
+    }
+
     order.status = PaymentOrderStatus.PAID;
+    order.received_amount = totalReceived;
+    order.remaining_amount = 0;
     order.paid_at = new Date();
     order.transaction_id = `TEST_${Date.now()}`;
     await order.save();
@@ -314,12 +352,40 @@ export class PaymentOrderService {
       return { success: true, message: 'Đơn hàng đã được thanh toán trước đó', order_code: orderCode };
     }
 
-    if (typeof payload.transferAmount === 'number' && payload.transferAmount < order.amount) {
-      this.logger.warn(`Số tiền thanh toán ${payload.transferAmount} nhỏ hơn giá trị đơn hàng ${order.amount} cho đơn ${orderCode}`);
-      throw new BadRequestException('Số tiền thanh toán không đủ');
+    const currentTransfer = typeof payload.transferAmount === 'number' ? payload.transferAmount : 0;
+    const previousReceived = typeof order.received_amount === 'number' ? order.received_amount : 0;
+    const totalReceived = previousReceived + currentTransfer;
+
+    if (totalReceived < order.amount) {
+      const remaining = order.amount - totalReceived;
+      order.status = PaymentOrderStatus.UNDERPAID;
+      order.received_amount = totalReceived;
+      order.remaining_amount = remaining;
+
+      const bankCode = this.configService.getOrThrow<string>('sepay.bankCode');
+      const accountNumber = this.configService.getOrThrow<string>('sepay.accountNumber');
+      const accountName = this.configService.getOrThrow<string>('sepay.accountName');
+      order.qr_url = `https://img.vietqr.io/image/${bankCode}-${accountNumber}-compact2.png?amount=${remaining}&addInfo=${orderCode}&accountName=${encodeURIComponent(accountName)}`;
+      order.raw_payload = payload as unknown as Record<string, unknown>;
+      await order.save();
+
+      await this.redisService.set(`order:status:${orderCode}`, 'UNDERPAID', 86400);
+      this.logger.warn(`Đơn hàng ${orderCode} thanh toán thiếu: Đã nhận ${totalReceived}/${order.amount} VND, còn thiếu ${remaining} VND`);
+
+      return {
+        success: false,
+        status: PaymentOrderStatus.UNDERPAID,
+        message: `Số tiền thanh toán chưa đủ. Đã nhận ${totalReceived} VND, còn thiếu ${remaining} VND`,
+        order_code: orderCode,
+        received_amount: totalReceived,
+        remaining_amount: remaining,
+        qr_url: order.qr_url,
+      };
     }
 
     order.status = PaymentOrderStatus.PAID;
+    order.received_amount = totalReceived;
+    order.remaining_amount = 0;
     order.paid_at = new Date();
     order.transaction_id = String(payload.id || payload.referenceCode || Date.now());
     order.raw_payload = payload as unknown as Record<string, unknown>;
