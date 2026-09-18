@@ -26,6 +26,9 @@ export class CartItem {
   @Prop({ required: false, default: 0 })
   discount_price?: number;
 
+  @Prop({ required: false })
+  category?: string;
+
   @Prop({ default: Date.now })
   added_at: Date;
 }

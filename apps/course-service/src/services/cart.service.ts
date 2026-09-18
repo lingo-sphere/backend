@@ -79,6 +79,7 @@ export class CartService {
             instructor_name: liveInstructor,
             price: livePrice,
             discount_price: liveDiscountPrice,
+            category: liveCourse.category,
             added_at: item.added_at || new Date(),
           });
         } else {
@@ -138,6 +139,7 @@ export class CartService {
       instructor_name: course.author_name || 'LingoSphere Academic Team',
       price: course.price || 0,
       discount_price: course.discount_price || 0,
+      category: course.category,
       added_at: new Date(),
     });
 
