@@ -5,20 +5,12 @@
     "outDir": "../../dist/apps/practice-service",
     "baseUrl": "../..",
     "paths": {
-      "@/*": [
-        "src/*"
-      ],
-      "@libs/*": [
-        "libs/*"
-      ],
-      "@apps/practice-service/*": [
-        "apps/practice-service/*"
-      ]
+      "@/*": ["apps/practice-service/src/*"],
+      "@libs/*": ["libs/*"],
+      "@apps/*": ["apps/*"]
     }
   },
-  "include": [
-    "src/**/*"
-  ],
+  "include": ["src/**/*"],
   "exclude": [
     "node_modules",
     "dist",
