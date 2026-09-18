@@ -76,6 +76,9 @@ export class Course {
   @Prop({ default: 0 })
   students_count?: number;
 
+  @Prop({ default: false })
+  is_bestseller?: boolean;
+
   @Prop({ required: false })
   author_id?: string;
 

@@ -56,6 +56,10 @@ export class CourseServiceService {
     return this.courseService.updateCourseApprovalStatus(courseId, status, rejectionReason);
   }
 
+  getBestsellers(category?: string) {
+    return this.courseService.getBestsellers(category);
+  }
+
   getCourseById(id: string, sanitize = true) {
     return this.courseService.getCourseById(id, sanitize);
   }

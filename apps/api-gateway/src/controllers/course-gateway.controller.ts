@@ -54,6 +54,14 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/recommendations${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
 
+  @Public()
+  @ResponseMessage('Lấy danh sách khóa học bán chạy nhất thành công')
+  @Get('bestsellers')
+  async getBestsellers(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/bestsellers${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
   @ResponseMessage('Lấy giỏ hàng thành công')
   @Get('cart')
   async getCart(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {

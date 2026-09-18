@@ -220,6 +220,11 @@ export class CourseServiceController {
     return this.courseServiceService.getEnrollmentStatus(user.user_id, courseId, user?.role as string);
   }
 
+  @Get('bestsellers')
+  async getBestsellers(@Query('category') category?: string) {
+    return this.courseServiceService.getBestsellers(category);
+  }
+
   @Get(':id')
   async getCourseById(@Param('id') id: string, @Query('sanitize') sanitizeQuery?: string) {
     const sanitize = sanitizeQuery !== 'false';

@@ -226,15 +226,78 @@ export class CourseService {
       const countMap = new Map<string, number>(
         enrollmentCounts.map((ec) => [ec._id.toString(), ec.count])
       );
+      const bestsellerIds = await this.getBestsellerCourseIds();
       result.result = result.result.map((c) => {
         const idStr = c._id.toString();
         const actualCount = countMap.get(idStr) || 0;
         c.students_count = Math.max(c.students_count || 0, actualCount);
+        c.is_bestseller = bestsellerIds.has(idStr);
         return c;
       });
     }
 
     return result;
+  }
+
+  async getBestsellerCourseIds(category?: string): Promise<Set<string>> {
+    const filter: Record<string, unknown> = {
+      is_published: true,
+      isDeleted: { $ne: true },
+      approval_status: 'PUBLISHED',
+    };
+    if (category) {
+      filter.category = category;
+    }
+
+    const courses = await this.courseModel.find(filter).select('_id students_count').lean().exec();
+    if (!courses || courses.length === 0) return new Set();
+
+    const courseIds = courses.map((c) => c._id.toString());
+    const enrollmentCounts = await this.enrollmentModel.aggregate<{ _id: string; count: number }>([
+      { $match: { course_id: { $in: courseIds }, isDeleted: false } },
+      { $group: { _id: '$course_id', count: { $sum: 1 } } },
+    ]);
+    const countMap = new Map<string, number>(
+      enrollmentCounts.map((ec) => [ec._id.toString(), ec.count])
+    );
+
+    let maxStudents = 0;
+    const effectiveCounts = new Map<string, number>();
+    for (const c of courses) {
+      const idStr = c._id.toString();
+      const count = Math.max(c.students_count || 0, countMap.get(idStr) || 0);
+      effectiveCounts.set(idStr, count);
+      if (count > maxStudents) {
+        maxStudents = count;
+      }
+    }
+
+    const bestsellerIds = new Set<string>();
+    if (maxStudents > 0) {
+      for (const [idStr, count] of effectiveCounts.entries()) {
+        if (count === maxStudents) {
+          bestsellerIds.add(idStr);
+        }
+      }
+    }
+    return bestsellerIds;
+  }
+
+  async isCourseBestseller(courseId: string, category?: string): Promise<boolean> {
+    const [categoryBestsellers, overallBestsellers] = await Promise.all([
+      category ? this.getBestsellerCourseIds(category) : Promise.resolve(new Set<string>()),
+      this.getBestsellerCourseIds(),
+    ]);
+    return categoryBestsellers.has(courseId) || overallBestsellers.has(courseId);
+  }
+
+  async getBestsellers(category?: string) {
+    const bestsellerIds = await this.getBestsellerCourseIds(category);
+    if (bestsellerIds.size === 0) return [];
+    return this.courseModel
+      .find({ _id: { $in: Array.from(bestsellerIds) }, is_published: true, isDeleted: { $ne: true } })
+      .lean()
+      .exec();
   }
 
   async getCourseEnrollments(courseId: string) {
@@ -959,9 +1022,11 @@ export class CourseService {
     const finalTestQuestions = Array.isArray(courseObj.final_test_questions)
       ? (sanitize ? courseObj.final_test_questions.map(sanitizeQuestion) : courseObj.final_test_questions)
       : [];
+    const isBestseller = await this.isCourseBestseller(course._id.toString(), course.category);
     const coursePayload = {
       ...courseObj,
       students_count: effectiveStudentsCount,
+      is_bestseller: isBestseller,
       rating: avgRating,
       rating_count: reviewsCount,
       final_test_questions: finalTestQuestions,
