@@ -201,6 +201,7 @@ export class ProgressGatewayController {
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/explain-errors/${userId}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy dữ liệu giám sát hệ thống BetterStack thành công')
   @Get('monitoring/betterstack')
   async getBetterStackMonitoring(
@@ -214,6 +215,7 @@ export class ProgressGatewayController {
     return this.apiGatewayService.forwardRequest('progress', 'GET', path, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy dữ liệu phân tích sản phẩm PostHog thành công')
   @Get('analytics/posthog')
   async getPostHogAnalytics(

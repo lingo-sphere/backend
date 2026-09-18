@@ -6,12 +6,13 @@
 import { Body, Controller, Get, Headers, Param, Post, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
+import { Public, ResponseMessage, Roles, User, IUser, UserRole } from '@libs/common/src';
 
 @Controller('practice')
 export class PracticeGatewayController {
   constructor(private readonly apiGatewayService: ApiGatewayService) {}
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bộ luyện tập thành công')
   @Post('sets')
   async createPracticeSet(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -34,6 +35,7 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/sets/${id}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo câu hỏi luyện tập thành công')
   @Post('questions')
   async createPracticeQuestion(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -84,6 +86,7 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/srs/review/${user.user_id}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bài nghe luyện tập thành công')
   @Post('listening/exercises')
   async createListeningExercise(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -106,6 +109,7 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/exercises/${id}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo đoạn câu transcript thành công')
   @Post('listening/segments')
   async createTranscriptSegment(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -118,6 +122,7 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/dictation/submit/${user.user_id}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bài luyện nói thành công')
   @Post('speaking/exercises')
   async createSpeakingExercise(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -146,6 +151,7 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/speaking/attempts/submit/${user.user_id}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bài luyện viết thành công')
   @Post('writing/exercises')
   async createWritingExercise(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {

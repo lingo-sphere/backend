@@ -107,6 +107,7 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/gamification/${user.user_id}/daily-goals${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo danh hiệu thành tựu thành công')
   @Post('achievements')
   async createAchievement(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -132,12 +133,14 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'GET', '/users/subscriptions/plans', undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo gói dịch vụ Subscription thành công')
   @Post('subscriptions/plans')
   async createSubscriptionPlan(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('user', 'POST', '/users/subscriptions/plans', body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Cập nhật gói dịch vụ Subscription thành công')
   @Put('subscriptions/plans/:id')
   async updateSubscriptionPlan(

@@ -119,8 +119,10 @@ export class InAppNotificationService {
     );
   }
 
-  async deleteNotification(id: string) {
-    return this.notificationModel.findByIdAndDelete(id).exec();
+  async deleteNotification(id: string, userId?: string, role?: string) {
+    const isAdmin = role === 'ADMIN' || userId === 'admin' || (userId && (userId.startsWith('adm_') || userId.includes('admin')));
+    const filter = isAdmin || !userId ? { _id: id } : { _id: id, recipient_id: userId };
+    return this.notificationModel.findOneAndDelete(filter).exec();
   }
 
   async deleteAllNotifications(userId?: string, role?: string) {

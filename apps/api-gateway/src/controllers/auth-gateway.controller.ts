@@ -3,14 +3,14 @@
  * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ auth-gateway
  */
 
-import { Body, Controller, Get, Headers, MessageEvent, Param, Post, Req, Res, Sse, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Headers, MessageEvent, Param, Post, Req, Res, Sse, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Request, Response } from 'express';
 import { IncomingHttpHeaders } from 'http';
 import { Observable } from 'rxjs';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { SessionStreamService } from '@apps/api-gateway/src/services/session-stream.service';
-import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
+import { Public, ResponseMessage, Roles, User, IUser, UserRole } from '@libs/common/src';
 import { ConfigService } from '@nestjs/config';
 
 interface AuthUser {
@@ -208,7 +208,15 @@ export class AuthGatewayController {
 
   @ResponseMessage('Đổi mật khẩu thành công')
   @Post('change-password/:userId')
-  async changePassword(@Param('userId') userId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+  async changePassword(
+    @Param('userId') userId: string,
+    @User() user: IUser,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    if (user.user_id !== userId && user.role !== 'ADMIN') {
+      throw new ForbiddenException('Bạn không có quyền đổi mật khẩu của tài khoản khác');
+    }
     return this.apiGatewayService.forwardRequest('auth', 'POST', `/auth/change-password/${userId}`, body, headers);
   }
 
@@ -218,12 +226,14 @@ export class AuthGatewayController {
     return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/me/${user.user_id}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo tài khoản quản trị viên thành công')
   @Post('admin/users')
   async createAdminUser(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/admin/users', body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Cập nhật tài khoản quản trị viên thành công')
   @Post('admin/users/:userId/update')
   async updateAdminUser(@Param('userId') userId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {

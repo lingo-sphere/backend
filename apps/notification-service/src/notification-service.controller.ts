@@ -61,8 +61,12 @@ export class NotificationServiceController {
   }
 
   @Delete(':id')
-  async deleteNotification(@Param('id') id: string) {
-    return this.notificationServiceService.deleteNotification(id);
+  async deleteNotification(
+    @Param('id') id: string,
+    @Query('userId') userId?: string,
+    @Query('role') role?: string,
+  ) {
+    return this.notificationServiceService.deleteNotification(id, userId, role);
   }
 
   @Get('preferences/my/:userId')

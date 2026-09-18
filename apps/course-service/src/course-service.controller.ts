@@ -1,6 +1,6 @@
 // Controller tiếp nhận các yêu cầu HTTP API quản lý khóa học, bài học, giỏ hàng, đánh giá, ghi chú và Q&A.
 
-import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, UnauthorizedException } from '@nestjs/common';
 import { CourseServiceService } from '@apps/course-service/src/course-service.service';
 import { CreateCourseDto } from '@apps/course-service/src/dto/course/create-course.dto';
 import { UpdateCourseDto } from '@apps/course-service/src/dto/course/update-course.dto';
@@ -108,8 +108,10 @@ export class CourseServiceController {
     @User() user: IUser,
     @Body() body: { rating: number; content?: string; user_name?: string; user_avatar?: string },
   ) {
-    const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.createCourseReview(courseId, userId, body, user?.role as string);
+    if (!user?.user_id) {
+      throw new UnauthorizedException('Vui lòng đăng nhập để đánh giá khóa học');
+    }
+    return this.courseServiceService.createCourseReview(courseId, user.user_id, body, user?.role as string);
   }
 
   @Get(':courseId/reviews')
@@ -123,8 +125,10 @@ export class CourseServiceController {
     @User() user: IUser,
     @Body() body: { lesson_id: string; lesson_title?: string; timestamp: number; formatted_time?: string; content: string },
   ) {
-    const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.createCourseNote(courseId, userId, body, user?.role as string);
+    if (!user?.user_id) {
+      throw new UnauthorizedException('Vui lòng đăng nhập để tạo ghi chú');
+    }
+    return this.courseServiceService.createCourseNote(courseId, user.user_id, body, user?.role as string);
   }
 
   @Get(':courseId/notes')
@@ -133,14 +137,18 @@ export class CourseServiceController {
     @User() user: IUser,
     @Query('lesson_id') lessonId?: string,
   ) {
-    const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.getCourseNotes(courseId, userId, lessonId, user?.role as string);
+    if (!user?.user_id) {
+      return [];
+    }
+    return this.courseServiceService.getCourseNotes(courseId, user.user_id, lessonId, user?.role as string);
   }
 
   @Delete('notes/:noteId')
   async deleteCourseNote(@Param('noteId') noteId: string, @User() user: IUser) {
-    const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.deleteCourseNote(noteId, userId);
+    if (!user?.user_id) {
+      throw new UnauthorizedException('Vui lòng đăng nhập để xóa ghi chú');
+    }
+    return this.courseServiceService.deleteCourseNote(noteId, user.user_id);
   }
 
   @Post(':courseId/qna')
@@ -149,8 +157,10 @@ export class CourseServiceController {
     @User() user: IUser,
     @Body() body: { lesson_id?: string; lesson_title?: string; title: string; body?: string; author_name?: string; author_avatar?: string; is_anonymous?: boolean },
   ) {
-    const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.createCourseQnA(courseId, userId, body, user?.role as string);
+    if (!user?.user_id) {
+      throw new UnauthorizedException('Vui lòng đăng nhập để đặt câu hỏi');
+    }
+    return this.courseServiceService.createCourseQnA(courseId, user.user_id, body, user?.role as string);
   }
 
   @Get(':courseId/qna')
@@ -164,38 +174,50 @@ export class CourseServiceController {
     @User() user: IUser,
     @Body() body: { author: string; author_role?: string; author_avatar?: string; body: string },
   ) {
-    const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.addQnAAnswer(qnaId, userId, body, user?.role as string);
+    if (!user?.user_id) {
+      throw new UnauthorizedException('Vui lòng đăng nhập để trả lời câu hỏi');
+    }
+    return this.courseServiceService.addQnAAnswer(qnaId, user.user_id, body, user?.role as string);
   }
 
   @Post('qna/:qnaId/upvote')
   async toggleQnAUpvote(@Param('qnaId') qnaId: string, @User() user: IUser) {
-    const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.toggleQnAUpvote(qnaId, userId, user?.role as string);
+    if (!user?.user_id) {
+      throw new UnauthorizedException('Vui lòng đăng nhập để bình chọn câu hỏi');
+    }
+    return this.courseServiceService.toggleQnAUpvote(qnaId, user.user_id, user?.role as string);
   }
 
   @Post(':courseId/enroll')
   async enrollCourse(@Param('courseId') courseId: string, @User() user: IUser) {
-    const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.enrollCourse(userId, courseId);
+    if (!user?.user_id) {
+      throw new UnauthorizedException('Vui lòng đăng nhập để tham gia khóa học');
+    }
+    return this.courseServiceService.enrollCourse(user.user_id, courseId);
   }
 
   @Delete(':courseId/enroll')
   async unenrollCourse(@Param('courseId') courseId: string, @User() user: IUser) {
-    const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.unenrollCourse(userId, courseId);
+    if (!user?.user_id) {
+      throw new UnauthorizedException('Vui lòng đăng nhập để hủy tham gia khóa học');
+    }
+    return this.courseServiceService.unenrollCourse(user.user_id, courseId);
   }
 
   @Get('my/enrolled')
   async getMyEnrolledCourses(@User() user: IUser) {
-    const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.getMyEnrolledCourses(userId);
+    if (!user?.user_id) {
+      return [];
+    }
+    return this.courseServiceService.getMyEnrolledCourses(user.user_id);
   }
 
   @Get(':courseId/enrollment-status')
   async getEnrollmentStatus(@Param('courseId') courseId: string, @User() user: IUser) {
-    const userId = user?.user_id || 'guest_user';
-    return this.courseServiceService.getEnrollmentStatus(userId, courseId, user?.role as string);
+    if (!user?.user_id) {
+      return { is_enrolled: false };
+    }
+    return this.courseServiceService.getEnrollmentStatus(user.user_id, courseId, user?.role as string);
   }
 
   @Get(':id')
