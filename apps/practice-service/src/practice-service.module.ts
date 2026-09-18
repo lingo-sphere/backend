@@ -1,14 +1,10 @@
-/**
- * @file practice-service.module.ts
- * @description Module chính của Practice Service
- */
+// Module chính của practice-service kết nối cơ sở dữ liệu, message bus và các feature module.
 
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { configOptions } from '@libs/config/configuration';
 import { PRACTICE_SERVICE_CONFIG } from '@libs/config/ports.config';
-import { DiscoveryClientService } from '@libs/config/src';
 import { RedisModule, RabbitMQModule } from '@libs/common/src';
 
 import { PracticeServiceController } from './practice-service.controller';
@@ -49,11 +45,6 @@ import { CoreModule } from './modules/core/core.module';
   controllers: [PracticeServiceController],
   providers: [
     PracticeServiceService,
-    {
-      provide: DiscoveryClientService,
-      useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'practice'),
-      inject: [ConfigService],
-    },
   ],
   exports: [
     PracticeServiceService,

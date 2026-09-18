@@ -1,12 +1,10 @@
-/**
- * @file core.module.ts
- * @description Module core chứa tất cả schemas và services
- * Practice Service V2
- */
+// Module lõi của practice-service chứa schemas và services cho 4 kỹ năng.
 
 import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { OutboxModule } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 
 // Core Practice
 import { PracticeQuestion, PracticeQuestionSchema } from './schemas/practice-question.schema';
@@ -81,14 +79,19 @@ import { DailyJournalService } from './services/daily-journal.service';
       { name: UserPracticeProfile.name, schema: UserPracticeProfileSchema },
     ]),
     OutboxModule,
+    ConfigModule,
   ],
   providers: [
-    // Services
     ReadingPracticeService,
     ListeningPracticeService,
     SpeakingPracticeService,
     WritingPracticeService,
     DailyJournalService,
+    {
+      provide: DiscoveryClientService,
+      useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'practice'),
+      inject: [ConfigService],
+    },
   ],
   exports: [
     ReadingPracticeService,
@@ -96,6 +99,7 @@ import { DailyJournalService } from './services/daily-journal.service';
     SpeakingPracticeService,
     WritingPracticeService,
     DailyJournalService,
+    DiscoveryClientService,
     MongooseModule,
   ],
 })
