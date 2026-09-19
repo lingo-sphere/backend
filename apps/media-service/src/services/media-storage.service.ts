@@ -366,6 +366,10 @@ export class MediaStorageService {
       lookupKeys.add(u);
       const rawPath = u.split('?')[0];
       lookupKeys.add(rawPath);
+      const extracted = extractR2StorageKey(u);
+      if (extracted) {
+        lookupKeys.add(extracted);
+      }
       const streamMatch = rawPath.match(/\/media\/stream\/(.+)$/);
       if (streamMatch && streamMatch[1]) {
         lookupKeys.add(streamMatch[1]);
@@ -373,6 +377,13 @@ export class MediaStorageService {
           lookupKeys.add(decodeURIComponent(streamMatch[1]));
         } catch {}
       }
+      try {
+        const parsed = new URL(rawPath);
+        const pathOnly = parsed.pathname.replace(/^\/+/, '');
+        if (pathOnly) {
+          lookupKeys.add(pathOnly);
+        }
+      } catch {}
     }
     const keysArray = Array.from(lookupKeys);
 
@@ -414,6 +425,8 @@ export class MediaStorageService {
               Key: key,
             }),
           );
+          processedKeys.add(key);
+          deletedCount++;
         } catch {}
       }
     }
