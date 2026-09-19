@@ -77,10 +77,12 @@ export class ExamService {
     if (examType) filter.exam_type = examType;
     if (releaseYear) filter.release_year = Number(releaseYear);
     if (isOfficial !== undefined) filter.is_official = String(isOfficial) === 'true';
-    if (isSystemPlacement !== undefined) filter.is_system_placement = String(isSystemPlacement) === 'true';
+    if (isSystemPlacement !== undefined) {
+      filter.is_system_placement = String(isSystemPlacement) === 'true' ? true : { $ne: true };
+    }
     if (skillsEnabled) filter.skills_enabled = skillsEnabled;
     if (isPublished === 'true') {
-      filter.is_published = true;
+      filter.is_published = { $ne: false };
     } else if (isPublished === 'false') {
       filter.is_published = false;
     }

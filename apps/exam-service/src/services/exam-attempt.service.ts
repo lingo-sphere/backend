@@ -56,6 +56,9 @@ export class ExamAttemptService {
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${examId}`);
     }
+    if (exam.is_published === false) {
+      throw new BadRequestException(`Đề thi "${exam.title || examId}" đang ở trạng thái bản nháp hoặc đã tạm ẩn.`);
+    }
 
     const realExamId = String(exam._id);
     const isPlacement = Boolean(
