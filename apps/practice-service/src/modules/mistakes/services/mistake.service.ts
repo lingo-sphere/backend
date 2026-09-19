@@ -227,23 +227,27 @@ export class MistakeService {
       this.mistakeModel.countDocuments(filter),
       this.mistakeModel.countDocuments({
         user_id: userId,
+        isDeleted: false,
         next_due_at: { $lte: new Date() },
         status: { $ne: MistakeStatus.MASTERED },
       }),
       this.mistakeModel.countDocuments({
         user_id: userId,
+        isDeleted: false,
         status: MistakeStatus.NEED_PRACTICE,
       }),
       this.mistakeModel.countDocuments({
         user_id: userId,
+        isDeleted: false,
         status: MistakeStatus.PRACTICING,
       }),
       this.mistakeModel.countDocuments({
         user_id: userId,
+        isDeleted: false,
         status: MistakeStatus.MASTERED,
       }),
       this.mistakeModel.aggregate([
-        { $match: { user_id: userId, status: { $ne: MistakeStatus.MASTERED } } },
+        { $match: { user_id: userId, isDeleted: false, status: { $ne: MistakeStatus.MASTERED } } },
         { $group: { _id: '$topic_name_vi', count: { $sum: 1 }, tag: { $first: '$topic_tags' } } },
         { $sort: { count: -1 } },
       ]),
@@ -475,7 +479,20 @@ export class MistakeService {
   }
 
   async deleteMistake(userId: string, mistakeId: string) {
-    return this.mistakeModel.findOneAndUpdate({ _id: mistakeId, user_id: userId }, { $set: { isDeleted: true, deletedAt: new Date() } });
+    const mistake = await this.mistakeModel.findOneAndUpdate(
+      { _id: mistakeId, user_id: userId },
+      { $set: { isDeleted: true, deletedAt: new Date() } },
+      { new: true },
+    );
+    if (mistake?.srs_schedule_id) {
+      await this.srsModel.findByIdAndUpdate(mistake.srs_schedule_id, {
+        $set: { status: 'CANCELLED' },
+      });
+    }
+    return {
+      success: true,
+      message: 'Đã xóa câu hỏi khỏi sổ tay thành công',
+    };
   }
 
   private calculateNextDueDate(consecutiveCorrect: number): Date {

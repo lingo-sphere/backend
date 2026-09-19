@@ -3,7 +3,7 @@
  * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ practice-gateway
  */
 
-import { Body, Controller, Get, Headers, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Post, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { Public, ResponseMessage, Roles, User, IUser, UserRole } from '@libs/common/src';
@@ -241,5 +241,15 @@ export class PracticeGatewayController {
   async getTopicDrillQuestions(@Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/topic-drill/${user.user_id}${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @ResponseMessage('Xóa câu hỏi khỏi sổ tay thành công')
+  @Delete('mistakes/:mistakeId')
+  async deleteMistake(
+    @Param('mistakeId') mistakeId: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('practice', 'DELETE', `/practice/mistakes/${user.user_id}/${mistakeId}`, undefined, headers);
   }
 }
