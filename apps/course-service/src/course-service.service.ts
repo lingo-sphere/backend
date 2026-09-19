@@ -16,6 +16,7 @@ import { CreateLessonQuestionDto } from '@apps/course-service/src/dto/question/c
 import { UpdateLessonQuestionDto } from '@apps/course-service/src/dto/question/update-lesson-question.dto';
 import { SubmitLessonQuizDto } from '@apps/course-service/src/dto/question/submit-lesson-quiz.dto';
 import { DiscoveryClientService } from '@libs/config/src';
+import { IUser } from '@libs/common/src';
 
 @Injectable()
 export class CourseServiceService {
@@ -60,16 +61,16 @@ export class CourseServiceService {
     return this.courseService.getBestsellers(category);
   }
 
-  getCourseById(id: string, sanitize = true) {
-    return this.courseService.getCourseById(id, sanitize);
+  getCourseById(id: string, sanitizeQuery?: string, user?: IUser) {
+    return this.courseService.getCourseById(id, sanitizeQuery, user);
   }
 
   getCourseEnrollments(courseId: string) {
     return this.courseService.getCourseEnrollments(courseId);
   }
 
-  getCourseCurriculum(courseId: string, sanitize = true) {
-    return this.courseService.getCourseCurriculum(courseId, sanitize);
+  getCourseCurriculum(courseId: string, sanitizeQuery?: string, user?: IUser) {
+    return this.courseService.getCourseCurriculumWithUser(courseId, sanitizeQuery, user);
   }
 
   updateCourse(id: string, dto: UpdateCourseDto) {

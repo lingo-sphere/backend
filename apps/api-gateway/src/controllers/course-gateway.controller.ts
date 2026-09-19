@@ -378,9 +378,14 @@ export class CourseGatewayController {
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const isAdminOrInstructor = user?.role === UserRole.ADMIN || user?.role === UserRole.INSTRUCTOR;
-    const shouldSanitize = sanitize !== undefined ? sanitize === 'true' : !isAdminOrInstructor;
-    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${id}?sanitize=${shouldSanitize}`, undefined, headers);
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    const qs = sanitize !== undefined ? `?sanitize=${sanitize}` : '';
+    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${id}${qs}`, undefined, customHeaders);
   }
 
   @Public()
@@ -392,9 +397,14 @@ export class CourseGatewayController {
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const isAdminOrInstructor = user?.role === UserRole.ADMIN || user?.role === UserRole.INSTRUCTOR;
-    const shouldSanitize = sanitize !== undefined ? sanitize === 'true' : !isAdminOrInstructor;
-    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${id}/curriculum?sanitize=${shouldSanitize}`, undefined, headers);
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    const qs = sanitize !== undefined ? `?sanitize=${sanitize}` : '';
+    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${id}/curriculum${qs}`, undefined, customHeaders);
   }
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)

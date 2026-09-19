@@ -226,9 +226,12 @@ export class CourseServiceController {
   }
 
   @Get(':id')
-  async getCourseById(@Param('id') id: string, @Query('sanitize') sanitizeQuery?: string) {
-    const sanitize = sanitizeQuery !== 'false';
-    return this.courseServiceService.getCourseById(id, sanitize);
+  async getCourseById(
+    @Param('id') id: string,
+    @Query('sanitize') sanitizeQuery?: string,
+    @User() user?: IUser,
+  ) {
+    return this.courseServiceService.getCourseById(id, sanitizeQuery, user);
   }
 
   @Get(':id/students')
@@ -237,9 +240,12 @@ export class CourseServiceController {
   }
 
   @Get(':id/curriculum')
-  async getCourseCurriculum(@Param('id') id: string, @Query('sanitize') sanitizeQuery?: string) {
-    const sanitize = sanitizeQuery !== 'false';
-    return this.courseServiceService.getCourseCurriculum(id, sanitize);
+  async getCourseCurriculum(
+    @Param('id') id: string,
+    @Query('sanitize') sanitizeQuery?: string,
+    @User() user?: IUser,
+  ) {
+    return this.courseServiceService.getCourseCurriculum(id, sanitizeQuery, user);
   }
 
   @Put(':id')

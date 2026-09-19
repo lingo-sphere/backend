@@ -29,6 +29,8 @@ import {
   extractR2StorageKey,
   paginateWithAqp,
   OutboxService,
+  IUser,
+  UserRole,
 } from '@libs/common/src';
 
 @Injectable()
@@ -468,7 +470,7 @@ export class CourseService {
     };
   }
 
-  async getCourseById(id: string, sanitize = true) {
+  async getCourseById(id: string, sanitizeQuery?: string | boolean, user?: IUser) {
     let course = null;
     if (Types.ObjectId.isValid(id)) {
       course = await this.courseModel.findById(id);
@@ -480,7 +482,55 @@ export class CourseService {
       throw new NotFoundException(`Không tìm thấy khóa học cho ID hoặc Slug: ${id}`);
     }
 
-    return this.getCourseCurriculum(course._id.toString(), sanitize);
+    const courseId = course._id.toString();
+    const shouldSanitize = await this.resolveShouldSanitize(courseId, sanitizeQuery, user);
+    return this.getCourseCurriculum(courseId, shouldSanitize);
+  }
+
+  async getCourseCurriculumWithUser(id: string, sanitizeQuery?: string | boolean, user?: IUser) {
+    let course = null;
+    if (Types.ObjectId.isValid(id)) {
+      course = await this.courseModel.findById(id);
+    }
+    if (!course) {
+      course = await this.courseModel.findOne({ slug: id });
+    }
+    if (!course) {
+      throw new NotFoundException(`Không tìm thấy khóa học cho ID hoặc Slug: ${id}`);
+    }
+
+    const courseId = course._id.toString();
+    const shouldSanitize = await this.resolveShouldSanitize(courseId, sanitizeQuery, user);
+    return this.getCourseCurriculum(courseId, shouldSanitize);
+  }
+
+  private async resolveShouldSanitize(
+    courseId: string,
+    sanitizeParam?: string | boolean,
+    user?: IUser,
+  ): Promise<boolean> {
+    if (typeof sanitizeParam === 'boolean') {
+      return sanitizeParam;
+    }
+    if (typeof sanitizeParam === 'string' && sanitizeParam !== '') {
+      return sanitizeParam === 'true';
+    }
+
+    if (!user || !user.user_id || user.user_id === 'guest_user') {
+      return true;
+    }
+
+    const role = (user.role || '').toUpperCase();
+    if (role === UserRole.ADMIN || role === UserRole.INSTRUCTOR) {
+      return false;
+    }
+
+    const enrollmentStatus = await this.enrollmentService.getEnrollmentStatus(user.user_id, courseId, role);
+    if (enrollmentStatus.is_enrolled) {
+      return false;
+    }
+
+    return true;
   }
 
   async updateCourse(id: string, dto: UpdateCourseDto) {
