@@ -58,29 +58,28 @@ export class MediaGatewayController {
 
     if (isVideoOrAudio) {
       const requestSource = (req.headers.referer ?? req.headers.origin) as string | undefined;
-      if (!requestSource) {
-        return res.status(403).json({
-          statusCode: 403,
-          message: 'Truy cập tài nguyên media bị từ chối do không xuất phát từ nguồn hợp lệ',
+      if (requestSource) {
+        const corsOrigins = this.configService.getOrThrow<string[]>('gateway.corsOrigins');
+        const isAllowedOrigin = corsOrigins.some((allowed) => {
+          try {
+            const allowedUrl = new URL(allowed);
+            const reqUrl = new URL(requestSource);
+            return (
+              reqUrl.host === allowedUrl.host ||
+              reqUrl.hostname === 'localhost' ||
+              reqUrl.hostname === '127.0.0.1'
+            );
+          } catch {
+            return requestSource.includes(allowed);
+          }
         });
-      }
 
-      const corsOrigins = this.configService.getOrThrow<string[]>('gateway.corsOrigins');
-      const isAllowedOrigin = corsOrigins.some((allowed) => {
-        try {
-          const allowedUrl = new URL(allowed);
-          const reqUrl = new URL(requestSource);
-          return reqUrl.host === allowedUrl.host;
-        } catch {
-          return requestSource.includes(allowed);
+        if (!isAllowedOrigin) {
+          return res.status(403).json({
+            statusCode: 403,
+            message: 'Truy cập tài nguyên media bị từ chối do không xuất phát từ nguồn hợp lệ',
+          });
         }
-      });
-
-      if (!isAllowedOrigin) {
-        return res.status(403).json({
-          statusCode: 403,
-          message: 'Truy cập tài nguyên media bị từ chối do không xuất phát từ nguồn hợp lệ',
-        });
       }
     }
 
@@ -119,17 +118,19 @@ export class MediaGatewayController {
         const statusCode = s3Res.$metadata.httpStatusCode || (rangeHeader ? 206 : 200);
         res.status(statusCode);
 
-        if (s3Res.Body instanceof Readable) {
+        const bodyObj = s3Res.Body as any;
+        if (bodyObj && typeof bodyObj.pipe === 'function') {
           req.on('close', () => {
-            const bodyObj = s3Res.Body as unknown as { destroy?: () => void };
-            if (typeof bodyObj?.destroy === 'function') {
+            if (typeof bodyObj.destroy === 'function') {
               bodyObj.destroy();
             }
           });
-          return s3Res.Body.pipe(res);
-        } else if (s3Res.Body && typeof (s3Res.Body as unknown as { transformToByteArray: () => Promise<Uint8Array> }).transformToByteArray === 'function') {
-          const bytes = await (s3Res.Body as unknown as { transformToByteArray: () => Promise<Uint8Array> }).transformToByteArray();
-          return res.end(Buffer.from(bytes));
+          bodyObj.pipe(res);
+          return;
+        } else if (bodyObj && typeof bodyObj.transformToByteArray === 'function') {
+          const bytes = await bodyObj.transformToByteArray();
+          res.end(Buffer.from(bytes));
+          return;
         }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);

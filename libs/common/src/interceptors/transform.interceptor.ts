@@ -1,7 +1,4 @@
-/**
- * @file transform.interceptor.ts
- * @description Interceptor can thiệp và chuẩn hóa dữ liệu phản hồi API
- */
+// Interceptor chuẩn hóa dữ liệu phản hồi API và bỏ qua các luồng stream dữ liệu nhị phân hoặc SSE.
 
 import {
   CallHandler,
@@ -29,17 +26,23 @@ export class TransformInterceptor<T> implements NestInterceptor<T, Response<T> |
     const req = http.getRequest();
     const res = http.getResponse();
 
-    if (req?.headers?.accept?.includes('text/event-stream') || req?.url?.includes('session-stream')) {
+    if (
+      req?.headers?.accept?.includes('text/event-stream') ||
+      req?.url?.includes('session-stream') ||
+      req?.url?.includes('/media/stream') ||
+      req?.url?.includes('media/stream') ||
+      res?.headersSent
+    ) {
       return next.handle();
     }
 
     return next.handle().pipe(
       map((data) => {
-        // Check if response already has pagination metadata (total, page, etc.)
-        // If so, merge it at top level instead of nesting under "data"
+        if (res?.headersSent) {
+          return data;
+        }
+
         if (data && typeof data === 'object' && 'data' in data && ('total' in data || 'page' in data)) {
-          // Paginated response: { data: [...], total: 100, page: 1, ... }
-          // Transform to: { statusCode, message, ...pagination, items: [...] }
           const { data: items, ...rest } = data as any;
           return {
             statusCode: res?.statusCode || 200,
@@ -51,7 +54,6 @@ export class TransformInterceptor<T> implements NestInterceptor<T, Response<T> |
           };
         }
 
-        // Standard response
         return {
           statusCode: res?.statusCode || 200,
           message:

@@ -511,17 +511,19 @@ export class MediaStorageService {
       const statusCode = s3Res.$metadata.httpStatusCode || (rangeHeader ? 206 : 200);
       res.status(statusCode);
 
-      if (s3Res.Body instanceof Readable) {
+      const bodyObj = s3Res.Body as any;
+      if (bodyObj && typeof bodyObj.pipe === 'function') {
         req.on('close', () => {
-          const bodyObj = s3Res.Body as unknown as { destroy?: () => void };
-          if (typeof bodyObj?.destroy === 'function') {
+          if (typeof bodyObj.destroy === 'function') {
             bodyObj.destroy();
           }
         });
-        return s3Res.Body.pipe(res);
-      } else if (s3Res.Body && typeof (s3Res.Body as unknown as { transformToByteArray: () => Promise<Uint8Array> }).transformToByteArray === 'function') {
-        const bytes = await (s3Res.Body as unknown as { transformToByteArray: () => Promise<Uint8Array> }).transformToByteArray();
-        return res.end(Buffer.from(bytes));
+        bodyObj.pipe(res);
+        return;
+      } else if (bodyObj && typeof bodyObj.transformToByteArray === 'function') {
+        const bytes = await bodyObj.transformToByteArray();
+        res.end(Buffer.from(bytes));
+        return;
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
