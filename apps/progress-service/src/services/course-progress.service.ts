@@ -205,6 +205,20 @@ export class CourseProgressService {
       .find({ user_id: userId, course_id: targetCourseId, is_completed: true })
       .exec();
 
+    if (courseProgress) {
+      const actualCompleted = lessonRecords.length;
+      if (courseProgress.completed_lessons_count !== actualCompleted) {
+        courseProgress.completed_lessons_count = actualCompleted;
+      }
+      const totalL = courseProgress.total_lessons_count > 0 ? courseProgress.total_lessons_count : 1;
+      courseProgress.progress_percentage = Math.min(100, Math.round((actualCompleted / totalL) * 100));
+      if (actualCompleted >= courseProgress.total_lessons_count && courseProgress.total_lessons_count > 0) {
+        courseProgress.status = ProgressStatus.COMPLETED;
+        courseProgress.completed_at = courseProgress.completed_at || new Date();
+      }
+      await courseProgress.save();
+    }
+
     return {
       course_progress: courseProgress,
       modules_progress: moduleProgresses,
@@ -333,6 +347,10 @@ export class CourseProgressService {
         });
         const totalL = progress.total_lessons_count > 0 ? progress.total_lessons_count : 1;
         progress.progress_percentage = Math.min(100, Math.round((progress.completed_lessons_count / totalL) * 100));
+        if (progress.completed_lessons_count >= progress.total_lessons_count && progress.total_lessons_count > 0) {
+          progress.status = ProgressStatus.COMPLETED;
+          progress.completed_at = progress.completed_at || new Date();
+        }
         progress.last_accessed_at = new Date();
         await progress.save();
       }

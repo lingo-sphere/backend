@@ -300,6 +300,21 @@ export class AssessmentProgressService {
 
       this.logger.log(`Học viên [${userId}] đã pass Challenge Test Chương [${moduleId}] với ${score} điểm -> Mở khóa chương tiếp theo thành công!`);
 
+      await this.sessionModel.updateMany(
+        {
+          user_id: userId,
+          course_id: targetCourseId,
+          module_id: moduleId,
+          status: CourseSessionStatus.IN_PROGRESS,
+        },
+        {
+          status: CourseSessionStatus.SUBMITTED,
+          submitted_at: new Date(),
+          score,
+          is_passed: true,
+        },
+      );
+
       return {
         is_passed: true,
         score,
@@ -320,6 +335,21 @@ export class AssessmentProgressService {
       await moduleProgress.save();
 
       this.logger.log(`Học viên [${userId}] làm bài Challenge Test Chương [${moduleId}] chưa đạt: ${score} điểm -> Chương sau vẫn bị khóa.`);
+
+      await this.sessionModel.updateMany(
+        {
+          user_id: userId,
+          course_id: targetCourseId,
+          module_id: moduleId,
+          status: CourseSessionStatus.IN_PROGRESS,
+        },
+        {
+          status: CourseSessionStatus.SUBMITTED,
+          submitted_at: new Date(),
+          score,
+          is_passed: false,
+        },
+      );
 
       return {
         is_passed: false,
@@ -675,6 +705,21 @@ export class AssessmentProgressService {
       this.logger.log(`Học viên [${userId}] làm bài Final Test khóa học [${targetCourseId}] chưa đạt: ${score}/${passingScore}`);
     }
 
+    await this.sessionModel.updateMany(
+      {
+        user_id: userId,
+        course_id: targetCourseId,
+        test_type: 'final-test',
+        status: CourseSessionStatus.IN_PROGRESS,
+      },
+      {
+        status: CourseSessionStatus.SUBMITTED,
+        submitted_at: new Date(),
+        score,
+        is_passed: isPassed,
+      },
+    );
+
     return {
       message: isPassed
         ? 'Chúc mừng bạn đã hoàn thành toàn bộ khóa học!'
@@ -927,7 +972,7 @@ export class AssessmentProgressService {
     moduleId: string,
     dto: StartCourseTestSessionDto,
   ) {
-    const { test_type, duration_minutes, passing_score, order_index, raw_questions } = dto;
+    const { test_type, duration_minutes, passing_score, order_index, raw_questions, retry } = dto;
     const durMin = typeof duration_minutes === 'number' && duration_minutes > 0 ? duration_minutes : 15;
     const passScore = typeof passing_score === 'number' && passing_score > 0 ? passing_score : 80;
 
@@ -940,7 +985,7 @@ export class AssessmentProgressService {
     });
 
     if (existing) {
-      if (existing.expires_at && existing.expires_at.getTime() <= Date.now()) {
+      if (retry || (existing.expires_at && existing.expires_at.getTime() <= Date.now())) {
         existing.status = CourseSessionStatus.EXPIRED;
         existing.submitted_at = new Date();
         await existing.save();
