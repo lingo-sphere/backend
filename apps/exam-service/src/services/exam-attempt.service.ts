@@ -934,7 +934,7 @@ export class ExamAttemptService {
       attempt.teacher_feedback = dto.teacher_feedback;
     }
     attempt.is_score_manually_edited = true;
-    attempt.score_edited_by = adminUser.user_id || adminUser.email || 'Admin';
+    attempt.score_edited_by = adminUser.user_id;
     attempt.score_edited_at = new Date();
     await attempt.save();
 
@@ -1023,7 +1023,7 @@ export class ExamAttemptService {
       }
 
       let whisperTranscript = '';
-      const whisperRawUrl = this.configService.get<string>('whisper.url') || 'http://localhost:8081';
+      const whisperRawUrl = this.configService.getOrThrow<string>('whisper.url');
       const whisperEndpoint = whisperRawUrl.endsWith('/inference') ? whisperRawUrl : `${whisperRawUrl.replace(/\/+$/, '')}/inference`;
 
       try {

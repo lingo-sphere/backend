@@ -96,7 +96,7 @@ export class AiQuotaService {
         key: 'FREE_TIER_AI_LIMITS',
         value: JSON.stringify(updated),
         description: 'Cấu hình hạn mức AI mặc định cho học viên gói Miễn Phí',
-        updated_by: adminId || 'admin',
+        updated_by: adminId ? adminId : 'system',
       },
       { upsert: true, new: true },
     );

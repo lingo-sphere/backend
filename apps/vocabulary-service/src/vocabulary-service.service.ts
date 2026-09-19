@@ -340,16 +340,16 @@ export class VocabularyServiceService {
     return this.flashcardService.getAllFlashcardDecks(topicId, cefrLevel);
   }
 
-  async explorePublicDecks(search?: string, topicId?: string, cefrLevel?: string, sortBy?: string) {
-    return { error: 'Not implemented' };
+  async explorePublicDecks(search?: string, topicId?: string, cefrLevel?: string, sortBy?: 'rating' | 'popular' | 'newest') {
+    return this.flashcardService.explorePublicDecks(search, topicId, cefrLevel, sortBy);
   }
 
   async rateFlashcardDeck(userId: string, deckId: string, rating: number, review?: string) {
-    return { error: 'Not implemented' };
+    return this.flashcardService.rateFlashcardDeck(userId, deckId, rating, review);
   }
 
   async forkFlashcardDeck(userId: string, deckId: string) {
-    return { error: 'Not implemented' };
+    return this.flashcardService.forkFlashcardDeck(userId, deckId);
   }
 
   async enrollDeck(userId: string, deckId: string) {

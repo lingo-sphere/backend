@@ -325,11 +325,10 @@ export class ProgressGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userId = user?.user_id;
     const payload = {
       ...body,
-      teacher_id: userId,
-      teacher_name: user?.email ? user.email.split('@')[0] : 'Giảng viên LingoSphere',
+      teacher_id: user.user_id,
+      teacher_name: user.email ? user.email.split('@')[0] : user.user_id,
     };
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/teacher/submissions/${submissionId}/review`, payload, headers);
   }

@@ -99,13 +99,11 @@ export class RolesGuard implements CanActivate {
       return false;
     }
 
-    const userRole = (typeof user.role === 'string' ? user.role : user.role?.name || user.role_id || '').toUpperCase();
-    const userEmail = (user.email || '').toLowerCase();
+    const userRole = (typeof user.role === 'string' ? user.role : '').toUpperCase();
     if (
       userRole === 'ADMIN' ||
       userRole === 'SUPER_ADMIN' ||
-      userRole === 'SUPERADMIN' ||
-      userEmail === 'admin@gmail.com'
+      userRole === 'SUPERADMIN'
     ) {
       return true;
     }
@@ -124,7 +122,7 @@ export class RolesGuard implements CanActivate {
     }
 
     if (this.redisService && this.discoveryClientService) {
-      const roleKey = (user.role || user.role_id || '').toUpperCase();
+      const roleKey = (typeof user.role === 'string' ? user.role : '').toUpperCase();
       if (roleKey) {
         const targetMethod = request.method.toUpperCase();
         const targetRoutePath = request.route?.path;

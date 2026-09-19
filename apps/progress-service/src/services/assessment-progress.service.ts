@@ -61,7 +61,7 @@ export class AssessmentProgressService {
 
     rawQuestions.forEach((q, idx) => {
       const submitted = submittedAnswers.find(
-        (a) => a.question_index === idx || (a.question_id && a.question_id === String(q._id || q.id))
+        (a) => a.question_index === idx || (a.question_id && a.question_id === String(q._id))
       );
       const options = Array.isArray(q.options) ? (q.options as string[]) : [];
       let isCorrect = false;
@@ -117,7 +117,7 @@ export class AssessmentProgressService {
 
       gradedQuestions.push({
         question_index: idx,
-        question_id: String(q._id || q.id || idx),
+        question_id: String(q._id ?? idx),
         is_correct: isCorrect,
         selected_index: optIndex,
         selected_option: userSelectedText,
@@ -665,7 +665,7 @@ export class AssessmentProgressService {
       await this.outboxService.createEvent('user_queue', 'COURSE_COMPLETED', {
         event: 'COURSE_COMPLETED',
         user_id: userId,
-        course_id: courseProgress.course_id || targetCourseId,
+        course_id: targetCourseId,
         final_score: score,
         xp_earned: 100,
         timestamp: new Date().toISOString(),
@@ -679,7 +679,7 @@ export class AssessmentProgressService {
       message: isPassed
         ? 'Chúc mừng bạn đã hoàn thành toàn bộ khóa học!'
         : `Bạn đạt ${score}/${passingScore} điểm. Cần tối thiểu ${passingScore}% để tốt nghiệp khóa học.`,
-      course_id: courseProgress.course_id || targetCourseId,
+      course_id: targetCourseId,
       final_test_score: score,
       highest_score: effectiveFinalScore,
       is_new_high_score: score > prevBestFinal,
@@ -863,10 +863,10 @@ export class AssessmentProgressService {
       }
 
       const graded = savedGraded.find(
-        (g) => Number(g.question_index) === idx || (g.question_id && String(g.question_id) === String(q._id || q.id))
+        (g) => Number(g.question_index) === idx || (g.question_id && String(g.question_id) === String(q._id))
       );
       const answer = savedAnswers.find(
-        (a) => Number(a.question_index) === idx || (a.question_id && String(a.question_id) === String(q._id || q.id))
+        (a) => Number(a.question_index) === idx || (a.question_id && String(a.question_id) === String(q._id))
       );
 
       let isCorrect: boolean | undefined = undefined;

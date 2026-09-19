@@ -56,8 +56,8 @@ export class CourseProgressService {
         `/courses/${encodeURIComponent(cleanSlug)}`,
         { timeout: 3000 },
       );
-      if (course?._id || course?.id) {
-        return String(course._id || course.id);
+      if (course?._id) {
+        return String(course._id);
       }
     } catch {}
     return courseId;
@@ -99,7 +99,7 @@ export class CourseProgressService {
 
     if (curriculum?.modules && Array.isArray(curriculum.modules) && curriculum.modules.length > 0) {
       for (const [idx, mod] of curriculum.modules.entries()) {
-        const modId = String(mod._id || mod.id || `mod_${course_id}_${idx + 1}`);
+        const modId = String(mod._id);
         const existingModule = await this.moduleProgressModel.findOne({ user_id: userId, course_id, module_id: modId });
         if (!existingModule) {
           await this.moduleProgressModel.create({
@@ -282,11 +282,11 @@ export class CourseProgressService {
           }
         }
         const currentIdx = allLessons.findIndex(
-          (l) => String(l._id || l.id) === lesson_id,
+          (l) => String(l._id) === lesson_id,
         );
         if (currentIdx > 0) {
           const prevLesson = allLessons[currentIdx - 1];
-          const prevLessonId = String(prevLesson._id || prevLesson.id);
+          const prevLessonId = String(prevLesson._id);
           const prevRecord = await this.lessonRecordModel.findOne({
             user_id: userId,
             lesson_id: prevLessonId,

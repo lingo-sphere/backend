@@ -30,7 +30,7 @@ export class VocabularyAudioService {
   private readonly r2Context = createR2Client(this.configService);
 
   constructor(private readonly configService: ConfigService) {
-    const envPath = this.configService.get<string>('TTS_MODELS_PATH') || 'libs/common/assets/tts-models';
+    const envPath = this.configService.getOrThrow<string>('TTS_MODELS_PATH');
     this.ttsModelsPath = resolve(process.cwd(), envPath);
   }
 

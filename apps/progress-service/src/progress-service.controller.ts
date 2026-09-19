@@ -1,6 +1,6 @@
 // Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ progress-service.
 
-import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ProgressServiceService } from '@apps/progress-service/src/progress-service.service';
 import { EnrollCourseDto } from '@apps/progress-service/src/dto/enroll-course.dto';
 import { CompleteLessonDto } from '@apps/progress-service/src/dto/complete-lesson.dto';
@@ -223,8 +223,11 @@ export class ProgressServiceController {
     @Param('submissionId') submissionId: string,
     @Body() dto: TeacherReviewSubmissionDto & { teacher_id?: string; teacher_name?: string },
   ) {
-    const teacherId = dto.teacher_id || 'teacher_admin';
-    const teacherName = dto.teacher_name || 'Giảng viên LingoSphere';
+    if (!dto.teacher_id) {
+      throw new BadRequestException('teacher_id không được để trống');
+    }
+    const teacherId = dto.teacher_id;
+    const teacherName = dto.teacher_name || dto.teacher_id;
     return this.progressServiceService.teacherReviewSubmission(submissionId, teacherId, teacherName, dto);
   }
 

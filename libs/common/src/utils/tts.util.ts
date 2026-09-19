@@ -21,7 +21,7 @@ export interface TTSResult {
  * Get piper executable path from env or use system PATH
  */
 function getPiperCommand(): string {
-  const envPath = process.env.PIPER_COMMAND || process.env.PIPER_PATH || 'piper';
+  const envPath = process.env.PIPER_COMMAND || 'piper';
 
   // If envPath points to a directory, find piper.exe in it
   if (envPath && !envPath.endsWith('.exe') && !envPath.endsWith('.cmd')) {

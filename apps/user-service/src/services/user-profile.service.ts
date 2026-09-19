@@ -336,7 +336,7 @@ export class UserProfileService {
     );
     if (!profile) throw new NotFoundException('Không tìm thấy tài khoản người dùng');
 
-    const matchedUserId = profile.user_id || userId;
+    const matchedUserId = profile.user_id;
     const reasonText = reason ? reason : 'Không có';
     this.logger.log(`🛡️ Admin đã cập nhật trạng thái tài khoản User [${matchedUserId}] -> ${status} (Lý do: ${reasonText})`);
     return {

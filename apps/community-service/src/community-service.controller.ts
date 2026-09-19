@@ -79,11 +79,11 @@ export class CommunityServiceController {
     @Param('id') id: string,
     @User() user: IUser,
   ) {
-    const deleted = await this.messageService.deleteMessage(id, user?.user_id || 'admin', true);
+    const deleted = await this.messageService.deleteMessage(id, user.user_id, true);
     if (this.chatGateway.server) {
       this.chatGateway.server.to('general-lounge').emit('message:deleted', {
         message_id: id,
-        deleted_by: user?.user_id || 'admin',
+        deleted_by: user.user_id,
       });
     }
     return deleted;
@@ -198,7 +198,7 @@ export class CommunityServiceController {
     const banned = await this.memberService.banMember(
       dto.target_user_id,
       dto.reason,
-      user?.user_id || 'admin',
+      user.user_id,
       dto.user_name,
       dto.user_avatar,
     );
@@ -225,7 +225,7 @@ export class CommunityServiceController {
       dto.target_user_id,
       dto.duration_minutes,
       dto.reason,
-      user?.user_id || 'admin',
+      user.user_id,
       dto.user_name,
       dto.user_avatar,
     );
@@ -249,7 +249,7 @@ export class CommunityServiceController {
       dto.target_user_id,
       cooldown,
       dto.reason,
-      user?.user_id || 'admin',
+      user.user_id,
       dto.user_name,
       dto.user_avatar,
     );

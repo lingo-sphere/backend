@@ -74,9 +74,9 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
         avatar_url?: string;
       }>(rawToken, { secret });
 
-      const userId = payload.user_id || payload.sub;
-      const userName = payload.name || payload.full_name || payload.email.split('@')[0];
-      const userAvatar = payload.avatar || payload.avatar_url;
+      const userId = payload.user_id;
+      const userName = payload.full_name || payload.email.split('@')[0];
+      const userAvatar = payload.avatar_url;
 
       const eligibility = await this.memberService.checkEligibility(userId, payload.role, userName, userAvatar);
 
