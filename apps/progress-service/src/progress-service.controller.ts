@@ -1,6 +1,6 @@
 // Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ progress-service.
 
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { ProgressServiceService } from '@apps/progress-service/src/progress-service.service';
 import { EnrollCourseDto } from '@apps/progress-service/src/dto/enroll-course.dto';
 import { CompleteLessonDto } from '@apps/progress-service/src/dto/complete-lesson.dto';
@@ -9,6 +9,8 @@ import { SubmitChallengeDto } from '@apps/progress-service/src/dto/submit-challe
 import { SubmitPostMiniDto } from '@apps/progress-service/src/dto/submit-post-mini.dto';
 import { SubmitFinalTestDto } from '@apps/progress-service/src/dto/submit-final-test.dto';
 import { ExplainTestMistakesDto } from '@apps/progress-service/src/dto/explain-mistakes.dto';
+import { StartCourseTestSessionDto } from '@apps/progress-service/src/dto/start-course-test-session.dto';
+import { SyncCourseTestAnswersDto } from '@apps/progress-service/src/dto/sync-course-test-answers.dto';
 import { SubmitSpeakingDto, SubmitWritingDto, TeacherReviewSubmissionDto } from '@apps/progress-service/src/dto/skill-submission.dto';
 import { UpdateCourseScheduleDto } from '@apps/progress-service/src/dto/course-schedule.dto';
 
@@ -98,6 +100,35 @@ export class ProgressServiceController {
     @Body() dto: SubmitFinalTestDto,
   ) {
     return this.progressServiceService.submitCourseFinalTest(userId, courseId, dto);
+  }
+
+  @Post('courses/:courseId/modules/:moduleId/session/start/:userId')
+  async startCourseTestSession(
+    @Param('courseId') courseId: string,
+    @Param('moduleId') moduleId: string,
+    @Param('userId') userId: string,
+    @Body() dto: StartCourseTestSessionDto,
+  ) {
+    return this.progressServiceService.startCourseTestSession(userId, courseId, moduleId, dto);
+  }
+
+  @Put('session/:sessionId/sync-answers/:userId')
+  async syncCourseTestAnswers(
+    @Param('sessionId') sessionId: string,
+    @Param('userId') userId: string,
+    @Body() dto: SyncCourseTestAnswersDto,
+  ) {
+    return this.progressServiceService.syncCourseTestAnswers(sessionId, userId, dto);
+  }
+
+  @Get('courses/:courseId/modules/:moduleId/session/active/:userId')
+  async getActiveCourseTestSession(
+    @Param('courseId') courseId: string,
+    @Param('moduleId') moduleId: string,
+    @Param('userId') userId: string,
+    @Query('testType') testType?: string,
+  ) {
+    return this.progressServiceService.getActiveCourseTestSession(userId, courseId, moduleId, testType);
   }
 
   @Post('lessons/complete/:userId')

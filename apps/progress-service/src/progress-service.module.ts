@@ -23,6 +23,8 @@ import { UserCourseProgress, UserCourseProgressSchema } from '@apps/progress-ser
 import { UserModuleProgress, UserModuleProgressSchema } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { UserLessonRecord, UserLessonRecordSchema } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
 import { UserSkillSubmission, UserSkillSubmissionSchema } from '@apps/progress-service/src/schemas/user-skill-submission.schema';
+import { CourseTestSession, CourseTestSessionSchema } from '@apps/progress-service/src/schemas/course-test-session.schema';
+import { ProgressAutoSubmitCron } from '@apps/progress-service/src/services/progress-auto-submit.cron';
 
 @Module({
   imports: [
@@ -44,6 +46,7 @@ import { UserSkillSubmission, UserSkillSubmissionSchema } from '@apps/progress-s
       { name: UserModuleProgress.name, schema: UserModuleProgressSchema },
       { name: UserLessonRecord.name, schema: UserLessonRecordSchema },
       { name: UserSkillSubmission.name, schema: UserSkillSubmissionSchema },
+      { name: CourseTestSession.name, schema: CourseTestSessionSchema },
     ]),
     RedisModule,
     RabbitMQModule,
@@ -60,6 +63,7 @@ import { UserSkillSubmission, UserSkillSubmissionSchema } from '@apps/progress-s
     SkillSubmissionService,
     ProgressAnalyticsService,
     ProgressEventConsumer,
+    ProgressAutoSubmitCron,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'progress'),

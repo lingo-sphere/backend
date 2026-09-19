@@ -11,6 +11,9 @@ import { SubmitPostMiniDto } from '@apps/progress-service/src/dto/submit-post-mi
 import { SubmitFinalTestDto } from '@apps/progress-service/src/dto/submit-final-test.dto';
 import { ExplainTestMistakesDto, WrongQuestionItemDto, AiExplanationResponse } from '@apps/progress-service/src/dto/explain-mistakes.dto';
 import { CourseProgressService } from '@apps/progress-service/src/services/course-progress.service';
+import { CourseTestSession, CourseTestSessionModel, CourseSessionStatus } from '@apps/progress-service/src/schemas/course-test-session.schema';
+import { StartCourseTestSessionDto } from '@apps/progress-service/src/dto/start-course-test-session.dto';
+import { SyncCourseTestAnswersDto } from '@apps/progress-service/src/dto/sync-course-test-answers.dto';
 
 @Injectable()
 export class AssessmentProgressService {
@@ -19,6 +22,7 @@ export class AssessmentProgressService {
   constructor(
     @InjectModel(UserCourseProgress.name) private readonly courseProgressModel: UserCourseProgressModel,
     @InjectModel(UserModuleProgress.name) private readonly moduleProgressModel: UserModuleProgressModel,
+    @InjectModel(CourseTestSession.name) private readonly sessionModel: CourseTestSessionModel,
     private readonly courseProgressService: CourseProgressService,
     private readonly discoveryClientService: DiscoveryClientService,
     private readonly outboxService: OutboxService,
@@ -915,5 +919,212 @@ export class AssessmentProgressService {
       submitted_at: attemptRecord.submitted_at,
       questions,
     };
+  }
+
+  async startCourseTestSession(
+    userId: string,
+    courseId: string,
+    moduleId: string,
+    dto: StartCourseTestSessionDto,
+  ) {
+    const { test_type, duration_minutes, passing_score, order_index, raw_questions } = dto;
+    const durMin = typeof duration_minutes === 'number' && duration_minutes > 0 ? duration_minutes : 15;
+    const passScore = typeof passing_score === 'number' && passing_score > 0 ? passing_score : 80;
+
+    let existing = await this.sessionModel.findOne({
+      user_id: userId,
+      course_id: courseId,
+      module_id: moduleId || '',
+      test_type,
+      status: CourseSessionStatus.IN_PROGRESS,
+    });
+
+    if (existing) {
+      if (existing.expires_at && existing.expires_at.getTime() <= Date.now()) {
+        existing.status = CourseSessionStatus.EXPIRED;
+        existing.submitted_at = new Date();
+        await existing.save();
+        existing = null;
+      }
+    }
+
+    if (!existing) {
+      const startedAt = new Date();
+      const expiresAt = new Date(startedAt.getTime() + durMin * 60 * 1000);
+      existing = await this.sessionModel.create({
+        user_id: userId,
+        course_id: courseId,
+        module_id: moduleId || '',
+        test_type,
+        started_at: startedAt,
+        expires_at: expiresAt,
+        duration_minutes: durMin,
+        passing_score: passScore,
+        order_index: typeof order_index === 'number' ? order_index : 1,
+        status: CourseSessionStatus.IN_PROGRESS,
+        interim_answers: [],
+        raw_questions: Array.isArray(raw_questions) ? raw_questions : [],
+      });
+    }
+
+    return {
+      session_id: existing._id,
+      started_at: existing.started_at,
+      expires_at: existing.expires_at,
+      duration_minutes: existing.duration_minutes,
+      interim_answers: existing.interim_answers || [],
+      status: existing.status,
+    };
+  }
+
+  async syncCourseTestAnswers(
+    sessionId: string,
+    userId: string,
+    dto: SyncCourseTestAnswersDto,
+  ) {
+    const session = await this.sessionModel.findOne({
+      _id: sessionId,
+      user_id: userId,
+      status: CourseSessionStatus.IN_PROGRESS,
+    });
+
+    if (!session) {
+      return { success: false, message: 'Không tìm thấy phiên làm bài đang diễn ra' };
+    }
+
+    if (session.expires_at && session.expires_at.getTime() <= Date.now()) {
+      return { success: false, is_expired: true, message: 'Bài thi đã hết thời gian làm bài' };
+    }
+
+    const currentMap = new Map<number, { question_index: number; question_id?: string; selected_index?: number; selected_option?: string; updated_at?: Date }>();
+    if (Array.isArray(session.interim_answers)) {
+      session.interim_answers.forEach((ans) => {
+        if (typeof ans.question_index === 'number') currentMap.set(ans.question_index, ans);
+      });
+    }
+
+    if (Array.isArray(dto.answers)) {
+      dto.answers.forEach((ans) => {
+        if (typeof ans.question_index === 'number') {
+          currentMap.set(ans.question_index, {
+            question_index: ans.question_index,
+            question_id: ans.question_id,
+            selected_index: ans.selected_index,
+            selected_option: ans.selected_option,
+            updated_at: new Date(),
+          });
+        }
+      });
+    }
+
+    session.interim_answers = Array.from(currentMap.values());
+    await session.save();
+
+    return {
+      success: true,
+      saved_count: session.interim_answers.length,
+      expires_at: session.expires_at,
+    };
+  }
+
+  async getActiveCourseTestSession(
+    userId: string,
+    courseId: string,
+    moduleId?: string,
+    testType?: string,
+  ) {
+    const filter: Record<string, unknown> = {
+      user_id: userId,
+      course_id: courseId,
+      status: CourseSessionStatus.IN_PROGRESS,
+    };
+    if (moduleId) filter.module_id = moduleId;
+    if (testType) filter.test_type = testType;
+
+    const session = await this.sessionModel.findOne(filter);
+    if (!session) return null;
+
+    if (session.expires_at && session.expires_at.getTime() <= Date.now()) {
+      return {
+        is_expired: true,
+        session_id: session._id,
+        status: CourseSessionStatus.EXPIRED,
+      };
+    }
+
+    return {
+      session_id: session._id,
+      started_at: session.started_at,
+      expires_at: session.expires_at,
+      duration_minutes: session.duration_minutes,
+      interim_answers: session.interim_answers || [],
+      status: session.status,
+    };
+  }
+
+  async autoSubmitExpiredSessions() {
+    const expiredSessions = await this.sessionModel
+      .find({
+        status: CourseSessionStatus.IN_PROGRESS,
+        expires_at: { $lte: new Date() },
+      })
+      .limit(20)
+      .exec();
+
+    for (const session of expiredSessions) {
+      try {
+        const submittedAnswers = (session.interim_answers || []).map((ans) => ({
+          question_index: ans.question_index,
+          question_id: ans.question_id,
+          selected_index: ans.selected_index,
+          selected_option: ans.selected_option,
+        }));
+
+        const rawQuestions = session.raw_questions || [];
+        const { calculatedScore, correctCount } = this.gradeTestQuestions(
+          rawQuestions,
+          submittedAnswers,
+        );
+        const score = calculatedScore;
+
+        if (session.test_type === 'challenge' && session.module_id) {
+          await this.submitModuleChallenge(session.user_id, session.course_id, session.module_id, {
+            score,
+            correct_count: correctCount,
+            total_questions: rawQuestions.length,
+            passing_score: session.passing_score,
+            order_index: session.order_index,
+            answers: submittedAnswers,
+          });
+        } else if (session.test_type === 'post-mini' && session.module_id) {
+          await this.submitModulePostMini(session.user_id, session.course_id, session.module_id, {
+            score,
+            correct_count: correctCount,
+            total_questions: rawQuestions.length,
+            order_index: session.order_index,
+            answers: submittedAnswers,
+          });
+        } else if (session.test_type === 'final-test') {
+          await this.submitCourseFinalTest(session.user_id, session.course_id, {
+            score,
+            correct_count: correctCount,
+            total_questions: rawQuestions.length,
+            answers: submittedAnswers,
+          });
+        }
+
+        session.status = CourseSessionStatus.EXPIRED;
+        session.submitted_at = new Date();
+        session.score = score;
+        session.is_passed = score >= session.passing_score;
+        await session.save();
+      } catch (error) {
+        this.logger.error(`Lỗi khi auto-submit session ${session._id}:`, error);
+        await this.sessionModel.updateOne(
+          { _id: session._id },
+          { status: CourseSessionStatus.EXPIRED, submitted_at: new Date() },
+        );
+      }
+    }
   }
 }

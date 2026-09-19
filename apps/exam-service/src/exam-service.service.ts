@@ -9,6 +9,7 @@ import { UpdateToeicExamDto } from '@apps/exam-service/src/dto/exam/update-toeic
 import { AddQuestionsToExamDto } from '@apps/exam-service/src/dto/exam/add-questions-to-exam.dto';
 import { StartExamAttemptDto } from '@apps/exam-service/src/dto/attempt/start-exam-attempt.dto';
 import { SubmitExamAttemptDto } from '@apps/exam-service/src/dto/attempt/submit-exam-attempt.dto';
+import { SyncExamAnswersDto } from '@apps/exam-service/src/dto/attempt/sync-exam-answers.dto';
 import { UpdateAttemptScoreDto } from '@apps/exam-service/src/dto/attempt/update-attempt-score.dto';
 import { CreateToeicPartDto } from '@apps/exam-service/src/dto/part/create-toeic-part.dto';
 import { CreateToeicPassageDto } from '@apps/exam-service/src/dto/passage/create-toeic-passage.dto';
@@ -87,6 +88,14 @@ export class ExamServiceService {
 
   async submitExamAttempt(attemptId: string, userId: string, dto: SubmitExamAttemptDto) {
     return this.examAttemptService.submitExamAttempt(attemptId, userId, dto);
+  }
+
+  async syncExamAnswers(attemptId: string, userId: string, dto: SyncExamAnswersDto) {
+    return this.examAttemptService.syncExamAnswers(attemptId, userId, dto);
+  }
+
+  async getActiveExamAttempt(examId: string, userId: string) {
+    return this.examAttemptService.getActiveExamAttempt(examId, userId);
   }
 
   async getAttemptResult(attemptId: string, userId: string) {

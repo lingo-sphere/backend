@@ -99,6 +99,27 @@ export class ExamGatewayController {
     return this.apiGatewayService.forwardRequest('exam', 'POST', `/exams/attempts/${attemptId}/submit/${user.user_id}`, body, headers);
   }
 
+  @ResponseMessage('Đồng bộ đáp án bài thi thành công')
+  @Put('attempts/:attemptId/sync-answers')
+  async syncExamAnswers(
+    @Param('attemptId') attemptId: string,
+    @User() user: IUser,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('exam', 'PUT', `/exams/attempts/${attemptId}/sync-answers/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Lấy phiên thi đang diễn ra thành công')
+  @Get(':id/active')
+  async getActiveExamAttempt(
+    @Param('id') id: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams/${id}/active/${user.user_id}`, undefined, headers);
+  }
+
   @ResponseMessage('Lấy chi tiết kết quả bài thi thành công')
   @Get('attempts/:attemptId/result')
   async getExamAttemptResult(@Param('attemptId') attemptId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {

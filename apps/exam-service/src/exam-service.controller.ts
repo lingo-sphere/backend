@@ -10,6 +10,7 @@ import { UpdateToeicExamDto } from '@apps/exam-service/src/dto/exam/update-toeic
 import { AddQuestionsToExamDto } from '@apps/exam-service/src/dto/exam/add-questions-to-exam.dto';
 import { StartExamAttemptDto } from '@apps/exam-service/src/dto/attempt/start-exam-attempt.dto';
 import { SubmitExamAttemptDto } from '@apps/exam-service/src/dto/attempt/submit-exam-attempt.dto';
+import { SyncExamAnswersDto } from '@apps/exam-service/src/dto/attempt/sync-exam-answers.dto';
 import { UpdateAttemptScoreDto } from '@apps/exam-service/src/dto/attempt/update-attempt-score.dto';
 import { CreateToeicPartDto } from '@apps/exam-service/src/dto/part/create-toeic-part.dto';
 import { CreateToeicPassageDto } from '@apps/exam-service/src/dto/passage/create-toeic-passage.dto';
@@ -98,6 +99,23 @@ export class ExamServiceController {
     @Body() dto: SubmitExamAttemptDto,
   ) {
     return this.examServiceService.submitExamAttempt(attemptId, userId, dto);
+  }
+
+  @Put('attempts/:attemptId/sync-answers/:userId')
+  async syncExamAnswers(
+    @Param('attemptId') attemptId: string,
+    @Param('userId') userId: string,
+    @Body() dto: SyncExamAnswersDto,
+  ) {
+    return this.examServiceService.syncExamAnswers(attemptId, userId, dto);
+  }
+
+  @Get(':id/active/:userId')
+  async getActiveExamAttempt(
+    @Param('id') id: string,
+    @Param('userId') userId: string,
+  ) {
+    return this.examServiceService.getActiveExamAttempt(id, userId);
   }
 
   @Get('attempts/:attemptId/result/:userId')

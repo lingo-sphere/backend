@@ -10,6 +10,7 @@ import { ToeicPartAnalysis, ToeicPartAnalysisModel } from '@apps/exam-service/sr
 import { ToeicQuestionDocument } from '@apps/exam-service/src/schemas/toeic-question.schema';
 import { StartExamAttemptDto } from '@apps/exam-service/src/dto/attempt/start-exam-attempt.dto';
 import { SubmitExamAttemptDto } from '@apps/exam-service/src/dto/attempt/submit-exam-attempt.dto';
+import { SyncExamAnswersDto } from '@apps/exam-service/src/dto/attempt/sync-exam-answers.dto';
 import { UpdateAttemptScoreDto } from '@apps/exam-service/src/dto/attempt/update-attempt-score.dto';
 import { ToeicScoringUtil } from '@apps/exam-service/src/utils/toeic-scoring.util';
 import { ExamService } from '@apps/exam-service/src/services/exam.service';
@@ -71,18 +72,41 @@ export class ExamAttemptService {
       status: AttemptStatus.IN_PROGRESS,
     });
 
-    const attempt = existingAttempt || (await this.attemptModel.create({
-      exam_id: realExamId,
-      user_id: userId,
-      status: AttemptStatus.IN_PROGRESS,
-      started_at: new Date(),
-      attempt_type: resolvedAttemptType,
-      target_part,
-      target_parts,
-      exam_title: exam.title,
-      exam_code: exam.code,
-      exam_type: isPlacement ? 'DIAGNOSTIC_TEST' : exam.exam_type,
-    }));
+    const durationMinutes = (typeof exam.duration_minutes === 'number' && exam.duration_minutes > 0)
+      ? exam.duration_minutes
+      : 120;
+
+    let attempt = existingAttempt;
+    if (attempt) {
+      if (attempt.expires_at && attempt.expires_at.getTime() <= Date.now()) {
+        attempt.status = AttemptStatus.EXPIRED;
+        attempt.submitted_at = new Date();
+        await attempt.save();
+        attempt = null;
+      }
+    }
+
+    if (!attempt) {
+      const startedAt = new Date();
+      const expiresAt = new Date(startedAt.getTime() + durationMinutes * 60 * 1000);
+      attempt = await this.attemptModel.create({
+        exam_id: realExamId,
+        user_id: userId,
+        status: AttemptStatus.IN_PROGRESS,
+        started_at: startedAt,
+        expires_at: expiresAt,
+        attempt_type: resolvedAttemptType,
+        target_part,
+        target_parts,
+        exam_title: exam.title,
+        exam_code: exam.code,
+        exam_type: isPlacement ? 'DIAGNOSTIC_TEST' : exam.exam_type,
+        interim_answers: [],
+      });
+    } else if (!attempt.expires_at && attempt.started_at) {
+      attempt.expires_at = new Date(new Date(attempt.started_at).getTime() + durationMinutes * 60 * 1000);
+      await attempt.save();
+    }
 
     const structure = await this.examService.getExamStructure(realExamId);
 
@@ -91,18 +115,136 @@ export class ExamAttemptService {
       exam,
       structure,
       started_at: attempt.started_at,
+      expires_at: attempt.expires_at,
+      interim_answers: attempt.interim_answers || [],
     };
   }
 
-  async submitExamAttempt(attemptId: string, userId: string, dto: SubmitExamAttemptDto) {
+  async syncExamAnswers(attemptId: string, userId: string, dto: SyncExamAnswersDto) {
+    const attempt = await this.attemptModel.findOne({
+      _id: attemptId,
+      user_id: userId,
+      status: AttemptStatus.IN_PROGRESS,
+    });
+    if (!attempt) {
+      return { success: false, message: 'Không tìm thấy phiên làm bài đang diễn ra' };
+    }
+
+    if (attempt.expires_at && attempt.expires_at.getTime() <= Date.now()) {
+      return { success: false, is_expired: true, message: 'Bài thi đã hết thời gian làm bài' };
+    }
+
+    const currentMap = new Map<string, { question_id: string; selected_option?: string; question_number?: number; updated_at?: Date }>();
+    if (Array.isArray(attempt.interim_answers)) {
+      attempt.interim_answers.forEach((ans) => {
+        if (ans.question_id) currentMap.set(ans.question_id, ans);
+      });
+    }
+
+    if (Array.isArray(dto.answers)) {
+      dto.answers.forEach((ans) => {
+        if (ans.question_id) {
+          currentMap.set(ans.question_id, {
+            question_id: ans.question_id,
+            selected_option: ans.selected_option,
+            question_number: ans.question_number,
+            updated_at: new Date(),
+          });
+        }
+      });
+    }
+
+    attempt.interim_answers = Array.from(currentMap.values());
+    if (typeof dto.time_spent_seconds === 'number') {
+      attempt.total_time_seconds = dto.time_spent_seconds;
+    }
+    await attempt.save();
+
+    return {
+      success: true,
+      saved_count: attempt.interim_answers.length,
+      expires_at: attempt.expires_at,
+    };
+  }
+
+  async getActiveExamAttempt(examId: string, userId: string) {
+    const exam = await this.examService.resolveExamByIdOrPlacementSlug(examId);
+    if (!exam) return null;
+    const realExamId = String(exam._id);
+
+    const attempt = await this.attemptModel.findOne({
+      exam_id: realExamId,
+      user_id: userId,
+      status: AttemptStatus.IN_PROGRESS,
+    });
+
+    if (!attempt) return null;
+
+    if (attempt.expires_at && attempt.expires_at.getTime() <= Date.now()) {
+      return {
+        is_expired: true,
+        attempt_id: attempt._id,
+        status: AttemptStatus.EXPIRED,
+      };
+    }
+
+    return {
+      attempt_id: attempt._id,
+      started_at: attempt.started_at,
+      expires_at: attempt.expires_at,
+      total_time_seconds: attempt.total_time_seconds,
+      interim_answers: attempt.interim_answers || [],
+      status: attempt.status,
+    };
+  }
+
+  async autoSubmitExpiredAttempts() {
+    const expiredAttempts = await this.attemptModel
+      .find({
+        status: AttemptStatus.IN_PROGRESS,
+        expires_at: { $lte: new Date() },
+      })
+      .limit(20)
+      .exec();
+
+    for (const attempt of expiredAttempts) {
+      try {
+        const answers = (attempt.interim_answers || []).map((ans) => ({
+          question_id: ans.question_id,
+          selected_option: ans.selected_option,
+        }));
+        await this.submitExamAttempt(
+          String(attempt._id),
+          attempt.user_id,
+          {
+            answers,
+            time_spent_seconds: attempt.total_time_seconds || 7200,
+          },
+          true,
+        );
+      } catch {
+        await this.attemptModel.updateOne(
+          { _id: attempt._id },
+          { status: AttemptStatus.EXPIRED, submitted_at: new Date() },
+        );
+      }
+    }
+  }
+
+  async submitExamAttempt(
+    attemptId: string,
+    userId: string,
+    dto: SubmitExamAttemptDto,
+    isAutoSubmit = false,
+  ) {
     const { answers, time_spent_seconds } = dto;
     const attempt = await this.attemptModel.findOne({ _id: attemptId, user_id: userId });
     if (!attempt) {
       throw new NotFoundException(`Không tìm thấy bài thi cho ID: ${attemptId}`);
     }
 
-    if (attempt.status === AttemptStatus.SUBMITTED) {
-      throw new BadRequestException('Bài thi này đã được nộp trước đó.');
+    if (attempt.status === AttemptStatus.SUBMITTED || attempt.status === AttemptStatus.EXPIRED) {
+      throw new BadRequestException('Bài thi này đã được nộp hoặc đã kết thúc trước đó.');
     }
 
     const exam = await this.examModel.findById(attempt.exam_id);
@@ -110,7 +252,7 @@ export class ExamAttemptService {
       throw new NotFoundException(`Không tìm thấy đề thi cho bài làm: ${attempt.exam_id}`);
     }
 
-    if (exam && typeof exam.duration_minutes === 'number' && exam.duration_minutes > 0 && attempt.started_at) {
+    if (!isAutoSubmit && exam && typeof exam.duration_minutes === 'number' && exam.duration_minutes > 0 && attempt.started_at) {
       const bufferMinutes = 5;
       const maxAllowedMs = (exam.duration_minutes + bufferMinutes) * 60 * 1000;
       const elapsedMs = Date.now() - new Date(attempt.started_at).getTime();
@@ -323,7 +465,7 @@ export class ExamAttemptService {
       };
     }
 
-    attempt.status = AttemptStatus.SUBMITTED;
+    attempt.status = isAutoSubmit ? AttemptStatus.EXPIRED : AttemptStatus.SUBMITTED;
     attempt.submitted_at = new Date();
     attempt.total_time_seconds = time_spent_seconds;
     attempt.total_questions = totalQuestionsCount;

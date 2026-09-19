@@ -1,6 +1,6 @@
 // Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ tiến độ học tập tại API Gateway.
 
-import { Body, Controller, Get, Headers, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { ResponseMessage, Roles, User, IUser, UserRole } from '@libs/common/src';
@@ -130,6 +130,44 @@ export class ProgressGatewayController {
   ) {
     const userId = user?.user_id;
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/final-test/${userId}`, body, headers);
+  }
+
+  @ResponseMessage('Khởi tạo phiên làm bài kiểm tra khóa học thành công')
+  @Post('courses/:courseId/modules/:moduleId/session/start')
+  async startCourseTestSession(
+    @Param('courseId') courseId: string,
+    @Param('moduleId') moduleId: string,
+    @User() user: IUser,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const userId = user?.user_id;
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/modules/${moduleId}/session/start/${userId}`, body, headers);
+  }
+
+  @ResponseMessage('Đồng bộ câu trả lời bài kiểm tra khóa học thành công')
+  @Put('session/:sessionId/sync-answers')
+  async syncCourseTestAnswers(
+    @Param('sessionId') sessionId: string,
+    @User() user: IUser,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const userId = user?.user_id;
+    return this.apiGatewayService.forwardRequest('progress', 'PUT', `/progress/session/${sessionId}/sync-answers/${userId}`, body, headers);
+  }
+
+  @ResponseMessage('Lấy phiên làm bài kiểm tra đang diễn ra thành công')
+  @Get('courses/:courseId/modules/:moduleId/session/active')
+  async getActiveCourseTestSession(
+    @Param('courseId') courseId: string,
+    @Param('moduleId') moduleId: string,
+    @Query('testType') testType: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const userId = user?.user_id;
+    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/courses/${courseId}/modules/${moduleId}/session/active/${userId}${testType ? `?testType=${testType}` : ''}`, undefined, headers);
   }
 
   @ResponseMessage('Hoàn thành bài học thành công')
