@@ -1,6 +1,6 @@
 // Service quản lý danh mục đề thi TOEIC, cấu trúc đề thi và phân giải mã đề thi kiểm tra đầu vào
 
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { ExamType, ToeicExam, ToeicExamModel } from '@apps/exam-service/src/schemas/toeic-exam.schema';
@@ -10,15 +10,19 @@ import { AttemptStatus, ExamAttempt, ExamAttemptModel } from '@apps/exam-service
 import { CreateToeicExamDto } from '@apps/exam-service/src/dto/exam/create-toeic-exam.dto';
 import { UpdateToeicExamDto } from '@apps/exam-service/src/dto/exam/update-toeic-exam.dto';
 import { RedisService } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 
 @Injectable()
 export class ExamService {
+  private readonly logger = new Logger(ExamService.name);
+
   constructor(
     @InjectModel(ToeicExam.name) private readonly examModel: ToeicExamModel,
     @InjectModel(ToeicPart.name) private readonly partModel: ToeicPartModel,
     @InjectModel(ToeicExamQuestion.name) private readonly examQuestionModel: ToeicExamQuestionModel,
     @InjectModel(ExamAttempt.name) private readonly attemptModel: ExamAttemptModel,
     private readonly redisService: RedisService,
+    private readonly discoveryClientService: DiscoveryClientService,
   ) {}
 
   async createExam(dto: CreateToeicExamDto) {
@@ -208,11 +212,67 @@ export class ExamService {
     if (!current) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${id}`);
     }
+
+    const realExamId = String(current._id);
+    const mediaUrls = new Set<string>();
+
+    if (current.audio_url) {
+      mediaUrls.add(current.audio_url);
+    }
+    if (current.thumbnail_url) {
+      mediaUrls.add(current.thumbnail_url);
+    }
+
+    if (Array.isArray(current.questions)) {
+      for (const q of current.questions) {
+        if (q && typeof q === 'object') {
+          const rawQ = q as Record<string, unknown>;
+          if (typeof rawQ.media_url === 'string') mediaUrls.add(rawQ.media_url);
+          if (typeof rawQ.audio_url === 'string') mediaUrls.add(rawQ.audio_url);
+          if (typeof rawQ.image_url === 'string') mediaUrls.add(rawQ.image_url);
+        }
+      }
+    }
+
+    const linkedExamQuestions = await this.examQuestionModel
+      .find({ $or: [{ exam_id: realExamId }, { exam_id: id }] })
+      .populate('question_id')
+      .exec();
+
+    for (const eq of linkedExamQuestions) {
+      const populated = (eq as { question_id?: unknown }).question_id;
+      if (populated && typeof populated === 'object') {
+        const q = populated as Record<string, unknown>;
+        if (typeof q.audio_url === 'string') mediaUrls.add(q.audio_url);
+        if (typeof q.media_url === 'string') mediaUrls.add(q.media_url);
+        if (typeof q.image_url === 'string') mediaUrls.add(q.image_url);
+        if (typeof q.audio_media_id === 'string') mediaUrls.add(q.audio_media_id);
+        if (typeof q.image_media_id === 'string') mediaUrls.add(q.image_media_id);
+      }
+    }
+
+    const cleanUrls = Array.from(mediaUrls).filter((u): u is string => Boolean(u && typeof u === 'string'));
+    if (cleanUrls.length > 0) {
+      try {
+        await this.discoveryClientService.callService('media', '/cleanup-temp', {
+          method: 'POST',
+          body: { file_urls: cleanUrls },
+        });
+        this.logger.log(`[Exam Delete] Đã yêu cầu media-service xóa ${cleanUrls.length} file media R2 cho đề thi ID: ${realExamId}`);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`[Exam Delete] Không thể xóa file media Cloudflare R2 cho đề thi ${id}: ${msg}`);
+      }
+    }
+
+    await this.examQuestionModel.deleteMany({ $or: [{ exam_id: realExamId }, { exam_id: id }] });
     await this.examModel.findByIdAndDelete(current._id);
+
     await this.redisService.del(`exam:structure:sanitized:${id}`);
     await this.redisService.del(`exam:structure:full:${id}`);
     await this.redisService.del(`exam:structure:sanitized:${String(current._id)}`);
     await this.redisService.del(`exam:structure:full:${String(current._id)}`);
+
     return { message: 'Đã xóa đề thi thành công' };
   }
 
