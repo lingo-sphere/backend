@@ -86,7 +86,17 @@ export class MistakeService {
     for (const item of mistakes) {
       const existing = await this.mistakeModel.findOne({
         user_id: userId,
-        question_id: item.question_id,
+        $or: [
+          { question_id: item.question_id },
+          ...(item.question_text
+            ? [
+                {
+                  question_text: item.question_text,
+                  ...(item.source_id ? { source_id: item.source_id } : {}),
+                },
+              ]
+            : []),
+        ],
         isDeleted: false,
       });
 
@@ -109,8 +119,10 @@ export class MistakeService {
 
         await this.mistakeModel.findByIdAndUpdate(existing._id, {
           $set: {
+            question_id: item.question_id || existing.question_id,
             source_type: sourceType,
             source_title: sourceTitle,
+            options: item.options?.length ? item.options : existing.options,
             user_answer: item.user_answer,
             correct_answer: item.correct_answer,
             explanation: item.explanation || existing.explanation,
