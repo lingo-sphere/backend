@@ -1,7 +1,4 @@
-/**
- * @file course-lesson.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể course-lesson
- */
+// Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể bài học khóa học.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Schema as MongooseSchema } from 'mongoose';
@@ -46,8 +43,6 @@ export class CourseLesson {
   @Prop({ required: false })
   theory_file_name?: string;
 
-  @Prop({ type: Object, required: false })
-  qualities?: Record<string, string>;
 
   @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'ToeicExam' })
   exam_id: string;

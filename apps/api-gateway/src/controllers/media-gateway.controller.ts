@@ -40,10 +40,12 @@ export class MediaGatewayController {
 
   @Public()
   @Get('stream/*')
-  async streamMedia(@Req() req: Request, @Res() res: Response) {
-    const params = req.params as Record<string, string | undefined>;
-    const storageKey = params['0'] || params['*'] || '';
-    const cleanKey = extractR2StorageKey(storageKey) || storageKey.replace(/^\/+/, '');
+  async streamMedia(
+    @Param('0') storageKey: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const cleanKey = extractR2StorageKey(storageKey);
 
     if (!cleanKey) {
       return res.status(404).json({
@@ -52,33 +54,27 @@ export class MediaGatewayController {
       });
     }
 
-    const isVideoOrAudio =
-      cleanKey.endsWith('.mp4') ||
-      cleanKey.endsWith('.webm') ||
-      cleanKey.endsWith('.m3u8') ||
-      cleanKey.endsWith('.ts') ||
-      cleanKey.endsWith('.mp3') ||
-      cleanKey.endsWith('.m4a') ||
-      cleanKey.endsWith('.wav') ||
-      cleanKey.endsWith('.ogg') ||
-      cleanKey.includes('/courses/') ||
-      cleanKey.includes('/lessons/');
+    const isVideoOrAudio = /\.(mp4|webm|mp3|m4a|wav|ogg)$/i.test(cleanKey);
 
     if (isVideoOrAudio) {
-      const referer = (req.headers['referer'] || req.headers['origin'] || '') as string;
+      const requestSource = (req.headers.referer ?? req.headers.origin) as string | undefined;
+      if (!requestSource) {
+        return res.status(403).json({
+          statusCode: 403,
+          message: 'Truy cập tài nguyên media bị từ chối do không xuất phát từ nguồn hợp lệ',
+        });
+      }
+
       const corsOrigins = this.configService.getOrThrow<string[]>('gateway.corsOrigins');
-      const isAllowedOrigin = Boolean(
-        referer &&
-          corsOrigins.some((allowed) => {
-            try {
-              const allowedUrl = new URL(allowed);
-              const reqUrl = new URL(referer);
-              return reqUrl.host === allowedUrl.host;
-            } catch {
-              return referer.includes(allowed);
-            }
-          }),
-      );
+      const isAllowedOrigin = corsOrigins.some((allowed) => {
+        try {
+          const allowedUrl = new URL(allowed);
+          const reqUrl = new URL(requestSource);
+          return reqUrl.host === allowedUrl.host;
+        } catch {
+          return requestSource.includes(allowed);
+        }
+      });
 
       if (!isAllowedOrigin) {
         return res.status(403).json({

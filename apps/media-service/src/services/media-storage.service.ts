@@ -94,9 +94,6 @@ export class MediaStorageService {
     const isVideo = file.mimetype.startsWith('video/') || sanitizedFilename.toLowerCase().endsWith('.mp4');
     const gatewayBaseUrl = this.configService.getOrThrow<string>('gatewayUrl');
     const fileUrl = `${gatewayBaseUrl}/media/stream/${storageKey}`;
-    const initialQualities: Record<string, string> = {
-      original: fileUrl,
-    };
 
     const uploadBuffer = file.buffer;
 
@@ -138,7 +135,6 @@ export class MediaStorageService {
         filename: file.originalname,
         storage_key: storageKey,
         file_path: fileUrl,
-        qualities: initialQualities,
         mime_type: file.mimetype,
         file_size_bytes: file.size,
         media_owner_type: ownerType,
@@ -162,7 +158,6 @@ export class MediaStorageService {
             $set: {
               filename: file.originalname,
               file_path: fileUrl,
-              qualities: initialQualities,
               mime_type: file.mimetype,
               file_size_bytes: file.size,
               media_owner_type: ownerType,
@@ -203,7 +198,6 @@ export class MediaStorageService {
       url: mediaDoc.file_path,
       file_url: mediaDoc.file_path,
       public_url: mediaDoc.file_path,
-      qualities: initialQualities,
       storage_key: mediaDoc.storage_key,
       mime_type: mediaDoc.mime_type,
       content_type: mediaDoc.content_type,
@@ -264,7 +258,6 @@ export class MediaStorageService {
             $set: {
               filename,
               file_path: streamUrl,
-              qualities: { original: streamUrl },
               mime_type,
               file_size_bytes: incomingSize,
               media_owner_type: ownerType,
@@ -349,7 +342,6 @@ export class MediaStorageService {
         $or: [
           { file_path: { $in: cleanUrls } },
           { storage_key: { $in: cleanUrls } },
-          { 'qualities.original': { $in: cleanUrls } },
         ],
       },
       {
@@ -388,7 +380,6 @@ export class MediaStorageService {
       $or: [
         { file_path: { $in: keysArray } },
         { storage_key: { $in: keysArray } },
-        { 'qualities.original': { $in: keysArray } },
       ],
     });
 
@@ -468,7 +459,7 @@ export class MediaStorageService {
   }
 
   async streamMedia(storageKey: string, req: Request, res: Response) {
-    const cleanKey = extractR2StorageKey(storageKey) || storageKey.replace(/^\/+/, '');
+    const cleanKey = extractR2StorageKey(storageKey);
     if (!cleanKey) {
       return res.status(404).json({ statusCode: 404, message: 'Đường dẫn tệp media không hợp lệ' });
     }

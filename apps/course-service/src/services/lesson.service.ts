@@ -132,11 +132,6 @@ export class LessonService {
 
     for (const lesson of lessons) {
       addKey(lesson.video_url);
-      if (lesson.qualities && typeof lesson.qualities === 'object') {
-        Object.values(lesson.qualities).forEach((val) => {
-          if (typeof val === 'string') addKey(val);
-        });
-      }
     }
 
     for (const q of questions) {
@@ -198,14 +193,12 @@ export class LessonService {
 
     const count = await this.courseLessonModel.countDocuments({ module_id: moduleId });
     const cleanVideoUrl = video_url ? video_url.trim() : undefined;
-    const finalQualities = cleanVideoUrl ? { original: cleanVideoUrl } : undefined;
     const lesson = await this.courseLessonModel.create({
       course_id: courseId,
       module_id: moduleId,
       title,
       lesson_type: cleanVideoUrl ? LessonType.VIDEO : lesson_type,
       video_url: cleanVideoUrl,
-      qualities: finalQualities,
       theory_file_url,
       theory_file_name,
       content_html: content_html,
@@ -274,13 +267,6 @@ export class LessonService {
       const oldVidKey = extractR2StorageKey(lesson.video_url);
       if (oldVidKey) mediaKeys.push(oldVidKey);
 
-      if (lesson.qualities && typeof lesson.qualities === 'object') {
-        Object.values(lesson.qualities).forEach((val) => {
-          const qk = extractR2StorageKey(val as string);
-          if (qk) mediaKeys.push(qk);
-        });
-      }
-
       if (mediaKeys.length > 0) {
         await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, mediaKeys, this.logger);
         this.logger.log(`[Lesson Video Cleanup] Đã xóa video cũ trên R2 khi cập nhật bài học ${lessonId}: ${mediaKeys.join(', ')}`);
@@ -288,10 +274,8 @@ export class LessonService {
     }
 
     let finalVideoUrl = video_url;
-    let finalQualities = lesson.qualities;
     if (video_url !== undefined) {
       finalVideoUrl = video_url ? video_url.trim() : undefined;
-      finalQualities = finalVideoUrl ? { original: finalVideoUrl } : undefined;
     }
 
     const updated = await this.courseLessonModel.findByIdAndUpdate(
@@ -299,7 +283,7 @@ export class LessonService {
       {
         $set: {
           title,
-          ...(finalVideoUrl !== undefined ? { video_url: finalVideoUrl, qualities: finalQualities } : {}),
+          ...(finalVideoUrl !== undefined ? { video_url: finalVideoUrl } : {}),
           ...(theory_file_url !== undefined ? { theory_file_url } : {}),
           ...(theory_file_name !== undefined ? { theory_file_name } : {}),
           content_html,
@@ -332,11 +316,6 @@ export class LessonService {
     };
 
     addKey(lesson.video_url);
-    if (lesson.qualities && typeof lesson.qualities === 'object') {
-      Object.values(lesson.qualities).forEach((val) => {
-        if (typeof val === 'string') addKey(val);
-      });
-    }
 
     for (const q of questions) {
       addKey(q.audio_url);

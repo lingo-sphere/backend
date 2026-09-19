@@ -670,12 +670,6 @@ export class CourseService {
         const vidKey = extractR2StorageKey(les.video_url);
         if (vidKey && !newMediaKeys.has(vidKey)) {
           obsoleteMediaKeys.push(vidKey);
-          if (les.qualities && typeof les.qualities === 'object') {
-            Object.values(les.qualities).forEach((val) => {
-              const qk = extractR2StorageKey(val as string);
-              if (qk && !newMediaKeys.has(qk)) obsoleteMediaKeys.push(qk);
-            });
-          }
         }
       }
 
@@ -888,11 +882,6 @@ export class CourseService {
     for (const lesson of lessons) {
       addKey(lesson.video_url);
       if (lesson.theory_file_url) addKey(lesson.theory_file_url);
-      if (lesson.qualities && typeof lesson.qualities === 'object') {
-        Object.values(lesson.qualities).forEach((val) => {
-          if (typeof val === 'string') addKey(val);
-        });
-      }
     }
 
     for (const q of questions) {

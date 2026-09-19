@@ -40,9 +40,7 @@ export class MediaServiceController {
   }
 
   @Get('stream/*')
-  async streamMedia(@Req() req: Request, @Res() res: Response) {
-    const params = req.params as Record<string, string | undefined>;
-    const storageKey = params['0'] || params['*'] || '';
+  async streamMedia(@Param('0') storageKey: string, @Req() req: Request, @Res() res: Response) {
     return this.mediaServiceService.streamMedia(storageKey, req, res);
   }
 
