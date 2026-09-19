@@ -100,11 +100,7 @@ export class RolesGuard implements CanActivate {
     }
 
     const userRole = (typeof user.role === 'string' ? user.role : '').toUpperCase();
-    if (
-      userRole === 'ADMIN' ||
-      userRole === 'SUPER_ADMIN' ||
-      userRole === 'SUPERADMIN'
-    ) {
+    if (userRole === 'ADMIN') {
       return true;
     }
 

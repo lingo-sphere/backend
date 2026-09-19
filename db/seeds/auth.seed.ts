@@ -902,7 +902,7 @@ export const INIT_ACCOUNTS = [
     email: "admin@lingosphere.local",
     password_plain: "admin123",
     role: ADMIN_ROLE,
-    full_name: "LingoSphere Super Admin",
+    full_name: "LingoSphere Admin",
     phone_number: "0909000001",
     is_verified: true,
     is_active: true,

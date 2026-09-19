@@ -4,9 +4,9 @@ export const INIT_USER_PROFILES = [
   {
     user_id: "usr_admin_001",
     email: "admin@lingosphere.local",
-    full_name: "LingoSphere Super Admin",
+    full_name: "LingoSphere Admin",
     avatar_url: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150",
-    bio: "Tổng quản trị viên hệ sinh thái LingoSphere.",
+    bio: "Quản trị viên hệ sinh thái LingoSphere.",
     role: ADMIN_ROLE,
     is_active: true,
     is_premium: true,

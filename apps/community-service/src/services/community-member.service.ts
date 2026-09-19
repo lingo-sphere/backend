@@ -154,7 +154,7 @@ export class CommunityMemberService {
     const userProfile = await this.fetchUserProfile(dto.user_id);
     if (userProfile) {
       const role = (userProfile.role || '').toUpperCase();
-      const isAllowedRole = role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'INSTRUCTOR' || role === 'TEACHER';
+      const isAllowedRole = role === 'ADMIN' || role === 'INSTRUCTOR' || role === 'TEACHER';
       if (!isAllowedRole) {
         throw new BadRequestException('Chỉ có thể bổ nhiệm tài khoản Quản trị viên hoặc Giáo viên làm phó nhóm');
       }
@@ -208,7 +208,7 @@ export class CommunityMemberService {
 
     const userProfile = await this.fetchUserProfile(userId);
     const role = (userProfile?.role || '').toUpperCase();
-    const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'INSTRUCTOR' || role === 'TEACHER';
+    const isAdmin = role === 'ADMIN' || role === 'INSTRUCTOR' || role === 'TEACHER';
 
     member.role = isAdmin ? 'ADMIN' : 'MEMBER';
     member.badge = isAdmin ? 'ADMIN' : 'LEARNER';

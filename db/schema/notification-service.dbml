@@ -419,7 +419,7 @@ Table reminder_instances {
 Table admin_notifications {
   id varchar [pk]
   admin_id varchar [not null]
-  admin_role varchar [not null, note: 'SUPER_ADMIN, CONTENT_ADMIN, SUPPORT_ADMIN, FINANCE_ADMIN']
+  admin_role varchar [not null, note: 'ADMIN, CONTENT_ADMIN, SUPPORT_ADMIN, FINANCE_ADMIN']
 
   // Category
   category varchar [not null, note: 'USER_REPORT, CONTENT_FLAG, PAYMENT, SYSTEM, SECURITY, ANALYTICS']
