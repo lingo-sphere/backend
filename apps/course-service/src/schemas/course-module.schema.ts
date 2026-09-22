@@ -35,6 +35,9 @@ export class ModuleTestQuestion {
 
   @Prop({ required: false })
   part_number?: number;
+
+  @Prop({ required: false })
+  context_id?: string;
 }
 
 export const ModuleTestQuestionSchema = SchemaFactory.createForClass(ModuleTestQuestion);

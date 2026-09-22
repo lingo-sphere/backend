@@ -159,7 +159,7 @@ export class MediaGatewayController {
   @Post('upload')
   @UseInterceptors(FileInterceptor('file'))
   async uploadMedia(
-    @UploadedFile() file: Express.Multer.File,
+    @UploadedFile() file: any,
     @Body() body: Record<string, unknown>,
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,

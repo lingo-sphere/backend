@@ -1,6 +1,23 @@
 /**
  * @file reading-attempt.schema.ts
- * @description Schema Mongoose định nghĩa kết quả bài đọc hiểu
+ * =============================================================================
+ * SCHEMA: KẾT QUẢ BÀI ĐỌC (Reading Attempt)
+ * =============================================================================
+ *
+ * ENGLISH:
+ *   Stores user's reading attempt for a passage. Contains answers to questions
+ *   linked to PracticeItem (unified question). AI evaluates and provides feedback.
+ *
+ * VIETNAMESE:
+ *   Lưu kết quả bài đọc của user cho một passage. Chứa câu trả lời cho các câu hỏi
+ *   liên kết đến PracticeItem (câu hỏi thống nhất). AI đánh giá và phản hồi.
+ *
+ * LINKED TABLES / BẢNG LIÊN KẾT:
+ *   - reading_passages (qua passage_id) - bài đọc
+ *   - practice_items (qua answers[].question_id) - câu hỏi (PracticeItem MỚI)
+ *   - practice_sessions (qua session_id) - phiên làm bài (tùy chọn)
+ *
+ * =============================================================================
  */
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
@@ -10,14 +27,16 @@ import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 export type ReadingAttemptDocument = ReadingAttempt & Document;
 export type ReadingAttemptModel = SoftDeleteModel<ReadingAttemptDocument>;
 
+// Answer cho từng câu hỏi - link đến PracticeItem
 export interface ReadingAnswer {
-  question_id: string;
+  question_id: string;  // PracticeItem ID (MỚI - trước đây là ReadingQuestion ID)
   user_answer: string;
   correct_answer: string;
   is_correct: boolean;
   time_spent_seconds: number;
 }
 
+// Điểm theo kỹ năng đọc
 export interface ReadingSkillScores {
   main_idea?: { correct: number; total: number };
   detail?: { correct: number; total: number };
@@ -29,6 +48,7 @@ export interface ReadingSkillScores {
   attitude?: { correct: number; total: number };
 }
 
+// Phản hồi AI
 export interface ReadingAiFeedback {
   strengths: string[];
   weaknesses: string[];
@@ -37,8 +57,8 @@ export interface ReadingAiFeedback {
   overall_feedback?: string;
 }
 
+// Snapshot phân loại
 export interface ReadingClassificationSnapshot {
-  context_path: string[];
   context_id?: string;
   cefr_level?: string;
   passage_difficulty?: string;
@@ -49,6 +69,9 @@ export interface ReadingClassificationSnapshot {
   timestamps: { createdAt: 'created_at', updatedAt: false },
 })
 export class ReadingAttempt {
+  // ==========================================================================
+  // EN: Core references / VI: Liên kết cơ bản
+  // ==========================================================================
   @Prop({ required: true, index: true })
   user_id: string;
 
@@ -61,12 +84,21 @@ export class ReadingAttempt {
   @Prop({ required: true, default: 'READING' })
   domain: string;
 
+  // ==========================================================================
+  // EN: Answers / VI: Câu trả lời
+  // ==========================================================================
   @Prop({ type: [Object], default: [] })
   answers: ReadingAnswer[];
 
+  // ==========================================================================
+  // EN: Skill scores / VI: Điểm theo kỹ năng
+  // ==========================================================================
   @Prop({ type: Object, default: {} })
   skill_scores: ReadingSkillScores;
 
+  // ==========================================================================
+  // EN: Results / VI: Kết quả
+  // ==========================================================================
   @Prop({ default: 0 })
   total_questions: number;
 
@@ -79,21 +111,36 @@ export class ReadingAttempt {
   @Prop({ default: 0 })
   time_spent_seconds: number;
 
+  // ==========================================================================
+  // EN: AI Feedback / VI: Phản hồi AI
+  // ==========================================================================
   @Prop({ type: Object, default: {} })
   ai_feedback: ReadingAiFeedback;
 
+  // ==========================================================================
+  // EN: Classification / VI: Phân loại
+  // ==========================================================================
   @Prop({ type: Object, default: null })
   classification_snapshot: ReadingClassificationSnapshot | null;
 
+  // ==========================================================================
+  // EN: Timing / VI: Thời gian
+  // ==========================================================================
   @Prop({ required: false })
   started_at?: Date;
 
   @Prop({ required: false })
   completed_at?: Date;
 
+  // ==========================================================================
+  // EN: Status / VI: Trạng thái
+  // ==========================================================================
   @Prop({ required: true, default: 'COMPLETED', index: true })
   status: string;
 
+  // ==========================================================================
+  // EN: Soft delete / VI: Xóa mềm
+  // ==========================================================================
   @Prop({ default: false })
   isDeleted?: boolean;
 }
@@ -101,6 +148,7 @@ export class ReadingAttempt {
 export const ReadingAttemptSchema = SchemaFactory.createForClass(ReadingAttempt);
 ReadingAttemptSchema.plugin(softDeletePlugin);
 
+// Indexes
 ReadingAttemptSchema.index({ user_id: 1, passage_id: 1 });
 ReadingAttemptSchema.index({ user_id: 1, completed_at: -1 });
 ReadingAttemptSchema.index({ passage_id: 1, status: 1 });

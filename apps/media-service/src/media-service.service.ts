@@ -10,6 +10,7 @@ import { MediaStorageService } from '@apps/media-service/src/services/media-stor
 import { MediaQuotaService } from '@apps/media-service/src/services/media-quota.service';
 import { MediaPronunciationService } from '@apps/media-service/src/services/media-pronunciation.service';
 import { MediaCollectionService } from '@apps/media-service/src/services/media-collection.service';
+import { PracticeAudioService } from '@apps/media-service/src/services/practice-audio.service';
 
 @Injectable()
 export class MediaServiceService implements OnApplicationBootstrap {
@@ -20,6 +21,7 @@ export class MediaServiceService implements OnApplicationBootstrap {
     private readonly mediaQuotaService: MediaQuotaService,
     private readonly mediaPronunciationService: MediaPronunciationService,
     private readonly mediaCollectionService: MediaCollectionService,
+    private readonly practiceAudioService: PracticeAudioService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -34,7 +36,7 @@ export class MediaServiceService implements OnApplicationBootstrap {
     return 'Media Service is running!';
   }
 
-  async uploadFile(file: Express.Multer.File, userId?: string, dto?: UploadMediaDto, userRole?: string) {
+  async uploadFile(file: any, userId?: string, dto?: UploadMediaDto, userRole?: string) {
     return this.mediaStorageService.uploadFile(file, userId, dto, userRole);
   }
 
@@ -101,5 +103,12 @@ export class MediaServiceService implements OnApplicationBootstrap {
 
   async getUserQuota(userId: string) {
     return this.mediaQuotaService.getUserQuota(userId);
+  }
+
+  /**
+   * Generate TTS audio for practice listening exercises
+   */
+  async generatePracticeAudio(text: string) {
+    return this.practiceAudioService.generateAndUploadAudio(text);
   }
 }

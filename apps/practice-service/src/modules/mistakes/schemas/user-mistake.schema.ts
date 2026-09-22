@@ -17,10 +17,14 @@ export interface MistakeClassificationSnapshot {
   context_path: string[];
   context_id?: string;
   grammar_knowledge_id?: string;
+  // NOTE: grammar_structure có thể là duplicate với GrammarKnowledge.structure_pattern
+  // Chỉ giữ nếu cần override question-specific
   grammar_structure?: string;
   cefr_level?: string;
-  passage_id?: string;
-  exercise_id?: string;
+  // Domain-specific references
+  passage_id?: string;               // READING
+  listening_exercise_id?: string;   // LISTENING
+  exercise_id?: string;             // Legacy
 }
 
 export interface MistakeOption {

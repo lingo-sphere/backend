@@ -2,6 +2,7 @@
 // Phuc vu: Quiz, Practice, SRS, Reading, Listening, Speaking, Writing, Pronunciation, Taxonomy, Mistakes
 // ARCHITECTURE: Tất cả skill exercises trong Practice Service
 //               KHÔNG có TOEIC data (chuyển sang Exam Service)
+// SYNC: Cập nhật để khớp với Schema files - Practice Service V2
 
 Project Practice_Service_DB {
   database_type: 'MongoDB'
@@ -13,9 +14,14 @@ Project Practice_Service_DB {
 
 Table practice_questions {
   id varchar [pk]
-  set_id varchar
-  question_type varchar [not null, note: 'MULTIPLE_CHOICE, TRUE_FALSE, FILL_BLANK, MATCHING, ORDERING']
-  domain varchar [not null]
+  domain varchar [not null, note: 'GRAMMAR, READING, LISTENING, SPEAKING, WRITING, PRONUNCIATION']
+  question_type varchar [not null, note: 'MULTIPLE_CHOICE, TRUE_FALSE, FILL_BLANK, MATCHING, ORDERING, SHORT_ANSWER, SPEAKING_RECORDING, WRITING_TEXT']
+  exercise_type varchar
+  context_id varchar
+  grammar_knowledge_id varchar
+  grammar_structure varchar
+  vocabulary_ids array
+  phonetics_knowledge_id varchar
   question_text_en text [not null]
   question_text_vi text
   instruction_en text
@@ -23,18 +29,17 @@ Table practice_questions {
   media_id varchar
   media_type varchar
   question_data json
-  difficulty_level varchar
-  cefr_level varchar
+  passage_id varchar
+  listening_exercise_id varchar
+  speaking_exercise_id varchar
+  writing_exercise_id varchar
+  difficulty_level varchar [default: 'MEDIUM']
+  cefr_level varchar [default: 'B1']
   total_attempts int [default: 0]
   correct_count int [default: 0]
   avg_time_seconds float
-  difficulty_rating float
-  status varchar [default: 'DRAFT']
-  source_info varchar
+  status varchar [default: 'PUBLISHED']
   creator_id varchar
-  updated_by varchar
-  reviewed_by varchar
-  reviewed_at timestamp
   created_at timestamp
   updated_at timestamp
   isDeleted boolean [default: false]
@@ -44,20 +49,25 @@ Table practice_questions {
 Table practice_sessions {
   id varchar [pk]
   user_id varchar [not null]
-  session_type varchar [not null]
-  domain varchar [not null]
-  source varchar
-  source_id varchar
-  started_at timestamp [not null]
-  ended_at timestamp
-  duration_seconds int
+  practice_mode varchar [not null, default: 'RANDOM', note: 'RANDOM, CONTEXT, MISTAKE_REVIEW, PATH, COURSE']
+  domain varchar [not null, default: 'GRAMMAR']
+  exercise_type varchar
+  context_id varchar
+  grammar_knowledge_id varchar
+  cefr_level varchar
+  deck_id varchar
+  question_ids array
   total_questions int [default: 0]
-  correct_count int [default: 0]
+  answered_questions int [default: 0]
+  correct_answers int [default: 0]
   score_percent float
-  device_type varchar
-  platform varchar
-  status varchar [not null]
+  time_spent_seconds int [default: 0]
+  xp_earned int [default: 0]
+  started_at timestamp
+  completed_at timestamp
+  status varchar [not null, default: 'IN_PROGRESS', note: 'IN_PROGRESS, COMPLETED, ABANDONED']
   created_at timestamp
+  updated_at timestamp
   isDeleted boolean [default: false]
   deletedAt timestamp
 }
@@ -67,17 +77,21 @@ Table practice_attempts {
   user_id varchar [not null]
   session_id varchar
   question_id varchar [not null]
-  practice_set_id varchar
   user_answer text [not null]
+  correct_answer varchar [not null]
   is_correct boolean [not null]
-  question_order int
-  time_spent_seconds int
+  classification_snapshot json
+  question_order int [default: 1]
+  time_spent_seconds int [default: 0]
   attempt_number int [default: 1]
   hints_used int [default: 0]
   was_skipped boolean [default: false]
+  confidence_level int [default: 3]
   ai_feedback json
-  confidence_level int
-  domain varchar [not null]
+  source_type varchar
+  source_id varchar
+  source_question_id varchar
+  domain varchar [not null, default: 'GRAMMAR']
   created_at timestamp
   isDeleted boolean [default: false]
   deletedAt timestamp
@@ -97,16 +111,16 @@ Table reading_passages {
   source_url varchar
   author varchar
   published_date timestamp
+  word_count int
+  estimated_reading_time_minutes int [default: 5]
   context_id varchar
-  context_path array
   difficulty_level varchar [default: 'MEDIUM']
   cefr_level varchar [default: 'B1']
   tags array
-  word_count int
-  estimated_reading_time_minutes int
   media_id varchar
   media_type varchar
   total_attempts int [default: 0]
+  avg_score float
   creator_id varchar
   status varchar [default: 'PUBLISHED']
   created_at timestamp
@@ -137,7 +151,6 @@ Table reading_questions {
   grammar_knowledge_id varchar
   vocabulary_ids array
   context_id varchar
-  context_path array
   difficulty_level varchar [default: 'MEDIUM']
   cefr_level varchar [default: 'B1']
   total_attempts int [default: 0]
@@ -156,15 +169,16 @@ Table reading_attempts {
   user_id varchar [not null]
   passage_id varchar [not null]
   session_id varchar
-  domain varchar [not null]
+  domain varchar [not null, default: 'READING']
   answers array
   skill_scores json
   total_questions int [default: 0]
   correct_count int [default: 0]
   score_percent float
   time_spent_seconds int [default: 0]
+  ai_feedback json
   classification_snapshot json
-  status varchar [not null]
+  status varchar [not null, default: 'COMPLETED']
   started_at timestamp
   completed_at timestamp
   created_at timestamp
@@ -182,25 +196,27 @@ Table listening_exercises {
   title_vi varchar
   description text
   description_vi text
-  domain varchar [not null, note: 'LISTENING']
-  toeic_part int
-  media_id varchar [not null]
-  media_type varchar [not null]
-  duration_seconds float
-  transcript text
-  settings json
-  topic_id varchar
-  difficulty_level varchar
-  cefr_level varchar
+  domain varchar [not null, default: 'LISTENING']
+  exercise_type varchar
+  audio_url varchar
+  audio_type varchar [default: 'AUDIO']
+  transcript_text text
+  context_id varchar
+  cefr_level varchar [default: 'B1']
+  difficulty_level varchar [default: 'MEDIUM']
+  target_phonemes array
+  total_duration_seconds int [default: 0]
+  instructions array
+  rubric json
+  tags array
   target_lexical_item_ids array
+  target_grammar_knowledge_ids array
+  target_phonetics_knowledge_ids array
+  settings json
   total_attempts int [default: 0]
   avg_score float
-  avg_listening_score float
-  status varchar [default: 'DRAFT']
-  source_info varchar
   creator_id varchar
-  reviewed_by varchar
-  reviewed_at timestamp
+  status varchar [default: 'PUBLISHED']
   created_at timestamp
   updated_at timestamp
   isDeleted boolean [default: false]
@@ -215,9 +231,8 @@ Table transcript_segments {
   end_time float [not null]
   text_en text [not null]
   text_vi text
-  speaker varchar
-  sentence_start_time float
-  sentence_end_time float
+  speaker varchar [default: 'SPEAKER_A']
+  words array
   lexical_item_ids array
   is_punctuation_only boolean [default: false]
   created_at timestamp
@@ -229,14 +244,14 @@ Table transcript_segments {
 Table blank_configurations {
   id varchar [pk]
   exercise_id varchar [not null]
-  config_type varchar [not null]
-  blank_mode varchar [not null]
-  default_difficulty varchar
+  config_type varchar [not null, default: 'DICTATION']
+  blank_mode varchar [not null, default: 'WORD']
+  default_difficulty varchar [default: 'MEDIUM']
   easy_config json
   medium_config json
   hard_config json
   full_sentence_config json
-  blanks json [not null]
+  blanks json
   hint_config json
   adaptive_rules json
   is_active boolean [default: true]
@@ -249,16 +264,18 @@ Table blank_configurations {
 
 Table blank_definitions {
   id varchar [pk]
-  config_id varchar [not null]
+  exercise_id varchar [not null]
   segment_id varchar [not null]
   blank_index int [not null]
-  blank_type varchar [not null]
+  blank_type varchar [not null, default: 'WORD']
   word_start int
   word_end int
   correct_answer varchar [not null]
   alternative_answers array
   lexical_item_id varchar
   grammar_point_id varchar
+  grammar_knowledge_id varchar
+  phonetics_knowledge_id varchar
   difficulty_weight int [default: 1]
   hint_level_1 json
   hint_level_2 json
@@ -273,23 +290,20 @@ Table listening_attempts {
   id varchar [pk]
   user_id varchar [not null]
   exercise_id varchar [not null]
-  config_id varchar
   session_id varchar
-  current_difficulty varchar
-  total_questions int [default: 0]
+  mode varchar
   total_correct int [default: 0]
   total_incorrect int [default: 0]
   total_skipped int [default: 0]
   score_percent float
   total_time_seconds int
   total_replays int
-  audio_skips int [default: 0]
-  answers json [not null]
+  answers json
   full_sentence_answers json
   ai_analysis json
   vocabulary_results json
-  domain varchar [not null]
-  status varchar [not null, default: 'IN_PROGRESS']
+  domain varchar [not null, default: 'LISTENING']
+  status varchar [not null, default: 'COMPLETED']
   started_at timestamp
   completed_at timestamp
   created_at timestamp
@@ -331,9 +345,9 @@ Table speaking_exercises {
   title_vi varchar
   description text
   description_vi text
-  domain varchar [not null, note: 'SPEAKING']
-  toeic_part int
-  exercise_type varchar [not null]
+  domain varchar [not null, default: 'SPEAKING']
+  exercise_type varchar [not null, note: 'READ_ALOUD, REPEAT_AFTER_AUDIO, SHADOW_SPEAKING, DESCRIBE_PICTURE, ANSWER_QUESTION, etc.']
+  context_id varchar
   prompt_text_en text
   prompt_text_vi text
   prompt_media_id varchar
@@ -348,10 +362,12 @@ Table speaking_exercises {
   rubric json
   max_score int [default: 5]
   preparation_time_seconds int [default: 30]
-  response_time_seconds int
-  difficulty_level varchar
-  cefr_level varchar
+  response_time_seconds int [default: 45]
+  difficulty_level varchar [default: 'MEDIUM']
+  cefr_level varchar [default: 'B1']
   estimated_minutes int
+  total_attempts int [default: 0]
+  avg_score float
   creator_id varchar
   status varchar [default: 'PUBLISHED']
   created_at timestamp
@@ -365,20 +381,26 @@ Table speaking_attempts {
   user_id varchar [not null]
   exercise_id varchar [not null]
   session_id varchar
+  exercise_type varchar
+  context_id varchar
   recording_media_id varchar
   recording_duration_seconds float
   transcription text
   transcription_confidence float
-  pronunciation_score float
-  fluency_score float
-  grammar_score float
-  vocabulary_score float
-  overall_score float
-  preparation_time_seconds int
-  speaking_time_seconds int
+  ai_evaluation json
+  pronunciation_score float [default: 0]
+  fluency_score float [default: 0]
+  grammar_score float [default: 0]
+  vocabulary_score float [default: 0]
+  coherence_score float [default: 0]
+  content_score float [default: 0]
+  overall_score float [default: 0]
+  preparation_time_seconds int [default: 0]
+  speaking_time_seconds int [default: 0]
   attempt_number int [default: 1]
-  is_best_attempt boolean [default: false]
-  domain varchar [not null]
+  is_best_attempt boolean [default: true]
+  classification_snapshot json
+  domain varchar [not null, default: 'SPEAKING']
   status varchar [not null, default: 'COMPLETED']
   completed_at timestamp
   created_at timestamp
@@ -396,26 +418,30 @@ Table writing_exercises {
   title_vi varchar
   description text
   description_vi text
-  domain varchar [not null, note: 'WRITING']
-  toeic_part int
-  exercise_type varchar [not null]
-  writing_level varchar [not null]
-  prompt_en text
-  prompt_vi text
-  instructions text
-  reference_media_id varchar
-  target_lexical_item_ids array
-  target_grammar_knowledge_ids array
-  expected_answer text
+  domain varchar [not null, default: 'WRITING']
+  exercise_type varchar [not null, note: 'WORD_REORDERING, SENTENCE_COMPLETION, SENTENCE_REWRITING, PARAGRAPH_WRITING, etc.']
+  context_id varchar
+  grammar_knowledge_id varchar
+  instruction_en text
+  instruction_vi text
+  prompt_text text
+  prompt_text_vi text
+  prompt_image_id varchar
+  source_text text
+  source_text_vi text
+  word_pool array
+  word_pool_instruction text
+  reference_answer text
   alternative_answers array
   keywords array
-  optional_keywords array
+  target_grammar_structures array
   rubric json
-  min_words int
-  max_words int
-  difficulty_level varchar
-  cefr_level varchar
-  estimated_minutes int
+  min_words int [default: 0]
+  max_words int [default: 0]
+  difficulty_level varchar [default: 'MEDIUM']
+  cefr_level varchar [default: 'B1']
+  total_attempts int [default: 0]
+  avg_score float
   creator_id varchar
   status varchar [default: 'PUBLISHED']
   created_at timestamp
@@ -429,27 +455,28 @@ Table writing_submissions {
   user_id varchar [not null]
   exercise_id varchar [not null]
   session_id varchar
+  exercise_type varchar
+  context_id varchar
+  classification_snapshot json
   content text [not null]
   word_count int
   version_number int [default: 1]
-  drafts array
   is_draft boolean [default: false]
   ai_evaluation json
-  overall_score float
-  task_achievement_score float
-  coherence_score float
-  lexical_resource_score float
-  grammatical_accuracy_score float
+  overall_score float [default: 0]
+  task_achievement_score float [default: 0]
+  coherence_score float [default: 0]
+  lexical_resource_score float [default: 0]
+  grammatical_accuracy_score float [default: 0]
   keywords_included array
   keywords_missing array
-  keyword_score float
+  keyword_score float [default: 0]
   is_correct boolean
   correct_answer text
-  writing_time_seconds int
-  time_score float
+  writing_time_seconds int [default: 0]
   estimated_cefr varchar
-  domain varchar [not null]
-  status varchar [not null, default: 'IN_PROGRESS']
+  domain varchar [not null, default: 'WRITING']
+  status varchar [not null, default: 'COMPLETED']
   submitted_at timestamp
   created_at timestamp
   isDeleted boolean [default: false]
@@ -458,7 +485,7 @@ Table writing_submissions {
 
 Table writing_ai_evaluations {
   id varchar [pk]
-  submission_id varchar [not null]
+  submission_id varchar [not null, unique]
   overall_feedback text
   overall_strengths text
   overall_weaknesses text
@@ -471,14 +498,9 @@ Table writing_ai_evaluations {
   errors json
   vocabulary_analysis json
   grammar_analysis json
-  sentence_analysis json
   suggested_version text
   improvement_tips array
-  alternative_phrases array
-  paraphrase_analysis json
-  ai_model varchar
-  ai_version varchar
-  processing_time_ms int
+  ai_model varchar [default: 'GPT-4o']
   created_at timestamp
   isDeleted boolean [default: false]
   deletedAt timestamp
@@ -492,8 +514,8 @@ Table pronunciation_exercises {
   id varchar [pk]
   title varchar [not null]
   title_vi varchar
-  domain varchar [not null, note: 'PRONUNCIATION']
-  exercise_type varchar [not null]
+  domain varchar [not null, default: 'PRONUNCIATION']
+  exercise_type varchar [not null, note: 'PHONEME_LISTEN, MINIMAL_PAIR_LISTEN, WORD_RECORD, SENTENCE_RECORD, etc.']
   prompt_text text
   prompt_text_vi text
   instruction text
@@ -512,12 +534,13 @@ Table pronunciation_exercises {
   lexical_item_id varchar
   phonetics_knowledge_id varchar
   context_id varchar
-  context_path array
-  difficulty_level varchar
-  cefr_level varchar
+  difficulty_level varchar [default: 'MEDIUM']
+  cefr_level varchar [default: 'B1']
   rubric json
   target_sentence text
   target_sentence_vi text
+  total_attempts int [default: 0]
+  avg_score float
   creator_id varchar
   status varchar [default: 'PUBLISHED']
   created_at timestamp
@@ -531,19 +554,32 @@ Table pronunciation_attempts {
   user_id varchar [not null]
   exercise_id varchar [not null]
   session_id varchar
-  audio_media_id varchar
-  duration_seconds float
-  transcription text
-  pronunciation_score float
-  fluency_score float
-  accuracy_score float
-  completeness_score float
-  overall_score float
-  feedback json
-  ai_analysis json
-  is_correct boolean
-  domain varchar [not null]
-  status varchar [not null, default: 'COMPLETED']
+  domain varchar [not null, default: 'PRONUNCIATION']
+  recording_media_id varchar
+  recording_duration_seconds float
+  user_transcription text
+  transcription_confidence float
+  ai_evaluation json
+  pronunciation_score float [default: 0]
+  rhythm_score float [default: 0]
+  intonation_score float [default: 0]
+  clarity_score float [default: 0]
+  overall_score float [default: 0]
+  target_ipa varchar
+  ipa_accuracy_percentage float
+  target_stress varchar
+  stress_accuracy_percentage float
+  user_guess varchar
+  is_transcription_correct boolean
+  user_selected_option varchar
+  is_minimal_pair_correct boolean
+  preparation_time_seconds int [default: 0]
+  recording_time_seconds int [default: 0]
+  attempt_number int [default: 1]
+  is_best_attempt boolean [default: true]
+  classification_snapshot json
+  status varchar [not null, default: 'IN_PROGRESS', note: 'IN_PROGRESS, COMPLETED, SKIPPED']
+  started_at timestamp
   completed_at timestamp
   created_at timestamp
   isDeleted boolean [default: false]
@@ -557,11 +593,10 @@ Table pronunciation_attempts {
 Table spaced_repetition_schedule {
   id varchar [pk]
   user_id varchar [not null]
-  content_type varchar [not null]
+  content_type varchar [not null, note: 'VOCABULARY, GRAMMAR, IPA, QUESTION, MISTAKE']
   content_id varchar [not null]
   deck_id varchar
   context_id varchar
-  context_path array
   grammar_knowledge_id varchar
   phonetics_knowledge_id varchar
   vocabulary_id varchar
@@ -569,17 +604,18 @@ Table spaced_repetition_schedule {
   mistake_id varchar
   meaning_index int [default: 0]
   due_at timestamp [not null]
-  due_type varchar [not null]
+  due_type varchar [not null, note: 'NEW, LEARNING, REVIEW, RELEARNING']
   interval_days int [default: 1]
   repetitions int [default: 0]
   ease_factor float [default: 2.5]
   lapses int [default: 0]
   last_interval_days int
   priority int [default: 0]
+  estimated_minutes int [default: 1]
   total_reviews int [default: 0]
   correct_reviews int [default: 0]
   classification_snapshot json
-  status varchar [default: 'PENDING']
+  status varchar [default: 'PENDING', note: 'PENDING, COMPLETED, CANCELLED']
   completed_at timestamp
   created_at timestamp
   updated_at timestamp
@@ -616,7 +652,7 @@ Table grammar_knowledge {
   code varchar [not null, unique]
   name_en varchar [not null]
   name_vi varchar
-  category varchar [not null]
+  category varchar [not null, note: 'WORD_CLASSES, SENTENCE_STRUCTURE, TENSES, VERB_FORMS, MODAL_VERBS, CONDITIONALS, etc.']
   parent_id varchar
   parent_code varchar
   level int [default: 0]
@@ -641,7 +677,7 @@ Table phonetics_knowledge {
   code varchar [not null, unique]
   name_en varchar [not null]
   name_vi varchar
-  category varchar [not null]
+  category varchar [not null, note: 'VOWEL_SYMBOLS, CONSONANT_SYMBOLS, STRESS_PATTERNS, MINIMAL_PAIRS, etc.']
   sub_category varchar
   parent_id varchar
   parent_code varchar
@@ -671,6 +707,37 @@ Table phonetics_knowledge {
 }
 
 // ============================================================
+// PRACTICE CONTEXT PATH TABLE
+// ============================================================
+
+Table practice_context_paths {
+  id varchar [pk]
+  name varchar [not null]
+  name_vi varchar
+  description text
+  description_vi text
+  steps array
+  total_steps int [default: 0]
+  estimated_minutes int [default: 0]
+  cefr_level varchar
+  target_level varchar [default: 'B1']
+  entry_context_id varchar
+  path_type varchar [default: 'CONTEXT_BASED']
+  usage_count int [default: 0]
+  completion_count int [default: 0]
+  avg_score float
+  avg_completion_time_days int [default: 0]
+  status varchar [default: 'PUBLISHED']
+  is_featured boolean [default: false]
+  is_premium boolean [default: false]
+  creator_id varchar
+  created_at timestamp
+  updated_at timestamp
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+}
+
+// ============================================================
 // MISTAKES TABLE
 // ============================================================
 
@@ -678,9 +745,9 @@ Table user_mistakes {
   id varchar [pk]
   user_id varchar [not null]
   question_id varchar [not null]
-  source_type varchar
+  source_type varchar [note: 'COURSE_LESSON_QUIZ, COURSE_CHAPTER_TEST, COURSE_FINAL_TEST, EXAM, PRACTICE_SET']
   source_id varchar
-  source_title varchar
+  source_title varchar [default: 'Bài kiểm tra']
   question_text text
   question_text_vi text
   options array
@@ -690,10 +757,10 @@ Table user_mistakes {
   explanation_vi text
   classification_snapshot json
   topic_tags array
-  topic_name_vi varchar
-  difficulty_level varchar
+  topic_name_vi varchar [default: 'Ngữ pháp chung']
+  difficulty_level varchar [default: 'INTERMEDIATE']
   cefr_level varchar
-  status varchar [default: 'NEED_PRACTICE']
+  srs_schedule_id varchar
   consecutive_correct int [default: 0]
   best_streak int [default: 0]
   total_practice_attempts int [default: 0]
@@ -702,6 +769,7 @@ Table user_mistakes {
   first_mistake_at timestamp
   last_reviewed_at timestamp
   next_due_at timestamp
+  status varchar [default: 'NEED_PRACTICE', note: 'NEED_PRACTICE, PRACTICING, MASTERED']
   created_at timestamp
   updated_at timestamp
   isDeleted boolean [default: false]
@@ -719,18 +787,23 @@ Table user_practice_profile {
   total_time_minutes int [default: 0]
   total_questions_attempted int [default: 0]
   overall_accuracy float [default: 0]
-  skills json
+  domain_skills json
   estimated_cefr varchar
-  cefr_confidence float
+  cefr_by_domain json
   strengths array
   weaknesses array
+  grammar_weaknesses array
+  context_weaknesses array
   topic_performance json
+  exercise_type_performance json
   vocabulary_stats json
-  toeic_profile json
-  last_activity_date date
-  last_updated timestamp
+  streak_info json
+  context_practice_summary array
+  recent_activities array
+  last_activity_date varchar
+  last_practice_date varchar
   created_at timestamp
-  updated_at timestamp
+  last_updated timestamp
   isDeleted boolean [default: false]
   deletedAt timestamp
 }
@@ -738,19 +811,16 @@ Table user_practice_profile {
 Table user_daily_journals {
   id varchar [pk]
   user_id varchar [not null]
-  date date [not null]
+  date varchar [not null, note: 'Date string YYYY-MM-DD']
   theme varchar
-  theme_vi text
+  theme_vi varchar
   content text
   word_count int
-  ai_feedback text
-  ai_suggestions array
-  xp_earned int [default: 0]
-  practice_minutes int
-  mood varchar
-  tags array
-  status varchar [default: 'SUBMITTED']
-  submitted_at timestamp
+  writing_time_seconds int [default: 0]
+  overall_score float [default: 8.0]
+  ai_feedback json
+  is_streak_counted boolean [default: false]
+  status varchar [default: 'COMPLETED']
   created_at timestamp
   updated_at timestamp
   isDeleted boolean [default: false]
@@ -759,37 +829,16 @@ Table user_daily_journals {
 
 Table user_generated_content {
   id varchar [pk]
+  content_type varchar [not null, default: 'PRACTICE_SET']
   user_id varchar [not null]
-  content_type varchar [not null]
-  title varchar
-  content text
-  metadata json
-  status varchar [not null, default: 'DRAFT']
-  is_public boolean [default: false]
-  likes_count int [default: 0]
-  comments_count int [default: 0]
-  views_count int [default: 0]
-  creator_id varchar
-  reviewed_by varchar
-  reviewed_at timestamp
-  rejection_reason varchar
+  content_data json [not null]
+  status varchar [default: 'APPROVED']
+  is_public boolean [default: true]
+  views int [default: 0]
+  saves int [default: 0]
+  quality_score float
   created_at timestamp
   updated_at timestamp
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-}
-
-// ============================================================
-// PRACTICE CONTEXT PATH (helper table)
-// ============================================================
-
-Table practice_context_paths {
-  id varchar [pk]
-  entity_type varchar [not null]
-  entity_id varchar [not null]
-  context_id varchar [not null]
-  path_string varchar
-  created_at timestamp
   isDeleted boolean [default: false]
   deletedAt timestamp
 }

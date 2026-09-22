@@ -103,6 +103,14 @@ export class PracticeGatewayController {
   }
 
   @Public()
+  @ResponseMessage('Lấy danh sách practice items cho bài nghe')
+  @Get('listening/practice-items')
+  async getAllListeningPracticeItems(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/practice-items${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
   @ResponseMessage('Lấy chi tiết bài nghe luyện tập thành công')
   @Get('listening/exercises/:id')
   async getListeningExerciseById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
@@ -120,6 +128,54 @@ export class PracticeGatewayController {
   @Post('listening/dictation/submit')
   async submitListeningDictation(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/dictation/submit/${user.user_id}`, body, headers);
+  }
+
+  // ============================================================================
+  // LISTENING SESSION (Part 1 với 6 câu)
+  // ============================================================================
+  @Public()
+  @ResponseMessage('Tạo phiên luyện nghe thành công')
+  @Post('listening/sessions')
+  async createListeningSession(@Body() body: Record<string, unknown>, @Query('userId') queryUserId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const effectiveUserId = user?.user_id || (body?.user_id as string) || (body?.userId as string) || queryUserId || '';
+    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/sessions${userIdQuery}`, body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy phiên luyện nghe thành công')
+  @Get('listening/sessions/:sessionId')
+  async getListeningSession(@Param('sessionId') sessionId: string, @Query('userId') queryUserId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const effectiveUserId = user?.user_id || queryUserId || '';
+    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/sessions/${sessionId}${userIdQuery}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Nộp câu trả lời nghe thành công')
+  @Post('listening/sessions/answer')
+  async submitListeningAnswer(@Body() body: Record<string, unknown>, @Query('userId') queryUserId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const effectiveUserId = user?.user_id || (body?.user_id as string) || (body?.userId as string) || queryUserId || '';
+    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/sessions/answer${userIdQuery}`, body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Nộp phiên luyện nghe thành công')
+  @Post('listening/sessions/submit')
+  async submitListeningSession(@Body() body: Record<string, unknown>, @Query('userId') queryUserId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const effectiveUserId = user?.user_id || (body?.user_id as string) || (body?.userId as string) || queryUserId || '';
+    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/sessions/submit${userIdQuery}`, body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy kết quả phiên luyện nghe thành công')
+  @Get('listening/sessions/:sessionId/result')
+  async getListeningSessionResult(@Param('sessionId') sessionId: string, @Query('userId') queryUserId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const effectiveUserId = user?.user_id || queryUserId || '';
+    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/sessions/${sessionId}/result${userIdQuery}`, undefined, headers);
   }
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
@@ -251,5 +307,38 @@ export class PracticeGatewayController {
     @Headers() headers: IncomingHttpHeaders,
   ) {
     return this.apiGatewayService.forwardRequest('practice', 'DELETE', `/practice/mistakes/${user.user_id}/${mistakeId}`, undefined, headers);
+  }
+
+  // ============================================================================
+  // CONTEXT (Taxonomy)
+  // ============================================================================
+  @Public()
+  @ResponseMessage('Lấy danh sách context thành công')
+  @Get('contexts')
+  async getContexts(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/contexts${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Tìm kiếm context thành công')
+  @Get('contexts/search')
+  async searchContexts(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/contexts/search${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy thống kê context listening thành công')
+  @Get('contexts/listening-stats')
+  async getListeningContextStats(@Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', '/practice/contexts/listening-stats', undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy chi tiết context thành công')
+  @Get('contexts/:id')
+  async getContextById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/contexts/${id}`, undefined, headers);
   }
 }

@@ -4,15 +4,15 @@
  */
 
 import { Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
 import { SrsService } from './modules/srs/services/srs.service';
 import { ListeningPracticeService } from './modules/core/services/listening-practice.service';
 import { SpeakingPracticeService } from './modules/core/services/speaking-practice.service';
 import { WritingPracticeService } from './modules/core/services/writing-practice.service';
-import { DailyJournalService } from './modules/core/services/daily-journal.service';
+import { UserPracticeProfile, UserPracticeProfileModel } from './modules/core/schemas/user-practice-profile.schema';
 import { CreateListeningExerciseDto, CreateTranscriptSegmentDto, SubmitListeningDictationDto } from './modules/core/dto/listening-exercise.dto';
 import { CreateSpeakingExerciseDto, SubmitSpeakingAttemptDto } from './modules/core/dto/speaking-exercise.dto';
 import { CreateWritingExerciseDto, SubmitWritingSubmissionDto } from './modules/core/dto/writing-exercise.dto';
-import { SubmitDailyJournalDto } from './modules/core/dto/daily-journal.dto';
 import { CreateSrsItemDto, SubmitSrsReviewDto } from './modules/srs/dto/spaced-repetition.dto';
 
 @Injectable()
@@ -22,7 +22,7 @@ export class PracticeServiceService {
     private readonly listeningService: ListeningPracticeService,
     private readonly speakingService: SpeakingPracticeService,
     private readonly writingService: WritingPracticeService,
-    private readonly journalService: DailyJournalService,
+    @InjectModel(UserPracticeProfile.name) private readonly profileModel: UserPracticeProfileModel,
   ) { }
 
   getHello(): string {
@@ -106,21 +106,23 @@ export class PracticeServiceService {
   }
 
   // ============================================================================
-  // Daily Journal Methods
+  // User Practice Profile
   // ============================================================================
-  async getDailyJournalPrompt() {
-    return this.journalService.getDailyJournalPrompt();
-  }
-
-  async submitDailyJournal(userId: string, dto: SubmitDailyJournalDto) {
-    return this.journalService.submitDailyJournal(userId, dto);
-  }
-
-  async getDailyJournalHistory(userId: string, limit = 30) {
-    return this.journalService.getDailyJournalHistory(userId, limit);
-  }
-
-  async getUserPracticeProfile(userId: string) {
-    return this.journalService.getUserPracticeProfile(userId);
+  async getUserPracticeProfile(userId: string): Promise<Record<string, unknown>> {
+    let profile = await this.profileModel.findOne({ user_id: userId, isDeleted: false }).lean().exec();
+    if (!profile) {
+      // Create default profile if not exists
+      profile = await this.profileModel.create({
+        user_id: userId,
+        total_xp: 0,
+        level: 1,
+        streak_days: 0,
+        total_practice_sessions: 0,
+        total_questions_answered: 0,
+        total_correct_answers: 0,
+        accuracy_rate: 0,
+      });
+    }
+    return profile;
   }
 }

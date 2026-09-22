@@ -1,7 +1,22 @@
 /**
  * @file user-practice-profile.schema.ts
- * @description Schema Mongoose định nghĩa profile luyện tập của user
- * Practice Service V2 - Context-Based Learning
+ * =============================================================================
+ * SCHEMA: HỒ SƠ NĂNG LỰC PRACTICE
+ * =============================================================================
+ *
+ * ENGLISH:
+ *   Tracks user's overall practice profile including 5 skills tracking and weaknesses.
+ *
+ * VIETNAMESE:
+ *   Theo dõi hồ sơ practice của user bao gồm theo dõi 5 kĩ năng và điểm yếu.
+ *
+ * DATA FLOW:
+ *   - Course → MistakeService → UserPracticeProfileService
+ *   - Remedial → MistakeService → UserPracticeProfileService
+ *   - Practice → MistakeService → UserPracticeProfileService
+ *   - Writing/Speaking AI → UserPracticeProfileService
+ *
+ * =============================================================================
  */
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
@@ -11,159 +26,274 @@ import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 export type UserPracticeProfileDocument = UserPracticeProfile & Document;
 export type UserPracticeProfileModel = SoftDeleteModel<UserPracticeProfileDocument>;
 
-// Domain Skill Performance
-export interface DomainSkillStats {
-  total_exercises: number;
-  correct_answers: number;
-  accuracy: number;
-  avg_time_seconds: number;
-  total_time_minutes: number;
-  last_practiced_at?: Date;
+// ============================================================================
+// SUB-SCHEMAS
+// ============================================================================
+
+/**
+ * Grammar skill statistics
+ */
+@Schema({ _id: false })
+export class GrammarSkillStats {
+  @Prop({ default: 0 }) total_attempts: number;
+  @Prop({ default: 0 }) total_correct: number;
+  @Prop({ default: 0 }) accuracy_rate: number;
+
+  // By CEFR Level
+  @Prop({ type: Object, default: {} }) by_level: {
+    A1?: { total: number; correct: number };
+    A2?: { total: number; correct: number };
+    B1?: { total: number; correct: number };
+    B2?: { total: number; correct: number };
+    C1?: { total: number; correct: number };
+    C2?: { total: number; correct: number };
+  };
+
+  // By Exercise Type
+  @Prop({ type: Object, default: {} }) by_type: {
+    FILL_BLANK?: { total: number; correct: number };
+    MULTIPLE_CHOICE?: { total: number; correct: number };
+    ERROR_IDENTIFICATION?: { total: number; correct: number };
+    REORDER?: { total: number; correct: number };
+    TRANSFORMATION?: { total: number; correct: number };
+  };
+
+  // By Grammar Topic (grammar_knowledge_id)
+  @Prop({ type: Object, default: {} }) by_topic: Record<string, {
+    total: number;
+    correct: number;
+    topic_name: string;
+  }>;
+
+  // Trend - 7 ngày gần nhất
+  @Prop({ type: [Number], default: [] }) daily_accuracy: number[];
+
+  @Prop({ required: false }) last_practiced_at?: Date;
 }
 
-// Grammar Weakness
-export interface GrammarWeakness {
-  grammar_knowledge_id: string;
-  grammar_code: string;
-  grammar_name: string;
-  mistake_count: number;
-  accuracy: number;
-  last_mistake_at?: Date;
-  cefr_level?: string;
+/**
+ * Reading skill statistics
+ */
+@Schema({ _id: false })
+export class ReadingSkillStats {
+  @Prop({ default: 0 }) total_attempts: number;
+  @Prop({ default: 0 }) total_correct: number;
+  @Prop({ default: 0 }) accuracy_rate: number;
+
+  @Prop({ type: Object, default: {} }) by_level: Record<string, { total: number; correct: number }>;
+  @Prop({ type: Object, default: {} }) by_passage_type: Record<string, { total: number; correct: number }>;
+  @Prop({ type: [Number], default: [] }) daily_accuracy: number[];
+
+  @Prop({ required: false }) last_practiced_at?: Date;
 }
 
-// Context Weakness
-export interface ContextWeakness {
-  context_id: string;
-  context_code: string;
-  context_name: string;
-  mistake_count: number;
-  accuracy: number;
-  last_mistake_at?: Date;
-  cefr_level?: string;
+/**
+ * Listening skill statistics
+ */
+@Schema({ _id: false })
+export class ListeningSkillStats {
+  @Prop({ default: 0 }) total_attempts: number;
+  @Prop({ default: 0 }) total_correct: number;
+  @Prop({ default: 0 }) accuracy_rate: number;
+
+  @Prop({ type: Object, default: {} }) by_level: Record<string, { total: number; correct: number }>;
+  @Prop({ type: Object, default: {} }) by_part: Record<string, { total: number; correct: number }>;
+  @Prop({ type: [Number], default: [] }) daily_accuracy: number[];
+
+  @Prop({ required: false }) last_practiced_at?: Date;
 }
 
-// Vocabulary Stats
-export interface VocabularyStats {
-  total_words_learned: number;
-  total_reviews: number;
-  mastered_words: number;
-  learning_words: number;
-  new_words: number;
-  streak_days: number;
+/**
+ * Speaking skill statistics (AI scores)
+ */
+@Schema({ _id: false })
+export class SpeakingSkillStats {
+  @Prop({ default: 0 }) total_submissions: number;
+
+  // AI Scores Average
+  @Prop({ default: 0 }) avg_pronunciation_score: number;
+  @Prop({ default: 0 }) avg_fluency_score: number;
+  @Prop({ default: 0 }) avg_grammar_score: number;
+  @Prop({ default: 0 }) avg_overall_score: number;
+
+  // Score history (last 10 submissions)
+  @Prop({ type: [Number], default: [] }) recent_scores: number[];
+
+  @Prop({ required: false }) last_practiced_at?: Date;
 }
 
-// Streak Info
-export interface StreakInfo {
-  current_streak: number;
-  longest_streak: number;
-  last_practice_date?: string;
+/**
+ * Writing skill statistics (AI scores)
+ */
+@Schema({ _id: false })
+export class WritingSkillStats {
+  @Prop({ default: 0 }) total_submissions: number;
+
+  // AI Scores Average
+  @Prop({ default: 0 }) avg_grammar_score: number;
+  @Prop({ default: 0 }) avg_vocabulary_score: number;
+  @Prop({ default: 0 }) avg_coherence_score: number;
+  @Prop({ default: 0 }) avg_overall_score: number;
+
+  // Score history (last 10 submissions)
+  @Prop({ type: [Number], default: [] }) recent_scores: number[];
+
+  @Prop({ required: false }) last_practiced_at?: Date;
 }
 
-// Practice by Context
-export interface ContextPracticeSummary {
-  context_id: string;
-  context_code: string;
-  context_path: string[];
-  total_sessions: number;
-  total_exercises: number;
-  accuracy: number;
-  cefr_level?: string;
+/**
+ * Vocabulary skill statistics
+ */
+@Schema({ _id: false })
+export class VocabularySkillStats {
+  @Prop({ default: 0 }) total_reviewed: number;
+  @Prop({ default: 0 }) total_mastered: number;
+  @Prop({ default: 0 }) accuracy_rate: number;
+
+  @Prop({ type: [Number], default: [] }) daily_reviewed: number[];
+
+  @Prop({ required: false }) last_practiced_at?: Date;
 }
 
-@Schema({
-  collection: 'user_practice_profile',
-  timestamps: { createdAt: 'created_at', updatedAt: 'last_updated' },
-})
+/**
+ * Grammar weakness detail
+ */
+@Schema({ _id: false })
+export class GrammarWeakness {
+  @Prop({ required: true }) grammar_knowledge_id: string;
+  @Prop() topic_name?: string;
+
+  @Prop({ default: 0 }) total_mistakes: number;
+  @Prop({ default: 0 }) total_attempts: number;
+  @Prop({ default: 0 }) accuracy_rate: number;
+
+  // Priority: cao hơn = ưu tiên hơn
+  @Prop({ default: 0 }) priority: number;
+
+  @Prop({ default: 'STABLE' }) trend: 'IMPROVING' | 'STABLE' | 'DECLINING';
+  @Prop({ type: [Boolean], default: [] }) last_5_attempts: boolean[];
+
+  @Prop() first_mistake_at?: Date;
+  @Prop() last_mistake_at?: Date;
+}
+
+/**
+ * Context weakness detail
+ */
+@Schema({ _id: false })
+export class ContextWeakness {
+  @Prop({ required: true }) context_id: string;
+  @Prop() context_name?: string;
+
+  @Prop({ default: 0 }) total_mistakes: number;
+  @Prop({ default: 0 }) total_attempts: number;
+  @Prop({ default: 0 }) accuracy_rate: number;
+  @Prop({ default: 0 }) priority: number;
+
+  @Prop({ default: 'STABLE' }) trend: 'IMPROVING' | 'STABLE' | 'DECLINING';
+  @Prop({ type: [Boolean], default: [] }) last_5_attempts: boolean[];
+
+  @Prop() first_mistake_at?: Date;
+  @Prop() last_mistake_at?: Date;
+}
+
+/**
+ * Daily skill statistics
+ */
+@Schema({ _id: false })
+export class DailySkillStats {
+  @Prop({ default: 0 }) grammar_attempts: number;
+  @Prop({ default: 0 }) grammar_correct: number;
+  @Prop({ default: 0 }) grammar_time_spent: number;
+
+  @Prop({ default: 0 }) reading_attempts: number;
+  @Prop({ default: 0 }) reading_correct: number;
+  @Prop({ default: 0 }) reading_time_spent: number;
+
+  @Prop({ default: 0 }) listening_attempts: number;
+  @Prop({ default: 0 }) listening_correct: number;
+  @Prop({ default: 0 }) listening_time_spent: number;
+
+  @Prop({ default: 0 }) speaking_submissions: number;
+  @Prop({ default: 0 }) writing_submissions: number;
+
+  @Prop({ default: 0 }) vocabulary_reviewed: number;
+  @Prop({ default: 0 }) xp_earned: number;
+}
+
+/**
+ * Weekly comparison
+ */
+@Schema({ _id: false })
+export class WeeklyComparison {
+  @Prop({ type: Object, default: {} }) this_week: {
+    grammar: { attempts: number; correct: number; accuracy: number };
+    reading: { attempts: number; correct: number; accuracy: number };
+    listening: { attempts: number; correct: number; accuracy: number };
+    writing: { submissions: number; avg_score: number };
+    speaking: { submissions: number; avg_score: number };
+  };
+
+  @Prop({ type: Object, default: {} }) last_week: {
+    grammar: { attempts: number; correct: number; accuracy: number };
+    reading: { attempts: number; correct: number; accuracy: number };
+    listening: { attempts: number; correct: number; accuracy: number };
+    writing: { submissions: number; avg_score: number };
+    speaking: { submissions: number; avg_score: number };
+  };
+
+  // % improvement
+  @Prop({ default: 0 }) grammar_improvement: number;
+  @Prop({ default: 0 }) reading_improvement: number;
+  @Prop({ default: 0 }) listening_improvement: number;
+  @Prop({ default: 0 }) writing_improvement: number;
+  @Prop({ default: 0 }) speaking_improvement: number;
+}
+
+// ============================================================================
+// MAIN SCHEMA
+// ============================================================================
+
+@Schema({ collection: 'user_practice_profiles', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class UserPracticeProfile {
-  // Core
   @Prop({ required: true, unique: true, index: true })
   user_id: string;
 
-  // Overview Stats
-  @Prop({ default: 0 })
-  total_sessions: number;
-
-  @Prop({ default: 0 })
-  total_time_minutes: number;
-
-  @Prop({ default: 0 })
-  total_questions_attempted: number;
-
-  @Prop({ default: 0 })
-  overall_accuracy: number;
-
-  // Domain Skills (NEW - enhanced)
+  // ====== 5 KĨ NĂNG ======
   @Prop({ type: Object, default: {} })
-  domain_skills: {
-    READING?: DomainSkillStats;
-    LISTENING?: DomainSkillStats;
-    SPEAKING?: DomainSkillStats;
-    WRITING?: DomainSkillStats;
-    GRAMMAR?: DomainSkillStats;
-    PRONUNCIATION?: DomainSkillStats;
+  skills: {
+    grammar?: GrammarSkillStats;
+    reading?: ReadingSkillStats;
+    listening?: ListeningSkillStats;
+    speaking?: SpeakingSkillStats;
+    writing?: WritingSkillStats;
+    vocabulary?: VocabularySkillStats;
   };
 
-  // CEFR Levels
-  @Prop({ required: false, default: 'B1' })
-  estimated_cefr?: string;
-
-  @Prop({ type: Object, default: {} })
-  cefr_by_domain: Record<string, string>;
-
-  // Strengths & Weaknesses (enhanced)
-  @Prop({ type: [String], default: [] })
-  strengths: string[];
-
-  @Prop({ type: [String], default: [] })
-  weaknesses: string[];
-
-  // Grammar Weaknesses (NEW)
-  @Prop({ type: [Object], default: [] })
+  // ====== WEAKNESSES ======
+  @Prop({ type: [GrammarWeakness], default: [] })
   grammar_weaknesses: GrammarWeakness[];
 
-  // Context Weaknesses (NEW)
-  @Prop({ type: [Object], default: [] })
+  @Prop({ type: [ContextWeakness], default: [] })
   context_weaknesses: ContextWeakness[];
 
-  // Topic/Exercise Type Performance
+  // ====== DAILY TRACKING ======
   @Prop({ type: Object, default: {} })
-  topic_performance: Record<string, any>;
+  daily_stats: Record<string, DailySkillStats>;
 
-  @Prop({ type: Object, default: {} })
-  exercise_type_performance: Record<string, any>;
+  // ====== WEEKLY COMPARISON ======
+  @Prop({ type: Object, default: null })
+  weekly_comparison: WeeklyComparison;
 
-  // Vocabulary Stats (enhanced)
-  @Prop({ type: Object, default: {} })
-  vocabulary_stats: VocabularyStats;
-
-  // Streak Info (NEW)
-  @Prop({ type: Object, default: {} })
-  streak_info: StreakInfo;
-
-  // Practice by Context (NEW)
-  @Prop({ type: [Object], default: [] })
-  context_practice_summary: ContextPracticeSummary[];
-
-  // Recent Activity
-  @Prop({ type: [Object], default: [] })
-  recent_activities: Array<{
-    domain: string;
-    exercise_id?: string;
-    action: string;
-    score?: number;
-    practiced_at: Date;
-  }>;
-
-  // Timestamps
+  // ====== TIMESTAMPS ======
   @Prop({ required: false })
-  last_activity_date?: string;
-
-  @Prop({ required: false })
-  last_practice_date?: string;
+  last_practice_at?: Date;
 
   @Prop({ default: false })
   isDeleted?: boolean;
+
+  @Prop({ required: false })
+  deletedAt?: Date;
 }
 
 export const UserPracticeProfileSchema = SchemaFactory.createForClass(UserPracticeProfile);
@@ -173,4 +303,4 @@ UserPracticeProfileSchema.plugin(softDeletePlugin);
 UserPracticeProfileSchema.index({ user_id: 1 }, { unique: true });
 UserPracticeProfileSchema.index({ 'grammar_weaknesses.grammar_knowledge_id': 1 });
 UserPracticeProfileSchema.index({ 'context_weaknesses.context_id': 1 });
-UserPracticeProfileSchema.index({ estimated_cefr: 1 });
+UserPracticeProfileSchema.index({ last_practice_at: -1 });

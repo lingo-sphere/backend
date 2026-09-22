@@ -1,7 +1,29 @@
 /**
  * @file listening-exercise.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể listening-exercise
- * Practice Service V2 - Context-Based Learning
+ * =============================================================================
+ * SCHEMA: BÀI TẬP NGHE (Listening Exercise)
+ * =============================================================================
+ *
+ * ENGLISH:
+ *   Stores listening exercises with audio files. Users listen to audio and complete
+ *   dictation/transcription exercises. Contains transcript segments and blank
+ *   configurations for dictation.
+ *
+ * VIETNAMESE:
+ *   Lưu trữ bài tập nghe với file audio. Người dùng nghe audio và hoàn thành
+ *   bài tập điền từ/transcription. Chứa transcript segments và blank configurations.
+ *
+ * EXAMPLE / VÍ DỤ:
+ *   Exercise: "Weather Report Dictation"
+ *   Audio: weather_report.mp3
+ *   Task: Fill in the blanks as you listen
+ *
+ * LINKED TABLES / BẢNG LIÊN KẾT:
+ *   - transcript_segments (qua exercise_id) - các đoạn transcript
+ *   - blank_configurations (qua exercise_id) - cấu hình điền từ
+ *   - practice_contexts (qua context_id) - ngữ cảnh
+ *
+ * =============================================================================
  */
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
@@ -16,78 +38,87 @@ export type ListeningExerciseModel = SoftDeleteModel<ListeningExerciseDocument>;
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class ListeningExercise {
+  // ==========================================================================
+  // EN: Basic info / VI: Thông tin cơ bản
+  // ==========================================================================
   @Prop({ required: true })
-  title: string;
+  title: string; // Tiêu đề bài nghe
 
   @Prop({ required: false })
-  title_vi?: string;
+  title_vi?: string; // Tiêu đề tiếng Việt
 
   @Prop({ required: false })
-  description?: string;
+  description?: string; // Mô tả tiếng Anh
 
   @Prop({ required: false })
-  description_vi?: string;
+  description_vi?: string; // Mô tả tiếng Việt
 
   @Prop({ required: true, default: 'LISTENING', index: true })
-  domain: string;
+  domain: string; // Domain (LISTENING)
 
   @Prop({ required: false, index: true })
-  exercise_type?: string;
+  exercise_type?: string; // Loại bài: DICTATION, TRANSCRIPTION
 
+  // ==========================================================================
+  // EN: Audio / VI: Audio
+  // ==========================================================================
   @Prop({ required: true, index: true })
-  media_id: string;
-
-  @Prop({ required: true, default: 'AUDIO' })
-  media_type: string;
+  media_id: string; // ID của file audio
 
   @Prop({ required: false, default: 0 })
-  duration_seconds: number;
+  duration_seconds: number; // Thời lượng (giây)
 
   @Prop({ required: false })
-  transcript?: string;
+  transcript?: string; // Bản ghi đầy đủ
 
-  // Context (NEW)
-  @Prop({ required: false, index: true })
-  context_id?: string;
+  // ==========================================================================
+  // EN: Knowledge targets / VI: Mục tiêu kiến thức
+  // ==========================================================================
+  @Prop({ type: [String], default: [] })
+  target_lexical_item_ids: string[]; // Từ vựng cần học
 
   @Prop({ type: [String], default: [] })
-  context_path: string[];
-
-  // Knowledge targets (NEW)
-  @Prop({ type: [String], default: [] })
-  target_lexical_item_ids: string[];
+  target_grammar_knowledge_ids: string[]; // Ngữ pháp cần ôn
 
   @Prop({ type: [String], default: [] })
-  target_grammar_knowledge_ids: string[];
+  target_phonetics_knowledge_ids: string[]; // Kiến thức phát âm
 
-  @Prop({ type: [String], default: [] })
-  target_phonetics_knowledge_ids: string[];
-
-  // Difficulty
+  // ==========================================================================
+  // EN: Difficulty / VI: Độ khó
+  // ==========================================================================
   @Prop({ required: false, default: 'MEDIUM', index: true })
-  difficulty_level?: string;
+  difficulty_level?: string; // EASY, MEDIUM, HARD
 
   @Prop({ required: false, default: 'B1' })
-  cefr_level?: string;
+  cefr_level?: string; // A1, A2, B1, B2, C1, C2
 
-  // Settings
+  // ==========================================================================
+  // EN: Settings / VI: Cài đặt
+  // ==========================================================================
   @Prop({ type: Object, default: {} })
-  settings: Record<string, any>;
+  settings: Record<string, any>; // Cấu hình bài tập
 
-  // Statistics
+  // ==========================================================================
+  // EN: Statistics / VI: Thống kê
+  // ==========================================================================
   @Prop({ default: 0 })
-  total_attempts: number;
+  total_attempts: number; // Tổng lượt làm
 
   @Prop({ default: 0 })
-  avg_score: number;
+  avg_score: number; // Điểm trung bình
 
-  // Status
+  // ==========================================================================
+  // EN: Status / VI: Trạng thái
+  // ==========================================================================
   @Prop({ required: true, default: 'PUBLISHED', index: true })
-  status: string;
+  status: string; // DRAFT, PUBLISHED, ARCHIVED
 
   @Prop({ required: false })
-  creator_id?: string;
+  creator_id?: string; // Người tạo
 
+  // ==========================================================================
+  // EN: Soft delete / VI: Xóa mềm
+  // ==========================================================================
   @Prop({ default: false })
   isDeleted?: boolean;
 
@@ -100,8 +131,4 @@ ListeningExerciseSchema.plugin(softDeletePlugin);
 
 // Indexes
 ListeningExerciseSchema.index({ domain: 1, exercise_type: 1, difficulty_level: 1, status: 1 });
-ListeningExerciseSchema.index({ context_id: 1, status: 1 });
 ListeningExerciseSchema.index({ cefr_level: 1, difficulty_level: 1 });
-
-// NOTE: Removed toeic_part - not part of Practice Service
-// NOTE: Removed topic_id - replaced by context_id

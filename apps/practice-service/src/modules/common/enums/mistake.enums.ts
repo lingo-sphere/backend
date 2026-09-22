@@ -8,7 +8,7 @@ export enum MistakeSourceType {
   COURSE_CHAPTER_TEST = 'COURSE_CHAPTER_TEST',
   COURSE_FINAL_TEST = 'COURSE_FINAL_TEST',
   EXAM = 'EXAM',
-  PRACTICE_SET = 'PRACTICE_SET',
+  PRACTICE_SESSION = 'PRACTICE_SESSION',
 }
 
 export enum MistakeStatus {
