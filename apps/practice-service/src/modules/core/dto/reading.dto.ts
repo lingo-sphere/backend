@@ -1,10 +1,27 @@
 /**
  * @file reading.dto.ts
- * @description DTO cho bài tập đọc hiểu
+ * =============================================================================
+ * DTO - READING PRACTICE
+ * =============================================================================
+ *
+ * ENGLISH:
+ *   DTOs for reading practice. Passage uses its own DTO, but questions
+ *   use the unified PracticeItem format via practice-item.dto.ts.
+ *
+ * VIETNAMESE:
+ *   DTOs cho bài tập đọc hiểu. Passage có DTO riêng, nhưng câu hỏi
+ *   dùng format PracticeItem thống nhất.
+ *
+ * MIGRATION:
+ *   - ReadingQuestion ĐÃ ĐƯỢC THAY THẾ bởi CreatePracticeItemDto
+ *   - Câu hỏi được tạo qua reading-service với domain='READING'
+ *
+ * =============================================================================
  */
 
-import { IsArray, IsDateString, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsDateString, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
 import { Type } from 'class-transformer';
+import { QuestionType } from '../../common/enums';
 
 export class CreateReadingPassageDto {
   @IsNotEmpty({ message: 'Tiêu đề không được để trống' })
@@ -42,10 +59,6 @@ export class CreateReadingPassageDto {
   @IsOptional()
   @IsString()
   context_id?: string;
-
-  @IsOptional()
-  @IsArray()
-  context_path?: string[];
 
   @IsOptional()
   @IsString()
@@ -106,6 +119,13 @@ export class UpdateReadingPassageDto {
   status?: string;
 }
 
+/**
+ * Create Reading Question DTO
+ * Uses PracticeItem format - domain is always 'READING'
+ *
+ * NOTE: This DTO is for backward compatibility.
+ * Internally, the service converts this to PracticeItem format.
+ */
 export class CreateReadingQuestionDto {
   @IsNotEmpty()
   @IsString()
@@ -116,8 +136,8 @@ export class CreateReadingQuestionDto {
   question_number: number;
 
   @IsNotEmpty()
-  @IsString()
-  question_type: string;
+  @IsEnum(QuestionType)
+  question_type: QuestionType;
 
   @IsNotEmpty()
   @IsString()
@@ -137,7 +157,7 @@ export class CreateReadingQuestionDto {
 
   @IsNotEmpty()
   @IsString()
-  question_text: string;
+  question_text_en: string;
 
   @IsOptional()
   @IsString()
@@ -145,7 +165,7 @@ export class CreateReadingQuestionDto {
 
   @IsOptional()
   @IsString()
-  instruction?: string;
+  instruction_en?: string;
 
   @IsOptional()
   @IsString()
@@ -173,10 +193,6 @@ export class CreateReadingQuestionDto {
 
   @IsOptional()
   @IsString()
-  target_skill?: string;
-
-  @IsOptional()
-  @IsString()
   grammar_knowledge_id?: string;
 
   @IsOptional()
@@ -186,10 +202,6 @@ export class CreateReadingQuestionDto {
   @IsOptional()
   @IsString()
   context_id?: string;
-
-  @IsOptional()
-  @IsArray()
-  context_path?: string[];
 
   @IsOptional()
   @IsString()

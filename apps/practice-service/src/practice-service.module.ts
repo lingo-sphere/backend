@@ -6,6 +6,7 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { configOptions } from '@libs/config/configuration';
 import { PRACTICE_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { RedisModule, RabbitMQModule } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 
 import { PracticeServiceController } from './practice-service.controller';
 import { PracticeServiceService } from './practice-service.service';
@@ -18,6 +19,7 @@ import { TaxonomyModule } from './modules/taxonomy/taxonomy.module';
 import { MistakesModule } from './modules/mistakes/mistakes.module';
 import { SrsModule } from './modules/srs/srs.module';
 import { CoreModule } from './modules/core/core.module';
+import { RemedialModule } from './modules/remedial/remedial.module';
 
 @Module({
   imports: [
@@ -41,10 +43,16 @@ import { CoreModule } from './modules/core/core.module';
     MistakesModule,
     SrsModule,
     CoreModule,
+    RemedialModule,  // Remedial Practice
   ],
   controllers: [PracticeServiceController],
   providers: [
     PracticeServiceService,
+    {
+      provide: DiscoveryClientService,
+      useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'practice'),
+      inject: [ConfigService],
+    },
   ],
   exports: [
     PracticeServiceService,
@@ -53,6 +61,7 @@ import { CoreModule } from './modules/core/core.module';
     MistakesModule,
     SrsModule,
     CoreModule,
+    RemedialModule,
   ],
 })
 export class PracticeServiceModule { }

@@ -32,7 +32,7 @@ export class MediaServiceController {
   constructor(
     private readonly mediaServiceService: MediaServiceService,
     private readonly vocabularyAudioService: VocabularyAudioService,
-  ) {}
+  ) { }
 
   @Get('hello')
   getHello(): string {
@@ -55,7 +55,7 @@ export class MediaServiceController {
   @Post('upload')
   @UseInterceptors(FileInterceptor('file'))
   async uploadFile(
-    @UploadedFile() file: Express.Multer.File,
+    @UploadedFile() file: any,
     @Body() dto: UploadMediaDto,
     @Query('userId') userId?: string,
     @Headers('x-user-role') userRole?: string,
@@ -173,5 +173,12 @@ export class MediaServiceController {
       tts_available: this.vocabularyAudioService.isTtsAvailable(),
       models_path: this.vocabularyAudioService.getTtsModelsPath(),
     };
+  }
+
+  // ==================== PRACTICE AUDIO ====================
+
+  @Post('practice/audio/generate')
+  async generatePracticeAudio(@Body() body: { text: string }) {
+    return this.mediaServiceService.generatePracticeAudio(body.text);
   }
 }

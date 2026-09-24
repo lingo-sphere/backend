@@ -3,14 +3,17 @@
  * @description Service quản lý taxonomy: Context, Grammar, Phonetics
  */
 
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
 import { PracticeContext, PracticeContextDocument, PracticeContextModel } from '../schemas/practice-context.schema';
 import { GrammarKnowledge, GrammarKnowledgeDocument, GrammarKnowledgeModel } from '../schemas/grammar-knowledge.schema';
 import { PhoneticsKnowledge, PhoneticsKnowledgeDocument, PhoneticsKnowledgeModel } from '../schemas/phonetics-knowledge.schema';
 
 @Injectable()
 export class ContextService {
+  private readonly logger = new Logger(ContextService.name);
+
   constructor(
     @InjectModel(PracticeContext.name) private readonly contextModel: PracticeContextModel,
     @InjectModel(GrammarKnowledge.name) private readonly grammarModel: GrammarKnowledgeModel,
@@ -36,7 +39,36 @@ export class ContextService {
     if (parent_id) filter.parent_id = parent_id;
     if (level !== undefined) filter.level = level;
     if (is_selectable !== undefined) filter.is_selectable = is_selectable;
-    return this.contextModel.find(filter).sort({ level: 1, sort_order: 1 }).exec();
+
+    const contexts = await this.contextModel.find(filter).sort({ level: 1, sort_order: 1 }).lean().exec();
+
+    try {
+      const db = this.contextModel.db;
+      const countsRaw = await db.collection('practice_items').aggregate([
+        { $match: { domain: 'LISTENING', status: 'PUBLISHED' } },
+        { $group: { _id: '$context_id', count: { $sum: 1 } } },
+      ]).toArray();
+
+      const countMap = new Map<string, number>();
+      for (const item of countsRaw) {
+        if (item._id) {
+          countMap.set(item._id.toString(), item.count);
+        }
+      }
+
+      return contexts.map(ctx => {
+        const idStr = (ctx as any)._id.toString();
+        const directCount = (countMap.get(idStr) || 0) + (ctx.code ? (countMap.get(ctx.code) || 0) : 0);
+        return {
+          ...ctx,
+          total_questions: directCount,
+          total_exercises: directCount,
+        };
+      });
+    } catch (e: unknown) {
+      this.logger.warn(`[ContextService] Failed to aggregate item counts: ${(e as Error).message}`);
+      return contexts;
+    }
   }
 
   async getContextTree() {
@@ -54,6 +86,21 @@ export class ContextService {
     return this.contextModel.find({ parent_id: parentId, status: 'ACTIVE' }).sort({ sort_order: 1 }).exec();
   }
 
+  async getContextById(contextId: string) {
+    if (!contextId) return null;
+    const filter: any = { isDeleted: { $ne: true } };
+    if (Types.ObjectId.isValid(contextId)) {
+      filter.$or = [
+        { _id: new Types.ObjectId(contextId) },
+        { _id: contextId },
+        { code: contextId },
+      ];
+    } else {
+      filter.code = contextId;
+    }
+    return this.contextModel.findOne(filter).exec();
+  }
+
   async getContextBreadcrumb(contextId: string) {
     const context = await this.contextModel.findById(contextId).exec();
     if (!context) throw new NotFoundException(`Không tìm thấy context ${contextId}`);
@@ -69,6 +116,148 @@ export class ContextService {
 
   async getSelectableContexts() {
     return this.contextModel.find({ status: 'ACTIVE', is_selectable: true }).sort({ level: 1, sort_order: 1 }).exec();
+  }
+
+  /**
+   * Get all context IDs including the context itself and all active descendants across any depth
+   */
+  async getContextDescendantIds(contextId: string): Promise<string[]> {
+    // Resolve root context to get both its _id and code if available
+    const rootFilter: any = { status: 'ACTIVE' };
+    if (Types.ObjectId.isValid(contextId)) {
+      rootFilter.$or = [
+        { _id: new Types.ObjectId(contextId) },
+        { _id: contextId },
+        { code: contextId },
+      ];
+    } else {
+      rootFilter.code = contextId;
+    }
+
+    const rootContext = await this.contextModel.findOne(rootFilter).lean().exec();
+
+    // Canonical root ID string and code
+    const canonicalRootId = rootContext ? (rootContext as any)._id.toString() : contextId;
+    const rootCode = rootContext ? rootContext.code : undefined;
+
+    const visited = new Set<string>();
+    visited.add(canonicalRootId);
+    if (rootCode) {
+      visited.add(rootCode);
+    }
+    visited.add(contextId);
+
+    let currentParents: string[] = Array.from(visited);
+    const allDescendantIds = new Set<string>();
+    allDescendantIds.add(canonicalRootId);
+
+    let depth = 0;
+    const MAX_DEPTH = 10;
+
+    while (currentParents.length > 0 && depth < MAX_DEPTH) {
+      depth++;
+
+      const parentObjectIds: Types.ObjectId[] = [];
+      const parentStrings: string[] = [];
+
+      currentParents.forEach(p => {
+        parentStrings.push(p);
+        if (Types.ObjectId.isValid(p)) {
+          parentObjectIds.push(new Types.ObjectId(p));
+        }
+      });
+
+      const children = await this.contextModel.find({
+        status: 'ACTIVE',
+        $or: [
+          { parent_id: { $in: parentStrings } },
+          { parent_id: { $in: parentObjectIds } },
+        ],
+      }).lean().exec();
+
+      if (children.length === 0) break;
+
+      const nextParents: string[] = [];
+
+      for (const child of children) {
+        const childIdStr = (child as any)._id.toString();
+        allDescendantIds.add(childIdStr);
+
+        if (!visited.has(childIdStr)) {
+          visited.add(childIdStr);
+          nextParents.push(childIdStr);
+        }
+        if (child.code && !visited.has(child.code)) {
+          visited.add(child.code);
+          nextParents.push(child.code);
+        }
+      }
+
+      currentParents = nextParents;
+    }
+
+    return Array.from(allDescendantIds);
+  }
+
+  /**
+   * Search contexts across all 3 levels (name_en, name_vi, code, description)
+   */
+  async searchContexts(query: string, options?: { limit?: number; domain?: string }) {
+    const { limit = 20, domain } = options || {};
+    const searchRegex = { $regex: query, $options: 'i' };
+
+    const filter: Record<string, unknown> = {
+      status: 'ACTIVE',
+      $or: [
+        { name_en: searchRegex },
+        { name_vi: searchRegex },
+        { code: searchRegex },
+        { description: searchRegex },
+        { description_vi: searchRegex },
+      ],
+    };
+
+    // Filter by domain if provided
+    if (domain) {
+      filter.domains = { $in: [domain] };
+    }
+
+    const results = await this.contextModel.find(filter).sort({ level: 1, sort_order: 1 }).limit(limit).exec();
+
+    // Get breadcrumb for each result
+    const resultsWithBreadcrumb = await Promise.all(
+      results.map(async (ctx) => {
+        const breadcrumb = await this.getContextBreadcrumb(String(ctx._id));
+        return {
+          ...ctx.toObject(),
+          breadcrumb,
+        };
+      })
+    );
+
+    return resultsWithBreadcrumb;
+  }
+
+  /**
+   * Get contexts grouped by domain with counts
+   */
+  async getListeningContextStats() {
+    // Get all contexts with LISTENING domain
+    const contexts = await this.contextModel
+      .find({ status: 'ACTIVE', domains: 'LISTENING' })
+      .sort({ level: 1, sort_order: 1 })
+      .lean()
+      .exec();
+
+    // Get practice item counts by context
+    // Group by level
+    const byLevel = {
+      level0: contexts.filter(c => c.level === 0),
+      level1: contexts.filter(c => c.level === 1),
+      level2: contexts.filter(c => c.level === 2),
+    };
+
+    return byLevel;
   }
 
   // ============================================================================

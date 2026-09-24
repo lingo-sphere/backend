@@ -53,7 +53,7 @@ export class MediaStorageService {
     return MediaContentType.DOCUMENT;
   }
 
-  async uploadFile(file: Express.Multer.File, userId?: string, dto?: UploadMediaDto, userRole?: string) {
+  async uploadFile(file: any, userId?: string, dto?: UploadMediaDto, userRole?: string) {
     if (!file) {
       throw new BadRequestException('Vui lòng chọn file để tải lên');
     }

@@ -1,6 +1,6 @@
 // Controller xử lý API cho practice-service bao gồm 4 kỹ năng, SRS và Sổ tay lỗi sai.
 
-import { Body, Controller, Get, Param, Post, Put, Query, Delete } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Put, Query, Delete, UseInterceptors, UploadedFile } from '@nestjs/common';
 import { PracticeServiceService } from './practice-service.service';
 import { ReadingPracticeService } from './modules/core/services/reading-practice.service';
 import { PronunciationPracticeService } from './modules/pronunciation/services/pronunciation-practice.service';
@@ -10,15 +10,21 @@ import { SrsService } from './modules/srs/services/srs.service';
 import { ListeningPracticeService } from './modules/core/services/listening-practice.service';
 import { SpeakingPracticeService } from './modules/core/services/speaking-practice.service';
 import { WritingPracticeService } from './modules/core/services/writing-practice.service';
-import { DailyJournalService } from './modules/core/services/daily-journal.service';
+import { FileInterceptor } from '@nestjs/platform-express';
 
 import { CreateSrsItemDto, SubmitSrsReviewDto } from './modules/srs/dto/spaced-repetition.dto';
 import { CreateListeningExerciseDto, CreateTranscriptSegmentDto, SubmitListeningDictationDto } from './modules/core/dto/listening-exercise.dto';
+import { CreateListeningPart1Dto } from './modules/core/dto/listening-part1.dto';
 import { CreateSpeakingExerciseDto, SubmitSpeakingAttemptDto } from './modules/core/dto/speaking-exercise.dto';
 import { CreateWritingExerciseDto, SubmitWritingSubmissionDto } from './modules/core/dto/writing-exercise.dto';
-import { SubmitDailyJournalDto } from './modules/core/dto/daily-journal.dto';
 import { CreateReadingPassageDto, CreateReadingQuestionDto, SubmitReadingAttemptDto } from './modules/core/dto/reading.dto';
 import { CreatePronunciationExerciseDto, SubmitPronunciationAttemptDto } from './modules/pronunciation/dto/pronunciation.dto';
+import { ListeningSessionService } from './modules/core/services/listening-session.service';
+import {
+  CreateListeningSessionDto,
+  SubmitListeningAnswerDto,
+  SubmitListeningSessionDto,
+} from './modules/core/dto/listening-session.dto';
 
 @Controller('practice')
 export class PracticeServiceController {
@@ -32,7 +38,7 @@ export class PracticeServiceController {
     private readonly listeningService: ListeningPracticeService,
     private readonly speakingService: SpeakingPracticeService,
     private readonly writingService: WritingPracticeService,
-    private readonly journalService: DailyJournalService,
+    private readonly listeningSessionService: ListeningSessionService,
   ) { }
 
   @Get('hello')
@@ -141,8 +147,11 @@ export class PracticeServiceController {
   // CONTEXT (Taxonomy)
   // ============================================================================
   @Get('contexts')
-  async getAllContexts(@Query('parent_id') parentId?: string, @Query('level') level?: number, @Query('is_selectable') is_selectable?: boolean) {
-    return this.contextService.getAllContexts({ parent_id: parentId, level, is_selectable });
+  async getAllContexts(@Query('parent_id') parentId?: string, @Query('level') level?: string, @Query('is_selectable') is_selectable?: string) {
+    // Parse level only if provided and valid
+    const levelNum = level !== undefined && level !== '' ? parseInt(level, 10) : undefined;
+    const selectable = is_selectable === 'true' ? true : is_selectable === 'false' ? false : undefined;
+    return this.contextService.getAllContexts({ parent_id: parentId, level: levelNum, is_selectable: selectable });
   }
 
   @Get('contexts/tree')
@@ -155,6 +164,16 @@ export class PracticeServiceController {
     return this.contextService.getContextByCode(code);
   }
 
+  @Get('contexts/:id')
+  async getContextById(@Param('id') id: string) {
+    return this.contextService.getContextById(id);
+  }
+
+  @Get('contexts/:id/children')
+  async getContextChildren(@Param('id') id: string) {
+    return this.contextService.getContextChildren(id);
+  }
+
   @Get('contexts/:id/breadcrumb')
   async getContextBreadcrumb(@Param('id') id: string) {
     return this.contextService.getContextBreadcrumb(id);
@@ -163,6 +182,22 @@ export class PracticeServiceController {
   @Get('contexts/selectable')
   async getSelectableContexts() {
     return this.contextService.getSelectableContexts();
+  }
+
+  @Get('contexts/search')
+  async searchContexts(
+    @Query('q') query?: string,
+    @Query('domain') domain?: string,
+    @Query('limit') limit?: string,
+  ) {
+    if (!query) return [];
+    const limitNum = limit ? parseInt(limit, 10) : 20;
+    return this.contextService.searchContexts(query, { limit: limitNum, domain });
+  }
+
+  @Get('contexts/listening-stats')
+  async getListeningContextStats() {
+    return this.contextService.getListeningContextStats();
   }
 
   // ============================================================================
@@ -232,6 +267,7 @@ export class PracticeServiceController {
     @Query('status') status?: string,
     @Query('tag') tag?: string,
     @Query('topic') topic?: string,
+    @Query('domain') domain?: string,
     @Query('is_due') is_due?: string,
     @Query('due_only') due_only?: string,
   ) {
@@ -241,6 +277,7 @@ export class PracticeServiceController {
       status,
       tag,
       topic,
+      domain,
       is_due: is_due === 'true',
       due_only: due_only === 'true',
     });
@@ -261,6 +298,23 @@ export class PracticeServiceController {
     @Body() body: { is_correct: boolean; user_answer?: string },
   ) {
     return this.mistakeService.reviewMistake(userId, mistakeId, body);
+  }
+
+  /**
+   * Submit mistake review with SERVER-SIDE GRADING
+   *
+   * @deprecated Use /practice/mistakes/:mistakeId/submit-review/:userId instead
+   *
+   * SECURITY: Server tự chấm điểm từ PracticeItem.question_data.correct_answer
+   * KHÔNG tin is_correct từ client
+   */
+  @Post('mistakes/:mistakeId/submit-review/:userId')
+  async submitMistakeReview(
+    @Param('userId') userId: string,
+    @Param('mistakeId') mistakeId: string,
+    @Body() body: { user_answer: string },
+  ) {
+    return this.mistakeService.submitMistakeReview(userId, mistakeId, body.user_answer);
   }
 
   @Get('topic-drill/:userId')
@@ -321,8 +375,39 @@ export class PracticeServiceController {
   }
 
   @Get('listening/exercises')
-  async getAllListeningExercises(@Query('difficulty') difficulty?: string) {
-    return this.listeningService.getAllListeningExercises(difficulty);
+  async getAllListeningExercises(
+    @Query('difficulty') difficulty?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 10;
+    return this.listeningService.getAllListeningExercises(difficulty, undefined, pageNum, limitNum);
+  }
+
+  @Get('listening/practice-items')
+  async getAllListeningPracticeItems(
+    @Query('difficulty') difficulty?: string,
+    @Query('contextId') contextId?: string | string[],
+    @Query('cefrLevel') cefrLevel?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const pageNum = page ? parseInt(page, 10) : 1;
+    const limitNum = limit ? parseInt(limit, 10) : 10;
+    // Convert contextId to array - handle both single value and comma-separated
+    let contextIds: string[] | undefined;
+    if (contextId) {
+      if (Array.isArray(contextId)) {
+        contextIds = contextId;
+      } else if (contextId.includes(',')) {
+        // Comma-separated string from frontend
+        contextIds = contextId.split(',');
+      } else {
+        contextIds = [contextId];
+      }
+    }
+    return this.listeningService.getAllListeningPracticeItems(difficulty, contextIds, cefrLevel, pageNum, limitNum);
   }
 
   @Get('listening/exercises/:id')
@@ -338,6 +423,47 @@ export class PracticeServiceController {
   @Post('listening/dictation/submit/:userId')
   async submitListeningDictation(@Param('userId') userId: string, @Body() dto: SubmitListeningDictationDto) {
     return this.listeningService.submitListeningDictation(userId, dto);
+  }
+
+  // ============================================================================
+  // LISTENING PART 1 - Picture Description
+  // ============================================================================
+  @Post('listening/part1')
+  @UseInterceptors(FileInterceptor('image'))
+  async createListeningPart1(
+    @UploadedFile() file: any,
+    @Body() dto: CreateListeningPart1Dto,
+    @Query('creatorId') creatorId?: string,
+  ) {
+    return this.listeningService.createListeningPart1(dto, file, creatorId);
+  }
+
+  // ============================================================================
+  // LISTENING SESSION (Part 1 với 6 câu)
+  // ============================================================================
+  @Post('listening/sessions')
+  async createListeningSession(@Body() dto: CreateListeningSessionDto, @Query('userId') userId?: string) {
+    return this.listeningSessionService.createSession(userId, dto);
+  }
+
+  @Get('listening/sessions/:sessionId')
+  async getListeningSession(@Param('sessionId') sessionId: string, @Query('userId') userId: string) {
+    return this.listeningSessionService.getSession(sessionId, userId);
+  }
+
+  @Post('listening/sessions/answer')
+  async submitListeningAnswer(@Body() dto: SubmitListeningAnswerDto, @Query('userId') userId: string) {
+    return this.listeningSessionService.submitAnswer(userId, dto);
+  }
+
+  @Post('listening/sessions/submit')
+  async submitListeningSession(@Body() dto: SubmitListeningSessionDto, @Query('userId') userId: string) {
+    return this.listeningSessionService.submitSession(userId, dto);
+  }
+
+  @Get('listening/sessions/:sessionId/result')
+  async getListeningSessionResult(@Param('sessionId') sessionId: string, @Query('userId') userId: string) {
+    return this.listeningSessionService.getResult(sessionId, userId);
   }
 
   // ============================================================================
@@ -387,28 +513,10 @@ export class PracticeServiceController {
   }
 
   // ============================================================================
-  // DAILY JOURNAL
-  // ============================================================================
-  @Get('writing/journal/daily-prompt')
-  async getDailyJournalPrompt() {
-    return this.journalService.getDailyJournalPrompt();
-  }
-
-  @Post('writing/journal/submit/:userId')
-  async submitDailyJournal(@Param('userId') userId: string, @Body() dto: SubmitDailyJournalDto) {
-    return this.journalService.submitDailyJournal(userId, dto);
-  }
-
-  @Get('writing/journal/history/:userId')
-  async getDailyJournalHistory(@Param('userId') userId: string, @Query('limit') limit?: number) {
-    return this.journalService.getDailyJournalHistory(userId, limit ? Number(limit) : 30);
-  }
-
-  // ============================================================================
-  // USER PROFILE
+  // USER PRACTICE PROFILE (kept for API Gateway)
   // ============================================================================
   @Get('profile/my/:userId')
   async getUserPracticeProfile(@Param('userId') userId: string) {
-    return this.journalService.getUserPracticeProfile(userId);
+    return this.practiceService.getUserPracticeProfile(userId);
   }
 }

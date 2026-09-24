@@ -12,6 +12,7 @@ import { GrammarKnowledge, GrammarKnowledgeSchema } from './schemas/grammar-know
 import { PhoneticsKnowledge, PhoneticsKnowledgeSchema } from './schemas/phonetics-knowledge.schema';
 
 import { ContextService } from './services/context.service';
+import { ContextSeederService } from './services/context-seeder.service';
 
 @Module({
   imports: [
@@ -21,7 +22,7 @@ import { ContextService } from './services/context.service';
       { name: PhoneticsKnowledge.name, schema: PhoneticsKnowledgeSchema },
     ]),
   ],
-  providers: [ContextService],
+  providers: [ContextService, ContextSeederService],
   exports: [ContextService],
 })
-export class TaxonomyModule {}
+export class TaxonomyModule { }

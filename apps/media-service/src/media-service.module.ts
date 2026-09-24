@@ -16,6 +16,7 @@ import { DiscoveryClientService } from '@libs/config/src';
 import { RedisModule, RabbitMQModule } from '@libs/common/src';
 import { VocabularyAudioService } from '@apps/media-service/src/services/vocabulary-audio.service';
 import { VocabularyAudioConsumer } from '@apps/media-service/src/services/vocabulary-audio.consumer';
+import { PracticeAudioService } from '@apps/media-service/src/services/practice-audio.service';
 
 import { MediaFile, MediaFileSchema } from '@apps/media-service/src/schemas/media-file.schema';
 import { MediaCollection, MediaCollectionSchema } from '@apps/media-service/src/schemas/media-collection.schema';
@@ -72,6 +73,7 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
     MediaCollectionService,
     VocabularyAudioService,
     VocabularyAudioConsumer,
+    PracticeAudioService,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'media'),
@@ -85,6 +87,7 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
     MediaPronunciationService,
     MediaCollectionService,
     VocabularyAudioService,
+    PracticeAudioService,
   ],
 })
 export class MediaServiceModule {}

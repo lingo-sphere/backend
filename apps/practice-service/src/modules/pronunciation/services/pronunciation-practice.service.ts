@@ -6,7 +6,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService, ValidateObjectId } from '@libs/common/src';
-import { PronunciationExercise, PronunciationExerciseModel, PronunciationExercisePlain } from '../schemas/pronunciation-exercise.schema';
+import { PronunciationExercise, PronunciationExerciseModel } from '../schemas/pronunciation-exercise.schema';
 import { PronunciationAttempt, PronunciationAttemptModel } from '../schemas/pronunciation-attempt.schema';
 import { CreatePronunciationExerciseDto, SubmitPronunciationAttemptDto } from '../dto/pronunciation.dto';
 
@@ -79,7 +79,7 @@ export class PronunciationPracticeService {
     const { exercise_id, session_id, recording_media_id, recording_duration_seconds, user_transcription,
       transcription_confidence, ai_evaluation, user_guess, user_selected_option, preparation_time_seconds, recording_time_seconds } = dto;
 
-    const exercise = await this.exerciseModel.findById(exercise_id).lean() as PronunciationExercisePlain | null;
+    const exercise = await this.exerciseModel.findById(exercise_id).lean() as any;
     if (!exercise) throw new NotFoundException('Không tìm thấy bài tập phát âm');
 
     let isCorrect = false;

@@ -64,6 +64,27 @@ export class RecordMistakeItemDto {
   @IsOptional()
   @IsString()
   difficulty_level?: string;
+
+  // Classification fields
+  @IsOptional()
+  @IsString()
+  exercise_type?: string;
+
+  @IsOptional()
+  @IsString()
+  cefr_level?: string;
+
+  @IsOptional()
+  @IsString()
+  grammar_knowledge_id?: string;
+
+  @IsOptional()
+  @IsString()
+  context_id?: string;
+
+  @IsOptional()
+  @IsString()
+  domain?: string;
 }
 
 export class BatchRecordMistakesDto {
