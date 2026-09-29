@@ -60,6 +60,17 @@ export interface MatchingPair {
   right: string;    // "1. Successful"
 }
 
+// Target Vocabulary Reference cho các bài tập từ vựng, cụm từ, ngữ pháp
+export interface TargetVocabularyRef {
+  vocabulary_id: string;      // ID từ vựng bên vocabulary-service (vocabularies collection)
+  word: string;               // Từ/cụm từ hiển thị (VD: "bank", "depend on", "in terms of")
+  meaning_order?: number;     // Thứ tự nghĩa cụ thể đang kiểm tra (VD: 1, 2)
+  meaning_vi: string;         // Nghĩa tiếng Việt CHÍNH XÁC trong ngữ cảnh này
+  pos?: string;               // Từ loại (noun, verb, adjective, phrase...)
+  ipa?: string;              // Phiên âm IPA
+  us_audio?: string;          // Đường dẫn audio US nếu có
+}
+
 // Question data - format chung cho tất cả question types
 export interface QuestionData {
   // MCQ, TRUE_FALSE, MATCHING
@@ -182,6 +193,10 @@ export class PracticeItem {
   // Target vocabulary IDs (cho Vocabulary domain)
   @Prop({ type: [String], default: [] })
   vocabulary_ids: string[];
+
+  // Target vocabulary chi tiết kèm nghĩa chính xác theo ngữ cảnh
+  @Prop({ type: [Object], default: [] })
+  target_vocabularies: TargetVocabularyRef[];
 
   // ==========================================================================
   // EN: Media / VI: Media

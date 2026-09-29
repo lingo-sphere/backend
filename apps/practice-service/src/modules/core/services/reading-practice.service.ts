@@ -19,7 +19,7 @@
  * =============================================================================
  */
 
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Inject, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService, ValidateObjectId } from '@libs/common/src';
 import { ReadingPassage, ReadingPassageModel } from '../schemas/reading-passage.schema';
@@ -30,6 +30,8 @@ import {
   SubmitReadingAttemptDto,
 } from '../dto/reading.dto';
 import { QuestionType } from '../../common/enums';
+import { UserPracticeProfileService } from './user-practice-profile.service';
+import { MistakeService } from '../../mistakes/services/mistake.service';
 
 @Injectable()
 export class ReadingPracticeService {
@@ -41,6 +43,9 @@ export class ReadingPracticeService {
     @InjectModel(ReadingAttempt.name)
     private readonly attemptModel: ReadingAttemptModel,
     private readonly outboxService: OutboxService,
+    private readonly profileService: UserPracticeProfileService,
+    @Inject(forwardRef(() => MistakeService))
+    private readonly mistakeService: MistakeService,
   ) {}
 
   // ============================================================================
@@ -58,6 +63,8 @@ export class ReadingPracticeService {
       author,
       published_date,
       context_id,
+      reading_type,
+      passage_metadata,
       difficulty_level,
       cefr_level,
       tags,
@@ -79,6 +86,8 @@ export class ReadingPracticeService {
       word_count: wordCount,
       estimated_reading_time_minutes: Math.ceil(wordCount / 200),
       context_id,
+      reading_type: reading_type || 'PART_7',
+      passage_metadata: passage_metadata || {},
       difficulty_level: difficulty_level || 'MEDIUM',
       cefr_level: cefr_level || 'B1',
       tags: tags || [],
@@ -91,6 +100,7 @@ export class ReadingPracticeService {
 
   async getAllPassages(options?: {
     context_id?: string;
+    reading_type?: string;
     difficulty_level?: string;
     cefr_level?: string;
     limit?: number;
@@ -98,6 +108,7 @@ export class ReadingPracticeService {
   }) {
     const {
       context_id,
+      reading_type,
       difficulty_level,
       cefr_level,
       limit = 20,
@@ -106,6 +117,7 @@ export class ReadingPracticeService {
 
     const filter: Record<string, unknown> = { status: 'PUBLISHED' };
     if (context_id) filter.context_id = context_id;
+    if (reading_type) filter.reading_type = reading_type;
     if (difficulty_level) filter.difficulty_level = difficulty_level;
     if (cefr_level) filter.cefr_level = cefr_level;
 
@@ -345,6 +357,59 @@ export class ReadingPracticeService {
       started_at: new Date(Date.now() - totalTime * 1000),
       completed_at: new Date(),
     });
+
+    // Auto-record mistakes and update profile for each question
+    for (const ans of processedAnswers) {
+      if (!ans) continue;
+      const question = questionMap.get(ans.question_id);
+      if (!question) continue;
+
+      // Update User Practice Profile Analytics
+      try {
+        await this.profileService.updateProfileFromAttempt(userId, {
+          domain: 'READING',
+          is_correct: ans.is_correct,
+          exercise_type: question.exercise_type || 'READING_COMPREHENSION',
+          context_id: question.context_id || passage.context_id,
+          cefr_level: question.cefr_level || passage.cefr_level,
+          time_spent_seconds: ans.time_spent_seconds,
+        } as any, ans.is_correct);
+      } catch (err) {
+        // Silently handle profile update error to not block attempt submission
+      }
+
+      // If wrong, record into Mistake Vault (SRS)
+      if (!ans.is_correct && this.mistakeService) {
+        try {
+          await this.mistakeService.createMistake({
+            user_id: userId,
+            domain: 'READING',
+            question_id: String(question._id),
+            user_answer: ans.user_answer,
+            is_correct: false,
+            question_type: question.question_type || QuestionType.MULTIPLE_CHOICE,
+            exercise_type: question.exercise_type || 'READING_COMPREHENSION',
+            topic_name_vi: passage.title_vi || passage.title || 'Bài tập Đọc hiểu',
+            explanation: question.question_data?.explanation || question.explanation,
+            explanation_vi: question.question_data?.explanation_vi || question.explanation_vi,
+            options: question.question_data?.options || [],
+            question_text_en: question.question_text_en || question.instruction_en || '',
+            question_text_vi: question.question_text_vi || question.instruction_vi || '',
+            correct_answer: ans.correct_answer,
+            classification_snapshot: {
+              domain: 'READING',
+              question_type: question.question_type || QuestionType.MULTIPLE_CHOICE,
+              exercise_type: question.exercise_type || 'READING_COMPREHENSION',
+              context_id: question.context_id || passage.context_id,
+              cefr_level: question.cefr_level || passage.cefr_level,
+              passage_id: String(passage._id),
+            },
+          } as any);
+        } catch (err) {
+          // Silently log error, do not fail attempt submission
+        }
+      }
+    }
 
     // Update passage stats
     await this.passageModel.findByIdAndUpdate(passage_id, {

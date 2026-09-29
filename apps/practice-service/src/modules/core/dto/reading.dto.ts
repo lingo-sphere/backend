@@ -62,6 +62,13 @@ export class CreateReadingPassageDto {
 
   @IsOptional()
   @IsString()
+  reading_type?: string;
+
+  @IsOptional()
+  passage_metadata?: Record<string, any>;
+
+  @IsOptional()
+  @IsString()
   difficulty_level?: string;
 
   @IsOptional()
@@ -238,6 +245,10 @@ export class GetPassagesDto {
   @IsOptional()
   @IsString()
   context_id?: string;
+
+  @IsOptional()
+  @IsString()
+  reading_type?: string;
 
   @IsOptional()
   @IsString()

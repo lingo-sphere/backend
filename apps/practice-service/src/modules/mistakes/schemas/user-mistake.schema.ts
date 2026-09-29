@@ -46,7 +46,9 @@ export class UserMistake {
   @Prop({ required: true }) user_answer: string;
   @Prop({ required: true }) correct_answer: string;
   @Prop({ required: false }) explanation?: string;
-  @Prop({ required: false }) explanation_vi?: string;
+  @Prop({ required: false }) question_type?: string;
+  @Prop({ type: [String], default: [] }) ordering_items?: string[];
+  @Prop({ type: Object, required: false }) question_data?: Record<string, any>;
   @Prop({ type: Object, required: true }) classification_snapshot: MistakeClassificationSnapshot;
   @Prop({ type: [String], default: [] }) topic_tags: string[];
   @Prop({ required: false }) topic_name_vi?: string;

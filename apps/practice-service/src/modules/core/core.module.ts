@@ -30,6 +30,7 @@ import { DiscoveryClientService } from '@libs/config/src';
 import { PracticeItem, PracticeItemSchema } from './schemas/practice-item.schema';
 import { PracticeSession, PracticeSessionSchema } from './schemas/practice-session.schema';
 import { PracticeAttempt, PracticeAttemptSchema } from './schemas/practice-attempt.schema';
+import { GrammarKnowledge, GrammarKnowledgeSchema } from '../taxonomy/schemas/grammar-knowledge.schema';
 
 // Reading
 import { ReadingPassage, ReadingPassageSchema } from './schemas/reading-passage.schema';
@@ -45,6 +46,7 @@ import { BlankDefinition, BlankDefinitionSchema } from './schemas/blank-definiti
 import { ListeningBlankAttempt, ListeningBlankAttemptSchema } from './schemas/listening-blank-attempt.schema';
 import { ListeningPracticeService } from './services/listening-practice.service';
 import { ListeningSessionService } from './services/listening-session.service';
+import { GrammarPracticeService } from './services/grammar-practice.service';
 
 // Speaking (Task - not Item)
 import { SpeakingExercise, SpeakingExerciseSchema } from './schemas/speaking-exercise.schema';
@@ -77,6 +79,7 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
       // Core Session & Attempt
       { name: PracticeSession.name, schema: PracticeSessionSchema },
       { name: PracticeAttempt.name, schema: PracticeAttemptSchema },
+      { name: GrammarKnowledge.name, schema: GrammarKnowledgeSchema },
 
       // ================================================================
       // READING (Passage kept separate, questions in PracticeItem)
@@ -123,6 +126,7 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
     ReadingPracticeService,
     ListeningPracticeService,
     ListeningSessionService,
+    GrammarPracticeService,
     SpeakingPracticeService,
     WritingPracticeService,
     UserPracticeProfileService,
@@ -141,6 +145,7 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
     ReadingPracticeService,
     ListeningPracticeService,
     ListeningSessionService,
+    GrammarPracticeService,
     SpeakingPracticeService,
     WritingPracticeService,
     UserPracticeProfileService,

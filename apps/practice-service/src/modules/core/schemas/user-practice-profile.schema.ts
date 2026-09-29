@@ -31,6 +31,20 @@ export type UserPracticeProfileModel = SoftDeleteModel<UserPracticeProfileDocume
 // ============================================================================
 
 /**
+ * Tiến độ hoàn thành và mở khóa cấp độ ngữ pháp (Hỗ trợ mở khóa 80% topics & 80% accuracy)
+ */
+@Schema({ _id: false })
+export class LevelMasteryProgress {
+  @Prop({ default: false }) is_unlocked: boolean;
+  @Prop({ default: 0 }) total_topics_in_level: number;
+  @Prop({ default: 0 }) completed_topics_count: number;
+  @Prop({ default: 0 }) total_attempts: number;
+  @Prop({ default: 0 }) correct_attempts: number;
+  @Prop({ default: 0 }) accuracy_rate: number;
+  @Prop({ default: 0 }) completion_rate: number;
+}
+
+/**
  * Grammar skill statistics
  */
 @Schema({ _id: false })
@@ -38,6 +52,15 @@ export class GrammarSkillStats {
   @Prop({ default: 0 }) total_attempts: number;
   @Prop({ default: 0 }) total_correct: number;
   @Prop({ default: 0 }) accuracy_rate: number;
+
+  // Level Mastery Progress (Dùng cho lộ trình mở khóa cấp độ)
+  @Prop({ type: Object, default: {} }) level_progress: {
+    A1?: LevelMasteryProgress;
+    A2?: LevelMasteryProgress;
+    B1?: LevelMasteryProgress;
+    B2?: LevelMasteryProgress;
+    C1?: LevelMasteryProgress;
+  };
 
   // By CEFR Level
   @Prop({ type: Object, default: {} }) by_level: {

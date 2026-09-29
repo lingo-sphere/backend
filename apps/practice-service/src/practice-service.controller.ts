@@ -20,11 +20,17 @@ import { CreateWritingExerciseDto, SubmitWritingSubmissionDto } from './modules/
 import { CreateReadingPassageDto, CreateReadingQuestionDto, SubmitReadingAttemptDto } from './modules/core/dto/reading.dto';
 import { CreatePronunciationExerciseDto, SubmitPronunciationAttemptDto } from './modules/pronunciation/dto/pronunciation.dto';
 import { ListeningSessionService } from './modules/core/services/listening-session.service';
+import { GrammarPracticeService } from './modules/core/services/grammar-practice.service';
 import {
   CreateListeningSessionDto,
   SubmitListeningAnswerDto,
   SubmitListeningSessionDto,
 } from './modules/core/dto/listening-session.dto';
+import {
+  CreateGrammarSessionDto,
+  SubmitGrammarAnswerDto,
+  SubmitGrammarSessionDto,
+} from './modules/core/dto/grammar-practice.dto';
 
 @Controller('practice')
 export class PracticeServiceController {
@@ -39,6 +45,7 @@ export class PracticeServiceController {
     private readonly speakingService: SpeakingPracticeService,
     private readonly writingService: WritingPracticeService,
     private readonly listeningSessionService: ListeningSessionService,
+    private readonly grammarPracticeService: GrammarPracticeService,
   ) { }
 
   @Get('hello')
@@ -75,12 +82,13 @@ export class PracticeServiceController {
   @Get('reading/passages')
   async getAllPassages(
     @Query('context_id') contextId?: string,
+    @Query('reading_type') readingType?: string,
     @Query('difficulty_level') difficultyLevel?: string,
     @Query('cefr_level') cefrLevel?: string,
     @Query('limit') limit?: number,
     @Query('page') page?: number,
   ) {
-    return this.readingService.getAllPassages({ context_id: contextId, difficulty_level: difficultyLevel, cefr_level: cefrLevel, limit, page });
+    return this.readingService.getAllPassages({ context_id: contextId, reading_type: readingType, difficulty_level: difficultyLevel, cefr_level: cefrLevel, limit, page });
   }
 
   @Get('reading/passages/:id')
@@ -201,11 +209,36 @@ export class PracticeServiceController {
   }
 
   // ============================================================================
-  // GRAMMAR KNOWLEDGE
+  // GRAMMAR KNOWLEDGE & PRACTICE
   // ============================================================================
   @Get('grammar')
   async getAllGrammarKnowledge(@Query('category') category?: string, @Query('parent_id') parentId?: string, @Query('cefr_level') cefrLevel?: string) {
     return this.contextService.getAllGrammarKnowledge({ category, parent_id: parentId, cefr_level: cefrLevel });
+  }
+
+  @Get('grammar/levels')
+  async getGrammarLevels(@Query('userId') userId?: string) {
+    return this.grammarPracticeService.getGrammarLevels(userId);
+  }
+
+  @Get('grammar/topics')
+  async getGrammarTopics(@Query('level') level?: string, @Query('userId') userId?: string) {
+    return this.grammarPracticeService.getGrammarTopics(level, userId);
+  }
+
+  @Post('grammar/sessions')
+  async createGrammarSession(@Body() dto: CreateGrammarSessionDto, @Query('userId') userId?: string) {
+    return this.grammarPracticeService.createSession(userId, dto);
+  }
+
+  @Post('grammar/sessions/answer')
+  async submitGrammarAnswer(@Body() dto: SubmitGrammarAnswerDto, @Query('userId') userId?: string) {
+    return this.grammarPracticeService.submitAnswer(userId, dto);
+  }
+
+  @Post('grammar/sessions/submit')
+  async submitGrammarSession(@Body() dto: SubmitGrammarSessionDto, @Query('userId') userId?: string) {
+    return this.grammarPracticeService.submitSession(userId, dto);
   }
 
   @Get('grammar/tree')
@@ -213,9 +246,9 @@ export class PracticeServiceController {
     return this.contextService.getGrammarTree();
   }
 
-  @Get('grammar/:code')
-  async getGrammarByCode(@Param('code') code: string) {
-    return this.contextService.getGrammarByCode(code);
+  @Get('grammar/search')
+  async searchGrammar(@Query('q') query: string) {
+    return this.contextService.searchGrammar(query);
   }
 
   @Get('grammar/category/:category')
@@ -223,9 +256,9 @@ export class PracticeServiceController {
     return this.contextService.getGrammarByCategory(category);
   }
 
-  @Get('grammar/search')
-  async searchGrammar(@Query('q') query: string) {
-    return this.contextService.searchGrammar(query);
+  @Get('grammar/:code')
+  async getGrammarByCode(@Param('code') code: string) {
+    return this.contextService.getGrammarByCode(code);
   }
 
   // ============================================================================
@@ -257,6 +290,28 @@ export class PracticeServiceController {
     @Body() body: { mistakes?: Array<Record<string, unknown>> },
   ) {
     return this.mistakeService.recordBatchMistakes(userId, (body.mistakes as any) || []);
+  }
+
+  @Post('mistakes/record/:userId')
+  async recordSingleMistake(
+    @Param('userId') userId: string,
+    @Body() body: any,
+  ) {
+    return this.mistakeService.createMistake({
+      ...body,
+      user_id: userId,
+    });
+  }
+
+  @Post('mistakes/record')
+  async recordSingleMistakeNoParam(
+    @Query('userId') userId: string,
+    @Body() body: any,
+  ) {
+    return this.mistakeService.createMistake({
+      ...body,
+      user_id: userId || body.user_id,
+    });
   }
 
   @Get('mistakes/my/:userId')

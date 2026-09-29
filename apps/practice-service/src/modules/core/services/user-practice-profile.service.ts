@@ -525,8 +525,16 @@ export class UserPracticeProfileService {
       grammarKnowledgeId?: string;
     },
   ): Promise<void> {
-    const accuracyRate = data.attempts > 0
-      ? Math.round((data.correct / data.attempts) * 100)
+    const profile = await this.profileModel.findOne({ user_id: userId }).lean();
+    const existingSkill = (profile?.skills as any)?.[domain];
+
+    const currentAttempts = existingSkill?.total_attempts || 0;
+    const currentCorrect = existingSkill?.total_correct || 0;
+    const totalAttempts = currentAttempts + data.attempts;
+    const totalCorrect = currentCorrect + data.correct;
+
+    const accuracyRate = totalAttempts > 0
+      ? Math.round((totalCorrect / totalAttempts) * 100)
       : 0;
 
     const updateFields: Record<string, any> = {
@@ -547,10 +555,17 @@ export class UserPracticeProfileService {
       (updateFields.$inc as any)[`skills.${domain}.by_level.${data.cefrLevel}.correct`] = data.correct;
     }
 
-    // Update by type
+    // Update by type/part/passage_type depending on domain
     if (data.exerciseType) {
-      (updateFields.$inc as any)[`skills.${domain}.by_type.${data.exerciseType}.total`] = data.attempts;
-      (updateFields.$inc as any)[`skills.${domain}.by_type.${data.exerciseType}.correct`] = data.correct;
+      const typeKey = domain === 'listening' ? 'by_part' : (domain === 'reading' ? 'by_passage_type' : 'by_type');
+      (updateFields.$inc as any)[`skills.${domain}.${typeKey}.${data.exerciseType}.total`] = data.attempts;
+      (updateFields.$inc as any)[`skills.${domain}.${typeKey}.${data.exerciseType}.correct`] = data.correct;
+    }
+
+    // Update by grammar topic if present
+    if (domain === 'grammar' && data.grammarKnowledgeId) {
+      (updateFields.$inc as any)[`skills.grammar.by_topic.${data.grammarKnowledgeId}.total`] = data.attempts;
+      (updateFields.$inc as any)[`skills.grammar.by_topic.${data.grammarKnowledgeId}.correct`] = data.correct;
     }
 
     await this.profileModel.updateOne(
