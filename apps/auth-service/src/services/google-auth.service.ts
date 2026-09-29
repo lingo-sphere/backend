@@ -17,18 +17,24 @@ export interface SocialUserProfile {
 @Injectable()
 export class GoogleAuthService {
   private readonly client: OAuth2Client;
-  private readonly clientId: string;
+  private readonly allowedAudiences: string[];
 
   constructor(private readonly configService: ConfigService) {
-    this.clientId = this.configService.getOrThrow<string>('google.clientId');
-    this.client = new OAuth2Client(this.clientId);
+    const webClientId = this.configService.getOrThrow<string>('google.clientId');
+    const iosClientId = this.configService.get<string>('google.iosClientId');
+    const androidClientId = this.configService.get<string>('google.androidClientId');
+
+    this.allowedAudiences = [webClientId, iosClientId, androidClientId].filter(
+      (id): id is string => Boolean(id),
+    );
+    this.client = new OAuth2Client(webClientId);
   }
 
   async verify(idToken: string): Promise<SocialUserProfile> {
     try {
       const ticket = await this.client.verifyIdToken({
         idToken,
-        audience: this.clientId,
+        audience: this.allowedAudiences,
       });
       const payload = ticket.getPayload();
       if (!payload || !payload.email) {
