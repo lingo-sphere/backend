@@ -19,7 +19,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { UserVocabularyItemService } from '@apps/vocabulary-service/src/services/user-vocabulary-item.service';
-import { Public } from '@libs/common/src';
+import { Public, normalizeToRelativePath } from '@libs/common/src';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { VocabularyServiceService } from '@apps/vocabulary-service/src/vocabulary-service.service';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -315,18 +315,15 @@ export class VocabularyServiceController {
 
     const uploadResult = await uploadResponse.json();
 
-    // Update IPA symbol với URL từ media-service
     const fieldToUpdate = audioType === 'symbol' ? 'audio_url' : 'example_audio_url';
-    const mediaUrlPath = uploadResult.url || uploadResult.file_url || uploadResult.storage_key;
+    const relativeStorageKey = uploadResult.storage_key || normalizeToRelativePath(uploadResult.url);
 
-    await this.vocabularyService.updateIpaSymbol(id, { [fieldToUpdate]: mediaUrlPath } as UpdateIpaSymbolDto);
-
-    this.logger.log(`[IPA Audio] Uploaded via media-service: ${mediaUrlPath}`);
+    await this.vocabularyService.updateIpaSymbol(id, { [fieldToUpdate]: relativeStorageKey } as UpdateIpaSymbolDto);
 
     return {
       success: true,
-      url: mediaUrlPath,
-      storage_key: uploadResult.storage_key,
+      url: relativeStorageKey,
+      storage_key: relativeStorageKey,
     };
   }
 

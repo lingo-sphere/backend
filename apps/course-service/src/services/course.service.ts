@@ -27,6 +27,7 @@ import {
   deleteR2ByPrefix,
   deleteR2Objects,
   extractR2StorageKey,
+  normalizeToRelativePath,
   paginateWithAqp,
   OutboxService,
   IUser,
@@ -118,12 +119,17 @@ export class CourseService {
     const authorPayload = dto as unknown as Record<string, unknown>;
     const course = await this.courseModel.create({
       ...dto,
+      thumbnail_url: normalizeToRelativePath(dto.thumbnail_url),
+      document_url: normalizeToRelativePath(authorPayload.document_url as string | undefined) || undefined,
+      final_test_audio_url: normalizeToRelativePath(authorPayload.final_test_audio_url as string | undefined) || undefined,
+      final_test_speaking_file_url: normalizeToRelativePath(authorPayload.final_test_speaking_file_url as string | undefined) || undefined,
+      final_test_writing_file_url: normalizeToRelativePath(authorPayload.final_test_writing_file_url as string | undefined) || undefined,
       slug: finalSlug,
       skills: courseSkills,
       author_id: authorId || authorPayload.author_id,
       author_name: authorPayload.author_name || 'Đội ngũ Giảng viên LingoSphere',
       author_email: authorPayload.author_email,
-      author_avatar: authorPayload.author_avatar,
+      author_avatar: normalizeToRelativePath(authorPayload.author_avatar as string | undefined) || authorPayload.author_avatar,
       author_title: authorPayload.author_title || 'Giảng viên chuyên môn',
       author_bio: authorPayload.author_bio,
       is_published: isPub,
@@ -136,6 +142,7 @@ export class CourseService {
       let totalLessons = 0;
       for (let mIdx = 0; mIdx < modulesPayload.length; mIdx++) {
         const modData = modulesPayload[mIdx];
+        const rawModAudio = (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || (modData.audio_url as string);
         const createdModule = await this.courseModuleModel.create({
           course_id: courseId,
           title: (modData.title as string) || `Chương ${mIdx + 1}`,
@@ -148,14 +155,14 @@ export class CourseService {
           post_mini_test_exam_id: modData.post_mini_test_exam_id ? String(modData.post_mini_test_exam_id) : undefined,
           post_mini_passing_score: typeof modData.post_mini_passing_score === 'number' ? modData.post_mini_passing_score : 60,
           post_mini_questions: Array.isArray(modData.post_mini_questions) ? modData.post_mini_questions : [],
-          test_audio_url: (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || (modData.audio_url as string) || undefined,
-          challenge_audio_url: (modData.challenge_audio_url as string) || (modData.test_audio_url as string) || (modData.audio_url as string) || undefined,
-          audio_url: (modData.audio_url as string) || (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || undefined,
+          test_audio_url: normalizeToRelativePath(rawModAudio) || undefined,
+          challenge_audio_url: normalizeToRelativePath(rawModAudio) || undefined,
+          audio_url: normalizeToRelativePath(rawModAudio) || undefined,
           speaking_prompt: (modData.speaking_prompt as string) || undefined,
-          speaking_file_url: (modData.speaking_file_url as string) || undefined,
+          speaking_file_url: normalizeToRelativePath(modData.speaking_file_url as string) || undefined,
           writing_prompt: (modData.writing_prompt as string) || undefined,
-          writing_file_url: (modData.writing_file_url as string) || undefined,
-          theory_file_url: (modData.theory_file_url as string) || undefined,
+          writing_file_url: normalizeToRelativePath(modData.writing_file_url as string) || undefined,
+          theory_file_url: normalizeToRelativePath(modData.theory_file_url as string) || undefined,
           theory_file_name: (modData.theory_file_name as string) || undefined,
         });
 
@@ -169,8 +176,8 @@ export class CourseService {
               module_id: createdModule._id.toString(),
               title: (lesData.title as string) || `Bài học ${lIdx + 1}`,
               lesson_type: (lesData.lesson_type as string) || (lesData.video_url ? LessonType.VIDEO : LessonType.READING),
-              video_url: (lesData.video_url as string) || '',
-              theory_file_url: (lesData.theory_file_url as string) || undefined,
+              video_url: normalizeToRelativePath(lesData.video_url as string) || '',
+              theory_file_url: normalizeToRelativePath(lesData.theory_file_url as string) || undefined,
               theory_file_name: (lesData.theory_file_name as string) || undefined,
               content_html: (lesData.content_html || lesData.content || '') as string,
               duration_seconds: typeof lesData.duration_seconds === 'number' ? lesData.duration_seconds : typeof lesData.duration_minutes === 'number' ? Number(lesData.duration_minutes) * 60 : 600,
@@ -559,13 +566,14 @@ export class CourseService {
       final_test_exam_id,
       is_published,
     } = dto;
-    const final_test_questions = (dto as Record<string, unknown>).final_test_questions;
-    const final_test_passing_score = (dto as Record<string, unknown>).final_test_passing_score;
-    const final_test_audio_url = (dto as Record<string, unknown>).final_test_audio_url;
-    const final_test_speaking_prompt = (dto as Record<string, unknown>).final_test_speaking_prompt;
-    const final_test_speaking_file_url = (dto as Record<string, unknown>).final_test_speaking_file_url;
-    const final_test_writing_prompt = (dto as Record<string, unknown>).final_test_writing_prompt;
-    const final_test_writing_file_url = (dto as Record<string, unknown>).final_test_writing_file_url;
+    const updatePayload = dto as unknown as Record<string, unknown>;
+    const final_test_questions = updatePayload.final_test_questions;
+    const final_test_passing_score = updatePayload.final_test_passing_score;
+    const final_test_audio_url = updatePayload.final_test_audio_url;
+    const final_test_speaking_prompt = updatePayload.final_test_speaking_prompt;
+    const final_test_speaking_file_url = updatePayload.final_test_speaking_file_url;
+    const final_test_writing_prompt = updatePayload.final_test_writing_prompt;
+    const final_test_writing_file_url = updatePayload.final_test_writing_file_url;
     const courseId = course._id.toString();
 
     if (discount_price !== undefined && discount_price !== null && Number(discount_price) > 0) {
@@ -651,9 +659,9 @@ export class CourseService {
           title,
           ...(finalSlug ? { slug: finalSlug } : {}),
           description,
-          thumbnail_url,
-          ...((dto as Record<string, unknown>).document_url ? { document_url: (dto as Record<string, unknown>).document_url } : {}),
-          ...((dto as Record<string, unknown>).document_name ? { document_name: (dto as Record<string, unknown>).document_name } : {}),
+          thumbnail_url: thumbnail_url !== undefined ? normalizeToRelativePath(thumbnail_url) : undefined,
+          ...(updatePayload.document_url ? { document_url: normalizeToRelativePath(updatePayload.document_url as string) } : {}),
+          ...(updatePayload.document_name ? { document_name: updatePayload.document_name } : {}),
           category,
           skills,
           ...(typeof target_score === 'number' ? { target_score } : {}),
@@ -662,22 +670,22 @@ export class CourseService {
           pre_test_exam_id,
           final_test_exam_id,
           final_test_passing_score: typeof final_test_passing_score === 'number' ? final_test_passing_score : 70,
-          ...(typeof final_test_audio_url === 'string' ? { final_test_audio_url } : {}),
+          ...(typeof final_test_audio_url === 'string' ? { final_test_audio_url: normalizeToRelativePath(final_test_audio_url) } : {}),
           ...(typeof final_test_speaking_prompt === 'string' ? { final_test_speaking_prompt } : {}),
-          ...(typeof final_test_speaking_file_url === 'string' ? { final_test_speaking_file_url } : {}),
+          ...(typeof final_test_speaking_file_url === 'string' ? { final_test_speaking_file_url: normalizeToRelativePath(final_test_speaking_file_url) } : {}),
           ...(typeof final_test_writing_prompt === 'string' ? { final_test_writing_prompt } : {}),
-          ...(typeof final_test_writing_file_url === 'string' ? { final_test_writing_file_url } : {}),
+          ...(typeof final_test_writing_file_url === 'string' ? { final_test_writing_file_url: normalizeToRelativePath(final_test_writing_file_url) } : {}),
           ...(typeof is_published === 'boolean'
             ? {
                 is_published,
                 approval_status: is_published ? 'PUBLISHED' : 'DRAFT',
               }
             : {}),
-          ...((dto as Record<string, unknown>).author_name ? { author_name: (dto as Record<string, unknown>).author_name } : {}),
-          ...((dto as Record<string, unknown>).author_email ? { author_email: (dto as Record<string, unknown>).author_email } : {}),
-          ...((dto as Record<string, unknown>).author_avatar ? { author_avatar: (dto as Record<string, unknown>).author_avatar } : {}),
-          ...((dto as Record<string, unknown>).author_title ? { author_title: (dto as Record<string, unknown>).author_title } : {}),
-          ...((dto as Record<string, unknown>).author_bio ? { author_bio: (dto as Record<string, unknown>).author_bio } : {}),
+          ...(updatePayload.author_name ? { author_name: updatePayload.author_name } : {}),
+          ...(updatePayload.author_email ? { author_email: updatePayload.author_email } : {}),
+          ...(updatePayload.author_avatar ? { author_avatar: normalizeToRelativePath(updatePayload.author_avatar as string) } : {}),
+          ...(updatePayload.author_title ? { author_title: updatePayload.author_title } : {}),
+          ...(updatePayload.author_bio ? { author_bio: updatePayload.author_bio } : {}),
           ...(Array.isArray(final_test_questions) ? { final_test_questions } : {}),
         },
       },
@@ -753,13 +761,14 @@ export class CourseService {
       let totalLessons = 0;
       for (let mIdx = 0; mIdx < modulesPayload.length; mIdx++) {
         const modData = modulesPayload[mIdx];
+        const rawModAudio = (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || (modData.audio_url as string);
         const createdModule = await this.courseModuleModel.create({
           course_id: courseId,
           title: modData.title,
           description: modData.description,
           order_index: modData.order_index ?? modData.module_order ?? mIdx + 1,
           is_free_preview: modData.is_free_preview,
-          theory_file_url: (modData.theory_file_url as string) || undefined,
+          theory_file_url: normalizeToRelativePath(modData.theory_file_url as string) || undefined,
           theory_file_name: (modData.theory_file_name as string) || undefined,
           challenge_test_exam_id: modData.challenge_test_exam_id,
           challenge_passing_score: typeof modData.challenge_passing_score === 'number' ? modData.challenge_passing_score : 80,
@@ -767,13 +776,13 @@ export class CourseService {
           post_mini_test_exam_id: modData.post_mini_test_exam_id,
           post_mini_passing_score: typeof modData.post_mini_passing_score === 'number' ? modData.post_mini_passing_score : 60,
           post_mini_questions: Array.isArray(modData.post_mini_questions) ? modData.post_mini_questions : [],
-          test_audio_url: (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || (modData.audio_url as string) || undefined,
-          challenge_audio_url: (modData.challenge_audio_url as string) || (modData.test_audio_url as string) || (modData.audio_url as string) || undefined,
-          audio_url: (modData.audio_url as string) || (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || undefined,
+          test_audio_url: normalizeToRelativePath(rawModAudio) || undefined,
+          challenge_audio_url: normalizeToRelativePath(rawModAudio) || undefined,
+          audio_url: normalizeToRelativePath(rawModAudio) || undefined,
           speaking_prompt: (modData.speaking_prompt as string) || undefined,
-          speaking_file_url: (modData.speaking_file_url as string) || undefined,
+          speaking_file_url: normalizeToRelativePath(modData.speaking_file_url as string) || undefined,
           writing_prompt: (modData.writing_prompt as string) || undefined,
-          writing_file_url: (modData.writing_file_url as string) || undefined,
+          writing_file_url: normalizeToRelativePath(modData.writing_file_url as string) || undefined,
         });
 
         const lessonsPayload = modData.lessons as Array<Record<string, unknown>> | undefined;
@@ -786,8 +795,8 @@ export class CourseService {
               module_id: createdModule._id.toString(),
               title: lesData.title,
               lesson_type: lesData.lesson_type,
-              video_url: lesData.video_url,
-              theory_file_url: (lesData.theory_file_url as string) || undefined,
+              video_url: normalizeToRelativePath(lesData.video_url as string) || '',
+              theory_file_url: normalizeToRelativePath(lesData.theory_file_url as string) || undefined,
               theory_file_name: (lesData.theory_file_name as string) || undefined,
               content_html: (lesData.content_html as string) || (lesData.content as string) || '',
               is_free_preview: Boolean(lesData.is_free_preview ?? lesData.is_preview),

@@ -1,6 +1,6 @@
 // Service quản lý kết quả bài thi thử thách, kiểm tra chương, thi tốt nghiệp và phân tích câu sai.
 
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -27,6 +27,32 @@ export class AssessmentProgressService {
     private readonly discoveryClientService: DiscoveryClientService,
     private readonly outboxService: OutboxService,
   ) {}
+
+  private async ensureUserEnrolled(userId: string, courseId: string) {
+    if (!userId || userId === 'guest_user') {
+      throw new ForbiddenException('Vui lòng đăng nhập để thực hiện bài thi.');
+    }
+    const enrollmentStatus = await this.discoveryClientService.callService<{ is_enrolled?: boolean }>(
+      'course-service',
+      `/courses/${courseId}/enrollment-status`,
+      { timeout: 3000, headers: { 'x-user-id': userId } },
+    ).catch(() => null);
+
+    if (enrollmentStatus?.is_enrolled) {
+      return true;
+    }
+
+    const curriculum = await this.courseProgressService.getCourseCurriculumFromService(courseId, false).catch(() => null);
+    const coursePrice = typeof (curriculum as Record<string, unknown>)?.price === 'number'
+      ? (curriculum as Record<string, unknown>).price
+      : ((curriculum as Record<string, unknown>)?.course as Record<string, unknown>)?.price;
+
+    if (typeof coursePrice === 'number' && coursePrice <= 0) {
+      return true;
+    }
+
+    throw new ForbiddenException('Bạn chưa đăng ký hoặc mua khóa học này để tham gia bài thi.');
+  }
 
   private gradeTestQuestions(
     rawQuestions: Array<Record<string, unknown>>,
@@ -153,6 +179,7 @@ export class AssessmentProgressService {
 
   async submitModuleChallenge(userId: string, courseId: string, moduleId: string, dto: SubmitChallengeDto) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
+    await this.ensureUserEnrolled(userId, targetCourseId);
     const { passing_score, challenge_attempt_id, order_index } = dto;
     const attemptId = challenge_attempt_id || `att_ch_${Date.now()}`;
     const orderIdx = order_index && order_index > 0 ? Number(order_index) : 1;
@@ -369,6 +396,7 @@ export class AssessmentProgressService {
 
   async submitModulePostMini(userId: string, courseId: string, moduleId: string, dto: SubmitPostMiniDto) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
+    await this.ensureUserEnrolled(userId, targetCourseId);
     const { post_mini_attempt_id, order_index } = dto;
     const attemptId = post_mini_attempt_id || `att_pm_${Date.now()}`;
     const orderIdx = order_index && order_index > 0 ? Number(order_index) : 1;
@@ -585,6 +613,7 @@ export class AssessmentProgressService {
 
   async submitCourseFinalTest(userId: string, courseId: string, dto: SubmitFinalTestDto) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
+    await this.ensureUserEnrolled(userId, targetCourseId);
     const { final_test_attempt_id } = dto;
     const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId, false);
     const rawQuestions = ((curriculum as Record<string, unknown>)?.final_test_questions ||
@@ -631,8 +660,8 @@ export class AssessmentProgressService {
         course_id: targetCourseId,
         total_lessons_count: totalLessons,
         total_modules_count: totalModules,
-        completed_lessons_count: totalLessons,
-        completed_modules_count: totalModules,
+        completed_lessons_count: 0,
+        completed_modules_count: 0,
         status: ProgressStatus.IN_PROGRESS,
       });
     } else {
@@ -972,13 +1001,15 @@ export class AssessmentProgressService {
     moduleId: string,
     dto: StartCourseTestSessionDto,
   ) {
+    const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
+    await this.ensureUserEnrolled(userId, targetCourseId);
     const { test_type, duration_minutes, passing_score, order_index, raw_questions, retry } = dto;
     const durMin = typeof duration_minutes === 'number' && duration_minutes > 0 ? duration_minutes : 15;
     const passScore = typeof passing_score === 'number' && passing_score > 0 ? passing_score : 80;
 
     let existing = await this.sessionModel.findOne({
       user_id: userId,
-      course_id: courseId,
+      course_id: targetCourseId,
       module_id: moduleId || '',
       test_type,
       status: CourseSessionStatus.IN_PROGRESS,

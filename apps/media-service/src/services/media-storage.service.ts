@@ -134,7 +134,7 @@ export class MediaStorageService {
       mediaDoc = await this.mediaFileModel.create({
         filename: file.originalname,
         storage_key: storageKey,
-        file_path: fileUrl,
+        file_path: storageKey,
         mime_type: file.mimetype,
         file_size_bytes: file.size,
         media_owner_type: ownerType,
@@ -157,7 +157,7 @@ export class MediaStorageService {
           {
             $set: {
               filename: file.originalname,
-              file_path: fileUrl,
+              file_path: storageKey,
               mime_type: file.mimetype,
               file_size_bytes: file.size,
               media_owner_type: ownerType,
@@ -192,13 +192,15 @@ export class MediaStorageService {
       await this.mediaQuotaService.updateUserQuotaUsage(userId, file.size, 1);
     }
 
+    const runtimeStreamUrl = `${gatewayBaseUrl}/media/stream/${storageKey}`;
     return {
       id: mediaDoc._id,
       filename: mediaDoc.filename,
-      url: mediaDoc.file_path,
-      file_url: mediaDoc.file_path,
-      public_url: mediaDoc.file_path,
+      url: mediaDoc.storage_key,
+      file_url: mediaDoc.storage_key,
+      public_url: mediaDoc.storage_key,
       storage_key: mediaDoc.storage_key,
+      stream_url: runtimeStreamUrl,
       mime_type: mediaDoc.mime_type,
       content_type: mediaDoc.content_type,
       file_size_bytes: mediaDoc.file_size_bytes,
@@ -257,7 +259,7 @@ export class MediaStorageService {
           {
             $set: {
               filename,
-              file_path: streamUrl,
+              file_path: storageKey,
               mime_type,
               file_size_bytes: incomingSize,
               media_owner_type: ownerType,
@@ -274,9 +276,10 @@ export class MediaStorageService {
 
       return {
         upload_url: uploadUrl,
-        public_url: streamUrl,
-        file_url: streamUrl,
-        url: streamUrl,
+        public_url: storageKey,
+        file_url: storageKey,
+        url: storageKey,
+        stream_url: streamUrl,
         raw_r2_url: publicFileUrl,
         storage_key: storageKey,
         expires_in_seconds: 3600,

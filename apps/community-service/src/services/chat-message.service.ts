@@ -2,6 +2,7 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
+import { normalizeToRelativePath } from '@libs/common/src';
 import { ChatMessage, ChatMessageModel } from '@apps/community-service/src/schemas/chat-message.schema';
 import { SendMessageDto } from '@apps/community-service/src/dto/send-message.dto';
 
@@ -74,12 +75,12 @@ export class ChatMessageService {
       room_code: roomCode,
       sender_id: sender.user_id,
       sender_name: sender.sender_name,
-      sender_avatar: sender.sender_avatar,
+      sender_avatar: sender.sender_avatar ? normalizeToRelativePath(sender.sender_avatar) : undefined,
       sender_role: sender.sender_role,
       sender_badge: sender.sender_badge,
       sender_level: sender.sender_level || 1,
       content: dto.content?.trim() || '',
-      attachments: dto.attachments || [],
+      attachments: (dto.attachments || []).map((att) => normalizeToRelativePath(att) || att),
       reply_to: replyPayload,
       is_deleted: false,
       is_pinned: false,

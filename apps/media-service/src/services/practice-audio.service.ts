@@ -1,20 +1,9 @@
-/**
- * @file practice-audio.service.ts
- * @description Service tạo audio TTS và upload lên R2 cho practice content
- *
- * ENGLISH:
- *   Service for generating TTS audio and uploading to R2 for practice content.
- *   Used by practice-service to generate audio for listening exercises.
- *
- * VIETNAMESE:
- *   Service tạo audio TTS và upload lên R2 cho nội dung practice.
- *   Được practice-service sử dụng để tạo audio cho bài nghe.
- */
+// Service tạo âm thanh phát âm TTS và tải lên Cloudflare R2 cho nội dung luyện tập.
 
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
-import { PutObjectCommand } from '@aws-sdk/client-s3';
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { generateTTS, buildPracticeAudioStorageKey } from '@libs/common/src/utils/audio.util';
 import { MediaFile, MediaFileModel, MediaOwnerType, MediaContentType, MediaStatus } from '@apps/media-service/src/schemas/media-file.schema';
 
@@ -38,9 +27,6 @@ export class PracticeAudioService {
     this.r2PublicUrl = this.configService.getOrThrow<string>('r2.publicUrl').replace(/\/$/, '');
   }
 
-  /**
-   * Generate TTS audio và upload lên R2, lưu media record
-   */
   async generateAndUploadAudio(text: string): Promise<{
     media_id: string;
     storage_key: string;
@@ -48,7 +34,6 @@ export class PracticeAudioService {
     duration_seconds: number;
   } | null> {
     try {
-      // 1. Generate TTS
       this.logger.log(`[PracticeAudio] Generating TTS for text: "${text.substring(0, 50)}..."`);
       const ttsResult = await generateTTS(text);
 
@@ -57,22 +42,19 @@ export class PracticeAudioService {
         return null;
       }
 
-      // 2. Build storage key
       const storageKey = buildPracticeAudioStorageKey('part1.mp3');
       const durationSeconds = Math.round(ttsResult.durationMs / 1000);
 
-      // 3. Upload to R2
       const uploadResult = await this.uploadToR2(ttsResult.audioBuffer, storageKey);
       if (!uploadResult) {
         this.logger.error('[PracticeAudio] R2 upload failed');
         return null;
       }
 
-      // 4. Create media file record
       const mediaFile = await this.mediaFileModel.create({
         filename: storageKey.split('/').pop() || 'audio.mp3',
         storage_key: storageKey,
-        file_path: `/${storageKey}`,
+        file_path: storageKey,
         mime_type: 'audio/mpeg',
         file_size_bytes: ttsResult.audioBuffer.length,
         duration_seconds: durationSeconds,
@@ -87,7 +69,7 @@ export class PracticeAudioService {
       return {
         media_id: mediaFile._id.toString(),
         storage_key: storageKey,
-        url: uploadResult.url,
+        url: storageKey,
         duration_seconds: durationSeconds,
       };
     } catch (error) {
@@ -96,13 +78,8 @@ export class PracticeAudioService {
     }
   }
 
-  /**
-   * Upload buffer lên R2
-   */
   private async uploadToR2(buffer: Buffer, storageKey: string): Promise<{ url: string } | null> {
     try {
-      const { S3Client } = await import('@aws-sdk/client-s3');
-
       const client = new S3Client({
         region: 'auto',
         endpoint: `https://${this.r2AccountId}.r2.cloudflarestorage.com`,

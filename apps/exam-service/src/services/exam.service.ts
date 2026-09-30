@@ -9,7 +9,7 @@ import { ToeicExamQuestion, ToeicExamQuestionModel } from '@apps/exam-service/sr
 import { AttemptStatus, ExamAttempt, ExamAttemptModel } from '@apps/exam-service/src/schemas/exam-attempt.schema';
 import { CreateToeicExamDto } from '@apps/exam-service/src/dto/exam/create-toeic-exam.dto';
 import { UpdateToeicExamDto } from '@apps/exam-service/src/dto/exam/update-toeic-exam.dto';
-import { RedisService } from '@libs/common/src';
+import { normalizeToRelativePath, RedisService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 
 @Injectable()
@@ -56,6 +56,8 @@ export class ExamService {
 
     return this.examModel.create({
       ...dto,
+      thumbnail_url: dto.thumbnail_url ? normalizeToRelativePath(dto.thumbnail_url) : undefined,
+      audio_url: dto.audio_url ? normalizeToRelativePath(dto.audio_url) : undefined,
       exam_type: examType,
       code,
       total_questions: totalQuestions,
@@ -173,6 +175,12 @@ export class ExamService {
     }
 
     const updatePayload: Record<string, unknown> = { ...dto };
+    if (dto.thumbnail_url !== undefined) {
+      updatePayload.thumbnail_url = normalizeToRelativePath(dto.thumbnail_url) || undefined;
+    }
+    if (dto.audio_url !== undefined) {
+      updatePayload.audio_url = normalizeToRelativePath(dto.audio_url) || undefined;
+    }
     if (dto.questions && Array.isArray(dto.questions)) {
       updatePayload.total_questions = dto.questions.length;
     }
