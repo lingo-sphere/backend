@@ -39,7 +39,6 @@ Table user_gamifications {
   level int [default: 1]
   current_streak int [default: 0, note: 'Số ngày học liên tiếp - TẬP TRUNG từ Vocabulary + Practice']
   longest_streak int [default: 0]
-  gems int [default: 0]
   last_active_date date
   updated_at timestamp [default: `now()`]
 
@@ -63,7 +62,6 @@ Table achievements {
   icon_url varchar
   badge_color varchar
   xp_reward int [default: 0]
-  gem_reward int [default: 0]
   rarity varchar [note: 'COMMON, RARE, EPIC, LEGENDARY']
   display_order int
   criteria json [not null, note: '{ type: "streak", value: 7 }']
@@ -81,7 +79,6 @@ Table user_achievements {
   progress_percent float [default: 0]
   status varchar [not null, note: 'IN_PROGRESS, UNLOCKED']
   xp_earned int [default: 0]
-  gems_earned int [default: 0]
   unlocked_at timestamp
   created_at timestamp
 
@@ -520,7 +517,6 @@ Table user_notes {
 //      - LEVEL_UP: Lên level mới
 //      - XP_MILESTONE: Đạt mốc XP
 //      - ACHIEVEMENT_UNLOCKED: Mở khóa thành tựu
-//      - GEM_EARNED: Nhận được gem
 //      - SUBSCRIPTION_CREATED/RENEWED/EXPIRED: Subscription thay đổi
 //      - PAYMENT_SUCCESS/FAILED: Thanh toán
 //

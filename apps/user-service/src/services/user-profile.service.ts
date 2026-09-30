@@ -141,7 +141,6 @@ export class UserProfileService {
             current_streak: 0,
             longest_streak: 0,
             streak_freezes_left: 2,
-            gems: 50,
             league: 'BRONZE',
           },
         },
@@ -195,7 +194,6 @@ export class UserProfileService {
         current_streak: 0,
         longest_streak: 0,
         streak_freezes_left: 2,
-        gems: 50,
         league: 'BRONZE',
       });
     }
@@ -483,7 +481,6 @@ export class UserProfileService {
         total_xp: g?.total_xp !== undefined ? g.total_xp : 0,
         current_streak: g?.current_streak !== undefined ? g.current_streak : 0,
         level: g?.level !== undefined ? g.level : 1,
-        gems: g?.gems !== undefined ? g.gems : 0,
         league: g?.league ? g.league : 'BRONZE',
       };
     });
