@@ -1,13 +1,9 @@
-/**
- * @file ipa.service.ts
- * @description Service quản lý IPA symbols
- * Audio URLs là direct R2 paths - frontend tự ghép với R2_BASE_URL
- */
+// Service quản lý ký hiệu ngữ âm IPA, đường dẫn âm thanh phát âm và cập nhật dữ liệu IPA.
 
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { ValidateObjectId } from '@libs/common/src';
+import { normalizeToRelativePath, ValidateObjectId } from '@libs/common/src';
 import {
   IpaSymbol,
   IpaSymbolDocument,
@@ -25,9 +21,6 @@ export class IpaService {
     @InjectModel(IpaSymbol.name) private readonly ipaModel: Model<IpaSymbolDocument>,
   ) {}
 
-  /**
-   * Lấy tất cả IPA symbols
-   */
   async getAllIpaSymbols(symbolType?: string): Promise<IpaSymbolResponseDto[]> {
     const filter: Record<string, unknown> = { status: 'ACTIVE' };
     if (symbolType) filter.symbol_type = symbolType;
@@ -40,9 +33,6 @@ export class IpaService {
     return ipas.map((ipa) => this.toResponseDto(ipa));
   }
 
-  /**
-   * Lấy IPA symbol theo ID
-   */
   @ValidateObjectId()
   async getIpaSymbolById(id: string): Promise<IpaSymbolResponseDto> {
     const ipa = await this.ipaModel.findById(id).exec();
@@ -50,14 +40,19 @@ export class IpaService {
     return this.toResponseDto(ipa);
   }
 
-  /**
-   * Cập nhật IPA symbol
-   */
   @ValidateObjectId()
   async updateIpaSymbol(id: string, dto: UpdateIpaSymbolDto): Promise<IpaSymbolResponseDto> {
+    const updatePayload: Record<string, unknown> = { ...dto };
+    if (dto.audio_url !== undefined) {
+      updatePayload.audio_url = normalizeToRelativePath(dto.audio_url) || undefined;
+    }
+    if (dto.example_audio_url !== undefined) {
+      updatePayload.example_audio_url = normalizeToRelativePath(dto.example_audio_url) || undefined;
+    }
+
     const ipa = await this.ipaModel.findByIdAndUpdate(
       id,
-      { $set: dto },
+      { $set: updatePayload },
       { new: true },
     ).exec();
 
@@ -65,18 +60,12 @@ export class IpaService {
     return this.toResponseDto(ipa);
   }
 
-  /**
-   * Lấy IPA theo symbol string (cho lookup nhanh)
-   */
   async getIpaSymbolBySymbol(symbol: string): Promise<IpaSymbolResponseDto | null> {
     const ipa = await this.ipaModel.findOne({ symbol, status: 'ACTIVE' }).exec();
     if (!ipa) return null;
     return this.toResponseDto(ipa);
   }
 
-  /**
-   * Convert document sang response DTO
-   */
   private toResponseDto(ipa: any): IpaSymbolResponseDto {
     return {
       id: ipa._id.toString(),

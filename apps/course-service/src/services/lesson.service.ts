@@ -20,6 +20,7 @@ import {
   createR2Client,
   deleteR2Objects,
   extractR2StorageKey,
+  normalizeToRelativePath,
 } from '@libs/common/src';
 
 @Injectable()
@@ -198,8 +199,8 @@ export class LessonService {
       module_id: moduleId,
       title,
       lesson_type: cleanVideoUrl ? LessonType.VIDEO : lesson_type,
-      video_url: cleanVideoUrl,
-      theory_file_url,
+      video_url: normalizeToRelativePath(cleanVideoUrl) || '',
+      theory_file_url: normalizeToRelativePath(theory_file_url) || undefined,
       theory_file_name,
       content_html: content_html,
       exam_id: exam_id,
@@ -283,8 +284,8 @@ export class LessonService {
       {
         $set: {
           title,
-          ...(finalVideoUrl !== undefined ? { video_url: finalVideoUrl } : {}),
-          ...(theory_file_url !== undefined ? { theory_file_url } : {}),
+          ...(finalVideoUrl !== undefined ? { video_url: normalizeToRelativePath(finalVideoUrl) } : {}),
+          ...(theory_file_url !== undefined ? { theory_file_url: normalizeToRelativePath(theory_file_url) } : {}),
           ...(theory_file_name !== undefined ? { theory_file_name } : {}),
           content_html,
           exam_id,

@@ -99,7 +99,7 @@ export class UserServiceService implements OnModuleInit {
     await this.rabbitMQService.consume<UserLearningActivityQueueData>('user_queue', async (data) => {
       if (!data || !data.user_id) return;
       const userId = data.user_id;
-      const xp = data.xp_earned;
+      const xp = typeof data.xp_earned === 'number' ? data.xp_earned : 0;
       const event = data.event ? data.event : 'PRACTICE_COMPLETED';
       const eventKey = data.event_id || `${event}:${userId}:${data.session_id || data.exercise_id || data.lesson_id || 'single'}`;
 

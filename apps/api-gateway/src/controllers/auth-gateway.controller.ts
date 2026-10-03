@@ -40,7 +40,7 @@ export class AuthGatewayController {
 
   private setRefreshTokenCookie(res: Response, token?: string, rememberMe: boolean = true) {
     if (!token) {
-      res.clearCookie('refresh_token');
+      res.clearCookie('refresh_token', { path: '/' });
       return;
     }
 
@@ -51,6 +51,7 @@ export class AuthGatewayController {
       httpOnly: true,
       secure: isProduction,
       sameSite: 'lax',
+      path: '/',
     };
 
     if (rememberMe && exp) {

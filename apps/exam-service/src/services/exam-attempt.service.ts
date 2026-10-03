@@ -558,6 +558,7 @@ export class ExamAttemptService {
       const placementEventPayload = {
         event: 'USER_PLACEMENT_COMPLETED',
         user_id: userId,
+        xp_earned: 0,
         placement_test_score: scaledScores.total_scaled,
         placement_listening_score: scaledScores.listening_scaled,
         placement_reading_score: scaledScores.reading_scaled,

@@ -26,3 +26,4 @@ export { generateTTS, buildPracticeAudioStorageKey, buildPracticeImageStorageKey
 export * from '@libs/common/src/utils/dns-fix';
 export * from '@libs/common/src/idempotency/idempotency.service';
 export * from '@libs/common/src/idempotency/idempotency.module';
+export * from '@libs/common/src/utils/file-path.util';

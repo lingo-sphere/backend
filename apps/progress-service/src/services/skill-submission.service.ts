@@ -5,7 +5,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
-import { OutboxService } from '@libs/common/src';
+import { normalizeToRelativePath, OutboxService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { UserSkillSubmission, UserSkillSubmissionModel, SkillSubmissionType, SubmissionStatus } from '@apps/progress-service/src/schemas/user-skill-submission.schema';
 import { SubmitSpeakingDto, SubmitWritingDto, TeacherReviewSubmissionDto } from '@apps/progress-service/src/dto/skill-submission.dto';
@@ -204,7 +204,7 @@ export class SkillSubmissionService {
       module_id,
       test_type: test_type || 'POST_MINI',
       skill: SkillSubmissionType.SPEAKING,
-      audio_url,
+      audio_url: normalizeToRelativePath(audio_url),
       whisper_transcript: whisperTranscript,
       ai_score: overallAiScore,
       ai_feedback: {

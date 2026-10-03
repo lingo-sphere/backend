@@ -47,9 +47,9 @@ export class CreateAchievementDto {
   @IsNumber()
   xp_reward?: number;
 
-  @IsOptional()
-  @IsNumber()
-  gem_reward?: number;
+
+
+
 
   @IsOptional()
   @IsNumber()

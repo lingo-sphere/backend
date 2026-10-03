@@ -51,7 +51,6 @@ export const INIT_GAMIFICATIONS = [
     streak_count: 14,
     longest_streak: 21,
     last_study_date: new Date().toISOString(),
-    gems: 120,
     badges: [
       { id: "badge-01", name: "Khởi đầu ấn tượng", tier: "bronze", earned_at: "2026-08-15T00:00:00Z" },
       { id: "badge-02", name: "Chiến binh 7 ngày", tier: "silver", earned_at: "2026-08-22T00:00:00Z" },
@@ -65,7 +64,6 @@ export const INIT_GAMIFICATIONS = [
     streak_count: 4,
     longest_streak: 7,
     last_study_date: new Date().toISOString(),
-    gems: 45,
     badges: [
       { id: "badge-01", name: "Khởi đầu ấn tượng", tier: "bronze", earned_at: "2026-08-22T00:00:00Z" },
     ],

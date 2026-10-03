@@ -36,8 +36,8 @@ export class UserAchievement {
   @Prop({ default: 0 })
   xp_earned: number;
 
-  @Prop({ default: 0 })
-  gems_earned: number;
+
+
 
   @Prop({ required: false })
   unlocked_at?: Date;

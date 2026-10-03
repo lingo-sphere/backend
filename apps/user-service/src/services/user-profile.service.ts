@@ -5,7 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { Cron } from '@nestjs/schedule';
-import { OutboxService, RabbitMQService, ValidateObjectId } from '@libs/common/src';
+import { normalizeToRelativePath, OutboxService, RabbitMQService, ValidateObjectId } from '@libs/common/src';
 import { UserProfile, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
 import { UserGamification, UserGamificationModel } from '@apps/user-service/src/schemas/user-gamification.schema';
 import { UserSetting, UserSettingModel } from '@apps/user-service/src/schemas/user-setting.schema';
@@ -141,7 +141,6 @@ export class UserProfileService {
             current_streak: 0,
             longest_streak: 0,
             streak_freezes_left: 2,
-            gems: 50,
             league: 'BRONZE',
           },
         },
@@ -195,7 +194,6 @@ export class UserProfileService {
         current_streak: 0,
         longest_streak: 0,
         streak_freezes_left: 2,
-        gems: 50,
         league: 'BRONZE',
       });
     }
@@ -257,7 +255,11 @@ export class UserProfileService {
 
     allowedKeys.forEach((key) => {
       if (dto[key] !== undefined) {
-        updatePayload[key] = dto[key];
+        if (key === 'avatar_url' && typeof dto.avatar_url === 'string') {
+          updatePayload.avatar_url = normalizeToRelativePath(dto.avatar_url);
+        } else {
+          updatePayload[key] = dto[key];
+        }
       }
     });
 
@@ -479,7 +481,6 @@ export class UserProfileService {
         total_xp: g?.total_xp !== undefined ? g.total_xp : 0,
         current_streak: g?.current_streak !== undefined ? g.current_streak : 0,
         level: g?.level !== undefined ? g.level : 1,
-        gems: g?.gems !== undefined ? g.gems : 0,
         league: g?.league ? g.league : 'BRONZE',
       };
     });
