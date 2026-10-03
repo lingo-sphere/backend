@@ -23,6 +23,7 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
+import { HttpModule } from '@nestjs/axios';
 import { OutboxModule } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 
@@ -35,6 +36,7 @@ import { GrammarKnowledge, GrammarKnowledgeSchema } from '../taxonomy/schemas/gr
 // Reading
 import { ReadingPassage, ReadingPassageSchema } from './schemas/reading-passage.schema';
 import { ReadingAttempt, ReadingAttemptSchema } from './schemas/reading-attempt.schema';
+import { ReadingAIExplanation, ReadingAIExplanationSchema } from './schemas/reading-ai-explanation.schema';
 import { ReadingPracticeService } from './services/reading-practice.service';
 
 // Listening
@@ -63,6 +65,12 @@ import { WritingPracticeService } from './services/writing-practice.service';
 import { UserGeneratedContent, UserGeneratedContentSchema } from './schemas/user-generated-content.schema';
 import { UserPracticeProfile, UserPracticeProfileSchema } from './schemas/user-practice-profile.schema';
 import { UserPracticeProfileService } from './services/user-practice-profile.service';
+import { UserSkillDaily, UserSkillDailySchema } from './schemas/user-skill-daily.schema';
+import { UserSkillDailyService } from './services/user-skill-daily.service';
+import { UserWeakness, UserWeaknessSchema } from './schemas/user-weakness.schema';
+import { UserWeaknessService } from './services/user-weakness.service';
+import { PracticeAnalyticsService } from './services/practice-analytics.service';
+import { CrossSkillInsightsService } from './services/cross-skill-insights.service';
 import { DatabaseSyncService } from './services/database-sync.service';
 
 import { MistakesModule } from '../mistakes/mistakes.module';
@@ -86,6 +94,7 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
       // ================================================================
       { name: ReadingPassage.name, schema: ReadingPassageSchema },
       { name: ReadingAttempt.name, schema: ReadingAttemptSchema },
+      { name: ReadingAIExplanation.name, schema: ReadingAIExplanationSchema },
 
       // ================================================================
       // LISTENING
@@ -111,13 +120,19 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
       { name: WritingAiEvaluation.name, schema: WritingAiEvaluationSchema },
 
       // ================================================================
-      // USER PRACTICE PROFILE
+      // USER PRACTICE PROFILE (Restructured)
       // ================================================================
       { name: UserGeneratedContent.name, schema: UserGeneratedContentSchema },
       { name: UserPracticeProfile.name, schema: UserPracticeProfileSchema },
+      { name: UserSkillDaily.name, schema: UserSkillDailySchema },
+      { name: UserWeakness.name, schema: UserWeaknessSchema },
     ]),
     OutboxModule,
     ConfigModule,
+    HttpModule.register({
+      timeout: 60000,
+      maxRedirects: 5,
+    }),
     TaxonomyModule,
     forwardRef(() => MistakesModule),
   ],
@@ -130,6 +145,10 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
     SpeakingPracticeService,
     WritingPracticeService,
     UserPracticeProfileService,
+    UserSkillDailyService,
+    UserWeaknessService,
+    PracticeAnalyticsService,
+    CrossSkillInsightsService,
     DatabaseSyncService,
 
     // Discovery
@@ -149,6 +168,10 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
     SpeakingPracticeService,
     WritingPracticeService,
     UserPracticeProfileService,
+    UserSkillDailyService,
+    UserWeaknessService,
+    PracticeAnalyticsService,
+    CrossSkillInsightsService,
 
     // Discovery
     DiscoveryClientService,

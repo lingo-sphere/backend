@@ -26,7 +26,7 @@ export class AiEvaluationService {
     private readonly aiEngineService: AiEngineService,
     private readonly aiQuotaService: AiQuotaService,
     private readonly aiCacheService: AiCacheService,
-  ) {}
+  ) { }
 
   async evaluateSubmission(dto: EvaluateSubmissionDto, userId: string) {
     const { source_service, source_type, source_id, evaluation_type, input_data } = dto;
@@ -74,10 +74,13 @@ QUY TẮC CHẤM ĐIỂM NGHIÊM NGẶT:
 2. TIÊU CHÍ CHẤM ĐIỂM (Thang 0 - 100):
    - criteria_scores:
      + task_achievement: Mức độ bám sát và hoàn thành nội dung đề bài (0 - 100)
-     + pronunciation: Độ chuẩn xác phát âm các từ trong đề bài (0 - 100)
-     + fluency: Độ trôi chảy, ngữ điệu, tốc độ nói (0 - 100)
+     + pronunciation: Độ chuẩn xác phát âm các từ trong đề bài (0 - 100) — chỉ dùng cho SPEAKING
+     + fluency: Độ trôi chảy, ngữ điệu, tốc độ nói (0 - 100) — chỉ dùng cho SPEAKING
      + lexical_resource: Từ vựng sử dụng (0 - 100)
      + grammatical_accuracy: Ngữ pháp (0 - 100)
+     + coherence: Tính mạch lạc, liên kết ý, sử dụng từ nối (0 - 100) — chỉ dùng cho WRITING
+     + naturalness: Độ tự nhiên của diễn đạt, ngữ điệu tự nhiên (0 - 100) — chỉ dùng cho WRITING
+     + register: Phong cách ngôn ngữ phù hợp với ngữ cảnh (0 - 100) — chỉ dùng cho WRITING
    - overall_score: Điểm tổng hợp chính xác phản ánh chất lượng bài làm (0 - 100).
 
 Cấu trúc JSON đầu ra bắt buộc:
@@ -89,7 +92,10 @@ Cấu trúc JSON đầu ra bắt buộc:
     "pronunciation": 80,
     "fluency": 85,
     "lexical_resource": 85,
-    "grammatical_accuracy": 90
+    "grammatical_accuracy": 90,
+    "coherence": 82,
+    "naturalness": 78,
+    "register": 80
   },
   "strengths": ["Điểm mạnh cụ thể so với đề bài"],
   "weaknesses": ["Các từ đọc sai hoặc đọc sót so với đề bài"],

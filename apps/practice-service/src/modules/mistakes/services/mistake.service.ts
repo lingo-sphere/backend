@@ -167,6 +167,7 @@ export class MistakeService {
     correct_answer: string;
     explanation?: string;
     explanation_vi?: string;
+    exercise_type?: string;
     classification_snapshot: {
       domain: string;
       question_type?: string;
@@ -199,6 +200,7 @@ export class MistakeService {
       correct_answer,
       explanation,
       explanation_vi,
+      exercise_type,
       classification_snapshot,
       topic_tags = [],
       topic_name_vi,
@@ -363,7 +365,6 @@ export class MistakeService {
               grammar_knowledge_id: item.grammar_knowledge_id,
               context_id: item.context_id,
             },
-            topic_name_vi: resolvedTopicName,
           });
         } catch (error) {
           this.logger.error('Failed to update profile from mistake:', error);
@@ -422,7 +423,6 @@ export class MistakeService {
               grammar_knowledge_id: item.grammar_knowledge_id,
               context_id: item.context_id,
             },
-            topic_name_vi: resolvedTopicName,
           });
         } catch (error) {
           this.logger.error('Failed to update profile from mistake:', error);
@@ -838,6 +838,24 @@ export class MistakeService {
     const mistake = await this.mistakeModel.findOne({ _id: mistakeId, user_id: userId, isDeleted: false });
     if (!mistake) {
       throw new NotFoundException(`Không tìm thấy câu hỏi sai cho ID: ${mistakeId}`);
+    }
+
+    // Record review event into practice profile & daily stats
+    try {
+      if (this.profileService) {
+        await this.profileService.updateProfileFromMistake(userId, {
+          classification_snapshot: {
+            domain: (mistake as any).classification_snapshot?.domain || (mistake as any).domain || 'GRAMMAR',
+            cefr_level: (mistake as any).cefr_level,
+            exercise_type: (mistake as any).exercise_type || (mistake as any).classification_snapshot?.exercise_type,
+            grammar_knowledge_id: (mistake as any).classification_snapshot?.grammar_knowledge_id,
+            context_id: (mistake as any).classification_snapshot?.context_id,
+          },
+          is_correct: dto.is_correct,
+        });
+      }
+    } catch (err) {
+      this.logger.error('[MistakeService] Failed to update profile from mistake review:', err);
     }
 
     return this.updateMistakeProgress(mistakeId, dto.is_correct, dto.user_answer);

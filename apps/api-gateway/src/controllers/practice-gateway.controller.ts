@@ -283,6 +283,41 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/writing/submissions/submit/${user.user_id}`, body, headers);
   }
 
+  @ResponseMessage('Lấy danh sách bài nộp writing của người dùng thành công')
+  @Get('writing/submissions/my')
+  async getMyWritingSubmissions(@Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/writing/submissions/my/${user.user_id}${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @ResponseMessage('So sánh phiên bản bài viết thành công')
+  @Get('writing/submissions/:id/comparison')
+  async getSubmissionComparison(@Param('id') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const userIdQuery = user ? `?userId=${user.user_id}` : '';
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/writing/submissions/${id}/comparison${userIdQuery}`, undefined, headers);
+  }
+
+  // ============================================================================
+  // WRITING RECOMMENDATIONS - MUST be before /writing/submissions/:id
+  // ============================================================================
+  @ResponseMessage('Lấy gợi ý bài viết cá nhân hóa thành công')
+  @Get('writing/recommendations/:userId')
+  async getWritingRecommendations(
+    @Param('userId') userId: string,
+    @Query() query: Record<string, string>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const queryString = Object.keys(query).length > 0 ? '?' + new URLSearchParams(query).toString() : '';
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/writing/recommendations/${userId}${queryString}`, undefined, headers);
+  }
+
+  @ResponseMessage('Lấy chi tiết bài nộp writing thành công')
+  @Get('writing/submissions/:id')
+  async getWritingSubmissionById(@Param('id') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const userIdQuery = user ? `?userId=${user.user_id}` : '';
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/writing/submissions/${id}${userIdQuery}`, undefined, headers);
+  }
+
   @Public()
   @ResponseMessage('Lấy chủ đề gợi ý nhật ký hôm nay thành công')
   @Get('writing/journal/daily-prompt')
@@ -448,5 +483,180 @@ export class PracticeGatewayController {
   async getReadingAttemptHistory(@Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/reading/attempts/${user.user_id}${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy giải thích AI cho bài đọc thành công')
+  @Get('reading/ai-explanation/:attemptId')
+  async getReadingAIExplanation(
+    @Param('attemptId') attemptId: string,
+    @Query('userId') queryUserId: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const effectiveUserId = user?.user_id || queryUserId || '';
+    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
+    return this.apiGatewayService.forwardRequest(
+      'practice',
+      'GET',
+      `/practice/reading/ai-explanation/${attemptId}${userIdQuery}`,
+      undefined,
+      headers,
+    );
+  }
+
+  @ResponseMessage('Lấy lịch sử giải thích AI cho bài đọc thành công')
+  @Get('reading/ai-explanations')
+  async getMyReadingAIExplanations(
+    @Query() query: Record<string, string>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest(
+      'practice',
+      'GET',
+      `/practice/reading/ai-explanations/${user?.user_id}${queryString ? '?' + queryString : ''}`,
+      undefined,
+      headers,
+    );
+  }
+
+  // ============================================================================
+  // PRACTICE DASHBOARD & ANALYTICS (FORWARDED TO PRACTICE-SERVICE)
+  // ============================================================================
+
+  @ResponseMessage('Lấy dashboard practice thành công')
+  @Get('dashboard/:userId')
+  async getDashboard(
+    @Param('userId') userId: string,
+    @Query() query: Record<string, string>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest(
+      'practice',
+      'GET',
+      `/practice/dashboard/${userId}${queryString ? '?' + queryString : ''}`,
+      undefined,
+      headers,
+    );
+  }
+
+  @ResponseMessage('Lấy thống kê theo ngày thành công')
+  @Get('dashboard/:userId/daily')
+  async getDailyStats(
+    @Param('userId') userId: string,
+    @Query() query: Record<string, string>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/dashboard/${userId}/daily${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @ResponseMessage('Lấy top điểm yếu dashboard thành công')
+  @Get('dashboard/:userId/weaknesses')
+  async getTopWeaknesses(
+    @Param('userId') userId: string,
+    @Query() query: Record<string, string>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/dashboard/${userId}/weaknesses${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @ResponseMessage('Lấy tóm tắt phân tích kỹ năng thành công')
+  @Get('analytics/:userId/summary')
+  async getSkillsSummary(
+    @Param('userId') userId: string,
+    @Query() query: Record<string, string>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/summary${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @ResponseMessage('Lấy tất cả điểm yếu phân tích thành công')
+  @Get('analytics/:userId/weaknesses/all')
+  async getAllWeaknesses(
+    @Param('userId') userId: string,
+    @Query() query: Record<string, string>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/weaknesses/all${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @ResponseMessage('Lấy insight liên kỹ năng thành công')
+  @Get('analytics/:userId/insights')
+  async getCrossSkillInsights(
+    @Param('userId') userId: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/insights`, undefined, headers);
+  }
+
+  @ResponseMessage('Lấy phân tích điểm yếu kỹ năng thành công')
+  @Get('analytics/:userId/skill/:skill/weaknesses')
+  async getSkillWeaknesses(
+    @Param('userId') userId: string,
+    @Param('skill') skill: string,
+    @Query() query: Record<string, string>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/skill/${skill}/weaknesses${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @ResponseMessage('Ước lượng CEFR kỹ năng thành công')
+  @Get('analytics/:userId/skill/:skill/cefr')
+  async getSkillCEFR(
+    @Param('userId') userId: string,
+    @Param('skill') skill: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/skill/${skill}/cefr`, undefined, headers);
+  }
+
+  @ResponseMessage('Lấy phân tích toàn diện kỹ năng thành công')
+  @Get('analytics/:userId/skill/:skill/full')
+  async getFullSkillAnalysis(
+    @Param('userId') userId: string,
+    @Param('skill') skill: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/skill/${skill}/full`, undefined, headers);
+  }
+
+  @ResponseMessage('Lấy thống kê kỹ năng thành công')
+  @Get('analytics/:userId/skill/:skill')
+  async getSkillStats(
+    @Param('userId') userId: string,
+    @Param('skill') skill: string,
+    @Query() query: Record<string, string>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/skill/${skill}${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @ResponseMessage('Lấy danh sách từ vựng cần ôn thành công')
+  @Get('vocabulary/analytics/:userId/due')
+  async getWordsNeedingReview(
+    @Param('userId') userId: string,
+    @Query() query: Record<string, string>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/vocabulary/analytics/${userId}/due${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @ResponseMessage('Lấy phân tích từ vựng thành công')
+  @Get('vocabulary/analytics/:userId')
+  async getVocabularyAnalytics(
+    @Param('userId') userId: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/vocabulary/analytics/${userId}`, undefined, headers);
   }
 }

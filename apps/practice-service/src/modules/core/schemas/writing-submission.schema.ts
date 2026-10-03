@@ -36,6 +36,9 @@ export class WritingSubmission {
   @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'PracticeSession' })
   session_id?: string;
 
+  @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'WritingSubmission' })
+  parent_submission_id?: string;
+
   // Classification (NEW)
   @Prop({ required: false, index: true })
   exercise_type?: string;
@@ -78,6 +81,15 @@ export class WritingSubmission {
 
   @Prop({ default: 0 })
   grammatical_accuracy_score: number;
+
+  @Prop({ default: 0 })
+  naturalness_score?: number;
+
+  @Prop({ default: 0 })
+  register_score?: number;
+
+  @Prop({ type: Array, default: [] })
+  scaffold_blocks?: Array<{ block_id: string; title: string; content: string }>;
 
   @Prop({ type: [String], default: [] })
   keywords_included: string[];
