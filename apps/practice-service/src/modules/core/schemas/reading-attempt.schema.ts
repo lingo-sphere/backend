@@ -30,6 +30,7 @@ export type ReadingAttemptModel = SoftDeleteModel<ReadingAttemptDocument>;
 // Answer cho từng câu hỏi - link đến PracticeItem
 export interface ReadingAnswer {
   question_id: string;  // PracticeItem ID (MỚI - trước đây là ReadingQuestion ID)
+  question_number?: number;  // Thứ tự câu hỏi trong passage
   user_answer: string;
   correct_answer: string;
   is_correct: boolean;

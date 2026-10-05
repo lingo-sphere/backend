@@ -40,4 +40,8 @@ export class SubmitWritingSubmissionDto {
   @IsOptional() @IsString() session_id?: string;
   @IsNotEmpty() @IsString() user_content: string;
   @IsOptional() @IsNumber() time_spent_seconds?: number;
+
+  @IsOptional() @IsString() parent_submission_id?: string;
+  @IsOptional() @IsNumber() version_number?: number;
+  @IsOptional() @IsArray() scaffold_blocks?: Array<{ block_id?: string; title?: string; content?: string }>;
 }

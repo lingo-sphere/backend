@@ -44,5 +44,7 @@ export class SubmitSpeakingAttemptDto {
   @IsOptional() @IsNumber() fluency_score?: number;
   @IsOptional() @IsNumber() grammar_score?: number;
   @IsOptional() @IsNumber() vocabulary_score?: number;
+  @IsOptional() @IsNumber() coherence_score?: number;
+  @IsOptional() @IsNumber() content_score?: number;
   @IsOptional() @IsNumber() overall_score?: number;
 }

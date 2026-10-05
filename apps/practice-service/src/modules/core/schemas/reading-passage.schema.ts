@@ -77,10 +77,14 @@ export class ReadingPassage {
   estimated_reading_time_minutes: number; // Thời gian đọc ước tính (phút)
 
   // ==========================================================================
-  // EN: Taxonomy / VI: Phân loại
-  // ==========================================================================
   @Prop({ required: false, index: true })
   context_id?: string; // Link to practice_contexts
+
+  @Prop({ required: false, default: 'PART_7', index: true })
+  reading_type?: string; // PART_6, PART_7, REAL_WORLD_TASK, INFO_MATCHING
+
+  @Prop({ type: Object, required: false })
+  passage_metadata?: Record<string, any>; // Lưu scenario detail, Task requirements, etc.
 
   // ==========================================================================
   // EN: Difficulty & Level / VI: Độ khó & Cấp độ

@@ -10,6 +10,11 @@ import { SrsService } from './modules/srs/services/srs.service';
 import { ListeningPracticeService } from './modules/core/services/listening-practice.service';
 import { SpeakingPracticeService } from './modules/core/services/speaking-practice.service';
 import { WritingPracticeService } from './modules/core/services/writing-practice.service';
+import { UserPracticeProfileService } from './modules/core/services/user-practice-profile.service';
+import { UserSkillDailyService } from './modules/core/services/user-skill-daily.service';
+import { UserWeaknessService } from './modules/core/services/user-weakness.service';
+import { PracticeAnalyticsService } from './modules/core/services/practice-analytics.service';
+import { CrossSkillInsightsService } from './modules/core/services/cross-skill-insights.service';
 import { FileInterceptor } from '@nestjs/platform-express';
 
 import { CreateSrsItemDto, SubmitSrsReviewDto } from './modules/srs/dto/spaced-repetition.dto';
@@ -20,11 +25,17 @@ import { CreateWritingExerciseDto, SubmitWritingSubmissionDto } from './modules/
 import { CreateReadingPassageDto, CreateReadingQuestionDto, SubmitReadingAttemptDto } from './modules/core/dto/reading.dto';
 import { CreatePronunciationExerciseDto, SubmitPronunciationAttemptDto } from './modules/pronunciation/dto/pronunciation.dto';
 import { ListeningSessionService } from './modules/core/services/listening-session.service';
+import { GrammarPracticeService } from './modules/core/services/grammar-practice.service';
 import {
   CreateListeningSessionDto,
   SubmitListeningAnswerDto,
   SubmitListeningSessionDto,
 } from './modules/core/dto/listening-session.dto';
+import {
+  CreateGrammarSessionDto,
+  SubmitGrammarAnswerDto,
+  SubmitGrammarSessionDto,
+} from './modules/core/dto/grammar-practice.dto';
 
 @Controller('practice')
 export class PracticeServiceController {
@@ -39,6 +50,12 @@ export class PracticeServiceController {
     private readonly speakingService: SpeakingPracticeService,
     private readonly writingService: WritingPracticeService,
     private readonly listeningSessionService: ListeningSessionService,
+    private readonly grammarPracticeService: GrammarPracticeService,
+    private readonly profileService: UserPracticeProfileService,
+    private readonly dailyService: UserSkillDailyService,
+    private readonly weaknessService: UserWeaknessService,
+    private readonly analyticsService: PracticeAnalyticsService,
+    private readonly crossSkillService: CrossSkillInsightsService,
   ) { }
 
   @Get('hello')
@@ -75,12 +92,13 @@ export class PracticeServiceController {
   @Get('reading/passages')
   async getAllPassages(
     @Query('context_id') contextId?: string,
+    @Query('reading_type') readingType?: string,
     @Query('difficulty_level') difficultyLevel?: string,
     @Query('cefr_level') cefrLevel?: string,
     @Query('limit') limit?: number,
     @Query('page') page?: number,
   ) {
-    return this.readingService.getAllPassages({ context_id: contextId, difficulty_level: difficultyLevel, cefr_level: cefrLevel, limit, page });
+    return this.readingService.getAllPassages({ context_id: contextId, reading_type: readingType, difficulty_level: difficultyLevel, cefr_level: cefrLevel, limit, page });
   }
 
   @Get('reading/passages/:id')
@@ -106,6 +124,25 @@ export class PracticeServiceController {
   @Get('reading/attempts/:userId')
   async getReadingAttemptHistory(@Param('userId') userId: string, @Query('passage_id') passageId?: string, @Query('limit') limit?: number) {
     return this.readingService.getAttemptHistory(userId, passageId, limit);
+  }
+
+  // ============================================================================
+  // READING AI EXPLANATION
+  // ============================================================================
+  @Get('reading/ai-explanation/:attemptId')
+  async getReadingAIExplanation(@Param('attemptId') attemptId: string, @Query('userId') userId?: string) {
+    // userId can be passed as query param or extracted from auth
+    const effectiveUserId = userId || 'anonymous';
+    return this.readingService.getAIExplanation(effectiveUserId, attemptId);
+  }
+
+  @Get('reading/ai-explanations/:userId')
+  async getMyReadingAIExplanations(
+    @Param('userId') userId: string,
+    @Query('limit') limit?: number,
+    @Query('page') page?: number,
+  ) {
+    return this.readingService.getAIExplanationHistory(userId, limit || 10, page || 1);
   }
 
   // ============================================================================
@@ -201,11 +238,36 @@ export class PracticeServiceController {
   }
 
   // ============================================================================
-  // GRAMMAR KNOWLEDGE
+  // GRAMMAR KNOWLEDGE & PRACTICE
   // ============================================================================
   @Get('grammar')
   async getAllGrammarKnowledge(@Query('category') category?: string, @Query('parent_id') parentId?: string, @Query('cefr_level') cefrLevel?: string) {
     return this.contextService.getAllGrammarKnowledge({ category, parent_id: parentId, cefr_level: cefrLevel });
+  }
+
+  @Get('grammar/levels')
+  async getGrammarLevels(@Query('userId') userId?: string) {
+    return this.grammarPracticeService.getGrammarLevels(userId);
+  }
+
+  @Get('grammar/topics')
+  async getGrammarTopics(@Query('level') level?: string, @Query('userId') userId?: string) {
+    return this.grammarPracticeService.getGrammarTopics(level, userId);
+  }
+
+  @Post('grammar/sessions')
+  async createGrammarSession(@Body() dto: CreateGrammarSessionDto, @Query('userId') userId?: string) {
+    return this.grammarPracticeService.createSession(userId, dto);
+  }
+
+  @Post('grammar/sessions/answer')
+  async submitGrammarAnswer(@Body() dto: SubmitGrammarAnswerDto, @Query('userId') userId?: string) {
+    return this.grammarPracticeService.submitAnswer(userId, dto);
+  }
+
+  @Post('grammar/sessions/submit')
+  async submitGrammarSession(@Body() dto: SubmitGrammarSessionDto, @Query('userId') userId?: string) {
+    return this.grammarPracticeService.submitSession(userId, dto);
   }
 
   @Get('grammar/tree')
@@ -213,9 +275,9 @@ export class PracticeServiceController {
     return this.contextService.getGrammarTree();
   }
 
-  @Get('grammar/:code')
-  async getGrammarByCode(@Param('code') code: string) {
-    return this.contextService.getGrammarByCode(code);
+  @Get('grammar/search')
+  async searchGrammar(@Query('q') query: string) {
+    return this.contextService.searchGrammar(query);
   }
 
   @Get('grammar/category/:category')
@@ -223,9 +285,9 @@ export class PracticeServiceController {
     return this.contextService.getGrammarByCategory(category);
   }
 
-  @Get('grammar/search')
-  async searchGrammar(@Query('q') query: string) {
-    return this.contextService.searchGrammar(query);
+  @Get('grammar/:code')
+  async getGrammarByCode(@Param('code') code: string) {
+    return this.contextService.getGrammarByCode(code);
   }
 
   // ============================================================================
@@ -257,6 +319,28 @@ export class PracticeServiceController {
     @Body() body: { mistakes?: Array<Record<string, unknown>> },
   ) {
     return this.mistakeService.recordBatchMistakes(userId, (body.mistakes as any) || []);
+  }
+
+  @Post('mistakes/record/:userId')
+  async recordSingleMistake(
+    @Param('userId') userId: string,
+    @Body() body: any,
+  ) {
+    return this.mistakeService.createMistake({
+      ...body,
+      user_id: userId,
+    });
+  }
+
+  @Post('mistakes/record')
+  async recordSingleMistakeNoParam(
+    @Query('userId') userId: string,
+    @Body() body: any,
+  ) {
+    return this.mistakeService.createMistake({
+      ...body,
+      user_id: userId || body.user_id,
+    });
   }
 
   @Get('mistakes/my/:userId')
@@ -502,6 +586,27 @@ export class PracticeServiceController {
     return this.writingService.getAllWritingExercises(writingLevel, exerciseType);
   }
 
+  // ============================================================================
+  // WRITING RECOMMENDATIONS (Option B - Weighted Scoring) - MUST be before /:id
+  // ============================================================================
+
+  /**
+   * Get personalized writing exercise recommendations
+   *
+   * Algorithm:
+   * 1. Analyze user's submissions → find weakest skills & contexts
+   * 2. Score all available exercises using weighted algorithm
+   * 3. Return top N recommendations with reason & confidence
+   */
+  @Get('writing/recommendations/:userId')
+  async getWritingRecommendations(
+    @Param('userId') userId: string,
+    @Query('limit') limit?: string,
+  ) {
+    const limitNum = limit ? parseInt(limit, 10) : 5;
+    return this.writingService.getRecommendations(userId, limitNum);
+  }
+
   @Get('writing/exercises/:id')
   async getWritingExerciseById(@Param('id') id: string) {
     return this.writingService.getWritingExerciseById(id);
@@ -512,11 +617,207 @@ export class PracticeServiceController {
     return this.writingService.submitWritingSubmission(userId, dto);
   }
 
+  @Get('writing/submissions/my/:userId')
+  async getMyWritingSubmissions(
+    @Param('userId') userId: string,
+    @Query('limit') limit?: number,
+    @Query('page') page?: number,
+  ) {
+    return this.writingService.getMySubmissions(userId, limit ? Number(limit) : 20, page ? Number(page) : 1);
+  }
+
+  @Get('writing/submissions/:id/comparison')
+  async getWritingSubmissionComparison(@Param('id') id: string, @Query('userId') userId?: string) {
+    return this.writingService.getSubmissionComparison(id, userId);
+  }
+
+  @Get('writing/submissions/:id')
+  async getWritingSubmissionById(@Param('id') id: string, @Query('userId') userId?: string) {
+    return this.writingService.getSubmissionById(id, userId);
+  }
+
   // ============================================================================
   // USER PRACTICE PROFILE (kept for API Gateway)
   // ============================================================================
   @Get('profile/my/:userId')
   async getUserPracticeProfile(@Param('userId') userId: string) {
     return this.practiceService.getUserPracticeProfile(userId);
+  }
+
+  // ============================================================================
+  // NEW DASHBOARD API (Restructured)
+  // ============================================================================
+
+  /**
+   * Get comprehensive dashboard data
+   * Returns: skills summary, today's stats, weaknesses, weekly comparison
+   */
+  @Get('dashboard/:userId')
+  async getDashboard(
+    @Param('userId') userId: string,
+    @Query('period') period?: string,
+  ) {
+    return this.profileService.getDashboard(userId, period || '7d');
+  }
+
+  /**
+   * Get daily stats for a skill
+   */
+  @Get('dashboard/:userId/daily')
+  async getDailyStats(
+    @Param('userId') userId: string,
+    @Query('skill') skill?: string,
+    @Query('days') days?: string,
+    @Query('date') date?: string,
+  ) {
+    if (date) {
+      return this.profileService.getDayDetail(userId, date);
+    }
+    const daysNum = days ? parseInt(days, 10) : 30;
+    const dailyStats = await this.dailyService.getUserDailyStats(userId, daysNum);
+
+    if (skill) {
+      return dailyStats.filter((s: any) => s.skill === skill);
+    }
+    return dailyStats;
+  }
+
+  /**
+   * Get top weaknesses for a user
+   */
+  @Get('dashboard/:userId/weaknesses')
+  async getTopWeaknesses(
+    @Param('userId') userId: string,
+    @Query('limit') limit?: string,
+  ) {
+    const limitNum = limit ? parseInt(limit, 10) : 10;
+    return this.weaknessService.getTopWeaknesses(userId, limitNum);
+  }
+
+  // ============================================================================
+  // PRACTICE ANALYTICS (NEW - Phase 1)
+  // ============================================================================
+
+  // ============================================================================
+  // PRACTICE ANALYTICS (Phase 1-2)
+  // ============================================================================
+
+  /**
+   * Get all skills stats summary - MUST be before /skill/:skill
+   */
+  @Get('analytics/:userId/summary')
+  async getSkillsSummary(
+    @Param('userId') userId: string,
+    @Query('period') period?: string,
+  ) {
+    const skills = ['grammar', 'reading', 'listening', 'speaking', 'writing'] as const;
+    const results = await Promise.all(
+      skills.map(skill => this.analyticsService.getSkillStats(userId, skill, (period as any) || '7d'))
+    );
+
+    return {
+      period: period || '7d',
+      skills: skills.reduce((acc, skill, idx) => {
+        acc[skill] = results[idx];
+        return acc;
+      }, {} as Record<string, any>),
+    };
+  }
+
+  /**
+   * Get skill stats with evidence weight
+   * Query params:
+   * - period: '7d' | '30d' | '90d' | 'all' (default: '7d')
+   * - skill: 'grammar' | 'reading' | 'listening' | 'speaking' | 'writing'
+   */
+  @Get('analytics/:userId/skill/:skill')
+  async getSkillStats(
+    @Param('userId') userId: string,
+    @Param('skill') skill: string,
+    @Query('period') period?: string,
+  ) {
+    return this.analyticsService.getSkillStats(userId, skill as any, (period as any) || '7d');
+  }
+
+  /**
+   * Get weaknesses analysis for a skill
+   */
+  @Get('analytics/:userId/skill/:skill/weaknesses')
+  async getSkillWeaknesses(
+    @Param('userId') userId: string,
+    @Param('skill') skill: string,
+    @Query('period') period?: string,
+  ) {
+    return this.analyticsService.analyzeWeaknesses(userId, skill as any, (period as any) || '30d');
+  }
+
+  /**
+   * Get CEFR estimation for a skill
+   */
+  @Get('analytics/:userId/skill/:skill/cefr')
+  async getSkillCEFR(
+    @Param('userId') userId: string,
+    @Param('skill') skill: string,
+  ) {
+    return this.analyticsService.estimateCEFR(userId, skill as any);
+  }
+
+  /**
+   * Get full skill analysis: stats + weaknesses + CEFR
+   */
+  @Get('analytics/:userId/skill/:skill/full')
+  async getFullSkillAnalysis(
+    @Param('userId') userId: string,
+    @Param('skill') skill: string,
+  ) {
+    return this.analyticsService.getFullSkillAnalysis(userId, skill as any);
+  }
+
+  /**
+   * Get all weaknesses across all skills
+   */
+  @Get('analytics/:userId/weaknesses/all')
+  async getAllWeaknesses(
+    @Param('userId') userId: string,
+    @Query('limit') limit?: string,
+  ) {
+    const limitNum = limit ? parseInt(limit, 10) : 10;
+    return this.analyticsService.getAllWeaknesses(userId, limitNum);
+  }
+
+  // ============================================================================
+  // VOCABULARY ANALYTICS (Phase 3)
+  // ============================================================================
+
+  /**
+   * Get words needing review - MUST be before /:userId
+   */
+  @Get('vocabulary/analytics/:userId/due')
+  async getWordsNeedingReview(
+    @Param('userId') userId: string,
+    @Query('limit') limit?: string,
+  ) {
+    const limitNum = limit ? parseInt(limit, 10) : 20;
+    return this.srsService.getWordsNeedingReview(userId, limitNum);
+  }
+
+  /**
+   * Get full vocabulary analytics
+   */
+  @Get('vocabulary/analytics/:userId')
+  async getVocabularyAnalytics(@Param('userId') userId: string) {
+    return this.srsService.getVocabularyAnalytics(userId);
+  }
+
+  // ============================================================================
+  // CROSS-SKILL INSIGHTS (Phase 4)
+  // ============================================================================
+
+  /**
+   * Get cross-skill insights
+   */
+  @Get('analytics/:userId/insights')
+  async getCrossSkillInsights(@Param('userId') userId: string) {
+    return this.crossSkillService.analyze(userId);
   }
 }

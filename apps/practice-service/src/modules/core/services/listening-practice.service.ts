@@ -16,6 +16,7 @@ import { ListeningBlankAttempt, ListeningBlankAttemptModel } from '../schemas/li
 import { PracticeItem, PracticeItemModel } from '../schemas/practice-item.schema';
 import { CreateListeningExerciseDto, CreateTranscriptSegmentDto, SubmitListeningDictationDto } from '../dto/listening-exercise.dto';
 import { CreateListeningPart1Dto, ListeningPart1ResponseDto } from '../dto/listening-part1.dto';
+import { UserPracticeProfileService } from './user-practice-profile.service';
 
 // Multer File interface
 interface MulterFile {
@@ -38,6 +39,7 @@ export class ListeningPracticeService {
     @InjectModel(PracticeItem.name) private readonly practiceItemModel: PracticeItemModel,
     private readonly outboxService: OutboxService,
     private readonly discoveryClient: DiscoveryClientService,
+    private readonly profileService: UserPracticeProfileService,
   ) {}
 
   // ============================================================================
@@ -167,6 +169,20 @@ export class ListeningPracticeService {
       event: 'LISTENING_COMPLETED', user_id: userId, exercise_id, domain: 'LISTENING',
       xp_earned: correctCount * 10, score_percent: attempt.score_percent,
     });
+
+    // Update listening skill summary in profile
+    try {
+      await this.profileService.updateListeningStats(userId, {
+        questionsAttempted: blanks.length,
+        questionsCorrect: correctCount,
+        scorePercent: attempt.score_percent,
+        timeSpentSeconds: time_spent_seconds || 0,
+        cefrLevel: exercise.cefr_level,
+        part: exercise.exercise_type,
+      });
+    } catch (err) {
+      this.logger.warn('[ListeningPractice] Failed to update listening profile stats:', err);
+    }
 
     return attempt;
   }

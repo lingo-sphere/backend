@@ -6,7 +6,18 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
-import { CONTEXT_TAXONOMY } from '../../../../../../db/seeds/practice-contexts.seed';
+import * as path from 'path';
+
+function getContextTaxonomy(): any[] {
+  try {
+    const seedPath = path.resolve(process.cwd(), 'db/seeds/practice-contexts.seed');
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const seedModule = require(seedPath);
+    return seedModule.CONTEXT_TAXONOMY || [];
+  } catch {
+    return [];
+  }
+}
 
 interface ContextSeed {
   name: string;
@@ -69,7 +80,7 @@ export class ContextSeederService implements OnModuleInit {
     const allLevel1: ContextSeed[] = [];
     const allLevel2: ContextSeed[] = [];
 
-    for (const level0 of CONTEXT_TAXONOMY) {
+    for (const level0 of getContextTaxonomy()) {
       allLevel0.push({
         name: level0.name,
         name_vi: level0.name_vi,
@@ -158,7 +169,7 @@ export class ContextSeederService implements OnModuleInit {
    * Tìm parent code từ taxonomy
    */
   private findParentCode(childCode: string): string | undefined {
-    for (const level0 of CONTEXT_TAXONOMY) {
+    for (const level0 of getContextTaxonomy()) {
       for (const level1 of level0.children) {
         for (const level2 of level1.children) {
           if (level2.code === childCode) {

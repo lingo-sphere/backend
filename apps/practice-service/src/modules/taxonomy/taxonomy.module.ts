@@ -23,6 +23,6 @@ import { ContextSeederService } from './services/context-seeder.service';
     ]),
   ],
   providers: [ContextService, ContextSeederService],
-  exports: [ContextService],
+  exports: [ContextService, MongooseModule],
 })
 export class TaxonomyModule { }

@@ -98,4 +98,141 @@ export class SrsService {
     return this.srsModel.findOneAndUpdate({ _id: srsId, user_id: userId },
       { $set: { due_type: 'NEW', interval_days: 0, repetitions: 0, lapses: 0, due_at: new Date(), status: 'PENDING' } }, { new: true });
   }
+
+  // ============================================================================
+  // VOCABULARY ANALYTICS (Phase 3)
+  // ============================================================================
+
+  /**
+   * Calculate memory strength using Ebbinghaus forgetting curve
+   * S = e^(-t/I) where t = days since review, I = interval
+   */
+  calculateMemoryStrength(intervalDays: number, daysSinceLastReview: number): number {
+    if (intervalDays === 0) return 0;
+    const strength = Math.exp(-daysSinceLastReview / intervalDays);
+    return Math.max(0, Math.min(1, strength)) * 100;
+  }
+
+  /**
+   * Get full vocabulary analytics
+   */
+  async getVocabularyAnalytics(userId: string) {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const tomorrow = new Date(today.getTime() + 24 * 60 * 60 * 1000);
+    const weekAgo = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+    // Get all SRS items for vocabulary content type
+    const schedules = await this.srsModel.find({
+      user_id: userId,
+      content_type: 'VOCABULARY',
+      isDeleted: false,
+    }).lean();
+
+    // Calculate stats
+    let totalLearning = 0;
+    let totalMastered = 0;
+    let highDecayCount = 0;
+    let overdueCount = 0;
+    let upcomingCount = 0;
+    let totalMemoryStrength = 0;
+    let wordsReviewed7d = 0;
+    let wordsCorrect7d = 0;
+
+    const memoryDistribution = { strong: 0, moderate: 0, weak: 0 };
+    const byStatus: Record<string, number> = { NEW: 0, LEARNING: 0, REVIEW: 0, MASTERED: 0 };
+
+    for (const schedule of schedules) {
+      // Use updatedAt (from timestamps) or completed_at as last review time
+      const lastReviewTime = (schedule as any).updatedAt || schedule.completed_at || schedule.due_at;
+      const daysSinceReview = Math.floor((now.getTime() - lastReviewTime.getTime()) / (24 * 60 * 60 * 1000));
+      const memoryStrength = this.calculateMemoryStrength(schedule.interval_days || 1, daysSinceReview);
+
+      totalMemoryStrength += memoryStrength;
+
+      // Memory distribution
+      if (memoryStrength > 80) memoryDistribution.strong++;
+      else if (memoryStrength > 50) memoryDistribution.moderate++;
+      else memoryDistribution.weak++;
+
+      // Decay risk
+      if (memoryStrength < 50) highDecayCount++;
+
+      // Due status
+      if (schedule.due_at && schedule.due_at < today) {
+        overdueCount++;
+      } else if (schedule.due_at && schedule.due_at < tomorrow) {
+        upcomingCount++;
+      }
+
+      // Status count (based on SRS status)
+      if (schedule.repetitions >= 4 && (schedule.interval_days || 0) >= 21) {
+        totalMastered++;
+        byStatus.MASTERED++;
+      } else if (schedule.repetitions > 0) {
+        totalLearning++;
+        byStatus.REVIEW++;
+      } else {
+        byStatus.LEARNING++;
+      }
+
+      // 7 day stats - use updatedAt as proxy for last review
+      if ((schedule as any).updatedAt && (schedule as any).updatedAt >= weekAgo) {
+        wordsReviewed7d++;
+        if (schedule.lapses === 0) wordsCorrect7d++;
+      }
+    }
+
+    // Calculate retention rate
+    const retentionRate7d = wordsReviewed7d > 0 ? (wordsCorrect7d / wordsReviewed7d) * 100 : 0;
+
+    return {
+      total_saved: schedules.length,
+      total_learning: totalLearning,
+      total_mastered: totalMastered,
+      avg_memory_strength: schedules.length > 0 ? totalMemoryStrength / schedules.length : 0,
+      retention_rate_7d: retentionRate7d,
+      retention_rate_30d: 0, // Calculate if needed
+      high_decay_words: highDecayCount,
+      overdue_words: overdueCount,
+      upcoming_words: upcomingCount,
+      by_status: byStatus,
+      by_level: {},
+      memory_distribution: memoryDistribution,
+    };
+  }
+
+  /**
+   * Get words needing review sorted by priority
+   */
+  async getWordsNeedingReview(userId: string, limit: number = 20) {
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const schedules = await this.srsModel
+      .find({
+        user_id: userId,
+        content_type: 'VOCABULARY',
+        due_at: { $lte: new Date() },
+        isDeleted: false,
+      })
+      .sort({ due_at: 1, priority: -1 })
+      .limit(limit)
+      .lean();
+
+    return schedules.map(schedule => {
+      // Use updatedAt as last review time
+      const lastReviewTime = (schedule as any).updatedAt || schedule.completed_at || schedule.due_at;
+      const daysSinceReview = Math.floor((now.getTime() - lastReviewTime.getTime()) / (24 * 60 * 60 * 1000));
+      const memoryStrength = this.calculateMemoryStrength(schedule.interval_days || 1, daysSinceReview);
+
+      return {
+        word_id: schedule.vocabulary_id || schedule.content_id,
+        word_text: schedule.vocabulary_id || schedule.content_id, // No word_text field, use vocabulary_id
+        memory_strength: memoryStrength,
+        interval_days: schedule.interval_days || 1,
+        days_since_review: daysSinceReview,
+        due_status: schedule.due_at < today ? 'overdue' : 'today',
+      };
+    });
+  }
 }
