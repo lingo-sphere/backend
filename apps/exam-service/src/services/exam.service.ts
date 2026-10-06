@@ -185,7 +185,20 @@ export class ExamService {
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${id}`);
     }
-    return exam;
+    const rawExam = typeof (exam as { toObject?: () => Record<string, unknown> }).toObject === 'function'
+      ? (exam as { toObject: () => Record<string, unknown> }).toObject()
+      : { ...exam };
+
+    if (Array.isArray(rawExam.questions)) {
+      rawExam.questions = rawExam.questions.map((rawQ: unknown) => {
+        const q = (rawQ && typeof (rawQ as { toObject?: () => Record<string, unknown> }).toObject === 'function')
+          ? (rawQ as { toObject: () => Record<string, unknown> }).toObject()
+          : (rawQ as Record<string, unknown>);
+        const { correct_option, correct_answer, explanation, explanation_en, explanation_vi, ...safeQ } = q || {};
+        return safeQ;
+      });
+    }
+    return rawExam;
   }
 
   async updateExam(id: string, dto: UpdateToeicExamDto) {
@@ -344,7 +357,7 @@ export class ExamService {
           if (sanitize && eq.question_id) {
             const rawQ = eq.question_id as unknown as { toObject?: () => Record<string, unknown> };
             const qObj = rawQ && typeof rawQ.toObject === 'function' ? rawQ.toObject() : (rawQ as unknown as Record<string, unknown>);
-            const { correct_option, explanation_en, explanation_vi, ...safeQuestion } = qObj;
+            const { correct_option, correct_answer, explanation, explanation_en, explanation_vi, ...safeQuestion } = qObj || {};
             questionData = safeQuestion;
           }
           return {

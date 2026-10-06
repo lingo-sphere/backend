@@ -527,13 +527,25 @@ export class CourseGatewayController {
 
   @ResponseMessage('Hoàn thành bài học thành công')
   @Post('lessons/:lessonId/complete')
-  async completeCourseLesson(@Param('lessonId') lessonId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/lessons/${lessonId}/complete`, body, headers);
+  async completeCourseLesson(@Param('lessonId') lessonId: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/lessons/${lessonId}/complete`, body, customHeaders);
   }
 
   @ResponseMessage('Nộp bài trắc nghiệm bài học thành công')
   @Post('lessons/:lessonId/quiz/submit')
-  async submitCourseLessonQuiz(@Param('lessonId') lessonId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/lessons/${lessonId}/quiz/submit`, body, headers);
+  async submitCourseLessonQuiz(@Param('lessonId') lessonId: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/lessons/${lessonId}/quiz/submit`, body, customHeaders);
   }
 }

@@ -3,7 +3,7 @@
 import { Body, Controller, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { ResponseMessage, User, IUser, Public } from '@libs/common/src';
+import { ResponseMessage, User, IUser, Public, Roles, UserRole } from '@libs/common/src';
 
 @Controller('ai')
 export class AiGatewayController {
@@ -23,7 +23,6 @@ export class AiGatewayController {
     return this.apiGatewayService.forwardRequest('ai', 'GET', '/ai/analytics/metrics', undefined, headers);
   }
 
-  @Public()
   @ResponseMessage('Trò chuyện với Gia sư AI thành công')
   @Post('chat')
   async chatWithAi(
@@ -151,36 +150,42 @@ export class AiGatewayController {
     return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/feedback/${user.user_id}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy danh sách AI Models thành công')
   @Get('models')
   async getAiModels(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'GET', '/ai/models', undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo AI Model mới thành công')
   @Post('models')
   async createAiModel(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'POST', '/ai/models', body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy danh sách AI Prompts thành công')
   @Get('prompts')
   async getAiPrompts(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'GET', '/ai/prompts', undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo AI Prompt mới thành công')
   @Post('prompts')
   async createAiPrompt(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'POST', '/ai/prompts', body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy cấu hình AI Provider chính thành công')
   @Get('admin/config/provider')
   async getAiProviderConfig(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'GET', '/ai/admin/config/provider', undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Cập nhật AI Provider chính thành công')
   @Put('admin/config/provider')
   async updateAiProviderConfig(
@@ -195,12 +200,14 @@ export class AiGatewayController {
     return this.apiGatewayService.forwardRequest('ai', 'PUT', '/ai/admin/config/provider', payload, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy cấu hình hạn mức AI gói miễn phí thành công')
   @Get('admin/config/free-limits')
   async getAiFreeTierLimits(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('ai', 'GET', '/ai/admin/config/free-limits', undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Cập nhật cấu hình hạn mức AI gói miễn phí thành công')
   @Put('admin/config/free-limits')
   async updateAiFreeTierLimits(
@@ -215,6 +222,7 @@ export class AiGatewayController {
     return this.apiGatewayService.forwardRequest('ai', 'PUT', '/ai/admin/config/free-limits', payload, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy thông tin hạn mức AI học viên thành công')
   @Get('admin/users/:userId/quota')
   async getAdminUserQuota(
@@ -224,6 +232,7 @@ export class AiGatewayController {
     return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/admin/users/${userId}/quota`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Cập nhật hạn mức AI học viên thành công')
   @Put('admin/users/:userId/quota')
   async updateAdminUserQuota(
@@ -234,6 +243,7 @@ export class AiGatewayController {
     return this.apiGatewayService.forwardRequest('ai', 'PUT', `/ai/admin/users/${userId}/quota`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Reset hạn mức AI cho học viên thành công')
   @Post('admin/users/:userId/quota/reset')
   async resetUserQuota(
@@ -243,6 +253,7 @@ export class AiGatewayController {
     return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/admin/users/${userId}/quota/reset`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Reset hạn mức AI cho toàn bộ học viên thành công')
   @Post('admin/quotas/reset-all')
   async resetAllQuotas(@Headers() headers: IncomingHttpHeaders) {

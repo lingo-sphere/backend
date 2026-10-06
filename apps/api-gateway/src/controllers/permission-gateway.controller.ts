@@ -2,8 +2,9 @@
 
 import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { ResponseMessage } from '@libs/common/src';
+import { ResponseMessage, Roles, UserRole } from '@libs/common/src';
 
+@Roles(UserRole.ADMIN)
 @Controller('permissions')
 export class PermissionGatewayController {
   constructor(private readonly apiGatewayService: ApiGatewayService) {}
