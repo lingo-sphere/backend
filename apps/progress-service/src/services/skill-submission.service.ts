@@ -198,7 +198,7 @@ export class SkillSubmissionService {
 
     const submission = await this.skillSubmissionModel.create({
       user_id: userId,
-      user_name: user_name || 'Học viên',
+      user_name: user_name,
       user_email: user_email,
       course_id: courseId,
       module_id,
@@ -328,7 +328,7 @@ export class SkillSubmissionService {
 
     const submission = await this.skillSubmissionModel.create({
       user_id: userId,
-      user_name: user_name || 'Học viên',
+      user_name: user_name,
       user_email: user_email,
       course_id: courseId,
       module_id,

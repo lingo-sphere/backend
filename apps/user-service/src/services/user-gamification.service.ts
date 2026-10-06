@@ -146,10 +146,8 @@ export class UserGamificationService {
       result.push({
         rank: i + 1,
         user_id: g.user_id,
-        full_name: profile?.full_name ? profile.full_name : 'Học viên ẩn danh',
-        user_name: profile?.full_name ? profile.full_name : 'Học viên ẩn danh',
+        full_name: profile?.full_name,
         avatar_url: profile?.avatar_url,
-        user_avatar: profile?.avatar_url,
         xp: g[sortField] !== undefined ? g[sortField] : 0,
         level: g.level,
         current_streak: g.current_streak,

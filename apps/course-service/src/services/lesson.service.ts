@@ -20,6 +20,7 @@ import {
   createR2Client,
   deleteR2Objects,
   extractR2StorageKey,
+  normalizeQuestionsArray,
   normalizeToRelativePath,
 } from '@libs/common/src';
 
@@ -70,7 +71,7 @@ export class LessonService {
       description: description,
       order_index: order_index,
       is_free_preview: is_free_preview,
-      theory_file_url,
+      theory_file_url: normalizeToRelativePath(theory_file_url) || undefined,
       theory_file_name,
     });
 
@@ -89,9 +90,34 @@ export class LessonService {
 
   @ValidateObjectId()
   async updateModule(moduleId: string, dto: Record<string, unknown>) {
+    const payload = { ...dto };
+    if (typeof payload.theory_file_url === 'string') {
+      payload.theory_file_url = normalizeToRelativePath(payload.theory_file_url) || undefined;
+    }
+    if (typeof payload.speaking_file_url === 'string') {
+      payload.speaking_file_url = normalizeToRelativePath(payload.speaking_file_url) || undefined;
+    }
+    if (typeof payload.writing_file_url === 'string') {
+      payload.writing_file_url = normalizeToRelativePath(payload.writing_file_url) || undefined;
+    }
+    if (typeof payload.test_audio_url === 'string') {
+      payload.test_audio_url = normalizeToRelativePath(payload.test_audio_url) || undefined;
+    }
+    if (typeof payload.challenge_audio_url === 'string') {
+      payload.challenge_audio_url = normalizeToRelativePath(payload.challenge_audio_url) || undefined;
+    }
+    if (typeof payload.audio_url === 'string') {
+      payload.audio_url = normalizeToRelativePath(payload.audio_url) || undefined;
+    }
+    if (Array.isArray(payload.challenge_questions)) {
+      payload.challenge_questions = normalizeQuestionsArray(payload.challenge_questions as Array<Record<string, unknown>>);
+    }
+    if (Array.isArray(payload.post_mini_questions)) {
+      payload.post_mini_questions = normalizeQuestionsArray(payload.post_mini_questions as Array<Record<string, unknown>>);
+    }
     const module = await this.courseModuleModel.findByIdAndUpdate(
       moduleId,
-      { $set: dto },
+      { $set: payload },
       { new: true },
     );
     if (!module) {

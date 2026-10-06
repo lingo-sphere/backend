@@ -137,7 +137,7 @@ export class PracticeGatewayController {
   @ResponseMessage('Tạo phiên luyện nghe thành công')
   @Post('listening/sessions')
   async createListeningSession(@Body() body: Record<string, unknown>, @Query('userId') queryUserId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || (body?.user_id as string) || (body?.userId as string) || queryUserId || '';
+    const effectiveUserId = user?.user_id || queryUserId || '';
     const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/sessions${userIdQuery}`, body, headers);
   }
@@ -155,7 +155,7 @@ export class PracticeGatewayController {
   @ResponseMessage('Nộp câu trả lời nghe thành công')
   @Post('listening/sessions/answer')
   async submitListeningAnswer(@Body() body: Record<string, unknown>, @Query('userId') queryUserId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || (body?.user_id as string) || (body?.userId as string) || queryUserId || '';
+    const effectiveUserId = user?.user_id || queryUserId || '';
     const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/sessions/answer${userIdQuery}`, body, headers);
   }
@@ -164,7 +164,7 @@ export class PracticeGatewayController {
   @ResponseMessage('Nộp phiên luyện nghe thành công')
   @Post('listening/sessions/submit')
   async submitListeningSession(@Body() body: Record<string, unknown>, @Query('userId') queryUserId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || (body?.user_id as string) || (body?.userId as string) || queryUserId || '';
+    const effectiveUserId = user?.user_id || queryUserId || '';
     const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/sessions/submit${userIdQuery}`, body, headers);
   }
@@ -204,25 +204,19 @@ export class PracticeGatewayController {
   @ResponseMessage('Tạo phiên luyện tập ngữ pháp thành công')
   @Post('grammar/sessions')
   async createGrammarSession(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || (body.userId as string) || (body.user_id as string) || '';
-    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
-    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/grammar/sessions${userIdQuery}`, body, headers);
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/grammar/sessions?userId=${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Trả lời câu hỏi ngữ pháp thành công')
   @Post('grammar/sessions/answer')
   async submitGrammarAnswer(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || (body.userId as string) || (body.user_id as string) || '';
-    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
-    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/grammar/sessions/answer${userIdQuery}`, body, headers);
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/grammar/sessions/answer?userId=${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Nộp bài luyện tập ngữ pháp thành công')
   @Post('grammar/sessions/submit')
   async submitGrammarSession(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || (body.userId as string) || (body.user_id as string) || '';
-    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
-    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/grammar/sessions/submit${userIdQuery}`, body, headers);
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/grammar/sessions/submit?userId=${user.user_id}`, body, headers);
   }
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
@@ -353,8 +347,7 @@ export class PracticeGatewayController {
   @ResponseMessage('Ghi nhận câu sai thành công')
   @Post('mistakes/record')
   async recordSingleMistake(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || (body.userId as string) || (body.user_id as string) || '';
-    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/mistakes/record/${effectiveUserId}`, body, headers);
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/mistakes/record/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Lấy danh sách câu sai thành công')

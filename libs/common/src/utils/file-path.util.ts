@@ -5,7 +5,6 @@ const EXTERNAL_TRUSTED_HOSTS = [
   'lh3.googleusercontent.com',
   'avatars.githubusercontent.com',
   'res.cloudinary.com',
-  'pub-',
 ];
 
 export function isExternalStorageUrl(urlOrPath?: string | null): boolean {
@@ -56,6 +55,26 @@ export function normalizeToRelativePath(urlOrPath?: string | null): string {
   cleaned = cleaned.replace(/^\/+/, '');
 
   return cleaned;
+}
+
+export function normalizeQuestionMedia<T extends Record<string, unknown>>(question: T): T {
+  if (!question || typeof question !== 'object') return question;
+  const clone = { ...question } as Record<string, unknown>;
+  if (typeof clone.image_url === 'string') {
+    clone.image_url = normalizeToRelativePath(clone.image_url) || undefined;
+  }
+  if (typeof clone.media_url === 'string') {
+    clone.media_url = normalizeToRelativePath(clone.media_url) || undefined;
+  }
+  if (typeof clone.audio_url === 'string') {
+    clone.audio_url = normalizeToRelativePath(clone.audio_url) || undefined;
+  }
+  return clone as T;
+}
+
+export function normalizeQuestionsArray<T extends Record<string, unknown>>(questions?: T[] | null): T[] {
+  if (!Array.isArray(questions)) return [];
+  return questions.map((q) => normalizeQuestionMedia(q));
 }
 
 export function buildRuntimeMediaUrl(relativePath?: string | null, gatewayBaseUrl?: string): string {

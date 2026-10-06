@@ -194,7 +194,7 @@ export class GrammarPracticeService {
     const selected = shuffled.slice(0, Math.min(question_count, availableItems.length));
     const questionIds = selected.map((i: any) => i._id.toString());
 
-    const effectiveUserId = userId || 'anonymous_user';
+    const effectiveUserId = userId || '';
 
     const session = await this.sessionModel.create({
       user_id: effectiveUserId,
@@ -320,7 +320,7 @@ export class GrammarPracticeService {
     let skippedCount = 0;
     const details = [];
 
-    const effectiveUserId = userId || (session as any).user_id || 'anonymous_user';
+    const effectiveUserId = userId || (session as any).user_id || '';
 
     // Lấy thông tin topic name để gắn vào snapshot
     let topicNameVi = 'Luyện tập Ngữ pháp';
@@ -388,12 +388,12 @@ export class GrammarPracticeService {
         });
 
         // 1. Cập nhật UserPracticeProfile
-        if (effectiveUserId && effectiveUserId !== 'anonymous_user') {
+        if (effectiveUserId) {
           await this.profileService.updateProfileFromAttempt(effectiveUserId, attempt as any, isCorrect);
         }
 
         // 2. Tự động lưu lỗi sai vào Mistake Vault (khi trả lời sai)
-        if (!isCorrect && effectiveUserId && effectiveUserId !== 'anonymous_user') {
+        if (!isCorrect && effectiveUserId) {
           await this.mistakeService.createMistake({
             user_id: effectiveUserId,
             question_id: practiceItemId,

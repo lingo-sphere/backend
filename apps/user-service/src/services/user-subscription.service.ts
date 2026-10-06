@@ -215,7 +215,7 @@ export class UserSubscriptionService {
       event: 'PAYMENT_SUCCESS',
       user_id: userId,
       email: userProfile?.email,
-      full_name: userProfile?.full_name || 'Học viên',
+      full_name: userProfile?.full_name,
       plan_slug: plan.slug,
       plan_name: plan.name_vi,
       billing_cycle,

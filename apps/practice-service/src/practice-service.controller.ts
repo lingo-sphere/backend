@@ -131,8 +131,7 @@ export class PracticeServiceController {
   // ============================================================================
   @Get('reading/ai-explanation/:attemptId')
   async getReadingAIExplanation(@Param('attemptId') attemptId: string, @Query('userId') userId?: string) {
-    // userId can be passed as query param or extracted from auth
-    const effectiveUserId = userId || 'anonymous';
+    const effectiveUserId = userId || '';
     return this.readingService.getAIExplanation(effectiveUserId, attemptId);
   }
 

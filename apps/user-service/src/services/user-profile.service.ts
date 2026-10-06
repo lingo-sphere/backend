@@ -76,7 +76,7 @@ export class UserProfileService {
           event: 'STUDY_REMINDER',
           user_id: setting.user_id,
           email: setting.is_email_notification_enabled ? profile.email : undefined,
-          full_name: profile.full_name || 'Học viên LingoSphere',
+          full_name: profile.full_name,
           reminder_time: setting.reminder_time || timeStr,
           duration_minutes: setting.study_duration_minutes || 30,
           streak_days: gamification?.current_streak || 1,

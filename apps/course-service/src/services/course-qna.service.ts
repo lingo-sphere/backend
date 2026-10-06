@@ -37,25 +37,16 @@ export class CourseQnAService {
       course_id: primaryId,
       user_id: userId,
       lesson_id: payload.lesson_id,
-      lesson_title: payload.lesson_title || 'Bài học hiện tại',
-      author_name: payload.author_name || 'Học viên',
+      lesson_title: payload.lesson_title || '',
+      author_name: payload.author_name || '',
       author_avatar: payload.author_avatar || '',
       is_anonymous: isAnonymous,
       title: payload.title,
       body: payload.body || '',
       upvotes: 0,
       upvoted_user_ids: [],
-      is_answered: true,
-      answers: [
-        {
-          id: `ans-${Date.now()}`,
-          author: 'LingoSphere AI Tutor',
-          author_role: 'Gia sư AI',
-          body: `Chào bạn! Cảm ơn câu hỏi về "${payload.title}". Giảng viên và Trợ lý AI đã ghi nhận thắc mắc và sẽ phản hồi chi tiết trong giây lát!`,
-          upvotes: 0,
-          created_at: new Date(),
-        },
-      ],
+      is_answered: false,
+      answers: [],
     });
 
     return question;

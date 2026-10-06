@@ -788,15 +788,216 @@ export class ExamAttemptService {
         _id: String(a._id),
         attempt_id: String(a._id),
         user_id: a.user_id,
-        learner_name: uInfo?.full_name || `Học viên ${a.user_id.slice(-4)}`,
-        learner_email: uInfo?.email || '',
-        learner_avatar_url: uInfo?.avatar_url || '',
-        learner_target_score: uInfo?.target_toeic_score || 0,
+        learner_name: uInfo?.full_name,
+        learner_email: uInfo?.email,
+        learner_avatar_url: uInfo?.avatar_url,
+        learner_target_score: uInfo?.target_toeic_score,
         exam_id: String(a.exam_id),
-        exam_title: a.exam_title || 'Bài kiểm tra đầu vào TOEIC',
-        exam_code: a.exam_code || 'TOEIC_PLACEMENT',
+        exam_title: a.exam_title,
+        exam_code: a.exam_code,
         exam_type: 'PLACEMENT',
         attempt_type: 'PLACEMENT',
+        total_scaled_score: a.total_scaled_score ?? 0,
+        listening_scaled_score: a.listening_scaled_score ?? 0,
+        reading_scaled_score: a.reading_scaled_score ?? 0,
+        listening_raw_score: a.listening_raw_score ?? 0,
+        reading_raw_score: a.reading_raw_score ?? 0,
+        correct_questions: a.correct_questions ?? 0,
+        incorrect_questions: a.incorrect_questions ?? 0,
+        skipped_questions: a.skipped_questions ?? 0,
+        total_questions: a.total_questions ?? 0,
+        total_time_seconds: a.total_time_seconds ?? 0,
+        started_at: a.started_at,
+        submitted_at: a.submitted_at,
+        created_at: a.created_at,
+        status: a.status,
+      };
+    });
+
+    return {
+      meta: {
+        current: page,
+        pageSize: limit,
+        pages: total > 0 ? Math.ceil(total / limit) : 1,
+        total,
+      },
+      result: enrichedResult,
+      stats,
+    };
+  }
+
+  async getAdminToeicAttempts(query: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    examId?: string;
+    skills?: string;
+    minScore?: number;
+    maxScore?: number;
+    fromDate?: string;
+    toDate?: string;
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
+  }) {
+    const page = query.page && Number(query.page) > 0 ? Number(query.page) : 1;
+    const limit = query.limit && Number(query.limit) > 0 ? Math.min(100, Number(query.limit)) : 20;
+    const skip = (page - 1) * limit;
+
+    const filter: Record<string, unknown> = {
+      status: AttemptStatus.SUBMITTED,
+      isDeleted: { $ne: true },
+      attempt_type: { $ne: AttemptType.PLACEMENT },
+      exam_type: { $ne: 'DIAGNOSTIC_TEST' },
+      $and: [
+        { exam_code: { $not: { $regex: 'placement', $options: 'i' } } },
+        { exam_title: { $not: { $regex: 'đầu vào', $options: 'i' } } },
+      ],
+    };
+
+    if (query.examId && query.examId.trim() && query.examId !== 'ALL') {
+      filter.exam_id = query.examId.trim();
+    }
+
+    if (query.skills && query.skills.trim() && query.skills !== 'ALL') {
+      const is4Skills = query.skills === '4SKILLS' || query.skills === 'ALL' || query.skills === 'LRSW';
+      const skillFilter = is4Skills
+        ? { skills_enabled: { $in: ['ALL', '4SKILLS', 'LRSW'] } }
+        : { skills_enabled: { $nin: ['ALL', '4SKILLS', 'LRSW'] } };
+      const matchedExams = await this.examModel.find(skillFilter, { _id: 1 }).lean().exec();
+      const matchedExamIds = matchedExams.map((e) => e._id);
+      filter.exam_id = { $in: matchedExamIds };
+    }
+
+    if (query.minScore !== undefined || query.maxScore !== undefined) {
+      const scoreFilter: Record<string, number> = {};
+      if (query.minScore !== undefined && !isNaN(Number(query.minScore))) {
+        scoreFilter.$gte = Number(query.minScore);
+      }
+      if (query.maxScore !== undefined && !isNaN(Number(query.maxScore))) {
+        scoreFilter.$lte = Number(query.maxScore);
+      }
+      if (Object.keys(scoreFilter).length > 0) {
+        filter.total_scaled_score = scoreFilter;
+      }
+    }
+
+    if (query.fromDate || query.toDate) {
+      const dateFilter: Record<string, Date> = {};
+      if (query.fromDate) {
+        dateFilter.$gte = new Date(query.fromDate);
+      }
+      if (query.toDate) {
+        dateFilter.$lte = new Date(query.toDate);
+      }
+      filter.submitted_at = dateFilter;
+    }
+
+    if (query.search && query.search.trim()) {
+      let matchedUserIds: string[] = [];
+      try {
+        const usersRes = await this.discoveryClientService.callService<{
+          result?: Array<{ user_id: string }>;
+        }>('user-service', `/users/admin/users?search=${encodeURIComponent(query.search.trim())}&limit=50`, { timeout: 3000 });
+        if (Array.isArray(usersRes?.result)) {
+          matchedUserIds = usersRes.result.map((u) => u.user_id).filter(Boolean);
+        }
+      } catch {}
+
+      const searchRegex = { $regex: query.search.trim(), $options: 'i' };
+      const searchConditions: Array<Record<string, unknown>> = [
+        { exam_title: searchRegex },
+        { exam_code: searchRegex },
+        { user_id: searchRegex },
+      ];
+      if (matchedUserIds.length > 0) {
+        searchConditions.push({ user_id: { $in: matchedUserIds } });
+      }
+      (filter.$and as Array<Record<string, unknown>>).push({
+        $or: searchConditions,
+      });
+    }
+
+    const sortField = query.sortBy || 'submitted_at';
+    const sortDirection = query.sortOrder === 'asc' ? 1 : -1;
+    const sort: Record<string, 1 | -1> = { [sortField]: sortDirection };
+
+    const [total, attempts, statsAggregation] = await Promise.all([
+      this.attemptModel.countDocuments(filter),
+      this.attemptModel.find(filter).sort(sort).skip(skip).limit(limit).exec(),
+      this.attemptModel.aggregate([
+        { $match: filter },
+        {
+          $group: {
+            _id: null,
+            total_attempts: { $sum: 1 },
+            unique_learners: { $addToSet: '$user_id' },
+            avg_total_score: { $avg: '$total_scaled_score' },
+            avg_listening_score: { $avg: '$listening_scaled_score' },
+            avg_reading_score: { $avg: '$reading_scaled_score' },
+            highest_score: { $max: '$total_scaled_score' },
+            lowest_score: { $min: '$total_scaled_score' },
+          },
+        },
+      ]),
+    ]);
+
+    const statsRaw = statsAggregation[0];
+    const stats = {
+      total_attempts: statsRaw?.total_attempts ?? total,
+      unique_learners_count: Array.isArray(statsRaw?.unique_learners) ? statsRaw.unique_learners.length : 0,
+      avg_total_score: Math.round(statsRaw?.avg_total_score ?? 0),
+      avg_listening_score: Math.round(statsRaw?.avg_listening_score ?? 0),
+      avg_reading_score: Math.round(statsRaw?.avg_reading_score ?? 0),
+      highest_score: statsRaw?.highest_score ?? 0,
+      lowest_score: statsRaw?.lowest_score ?? 0,
+    };
+
+    const userIds = Array.from(new Set(attempts.map((a) => a.user_id).filter(Boolean)));
+    const examIds = Array.from(new Set(attempts.map((a) => a.exam_id).filter(Boolean)));
+    const userProfilesMap = new Map<string, { full_name?: string; email?: string; avatar_url?: string; target_toeic_score?: number }>();
+    const examsMap = new Map<string, { title?: string; code?: string; skills_enabled?: string }>();
+
+    const [examsList] = await Promise.all([
+      this.examModel.find({ _id: { $in: examIds } }, { title: 1, code: 1, skills_enabled: 1 }).lean().exec(),
+      Promise.all(
+        userIds.map(async (uId) => {
+          try {
+            const userRes = await this.discoveryClientService.callService<{
+              profile?: { full_name?: string; email?: string; avatar_url?: string; target_toeic_score?: number };
+            }>('user-service', `/users/profile/${uId}`, { timeout: 3000 });
+            if (userRes?.profile) {
+              userProfilesMap.set(uId, userRes.profile);
+            }
+          } catch {}
+        }),
+      ),
+    ]);
+
+    examsList.forEach((e) => {
+      examsMap.set(String(e._id), e);
+    });
+
+    const enrichedResult = attempts.map((a) => {
+      const uInfo = userProfilesMap.get(a.user_id);
+      const eInfo = examsMap.get(String(a.exam_id));
+      const skillsMode = eInfo?.skills_enabled === 'ALL' || eInfo?.skills_enabled === '4SKILLS' || eInfo?.skills_enabled === 'LRSW'
+        ? '4SKILLS'
+        : '2SKILLS';
+
+      return {
+        _id: String(a._id),
+        attempt_id: String(a._id),
+        user_id: a.user_id,
+        learner_name: uInfo?.full_name,
+        learner_email: uInfo?.email,
+        learner_avatar_url: uInfo?.avatar_url,
+        learner_target_score: uInfo?.target_toeic_score,
+        exam_id: String(a.exam_id),
+        exam_title: a.exam_title,
+        exam_code: a.exam_code,
+        skills_enabled: skillsMode,
+        exam_type: a.exam_type || a.attempt_type || 'FULL_TEST',
+        attempt_type: a.attempt_type || 'FULL_TEST',
         total_scaled_score: a.total_scaled_score ?? 0,
         listening_scaled_score: a.listening_scaled_score ?? 0,
         reading_scaled_score: a.reading_scaled_score ?? 0,
@@ -966,15 +1167,17 @@ export class ExamAttemptService {
     try {
       const userRes = await this.discoveryClientService.callService<{
         profile?: { email?: string; full_name?: string };
-        email?: string;
-        full_name?: string;
       }>('user-service', `/users/profile/${attempt.user_id}`, { timeout: 3000 });
-      learnerEmail = userRes?.profile?.email || userRes?.email || '';
-      learnerName = userRes?.profile?.full_name || userRes?.full_name || '';
+      if (userRes?.profile?.email) {
+        learnerEmail = userRes.profile.email;
+      }
+      if (userRes?.profile?.full_name) {
+        learnerName = userRes.profile.full_name;
+      }
     } catch {}
 
     const exam = await this.examModel.findById(attempt.exam_id);
-    const examTitle = attempt.exam_title || exam?.title || 'Đề thi TOEIC';
+    const examTitle = attempt.exam_title || exam?.title;
 
     if (dto.send_email !== false && learnerEmail) {
       await this.outboxService.createEvent('notification_queue', 'EXAM_SCORE_UPDATED', {

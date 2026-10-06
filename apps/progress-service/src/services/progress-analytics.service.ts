@@ -278,11 +278,11 @@ export class ProgressAnalyticsService {
               const props = e.properties || {};
               sessionMap.set(sessId, {
                 session_id: sessId,
-                user_email: props.email || `Học viên (${props.distinct_id?.slice(0, 8) || 'web'})`,
+                user_email: props.email || props.distinct_id || '',
                 duration_seconds: props.$sdk_debug_current_session_duration
                   ? Math.round(props.$sdk_debug_current_session_duration / 1000)
-                  : 120,
-                events_count: props.$sdk_debug_replay_internal_buffer_length || 15,
+                  : 0,
+                events_count: props.$sdk_debug_replay_internal_buffer_length || 0,
                 device: `${props.$device_type || 'Desktop'} (${props.$browser || 'Chrome'} / ${props.$os || 'Windows'})`,
                 created_at: e.timestamp || new Date().toISOString(),
                 replay_url: `https://us.posthog.com/project/${projectId}/replay/${sessId}`,
@@ -306,9 +306,9 @@ export class ProgressAnalyticsService {
             if (distinctId) pInfo.visitors.add(distinctId);
           });
 
-          uniqueVisitors = userSet.size || 1;
-          identifiedUsers = userSet.size || 1;
-          totalSessionReplays = sessionMap.size || 1;
+          uniqueVisitors = userSet.size;
+          identifiedUsers = userSet.size;
+          totalSessionReplays = sessionMap.size;
           recentReplaysFromApi = Array.from(sessionMap.values()).slice(0, 6);
 
           const eventLabelMap: Record<string, string> = {
@@ -343,21 +343,16 @@ export class ProgressAnalyticsService {
 
           liveEventsFromApi = rawEvents.map((e: any, idx: number) => {
             const props = e.properties || {};
-            const email =
-              props.email ||
-              props.$user_email ||
-              (props.distinct_id
-                ? `Học viên (${props.distinct_id.slice(0, 8)})`
-                : `Learner #${idx + 1}`);
+            const email = props.email || props.$user_email || props.distinct_id || '';
 
             return {
-              id: e.id || `ev_${idx}`,
+              id: e.id || '',
               event: e.event || '$pageview',
               user_email: email,
               properties: {
-                pathname: props.$pathname || props.title || props.$current_url || 'LingoSphere Web',
+                pathname: props.$pathname || props.title || props.$current_url || '',
                 browser: `${props.$browser || 'Chrome'} (${props.$os || 'Windows'})`,
-                city: props.$geoip_city_name ? `${props.$geoip_city_name}, ${props.$geoip_country_code || 'VN'}` : 'Việt Nam',
+                city: props.$geoip_city_name ? `${props.$geoip_city_name}, ${props.$geoip_country_code || 'VN'}` : '',
                 ...(props.examTitle ? { examTitle: props.examTitle, totalScore: props.totalScore } : {}),
                 ...(props.deckName ? { deckName: props.deckName, cardsReviewed: props.cardsReviewed } : {}),
               },

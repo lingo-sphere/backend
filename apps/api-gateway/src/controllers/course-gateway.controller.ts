@@ -249,7 +249,7 @@ export class CourseGatewayController {
     };
     const bodyWithAuthor = {
       ...body,
-      author_name: (body.author_name as string) || user?.email?.split('@')[0] || 'Học viên',
+      author_name: (body.author_name as string) || user.email,
       author_avatar: (body.author_avatar as string) || '',
     };
     return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/${courseId}/qna`, bodyWithAuthor, customHeaders);
