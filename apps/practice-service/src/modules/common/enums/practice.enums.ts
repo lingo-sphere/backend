@@ -77,6 +77,7 @@ export enum SpeakingExerciseType {
   SHADOW_SPEAKING = 'SHADOW_SPEAKING',    // Shadow speaking
   DESCRIBE_PICTURE = 'DESCRIBE_PICTURE',    // Mô tả tranh
   ANSWER_QUESTION = 'ANSWER_QUESTION',      // Trả lời câu hỏi
+  SHORT_DIALOGUE = 'SHORT_DIALOGUE',        // Hội thoại ngắn theo chủ đề / Role-play
   PERSONAL_RESPONSE = 'PERSONAL_RESPONSE',  // Phản hồi cá nhân
   ROLE_PLAY = 'ROLE_PLAY',                  // Đóng vai
   SITUATION_RESPONSE = 'SITUATION_RESPONSE',  // Phản hồi tình huống
@@ -84,6 +85,15 @@ export enum SpeakingExerciseType {
   SUMMARIZE = 'SUMMARIZE',                 // Tóm tắt
   OPINION_RESPONSE = 'OPINION_RESPONSE',     // Trình bày ý kiến
   DISCUSSION = 'DISCUSSION',                 // Thảo luận
+}
+
+/**
+ * Difficulty Levels - Mức độ khó chung cho các bài tập
+ */
+export enum DifficultyLevel {
+  EASY = 'EASY',
+  MEDIUM = 'MEDIUM',
+  HARD = 'HARD',
 }
 
 /**

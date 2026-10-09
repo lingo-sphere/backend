@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Logger, Inject, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { PracticeItem, PracticeItemModel, TargetVocabularyRef } from '../schemas/practice-item.schema';
 import { PracticeSession, PracticeSessionModel } from '../schemas/practice-session.schema';
@@ -37,6 +37,7 @@ export class GrammarPracticeService {
     @InjectModel(GrammarKnowledge.name) private readonly grammarModel: GrammarKnowledgeModel,
     @InjectModel(UserPracticeProfile.name) private readonly profileModel: UserPracticeProfileModel,
     private readonly profileService: UserPracticeProfileService,
+    @Inject(forwardRef(() => MistakeService))
     private readonly mistakeService: MistakeService,
   ) {}
 

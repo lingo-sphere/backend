@@ -10,6 +10,7 @@ import { IsArray, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString } from 'cla
 export enum VoiceAccent {
   US = 'us',
   UK = 'uk',
+  AU = 'au',
 }
 
 export enum VoiceGender {
@@ -58,8 +59,10 @@ export class GenerateVocabularyAudioResultDto {
   accent: string;
   audio_url_us?: string;
   audio_url_uk?: string;
+  audio_url_au?: string;
   duration_ms_us?: number;
   duration_ms_uk?: number;
+  duration_ms_au?: number;
   error?: string;
 }
 

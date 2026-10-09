@@ -21,6 +21,24 @@ export interface SpeakingClassificationSnapshot {
   cefr_level?: string;
 }
 
+// Kết quả từng lượt hội thoại (cho dạng SHORT_DIALOGUE)
+export interface DialogueTurnAttemptResult {
+  turn_number: number;
+  user_transcription?: string;
+  recording_media_id?: string;
+  recording_storage_key?: string;
+  response_latency_seconds?: number; // Độ trễ phản xạ (tính từ khi Bot dứt lời)
+  speaking_duration_seconds?: number; // Thời gian user thực tế phát âm
+  silence_duration_seconds?: number;  // Thời gian im lặng ngập ngừng
+  goal_accomplished?: 'YES' | 'PARTIAL' | 'NO'; // Mức độ đạt mục tiêu giao tiếp
+  pronunciation_score?: number;
+  accuracy_score?: number;
+  turn_fluency_score?: number;
+  turn_grammar_feedback?: string;
+  better_alternative?: string;       // Gợi ý câu tự nhiên hơn nếu có vấn đề
+  feedback?: string;
+}
+
 @Schema({
   collection: 'speaking_attempts',
   timestamps: { createdAt: 'created_at', updatedAt: false },
@@ -50,6 +68,12 @@ export class SpeakingAttempt {
   @Prop({ required: false, index: true })
   recording_media_id?: string;
 
+  @Prop({ required: false })
+  audio_url?: string; // Public / Stream URL trực tiếp từ Cloudflare R2
+
+  @Prop({ required: false })
+  recording_storage_key?: string; // Key lưu trữ: users/{userId}/speaking/recordings/...
+
   @Prop({ required: false, default: 0 })
   recording_duration_seconds: number;
 
@@ -59,7 +83,13 @@ export class SpeakingAttempt {
   @Prop({ required: false, default: 0 })
   transcription_confidence?: number;
 
+  @Prop({ required: false, index: true })
+  audio_retention_until?: Date; // Vòng đời lưu trữ audio (TTL: 7 ngày cho retry, 30 ngày cho best attempt)
+
   // AI Evaluation
+  @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'SpeakingAnalysis', index: true })
+  analysis_id?: string;
+
   @Prop({ type: Object, default: {} })
   ai_evaluation: Record<string, any>;
 
@@ -97,6 +127,13 @@ export class SpeakingAttempt {
 
   @Prop({ default: true, index: true })
   is_best_attempt: boolean;
+
+  // Adaptability & Dialogue
+  @Prop({ required: false, default: 'MEDIUM' })
+  difficulty_chosen?: string; // EASY, MEDIUM, HARD (mức độ thời gian user chọn khi làm bài)
+
+  @Prop({ type: [Object], default: [] })
+  dialogue_turns_results?: DialogueTurnAttemptResult[];
 
   // Domain
   @Prop({ required: true, default: 'SPEAKING' })

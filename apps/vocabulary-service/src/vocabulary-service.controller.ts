@@ -19,6 +19,9 @@ import {
   Logger,
 } from '@nestjs/common';
 import { UserVocabularyItemService } from '@apps/vocabulary-service/src/services/user-vocabulary-item.service';
+import { LearningEngineService } from '@apps/vocabulary-service/src/services/learning-engine.service';
+import { UserWrongWordService } from '@apps/vocabulary-service/src/services/user-wrong-word.service';
+import { VocabularyDashboardService } from '@apps/vocabulary-service/src/services/vocabulary-dashboard.service';
 import { Public, normalizeToRelativePath } from '@libs/common/src';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { VocabularyServiceService } from '@apps/vocabulary-service/src/vocabulary-service.service';
@@ -49,6 +52,9 @@ export class VocabularyServiceController {
     private readonly vocabularyService: VocabularyServiceService,
     private readonly discoveryClient: DiscoveryClientService,
     private readonly userVocabularyItemService: UserVocabularyItemService,
+    private readonly learningEngine: LearningEngineService,
+    private readonly wrongWordService: UserWrongWordService,
+    private readonly dashboardService: VocabularyDashboardService,
   ) { }
 
   // ==================== LEXICAL ITEMS ====================
@@ -217,6 +223,68 @@ export class VocabularyServiceController {
     };
   }
 
+  @Post('audio/auto-generate')
+  async autoGenerateAudio(
+    @Body() body: { lexical_item_id?: string; word: string; accent?: 'us' | 'uk' | 'au'; cefr_level?: string },
+  ) {
+    const { lexical_item_id, word, accent = 'us', cefr_level = 'B1' } = body;
+    if (!word) {
+      return { success: false, message: 'Word is required' };
+    }
+
+    try {
+      let effectiveLevel = body.cefr_level;
+      if (!effectiveLevel && lexical_item_id) {
+        try {
+          const vocab = await this.vocabularyService.getLexicalItemById(lexical_item_id);
+          effectiveLevel = (vocab as any)?.cefr_level;
+          if (!effectiveLevel && (vocab as any)?.uk) {
+            const m = (vocab as any).uk.match(/\/(A1|A2|B1|B2|C1|C2)\//i);
+            if (m) effectiveLevel = m[1];
+          }
+        } catch {
+          // ignore lookup error
+        }
+      }
+      effectiveLevel = (effectiveLevel || 'B1').toUpperCase();
+
+      const mediaService = await this.discoveryClient.resolveService('media-service');
+      const mediaHost = mediaService ? `http://${mediaService.host}:${mediaService.port}` : 'http://localhost:3009';
+      const mediaUrl = `${mediaHost}/media/vocabulary/audio/generate`;
+
+      const response = await fetch(mediaUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          word,
+          accent: (accent || 'us').toLowerCase(),
+          cefr_level: effectiveLevel,
+        }),
+      });
+
+      if (!response.ok) {
+        return { success: false, message: `Media service failed: ${response.statusText}` };
+      }
+
+      const result: any = await response.json();
+
+      if (lexical_item_id && result.success) {
+        const updateData: any = {};
+        if (result.audio_url_us) updateData.us = result.audio_url_us;
+        if (result.audio_url_uk) updateData.uk = result.audio_url_uk;
+        if (result.audio_url_au) updateData.au = result.audio_url_au;
+        if (Object.keys(updateData).length > 0) {
+          await this.vocabularyService.updateLexicalItem(lexical_item_id, updateData);
+        }
+      }
+
+      return result;
+    } catch (err: any) {
+      this.logger.error(`[autoGenerateAudio] Error: ${err.message}`);
+      return { success: false, message: err.message };
+    }
+  }
+
   // ==================== MEANINGS ====================
 
   @Post('lexical-items/:id/meanings')
@@ -377,6 +445,20 @@ export class VocabularyServiceController {
     return this.vocabularyService.getFlashcardDeckById(id);
   }
 
+  @Put('flashcards/decks/:id')
+  async updateFlashcardDeck(
+    @Param('id') id: string,
+    @Body() dto: any,
+    @Query('userId') userId?: string,
+  ) {
+    return this.vocabularyService.updateFlashcardDeck(id, dto, userId);
+  }
+
+  @Get('flashcards/decks/:id/savers-count')
+  async getDeckSaversCount(@Param('id') id: string) {
+    return this.vocabularyService.getDeckSaversCount(id);
+  }
+
   @Post('flashcards/decks/:deckId/cards')
   async addCardToDeck(@Param('deckId') deckId: string, @Body() dto: any) {
     return this.vocabularyService.addCardToDeck(deckId, dto);
@@ -396,9 +478,25 @@ export class VocabularyServiceController {
     return this.vocabularyService.forkFlashcardDeck(userId, deckId);
   }
 
+  @Delete('flashcards/decks/:id')
+  async deleteFlashcardDeck(
+    @Param('id') id: string,
+    @Query('userId') userId?: string,
+  ) {
+    return this.vocabularyService.deleteFlashcardDeck(id, userId);
+  }
+
   @Post('flashcards/decks/:deckId/enroll/:userId')
   async enrollDeck(@Param('deckId') deckId: string, @Param('userId') userId: string) {
     return this.vocabularyService.enrollDeck(userId, deckId);
+  }
+
+  @Delete('flashcards/decks/:deckId/enroll/:userId')
+  async unenrollDeck(
+    @Param('deckId') deckId: string,
+    @Param('userId') userId: string,
+  ) {
+    return this.vocabularyService.unenrollDeck(userId, deckId);
   }
 
   @Get('flashcards/enrollments/my/:userId')
@@ -433,6 +531,11 @@ export class VocabularyServiceController {
   @Put('settings/:userId')
   async updateLearningSettings(@Param('userId') userId: string, @Body() dto: any) {
     return this.vocabularyService.updateLearningSettings(userId, dto);
+  }
+
+  @Get('daily-progress/:userId')
+  async getDailyProgress(@Param('userId') userId: string) {
+    return this.vocabularyService.getDailyProgress(userId);
   }
 
   // ==================== SAVED VOCABULARY (Saved by Meaning) ====================
@@ -518,5 +621,63 @@ export class VocabularyServiceController {
       return [];
     }
     return this.userVocabularyItemService.getSavedMeaningIndices(userId, lexicalItemId);
+  }
+
+  // ==================== LEARNING SESSIONS (Adaptive Engine) ====================
+
+  @Post('learning-sessions/:userId')
+  async startLearningSession(
+    @Param('userId') userId: string,
+    @Body() dto: any,
+  ) {
+    return this.learningEngine.startSession(userId, dto);
+  }
+
+  @Get('learning-sessions/:sessionId/next/:userId')
+  async getNextLearningQuestion(
+    @Param('sessionId') sessionId: string,
+    @Param('userId') userId: string,
+    @Query('mode') mode?: string,
+    @Query('vocabId') vocabId?: string,
+  ) {
+    return this.learningEngine.getNextQuestion(userId, sessionId, mode, vocabId);
+  }
+
+  @Post('learning-sessions/:sessionId/answers/:userId')
+  async submitLearningAnswer(
+    @Param('sessionId') sessionId: string,
+    @Param('userId') userId: string,
+    @Body() dto: any,
+  ) {
+    return this.learningEngine.submitAnswer(userId, sessionId, dto);
+  }
+
+  @Post('learning-sessions/:sessionId/complete/:userId')
+  async completeLearningSession(
+    @Param('sessionId') sessionId: string,
+    @Param('userId') userId: string,
+  ) {
+    return this.learningEngine.completeSession(userId, sessionId);
+  }
+
+  // ==================== WRONG WORDS COLLECTION ====================
+
+  @Get('wrong-words/:userId')
+  async getWrongWords(
+    @Param('userId') userId: string,
+    @Query('status') status?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const parsedPage = page ? parseInt(page, 10) : 1;
+    const parsedLimit = limit ? parseInt(limit, 10) : 20;
+    return this.wrongWordService.getWrongWords(userId, status, parsedPage, parsedLimit);
+  }
+
+  // ==================== DASHBOARD & LEARNING ANALYTICS ====================
+
+  @Get('dashboard/overview/:userId')
+  async getDashboardOverview(@Param('userId') userId: string) {
+    return this.dashboardService.getDashboardOverview(userId);
   }
 }

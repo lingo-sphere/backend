@@ -15,10 +15,8 @@ import { VOCABULARY_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
 import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
 
-// Import SCHEMA MỚI - Gộp lexical_items, meanings, example_sentences
+// Schemas
 import { Vocabulary, VocabularySchema } from '@apps/vocabulary-service/src/schemas/vocabulary.schema';
-
-// Các schema khác vẫn giữ nguyên (IpaSymbol, Topic, GrammarPoint, Flashcard, etc.)
 import { IpaSymbol, IpaSymbolSchema } from '@apps/vocabulary-service/src/schemas/ipa-symbol.schema';
 import { Topic, TopicSchema } from '@apps/vocabulary-service/src/schemas/topic.schema';
 import { LexicalItemTopic, LexicalItemTopicSchema } from '@apps/vocabulary-service/src/schemas/lexical-item-topic.schema';
@@ -35,8 +33,19 @@ import { LexicalItemRelation, LexicalItemRelationSchema } from '@apps/vocabulary
 import { VocabularySearchHistory, VocabularySearchHistorySchema } from '@apps/vocabulary-service/src/schemas/vocabulary-search-history.schema';
 import { UserLearningSetting, UserLearningSettingSchema } from '@apps/vocabulary-service/src/schemas/user-learning-setting.schema';
 import { UserVocabularyItem, UserVocabularyItemSchema } from '@apps/vocabulary-service/src/schemas/user-vocabulary-item.schema';
+import { UserWrongWord, UserWrongWordSchema } from '@apps/vocabulary-service/src/schemas/user-wrong-word.schema';
+
+// Services
 import { UserVocabularyItemService } from '@apps/vocabulary-service/src/services/user-vocabulary-item.service';
 import { IndexInitializationService } from '@apps/vocabulary-service/src/services/index-initialization.service';
+import { AnswerNormalizerService } from '@apps/vocabulary-service/src/services/answer-normalizer.service';
+import { AnswerEvaluatorService } from '@apps/vocabulary-service/src/services/answer-evaluator.service';
+import { DistractorEngineService } from '@apps/vocabulary-service/src/services/distractor-engine.service';
+import { SrsSchedulerService } from '@apps/vocabulary-service/src/services/srs-scheduler.service';
+import { ScaffoldingSelectorService } from '@apps/vocabulary-service/src/services/scaffolding-selector.service';
+import { UserWrongWordService } from '@apps/vocabulary-service/src/services/user-wrong-word.service';
+import { LearningEngineService } from '@apps/vocabulary-service/src/services/learning-engine.service';
+import { VocabularyDashboardService } from '@apps/vocabulary-service/src/services/vocabulary-dashboard.service';
 
 @Module({
   imports: [
@@ -52,10 +61,7 @@ import { IndexInitializationService } from '@apps/vocabulary-service/src/service
       inject: [ConfigService],
     }),
     MongooseModule.forFeature([
-      // Schema MỚI - Gộp lexical_items, meanings, example_sentences
       { name: Vocabulary.name, schema: VocabularySchema },
-
-      // Các schema khác vẫn giữ nguyên
       { name: IpaSymbol.name, schema: IpaSymbolSchema },
       { name: Topic.name, schema: TopicSchema },
       { name: LexicalItemTopic.name, schema: LexicalItemTopicSchema },
@@ -72,6 +78,7 @@ import { IndexInitializationService } from '@apps/vocabulary-service/src/service
       { name: VocabularySearchHistory.name, schema: VocabularySearchHistorySchema },
       { name: UserLearningSetting.name, schema: UserLearningSettingSchema },
       { name: UserVocabularyItem.name, schema: UserVocabularyItemSchema },
+      { name: UserWrongWord.name, schema: UserWrongWordSchema },
     ]),
     RedisModule,
     RabbitMQModule,
@@ -87,6 +94,14 @@ import { IndexInitializationService } from '@apps/vocabulary-service/src/service
     IpaService,
     UserVocabularyItemService,
     IndexInitializationService,
+    AnswerNormalizerService,
+    AnswerEvaluatorService,
+    DistractorEngineService,
+    SrsSchedulerService,
+    ScaffoldingSelectorService,
+    UserWrongWordService,
+    LearningEngineService,
+    VocabularyDashboardService,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'vocabulary'),
@@ -101,6 +116,9 @@ import { IndexInitializationService } from '@apps/vocabulary-service/src/service
     VocabStudyService,
     IpaService,
     UserVocabularyItemService,
+    UserWrongWordService,
+    LearningEngineService,
+    VocabularyDashboardService,
   ],
 })
 export class VocabularyServiceModule {}

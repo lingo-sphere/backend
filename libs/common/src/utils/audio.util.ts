@@ -1,23 +1,11 @@
 /**
  * @file audio.util.ts
- * @description Audio utility - TTS generation và R2 upload cho practice content
- *
- * ENGLISH:
- *   Shared utility for generating TTS audio and uploading to R2.
- *   Used by media-service and other services that need audio generation.
- *
- * VIETNAMESE:
- *   Utility dùng chung để tạo audio TTS và upload lên R2.
- *   Được sử dụng bởi media-service và các service khác cần tạo audio.
+ * @description Audio utility - TTS generation (Edge TTS Azure Neural) và R2 upload cho practice content
  */
 
 import { Logger } from '@nestjs/common';
-import { spawn } from 'child_process';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { writeFile, readFile, unlink } from 'fs/promises';
-import { existsSync } from 'fs';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
+import { generateEdgeTTS, TTS_VOICES } from './tts.util';
 
 export interface AudioResult {
   audioBuffer: Buffer;
@@ -32,161 +20,27 @@ export interface R2UploadResult {
 }
 
 // ============================================================================
-// TTS CONFIGURATION
-// ============================================================================
-
-const TTS_MODEL_PATH = process.env.TTS_MODEL_PATH ||
-  join(process.cwd(), 'libs', 'common', 'assets', 'tts-models', 'en_us', 'hfc_female', 'en_US-hfc_female-medium.onnx');
-
-const PIPER_COMMAND = process.env.PIPER_COMMAND || 'piper';
-
-/**
- * Get piper executable path
- */
-function getPiperCommand(): string {
-  const envPath = process.env.PIPER_PATH;
-
-  if (envPath && !envPath.endsWith('.exe') && !envPath.endsWith('.cmd')) {
-    const withExe = join(envPath, 'piper.exe');
-    if (existsSync(withExe)) return withExe;
-
-    const withCmd = join(envPath, 'piper.cmd');
-    if (existsSync(withCmd)) return withCmd;
-  }
-
-  return envPath || PIPER_COMMAND;
-}
-
-/**
- * Get TTS model path
- */
-export function getTtsModelPath(): string {
-  return TTS_MODEL_PATH;
-}
-
-// ============================================================================
-// TTS GENERATION
+// TTS GENERATION (Edge TTS Azure Neural)
 // ============================================================================
 
 /**
- * Generate audio từ text sử dụng Piper TTS
+ * Generate audio từ text sử dụng Microsoft Edge TTS chất lượng cao
  */
-export async function generateTTS(text: string, modelPath?: string): Promise<AudioResult | null> {
+export async function generateTTS(text: string, voice?: string): Promise<AudioResult | null> {
   const logger = new Logger('AudioUtil');
-  const model = modelPath || TTS_MODEL_PATH;
-
   logger.debug(`[TTS] Generating audio for: "${text.substring(0, 50)}..."`);
-  logger.debug(`[TTS] Using model: ${model}`);
 
-  const tempWavPath = join(tmpdir(), `tts_${Date.now()}.wav`);
-  const tempMp3Path = join(tmpdir(), `tts_${Date.now()}.mp3`);
-
-  try {
-    // Generate WAV using Piper
-    await runPiper(text, model, tempWavPath, logger);
-
-    // Convert WAV to MP3
-    await convertToMp3(tempWavPath, tempMp3Path, logger);
-
-    // Read MP3 file
-    const mp3Buffer = await readFile(tempMp3Path);
-    const durationMs = Math.round(mp3Buffer.length / 16000 * 1000);
-
-    logger.debug(`[TTS] Generated ${mp3Buffer.length} bytes, ~${durationMs}ms`);
-
-    return {
-      audioBuffer: mp3Buffer,
-      durationMs,
-      format: 'mp3',
-    };
-  } catch (error) {
-    logger.error(`[TTS] Generation failed: ${error}`);
+  const result = await generateEdgeTTS(text, voice || TTS_VOICES.US);
+  if (!result) {
+    logger.error(`[TTS] Generation failed for: "${text.substring(0, 50)}..."`);
     return null;
-  } finally {
-    // Cleanup
-    try { await unlink(tempWavPath); } catch { }
-    try { await unlink(tempMp3Path); } catch { }
   }
-}
 
-/**
- * Run Piper TTS
- */
-async function runPiper(
-  text: string,
-  modelPath: string,
-  outputPath: string,
-  logger: Logger,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const piperCmd = getPiperCommand();
-    const piperProcess = spawn(piperCmd, [
-      '--model', modelPath,
-      '--output_file', outputPath,
-    ], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-
-    let stderr = '';
-
-    piperProcess.stderr?.on('data', (data: Buffer) => {
-      stderr += data.toString();
-    });
-
-    piperProcess.on('close', (code) => {
-      if (code === 0) {
-        resolve();
-      } else {
-        logger.error(`[Piper] Exited with code ${code}: ${stderr}`);
-        reject(new Error(`Piper exited with code ${code}`));
-      }
-    });
-
-    piperProcess.on('error', (err) => {
-      logger.error(`[Piper] Failed to start: ${err.message}`);
-      reject(err);
-    });
-
-    piperProcess.stdin?.write(text);
-    piperProcess.stdin?.end();
-  });
-}
-
-/**
- * Convert WAV to MP3 using FFmpeg
- */
-async function convertToMp3(
-  inputPath: string,
-  outputPath: string,
-  logger: Logger,
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const ffmpegProcess = spawn('ffmpeg', [
-      '-y',
-      '-i', inputPath,
-      '-codec:a', 'libmp3lame',
-      '-q:a', '2',
-      '-ar', '44100',
-      '-ac', '2',
-      outputPath,
-    ], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-
-    ffmpegProcess.on('close', (code) => {
-      if (code === 0) {
-        resolve();
-      } else {
-        logger.error(`[FFmpeg] Exited with code ${code}`);
-        reject(new Error(`FFmpeg exited with code ${code}`));
-      }
-    });
-
-    ffmpegProcess.on('error', (err) => {
-      logger.error(`[FFmpeg] Failed: ${err.message}`);
-      reject(err);
-    });
-  });
+  return {
+    audioBuffer: result.audioBuffer,
+    durationMs: result.durationMs,
+    format: result.format,
+  };
 }
 
 // ============================================================================

@@ -198,6 +198,19 @@ export class VocabularySkillSummary {
   @Prop({ default: 0 }) total_mastered: number;
   @Prop({ default: 0 }) accuracy_rate: number;
 
+  // === Thời gian học tập tích lũy (Tách biệt học mới vs ôn tập) ===
+  @Prop({ default: 0 }) total_learning_time_seconds: number;
+  @Prop({ default: 0 }) total_review_time_seconds: number;
+  @Prop({ default: 0 }) total_time_spent_seconds: number;
+
+  // === Số phiên học tích lũy ===
+  @Prop({ default: 0 }) total_learning_sessions: number;
+  @Prop({ default: 0 }) total_review_sessions: number;
+
+  // === Chỉ số thời gian trung bình (Averages) ===
+  @Prop({ default: 0 }) avg_learning_time_per_session: number; // Giây/phiên
+  @Prop({ default: 0 }) avg_review_time_per_session: number;   // Giây/phiên
+
   // By CEFR level
   @Prop({ type: Object, default: {} }) by_level: Record<string, {
     reviewed: number;
@@ -208,6 +221,21 @@ export class VocabularySkillSummary {
   // Trend
   @Prop({ type: [Number], default: [] }) weekly_accuracy: number[];
 
+  @Prop() last_practiced_at?: Date;
+}
+
+/**
+ * Pronunciation / IPA skill summary
+ */
+@Schema({ _id: false })
+export class PronunciationSkillSummary {
+  @Prop({ default: 0 }) total_attempts: number;
+  @Prop({ default: 0 }) total_correct: number;
+  @Prop({ default: 0 }) accuracy_rate: number;
+  @Prop({ default: 0 }) phonemes_practiced_count: number;
+  @Prop({ default: 0 }) phonemes_mastered_count: number;
+  @Prop({ default: 0 }) total_time_spent_seconds: number;
+  @Prop({ type: [Number], default: [] }) weekly_accuracy: number[];
   @Prop() last_practiced_at?: Date;
 }
 
@@ -224,6 +252,7 @@ export class WeeklyComparison {
     writing: { submissions: number; avg_score: number };
     speaking: { submissions: number; avg_score: number };
     vocabulary: { reviewed: number; accuracy: number };
+    pronunciation?: { attempts: number; correct: number; accuracy: number };
   };
 
   @Prop({ type: Object, default: {} }) last_week: {
@@ -233,6 +262,7 @@ export class WeeklyComparison {
     writing: { submissions: number; avg_score: number };
     speaking: { submissions: number; avg_score: number };
     vocabulary: { reviewed: number; accuracy: number };
+    pronunciation?: { attempts: number; correct: number; accuracy: number };
   };
 
   @Prop({ default: 0 }) grammar_improvement: number;
@@ -241,6 +271,7 @@ export class WeeklyComparison {
   @Prop({ default: 0 }) writing_improvement: number;
   @Prop({ default: 0 }) speaking_improvement: number;
   @Prop({ default: 0 }) vocabulary_improvement: number;
+  @Prop({ default: 0 }) pronunciation_improvement: number;
 }
 
 // ============================================================================
@@ -252,7 +283,7 @@ export class UserPracticeProfile {
   @Prop({ required: true, unique: true, index: true })
   user_id: string;
 
-  // ====== 6 SKILL SUMMARIES ======
+  // ====== 7 SKILL SUMMARIES ======
   // Daily breakdown stored in user_skill_daily collection
   @Prop({ type: Object, default: {} })
   skills: {
@@ -262,6 +293,7 @@ export class UserPracticeProfile {
     speaking?: SpeakingSkillSummary;
     writing?: WritingSkillSummary;
     vocabulary?: VocabularySkillSummary;
+    pronunciation?: PronunciationSkillSummary;
   };
 
   // ====== WEEKLY COMPARISON ======

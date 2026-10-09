@@ -20,6 +20,7 @@
  */
 
 import { Injectable, Logger } from '@nestjs/common';
+import mongoose from 'mongoose';
 import { InjectModel } from '@nestjs/mongoose';
 import { subDays, startOfWeek, endOfWeek } from 'date-fns';
 import {
@@ -76,6 +77,7 @@ export interface SpeakingScores {
   coherence_score?: number;
   content_score?: number;
   overall_score: number;
+  duration_seconds?: number;
 }
 
 export const TOPIC_FALLBACK_BY_DOMAIN: Record<string, string> = {
@@ -144,6 +146,7 @@ export const PRACTICE_TYPE_MAP: Record<string, string> = {
   REPEAT_AFTER_AUDIO: 'Nghe & Lặp lại',
   SHADOW_SPEAKING: 'Nói đuổi (Shadowing)',
   DESCRIBE_PICTURE: 'Mô tả tranh',
+  SHORT_DIALOGUE: 'Luyện hội thoại',
   ANSWER_QUESTION: 'Trả lời câu hỏi',
   PERSONAL_RESPONSE: 'Phản hồi cá nhân',
   ROLE_PLAY: 'Đóng vai tình huống',
@@ -384,18 +387,7 @@ export class UserPracticeProfileService {
    * Cập nhật writing stats từ AI evaluation (UPDATED)
    */
   async updateWritingStats(userId: string, scores: WritingScores): Promise<void> {
-    const today = new Date().toISOString().split('T')[0];
-
-    // 1. Update daily stats
-    await this.dailyService.upsert({
-      userId,
-      skill: 'writing',
-      date: today,
-      submissions: 1,
-      avgOverallScore: scores.overall_score,
-    });
-
-    // 2. Update AI averages in daily
+    // 1. Update daily stats & AI averages in daily (handled atomically by updateAIAverages)
     await this.dailyService.updateAIAverages(userId, 'writing', {
       overallScore: scores.overall_score,
       coherenceScore: scores.coherence_score || scores.overall_score,
@@ -406,10 +398,10 @@ export class UserPracticeProfileService {
       registerScore: scores.register_score,
     });
 
-    // 3. Update skill summary in profile
+    // 2. Update skill summary in profile
     await this.updateWritingSkillSummary(userId, scores);
 
-    // 4. Update XP & last practice
+    // 3. Update XP & last practice
     await this.profileModel.updateOne(
       { user_id: userId },
       {
@@ -423,20 +415,10 @@ export class UserPracticeProfileService {
    * Cập nhật speaking stats từ AI evaluation (UPDATED)
    */
   async updateSpeakingStats(userId: string, scores: SpeakingScores): Promise<void> {
-    const today = new Date().toISOString().split('T')[0];
-
-    // 1. Update daily stats
-    await this.dailyService.upsert({
-      userId,
-      skill: 'speaking',
-      date: today,
-      submissions: 1,
-      avgOverallScore: scores.overall_score,
-    });
-
-    // 2. Update AI averages in daily
+    // 1. Update daily stats & AI averages in daily (handled atomically by updateAIAverages)
     await this.dailyService.updateAIAverages(userId, 'speaking', {
       overallScore: scores.overall_score,
+      timeSpentSeconds: scores.duration_seconds || 0,
       pronunciationScore: scores.pronunciation_score,
       fluencyScore: scores.fluency_score,
       grammarScore: scores.grammar_score,
@@ -445,10 +427,10 @@ export class UserPracticeProfileService {
       contentScore: scores.content_score,
     });
 
-    // 3. Update skill summary in profile
+    // 2. Update skill summary in profile
     await this.updateSpeakingSkillSummary(userId, scores);
 
-    // 4. Update XP & last practice
+    // 3. Update XP & last practice
     await this.profileModel.updateOne(
       { user_id: userId },
       {
@@ -456,6 +438,154 @@ export class UserPracticeProfileService {
       },
       { upsert: true },
     );
+  }
+
+  /**
+   * Cập nhật Vocabulary stats từ phiên học Adaptive (Vocabulary Engine)
+   */
+  async updateVocabularyStats(
+    userId: string,
+    data: {
+      sessionType: 'LEARN_NEW' | 'REVIEW';
+      durationSeconds: number;
+      learningTimeSeconds?: number;
+      reviewTimeSeconds?: number;
+      wordsCount: number;
+      correctCount: number;
+    },
+  ): Promise<void> {
+    const today = new Date().toISOString().split('T')[0];
+    const isLearnNew = data.sessionType === 'LEARN_NEW';
+    const learnTime = data.learningTimeSeconds !== undefined ? data.learningTimeSeconds : (isLearnNew ? data.durationSeconds : 0);
+    const revTime = data.reviewTimeSeconds !== undefined ? data.reviewTimeSeconds : (!isLearnNew ? data.durationSeconds : 0);
+
+    // 1. Cập nhật Daily Stats (Tách riêng học mới vs ôn tập)
+    await this.dailyService.upsert({
+      userId,
+      skill: 'vocabulary',
+      date: today,
+      attempts: data.wordsCount,
+      correct: data.correctCount,
+      timeSpentSeconds: data.durationSeconds,
+      learningTimeSeconds: learnTime,
+      reviewTimeSeconds: revTime,
+      learningSessionsCount: isLearnNew ? 1 : 0,
+      reviewSessionsCount: !isLearnNew ? 1 : 0,
+      wordsLearned: isLearnNew ? data.wordsCount : 0,
+      wordsReviewed: !isLearnNew ? data.wordsCount : 0,
+    });
+
+    // 2. Cập nhật Skill Summary trong UserPracticeProfile
+    const profile = await this.profileModel.findOne({ user_id: userId });
+    const currentVocab: any = profile?.skills?.vocabulary || {
+      total_reviewed: 0,
+      total_mastered: 0,
+      accuracy_rate: 0,
+      total_learning_time_seconds: 0,
+      total_review_time_seconds: 0,
+      total_time_spent_seconds: 0,
+      total_learning_sessions: 0,
+      total_review_sessions: 0,
+      avg_learning_time_per_session: 0,
+      avg_review_time_per_session: 0,
+      by_level: {},
+      weekly_accuracy: [],
+    };
+
+    const newTotalReviewed = (currentVocab.total_reviewed || 0) + data.wordsCount;
+    const prevCorrect = Math.round(((currentVocab.accuracy_rate || 0) / 100) * (currentVocab.total_reviewed || 0));
+    const newCorrect = prevCorrect + data.correctCount;
+    const newAccuracy = newTotalReviewed > 0 ? Math.round((newCorrect / newTotalReviewed) * 100) : 0;
+
+    const newLearnTime = (currentVocab.total_learning_time_seconds || 0) + learnTime;
+    const newRevTime = (currentVocab.total_review_time_seconds || 0) + revTime;
+    const newLearnSessions = (currentVocab.total_learning_sessions || 0) + (isLearnNew ? 1 : 0);
+    const newRevSessions = (currentVocab.total_review_sessions || 0) + (!isLearnNew ? 1 : 0);
+
+    const avgLearn = newLearnSessions > 0 ? Math.round(newLearnTime / newLearnSessions) : 0;
+    const avgRev = newRevSessions > 0 ? Math.round(newRevTime / newRevSessions) : 0;
+
+    await this.profileModel.updateOne(
+      { user_id: userId },
+      {
+        $set: {
+          'skills.vocabulary.total_reviewed': newTotalReviewed,
+          'skills.vocabulary.accuracy_rate': newAccuracy,
+          'skills.vocabulary.total_learning_time_seconds': newLearnTime,
+          'skills.vocabulary.total_review_time_seconds': newRevTime,
+          'skills.vocabulary.total_time_spent_seconds': newLearnTime + newRevTime,
+          'skills.vocabulary.total_learning_sessions': newLearnSessions,
+          'skills.vocabulary.total_review_sessions': newRevSessions,
+          'skills.vocabulary.avg_learning_time_per_session': avgLearn,
+          'skills.vocabulary.avg_review_time_per_session': avgRev,
+          'skills.vocabulary.last_practiced_at': new Date(),
+          last_practice_at: new Date(),
+        },
+      },
+      { upsert: true },
+    );
+  }
+
+  /**
+   * Cập nhật Pronunciation / IPA stats từ kết quả nộp bài luyện tập IPA
+   */
+  async updatePronunciationStats(
+    userId: string,
+    data: {
+      attempts: number;
+      correct: number;
+      timeSpentSeconds?: number;
+      phonemesPracticed?: number;
+      phonemesMastered?: number;
+    },
+  ): Promise<void> {
+    const today = new Date().toISOString().split('T')[0];
+    const timeSpent = data.timeSpentSeconds || 5;
+
+    // 1. Cập nhật thống kê hàng ngày user_skill_daily
+    await this.dailyService.upsert({
+      userId,
+      skill: 'pronunciation',
+      date: today,
+      attempts: data.attempts,
+      correct: data.correct,
+      timeSpentSeconds: timeSpent,
+    });
+
+    // 2. Cập nhật skill summary trong user_practice_profiles
+    const profile = await this.profileModel.findOne({ user_id: userId }).lean();
+    const existingPron = (profile?.skills as any)?.pronunciation || {};
+    const currentAttempts = existingPron.total_attempts || 0;
+    const currentCorrect = existingPron.total_correct || 0;
+    const totalAttempts = currentAttempts + data.attempts;
+    const totalCorrect = currentCorrect + data.correct;
+    const accuracyRate = totalAttempts > 0 ? Math.round((totalCorrect / totalAttempts) * 100) : 0;
+    const totalTime = (existingPron.total_time_spent_seconds || 0) + timeSpent;
+
+    const updateFields: Record<string, any> = {
+      'skills.pronunciation.total_attempts': totalAttempts,
+      'skills.pronunciation.total_correct': totalCorrect,
+      'skills.pronunciation.accuracy_rate': accuracyRate,
+      'skills.pronunciation.total_time_spent_seconds': totalTime,
+      'skills.pronunciation.last_practiced_at': new Date(),
+      last_practice_at: new Date(),
+    };
+
+    if (data.phonemesPracticed !== undefined) {
+      updateFields['skills.pronunciation.phonemes_practiced_count'] = data.phonemesPracticed;
+    }
+    if (data.phonemesMastered !== undefined) {
+      updateFields['skills.pronunciation.phonemes_mastered_count'] = data.phonemesMastered;
+    }
+
+    await this.profileModel.updateOne(
+      { user_id: userId },
+      { $set: updateFields },
+      { upsert: true },
+    );
+
+    // 3. Cập nhật so sánh tuần (Weekly Comparison)
+    await this.checkAndUpdateWeeklyComparison(userId);
   }
 
   /**
@@ -683,24 +813,45 @@ export class UserPracticeProfileService {
 
     if (data.cefrLevel) {
       const existingLevel = (existing.by_level || {})[data.cefrLevel] || { total: 0, correct: 0, accuracy: 0 };
-      const newLevelTotal = existingLevel.total + (data.questionsAttempted || 1);
-      const newLevelCorrect = existingLevel.correct + data.questionsCorrect;
+      const qAtt = Math.max(data.questionsAttempted || 0, data.questionsCorrect || 0, 1);
+      const newLevelTotal = (existingLevel.total || 0) + qAtt;
+      const newLevelCorrect = (existingLevel.correct || 0) + (data.questionsCorrect || 0);
+      const safeTotal = Math.max(newLevelTotal, newLevelCorrect);
       updateFields[`skills.reading.by_level.${data.cefrLevel}`] = {
-        total: newLevelTotal,
+        total: safeTotal,
         correct: newLevelCorrect,
-        accuracy: newLevelTotal > 0 ? Math.round((newLevelCorrect / newLevelTotal) * 100) : 0,
+        accuracy: safeTotal > 0 ? Math.min(100, Math.round((newLevelCorrect / safeTotal) * 100)) : 0,
       };
     }
 
     if (data.passageType) {
       const existingType = (existing.by_passage_type || {})[data.passageType] || { total: 0, correct: 0, accuracy: 0 };
-      const newTypeTotal = existingType.total + (data.questionsAttempted || 1);
-      const newTypeCorrect = existingType.correct + data.questionsCorrect;
+      const qAtt = Math.max(data.questionsAttempted || 0, data.questionsCorrect || 0, 1);
+      const newTypeTotal = (existingType.total || 0) + qAtt;
+      const newTypeCorrect = (existingType.correct || 0) + (data.questionsCorrect || 0);
+      const safeTotal = Math.max(newTypeTotal, newTypeCorrect);
       updateFields[`skills.reading.by_passage_type.${data.passageType}`] = {
-        total: newTypeTotal,
+        total: safeTotal,
         correct: newTypeCorrect,
-        accuracy: newTypeTotal > 0 ? Math.round((newTypeCorrect / newTypeTotal) * 100) : 0,
+        accuracy: safeTotal > 0 ? Math.min(100, Math.round((newTypeCorrect / safeTotal) * 100)) : 0,
       };
+    }
+
+    if (data.skillScores) {
+      const existingSkill = existing.by_skill || {};
+      for (const [sk, sc] of Object.entries(data.skillScores)) {
+        if (sc && typeof sc === 'object') {
+          const key = sk.toLowerCase();
+          const cur = (existingSkill as any)[key] || { total: 0, correct: 0, accuracy: 0 };
+          const newTot = (cur.total || 0) + (sc.total || 0);
+          const newCor = (cur.correct || 0) + (sc.correct || 0);
+          updateFields[`skills.reading.by_skill.${key}`] = {
+            total: newTot,
+            correct: newCor,
+            accuracy: newTot > 0 ? Math.round((newCor / newTot) * 100) : 0,
+          };
+        }
+      }
     }
 
     await this.profileModel.updateOne({ user_id: userId }, { $set: updateFields }, { upsert: true });
@@ -880,6 +1031,8 @@ export class UserPracticeProfileService {
     const topWeaknesses = await this.weaknessService.getTopWeaknesses(userId, 10);
 
     // 1. Compute rolling performance (last 20 attempts)
+    const db = this.attemptModel.db;
+
     // Query practice_attempts (Grammar, Listening, Vocabulary)
     const recentAttempts = await this.attemptModel
       .find({ user_id: userId })
@@ -929,18 +1082,20 @@ export class UserPracticeProfileService {
       }
     }
 
-    // Merge and sort all attempts (practice_attempts + expanded reading questions)
-    // Use 'any' type to avoid TypeScript union type issues
+    // Merge and sort all option-based question attempts (practice_attempts + expanded reading questions)
+    // Exclude open-ended skills like Speaking and Writing from Rolling Performance
     const allAttempts: Array<any> = [
       ...recentAttempts.map(a => ({
         ...a,
         created_at: (a as any).created_at,
         source: 'practice' as const,
+        score: a.is_correct ? 100 : 0,
       })),
       ...expandedReadingQuestions.map(a => ({
         ...a,
         created_at: a.created_at,
         source: 'reading' as const,
+        score: a.is_correct ? 100 : 0,
       })),
     ].sort((a, b) => {
       const dateA = a.created_at ? new Date(a.created_at).getTime() : 0;
@@ -952,9 +1107,8 @@ export class UserPracticeProfileService {
       grammar: { label: 'Ngữ pháp', icon: '📚' },
       reading: { label: 'Đọc hiểu', icon: '📖' },
       listening: { label: 'Nghe hiểu', icon: '🎧' },
-      writing: { label: 'Viết', icon: '✍️' },
-      speaking: { label: 'Nói', icon: '🎤' },
       vocabulary: { label: 'Từ vựng', icon: '📝' },
+      pronunciation: { label: 'Ngữ âm', icon: '🗣️' },
     };
 
     const sparklineDetails = [...allAttempts].reverse().map((a, idx) => {
@@ -962,7 +1116,7 @@ export class UserPracticeProfileService {
       const cfg = SKILL_ICONS[dom] || { label: dom, icon: '⚡' };
       const snap: any = a.classification_snapshot || {};
       const cleanTopic = sanitizeAndTranslateTopic(
-        snap.topic_name,
+        snap.topic_name || a.topic_name,
         snap.question_type || snap.exercise_type || a.exercise_type,
         dom,
       );
@@ -986,10 +1140,12 @@ export class UserPracticeProfileService {
         displayTopic = `Câu ${a.question_number || '?'} - ${cleanTopic}`;
       }
 
+      const scoreVal = typeof a.score === 'number' ? a.score : (a.is_correct ? 100 : 0);
+
       return {
         order: idx + 1,
         is_correct: !!a.is_correct,
-        score: a.is_correct ? 100 : 0,
+        score: scoreVal,
         skill: dom,
         skill_label: `${cfg.icon} ${cfg.label}`,
         topic: displayTopic,
@@ -1011,6 +1167,7 @@ export class UserPracticeProfileService {
     let lifetimeAttempts = 0;
     let lifetimeCorrect = 0;
     if (profile?.skills) {
+      // Chỉ tính các bài tập dạng trắc nghiệm / câu hỏi có đúng-sai (Option-based)
       lifetimeAttempts += (profile.skills.grammar?.total_attempts || 0);
       lifetimeCorrect += (profile.skills.grammar?.total_correct || 0);
       lifetimeAttempts += (profile.skills.reading?.total_attempts || 0);
@@ -1019,6 +1176,8 @@ export class UserPracticeProfileService {
       lifetimeCorrect += (profile.skills.listening?.total_correct || 0);
       lifetimeAttempts += (profile.skills.vocabulary?.total_reviewed || 0);
       lifetimeCorrect += (profile.skills.vocabulary?.total_mastered || 0);
+      lifetimeAttempts += ((profile.skills as any)?.pronunciation?.total_attempts || 0);
+      lifetimeCorrect += ((profile.skills as any)?.pronunciation?.total_correct || 0);
     }
     const lifetimeAccuracy =
       lifetimeAttempts > 0
@@ -1036,7 +1195,7 @@ export class UserPracticeProfileService {
       statusLabel = `Cần phục hồi (${momentumDelta}%)`;
     }
 
-    // Skills recent for Group 1 footer (all 6 skills)
+    // Skills recent for Group 1 footer (all option-based and skill-specific subsystems)
     const skillsRecent = {
       reading: {
         accuracy: profile?.skills?.reading?.accuracy_rate || 0,
@@ -1053,20 +1212,15 @@ export class UserPracticeProfileService {
         total: profile?.skills?.grammar?.total_attempts || 0,
         has_data: (profile?.skills?.grammar?.total_attempts || 0) > 0,
       },
-      writing: {
-        avg_score: profile?.skills?.writing?.avg_overall_score || 0,
-        submissions: profile?.skills?.writing?.total_submissions || 0,
-        has_data: (profile?.skills?.writing?.total_submissions || 0) > 0,
-      },
-      speaking: {
-        avg_score: profile?.skills?.speaking?.avg_overall_score || 0,
-        submissions: profile?.skills?.speaking?.total_submissions || 0,
-        has_data: (profile?.skills?.speaking?.total_submissions || 0) > 0,
-      },
       vocabulary: {
         accuracy: profile?.skills?.vocabulary?.accuracy_rate || 0,
         reviewed: profile?.skills?.vocabulary?.total_reviewed || 0,
         has_data: (profile?.skills?.vocabulary?.total_reviewed || 0) > 0,
+      },
+      pronunciation: {
+        accuracy: (profile?.skills as any)?.pronunciation?.accuracy_rate || 0,
+        total: (profile?.skills as any)?.pronunciation?.total_attempts || 0,
+        has_data: ((profile?.skills as any)?.pronunciation?.total_attempts || 0) > 0,
       },
     };
 
@@ -1077,8 +1231,6 @@ export class UserPracticeProfileService {
       momentum_delta: momentumDelta,
       momentum_status: momentumStatus,
       status_label: statusLabel,
-      writing_recent_avg: profile?.skills?.writing?.avg_overall_score || 0,
-      speaking_recent_avg: profile?.skills?.speaking?.avg_overall_score || 0,
       recent_attempts_count: recentAttemptsCount,
       recent_scores_sparkline: recentScoresSparkline,
       sparkline_details: sparklineDetails,
@@ -1107,6 +1259,7 @@ export class UserPracticeProfileService {
       vocabulary: { name: 'Từ vựng', icon: '📝', is_rubric: false },
       writing: { name: 'Viết', icon: '✍️', is_rubric: true },
       speaking: { name: 'Nói', icon: '🎤', is_rubric: true },
+      pronunciation: { name: 'Ngữ âm', icon: '🗣️', is_rubric: false },
     };
 
     const statsByDate: Record<string, {
@@ -1120,6 +1273,66 @@ export class UserPracticeProfileService {
       subs: number;
       skills: any[];
     }> = {};
+
+    // Calibrate speaking records in dailyStatsData with actual attempts if count looks off
+    try {
+      const db = this.attemptModel.db;
+      const speakingDates = dailyStatsData.filter(d => d.skill === 'speaking').map(d => d.date);
+      if (speakingDates.length > 0) {
+        const speakingAttempts = await db.collection('speaking_attempts').find({
+          user_id: userId,
+          isDeleted: { $ne: true },
+        }).toArray();
+
+        for (const d of dailyStatsData) {
+          if (d.skill === 'speaking') {
+            const dayAttempts = speakingAttempts.filter((a: any) => {
+              const aDate = (a.created_at || a.completed_at || new Date()).toISOString().split('T')[0];
+              return aDate === d.date;
+            });
+            if (dayAttempts.length > 0) {
+              const count = dayAttempts.length;
+              d.submissions = count;
+              const sumOverall = dayAttempts.reduce((acc: number, a: any) => acc + (a.overall_score || 0), 0);
+              const sumPron = dayAttempts.reduce((acc: number, a: any) => acc + (a.pronunciation_score || 0), 0);
+              const sumFlu = dayAttempts.reduce((acc: number, a: any) => acc + (a.fluency_score || 0), 0);
+              const sumGram = dayAttempts.reduce((acc: number, a: any) => acc + (a.grammar_score || 0), 0);
+              const sumVoc = dayAttempts.reduce((acc: number, a: any) => acc + (a.vocabulary_score || 0), 0);
+              const sumCoh = dayAttempts.reduce((acc: number, a: any) => acc + (a.coherence_score || 0), 0);
+              const sumCont = dayAttempts.reduce((acc: number, a: any) => acc + (a.content_score || 0), 0);
+              const sumDur = dayAttempts.reduce((acc: number, a: any) => acc + (a.recording_duration_seconds || 0), 0);
+
+              d.avg_overall_score = Math.round((sumOverall / count) * 10) / 10;
+              d.avg_pronunciation_score = Math.round((sumPron / count) * 10) / 10;
+              d.avg_fluency_score = Math.round((sumFlu / count) * 10) / 10;
+              d.avg_grammar_score = Math.round((sumGram / count) * 10) / 10;
+              d.avg_vocabulary_score = Math.round((sumVoc / count) * 10) / 10;
+              d.avg_coherence_score = Math.round((sumCoh / count) * 10) / 10;
+              d.avg_content_score = Math.round((sumCont / count) * 10) / 10;
+              if (sumDur > 0) d.time_spent_seconds = sumDur;
+
+              // Repair database record if needed
+              this.dailyService.dailyModel.updateOne(
+                { user_id: userId, skill: 'speaking', date: d.date },
+                {
+                  $set: {
+                    submissions: count,
+                    avg_overall_score: d.avg_overall_score,
+                    avg_pronunciation_score: d.avg_pronunciation_score,
+                    avg_fluency_score: d.avg_fluency_score,
+                    avg_grammar_score: d.avg_grammar_score,
+                    avg_vocabulary_score: d.avg_vocabulary_score,
+                    avg_coherence_score: d.avg_coherence_score,
+                    avg_content_score: d.avg_content_score,
+                    time_spent_seconds: d.time_spent_seconds,
+                  },
+                }
+              ).catch(() => {});
+            }
+          }
+        }
+      }
+    } catch {}
 
     for (const d of dailyStatsData) {
       const dt = d.date;
@@ -1289,12 +1502,13 @@ export class UserPracticeProfileService {
       // Grammar/Vocabulary: 1 phiên luyện tập = 1 bài (không đếm từng câu trắc nghiệm)
       const readingExercises = dayStat.skills.filter(s => s.skill === 'reading').reduce((sum, s) => sum + (s.exercises_count || s.exercises_completed || 0), 0) || dayStat.passages;
       const listeningExercises = dayStat.skills.filter(s => s.skill === 'listening').reduce((sum, s) => sum + (s.exercises_count || s.exercises_completed || 0), 0) || 0;
-      const writingExercises = dayStat.skills.filter(s => s.skill === 'writing').reduce((sum, s) => sum + (s.exercises_count || s.submissions || 0), 0) || dayStat.subs;
+      const writingExercises = dayStat.skills.filter(s => s.skill === 'writing').reduce((sum, s) => sum + (s.exercises_count || s.submissions || 0), 0) || 0;
       const speakingExercises = dayStat.skills.filter(s => s.skill === 'speaking').reduce((sum, s) => sum + (s.exercises_count || s.submissions || 0), 0) || 0;
       const grammarExercises = dayStat.skills.filter(s => s.skill === 'grammar').reduce((sum, s) => sum + (s.exercises_completed || (s.questions_attempted > 0 ? 1 : 0)), 0);
       const vocabExercises = dayStat.skills.filter(s => s.skill === 'vocabulary').reduce((sum, s) => sum + (s.exercises_completed || (s.questions_attempted > 0 ? 1 : 0)), 0);
+      const pronunciationExercises = dayStat.skills.filter(s => s.skill === 'pronunciation').reduce((sum, s) => sum + (s.exercises_completed || (s.questions_attempted > 0 ? 1 : 0)), 0);
 
-      const dayExercises = readingExercises + listeningExercises + writingExercises + speakingExercises + grammarExercises + vocabExercises;
+      const dayExercises = readingExercises + listeningExercises + writingExercises + speakingExercises + grammarExercises + vocabExercises + pronunciationExercises;
       const m = Math.round((dayStat.time || 0) / 60);
       const h = Math.floor(m / 60);
       const dayTimeFormatted = h > 0 ? `${h}h ${m % 60}m` : `${m}m`;
@@ -1307,6 +1521,7 @@ export class UserPracticeProfileService {
         listening: { exercises: listeningExercises, questions: dayStat.skills.filter(s => s.skill === 'listening').reduce((sum, s) => sum + (s.questions_attempted || 0), 0) || 0 },
         writing: { exercises: writingExercises, questions: dayStat.skills.filter(s => s.skill === 'writing').reduce((sum, s) => sum + (s.questions_attempted || s.submissions || 0), 0) || 0 },
         speaking: { exercises: speakingExercises, questions: dayStat.skills.filter(s => s.skill === 'speaking').reduce((sum, s) => sum + (s.questions_attempted || s.submissions || 0), 0) || 0 },
+        pronunciation: { exercises: pronunciationExercises, questions: dayStat.skills.filter(s => s.skill === 'pronunciation').reduce((sum, s) => sum + (s.questions_attempted || 0), 0) || 0 },
       };
 
       // Chỉ đưa vào biểu đồ cột mini tối đa 7 ngày gần nhất để giữ layout đẹp
@@ -1426,6 +1641,7 @@ export class UserPracticeProfileService {
         writing: 0,
         speaking: 0,
         vocabulary: 0,
+        pronunciation: 0,
       },
       daily_breakdown_7d: dailyBreakdown7d,
     };
@@ -1556,6 +1772,13 @@ export class UserPracticeProfileService {
         avg_time_seconds: profile?.skills?.listening?.avg_time_per_exercise_seconds || 0,
         total_completed: profile?.skills?.listening?.total_attempts || 0,
       },
+      reading: {
+        avg_reading_speed_wpm: 0,
+        avg_time_per_question_seconds: 0,
+        total_passages_completed: (profile?.skills?.reading as any)?.passages_completed || 0,
+        total_questions_attempted: profile?.skills?.reading?.total_attempts || 0,
+        total_reading_time_seconds: 0,
+      },
     };
 
     try {
@@ -1683,6 +1906,39 @@ export class UserPracticeProfileService {
           total_recordings: speakingAgg[0].count,
         };
       }
+
+      const readingAttemptsForMetrics = await db.collection('reading_attempts')
+        .find({ user_id: userId, status: 'COMPLETED' })
+        .toArray();
+
+      if (readingAttemptsForMetrics.length > 0) {
+        let totalReadingSec = 0;
+        let totalReadingQ = 0;
+        for (const r of readingAttemptsForMetrics) {
+          totalReadingSec += (r.time_spent_seconds || 0);
+          totalReadingQ += (r.total_questions || (r.answers ? r.answers.length : 0));
+        }
+        let totalWordCount = 0;
+        const passageIds = readingAttemptsForMetrics.map((r: any) => r.passage_id).filter(Boolean);
+        if (passageIds.length > 0) {
+          const passages = await db.collection('reading_passages')
+            .find({ _id: { $in: passageIds.map((id: any) => typeof id === 'string' ? new mongoose.Types.ObjectId(id) : id) } })
+            .toArray();
+          const wordCountMap = new Map(passages.map((p: any) => [p._id.toString(), p.word_count || 150]));
+          for (const r of readingAttemptsForMetrics) {
+            totalWordCount += wordCountMap.get(r.passage_id?.toString()) || 150;
+          }
+        }
+        const totalReadingMin = totalReadingSec > 0 ? totalReadingSec / 60 : 0;
+        const readingWpm = totalReadingMin > 0 ? Math.round(totalWordCount / totalReadingMin) : 0;
+        behavioralMetrics.reading = {
+          avg_reading_speed_wpm: readingWpm,
+          avg_time_per_question_seconds: totalReadingQ > 0 ? Math.round(totalReadingSec / totalReadingQ) : 0,
+          total_passages_completed: readingAttemptsForMetrics.length,
+          total_questions_attempted: totalReadingQ,
+          total_reading_time_seconds: totalReadingSec,
+        };
+      }
     } catch (err: any) {
       this.logger.warn(`Could not compute advanced insights: ${err.message}`);
     }
@@ -1742,13 +1998,167 @@ export class UserPracticeProfileService {
       ],
     };
 
+    // Reading Radar Data & Sub-skills preparation
+    const readingSubSkillsTotal: Record<string, { correct: number; total: number; accuracy: number }> = {};
+    let readingAttemptsForRadar: any[] = [];
+    try {
+      const db = this.attemptModel.db;
+      readingAttemptsForRadar = await db.collection('reading_attempts')
+        .find({ user_id: userId, status: 'COMPLETED' })
+        .toArray();
+
+      for (const r of readingAttemptsForRadar) {
+        if (r.skill_scores) {
+          for (const [sk, sc] of Object.entries(r.skill_scores)) {
+            if (sc && typeof sc === 'object') {
+              const key = sk.toUpperCase();
+              if (!readingSubSkillsTotal[key]) readingSubSkillsTotal[key] = { correct: 0, total: 0, accuracy: 0 };
+              readingSubSkillsTotal[key].correct += (sc as any).correct || 0;
+              readingSubSkillsTotal[key].total += (sc as any).total || 0;
+            }
+          }
+        }
+      }
+
+      for (const k of Object.keys(readingSubSkillsTotal)) {
+        const item = readingSubSkillsTotal[k];
+        item.accuracy = item.total > 0 ? Math.round((item.correct / item.total) * 100) : 0;
+      }
+    } catch {
+      // ignore
+    }
+
+    const calcSkillAcc = (keys: string[], defaultVal: number): number => {
+      let c = 0, t = 0;
+      for (const k of keys) {
+        if (readingSubSkillsTotal[k]) {
+          c += readingSubSkillsTotal[k].correct;
+          t += readingSubSkillsTotal[k].total;
+        }
+      }
+      return t > 0 ? Math.round((c / t) * 100) : defaultVal;
+    };
+
+    const overallReadingAcc = profile?.skills?.reading?.accuracy_rate ||
+      (readingAttemptsForRadar.length > 0
+        ? Math.round((readingAttemptsForRadar.reduce((s: number, a: any) => s + (a.correct_count || 0), 0) /
+            Math.max(1, readingAttemptsForRadar.reduce((s: number, a: any) => s + (a.total_questions || 1), 0))) * 100)
+        : 0);
+
+    const byPassageTypeDyn: Record<string, { total: number; correct: number; accuracy: number }> = {
+      PART_6: { total: 0, correct: 0, accuracy: 0 },
+      PART_7: { total: 0, correct: 0, accuracy: 0 },
+      REAL_WORLD_TASK: { total: 0, correct: 0, accuracy: 0 },
+      INFO_MATCHING: { total: 0, correct: 0, accuracy: 0 },
+    };
+
+    if (readingAttemptsForRadar.length > 0) {
+      try {
+        const db = this.attemptModel.db;
+        const passageIds = readingAttemptsForRadar.map((r: any) => r.passage_id).filter(Boolean);
+        const passages = await db.collection('reading_passages')
+          .find({ _id: { $in: passageIds.map((id: any) => typeof id === 'string' ? new mongoose.Types.ObjectId(id) : id) } })
+          .toArray();
+        const pTypeMap = new Map(passages.map((p: any) => [p._id.toString(), p.reading_type || 'PART_6']));
+
+        for (const r of readingAttemptsForRadar) {
+          const pType = pTypeMap.get(r.passage_id?.toString()) || 'PART_6';
+          const qCount = r.total_questions || (r.answers ? r.answers.length : 0);
+          const cCount = r.correct_count || 0;
+          if (!byPassageTypeDyn[pType]) byPassageTypeDyn[pType] = { total: 0, correct: 0, accuracy: 0 };
+          byPassageTypeDyn[pType].total += qCount;
+          byPassageTypeDyn[pType].correct += cCount;
+        }
+
+        for (const k of Object.keys(byPassageTypeDyn)) {
+          const item = byPassageTypeDyn[k];
+          item.accuracy = item.total > 0 ? Math.min(100, Math.round((item.correct / item.total) * 100)) : 0;
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    const readingSkills = {
+      ...(profile?.skills?.reading || { total_attempts: 0, total_correct: 0, accuracy_rate: 0 }),
+      by_passage_type: readingAttemptsForRadar.length > 0 ? byPassageTypeDyn : (profile?.skills?.reading?.by_passage_type || {}),
+      passages_completed: readingAttemptsForRadar.length || (profile?.skills?.reading as any)?.passages_completed || 0,
+      accuracy_rate: overallReadingAcc,
+      avg_overall_score: overallReadingAcc,
+      radar_data: [
+        {
+          axis: 'Ý chính & Mục đích',
+          key: 'main_idea',
+          value: calcSkillAcc(['MAIN_IDEA', 'PURPOSE'], overallReadingAcc),
+          fullMark: 100,
+        },
+        {
+          axis: 'Chi tiết cụ thể',
+          key: 'detail',
+          value: calcSkillAcc(['DETAIL', 'SPECIFIC_INFORMATION', 'DETAIL_INFORMATION'], overallReadingAcc),
+          fullMark: 100,
+        },
+        {
+          axis: 'Suy luận ngữ cảnh',
+          key: 'inference',
+          value: calcSkillAcc(['INFERENCE', 'IMPLIED_INFORMATION'], overallReadingAcc),
+          fullMark: 100,
+        },
+        {
+          axis: 'Từ vựng ngữ cảnh',
+          key: 'vocabulary',
+          value: calcSkillAcc(['VOCABULARY', 'VOCABULARY_IN_CONTEXT'], overallReadingAcc),
+          fullMark: 100,
+        },
+        {
+          axis: 'Cấu trúc & Điền đoạn',
+          key: 'text_completion',
+          value: calcSkillAcc(['SENTENCE_INSERTION', 'PARTS_OF_SPEECH', 'VERB_TENSE'], overallReadingAcc),
+          fullMark: 100,
+        },
+        {
+          axis: 'Tham chiếu & Diễn đạt',
+          key: 'reference_paraphrase',
+          value: calcSkillAcc(['REFERENCE', 'PARAPHRASE', 'ATTITUDE', 'CAUSE_EFFECT'], overallReadingAcc),
+          fullMark: 100,
+        },
+      ],
+      by_sub_skill: readingSubSkillsTotal,
+    };
+
+    let pronunciationSkills = (profile?.skills as any)?.pronunciation;
+    if (!pronunciationSkills || !pronunciationSkills.total_attempts) {
+      try {
+        const db = this.attemptModel.db;
+        const pronAttempts = await db.collection('pronunciation_attempts')
+          .find({ user_id: userId, status: 'COMPLETED' })
+          .toArray();
+        if (pronAttempts.length > 0) {
+          const total = pronAttempts.length;
+          const correct = pronAttempts.filter((p: any) =>
+            (p.overall_score || 0) >= 70 || p.is_minimal_pair_correct === true || p.is_transcription_correct === true
+          ).length;
+          pronunciationSkills = {
+            total_attempts: total,
+            total_correct: correct,
+            accuracy_rate: Math.round((correct / total) * 100),
+          };
+        } else {
+          pronunciationSkills = { total_attempts: 0, total_correct: 0, accuracy_rate: 0 };
+        }
+      } catch (err) {
+        pronunciationSkills = { total_attempts: 0, total_correct: 0, accuracy_rate: 0 };
+      }
+    }
+
     const enrichedSkills = {
       grammar: profile?.skills?.grammar || { total_attempts: 0, total_correct: 0, accuracy_rate: 0 },
-      reading: profile?.skills?.reading || { total_attempts: 0, total_correct: 0, accuracy_rate: 0 },
+      reading: readingSkills,
       listening: profile?.skills?.listening || { total_attempts: 0, total_correct: 0, accuracy_rate: 0 },
       speaking: speakingSkills,
       writing: writingSkills,
       vocabulary: profile?.skills?.vocabulary || { total_reviewed: 0, total_mastered: 0, accuracy_rate: 0 },
+      pronunciation: pronunciationSkills,
     };
 
     // 7. Dynamic weekly comparison fallback
@@ -1760,6 +2170,11 @@ export class UserPracticeProfileService {
         writing: { submissions: 0, avg_score: 0 },
         speaking: { submissions: 0, avg_score: 0 },
         vocabulary: { reviewed: 0, accuracy: 0 },
+        pronunciation: {
+          attempts: pronunciationSkills.total_attempts || 0,
+          correct: pronunciationSkills.total_correct || 0,
+          accuracy: pronunciationSkills.accuracy_rate || 0,
+        },
       },
       last_week: {
         grammar: { attempts: 0, correct: 0, accuracy: 0 },
@@ -1768,6 +2183,7 @@ export class UserPracticeProfileService {
         writing: { submissions: 0, avg_score: 0 },
         speaking: { submissions: 0, avg_score: 0 },
         vocabulary: { reviewed: 0, accuracy: 0 },
+        pronunciation: { attempts: 0, correct: 0, accuracy: 0 },
       },
       grammar_improvement: 0,
       reading_improvement: overallDeltaAccuracy,
@@ -1775,6 +2191,7 @@ export class UserPracticeProfileService {
       writing_improvement: 0,
       speaking_improvement: 0,
       vocabulary_improvement: 0,
+      pronunciation_improvement: 0,
     };
 
     const growthAnalytics = {
@@ -1904,6 +2321,60 @@ export class UserPracticeProfileService {
         });
       }
 
+      // Add pronunciation attempts (IPA) to recent history
+      const pronunciations = await db.collection('pronunciation_attempts')
+        .find({ user_id: userId, status: 'COMPLETED' })
+        .sort({ completed_at: -1, created_at: -1 })
+        .limit(10)
+        .toArray();
+
+      const pronExIds = pronunciations.map((p) => p.exercise_id).filter(Boolean);
+      const pronExMap = new Map<string, any>();
+      if (pronExIds.length > 0) {
+        const exDocs = await db.collection('pronunciation_exercises')
+          .find({ _id: { $in: pronExIds } })
+          .toArray();
+        for (const e of exDocs) {
+          pronExMap.set(e._id.toString(), e);
+        }
+      }
+
+      for (const p of pronunciations) {
+        const timeSec = p.time_spent_seconds || p.preparation_time_seconds || 5;
+        const timeFmt = timeSec >= 60 ? `${Math.floor(timeSec / 60)}m ${timeSec % 60}s` : `${timeSec}s`;
+        const ex = p.exercise_id ? pronExMap.get(p.exercise_id.toString()) : null;
+        const isPassed = (p.overall_score || 0) >= 70 || p.is_minimal_pair_correct === true || p.is_transcription_correct === true;
+
+        const targetPhoneme = p.classification_snapshot?.target_phonemes?.[0] || ex?.target_phonemes?.[0] || '';
+        const cleanPhoneme = targetPhoneme.replace(/^\/+|\/+$/g, '');
+
+        let cleanTitle = ex?.title_vi || ex?.title;
+        if (!cleanTitle) {
+          if (targetPhoneme) {
+            cleanTitle = `Luyện âm /${cleanPhoneme}/`;
+          } else {
+            cleanTitle = 'Luyện tập Ngữ âm IPA';
+          }
+        }
+
+        const replays = Math.max(1, p.audio_replays_count || 1);
+        const replaysText = replays > 1 ? ` • 🎧 ${replays} lần nghe` : '';
+
+        recentHistory.push({
+          id: p._id ? p._id.toString() : '',
+          skill: 'pronunciation',
+          skill_label: 'Ngữ âm IPA',
+          title: cleanTitle,
+          score_display: isPassed ? 'Đúng (100%)' : 'Chưa đúng (0%)',
+          is_passed: isPassed,
+          time_spent_formatted: `${timeFmt}${replaysText}`,
+          created_at: p.completed_at
+            ? new Date(p.completed_at).toISOString()
+            : (p.created_at ? new Date(p.created_at).toISOString() : new Date().toISOString()),
+          review_url: cleanPhoneme ? `/ipa?phoneme=${encodeURIComponent(cleanPhoneme)}&action=practice` : '/ipa',
+        });
+      }
+
       recentHistory.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
     } catch (err: any) {
       this.logger.warn(`Could not compute recent history: ${err.message}`);
@@ -1972,6 +2443,61 @@ export class UserPracticeProfileService {
               ],
             });
             if (actualWritings > 0) subs = actualWritings;
+          } catch {}
+        }
+        if (d.skill === 'speaking') {
+          try {
+            const db = this.attemptModel.db;
+            const actualSpeakings = await db.collection('speaking_attempts').find({
+              user_id: userId,
+              $or: [
+                { created_at: { $gte: new Date(`${date}T00:00:00.000Z`), $lte: new Date(`${date}T23:59:59.999Z`) } },
+                { completed_at: { $gte: new Date(`${date}T00:00:00.000Z`), $lte: new Date(`${date}T23:59:59.999Z`) } },
+              ],
+              isDeleted: { $ne: true },
+            }).toArray();
+            if (actualSpeakings.length > 0) {
+              subs = actualSpeakings.length;
+              const sumOverall = actualSpeakings.reduce((acc: number, a: any) => acc + (a.overall_score || 0), 0);
+              const sumPron = actualSpeakings.reduce((acc: number, a: any) => acc + (a.pronunciation_score || 0), 0);
+              const sumFlu = actualSpeakings.reduce((acc: number, a: any) => acc + (a.fluency_score || 0), 0);
+              const sumGram = actualSpeakings.reduce((acc: number, a: any) => acc + (a.grammar_score || 0), 0);
+              const sumVoc = actualSpeakings.reduce((acc: number, a: any) => acc + (a.vocabulary_score || 0), 0);
+              const sumCoh = actualSpeakings.reduce((acc: number, a: any) => acc + (a.coherence_score || 0), 0);
+              const sumCont = actualSpeakings.reduce((acc: number, a: any) => acc + (a.content_score || 0), 0);
+              const sumDur = actualSpeakings.reduce((acc: number, a: any) => acc + (a.recording_duration_seconds || 0), 0);
+
+              d.avg_overall_score = Math.round((sumOverall / subs) * 10) / 10;
+              d.avg_pronunciation_score = Math.round((sumPron / subs) * 10) / 10;
+              d.avg_fluency_score = Math.round((sumFlu / subs) * 10) / 10;
+              d.avg_grammar_score = Math.round((sumGram / subs) * 10) / 10;
+              d.avg_vocabulary_score = Math.round((sumVoc / subs) * 10) / 10;
+              d.avg_coherence_score = Math.round((sumCoh / subs) * 10) / 10;
+              d.avg_content_score = Math.round((sumCont / subs) * 10) / 10;
+              if (sumDur > 0) d.time_spent_seconds = sumDur;
+
+              // Self-heal daily record
+              if (d.submissions !== subs) {
+                this.dailyService.dailyModel.updateOne(
+                  { user_id: userId, skill: 'speaking', date },
+                  {
+                    $set: {
+                      submissions: subs,
+                      avg_overall_score: d.avg_overall_score,
+                      avg_pronunciation_score: d.avg_pronunciation_score,
+                      avg_fluency_score: d.avg_fluency_score,
+                      avg_grammar_score: d.avg_grammar_score,
+                      avg_vocabulary_score: d.avg_vocabulary_score,
+                      avg_coherence_score: d.avg_coherence_score,
+                      avg_content_score: d.avg_content_score,
+                      time_spent_seconds: d.time_spent_seconds,
+                    },
+                  }
+                ).catch(() => {});
+              }
+            } else if (subs > 0) {
+              subs = 0;
+            }
           } catch {}
         }
         totalExercises += subs;
@@ -2082,7 +2608,9 @@ export class UserPracticeProfileService {
 
   private normalizeDomain(domain: string): string {
     if (!domain) return 'grammar';
-    return domain.toLowerCase();
+    const lower = domain.toLowerCase();
+    if (lower === 'pronunciation' || lower === 'ipa') return 'pronunciation';
+    return lower;
   }
 
   private async incrementSkillStats(
@@ -2172,6 +2700,20 @@ export class UserPracticeProfileService {
       lastWeekEnd.toISOString().split('T')[0],
     );
 
+    const thisWeekPron = await this.dailyService.aggregateStats(
+      userId,
+      'pronunciation',
+      thisWeekStart.toISOString().split('T')[0],
+      thisWeekEnd.toISOString().split('T')[0],
+    );
+
+    const lastWeekPron = await this.dailyService.aggregateStats(
+      userId,
+      'pronunciation',
+      lastWeekStart.toISOString().split('T')[0],
+      lastWeekEnd.toISOString().split('T')[0],
+    );
+
     const calculateImprovement = (thisWeek: any, lastWeek: any) => {
       if (!lastWeek || lastWeek.totalAttempts === 0) return 0;
       const thisAccuracy = thisWeek?.totalAttempts > 0
@@ -2201,6 +2743,13 @@ export class UserPracticeProfileService {
               writing: { submissions: 0, avg_score: 0 },
               speaking: { submissions: 0, avg_score: 0 },
               vocabulary: { reviewed: 0, accuracy: 0 },
+              pronunciation: {
+                attempts: thisWeekPron?.totalAttempts || 0,
+                correct: thisWeekPron?.totalCorrect || 0,
+                accuracy: thisWeekPron?.totalAttempts > 0
+                  ? Math.round((thisWeekPron.totalCorrect / thisWeekPron.totalAttempts) * 100)
+                  : 0,
+              },
             },
             last_week: {
               grammar: {
@@ -2215,6 +2764,13 @@ export class UserPracticeProfileService {
               writing: { submissions: 0, avg_score: 0 },
               speaking: { submissions: 0, avg_score: 0 },
               vocabulary: { reviewed: 0, accuracy: 0 },
+              pronunciation: {
+                attempts: lastWeekPron?.totalAttempts || 0,
+                correct: lastWeekPron?.totalCorrect || 0,
+                accuracy: lastWeekPron?.totalAttempts > 0
+                  ? Math.round((lastWeekPron.totalCorrect / lastWeekPron.totalAttempts) * 100)
+                  : 0,
+              },
             },
             grammar_improvement: calculateImprovement(thisWeekStats, lastWeekStats),
             reading_improvement: 0,
@@ -2222,6 +2778,7 @@ export class UserPracticeProfileService {
             writing_improvement: 0,
             speaking_improvement: 0,
             vocabulary_improvement: 0,
+            pronunciation_improvement: calculateImprovement(thisWeekPron, lastWeekPron),
           },
         },
       },

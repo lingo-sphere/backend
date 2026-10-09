@@ -206,12 +206,20 @@ export class VocabularyServiceService {
     return this.flashcardService.getFlashcardDeckById(id);
   }
 
-  async updateFlashcardDeck(id: string, dto: any) {
-    return { error: 'Not implemented' };
+  async updateFlashcardDeck(id: string, dto: any, userId?: string) {
+    return this.flashcardService.updateFlashcardDeck(id, dto, userId);
   }
 
-  async deleteFlashcardDeck(id: string) {
-    return { error: 'Not implemented' };
+  async getDeckSaversCount(id: string) {
+    return this.flashcardService.getDeckSaversCount(id);
+  }
+
+  async deleteFlashcardDeck(id: string, userId?: string) {
+    return this.flashcardService.deleteFlashcardDeck(id, userId);
+  }
+
+  async unenrollDeck(userId: string, deckId: string) {
+    return this.flashcardService.unenrollDeck(userId, deckId);
   }
 
   async addFlashcardToDeck(deckId: string, dto: any) {
@@ -366,6 +374,10 @@ export class VocabularyServiceService {
 
   async updateLearningSettings(userId: string, dto: any) {
     return this.vocabStudyService.updateLearningSettings(userId, dto);
+  }
+
+  async getDailyProgress(userId: string) {
+    return this.vocabStudyService.getDailyProgress(userId);
   }
 
   // ==================== LOOKUP (Autocomplete) ====================

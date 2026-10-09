@@ -170,6 +170,31 @@ export class PracticeServiceController {
     return this.pronunciationService.getExerciseById(id);
   }
 
+  @Get('pronunciation/phoneme-mastery/:userId')
+  async getPhonemeMastery(@Param('userId') userId: string) {
+    return this.pronunciationService.getPhonemeMastery(userId);
+  }
+
+  @Get('pronunciation/recommendations/:userId')
+  async getPronunciationRecommendations(@Param('userId') userId: string) {
+    return this.pronunciationService.getRecommendations(userId);
+  }
+
+  @Get('pronunciation/analytics/:userId')
+  async getPronunciationAnalytics(@Param('userId') userId: string) {
+    return this.pronunciationService.getPhonemeAnalytics(userId);
+  }
+
+  @Get('pronunciation/session/:userId')
+  async getPronunciationPracticeSession(
+    @Param('userId') userId: string,
+    @Query('phoneme') phoneme?: string,
+    @Query('mode') mode?: string,
+    @Query('size') size?: number,
+  ) {
+    return this.pronunciationService.generatePracticeSession(userId, { phoneme, mode, size });
+  }
+
   @Post('pronunciation/attempts/:userId')
   async submitPronunciationAttempt(@Param('userId') userId: string, @Body() dto: SubmitPronunciationAttemptDto) {
     return this.pronunciationService.submitAttempt(userId, dto);
@@ -559,8 +584,13 @@ export class PracticeServiceController {
   }
 
   @Get('speaking/exercises')
-  async getAllSpeakingExercises(@Query('exercise_type') exerciseType?: string) {
-    return this.speakingService.getAllSpeakingExercises(exerciseType);
+  async getAllSpeakingExercises(
+    @Query('exercise_type') exerciseType?: string,
+    @Query('context_id') contextId?: string,
+    @Query('cefr_level') cefrLevel?: string,
+    @Query('difficulty_level') difficultyLevel?: string,
+  ) {
+    return this.speakingService.getAllSpeakingExercises(exerciseType, contextId, cefrLevel, difficultyLevel);
   }
 
   @Get('speaking/exercises/:id')
@@ -571,6 +601,36 @@ export class PracticeServiceController {
   @Post('speaking/attempts/submit/:userId')
   async submitSpeakingAttempt(@Param('userId') userId: string, @Body() dto: SubmitSpeakingAttemptDto) {
     return this.speakingService.submitSpeakingAttempt(userId, dto);
+  }
+
+  @Post('speaking/attempts/submit-audio/:userId')
+  @UseInterceptors(FileInterceptor('file'))
+  async submitSpeakingAudioAttempt(
+    @Param('userId') userId: string,
+    @UploadedFile() file: any,
+    @Body() dto: SubmitSpeakingAttemptDto,
+  ) {
+    return this.speakingService.submitSpeakingAudioFile(userId, file, dto);
+  }
+
+  @Get('speaking/attempts/:attemptId/analysis')
+  async getSpeakingAnalysisByAttemptId(@Param('attemptId') attemptId: string) {
+    return this.speakingService.getSpeakingAnalysisByAttemptId(attemptId);
+  }
+
+  @Get('speaking/attempts/user/:userId')
+  async getUserSpeakingAttempts(@Param('userId') userId: string, @Query('limit') limit?: number) {
+    return this.speakingService.getUserSpeakingAttempts(userId, limit ? Number(limit) : 20);
+  }
+
+  @Get('speaking/attempts/my/:userId')
+  async getMySpeakingAttempts(@Param('userId') userId: string, @Query('limit') limit?: number) {
+    return this.speakingService.getUserSpeakingAttempts(userId, limit ? Number(limit) : 20);
+  }
+
+  @Get('speaking/profile/:userId')
+  async getUserSpeakingProfile(@Param('userId') userId: string) {
+    return this.speakingService.getUserSpeakingProfile(userId);
   }
 
   // ============================================================================
@@ -710,7 +770,7 @@ export class PracticeServiceController {
     @Param('userId') userId: string,
     @Query('period') period?: string,
   ) {
-    const skills = ['grammar', 'reading', 'listening', 'speaking', 'writing'] as const;
+    const skills = ['grammar', 'reading', 'listening', 'speaking', 'writing', 'pronunciation'] as const;
     const results = await Promise.all(
       skills.map(skill => this.analyticsService.getSkillStats(userId, skill, (period as any) || '7d'))
     );
@@ -819,5 +879,25 @@ export class PracticeServiceController {
   @Get('analytics/:userId/insights')
   async getCrossSkillInsights(@Param('userId') userId: string) {
     return this.crossSkillService.analyze(userId);
+  }
+
+  // ============================================================================
+  // INTERNAL VOCABULARY STATS SYNC
+  // ============================================================================
+
+  @Post('internal/vocabulary-stats')
+  async syncVocabularyStats(@Body() body: any) {
+    const { userId, sessionType, durationSeconds, learningTimeSeconds, reviewTimeSeconds, wordsCount, correctCount } = body;
+    if (userId) {
+      await this.profileService.updateVocabularyStats(userId, {
+        sessionType: sessionType || 'REVIEW',
+        durationSeconds: durationSeconds || 0,
+        learningTimeSeconds,
+        reviewTimeSeconds,
+        wordsCount: wordsCount || 0,
+        correctCount: correctCount || 0,
+      });
+    }
+    return { success: true };
   }
 }
