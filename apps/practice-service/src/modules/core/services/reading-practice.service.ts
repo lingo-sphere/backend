@@ -693,7 +693,7 @@ export class ReadingPracticeService {
   }> {
     // Get the attempt first to get valid userId and wrong answers info
     let attempt = await this.attemptModel.findById(attemptId).lean();
-    if (!attempt && userId && userId !== 'anonymous') {
+    if (!attempt && userId) {
       attempt = await this.attemptModel.findOne({
         _id: attemptId,
         user_id: userId,
@@ -704,7 +704,7 @@ export class ReadingPracticeService {
       throw new NotFoundException(`Không tìm thấy attempt ${attemptId}`);
     }
 
-    const effectiveUserId = (userId && userId !== 'anonymous') ? userId : (attempt.user_id || 'anonymous');
+    const effectiveUserId = userId || attempt.user_id;
 
     // Find existing explanation
     let explanation = await this.aiExplanationModel.findOne({

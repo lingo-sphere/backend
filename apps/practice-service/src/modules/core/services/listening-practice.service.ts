@@ -227,7 +227,7 @@ export class ListeningPracticeService {
       // 3. Create ListeningExercise in practice_db
       this.logger.log('[ListeningPart1] Step 3: Creating ListeningExercise...');
       const listeningExercise = await this.listeningModel.create({
-        title: `Part 1 - Q${Date.now().toString().slice(-4)}`,
+        title: dto.question_text_en,
         title_vi: dto.question_text_vi || dto.question_text_en,
         description: dto.question_text_en,
         description_vi: dto.question_text_vi,

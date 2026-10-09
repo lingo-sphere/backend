@@ -1,7 +1,4 @@
-/**
- * @file notification-gateway.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ notification-gateway
- */
+// Controller API Gateway điều hướng yêu cầu cho dịch vụ thông báo.
 
 import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
@@ -35,6 +32,7 @@ export class NotificationGatewayController {
     );
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo thông báo mới thành công')
   @Post()
   async createNotification(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {

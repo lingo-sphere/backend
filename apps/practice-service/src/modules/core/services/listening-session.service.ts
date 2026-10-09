@@ -93,7 +93,7 @@ export class ListeningSessionService {
     }
     practiceItems = validItems;
 
-    const effectiveUserId = userId || dto?.user_id || 'anonymous_user';
+    const effectiveUserId = userId || dto?.user_id || '';
 
     // Fair Distribution Selection (Least-Attempted Randomizer)
     if (random && practiceItems.length > limit) {
@@ -378,7 +378,7 @@ export class ListeningSessionService {
       const timePerQuestion = total_time_seconds
         ? Math.floor(total_time_seconds / session.total_questions)
         : 0;
-      const effectiveUserId = userId || (session as any).user_id || 'anonymous_user';
+      const effectiveUserId = userId || (session as any).user_id || '';
       const effectiveUserAnswer = isSkipped ? '' : answer;
 
       const attempt = await this.attemptModel.create({
@@ -404,7 +404,7 @@ export class ListeningSessionService {
 
       // Update user practice profile
       try {
-        if (effectiveUserId && effectiveUserId !== 'anonymous_user') {
+        if (effectiveUserId) {
           await this.profileService.updateProfileFromAttempt(effectiveUserId, attempt as any, isCorrect);
         }
       } catch (err) {
@@ -413,7 +413,7 @@ export class ListeningSessionService {
 
       // Record mistake into user_mistakes for SRS tracking
       this.logger.log(`[ListeningSession] Question ${i}: isCorrect=${isCorrect}, isSkipped=${isSkipped}, effectiveUserId=${effectiveUserId}, practiceItemId=${practiceItemId}`);
-      if (!isCorrect && effectiveUserId && effectiveUserId !== 'anonymous_user') {
+      if (!isCorrect && effectiveUserId) {
         try {
           // Resolve topic name from practiceItem's context_id
           let topicNameVi = 'Luyện tập nghe';

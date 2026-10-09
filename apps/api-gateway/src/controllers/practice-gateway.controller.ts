@@ -1,9 +1,6 @@
-/**
- * @file practice-gateway.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ practice-gateway
- */
+// Controller API Gateway điều hướng yêu cầu cho dịch vụ luyện tập.
 
-import { Body, Controller, Delete, Get, Headers, Param, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Param, Post, Query, ForbiddenException, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
@@ -11,7 +8,7 @@ import { Public, ResponseMessage, Roles, User, IUser, UserRole } from '@libs/com
 
 @Controller('practice')
 export class PracticeGatewayController {
-  constructor(private readonly apiGatewayService: ApiGatewayService) {}
+  constructor(private readonly apiGatewayService: ApiGatewayService) { }
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bộ luyện tập thành công')
@@ -131,62 +128,41 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/dictation/submit/${user.user_id}`, body, headers);
   }
 
-  // ============================================================================
-  // LISTENING SESSION (Part 1 với 6 câu)
-  // ============================================================================
-  @Public()
   @ResponseMessage('Tạo phiên luyện nghe thành công')
   @Post('listening/sessions')
-  async createListeningSession(@Body() body: Record<string, unknown>, @Query('userId') queryUserId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || (body?.user_id as string) || (body?.userId as string) || queryUserId || '';
-    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
-    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/sessions${userIdQuery}`, body, headers);
+  async createListeningSession(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/sessions?userId=${user.user_id}`, body, headers);
   }
 
-  @Public()
   @ResponseMessage('Lấy phiên luyện nghe thành công')
   @Get('listening/sessions/:sessionId')
-  async getListeningSession(@Param('sessionId') sessionId: string, @Query('userId') queryUserId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || queryUserId || '';
-    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
-    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/sessions/${sessionId}${userIdQuery}`, undefined, headers);
+  async getListeningSession(@Param('sessionId') sessionId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/sessions/${sessionId}?userId=${user.user_id}`, undefined, headers);
   }
 
-  @Public()
   @ResponseMessage('Nộp câu trả lời nghe thành công')
   @Post('listening/sessions/answer')
-  async submitListeningAnswer(@Body() body: Record<string, unknown>, @Query('userId') queryUserId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || (body?.user_id as string) || (body?.userId as string) || queryUserId || '';
-    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
-    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/sessions/answer${userIdQuery}`, body, headers);
+  async submitListeningAnswer(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/sessions/answer?userId=${user.user_id}`, body, headers);
   }
 
-  @Public()
   @ResponseMessage('Nộp phiên luyện nghe thành công')
   @Post('listening/sessions/submit')
-  async submitListeningSession(@Body() body: Record<string, unknown>, @Query('userId') queryUserId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || (body?.user_id as string) || (body?.userId as string) || queryUserId || '';
-    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
-    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/sessions/submit${userIdQuery}`, body, headers);
+  async submitListeningSession(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/sessions/submit?userId=${user.user_id}`, body, headers);
   }
 
-  @Public()
   @ResponseMessage('Lấy kết quả phiên luyện nghe thành công')
   @Get('listening/sessions/:sessionId/result')
-  async getListeningSessionResult(@Param('sessionId') sessionId: string, @Query('userId') queryUserId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || queryUserId || '';
-    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
-    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/sessions/${sessionId}/result${userIdQuery}`, undefined, headers);
+  async getListeningSessionResult(@Param('sessionId') sessionId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/sessions/${sessionId}/result?userId=${user.user_id}`, undefined, headers);
   }
 
-  // ============================================================================
-  // GRAMMAR PRACTICE
-  // ============================================================================
   @Public()
   @ResponseMessage('Lấy danh sách cấp độ ngữ pháp thành công')
   @Get('grammar/levels')
-  async getGrammarLevels(@Query('userId') queryUserId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || queryUserId || '';
+  async getGrammarLevels(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const effectiveUserId = user?.user_id || '';
     const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/grammar/levels${userIdQuery}`, undefined, headers);
   }
@@ -195,9 +171,13 @@ export class PracticeGatewayController {
   @ResponseMessage('Lấy danh sách chủ đề ngữ pháp thành công')
   @Get('grammar/topics')
   async getGrammarTopics(@Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || query.userId || '';
+    const effectiveUserId = user?.user_id || '';
     const params = new URLSearchParams(query);
-    if (effectiveUserId) params.set('userId', effectiveUserId);
+    if (effectiveUserId) {
+      params.set('userId', effectiveUserId);
+    } else {
+      params.delete('userId');
+    }
     const queryString = params.toString() ? `?${params.toString()}` : '';
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/grammar/topics${queryString}`, undefined, headers);
   }
@@ -205,25 +185,19 @@ export class PracticeGatewayController {
   @ResponseMessage('Tạo phiên luyện tập ngữ pháp thành công')
   @Post('grammar/sessions')
   async createGrammarSession(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || (body.userId as string) || (body.user_id as string) || '';
-    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
-    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/grammar/sessions${userIdQuery}`, body, headers);
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/grammar/sessions?userId=${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Trả lời câu hỏi ngữ pháp thành công')
   @Post('grammar/sessions/answer')
   async submitGrammarAnswer(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || (body.userId as string) || (body.user_id as string) || '';
-    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
-    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/grammar/sessions/answer${userIdQuery}`, body, headers);
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/grammar/sessions/answer?userId=${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Nộp bài luyện tập ngữ pháp thành công')
   @Post('grammar/sessions/submit')
   async submitGrammarSession(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || (body.userId as string) || (body.user_id as string) || '';
-    const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
-    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/grammar/sessions/submit${userIdQuery}`, body, headers);
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/grammar/sessions/submit?userId=${user.user_id}`, body, headers);
   }
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
@@ -496,16 +470,17 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/writing/submissions/${id}/comparison${userIdQuery}`, undefined, headers);
   }
 
-  // ============================================================================
-  // WRITING RECOMMENDATIONS - MUST be before /writing/submissions/:id
-  // ============================================================================
   @ResponseMessage('Lấy gợi ý bài viết cá nhân hóa thành công')
   @Get('writing/recommendations/:userId')
   async getWritingRecommendations(
     @Param('userId') userId: string,
+    @User() user: IUser,
     @Query() query: Record<string, string>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
     const queryString = Object.keys(query).length > 0 ? '?' + new URLSearchParams(query).toString() : '';
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/writing/recommendations/${userId}${queryString}`, undefined, headers);
   }
@@ -552,8 +527,7 @@ export class PracticeGatewayController {
   @ResponseMessage('Ghi nhận câu sai thành công')
   @Post('mistakes/record')
   async recordSingleMistake(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const effectiveUserId = user?.user_id || (body.userId as string) || (body.user_id as string) || '';
-    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/mistakes/record/${effectiveUserId}`, body, headers);
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/mistakes/record/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Lấy danh sách câu sai thành công')
@@ -597,9 +571,7 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'DELETE', `/practice/mistakes/${user.user_id}/${mistakeId}`, undefined, headers);
   }
 
-  // ============================================================================
-  // CONTEXT (Taxonomy)
-  // ============================================================================
+
   @Public()
   @ResponseMessage('Lấy danh sách context thành công')
   @Get('contexts')
@@ -630,9 +602,7 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/contexts/${id}`, undefined, headers);
   }
 
-  // ============================================================================
-  // READING PRACTICE
-  // ============================================================================
+
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bài đọc thành công')
   @Post('reading/passages')
@@ -721,17 +691,17 @@ export class PracticeGatewayController {
     );
   }
 
-  // ============================================================================
-  // PRACTICE DASHBOARD & ANALYTICS (FORWARDED TO PRACTICE-SERVICE)
-  // ============================================================================
-
   @ResponseMessage('Lấy dashboard practice thành công')
   @Get('dashboard/:userId')
   async getDashboard(
     @Param('userId') userId: string,
+    @User() user: IUser,
     @Query() query: Record<string, string>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest(
       'practice',
@@ -746,9 +716,13 @@ export class PracticeGatewayController {
   @Get('dashboard/:userId/daily')
   async getDailyStats(
     @Param('userId') userId: string,
+    @User() user: IUser,
     @Query() query: Record<string, string>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/dashboard/${userId}/daily${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
@@ -757,9 +731,13 @@ export class PracticeGatewayController {
   @Get('dashboard/:userId/weaknesses')
   async getTopWeaknesses(
     @Param('userId') userId: string,
+    @User() user: IUser,
     @Query() query: Record<string, string>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/dashboard/${userId}/weaknesses${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
@@ -768,9 +746,13 @@ export class PracticeGatewayController {
   @Get('analytics/:userId/summary')
   async getSkillsSummary(
     @Param('userId') userId: string,
+    @User() user: IUser,
     @Query() query: Record<string, string>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/summary${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
@@ -779,9 +761,13 @@ export class PracticeGatewayController {
   @Get('analytics/:userId/weaknesses/all')
   async getAllWeaknesses(
     @Param('userId') userId: string,
+    @User() user: IUser,
     @Query() query: Record<string, string>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/weaknesses/all${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
@@ -790,8 +776,12 @@ export class PracticeGatewayController {
   @Get('analytics/:userId/insights')
   async getCrossSkillInsights(
     @Param('userId') userId: string,
+    @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/insights`, undefined, headers);
   }
 
@@ -800,9 +790,13 @@ export class PracticeGatewayController {
   async getSkillWeaknesses(
     @Param('userId') userId: string,
     @Param('skill') skill: string,
+    @User() user: IUser,
     @Query() query: Record<string, string>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/skill/${skill}/weaknesses${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
@@ -812,8 +806,12 @@ export class PracticeGatewayController {
   async getSkillCEFR(
     @Param('userId') userId: string,
     @Param('skill') skill: string,
+    @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/skill/${skill}/cefr`, undefined, headers);
   }
 
@@ -822,8 +820,12 @@ export class PracticeGatewayController {
   async getFullSkillAnalysis(
     @Param('userId') userId: string,
     @Param('skill') skill: string,
+    @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/skill/${skill}/full`, undefined, headers);
   }
 
@@ -832,9 +834,13 @@ export class PracticeGatewayController {
   async getSkillStats(
     @Param('userId') userId: string,
     @Param('skill') skill: string,
+    @User() user: IUser,
     @Query() query: Record<string, string>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/skill/${skill}${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
@@ -843,9 +849,13 @@ export class PracticeGatewayController {
   @Get('vocabulary/analytics/:userId/due')
   async getWordsNeedingReview(
     @Param('userId') userId: string,
+    @User() user: IUser,
     @Query() query: Record<string, string>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/vocabulary/analytics/${userId}/due${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
@@ -854,8 +864,12 @@ export class PracticeGatewayController {
   @Get('vocabulary/analytics/:userId')
   async getVocabularyAnalytics(
     @Param('userId') userId: string,
+    @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/vocabulary/analytics/${userId}`, undefined, headers);
   }
 }

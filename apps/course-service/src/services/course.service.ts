@@ -27,6 +27,7 @@ import {
   deleteR2ByPrefix,
   deleteR2Objects,
   extractR2StorageKey,
+  normalizeQuestionsArray,
   normalizeToRelativePath,
   paginateWithAqp,
   OutboxService,
@@ -117,6 +118,9 @@ export class CourseService {
 
     const isPub = typeof dto.is_published === 'boolean' ? dto.is_published : true;
     const authorPayload = dto as unknown as Record<string, unknown>;
+    const rawFinalQuestions = Array.isArray(authorPayload.final_test_questions)
+      ? normalizeQuestionsArray(authorPayload.final_test_questions as Array<Record<string, unknown>>)
+      : undefined;
     const course = await this.courseModel.create({
       ...dto,
       thumbnail_url: normalizeToRelativePath(dto.thumbnail_url),
@@ -124,13 +128,14 @@ export class CourseService {
       final_test_audio_url: normalizeToRelativePath(authorPayload.final_test_audio_url as string | undefined) || undefined,
       final_test_speaking_file_url: normalizeToRelativePath(authorPayload.final_test_speaking_file_url as string | undefined) || undefined,
       final_test_writing_file_url: normalizeToRelativePath(authorPayload.final_test_writing_file_url as string | undefined) || undefined,
+      ...(rawFinalQuestions ? { final_test_questions: rawFinalQuestions } : {}),
       slug: finalSlug,
       skills: courseSkills,
       author_id: authorId || authorPayload.author_id,
-      author_name: authorPayload.author_name || 'Đội ngũ Giảng viên LingoSphere',
+      author_name: authorPayload.author_name || '',
       author_email: authorPayload.author_email,
       author_avatar: normalizeToRelativePath(authorPayload.author_avatar as string | undefined) || authorPayload.author_avatar,
-      author_title: authorPayload.author_title || 'Giảng viên chuyên môn',
+      author_title: authorPayload.author_title || '',
       author_bio: authorPayload.author_bio,
       is_published: isPub,
       approval_status: isPub ? 'PUBLISHED' : 'DRAFT',
@@ -151,10 +156,10 @@ export class CourseService {
           is_free_preview: Boolean(modData.is_free_preview),
           challenge_test_exam_id: modData.challenge_test_exam_id ? String(modData.challenge_test_exam_id) : undefined,
           challenge_passing_score: typeof modData.challenge_passing_score === 'number' ? modData.challenge_passing_score : 80,
-          challenge_questions: Array.isArray(modData.challenge_questions) ? modData.challenge_questions : [],
+          challenge_questions: normalizeQuestionsArray(modData.challenge_questions as Array<Record<string, unknown>>),
           post_mini_test_exam_id: modData.post_mini_test_exam_id ? String(modData.post_mini_test_exam_id) : undefined,
           post_mini_passing_score: typeof modData.post_mini_passing_score === 'number' ? modData.post_mini_passing_score : 60,
-          post_mini_questions: Array.isArray(modData.post_mini_questions) ? modData.post_mini_questions : [],
+          post_mini_questions: normalizeQuestionsArray(modData.post_mini_questions as Array<Record<string, unknown>>),
           test_audio_url: normalizeToRelativePath(rawModAudio) || undefined,
           challenge_audio_url: normalizeToRelativePath(rawModAudio) || undefined,
           audio_url: normalizeToRelativePath(rawModAudio) || undefined,
@@ -174,18 +179,18 @@ export class CourseService {
             const createdLesson = await this.courseLessonModel.create({
               course_id: courseId,
               module_id: createdModule._id.toString(),
-              title: (lesData.title as string) || `Bài học ${lIdx + 1}`,
-              lesson_type: (lesData.lesson_type as string) || (lesData.video_url ? LessonType.VIDEO : LessonType.READING),
-              video_url: normalizeToRelativePath(lesData.video_url as string) || '',
-              theory_file_url: normalizeToRelativePath(lesData.theory_file_url as string) || undefined,
-              theory_file_name: (lesData.theory_file_name as string) || undefined,
-              content_html: (lesData.content_html || lesData.content || '') as string,
-              duration_seconds: typeof lesData.duration_seconds === 'number' ? lesData.duration_seconds : typeof lesData.duration_minutes === 'number' ? Number(lesData.duration_minutes) * 60 : 600,
-              is_free_preview: Boolean(lesData.is_free_preview || lesData.is_preview),
-              order_index: typeof lesData.lesson_order === 'number' ? lesData.lesson_order : typeof lesData.order_index === 'number' ? lesData.order_index : lIdx + 1,
+              title: lesData.title as string,
+              lesson_type: lesData.lesson_type as string,
+              video_url: normalizeToRelativePath(lesData.video_url as string),
+              theory_file_url: normalizeToRelativePath(lesData.theory_file_url as string),
+              theory_file_name: lesData.theory_file_name as string,
+              content_html: (lesData.content_html as string) || '',
+              duration_seconds: typeof lesData.duration_seconds === 'number' ? lesData.duration_seconds : 0,
+              is_free_preview: Boolean(lesData.is_free_preview),
+              order_index: typeof lesData.order_index === 'number' ? lesData.order_index : lIdx + 1,
             });
 
-            const questionsPayload = (lesData.questions || lesData.lesson_questions) as Array<Record<string, unknown>> | undefined;
+            const questionsPayload = lesData.questions as Array<Record<string, unknown>> | undefined;
             if (Array.isArray(questionsPayload) && questionsPayload.length > 0) {
               for (let qIdx = 0; qIdx < questionsPayload.length; qIdx++) {
                 const q = questionsPayload[qIdx];
@@ -200,9 +205,9 @@ export class CourseService {
                 await this.questionModel.create({
                   lesson_id: createdLesson._id.toString(),
                   question_type: (q.question_type as string) || 'MULTIPLE_CHOICE',
-                  prompt: (q.prompt || q.question_text || '') as string,
+                  prompt: q.prompt as string,
                   options: formattedOptions,
-                  correct_option: String(q.correct_option || q.correct_answer || 'A'),
+                  correct_option: String(q.correct_option),
                   explanation: (q.explanation as string) || '',
                   order_index: typeof q.order_index === 'number' ? q.order_index : qIdx + 1,
                 });
@@ -686,7 +691,9 @@ export class CourseService {
           ...(updatePayload.author_avatar ? { author_avatar: normalizeToRelativePath(updatePayload.author_avatar as string) } : {}),
           ...(updatePayload.author_title ? { author_title: updatePayload.author_title } : {}),
           ...(updatePayload.author_bio ? { author_bio: updatePayload.author_bio } : {}),
-          ...(Array.isArray(final_test_questions) ? { final_test_questions } : {}),
+          ...(Array.isArray(final_test_questions)
+            ? { final_test_questions: normalizeQuestionsArray(final_test_questions as Array<Record<string, unknown>>) }
+            : {}),
         },
       },
       { new: true },
@@ -772,10 +779,10 @@ export class CourseService {
           theory_file_name: (modData.theory_file_name as string) || undefined,
           challenge_test_exam_id: modData.challenge_test_exam_id,
           challenge_passing_score: typeof modData.challenge_passing_score === 'number' ? modData.challenge_passing_score : 80,
-          challenge_questions: Array.isArray(modData.challenge_questions) ? modData.challenge_questions : [],
+          challenge_questions: normalizeQuestionsArray(modData.challenge_questions as Array<Record<string, unknown>>),
           post_mini_test_exam_id: modData.post_mini_test_exam_id,
           post_mini_passing_score: typeof modData.post_mini_passing_score === 'number' ? modData.post_mini_passing_score : 60,
-          post_mini_questions: Array.isArray(modData.post_mini_questions) ? modData.post_mini_questions : [],
+          post_mini_questions: normalizeQuestionsArray(modData.post_mini_questions as Array<Record<string, unknown>>),
           test_audio_url: normalizeToRelativePath(rawModAudio) || undefined,
           challenge_audio_url: normalizeToRelativePath(rawModAudio) || undefined,
           audio_url: normalizeToRelativePath(rawModAudio) || undefined,
@@ -793,23 +800,18 @@ export class CourseService {
             const createdLesson = await this.courseLessonModel.create({
               course_id: courseId,
               module_id: createdModule._id.toString(),
-              title: lesData.title,
-              lesson_type: lesData.lesson_type,
-              video_url: normalizeToRelativePath(lesData.video_url as string) || '',
-              theory_file_url: normalizeToRelativePath(lesData.theory_file_url as string) || undefined,
-              theory_file_name: (lesData.theory_file_name as string) || undefined,
-              content_html: (lesData.content_html as string) || (lesData.content as string) || '',
-              is_free_preview: Boolean(lesData.is_free_preview ?? lesData.is_preview),
-              duration_seconds:
-                typeof lesData.duration_seconds === 'number' && Number(lesData.duration_seconds) > 0
-                  ? Number(lesData.duration_seconds)
-                  : typeof lesData.duration_minutes === 'number' && Number(lesData.duration_minutes) > 0
-                  ? Number(lesData.duration_minutes) * 60
-                  : 600,
-              order_index: (lesData.order_index as number) ?? (lesData.lesson_order as number) ?? lIdx + 1,
+              title: lesData.title as string,
+              lesson_type: lesData.lesson_type as string,
+              video_url: normalizeToRelativePath(lesData.video_url as string),
+              theory_file_url: normalizeToRelativePath(lesData.theory_file_url as string),
+              theory_file_name: lesData.theory_file_name as string,
+              content_html: (lesData.content_html as string) || '',
+              is_free_preview: Boolean(lesData.is_free_preview),
+              duration_seconds: typeof lesData.duration_seconds === 'number' ? lesData.duration_seconds : 0,
+              order_index: typeof lesData.order_index === 'number' ? lesData.order_index : lIdx + 1,
             });
 
-            const questionsPayload = (lesData.questions || lesData.lesson_questions) as Array<Record<string, unknown>> | undefined;
+            const questionsPayload = lesData.questions as Array<Record<string, unknown>> | undefined;
             if (Array.isArray(questionsPayload) && questionsPayload.length > 0) {
               for (let qIdx = 0; qIdx < questionsPayload.length; qIdx++) {
                 const q = questionsPayload[qIdx];
@@ -824,9 +826,9 @@ export class CourseService {
                 await this.questionModel.create({
                   lesson_id: createdLesson._id.toString(),
                   question_type: (q.question_type as string) || 'MULTIPLE_CHOICE',
-                  prompt: (q.prompt || q.question_text || '') as string,
+                  prompt: q.prompt as string,
                   options: formattedOptions,
-                  correct_option: String(q.correct_option || q.correct_answer || 'A'),
+                  correct_option: String(q.correct_option),
                   explanation: (q.explanation as string) || '',
                   order_index: typeof q.order_index === 'number' ? q.order_index : qIdx + 1,
                 });

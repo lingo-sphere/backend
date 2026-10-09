@@ -6,7 +6,7 @@ import { LessonQuestion, LessonQuestionModel } from '@apps/course-service/src/sc
 import { CreateLessonQuestionDto } from '@apps/course-service/src/dto/question/create-lesson-question.dto';
 import { UpdateLessonQuestionDto } from '@apps/course-service/src/dto/question/update-lesson-question.dto';
 import { SubmitLessonQuizDto } from '@apps/course-service/src/dto/question/submit-lesson-quiz.dto';
-import { OutboxService, ValidateObjectId } from '@libs/common/src';
+import { normalizeToRelativePath, OutboxService, ValidateObjectId } from '@libs/common/src';
 
 @Injectable()
 export class QuizService {
@@ -28,8 +28,8 @@ export class QuizService {
     return this.questionModel.create({
       lesson_id: lessonId,
       question_type,
-      audio_url: audio_url,
-      image_url: image_url,
+      audio_url: normalizeToRelativePath(audio_url) || undefined,
+      image_url: normalizeToRelativePath(image_url) || undefined,
       prompt,
       options,
       correct_option: correct_option.trim().toUpperCase(),
@@ -60,12 +60,14 @@ export class QuizService {
 
   @ValidateObjectId()
   async updateQuestion(questionId: string, dto: UpdateLessonQuestionDto) {
-    const { correct_option } = dto;
+    const { correct_option, audio_url, image_url } = dto;
     const updated = await this.questionModel.findByIdAndUpdate(
       questionId,
       {
         $set: {
           ...dto,
+          ...(audio_url !== undefined ? { audio_url: normalizeToRelativePath(audio_url) || undefined } : {}),
+          ...(image_url !== undefined ? { image_url: normalizeToRelativePath(image_url) || undefined } : {}),
           ...(correct_option ? { correct_option: correct_option.trim().toUpperCase() } : {}),
         },
       },

@@ -9,7 +9,7 @@ import { ToeicExamQuestion, ToeicExamQuestionModel } from '@apps/exam-service/sr
 import { AttemptStatus, ExamAttempt, ExamAttemptModel } from '@apps/exam-service/src/schemas/exam-attempt.schema';
 import { CreateToeicExamDto } from '@apps/exam-service/src/dto/exam/create-toeic-exam.dto';
 import { UpdateToeicExamDto } from '@apps/exam-service/src/dto/exam/update-toeic-exam.dto';
-import { normalizeToRelativePath, RedisService } from '@libs/common/src';
+import { normalizeQuestionsArray, normalizeToRelativePath, RedisService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 
 @Injectable()
@@ -52,7 +52,14 @@ export class ExamService {
       ? dto.questions.length
       : (dto.total_questions || 30);
 
-    const examType = dto.exam_type || dto.type || (dto.is_system_placement ? ExamType.DIAGNOSTIC_TEST : ExamType.FULL_TEST);
+    const examType =
+      dto.exam_type ||
+      dto.type ||
+      (dto.is_system_placement ? ExamType.DIAGNOSTIC_TEST : ExamType.FULL_TEST);
+
+    const sanitizedQuestions = Array.isArray(dto.questions)
+      ? normalizeQuestionsArray(dto.questions as Array<Record<string, unknown>>)
+      : undefined;
 
     return this.examModel.create({
       ...dto,
@@ -62,6 +69,7 @@ export class ExamService {
       code,
       total_questions: totalQuestions,
       is_published: isPublished,
+      ...(sanitizedQuestions ? { questions: sanitizedQuestions } : {}),
     });
   }
 
@@ -80,7 +88,19 @@ export class ExamService {
     if (releaseYear) filter.release_year = Number(releaseYear);
     if (isOfficial !== undefined) filter.is_official = String(isOfficial) === 'true';
     if (isSystemPlacement !== undefined) {
-      filter.is_system_placement = String(isSystemPlacement) === 'true' ? true : { $ne: true };
+      if (String(isSystemPlacement) === 'true') {
+        filter.$or = [
+          { is_system_placement: true },
+          { exam_type: ExamType.DIAGNOSTIC_TEST },
+          { placement_type: { $in: ['2SKILLS', '4SKILLS'] } },
+          { code: { $regex: 'placement', $options: 'i' } },
+        ];
+      } else {
+        filter.is_system_placement = { $ne: true };
+        filter.exam_type = { $ne: ExamType.DIAGNOSTIC_TEST };
+        filter.code = { $not: { $regex: 'placement', $options: 'i' } };
+        filter.title = { $not: { $regex: 'đầu vào', $options: 'i' } };
+      }
     }
     if (skillsEnabled) filter.skills_enabled = skillsEnabled;
     if (isPublished === 'true') {
@@ -165,7 +185,20 @@ export class ExamService {
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${id}`);
     }
-    return exam;
+    const rawExam = typeof (exam as { toObject?: () => Record<string, unknown> }).toObject === 'function'
+      ? (exam as { toObject: () => Record<string, unknown> }).toObject()
+      : { ...exam };
+
+    if (Array.isArray(rawExam.questions)) {
+      rawExam.questions = rawExam.questions.map((rawQ: unknown) => {
+        const q = (rawQ && typeof (rawQ as { toObject?: () => Record<string, unknown> }).toObject === 'function')
+          ? (rawQ as { toObject: () => Record<string, unknown> }).toObject()
+          : (rawQ as Record<string, unknown>);
+        const { correct_option, correct_answer, explanation, explanation_en, explanation_vi, ...safeQ } = q || {};
+        return safeQ;
+      });
+    }
+    return rawExam;
   }
 
   async updateExam(id: string, dto: UpdateToeicExamDto) {
@@ -183,6 +216,7 @@ export class ExamService {
     }
     if (dto.questions && Array.isArray(dto.questions)) {
       updatePayload.total_questions = dto.questions.length;
+      updatePayload.questions = normalizeQuestionsArray(dto.questions as Array<Record<string, unknown>>);
     }
 
     if (dto.is_published === true) {
@@ -323,7 +357,7 @@ export class ExamService {
           if (sanitize && eq.question_id) {
             const rawQ = eq.question_id as unknown as { toObject?: () => Record<string, unknown> };
             const qObj = rawQ && typeof rawQ.toObject === 'function' ? rawQ.toObject() : (rawQ as unknown as Record<string, unknown>);
-            const { correct_option, explanation_en, explanation_vi, ...safeQuestion } = qObj;
+            const { correct_option, correct_answer, explanation, explanation_en, explanation_vi, ...safeQuestion } = qObj || {};
             questionData = safeQuestion;
           }
           return {

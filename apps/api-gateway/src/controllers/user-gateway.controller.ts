@@ -242,6 +242,7 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'POST', `/users/behavior/track/${user.user_id}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Cập nhật trạng thái tài khoản người dùng thành công')
   @Patch('admin/:userId/status')
   async updateUserAccountStatus(
@@ -252,12 +253,14 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'PATCH', `/users/admin/${userId}/status`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy số liệu thống kê tổng thể hệ thống thành công')
   @Get('admin/analytics/overview')
   async getAdminSystemAnalytics(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('user', 'GET', '/users/admin/analytics/overview', undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy danh sách người dùng hệ thống thành công')
   @Get('admin/users')
   async getAllUsers(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
@@ -265,6 +268,7 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/admin/users${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Khởi tạo lại toàn bộ dữ liệu học tập của học viên thành công')
   @Post('admin/:userId/reset-data')
   async resetStudentData(

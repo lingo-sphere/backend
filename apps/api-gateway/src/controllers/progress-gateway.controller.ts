@@ -278,8 +278,8 @@ export class ProgressGatewayController {
     const userId = user?.user_id;
     const payload = {
       ...body,
-      user_name: user?.email ? user.email.split('@')[0] : 'Học viên',
-      user_email: user?.email,
+      user_name: (body.user_name as string) || user.email,
+      user_email: user.email,
     };
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/speaking/${userId}`, payload, headers);
   }
@@ -295,8 +295,8 @@ export class ProgressGatewayController {
     const userId = user?.user_id;
     const payload = {
       ...body,
-      user_name: user?.email ? user.email.split('@')[0] : 'Học viên',
-      user_email: user?.email,
+      user_name: (body.user_name as string) || user.email,
+      user_email: user.email,
     };
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/writing/${userId}`, payload, headers);
   }

@@ -51,8 +51,8 @@ export class UserSkillSubmission {
   @Prop({ required: true, index: true })
   user_id: string;
 
-  @Prop({ required: false, default: 'Học viên' })
-  user_name: string;
+  @Prop({ required: false })
+  user_name?: string;
 
   @Prop({ required: false })
   user_email?: string;

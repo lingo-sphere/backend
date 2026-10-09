@@ -82,7 +82,7 @@ export class Course {
   @Prop({ required: false })
   author_id?: string;
 
-  @Prop({ required: false, default: 'Đội ngũ Giảng viên LingoSphere' })
+  @Prop({ required: false })
   author_name?: string;
 
   @Prop({ required: false })
@@ -91,7 +91,7 @@ export class Course {
   @Prop({ required: false })
   author_avatar?: string;
 
-  @Prop({ required: false, default: 'Giảng viên chuyên môn' })
+  @Prop({ required: false })
   author_title?: string;
 
   @Prop({ required: false })
