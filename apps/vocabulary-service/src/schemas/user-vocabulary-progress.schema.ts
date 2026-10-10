@@ -16,6 +16,13 @@ export enum VocabProgressStatus {
   MASTERED = 'MASTERED',
 }
 
+export enum VocabDueType {
+  NEW = 'NEW',
+  LEARNING = 'LEARNING',
+  REVIEW = 'REVIEW',
+  RELEARNING = 'RELEARNING',
+}
+
 @Schema({
   collection: 'user_vocabulary_progress',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -24,7 +31,7 @@ export class UserVocabularyProgress {
   @Prop({ required: true, index: true })
   user_id: string;
 
-  @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'LexicalItem', index: true })
+  @Prop({ required: true, type: String, ref: 'Vocabulary', index: true })
   lexical_item_id: string;
 
   @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'FlashcardDeck', index: true })
@@ -48,6 +55,39 @@ export class UserVocabularyProgress {
   @Prop({ default: 0 })
   accuracy_percent: number;
 
+  // === SRS Fields (Single Memory State) ===
+  @Prop({ default: 0 })
+  interval_days: number;
+
+  @Prop({ default: 0 })
+  repetitions: number;
+
+  @Prop({ default: 2.5 })
+  ease_factor: number;
+
+  @Prop({ default: 0 })
+  lapses: number;
+
+  @Prop({ required: false, index: true })
+  due_at?: Date;
+
+  @Prop({ required: true, enum: VocabDueType, default: VocabDueType.NEW, index: true })
+  due_type: string;
+
+  @Prop({ default: 1.0 })
+  stability: number;
+
+  @Prop({ default: 5.0 })
+  difficulty: number;
+
+  // === Weakness Profiling Indicators ===
+  @Prop({ required: false })
+  last_mistake_type?: string;
+
+  @Prop({ type: [String], default: [] })
+  weakness_tags: string[];
+
+  // === Timestamps ===
   @Prop({ required: false })
   last_reviewed_at?: Date;
 
@@ -70,3 +110,5 @@ export class UserVocabularyProgress {
 export const UserVocabularyProgressSchema = SchemaFactory.createForClass(UserVocabularyProgress);
 UserVocabularyProgressSchema.plugin(softDeletePlugin);
 UserVocabularyProgressSchema.index({ user_id: 1, lexical_item_id: 1 }, { unique: true });
+UserVocabularyProgressSchema.index({ user_id: 1, due_at: 1 });
+UserVocabularyProgressSchema.index({ user_id: 1, status: 1 });

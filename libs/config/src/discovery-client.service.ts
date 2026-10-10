@@ -218,9 +218,15 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
     }
 
     const url = `http://${host}:${port}${path}`;
-    const requestHeaders: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
+    const requestHeaders: Record<string, string> = {};
+
+    const isFormData =
+      (typeof FormData !== 'undefined' && options?.body instanceof FormData) ||
+      (options?.body && typeof (options.body as any).append === 'function');
+
+    if (!isFormData) {
+      requestHeaders['Content-Type'] = 'application/json';
+    }
 
     if (options && options.headers) {
       Object.assign(requestHeaders, options.headers);
@@ -237,7 +243,11 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
       };
 
       if (options && options.body !== undefined && method !== 'GET') {
-        fetchOptions.body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+        fetchOptions.body = isFormData
+          ? (options.body as any)
+          : typeof options.body === 'string'
+          ? options.body
+          : JSON.stringify(options.body);
       }
 
       const response = await fetch(url, fetchOptions);

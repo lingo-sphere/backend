@@ -140,6 +140,15 @@ export class PronunciationAttempt {
   @Prop({ default: false })
   is_minimal_pair_correct?: boolean; // Minimal pair đúng không
 
+  @Prop({ default: 1 })
+  audio_replays_count: number; // Số lần nghe audio cho câu hỏi này
+
+  @Prop({ default: 0 })
+  time_spent_seconds: number; // Thời gian làm câu hỏi
+
+  @Prop({ required: false })
+  actual_phoneme?: string; // Âm vị người dùng đã chọn nhầm (nếu sai)
+
   // ==========================================================================
   // EN: Timing / VI: Thời gian
   // ==========================================================================

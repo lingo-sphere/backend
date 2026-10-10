@@ -171,7 +171,12 @@ export class MediaServiceController {
   async getVocabularyAudioStatus() {
     return {
       tts_available: this.vocabularyAudioService.isTtsAvailable(),
-      models_path: this.vocabularyAudioService.getTtsModelsPath(),
+      provider: 'msedge-tts',
+      voices: {
+        us: 'en-US-JennyNeural',
+        uk: 'en-GB-SoniaNeural',
+        au: 'en-AU-NatashaNeural',
+      },
     };
   }
 

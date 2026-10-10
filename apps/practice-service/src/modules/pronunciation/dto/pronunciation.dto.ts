@@ -56,6 +56,9 @@ export class SubmitPronunciationAttemptDto {
   @IsOptional() @IsString() user_selected_option?: string;
   @IsOptional() @IsNumber() preparation_time_seconds?: number;
   @IsOptional() @IsNumber() recording_time_seconds?: number;
+  @IsOptional() @IsNumber() audio_replays_count?: number;
+  @IsOptional() @IsNumber() time_spent_seconds?: number;
+  @IsOptional() @IsString() actual_phoneme?: string;
 }
 
 export class GetPronunciationExercisesDto {

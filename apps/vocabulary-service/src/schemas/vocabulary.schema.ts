@@ -73,6 +73,9 @@ export type VocabularyModel = SoftDeleteModel<VocabularyDocument>;
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class Vocabulary {
+  @Prop({ type: String })
+  _id: string;
+
   // === Core Fields ===
   @Prop({ required: true })
   w: string;   // word

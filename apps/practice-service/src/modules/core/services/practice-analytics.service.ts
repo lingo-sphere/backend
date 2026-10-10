@@ -35,8 +35,9 @@ import { PracticeAttempt, PracticeAttemptDocument } from '../schemas/practice-at
 import { SpeakingAttempt, SpeakingAttemptDocument } from '../schemas/speaking-attempt.schema';
 import { WritingSubmission, WritingSubmissionDocument } from '../schemas/writing-submission.schema';
 import { UserWeakness, UserWeaknessDocument } from '../schemas/user-weakness.schema';
+import { PronunciationAttempt, PronunciationAttemptDocument } from '../../pronunciation/schemas/pronunciation-attempt.schema';
 
-export type SkillType = 'grammar' | 'reading' | 'listening' | 'speaking' | 'writing';
+export type SkillType = 'grammar' | 'reading' | 'listening' | 'speaking' | 'writing' | 'pronunciation';
 
 export interface SkillStatsResult {
   skill: SkillType;
@@ -82,6 +83,7 @@ export class PracticeAnalyticsService {
     @InjectModel(SpeakingAttempt.name) private speakingAttemptModel: Model<SpeakingAttemptDocument>,
     @InjectModel(WritingSubmission.name) private writingSubmissionModel: Model<WritingSubmissionDocument>,
     @InjectModel(UserWeakness.name) private userWeaknessModel: Model<UserWeaknessDocument>,
+    @InjectModel(PronunciationAttempt.name) private pronunciationAttemptModel: Model<PronunciationAttemptDocument>,
   ) {}
 
   // ============================================================================
@@ -530,6 +532,16 @@ export class PracticeAnalyticsService {
           .sort({ evaluated_at: -1, created_at: -1 })
           .lean();
 
+      case 'pronunciation':
+        return this.pronunciationAttemptModel
+          .find({
+            user_id: userId,
+            status: 'COMPLETED',
+            ...timeFilter,
+          })
+          .sort({ completed_at: -1, created_at: -1 })
+          .lean();
+
       default:
         return [];
     }
@@ -540,7 +552,35 @@ export class PracticeAnalyticsService {
     let correct = 0;
     let total = 0;
 
-    if (skill === 'reading' || skill === 'listening' || skill === 'grammar') {
+    if (skill === 'reading') {
+      if (attempt.skill_scores && Object.keys(attempt.skill_scores).length > 0) {
+        for (const [sk, sc] of Object.entries(attempt.skill_scores)) {
+          if (sc && typeof sc === 'object') {
+            const dim = sk.toLowerCase();
+            const c = (sc as any).correct || 0;
+            const t = (sc as any).total || 0;
+            if (!byDimension[dim]) byDimension[dim] = { correct: 0, total: 0 };
+            byDimension[dim].correct += c;
+            byDimension[dim].total += t;
+            correct += c;
+            total += t;
+          }
+        }
+      } else if (Array.isArray(attempt.answers) && attempt.answers.length > 0) {
+        for (const answer of attempt.answers) {
+          const dim = (answer.exercise_type || answer.question_type || 'reading_comprehension').toLowerCase();
+          if (!byDimension[dim]) {
+            byDimension[dim] = { correct: 0, total: 0 };
+          }
+          byDimension[dim].total++;
+          total++;
+          if (answer.is_correct) {
+            byDimension[dim].correct++;
+            correct++;
+          }
+        }
+      }
+    } else if (skill === 'listening' || skill === 'grammar') {
       if (Array.isArray(attempt.answers) && attempt.answers.length > 0) {
         for (const answer of attempt.answers) {
           const dim = answer.exercise_type || answer.question_type || 'general';
@@ -588,6 +628,12 @@ export class PracticeAnalyticsService {
           correct++;
         }
       }
+    } else if (skill === 'pronunciation') {
+      const isCorrect = (attempt.overall_score || 0) >= 70 || attempt.is_minimal_pair_correct === true || attempt.is_transcription_correct === true;
+      correct = isCorrect ? 1 : 0;
+      total = 1;
+      const dim = attempt.classification_snapshot?.exercise_type || attempt.exercise_type || 'pronunciation';
+      byDimension[dim] = { correct, total };
     } else if (skill === 'speaking' || skill === 'writing') {
       correct = attempt.evaluation?.overall_score ?? attempt.overall_score ?? 0;
       total = 100;
@@ -637,9 +683,17 @@ export class PracticeAnalyticsService {
   }
 
   private async getLevelStats(userId: string, skill: SkillType): Promise<Record<string, { attempts: number; correct: number; total: number }>> {
-    // Get stats grouped by cefr_level from practice_items
-    // Simplified for now
-    return {};
+    const attempts = await this.getAttemptsForSkill(userId, skill, getDateRangeFromPeriod('90d'));
+    const result: Record<string, { attempts: number; correct: number; total: number }> = {};
+    for (const att of attempts) {
+      const snap = att.classification_snapshot || {};
+      const lvl = (snap.cefr_level || att.cefr_level || 'B1').toUpperCase();
+      if (!result[lvl]) result[lvl] = { attempts: 0, correct: 0, total: 0 };
+      result[lvl].attempts++;
+      result[lvl].correct += (att.correct_count ?? (att.is_correct ? 1 : 0) ?? 0);
+      result[lvl].total += (att.total_questions ?? (Array.isArray(att.answers) ? att.answers.length : 1) ?? 1);
+    }
+    return result;
   }
 
   // ============================================================================
@@ -673,7 +727,7 @@ export class PracticeAnalyticsService {
    * Get all skills weaknesses for dashboard
    */
   async getAllWeaknesses(userId: string, limit: number = 10): Promise<WeaknessAnalysisResult[]> {
-    const skills: SkillType[] = ['reading', 'listening', 'grammar'];
+    const skills: SkillType[] = ['reading', 'listening', 'grammar', 'pronunciation'];
     const allWeaknesses: WeaknessAnalysisResult[] = [];
 
     try {

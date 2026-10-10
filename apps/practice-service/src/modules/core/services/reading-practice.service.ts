@@ -349,6 +349,7 @@ export class ReadingPracticeService {
           correct_answer: correctAnswer || '',
           is_correct: isCorrect,
           time_spent_seconds: ans.time_spent_seconds || 0,
+          exercise_type: skill,
         };
       })
       .filter(Boolean);

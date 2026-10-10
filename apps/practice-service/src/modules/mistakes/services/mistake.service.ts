@@ -21,7 +21,7 @@
  * =============================================================================
  */
 
-import { Injectable, NotFoundException, Logger } from '@nestjs/common';
+import { Injectable, NotFoundException, Logger, Inject, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { ValidateObjectId } from '@libs/common/src';
@@ -43,6 +43,7 @@ export class MistakeService {
     @InjectModel(PracticeItem.name) private readonly questionModel: PracticeItemModel,
     @InjectModel(GrammarKnowledge.name) private readonly grammarModel: GrammarKnowledgeModel,
     @InjectModel(PracticeContext.name) private readonly contextModel: PracticeContextModel,
+    @Inject(forwardRef(() => UserPracticeProfileService))
     private readonly profileService: UserPracticeProfileService,
   ) { }
 

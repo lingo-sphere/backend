@@ -28,7 +28,7 @@ import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 export type UserSkillDailyDocument = UserSkillDaily & Document;
 export type UserSkillDailyModel = SoftDeleteModel<UserSkillDailyDocument>;
 
-export type SkillType = 'grammar' | 'reading' | 'listening' | 'speaking' | 'writing' | 'vocabulary';
+export type SkillType = 'grammar' | 'reading' | 'listening' | 'speaking' | 'writing' | 'vocabulary' | 'pronunciation';
 
 @Schema({
   collection: 'user_skill_daily',
@@ -38,7 +38,7 @@ export class UserSkillDaily {
   @Prop({ required: true, index: true })
   user_id: string;
 
-  @Prop({ required: true, enum: ['grammar', 'reading', 'listening', 'speaking', 'writing', 'vocabulary'], index: true })
+  @Prop({ required: true, enum: ['grammar', 'reading', 'listening', 'speaking', 'writing', 'vocabulary', 'pronunciation'], index: true })
   skill: SkillType;
 
   @Prop({ required: true, index: true })
@@ -53,6 +53,25 @@ export class UserSkillDaily {
 
   @Prop({ default: 0 })
   time_spent_seconds: number;
+
+  // Vocabulary specific time & session breakdown
+  @Prop({ default: 0 })
+  learning_time_seconds: number; // Thời gian học từ mới trong ngày (giây)
+
+  @Prop({ default: 0 })
+  review_time_seconds: number;   // Thời gian ôn tập từ vựng trong ngày (giây)
+
+  @Prop({ default: 0 })
+  learning_sessions_count: number;
+
+  @Prop({ default: 0 })
+  review_sessions_count: number;
+
+  @Prop({ default: 0 })
+  words_learned: number;
+
+  @Prop({ default: 0 })
+  words_reviewed: number;
 
   // Reading / Listening (accuracy-based)
   @Prop({ default: 0 })

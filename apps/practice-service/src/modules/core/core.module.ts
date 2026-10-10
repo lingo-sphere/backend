@@ -53,6 +53,8 @@ import { GrammarPracticeService } from './services/grammar-practice.service';
 // Speaking (Task - not Item)
 import { SpeakingExercise, SpeakingExerciseSchema } from './schemas/speaking-exercise.schema';
 import { SpeakingAttempt, SpeakingAttemptSchema } from './schemas/speaking-attempt.schema';
+import { SpeakingAnalysis, SpeakingAnalysisSchema } from './schemas/speaking-analysis.schema';
+import { UserSpeakingProfile, UserSpeakingProfileSchema } from './schemas/user-speaking-profile.schema';
 import { SpeakingPracticeService } from './services/speaking-practice.service';
 
 // Writing (Task - not Item)
@@ -61,10 +63,14 @@ import { WritingSubmission, WritingSubmissionSchema } from './schemas/writing-su
 import { WritingAiEvaluation, WritingAiEvaluationSchema } from './schemas/writing-ai-evaluation.schema';
 import { WritingPracticeService } from './services/writing-practice.service';
 
+// Pronunciation
+import { PronunciationAttempt, PronunciationAttemptSchema } from '../pronunciation/schemas/pronunciation-attempt.schema';
+
 // User Content
 import { UserGeneratedContent, UserGeneratedContentSchema } from './schemas/user-generated-content.schema';
 import { UserPracticeProfile, UserPracticeProfileSchema } from './schemas/user-practice-profile.schema';
 import { UserPracticeProfileService } from './services/user-practice-profile.service';
+import { UserSpeakingProfileService } from './services/user-speaking-profile.service';
 import { UserSkillDaily, UserSkillDailySchema } from './schemas/user-skill-daily.schema';
 import { UserSkillDailyService } from './services/user-skill-daily.service';
 import { UserWeakness, UserWeaknessSchema } from './schemas/user-weakness.schema';
@@ -107,10 +113,12 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
       { name: ListeningBlankAttempt.name, schema: ListeningBlankAttemptSchema },
 
       // ================================================================
-      // SPEAKING (Task - not Item)
+      // SPEAKING (Task - not Item) & Analytics
       // ================================================================
       { name: SpeakingExercise.name, schema: SpeakingExerciseSchema },
       { name: SpeakingAttempt.name, schema: SpeakingAttemptSchema },
+      { name: SpeakingAnalysis.name, schema: SpeakingAnalysisSchema },
+      { name: UserSpeakingProfile.name, schema: UserSpeakingProfileSchema },
 
       // ================================================================
       // WRITING (Task - not Item)
@@ -118,6 +126,11 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
       { name: WritingExercise.name, schema: WritingExerciseSchema },
       { name: WritingSubmission.name, schema: WritingSubmissionSchema },
       { name: WritingAiEvaluation.name, schema: WritingAiEvaluationSchema },
+
+      // ================================================================
+      // PRONUNCIATION
+      // ================================================================
+      { name: PronunciationAttempt.name, schema: PronunciationAttemptSchema },
 
       // ================================================================
       // USER PRACTICE PROFILE (Restructured)
@@ -145,6 +158,7 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
     SpeakingPracticeService,
     WritingPracticeService,
     UserPracticeProfileService,
+    UserSpeakingProfileService,
     UserSkillDailyService,
     UserWeaknessService,
     PracticeAnalyticsService,
@@ -168,6 +182,7 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
     SpeakingPracticeService,
     WritingPracticeService,
     UserPracticeProfileService,
+    UserSpeakingProfileService,
     UserSkillDailyService,
     UserWeaknessService,
     PracticeAnalyticsService,

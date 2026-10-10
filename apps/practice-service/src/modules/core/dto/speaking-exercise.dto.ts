@@ -32,13 +32,17 @@ export class CreateSpeakingExerciseDto {
   @IsOptional() @IsString() cefr_level?: string;
   @IsOptional() @IsNumber() estimated_minutes?: number;
   @IsOptional() @IsString() creator_id?: string;
+  @IsOptional() dialogue_scenario?: any;
+  @IsOptional() tiered_time_limits?: any;
 }
 
 export class SubmitSpeakingAttemptDto {
   @IsNotEmpty() @IsString() exercise_id: string;
   @IsOptional() @IsString() session_id?: string;
   @IsOptional() @IsString() recording_media_id?: string;
+  @IsOptional() @IsString() audio_data?: string; // Base64 audio data URL (data:audio/wav;base64,...)
   @IsOptional() @IsNumber() recording_duration_seconds?: number;
+  @IsOptional() @IsNumber() preparation_time_seconds?: number;
   @IsOptional() @IsString() transcription?: string;
   @IsOptional() @IsNumber() pronunciation_score?: number;
   @IsOptional() @IsNumber() fluency_score?: number;
@@ -47,4 +51,6 @@ export class SubmitSpeakingAttemptDto {
   @IsOptional() @IsNumber() coherence_score?: number;
   @IsOptional() @IsNumber() content_score?: number;
   @IsOptional() @IsNumber() overall_score?: number;
+  @IsOptional() @IsString() difficulty_chosen?: string;
+  @IsOptional() @IsArray() dialogue_turns_results?: any[];
 }

@@ -122,12 +122,14 @@ export class UserServiceService implements OnModuleInit {
         }
 
         await this.gamificationService.updateStreak(userId);
+        const minutes = data.duration_seconds ? Math.max(1, Math.round(data.duration_seconds / 60)) : 1;
         await this.gamificationService.recordDailyActivity(userId, {
           xpEarned: xp,
-          minutesSpent: data.duration_seconds ? Math.round(data.duration_seconds / 60) : 5,
+          minutesSpent: minutes,
           practicesCompleted: event.includes('PRACTICE') || event.includes('LISTENING') || event.includes('SPEAKING') || event.includes('WRITING') ? 1 : 0,
           lessonsCompleted: event === 'LESSON_COMPLETED' ? 1 : 0,
           examsCompleted: event === 'TOEIC_ATTEMPT_SUBMITTED' ? 1 : 0,
+          vocabReviewed: (data as any).vocab_reviewed || 0,
         });
 
         if (event === 'USER_PLACEMENT_COMPLETED') {

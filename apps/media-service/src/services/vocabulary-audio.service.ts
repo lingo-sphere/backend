@@ -11,6 +11,7 @@ import { resolve } from 'path';
 import {
   generateTTSUS,
   generateTTSUK,
+  generateTTSAU,
   buildAudioStorageKey,
   TTSResult,
 } from '@libs/common/src/utils/tts.util';
@@ -26,16 +27,12 @@ import {
 @Injectable()
 export class VocabularyAudioService {
   private readonly logger = new Logger(VocabularyAudioService.name);
-  private readonly ttsModelsPath: string;
   private readonly r2Context = createR2Client(this.configService);
 
-  constructor(private readonly configService: ConfigService) {
-    const envPath = this.configService.getOrThrow<string>('TTS_MODELS_PATH');
-    this.ttsModelsPath = resolve(process.cwd(), envPath);
-  }
+  constructor(private readonly configService: ConfigService) {}
 
   /**
-   * Generate vocabulary audio (US and UK) and upload to R2
+   * Generate vocabulary audio (US, UK, and AU) and upload to R2
    */
   async generateVocabularyAudio(
     dto: GenerateVocabularyAudioDto,
@@ -68,7 +65,16 @@ export class VocabularyAudioService {
         }
       }
 
-      result.success = !!(result.audio_url_us || result.audio_url_uk);
+      // Generate AU audio
+      if (accent === VoiceAccent.AU) {
+        const auResult = await this.generateAndUploadAudio(word, cefrLevel, 'au');
+        if (auResult) {
+          result.audio_url_au = auResult.url;
+          result.duration_ms_au = auResult.durationMs;
+        }
+      }
+
+      result.success = !!(result.audio_url_us || result.audio_url_uk || result.audio_url_au);
     } catch (error) {
       this.logger.error(`[VocabularyAudio] Failed to generate audio for "${word}": ${error}`);
       result.error = error instanceof Error ? error.message : 'Audio generation failed';
@@ -112,12 +118,21 @@ export class VocabularyAudioService {
   private async generateAndUploadAudio(
     word: string,
     cefrLevel: string,
-    voiceType: 'us' | 'uk',
+    voiceType: string,
   ): Promise<{ url: string; durationMs: number } | null> {
     try {
-      // Generate TTS audio
-      const ttsResult: TTSResult | null =
-        voiceType === 'us' ? await generateTTSUS(word, this.ttsModelsPath) : await generateTTSUK(word, this.ttsModelsPath);
+      // Generate TTS audio (Edge TTS Azure Neural)
+      let ttsResult: TTSResult | null = null;
+      const lower = (voiceType || '').toLowerCase();
+      if (lower === 'us' || lower === 'en-us') {
+        ttsResult = await generateTTSUS(word);
+      } else if (lower === 'uk' || lower === 'en-uk') {
+        ttsResult = await generateTTSUK(word);
+      } else if (lower === 'au' || lower === 'en-au') {
+        ttsResult = await generateTTSAU(word);
+      } else {
+        ttsResult = await generateTTSUS(word);
+      }
 
       if (!ttsResult) {
         this.logger.warn(`[VocabularyAudio] TTS generation failed for "${word}" (${voiceType})`);
@@ -176,22 +191,9 @@ export class VocabularyAudioService {
   }
 
   /**
-   * Get TTS models path
-   */
-  getTtsModelsPath(): string {
-    return this.ttsModelsPath;
-  }
-
-  /**
-   * Check if TTS is available
+   * Check if Edge TTS is available
    */
   isTtsAvailable(): boolean {
-    try {
-      const fs = require('fs');
-      const enUsPath = require('path').join(this.ttsModelsPath, 'en_us');
-      return fs.existsSync(enUsPath);
-    } catch {
-      return false;
-    }
+    return true;
   }
 }

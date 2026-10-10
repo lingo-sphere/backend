@@ -79,7 +79,7 @@ QUY TẮC CHẤM ĐIỂM NGHIÊM NGẶT:
      + lexical_resource: Từ vựng sử dụng (0 - 100)
      + grammatical_accuracy: Ngữ pháp (0 - 100)
      + coherence: Tính mạch lạc, liên kết ý, sử dụng từ nối (0 - 100) — chỉ dùng cho WRITING
-     + naturalness: Độ tự nhiên của diễn đạt, ngữ điệu tự nhiên (0 - 100) — chỉ dùng cho WRITING
+     + naturalness: Độ tự nhiên của diễn đạt, ngữ điệu tự nhiên (0 - 100)
      + register: Phong cách ngôn ngữ phù hợp với ngữ cảnh (0 - 100) — chỉ dùng cho WRITING
    - overall_score: Điểm tổng hợp chính xác phản ánh chất lượng bài làm (0 - 100).
 
@@ -103,12 +103,35 @@ Cấu trúc JSON đầu ra bắt buộc:
     {
       "original": "He go to school yesterday",
       "corrected": "He went to school yesterday",
+      "category": "TENSE",
       "explanation": "Cần chia động từ ở thì quá khứ đơn vì có trạng từ yesterday"
     }
   ],
-  "improved_version": "Đoạn văn mẫu phát âm chuẩn...",
-  "detailed_feedback": "Lời nhận xét chi tiết đối chiếu trực tiếp giữa bài làm của học sinh và đề bài yêu cầu..."
-}`;
+  "phoneme_errors": [],
+  "stress_errors": [],
+  "mispronounced_words": [],
+  "covered_ideas": ["Mô tả người phụ nữ đang ngồi làm việc"],
+  "missing_ideas": ["Chưa nhắc đến quang cảnh văn phòng phía sau"],
+  "vietnamese_english_translatisms": [
+    {
+      "phrase": "open the light",
+      "natural_alternative": "turn on the light"
+    }
+  ],
+  "cefr_distribution": {
+    "A1_A2_percent": 70,
+    "B1_B2_percent": 25,
+    "C1_C2_percent": 5
+  },
+  "hesitation_filler_words": ["um", "uh"],
+  "actionable_tips": ["Luyện nói câu dài hơn bằng cách dùng liên từ nối 'because' hoặc 'although'."],
+  "improved_version": "Đoạn văn mẫu diễn đạt chuẩn tự nhiên...",
+  "detailed_feedback": "Lời nhận xét sư phạm súc tích (1 Điểm mạnh, 1-2 Điểm ưu tiên cần sửa, 1 Gợi ý hành động tiếp theo)..."
+};
+
+LƯU Ý QUAN TRỌNG VỀ ÂM HỌC (ACOUSTIC INTEGRITY):
+- Bạn KHÔNG được tự suy diễn lỗi âm vị cụ thể (phoneme_errors) hay trọng âm (stress_errors) chỉ từ chuỗi văn bản transcript của Whisper vì không có dữ liệu sóng âm thực tế. Hãy luôn để 'phoneme_errors': [] và 'stress_errors': [].
+- Tập trung đánh giá chuẩn xác: mức độ hoàn thành đề bài (task_achievement), sự phong phú từ vựng (lexical_resource), độ chính xác ngữ pháp (grammatical_accuracy), tính liên kết (coherence) và độ tự nhiên (naturalness).`;
 
     const studentContent = student_submission;
     const userPrompt = `Đánh giá và so sánh bài làm của học sinh đối chiếu với đề bài:

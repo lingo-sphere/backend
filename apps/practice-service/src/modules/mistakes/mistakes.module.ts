@@ -21,7 +21,7 @@
  * =============================================================================
  */
 
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { UserMistake, UserMistakeSchema } from './schemas/user-mistake.schema';
 import { SpacedRepetitionSchedule, SpacedRepetitionScheduleSchema } from '../srs/schemas/spaced-repetition-schedule.schema';
@@ -40,7 +40,7 @@ import { CoreModule } from '../core/core.module';
       { name: GrammarKnowledge.name, schema: GrammarKnowledgeSchema },
       { name: PracticeContext.name, schema: PracticeContextSchema },
     ]),
-    CoreModule,
+    forwardRef(() => CoreModule),
   ],
   providers: [MistakeService],
   exports: [MistakeService],

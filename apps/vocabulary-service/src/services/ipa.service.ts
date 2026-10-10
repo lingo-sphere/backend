@@ -46,8 +46,20 @@ export class IpaService {
     if (dto.audio_url !== undefined) {
       updatePayload.audio_url = normalizeToRelativePath(dto.audio_url) || undefined;
     }
+    if (dto.audio_url_us !== undefined) {
+      updatePayload.audio_url_us = normalizeToRelativePath(dto.audio_url_us) || undefined;
+    }
+    if (dto.audio_url_uk !== undefined) {
+      updatePayload.audio_url_uk = normalizeToRelativePath(dto.audio_url_uk) || undefined;
+    }
     if (dto.example_audio_url !== undefined) {
       updatePayload.example_audio_url = normalizeToRelativePath(dto.example_audio_url) || undefined;
+    }
+    if (dto.example_audio_url_us !== undefined) {
+      updatePayload.example_audio_url_us = normalizeToRelativePath(dto.example_audio_url_us) || undefined;
+    }
+    if (dto.example_audio_url_uk !== undefined) {
+      updatePayload.example_audio_url_uk = normalizeToRelativePath(dto.example_audio_url_uk) || undefined;
     }
 
     const ipa = await this.ipaModel.findByIdAndUpdate(
@@ -75,8 +87,12 @@ export class IpaService {
       description_vi: ipa.description_vi,
       example_word: ipa.example_word,
       example_word_ipa: ipa.example_word_ipa,
-      audio_url: ipa.audio_url,
-      example_audio_url: ipa.example_audio_url,
+      audio_url: ipa.audio_url || ipa.audio_url_us || ipa.audio_url_uk,
+      audio_url_us: ipa.audio_url_us || ipa.audio_url,
+      audio_url_uk: ipa.audio_url_uk || ipa.audio_url,
+      example_audio_url: ipa.example_audio_url || ipa.example_audio_url_us || ipa.example_audio_url_uk,
+      example_audio_url_us: ipa.example_audio_url_us || ipa.example_audio_url,
+      example_audio_url_uk: ipa.example_audio_url_uk || ipa.example_audio_url,
       related_symbols: ipa.related_symbols || [],
       cefr_min_level: ipa.cefr_min_level,
       status: ipa.status,

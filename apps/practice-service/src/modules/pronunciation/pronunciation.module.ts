@@ -4,9 +4,10 @@
  * Practice Service V2
  */
 
-import { Module } from '@nestjs/common';
+import { Module, forwardRef } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { OutboxModule } from '@libs/common/src';
+import { CoreModule } from '../core/core.module';
 
 import { PronunciationExercise, PronunciationExerciseSchema } from './schemas/pronunciation-exercise.schema';
 import { PronunciationAttempt, PronunciationAttemptSchema } from './schemas/pronunciation-attempt.schema';
@@ -20,6 +21,7 @@ import { PronunciationPracticeService } from './services/pronunciation-practice.
       { name: PronunciationAttempt.name, schema: PronunciationAttemptSchema },
     ]),
     OutboxModule,
+    forwardRef(() => CoreModule),
   ],
   providers: [PronunciationPracticeService],
   exports: [PronunciationPracticeService],

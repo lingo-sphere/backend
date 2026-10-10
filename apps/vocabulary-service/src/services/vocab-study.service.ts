@@ -1,8 +1,8 @@
 // Service quản lý các phiên ôn tập từ vựng, theo dõi tiến độ ghi nhớ và cài đặt học tập.
 
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { OutboxService, ValidateObjectId } from '@libs/common/src';
+import { OutboxService, RedisService, ValidateObjectId } from '@libs/common/src';
 import { ReviewSession, ReviewSessionModel } from '@apps/vocabulary-service/src/schemas/review-session.schema';
 import { ReviewSessionItem, ReviewSessionItemModel } from '@apps/vocabulary-service/src/schemas/review-session-item.schema';
 import { UserVocabularyProgress, UserVocabularyProgressModel } from '@apps/vocabulary-service/src/schemas/user-vocabulary-progress.schema';
@@ -13,6 +13,8 @@ import { UpdateLearningSettingsDto } from '@apps/vocabulary-service/src/dto/lear
 
 @Injectable()
 export class VocabStudyService {
+  private readonly logger = new Logger(VocabStudyService.name);
+
   constructor(
     @InjectModel(ReviewSession.name) private readonly sessionModel: ReviewSessionModel,
     @InjectModel(ReviewSessionItem.name) private readonly sessionItemModel: ReviewSessionItemModel,
@@ -20,6 +22,7 @@ export class VocabStudyService {
     @InjectModel(UserLearningSetting.name) private readonly settingModel: UserLearningSettingModel,
     @InjectModel(FlashcardDeckEnrollment.name) private readonly enrollmentModel: FlashcardDeckEnrollmentModel,
     private readonly outboxService: OutboxService,
+    private readonly redisService: RedisService,
   ) {}
 
   async startReviewSession(userId: string, dto: StartReviewSessionDto) {
@@ -106,6 +109,33 @@ export class VocabStudyService {
       );
     }
 
+    // Cập nhật bộ đếm tiến độ học hàng ngày trên Redis (Real-time Daily Counter)
+    try {
+      const todayStr = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+      const dailyKey = `vocab:daily:${userId}:${todayStr}`;
+      const existing = (await this.redisService.get<{
+        words_reviewed: number;
+        correct_count: number;
+        total_sessions: number;
+        active_study_seconds?: number;
+      }>(dailyKey)) || {
+        words_reviewed: 0,
+        correct_count: 0,
+        total_sessions: 0,
+        active_study_seconds: 0,
+      };
+
+      existing.words_reviewed += totalCards;
+      existing.correct_count += correctCount;
+      existing.total_sessions += 1;
+      existing.active_study_seconds = (existing.active_study_seconds || 0) + totalDurationSeconds;
+
+      // Lưu 48 giờ để tự dọn dẹp sau 2 ngày
+      await this.redisService.set(dailyKey, existing, 172800);
+    } catch (err: unknown) {
+      this.logger.warn(`[Redis Daily Counter] Không thể cập nhật tiến độ ngày: ${(err as Error)?.message}`);
+    }
+
     const xpEarned = correctCount * 5;
     await this.outboxService.createEvent('user_queue', 'VOCABULARY_REVIEW_COMPLETED', {
       event: 'VOCABULARY_REVIEW_COMPLETED',
@@ -127,32 +157,115 @@ export class VocabStudyService {
     return this.progressModel.find(filter).populate('lexical_item_id').exec();
   }
 
+  /**
+   * Lấy cài đặt học tập từ vựng của user:
+   * 1. Ưu tiên đọc từ Redis Cache O(1)
+   * 2. Nếu cache miss -> Query MongoDB và đẩy vào Redis Cache (TTL 7 ngày)
+   */
   @ValidateObjectId()
   async getLearningSettings(userId: string) {
+    const cacheKey = `vocab:settings:${userId}`;
+    try {
+      const cached = await this.redisService.get<UserLearningSetting>(cacheKey);
+      if (cached) {
+        return cached;
+      }
+    } catch (err: unknown) {
+      this.logger.warn(`[Redis Settings Cache Miss/Error] ${(err as Error)?.message}`);
+    }
+
     let settings = await this.settingModel.findOne({ user_id: userId });
     if (!settings) {
-      settings = await this.settingModel.create({ user_id: userId });
+      settings = await this.settingModel.create({
+        user_id: userId,
+        daily_new_cards_limit: 20,
+        cards_per_session: 20,
+        daily_review_limit: 100,
+      });
     }
+
+    try {
+      await this.redisService.set(cacheKey, settings.toObject ? settings.toObject() : settings, 604800);
+    } catch (err: unknown) {
+      this.logger.warn(`[Redis Settings Set Error] ${(err as Error)?.message}`);
+    }
+
     return settings;
   }
 
+  /**
+   * Cập nhật cài đặt học tập từ vựng:
+   * 1. Lưu vĩnh viễn vào MongoDB (Single source of truth)
+   * 2. Ghi đè vào Redis Cache (TTL 7 ngày)
+   */
   @ValidateObjectId()
   async updateLearningSettings(userId: string, dto: UpdateLearningSettingsDto) {
-    const { daily_new_words_target, daily_review_target, audio_autoplay, preferred_accent, enable_spaced_repetition, show_ipa, show_example_sentence } = dto;
-    return this.settingModel.findOneAndUpdate(
+    const cacheKey = `vocab:settings:${userId}`;
+    const rawGoal = dto.daily_goal ?? dto.daily_new_cards_limit ?? dto.daily_new_words_target;
+    const safeGoal = rawGoal !== undefined ? Math.min(Math.max(rawGoal, 5), 20) : undefined;
+
+    const updateSet: Record<string, unknown> = {};
+    if (safeGoal !== undefined) {
+      updateSet.daily_new_cards_limit = safeGoal;
+      updateSet.daily_new_words_target = safeGoal;
+    }
+    if (dto.cards_per_session !== undefined) updateSet.cards_per_session = dto.cards_per_session;
+    if (dto.daily_review_limit !== undefined) updateSet.daily_review_limit = dto.daily_review_limit;
+    if (dto.audio_autoplay !== undefined) updateSet.auto_play_audio = dto.audio_autoplay;
+    if (dto.preferred_accent !== undefined) updateSet.preferred_voice = dto.preferred_accent;
+    if (dto.enable_spaced_repetition !== undefined) updateSet.enable_spaced_repetition = dto.enable_spaced_repetition;
+    if (dto.show_ipa !== undefined) updateSet.show_ipa = dto.show_ipa;
+    if (dto.show_example_sentence !== undefined) updateSet.show_examples_first = dto.show_example_sentence;
+
+    const updated = await this.settingModel.findOneAndUpdate(
       { user_id: userId },
-      {
-        $set: {
-          daily_new_words_target,
-          daily_review_target,
-          audio_autoplay,
-          preferred_accent,
-          enable_spaced_repetition,
-          show_ipa,
-          show_example_sentence,
-        },
-      },
+      { $set: updateSet },
       { new: true, upsert: true },
     );
+
+    const resultObj = updated?.toObject ? updated.toObject() : updated;
+
+    try {
+      await this.redisService.set(cacheKey, resultObj, 604800);
+    } catch (err: unknown) {
+      this.logger.warn(`[Redis Settings Sync Error] ${(err as Error)?.message}`);
+    }
+
+    return resultObj;
+  }
+
+  /**
+   * Lấy tiến độ học thời gian thực trong ngày hôm nay từ Redis:
+   */
+  @ValidateObjectId()
+  async getDailyProgress(userId: string) {
+    const todayStr = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+    const dailyKey = `vocab:daily:${userId}:${todayStr}`;
+
+    const [dailyData, settings] = await Promise.all([
+      this.redisService.get<{
+        words_reviewed: number;
+        correct_count: number;
+        total_sessions: number;
+        active_study_seconds?: number;
+      }>(dailyKey),
+      this.getLearningSettings(userId),
+    ]);
+
+    const wordsReviewed = dailyData?.words_reviewed || 0;
+    const correctCount = dailyData?.correct_count || 0;
+    const activeStudySeconds = dailyData?.active_study_seconds || 0;
+    const dailyGoal = (settings as any)?.daily_new_cards_limit || (settings as any)?.daily_goal || 20;
+
+    return {
+      date: todayStr,
+      daily_goal: dailyGoal,
+      words_reviewed_today: wordsReviewed,
+      correct_count_today: correctCount,
+      accuracy_today: wordsReviewed > 0 ? Math.round((correctCount / wordsReviewed) * 100) : 100,
+      total_sessions_today: dailyData?.total_sessions || 0,
+      study_time_seconds: activeStudySeconds,
+      is_goal_met: wordsReviewed >= dailyGoal,
+    };
   }
 }

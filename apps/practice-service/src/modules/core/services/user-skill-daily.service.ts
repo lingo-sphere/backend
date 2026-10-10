@@ -29,6 +29,12 @@ export interface UpdateDailyStatsInput {
   attempts?: number;
   correct?: number;
   timeSpentSeconds?: number;
+  learningTimeSeconds?: number;
+  reviewTimeSeconds?: number;
+  learningSessionsCount?: number;
+  reviewSessionsCount?: number;
+  wordsLearned?: number;
+  wordsReviewed?: number;
   // Reading / Listening
   passagesCompleted?: number;
   questionsAttempted?: number;
@@ -60,7 +66,7 @@ export class UserSkillDailyService {
 
   constructor(
     @InjectModel(UserSkillDaily.name)
-    private readonly dailyModel: UserSkillDailyModel,
+    public readonly dailyModel: UserSkillDailyModel,
   ) {}
 
   /**
@@ -79,6 +85,12 @@ export class UserSkillDailyService {
     if (input.attempts !== undefined) incFields['attempts'] = input.attempts;
     if (input.correct !== undefined) incFields['correct'] = input.correct;
     if (input.timeSpentSeconds !== undefined) incFields['time_spent_seconds'] = input.timeSpentSeconds;
+    if (input.learningTimeSeconds !== undefined) incFields['learning_time_seconds'] = input.learningTimeSeconds;
+    if (input.reviewTimeSeconds !== undefined) incFields['review_time_seconds'] = input.reviewTimeSeconds;
+    if (input.learningSessionsCount !== undefined) incFields['learning_sessions_count'] = input.learningSessionsCount;
+    if (input.reviewSessionsCount !== undefined) incFields['review_sessions_count'] = input.reviewSessionsCount;
+    if (input.wordsLearned !== undefined) incFields['words_learned'] = input.wordsLearned;
+    if (input.wordsReviewed !== undefined) incFields['words_reviewed'] = input.wordsReviewed;
 
     // Reading / Listening
     if (input.passagesCompleted !== undefined) incFields['passages_completed'] = input.passagesCompleted;
@@ -170,6 +182,7 @@ export class UserSkillDailyService {
    */
   async updateAIAverages(userId: string, skill: SkillType, scores: {
     overallScore?: number;
+    timeSpentSeconds?: number;
     pronunciationScore?: number;
     fluencyScore?: number;
     grammarScore?: number;
@@ -194,6 +207,7 @@ export class UserSkillDailyService {
         skill,
         date,
         submissions: 1,
+        time_spent_seconds: scores.timeSpentSeconds || 0,
         avg_overall_score: scores.overallScore || 0,
       };
 
@@ -216,90 +230,97 @@ export class UserSkillDailyService {
       await this.dailyModel.create(newDoc);
     } else {
       // Update with weighted average
-      const count = doc.submissions + 1;
+      const prevSubmissions = doc.submissions || 0;
+      const count = prevSubmissions + 1;
       const setFields: Record<string, any> = {
         submissions: count,
+        updated_at: new Date(),
       };
 
-      if (scores.overallScore !== undefined && doc.avg_overall_score !== undefined) {
-        setFields['avg_overall_score'] = Math.round(
-          ((doc.avg_overall_score * doc.submissions) + scores.overallScore) / count * 10
-        ) / 10;
+      if (scores.timeSpentSeconds) {
+        setFields['time_spent_seconds'] = (doc.time_spent_seconds || 0) + scores.timeSpentSeconds;
+      }
+
+      if (scores.overallScore !== undefined) {
+        const prev = doc.avg_overall_score || 0;
+        setFields['avg_overall_score'] = prevSubmissions > 0 && prev > 0
+          ? Math.round(((prev * prevSubmissions) + scores.overallScore) / count * 10) / 10
+          : scores.overallScore;
       }
 
       if (skill === 'speaking') {
         if (scores.pronunciationScore !== undefined) {
-          const current = doc.avg_pronunciation_score || 0;
-          setFields['avg_pronunciation_score'] = Math.round(
-            ((current * doc.submissions) + scores.pronunciationScore) / count * 10
-          ) / 10;
+          const prev = doc.avg_pronunciation_score || 0;
+          setFields['avg_pronunciation_score'] = prevSubmissions > 0 && prev > 0
+            ? Math.round(((prev * prevSubmissions) + scores.pronunciationScore) / count * 10) / 10
+            : scores.pronunciationScore;
         }
         if (scores.fluencyScore !== undefined) {
-          const current = doc.avg_fluency_score || 0;
-          setFields['avg_fluency_score'] = Math.round(
-            ((current * doc.submissions) + scores.fluencyScore) / count * 10
-          ) / 10;
+          const prev = doc.avg_fluency_score || 0;
+          setFields['avg_fluency_score'] = prevSubmissions > 0 && prev > 0
+            ? Math.round(((prev * prevSubmissions) + scores.fluencyScore) / count * 10) / 10
+            : scores.fluencyScore;
         }
         if (scores.grammarScore !== undefined) {
-          const current = doc.avg_grammar_score || 0;
-          setFields['avg_grammar_score'] = Math.round(
-            ((current * doc.submissions) + scores.grammarScore) / count * 10
-          ) / 10;
+          const prev = doc.avg_grammar_score || 0;
+          setFields['avg_grammar_score'] = prevSubmissions > 0 && prev > 0
+            ? Math.round(((prev * prevSubmissions) + scores.grammarScore) / count * 10) / 10
+            : scores.grammarScore;
         }
         if (scores.vocabularyScore !== undefined) {
-          const current = doc.avg_vocabulary_score || 0;
-          setFields['avg_vocabulary_score'] = Math.round(
-            ((current * doc.submissions) + scores.vocabularyScore) / count * 10
-          ) / 10;
+          const prev = doc.avg_vocabulary_score || 0;
+          setFields['avg_vocabulary_score'] = prevSubmissions > 0 && prev > 0
+            ? Math.round(((prev * prevSubmissions) + scores.vocabularyScore) / count * 10) / 10
+            : scores.vocabularyScore;
         }
         if (scores.coherenceScore !== undefined) {
-          const current = doc.avg_coherence_score || 0;
-          setFields['avg_coherence_score'] = Math.round(
-            ((current * doc.submissions) + scores.coherenceScore) / count * 10
-          ) / 10;
+          const prev = doc.avg_coherence_score || 0;
+          setFields['avg_coherence_score'] = prevSubmissions > 0 && prev > 0
+            ? Math.round(((prev * prevSubmissions) + scores.coherenceScore) / count * 10) / 10
+            : scores.coherenceScore;
         }
         if (scores.contentScore !== undefined) {
-          const current = doc.avg_content_score || 0;
-          setFields['avg_content_score'] = Math.round(
-            ((current * doc.submissions) + scores.contentScore) / count * 10
-          ) / 10;
+          const prev = doc.avg_content_score || 0;
+          setFields['avg_content_score'] = prevSubmissions > 0 && prev > 0
+            ? Math.round(((prev * prevSubmissions) + scores.contentScore) / count * 10) / 10
+            : scores.contentScore;
         }
       } else if (skill === 'writing') {
         if (scores.taskAchievementScore !== undefined) {
-          const current = doc.avg_task_achievement_score || 0;
-          setFields['avg_task_achievement_score'] = Math.round(
-            ((current * doc.submissions) + scores.taskAchievementScore) / count * 10
-          ) / 10;
+          const prev = doc.avg_task_achievement_score || 0;
+          setFields['avg_task_achievement_score'] = prevSubmissions > 0 && prev > 0
+            ? Math.round(((prev * prevSubmissions) + scores.taskAchievementScore) / count * 10) / 10
+            : scores.taskAchievementScore;
         }
         if (scores.coherenceScore !== undefined) {
-          const current = doc.avg_coherence_score || 0;
-          setFields['avg_coherence_score'] = Math.round(
-            ((current * doc.submissions) + scores.coherenceScore) / count * 10
-          ) / 10;
+          const prev = doc.avg_coherence_score || 0;
+          setFields['avg_coherence_score'] = prevSubmissions > 0 && prev > 0
+            ? Math.round(((prev * prevSubmissions) + scores.coherenceScore) / count * 10) / 10
+            : scores.coherenceScore;
         }
         if (scores.lexicalResourceScore !== undefined) {
-          const current = doc.avg_lexical_resource_score || 0;
-          setFields['avg_lexical_resource_score'] = Math.round(
-            ((current * doc.submissions) + scores.lexicalResourceScore) / count * 10
-          ) / 10;
+          const prev = doc.avg_lexical_resource_score || 0;
+          setFields['avg_lexical_resource_score'] = prevSubmissions > 0 && prev > 0
+            ? Math.round(((prev * prevSubmissions) + scores.lexicalResourceScore) / count * 10) / 10
+            : scores.lexicalResourceScore;
         }
         if (scores.grammaticalAccuracyScore !== undefined) {
-          const current = doc.avg_grammatical_accuracy_score || 0;
-          setFields['avg_grammatical_accuracy_score'] = Math.round(
-            ((current * doc.submissions) + scores.grammaticalAccuracyScore) / count * 10
-          ) / 10;
+          const prev = doc.avg_grammatical_accuracy_score || 0;
+          setFields['avg_grammatical_accuracy_score'] = prevSubmissions > 0 && prev > 0
+            ? Math.round(((prev * prevSubmissions) + scores.grammaticalAccuracyScore) / count * 10) / 10
+            : scores.grammaticalAccuracyScore;
         }
         if (scores.naturalnessScore !== undefined) {
-          const current = doc.avg_naturalness_score || 0;
-          setFields['avg_naturalness_score'] = Math.round(
-            ((current * doc.submissions) + scores.naturalnessScore) / count * 10
-          ) / 10;
+          const prev = doc.avg_naturalness_score || 0;
+          setFields['avg_naturalness_score'] = prevSubmissions > 0 && prev > 0
+            ? Math.round(((prev * prevSubmissions) + scores.naturalnessScore) / count * 10) / 10
+            : scores.naturalnessScore;
         }
         if (scores.registerScore !== undefined) {
-          const current = doc.avg_register_score || 0;
-          setFields['avg_register_score'] = Math.round(
-            ((current * doc.submissions) + scores.registerScore) / count * 10
-          ) / 10;
+          const prev = doc.avg_register_score || 0;
+          setFields['avg_register_score'] = prevSubmissions > 0 && prev > 0
+            ? Math.round(((prev * prevSubmissions) + scores.registerScore) / count * 10) / 10
+            : scores.registerScore;
         }
       }
 
