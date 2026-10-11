@@ -131,6 +131,14 @@ export class CourseServiceController {
     return this.courseServiceService.createCourseNote(courseId, user.user_id, body, user?.role as string);
   }
 
+  @Get('my/notes')
+  async getMyCourseNotes(@User() user: IUser) {
+    if (!user?.user_id) {
+      return [];
+    }
+    return this.courseServiceService.getMyCourseNotes(user.user_id);
+  }
+
   @Get(':courseId/notes')
   async getCourseNotes(
     @Param('courseId') courseId: string,

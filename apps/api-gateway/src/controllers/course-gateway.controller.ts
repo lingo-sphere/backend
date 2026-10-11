@@ -199,6 +199,18 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/${courseId}/notes`, body, customHeaders);
   }
 
+  @ResponseMessage('Lấy toàn bộ ghi chú khóa học của học viên thành công')
+  @Get('my/notes')
+  async getMyCourseNotes(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'GET', '/courses/my/notes', undefined, customHeaders);
+  }
+
   @ResponseMessage('Lấy danh sách ghi chú bài học thành công')
   @Get(':courseId/notes')
   async getCourseNotes(

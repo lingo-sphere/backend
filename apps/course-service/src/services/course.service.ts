@@ -1187,6 +1187,10 @@ export class CourseService {
     return this.courseNoteService.getCourseNotes(courseId, userId, lessonId);
   }
 
+  async getMyCourseNotes(userId: string) {
+    return this.courseNoteService.getMyCourseNotes(userId);
+  }
+
   async deleteCourseNote(noteId: string, userId: string) {
     return this.courseNoteService.deleteCourseNote(noteId, userId);
   }

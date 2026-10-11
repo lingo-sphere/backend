@@ -190,6 +190,10 @@ export class CourseServiceService {
     return this.courseService.getCourseNotes(courseId, userId, lessonId, role);
   }
 
+  getMyCourseNotes(userId: string) {
+    return this.courseService.getMyCourseNotes(userId);
+  }
+
   deleteCourseNote(noteId: string, userId: string) {
     return this.courseService.deleteCourseNote(noteId, userId);
   }
