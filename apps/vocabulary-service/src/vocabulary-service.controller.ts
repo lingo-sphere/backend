@@ -249,8 +249,10 @@ export class VocabularyServiceController {
       effectiveLevel = (effectiveLevel || 'B1').toUpperCase();
 
       const mediaService = await this.discoveryClient.resolveService('media-service');
-      const mediaHost = mediaService ? `http://${mediaService.host}:${mediaService.port}` : 'http://localhost:3009';
-      const mediaUrl = `${mediaHost}/media/vocabulary/audio/generate`;
+      if (!mediaService) {
+        return { success: false, message: 'Dịch vụ media-service hiện không khả dụng' };
+      }
+      const mediaUrl = `http://${mediaService.host}:${mediaService.port}/media/vocabulary/audio/generate`;
 
       const response = await fetch(mediaUrl, {
         method: 'POST',
@@ -270,9 +272,9 @@ export class VocabularyServiceController {
 
       if (lexical_item_id && result.success) {
         const updateData: any = {};
-        if (result.audio_url_us) updateData.us = result.audio_url_us;
-        if (result.audio_url_uk) updateData.uk = result.audio_url_uk;
-        if (result.audio_url_au) updateData.au = result.audio_url_au;
+        if (result.audio_url_us) updateData.us = normalizeToRelativePath(result.audio_url_us);
+        if (result.audio_url_uk) updateData.uk = normalizeToRelativePath(result.audio_url_uk);
+        if (result.audio_url_au) updateData.au = normalizeToRelativePath(result.audio_url_au);
         if (Object.keys(updateData).length > 0) {
           await this.vocabularyService.updateLexicalItem(lexical_item_id, updateData);
         }

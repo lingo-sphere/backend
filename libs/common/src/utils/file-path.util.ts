@@ -45,9 +45,7 @@ export function normalizeToRelativePath(urlOrPath?: string | null): string {
 
   try {
     raw = decodeURIComponent(raw);
-  } catch {
-    raw = raw;
-  }
+  } catch {}
 
   let cleaned = raw.replace(/^\/+/, '');
   cleaned = cleaned.replace(/^(api\/)?media\/stream\//i, '');

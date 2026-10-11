@@ -3,6 +3,7 @@
 import path from 'path';
 import dotenv from 'dotenv';
 import mongoose from 'mongoose';
+import { S3Client, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { normalizeToRelativePath } from '../libs/common/src/utils/file-path.util';
 
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
@@ -11,8 +12,8 @@ interface MigrationTarget {
   dbEnvKey: string;
   dbName: string;
   collection: string;
-  fields: string[];
-  arrayFields?: { arrayPath: string; subField: string }[];
+  fields?: string[];
+  arrayFields?: { arrayPath: string; subFields: string[] }[];
 }
 
 const TARGETS: MigrationTarget[] = [
@@ -34,18 +35,25 @@ const TARGETS: MigrationTarget[] = [
       'final_test_writing_file_url',
       'author_avatar',
     ],
+    arrayFields: [
+      { arrayPath: 'final_test_questions', subFields: ['image_url', 'media_url', 'audio_url'] },
+    ],
   },
   {
     dbEnvKey: 'MONGODB_URI_COURSE',
     dbName: 'course_db',
     collection: 'course_modules',
-    fields: ['audio_url', 'test_audio_url', 'challenge_audio_url'],
+    fields: ['audio_url', 'test_audio_url', 'challenge_audio_url', 'theory_file_url'],
+    arrayFields: [
+      { arrayPath: 'challenge_questions', subFields: ['image_url', 'media_url', 'audio_url'] },
+      { arrayPath: 'post_mini_questions', subFields: ['image_url', 'media_url', 'audio_url'] },
+    ],
   },
   {
     dbEnvKey: 'MONGODB_URI_COURSE',
     dbName: 'course_db',
     collection: 'course_lessons',
-    fields: ['video_url', 'audio_url', 'attachment_url'],
+    fields: ['video_url', 'audio_url', 'attachment_url', 'theory_file_url'],
   },
   {
     dbEnvKey: 'MONGODB_URI_COURSE',
@@ -57,15 +65,13 @@ const TARGETS: MigrationTarget[] = [
     dbEnvKey: 'MONGODB_URI_COURSE',
     dbName: 'course_db',
     collection: 'carts',
-    fields: [],
-    arrayFields: [{ arrayPath: 'items', subField: 'thumbnail_url' }],
+    arrayFields: [{ arrayPath: 'items', subFields: ['thumbnail_url'] }],
   },
   {
     dbEnvKey: 'MONGODB_URI_COURSE',
     dbName: 'course_db',
     collection: 'wishlists',
-    fields: [],
-    arrayFields: [{ arrayPath: 'items', subField: 'thumbnail_url' }],
+    arrayFields: [{ arrayPath: 'items', subFields: ['thumbnail_url'] }],
   },
   {
     dbEnvKey: 'MONGODB_URI_USER',
@@ -78,6 +84,7 @@ const TARGETS: MigrationTarget[] = [
     dbName: 'exam_db',
     collection: 'toeic_exams',
     fields: ['thumbnail_url', 'audio_url'],
+    arrayFields: [{ arrayPath: 'questions', subFields: ['image_url', 'media_url', 'audio_url'] }],
   },
   {
     dbEnvKey: 'MONGODB_URI_EXAM',
@@ -90,6 +97,32 @@ const TARGETS: MigrationTarget[] = [
     dbName: 'exam_db',
     collection: 'toeic_passages',
     fields: ['audio_url', 'image_url'],
+  },
+  {
+    dbEnvKey: 'MONGODB_URI_PRACTICE',
+    dbName: 'practice_db',
+    collection: 'speaking_attempts',
+    fields: ['audio_url', 'recording_storage_key'],
+  },
+  {
+    dbEnvKey: 'MONGODB_URI_PRACTICE',
+    dbName: 'practice_db',
+    collection: 'user_speaking_profiles',
+    fields: ['best_sample_audio_url'],
+  },
+  {
+    dbEnvKey: 'MONGODB_URI_PROGRESS',
+    dbName: 'progress_db',
+    collection: 'course_test_sessions',
+    arrayFields: [
+      { arrayPath: 'raw_questions', subFields: ['image_url', 'media_url', 'audio_url'] },
+    ],
+  },
+  {
+    dbEnvKey: 'MONGODB_URI_PROGRESS',
+    dbName: 'progress_db',
+    collection: 'user_skill_submissions',
+    fields: ['audio_url'],
   },
   {
     dbEnvKey: 'MONGODB_URI_VOCABULARY',
@@ -116,19 +149,102 @@ const TARGETS: MigrationTarget[] = [
     fields: ['audio_url', 'front_image', 'back_image'],
   },
   {
-    dbEnvKey: 'MONGODB_URI_PROGRESS',
-    dbName: 'progress_db',
-    collection: 'user_skill_submissions',
-    fields: ['audio_url'],
-  },
-  {
     dbEnvKey: 'MONGODB_URI_COMMUNITY',
     dbName: 'community_db',
     collection: 'chat_messages',
     fields: ['sender_avatar'],
-    arrayFields: [{ arrayPath: 'attachments', subField: 'url' }],
+    arrayFields: [{ arrayPath: 'attachments', subFields: ['url'] }],
   },
 ];
+
+function isMediaUrlToNormalize(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  const trimmed = val.trim();
+  return (
+    (trimmed.startsWith('http://') || trimmed.startsWith('https://')) &&
+    (trimmed.includes('localhost') || trimmed.includes('127.0.0.1') || trimmed.includes('/media/stream/'))
+  );
+}
+
+function deepNormalizeValue(val: any, pathPrefix = ''): { normalized: any; changed: boolean; paths: string[] } {
+  if (val === null || val === undefined) {
+    return { normalized: val, changed: false, paths: [] };
+  }
+
+  if (typeof val === 'string') {
+    if (isMediaUrlToNormalize(val)) {
+      const norm = normalizeToRelativePath(val);
+      if (norm !== val) {
+        return { normalized: norm, changed: true, paths: [pathPrefix] };
+      }
+    }
+    return { normalized: val, changed: false, paths: [] };
+  }
+
+  if (Array.isArray(val)) {
+    let hasArrayChanged = false;
+    const allPaths: string[] = [];
+    const newArr = val.map((item, idx) => {
+      const itemRes = deepNormalizeValue(item, `${pathPrefix}.${idx}`);
+      if (itemRes.changed) {
+        hasArrayChanged = true;
+        allPaths.push(...itemRes.paths);
+        return itemRes.normalized;
+      }
+      return item;
+    });
+    return { normalized: newArr, changed: hasArrayChanged, paths: allPaths };
+  }
+
+  if (typeof val === 'object' && !(val instanceof mongoose.Types.ObjectId) && !(val instanceof Date)) {
+    let hasObjChanged = false;
+    const allPaths: string[] = [];
+    const newObj: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val)) {
+      const propPath = pathPrefix ? `${pathPrefix}.${k}` : k;
+      const propRes = deepNormalizeValue(v, propPath);
+      if (propRes.changed) {
+        hasObjChanged = true;
+        allPaths.push(...propRes.paths);
+        newObj[k] = propRes.normalized;
+      } else {
+        newObj[k] = v;
+      }
+    }
+    return { normalized: newObj, changed: hasObjChanged, paths: allPaths };
+  }
+
+  return { normalized: val, changed: false, paths: [] };
+}
+
+async function verifySampleWithR2(samples: string[]): Promise<void> {
+  const accountId = process.env.R2_ACCOUNT_ID;
+  const accessKeyId = process.env.R2_ACCESS_KEY_ID;
+  const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
+  const bucketName = process.env.R2_BUCKET_NAME;
+
+  if (!accountId || !accessKeyId || !secretAccessKey || !bucketName) {
+    console.log('[R2 VERIFY] Không đủ thông tin cấu hình Cloudflare R2 để kiểm tra tệp tin.');
+    return;
+  }
+
+  const s3Client = new S3Client({
+    region: 'auto',
+    endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+    credentials: { accessKeyId, secretAccessKey },
+  });
+
+  console.log(`\n=== KIỂM TRA TỒN TẠI TỆP TIN TRÊN CLOUDFLARE R2 (${samples.length} mẫu) ===`);
+  for (const key of samples) {
+    try {
+      await s3Client.send(new HeadObjectCommand({ Bucket: bucketName, Key: key }));
+      console.log(`  [R2 TỒN TẠI] key: "${key}"`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.warn(`  [R2 CẢNH BÁO] key: "${key}" - ${msg}`);
+    }
+  }
+}
 
 async function runMigration(): Promise<void> {
   const isExecute = process.argv.includes('--execute');
@@ -137,6 +253,7 @@ async function runMigration(): Promise<void> {
 
   let totalScanned = 0;
   let totalUpdated = 0;
+  const collectedNormalizedKeys = new Set<string>();
 
   const groupedTargets = new Map<string, MigrationTarget[]>();
   for (const target of TARGETS) {
@@ -171,27 +288,42 @@ async function runMigration(): Promise<void> {
 
           const updates: Record<string, unknown> = {};
 
-          for (const field of target.fields) {
-            const rawVal = doc[field];
-            if (typeof rawVal === 'string' && rawVal.trim().length > 0) {
-              const normalized = normalizeToRelativePath(rawVal);
-              if (normalized && normalized !== rawVal) {
-                updates[field] = normalized;
+          if (target.fields) {
+            for (const field of target.fields) {
+              const rawVal = doc[field];
+              if (typeof rawVal === 'string' && rawVal.trim().length > 0 && isMediaUrlToNormalize(rawVal)) {
+                const normalized = normalizeToRelativePath(rawVal);
+                if (normalized && normalized !== rawVal) {
+                  updates[field] = normalized;
+                  collectedNormalizedKeys.add(normalized);
+                }
               }
             }
           }
 
           if (target.arrayFields) {
-            for (const { arrayPath, subField } of target.arrayFields) {
+            for (const { arrayPath, subFields } of target.arrayFields) {
               const arr = doc[arrayPath];
               if (Array.isArray(arr)) {
                 let arrayChanged = false;
                 const newArr = arr.map((item) => {
-                  if (item && typeof item === 'object' && typeof item[subField] === 'string') {
-                    const norm = normalizeToRelativePath(item[subField]);
-                    if (norm && norm !== item[subField]) {
+                  if (item && typeof item === 'object') {
+                    let itemChanged = false;
+                    const clonedItem = { ...item };
+                    for (const subField of subFields) {
+                      const val = clonedItem[subField];
+                      if (typeof val === 'string' && isMediaUrlToNormalize(val)) {
+                        const norm = normalizeToRelativePath(val);
+                        if (norm && norm !== val) {
+                          clonedItem[subField] = norm;
+                          itemChanged = true;
+                          collectedNormalizedKeys.add(norm);
+                        }
+                      }
+                    }
+                    if (itemChanged) {
                       arrayChanged = true;
-                      return { ...item, [subField]: norm };
+                      return clonedItem;
                     }
                   }
                   return item;
@@ -200,6 +332,17 @@ async function runMigration(): Promise<void> {
                   updates[arrayPath] = newArr;
                 }
               }
+            }
+          }
+
+          for (const [docKey, docVal] of Object.entries(doc)) {
+            if (docKey === '_id' || updates[docKey] !== undefined) continue;
+            if (target.fields?.includes(docKey)) continue;
+            if (target.arrayFields?.some((af) => af.arrayPath === docKey)) continue;
+
+            const deepRes = deepNormalizeValue(docVal, docKey);
+            if (deepRes.changed) {
+              updates[docKey] = deepRes.normalized;
             }
           }
 
@@ -226,6 +369,11 @@ async function runMigration(): Promise<void> {
   }
 
   console.log(`\nHoàn tất! Tổng cộng đã quét: ${totalScanned} bản ghi | Cập nhật: ${totalUpdated} bản ghi.`);
+
+  const sampleList = Array.from(collectedNormalizedKeys).slice(0, 10);
+  if (sampleList.length > 0) {
+    await verifySampleWithR2(sampleList);
+  }
 }
 
 runMigration().catch((error) => {

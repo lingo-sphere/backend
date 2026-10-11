@@ -2,7 +2,7 @@
 
 import { Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { OutboxService } from '@libs/common/src';
+import { OutboxService, normalizeQuestionsArray } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource, FinalTestAttemptRecord } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserModuleProgress, UserModuleProgressModel, UserModuleProgressDocument, ModuleProgressStatus, TestAttemptRecord, AttemptAnswerRecord, GradedQuestionRecord } from '@apps/progress-service/src/schemas/user-module-progress.schema';
@@ -1039,7 +1039,9 @@ export class AssessmentProgressService {
         order_index: typeof order_index === 'number' ? order_index : 1,
         status: CourseSessionStatus.IN_PROGRESS,
         interim_answers: [],
-        raw_questions: Array.isArray(raw_questions) ? raw_questions : [],
+        raw_questions: Array.isArray(raw_questions)
+          ? normalizeQuestionsArray(raw_questions as Array<Record<string, unknown>>)
+          : [],
       });
     }
 

@@ -1,12 +1,10 @@
-/**
- * @file speaking-practice.service.ts
- * @description Service quản lý bài tập luyện nói
- */
+// Service quản lý bài tập luyện nói và chấm điểm AI.
+
 
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
-import { OutboxService, ValidateObjectId } from '@libs/common/src';
+import { OutboxService, ValidateObjectId, normalizeToRelativePath } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { SpeakingExercise, SpeakingExerciseModel } from '../schemas/speaking-exercise.schema';
 import { SpeakingAttempt, SpeakingAttemptModel } from '../schemas/speaking-attempt.schema';
@@ -80,7 +78,7 @@ export class SpeakingPracticeService {
    */
   async transcribeAudioWithWhisper(audioBuffer: Buffer): Promise<{ transcript: string; wordCount: number }> {
     let whisperTranscript = '';
-    const whisperRawUrl = this.configService.get<string>('WHISPER_URL') || process.env.WHISPER_URL || 'http://localhost:8080';
+    const whisperRawUrl = this.configService.getOrThrow<string>('WHISPER_URL');
     const whisperEndpoint = whisperRawUrl.endsWith('/inference')
       ? whisperRawUrl
       : `${whisperRawUrl.replace(/\/+$/, '')}/inference`;
@@ -164,10 +162,11 @@ export class SpeakingPracticeService {
 
       const mediaId = String(result.id || result._id || '');
       this.logger.log(`[SpeakingPractice] Uploaded user recording to R2: ${mediaId} -> ${result.storage_key}`);
+      const relativeStorageKey = normalizeToRelativePath(result.storage_key || result.stream_url || result.url);
       return {
         media_id: mediaId,
-        storage_key: result.storage_key,
-        url: result.stream_url || result.url || result.storage_key,
+        storage_key: relativeStorageKey,
+        url: relativeStorageKey,
       };
     } catch (err) {
       this.logger.warn(`[SpeakingPractice] Error uploading user recording to R2: ${err}`);
@@ -441,8 +440,8 @@ export class SpeakingPracticeService {
       exercise_id: exercise._id.toString(),
       session_id,
       recording_media_id: uploadedMediaId,
-      audio_url: uploadedAudioUrl,
-      recording_storage_key: uploadedStorageKey,
+      audio_url: normalizeToRelativePath(uploadedAudioUrl),
+      recording_storage_key: normalizeToRelativePath(uploadedStorageKey || uploadedAudioUrl),
       recording_duration_seconds: duration,
       preparation_time_seconds,
       transcription: finalTranscript,

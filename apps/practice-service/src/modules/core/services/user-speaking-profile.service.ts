@@ -1,22 +1,9 @@
-/**
- * @file user-speaking-profile.service.ts
- * =============================================================================
- * SERVICE: QUẢN LÝ HỒ SƠ NĂNG LỰC NÓI CỦA NGƯỜI HỌC (User Speaking Profile Service)
- * =============================================================================
- *
- * ENGLISH:
- *   Manages materialized speaking profile, 6-axis skill radar,
- *   chronic weakness aggregation (phonemes / grammar), and learning insights.
- *
- * VIETNAMESE:
- *   Quản lý hồ sơ năng lực nói tổng hợp, biểu đồ radar 6 kỹ năng,
- *   tổng hợp điểm yếu cố hữu (lỗi âm vị / ngữ pháp lặp lại) và định hướng học tập.
- *
- * =============================================================================
- */
+// Service quản lý hồ sơ năng lực nói và điểm yếu của học viên.
+
 
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { normalizeToRelativePath } from '@libs/common/src';
 import {
   UserSpeakingProfile,
   UserSpeakingProfileModel,
@@ -241,7 +228,7 @@ export class UserSpeakingProfileService {
 
       // 6. Đồng bộ Best Voice Sample Showcase nếu bài làm có audio và điểm cao
       if (attempt.audio_url && (attempt.overall_score || 0) >= (profile.best_sample_score || 0)) {
-        profile.best_sample_audio_url = attempt.audio_url;
+        profile.best_sample_audio_url = normalizeToRelativePath(attempt.audio_url);
         profile.best_sample_score = attempt.overall_score || 0;
         profile.best_sample_exercise_title = exercise.title || exercise.title_vi || 'Bài luyện nói';
       }
@@ -524,7 +511,7 @@ export class UserSpeakingProfileService {
       { user_id: userId },
       {
         $set: {
-          best_sample_audio_url: audioUrl,
+          best_sample_audio_url: normalizeToRelativePath(audioUrl),
           best_sample_score: score,
           best_sample_exercise_title: exerciseTitle,
         },
