@@ -1,5 +1,6 @@
 // Service quản lý hạn mức và định mức sử dụng AI cho học viên và hệ thống.
 import { ForbiddenException, Injectable, Logger, Optional } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { RedisService } from '@libs/common/src/redis/redis.service';
@@ -192,10 +193,49 @@ export class AiQuotaService {
     this.logger.log(`[AI Quota Sync] Đã đồng bộ hạn mức AI cho User: [${user_id}], Premium: [${is_premium}]`);
   }
 
+  private checkAndResetDailyUsage(quota: AiUserQuotaDocument): boolean {
+    const todayStr = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+    const lastDateStr = quota.last_chat_date
+      ? new Date(quota.last_chat_date).toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' })
+      : null;
+
+    if (lastDateStr !== todayStr) {
+      quota.chat_used_today = 0;
+      quota.chat_used_monthly = 0;
+      return true;
+    }
+    return false;
+  }
+
+  @Cron('0 0 * * *', { name: 'daily-ai-quota-reset', timeZone: 'Asia/Ho_Chi_Minh' })
+  async handleDailyQuotaResetCron() {
+    try {
+      const result = await this.quotaModel.updateMany(
+        { is_premium: false },
+        {
+          $set: {
+            chat_used_today: 0,
+            chat_used_monthly: 0,
+            last_reset_at: new Date(),
+          },
+        },
+      );
+      this.logger.log(`[AI Quota Cron] Đã tự động reset hạn mức 5 câu hỏi/ngày cho ${result.modifiedCount} học viên.`);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error(`[AI Quota Cron] Lỗi khi reset hạn mức AI hàng ngày: ${msg}`);
+    }
+  }
+
   async getUserQuotaStatus(userId: string) {
     const quota = await this.getOrCreateUserQuota(userId);
     const isPremium = quota.is_premium;
     const freeLimits = await this.getFreeTierLimits();
+
+    const wasReset = this.checkAndResetDailyUsage(quota);
+    if (wasReset) {
+      await quota.save();
+    }
 
     const chatLimit = isPremium
       ? 999999
@@ -207,14 +247,16 @@ export class AiQuotaService {
       ? 8000
       : (quota.context_token_limit || freeLimits.context_token_limit);
 
+    const chatUsedToday = quota.chat_used_today ?? quota.chat_used_monthly ?? 0;
+
     return {
       user_id: userId,
       is_premium: isPremium,
       plan_type: quota.plan_type,
       chat: {
-        used: quota.chat_used_monthly || 0,
+        used: chatUsedToday,
         limit: isPremium ? null : chatLimit,
-        remaining: isPremium ? 999999 : Math.max(0, chatLimit - (quota.chat_used_monthly || 0)),
+        remaining: isPremium ? 999999 : Math.max(0, chatLimit - chatUsedToday),
         is_unlimited: isPremium,
       },
       translation: {
@@ -267,6 +309,7 @@ export class AiQuotaService {
 
   async resetUserQuota(userId: string) {
     const quota = await this.getOrCreateUserQuota(userId);
+    quota.chat_used_today = 0;
     quota.chat_used_monthly = 0;
     quota.translation_used_monthly = 0;
     quota.evaluation_used_monthly = 0;
@@ -288,6 +331,7 @@ export class AiQuotaService {
       {},
       {
         $set: {
+          chat_used_today: 0,
           chat_used_monthly: 0,
           translation_used_monthly: 0,
           evaluation_used_monthly: 0,
@@ -317,6 +361,7 @@ export class AiQuotaService {
     planType: string;
     remainingQuota: number;
     contextTokenLimit: number;
+    limit: number | null;
   }> {
     const quota = await this.getOrCreateUserQuota(userId);
 
@@ -376,17 +421,21 @@ export class AiQuotaService {
       case 'CHAT':
       case 'TUTOR':
         if (!quota.is_premium && !quota.chat_unlimited) {
-          const used = quota.chat_used_monthly || 0;
+          this.checkAndResetDailyUsage(quota);
+          const used = quota.chat_used_today ?? quota.chat_used_monthly ?? 0;
           if (used >= freeChatLimit) {
             isAllowed = false;
             denialReason = 'QUOTA_EXCEEDED';
             remainingQuota = 0;
           } else {
-            quota.chat_used_monthly = used + 1;
-            remainingQuota = Math.max(0, freeChatLimit - quota.chat_used_monthly);
+            quota.chat_used_today = used + 1;
+            quota.chat_used_monthly = quota.chat_used_today;
+            quota.last_chat_date = new Date();
+            remainingQuota = Math.max(0, freeChatLimit - quota.chat_used_today);
           }
         } else {
           remainingQuota = 999999;
+          quota.last_chat_date = new Date();
         }
         break;
     }
@@ -414,7 +463,7 @@ export class AiQuotaService {
         );
       }
       throw new ForbiddenException(
-        `Bạn đã sử dụng hết ${freeChatLimit} câu hỏi miễn phí dành cho Gia sư AI. Vui lòng nâng cấp gói thành viên Premium để tiếp tục trò chuyện và học tập không giới hạn!`,
+        `Bạn đã sử dụng hết ${freeChatLimit} câu hỏi miễn phí trong ngày dành cho Gia sư AI. Vui lòng quay lại vào ngày mai hoặc nâng cấp VIP để tiếp tục học tập không giới hạn!`,
       );
     }
 
@@ -427,6 +476,7 @@ export class AiQuotaService {
       planType: quota.plan_type,
       remainingQuota,
       contextTokenLimit,
+      limit: quota.is_premium ? null : freeChatLimit,
     };
   }
 }

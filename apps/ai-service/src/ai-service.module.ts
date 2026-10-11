@@ -2,6 +2,7 @@
 
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { MongooseModule } from '@nestjs/mongoose';
 import { configOptions } from '@libs/config/configuration';
 import { AI_SERVICE_CONFIG } from '@libs/config/ports.config';
@@ -77,6 +78,7 @@ import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/voca
 
 @Module({
   imports: [
+    ScheduleModule.forRoot(),
     ConfigModule.forRoot({
       ...configOptions,
       load: [AI_SERVICE_CONFIG],
