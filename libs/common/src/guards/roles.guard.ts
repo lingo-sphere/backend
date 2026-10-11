@@ -32,6 +32,8 @@ const PERMITTED_PREFIXES = [
   '/users/profile',
   '/users/gamification',
   '/users/subscriptions',
+  '/users/achievements',
+  '/users/behavior',
   '/community/eligibility',
   '/community/room',
   '/community/messages',
