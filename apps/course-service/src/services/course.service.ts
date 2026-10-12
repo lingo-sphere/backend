@@ -758,18 +758,23 @@ export class CourseService {
         }
       }
 
-      const oldLessonIds = oldLessons.map((l) => l._id.toString());
-      await Promise.all([
-        this.questionModel.deleteMany({ lesson_id: { $in: oldLessonIds } }),
-        this.courseModuleModel.deleteMany({ course_id: courseId }),
-        this.courseLessonModel.deleteMany({ course_id: courseId }),
-      ]);
+      const oldModulesMap = new Map<string, any>();
+      oldModules.forEach((m) => oldModulesMap.set(m._id.toString(), m));
 
+      const oldLessonsMap = new Map<string, any>();
+      oldLessons.forEach((l) => oldLessonsMap.set(l._id.toString(), l));
+
+      const preservedModuleIds = new Set<string>();
+      const preservedLessonIds = new Set<string>();
       let totalLessons = 0;
+
       for (let mIdx = 0; mIdx < modulesPayload.length; mIdx++) {
         const modData = modulesPayload[mIdx];
         const rawModAudio = (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || (modData.audio_url as string);
-        const createdModule = await this.courseModuleModel.create({
+        const candidateModId = String(modData._id || modData.id || '');
+        const isExistingMod = Types.ObjectId.isValid(candidateModId) && oldModulesMap.has(candidateModId);
+
+        const moduleFields = {
           course_id: courseId,
           title: modData.title,
           description: modData.description,
@@ -790,16 +795,29 @@ export class CourseService {
           speaking_file_url: normalizeToRelativePath(modData.speaking_file_url as string) || undefined,
           writing_prompt: (modData.writing_prompt as string) || undefined,
           writing_file_url: normalizeToRelativePath(modData.writing_file_url as string) || undefined,
-        });
+        };
+
+        let resolvedModuleId = candidateModId;
+        if (isExistingMod) {
+          await this.courseModuleModel.findByIdAndUpdate(candidateModId, { $set: moduleFields });
+          preservedModuleIds.add(candidateModId);
+        } else {
+          const createdModule = await this.courseModuleModel.create(moduleFields);
+          resolvedModuleId = createdModule._id.toString();
+          preservedModuleIds.add(resolvedModuleId);
+        }
 
         const lessonsPayload = modData.lessons as Array<Record<string, unknown>> | undefined;
         if (Array.isArray(lessonsPayload) && lessonsPayload.length > 0) {
           totalLessons += lessonsPayload.length;
           for (let lIdx = 0; lIdx < lessonsPayload.length; lIdx++) {
             const lesData = lessonsPayload[lIdx];
-            const createdLesson = await this.courseLessonModel.create({
+            const candidateLesId = String(lesData._id || lesData.id || '');
+            const isExistingLesson = Types.ObjectId.isValid(candidateLesId) && oldLessonsMap.has(candidateLesId);
+
+            const lessonFields = {
               course_id: courseId,
-              module_id: createdModule._id.toString(),
+              module_id: resolvedModuleId,
               title: lesData.title as string,
               lesson_type: lesData.lesson_type as string,
               video_url: normalizeToRelativePath(lesData.video_url as string),
@@ -809,33 +827,60 @@ export class CourseService {
               is_free_preview: Boolean(lesData.is_free_preview),
               duration_seconds: typeof lesData.duration_seconds === 'number' ? lesData.duration_seconds : 0,
               order_index: typeof lesData.order_index === 'number' ? lesData.order_index : lIdx + 1,
-            });
+            };
+
+            let resolvedLessonId = candidateLesId;
+            if (isExistingLesson) {
+              await this.courseLessonModel.findByIdAndUpdate(candidateLesId, { $set: lessonFields });
+              preservedLessonIds.add(candidateLesId);
+            } else {
+              const createdLesson = await this.courseLessonModel.create(lessonFields);
+              resolvedLessonId = createdLesson._id.toString();
+              preservedLessonIds.add(resolvedLessonId);
+            }
 
             const questionsPayload = lesData.questions as Array<Record<string, unknown>> | undefined;
-            if (Array.isArray(questionsPayload) && questionsPayload.length > 0) {
-              for (let qIdx = 0; qIdx < questionsPayload.length; qIdx++) {
-                const q = questionsPayload[qIdx];
-                const rawOptions = Array.isArray(q.options) ? q.options : [];
-                const formattedOptions = rawOptions.map((opt: any, optIdx: number) => {
-                  if (typeof opt === 'string') {
-                    const keys = ['A', 'B', 'C', 'D', 'E', 'F'];
-                    return { key: keys[optIdx] || String(optIdx + 1), text: opt };
-                  }
-                  return { key: String(opt?.key || optIdx + 1), text: String(opt?.text || '') };
+            if (Array.isArray(questionsPayload)) {
+              await this.questionModel.deleteMany({ lesson_id: resolvedLessonId });
+              if (questionsPayload.length > 0) {
+                const questionDocs = questionsPayload.map((q, qIdx) => {
+                  const rawOptions = Array.isArray(q.options) ? q.options : [];
+                  const formattedOptions = rawOptions.map((opt: any, optIdx: number) => {
+                    if (typeof opt === 'string') {
+                      const keys = ['A', 'B', 'C', 'D', 'E', 'F'];
+                      return { key: keys[optIdx] || String(optIdx + 1), text: opt };
+                    }
+                    return { key: String(opt?.key || optIdx + 1), text: String(opt?.text || '') };
+                  });
+                  return {
+                    lesson_id: resolvedLessonId,
+                    question_type: (q.question_type as string) || 'MULTIPLE_CHOICE',
+                    prompt: q.prompt as string,
+                    options: formattedOptions,
+                    correct_option: String(q.correct_option),
+                    explanation: (q.explanation as string) || '',
+                    order_index: typeof q.order_index === 'number' ? q.order_index : qIdx + 1,
+                  };
                 });
-                await this.questionModel.create({
-                  lesson_id: createdLesson._id.toString(),
-                  question_type: (q.question_type as string) || 'MULTIPLE_CHOICE',
-                  prompt: q.prompt as string,
-                  options: formattedOptions,
-                  correct_option: String(q.correct_option),
-                  explanation: (q.explanation as string) || '',
-                  order_index: typeof q.order_index === 'number' ? q.order_index : qIdx + 1,
-                });
+                await this.questionModel.insertMany(questionDocs);
               }
             }
           }
         }
+      }
+
+      const staleModules = oldModules.filter((m) => !preservedModuleIds.has(m._id.toString()));
+      if (staleModules.length > 0) {
+        await this.courseModuleModel.deleteMany({ _id: { $in: staleModules.map((m) => m._id) } });
+      }
+
+      const staleLessons = oldLessons.filter((l) => !preservedLessonIds.has(l._id.toString()));
+      if (staleLessons.length > 0) {
+        const staleLessonIds = staleLessons.map((l) => l._id.toString());
+        await Promise.all([
+          this.courseLessonModel.deleteMany({ _id: { $in: staleLessons.map((l) => l._id) } }),
+          this.questionModel.deleteMany({ lesson_id: { $in: staleLessonIds } }),
+        ]);
       }
 
       if (updated) {
