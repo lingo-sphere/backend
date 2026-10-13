@@ -51,66 +51,79 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
   ) {}
 
   async handleConnection(client: Socket) {
-    try {
-      const rawToken =
-        client.handshake.auth?.token ||
-        (client.handshake.headers?.authorization ? client.handshake.headers.authorization.replace('Bearer ', '') : undefined);
+    client.data.authPromise = (async () => {
+      try {
+        const authHeader = client.handshake.headers?.authorization;
+        const rawToken =
+          client.handshake.auth?.token ||
+          (authHeader ? authHeader.replace(/^Bearer\s+/i, '') : undefined) ||
+          (client.handshake.query?.token as string | undefined);
 
-      if (!rawToken) {
-        client.emit('auth:error', { message: 'Thiếu mã xác thực phiên đăng nhập' });
+        if (!rawToken) {
+          this.logger.warn(`[Socket] Connection rejected: No token provided for client ${client.id}`);
+          client.emit('auth:error', { message: 'Thiếu mã xác thực phiên đăng nhập' });
+          client.disconnect();
+          return;
+        }
+
+        const secret = this.configService.getOrThrow<string>('jwt.accessSecret');
+        const payload = await this.jwtService.verifyAsync<{
+          sub: string;
+          user_id: string;
+          email: string;
+          role: string;
+          name?: string;
+          full_name?: string;
+          avatar?: string;
+          avatar_url?: string;
+        }>(rawToken, { secret });
+
+        const userId = payload.user_id;
+        const userName = payload.full_name || payload.email.split('@')[0];
+        const userAvatar = payload.avatar_url;
+
+        const eligibility = await this.memberService.checkEligibility(userId, payload.role, userName, userAvatar);
+
+        if (!eligibility.is_eligible) {
+          this.logger.warn(`[Socket] Client ${client.id} (User: ${userId}) forbidden: ${eligibility.status}`);
+          client.emit('auth:forbidden', eligibility);
+          client.disconnect();
+          return;
+        }
+
+        const userContext: SocketUserContext = {
+          user_id: userId,
+          user_name: eligibility.member?.user_name || userName,
+          user_avatar: eligibility.member?.user_avatar || userAvatar,
+          role: eligibility.member?.role || 'MEMBER',
+          badge: eligibility.member?.badge || 'LEARNER',
+          level: eligibility.member?.level || eligibility.level || 1,
+        };
+
+        client.data.user = userContext;
+
+        if (!this.userSockets.has(userId)) {
+          this.userSockets.set(userId, new Set());
+        }
+        this.userSockets.get(userId)?.add(client.id);
+
+        await client.join('general-lounge');
+
+        this.logger.log(`[Socket] Client connected: ${client.id} (User: ${userContext.user_name} - ${userId}) - Total online: ${this.userSockets.size}`);
+
+        this.server.to('general-lounge').emit('presence:online_count', {
+          online_count: this.userSockets.size,
+        });
+
+        client.emit('auth:success', { user: userContext });
+      } catch (err: unknown) {
+        this.logger.warn(`[Socket] Auth failed for client ${client.id}: ${(err as Error)?.message || 'Invalid or expired token'}`);
+        client.emit('auth:error', { message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn' });
         client.disconnect();
-        return;
       }
+    })();
 
-      const secret = this.configService.getOrThrow<string>('jwt.accessSecret');
-      const payload = await this.jwtService.verifyAsync<{
-        sub: string;
-        user_id: string;
-        email: string;
-        role: string;
-        name?: string;
-        full_name?: string;
-        avatar?: string;
-        avatar_url?: string;
-      }>(rawToken, { secret });
-
-      const userId = payload.user_id;
-      const userName = payload.full_name || payload.email.split('@')[0];
-      const userAvatar = payload.avatar_url;
-
-      const eligibility = await this.memberService.checkEligibility(userId, payload.role, userName, userAvatar);
-
-      if (!eligibility.is_eligible) {
-        client.emit('auth:forbidden', eligibility);
-        client.disconnect();
-        return;
-      }
-
-      const userContext: SocketUserContext = {
-        user_id: userId,
-        user_name: eligibility.member?.user_name || userName,
-        user_avatar: eligibility.member?.user_avatar || userAvatar,
-        role: eligibility.member?.role || 'MEMBER',
-        badge: eligibility.member?.badge || 'LEARNER',
-        level: eligibility.member?.level || eligibility.level || 1,
-      };
-
-      client.data.user = userContext;
-
-      if (!this.userSockets.has(userId)) {
-        this.userSockets.set(userId, new Set());
-      }
-      this.userSockets.get(userId)?.add(client.id);
-
-      await client.join('general-lounge');
-
-      this.server.to('general-lounge').emit('presence:online_count', {
-        online_count: this.userSockets.size,
-      });
-    } catch {
-      client.emit('auth:error', { message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn' });
-      client.disconnect();
-    }
+    await client.data.authPromise;
   }
 
   async handleDisconnect(client: Socket) {
@@ -123,6 +136,7 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
           this.userSockets.delete(user.user_id);
         }
       }
+      this.logger.log(`[Socket] Client disconnected: ${client.id} (User: ${user.user_name} - ${user.user_id}) - Remaining online: ${this.userSockets.size}`);
       this.server.to('general-lounge').emit('presence:online_count', {
         online_count: this.userSockets.size,
       });
@@ -134,6 +148,10 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     @ConnectedSocket() client: Socket,
     @MessageBody() payload: SendMessageDto,
   ) {
+    if (!client.data?.user && client.data?.authPromise) {
+      await client.data.authPromise;
+    }
+
     const user = client.data?.user as SocketUserContext | undefined;
     if (!user) {
       client.emit('error', { message: 'Vui lòng xác thực trước khi gửi tin nhắn' });
@@ -193,6 +211,8 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     };
 
     const savedMessage = await this.chatMessageService.createMessage('general-lounge', senderContext, payload);
+
+    this.logger.log(`[Socket] Message sent by ${user.user_name} (${user.user_id}): "${payload?.content?.substring(0, 30) || 'Attachment'}"`);
 
     this.server.to('general-lounge').emit('message:new', savedMessage);
   }
