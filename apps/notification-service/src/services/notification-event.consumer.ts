@@ -430,8 +430,9 @@ export class NotificationEventConsumer implements OnModuleInit {
         content,
         content_vi: content,
         source_service: 'PROGRESS',
+        source_id: data.course_id,
         action_type: 'NAVIGATE',
-        action_url: actionUrl,
+        action_url: data.course_id ? `/course/${data.course_id}` : '/courses',
         priority,
       });
     }

@@ -100,7 +100,7 @@ export class StudyReminderScheduler {
         reminder_time: p.study_schedule?.reminder_time || timeStr,
         duration_minutes: p.study_schedule?.study_duration_minutes || 30,
         violation_count: p.chapter_lock?.violation_count || 0,
-        app_url: `${appUrl}/course/${p.course_id}`,
+        app_url: appUrl ? `${appUrl}/course/${p.course_id}` : `/course/${p.course_id}`,
       });
 
       p.study_schedule.last_step1_sent_date = todayDateStr;
@@ -193,7 +193,7 @@ export class StudyReminderScheduler {
         is_locked: shouldLock,
         locked_chapter_order: currentOrder,
         retest_required_module_id: prevModuleId,
-        app_url: `${appUrl}/course/${p.course_id}`,
+        app_url: appUrl ? `${appUrl}/course/${p.course_id}` : `/course/${p.course_id}`,
       });
 
       p.study_schedule.last_step2_sent_date = todayDateStr;
@@ -289,7 +289,7 @@ export class StudyReminderScheduler {
           is_locked: shouldLock,
           locked_chapter_order: currentOrder,
           retest_required_module_id: prevModuleId,
-          app_url: `${appUrl}/course/${p.course_id}`,
+          app_url: appUrl ? `${appUrl}/course/${p.course_id}` : `/course/${p.course_id}`,
         });
 
         await p.save();
