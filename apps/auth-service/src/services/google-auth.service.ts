@@ -47,29 +47,37 @@ export class GoogleAuthService {
     }
 
     try {
-      const res = await this.client.request<{
-        sub: string;
-        email?: string;
-        name?: string;
-        picture?: string;
-      }>({
-        url: 'https://www.googleapis.com/oauth2/v3/userinfo',
+      const response = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
         headers: {
           Authorization: `Bearer ${token}`,
         },
       });
 
-      if (!res.data || !res.data.email) {
+      if (!response.ok) {
+        throw new UnauthorizedException('Token Google không hợp lệ hoặc đã hết hạn');
+      }
+
+      const data = (await response.json()) as {
+        sub: string;
+        email?: string;
+        name?: string;
+        picture?: string;
+      };
+
+      if (!data || !data.email) {
         throw new UnauthorizedException('Token Google không hợp lệ hoặc thiếu thông tin Email');
       }
 
       return {
-        email: res.data.email.toLowerCase().trim(),
-        fullName: res.data.name ?? '',
-        avatarUrl: res.data.picture ?? '',
-        providerId: res.data.sub,
+        email: data.email.toLowerCase().trim(),
+        fullName: data.name ?? '',
+        avatarUrl: data.picture ?? '',
+        providerId: data.sub,
       };
     } catch (err: unknown) {
+      if (err instanceof UnauthorizedException) {
+        throw err;
+      }
       const msg = err instanceof Error ? err.message : 'Xác thực Google thất bại';
       throw new UnauthorizedException(`Xác thực Google thất bại: ${msg}`);
     }
