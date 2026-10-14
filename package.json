@@ -11,7 +11,7 @@
     "prebuild:all": "node scripts/patch-soft-delete.js",
     "postinstall": "node scripts/patch-soft-delete.js",
     "build": "nest build",
-    "build:all": "nest build discovery-server && nest build auth-service && nest build user-service && nest build course-service && nest build practice-service && nest build exam-service && nest build progress-service && nest build notification-service && nest build ai-service && nest build vocabulary-service && nest build media-service && nest build community-service && nest build api-gateway",
+    "build:all": "node scripts/build-all.js",
     "start:pm2": "pm2 start ecosystem.config.js",
     "db:drop": "node db/drop-all-dbs.js",
     "migrate:paths": "ts-node -r tsconfig-paths/register scripts/migrate-file-paths-to-relative.ts",
