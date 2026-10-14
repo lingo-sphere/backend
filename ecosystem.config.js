@@ -4,7 +4,7 @@ module.exports = {
   apps: [
     {
       name: 'discovery-server',
-      script: 'dist/apps/discovery-server/main.js',
+      script: 'dist/apps/discovery-server/apps/discovery-server/src/main.js',
       instances: 1,
       autorestart: true,
       max_memory_restart: '300M',
@@ -14,7 +14,7 @@ module.exports = {
     },
     {
       name: 'auth-service',
-      script: 'dist/apps/auth-service/main.js',
+      script: 'dist/apps/auth-service/apps/auth-service/src/main.js',
       instances: 1,
       autorestart: true,
       max_memory_restart: '350M',
@@ -24,7 +24,7 @@ module.exports = {
     },
     {
       name: 'user-service',
-      script: 'dist/apps/user-service/main.js',
+      script: 'dist/apps/user-service/apps/user-service/src/main.js',
       instances: 1,
       autorestart: true,
       max_memory_restart: '300M',
@@ -34,7 +34,7 @@ module.exports = {
     },
     {
       name: 'course-service',
-      script: 'dist/apps/course-service/main.js',
+      script: 'dist/apps/course-service/apps/course-service/src/main.js',
       instances: 1,
       autorestart: true,
       max_memory_restart: '300M',
@@ -44,7 +44,7 @@ module.exports = {
     },
     {
       name: 'practice-service',
-      script: 'dist/apps/practice-service/main.js',
+      script: 'dist/apps/practice-service/apps/practice-service/src/main.js',
       instances: 1,
       autorestart: true,
       max_memory_restart: '300M',
@@ -54,7 +54,7 @@ module.exports = {
     },
     {
       name: 'exam-service',
-      script: 'dist/apps/exam-service/main.js',
+      script: 'dist/apps/exam-service/apps/exam-service/src/main.js',
       instances: 1,
       autorestart: true,
       max_memory_restart: '300M',
@@ -64,7 +64,7 @@ module.exports = {
     },
     {
       name: 'progress-service',
-      script: 'dist/apps/progress-service/main.js',
+      script: 'dist/apps/progress-service/apps/progress-service/src/main.js',
       instances: 1,
       autorestart: true,
       max_memory_restart: '300M',
@@ -74,7 +74,7 @@ module.exports = {
     },
     {
       name: 'notification-service',
-      script: 'dist/apps/notification-service/main.js',
+      script: 'dist/apps/notification-service/apps/notification-service/src/main.js',
       instances: 1,
       autorestart: true,
       max_memory_restart: '300M',
@@ -84,7 +84,7 @@ module.exports = {
     },
     {
       name: 'ai-service',
-      script: 'dist/apps/ai-service/main.js',
+      script: 'dist/apps/ai-service/apps/ai-service/src/main.js',
       instances: 1,
       autorestart: true,
       max_memory_restart: '350M',
@@ -94,7 +94,7 @@ module.exports = {
     },
     {
       name: 'vocabulary-service',
-      script: 'dist/apps/vocabulary-service/main.js',
+      script: 'dist/apps/vocabulary-service/apps/vocabulary-service/src/main.js',
       instances: 1,
       autorestart: true,
       max_memory_restart: '300M',
@@ -104,7 +104,7 @@ module.exports = {
     },
     {
       name: 'media-service',
-      script: 'dist/apps/media-service/main.js',
+      script: 'dist/apps/media-service/apps/media-service/src/main.js',
       instances: 1,
       autorestart: true,
       max_memory_restart: '350M',
@@ -114,7 +114,7 @@ module.exports = {
     },
     {
       name: 'community-service',
-      script: 'dist/apps/community-service/main.js',
+      script: 'dist/apps/community-service/apps/community-service/src/main.js',
       instances: 1,
       autorestart: true,
       max_memory_restart: '350M',
@@ -124,7 +124,7 @@ module.exports = {
     },
     {
       name: 'api-gateway',
-      script: 'dist/apps/api-gateway/main.js',
+      script: 'dist/apps/api-gateway/apps/api-gateway/src/main.js',
       instances: 1,
       autorestart: true,
       max_memory_restart: '400M',

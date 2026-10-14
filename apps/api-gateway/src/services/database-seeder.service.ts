@@ -78,32 +78,37 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
         );
       }
 
+      const isProduction = process.env.NODE_ENV === 'production';
       if (accountCount === 0) {
-        this.logger.log('📦 Nạp Auth Accounts...');
-        for (const acc of INIT_ACCOUNTS) {
-          const hash = await bcrypt.hash(acc.password_plain, 10);
-          await authConn.collection('auth_accounts').insertOne({
-            user_id: acc.user_id,
-            email: acc.email.toLowerCase(),
-            password_hash: hash,
-            role: acc.role,
-            full_name: acc.full_name,
-            phone_number: acc.phone_number,
-            provider: 'LOCAL',
-            status: 'ACTIVE',
-            is_verified: acc.is_verified,
-            created_at: new Date(),
-            updated_at: new Date(),
-          });
+        if (isProduction) {
+          this.logger.warn('⚠️ [DatabaseSeeder] Bỏ qua nạp Auth Accounts mẫu do đang chạy trên môi trường PRODUCTION.');
+        } else {
+          this.logger.log('📦 Nạp Auth Accounts...');
+          for (const acc of INIT_ACCOUNTS) {
+            const hash = await bcrypt.hash(acc.password_plain, 10);
+            await authConn.collection('auth_accounts').insertOne({
+              user_id: acc.user_id,
+              email: acc.email.toLowerCase(),
+              password_hash: hash,
+              role: acc.role,
+              full_name: acc.full_name,
+              phone_number: acc.phone_number,
+              provider: 'LOCAL',
+              status: 'ACTIVE',
+              is_verified: acc.is_verified,
+              created_at: new Date(),
+              updated_at: new Date(),
+            });
+          }
         }
       }
 
-      if (profileCount === 0) {
+      if (profileCount === 0 && !isProduction) {
         this.logger.log('📦 Nạp User Profiles...');
         await userConn.collection('user_profiles').insertMany(INIT_USER_PROFILES);
       }
 
-      if (gamifyCount === 0) {
+      if (gamifyCount === 0 && !isProduction) {
         this.logger.log('📦 Nạp Gamifications...');
         await userConn.collection('gamifications').insertMany(INIT_GAMIFICATIONS);
       }

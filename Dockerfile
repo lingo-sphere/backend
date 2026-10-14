@@ -5,11 +5,13 @@ WORKDIR /app
 
 RUN apk add --no-cache python3 make g++
 
-COPY package*.json ./
-RUN npm ci
+COPY package.json package-lock.json .npmrc ./
+COPY scripts/patch-soft-delete.js ./scripts/patch-soft-delete.js
+RUN --mount=type=cache,target=/root/.npm npm ci --legacy-peer-deps
 
 COPY . .
 RUN npm run build:all
+RUN npm prune --omit=dev --legacy-peer-deps
 
 FROM node:20-alpine AS runner
 
@@ -17,13 +19,11 @@ WORKDIR /app
 
 RUN npm install -g pm2
 
-COPY package*.json ./
-RUN npm ci --omit=dev
-
+COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/ecosystem.config.js ./ecosystem.config.js
 COPY --from=builder /app/apps/api-gateway/views ./apps/api-gateway/views
-COPY --from=builder /app/libs/common/assets ./libs/common/assets
 
 EXPOSE 8080
 

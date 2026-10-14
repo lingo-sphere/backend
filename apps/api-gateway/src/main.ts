@@ -28,6 +28,17 @@ async function bootstrap() {
   app.use(json({ limit: '50mb' }));
   app.use(urlencoded({ limit: '50mb', extended: true }));
   app.use(cookieParser());
+  app.disable('x-powered-by');
+
+  app.use((_req: unknown, res: { removeHeader: (name: string) => void; setHeader: (name: string, value: string) => void }, next: () => void) => {
+    res.removeHeader('X-Powered-By');
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
 
   const corsOrigins = config.getOrThrow<string[]>('gateway.corsOrigins');
 
@@ -70,21 +81,26 @@ async function bootstrap() {
   const betterStack = app.get(BetterStackService);
   app.useGlobalFilters(new AllExceptionsFilter(betterStack));
 
-  const swaggerConfig = new DocumentBuilder()
-    .setTitle('LingoSphere Microservices API Gateway')
-    .setDescription('Tài liệu API hệ thống LingoSphere Backend Microservices')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
+  const isProduction = process.env.NODE_ENV === 'production';
+  if (!isProduction) {
+    const swaggerConfig = new DocumentBuilder()
+      .setTitle('LingoSphere Microservices API Gateway')
+      .setDescription('Tài liệu API hệ thống LingoSphere Backend Microservices')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
 
-  const document = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('api/docs', app, document);
+    const document = SwaggerModule.createDocument(app, swaggerConfig);
+    SwaggerModule.setup('api/docs', app, document);
+  }
 
   const port = config.getOrThrow<number>('gateway.port');
   const host = config.getOrThrow<string>('gateway.host');
   await app.listen(port, host);
   const logger = new Logger('Bootstrap');
   logger.log(`🚀 API Gateway running on http://${host}:${port}`);
-  logger.log(`📖 Swagger API Docs available at http://${host}:${port}/api/docs`);
+  if (!isProduction) {
+    logger.log(`📖 Swagger API Docs available at http://${host}:${port}/api/docs`);
+  }
 }
 bootstrap();

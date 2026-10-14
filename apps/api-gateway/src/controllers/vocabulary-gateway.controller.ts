@@ -535,7 +535,6 @@ export class VocabularyGatewayController {
     );
   }
 
-  @Public()
   @ResponseMessage('Tự động sinh audio TTS và lưu vào từ vựng thành công')
   @Post('audio/auto-generate')
   async autoGenerateVocabularyAudio(

@@ -257,13 +257,13 @@ export class CourseServiceController {
   }
 
   @Put(':id')
-  async updateCourse(@Param('id') id: string, @Body() dto: UpdateCourseDto) {
-    return this.courseServiceService.updateCourse(id, dto);
+  async updateCourse(@Param('id') id: string, @Body() dto: UpdateCourseDto, @User() user?: IUser) {
+    return this.courseServiceService.updateCourse(id, dto, user);
   }
 
   @Delete(':id')
-  async deleteCourse(@Param('id') id: string) {
-    return this.courseServiceService.deleteCourse(id);
+  async deleteCourse(@Param('id') id: string, @User() user?: IUser) {
+    return this.courseServiceService.deleteCourse(id, user);
   }
 
   @Post(':courseId/modules')

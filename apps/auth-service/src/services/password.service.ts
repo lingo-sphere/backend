@@ -1,7 +1,4 @@
-/**
- * @file password.service.ts
- * @description Service xử lý đổi mật khẩu, quên mật khẩu và đặt lại mật khẩu người dùng
- */
+// Service xử lý đổi mật khẩu, quên mật khẩu và đặt lại mật khẩu người dùng.
 
 import { BadRequestException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -76,7 +73,10 @@ export class PasswordService {
     });
 
     if (!account) {
-      throw new NotFoundException(`Email [${email}] chưa được đăng ký trong hệ thống. Vui lòng đăng ký tài khoản trước!`);
+      return {
+        message: `Nếu email [${normalizedEmail}] tồn tại trong hệ thống, mã OTP xác thực sẽ được gửi tới hộp thư của bạn.`,
+        email: normalizedEmail,
+      };
     }
 
     const otp = Math.floor(100000 + Math.random() * 900000).toString();
@@ -96,7 +96,7 @@ export class PasswordService {
     ]);
 
     return {
-      message: `Mã OTP xác thực đã được gửi tới email ${normalizedEmail}. Mã có hiệu lực trong 5 phút.`,
+      message: `Nếu email [${normalizedEmail}] tồn tại trong hệ thống, mã OTP xác thực sẽ được gửi tới hộp thư của bạn.`,
       email: normalizedEmail,
     };
   }
@@ -122,8 +122,18 @@ export class PasswordService {
       throw new UnauthorizedException('Mã OTP đã hết hạn hoặc bạn chưa yêu cầu mã mới. Vui lòng gọi POST /auth/forgot-password để lấy mã!');
     }
 
+    const attemptKey = `forgot_pwd_attempts:${normalizedEmail}`;
     if (cachedOtp.toString() !== otp.trim()) {
-      throw new UnauthorizedException('Mã OTP không chính xác. Vui lòng kiểm tra lại mã 6 số trong email của bạn!');
+      const attempts = ((await this.redisService.get<number>(attemptKey)) || 0) + 1;
+      await this.redisService.set(attemptKey, attempts, 300);
+      if (attempts >= 5) {
+        await Promise.all([
+          this.redisService.del(`forgot_pwd:${normalizedEmail}`),
+          this.redisService.del(attemptKey),
+        ]);
+        throw new UnauthorizedException('Bạn đã nhập sai mã OTP quá 5 lần. Mã OTP đã bị hủy để đảm bảo an toàn. Vui lòng yêu cầu mã mới.');
+      }
+      throw new UnauthorizedException(`Mã OTP không chính xác. Bạn còn ${5 - attempts} lần thử.`);
     }
 
     const passwordHash = await bcrypt.hash(new_password, 10);
@@ -132,6 +142,7 @@ export class PasswordService {
 
     await Promise.all([
       this.redisService.del(`forgot_pwd:${normalizedEmail}`),
+      this.redisService.del(attemptKey),
       this.authRefreshTokenModel.deleteMany({ account_id: account._id }),
       this.auditService.logAudit(account._id.toString(), AuthAuditAction.PASSWORD_RESET_SUCCESS, ipAddress, userAgent),
     ]);

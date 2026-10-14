@@ -73,12 +73,12 @@ export class CourseServiceService {
     return this.courseService.getCourseCurriculumWithUser(courseId, sanitizeQuery, user);
   }
 
-  updateCourse(id: string, dto: UpdateCourseDto) {
-    return this.courseService.updateCourse(id, dto);
+  updateCourse(id: string, dto: UpdateCourseDto, user?: IUser) {
+    return this.courseService.updateCourse(id, dto, user);
   }
 
-  deleteCourse(id: string) {
-    return this.courseService.deleteCourse(id);
+  deleteCourse(id: string, user?: IUser) {
+    return this.courseService.deleteCourse(id, user);
   }
 
   createModule(courseId: string, dto: CreateModuleDto) {

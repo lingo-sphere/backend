@@ -86,12 +86,13 @@ export class ApiGatewayService {
     ]));
 
     const microservicesStatus: Record<string, MicroserviceStatusItem> = {};
+    const isProduction = process.env.NODE_ENV === 'production';
     for (const serviceName of allExpectedServices) {
       const instances = (registeredServices[serviceName]) as unknown[];
       microservicesStatus[serviceName] = {
         status: instances && instances.length > 0 ? 'UP' : 'OFFLINE',
         instances: instances ? instances.length : 0,
-        details: instances || [],
+        details: isProduction ? [] : (instances || []),
       };
     }
 

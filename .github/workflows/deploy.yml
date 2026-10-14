@@ -1,4 +1,4 @@
-# Quy trình CI/CD tự động build Docker image và triển khai lên VPS khi có code mới trên nhánh main.
+# Quy trình CI/CD tự động build Docker image và triển khai an toàn lên VPS.
 name: Deploy Backend to VPS
 
 on:
@@ -68,4 +68,7 @@ jobs:
             cd /var/www/backend
             docker compose pull backend
             docker compose up -d --no-deps backend
+            echo "Waiting for services to initialize..."
+            sleep 15
+            docker exec lingo_backend pm2 status || (echo "Container processes unhealthy!" && exit 1)
             docker system prune -f

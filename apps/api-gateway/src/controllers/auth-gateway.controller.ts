@@ -1,7 +1,4 @@
-/**
- * @file auth-gateway.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ auth-gateway
- */
+// Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ auth-gateway.
 
 import { Body, Controller, ForbiddenException, Get, Headers, MessageEvent, Param, Post, Req, Res, Sse, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -10,7 +7,7 @@ import { IncomingHttpHeaders } from 'http';
 import { Observable } from 'rxjs';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { SessionStreamService } from '@apps/api-gateway/src/services/session-stream.service';
-import { Public, ResponseMessage, Roles, User, IUser, UserRole } from '@libs/common/src';
+import { Public, RateLimit, ResponseMessage, Roles, User, IUser, UserRole } from '@libs/common/src';
 import { ConfigService } from '@nestjs/config';
 
 interface AuthUser {
@@ -66,6 +63,7 @@ export class AuthGatewayController {
   }
 
   @Public()
+  @RateLimit({ points: 5, duration: 60, message: 'Bạn thao tác đăng ký quá nhiều lần. Vui lòng thử lại sau 1 phút.' })
   @ResponseMessage('Mã xác thực đã được gửi tới email của bạn')
   @Post('register')
   async register(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -73,6 +71,7 @@ export class AuthGatewayController {
   }
 
   @Public()
+  @RateLimit({ points: 10, duration: 60, message: 'Bạn nhập mã xác thực quá nhiều lần. Vui lòng thử lại sau 1 phút.' })
   @ResponseMessage('Xác thực email và kích hoạt tài khoản thành công')
   @Post('verify-email-otp')
   async verifyEmailOtp(
@@ -109,6 +108,7 @@ export class AuthGatewayController {
   }
 
   @Public()
+  @RateLimit({ points: 3, duration: 60, message: 'Vui lòng chờ 1 phút trước khi yêu cầu gửi lại mã OTP.' })
   @ResponseMessage('Gửi lại mã xác thực thành công')
   @Post('resend-verification-otp')
   async resendVerificationOtp(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -116,6 +116,7 @@ export class AuthGatewayController {
   }
 
   @Public()
+  @RateLimit({ points: 10, duration: 60, message: 'Bạn đã đăng nhập quá nhiều lần. Vui lòng thử lại sau 1 phút.' })
   @ResponseMessage('Đăng nhập thành công')
   @Post('login')
   async login(
@@ -194,6 +195,7 @@ export class AuthGatewayController {
   }
 
   @Public()
+  @RateLimit({ points: 3, duration: 300, message: 'Bạn đã gửi yêu cầu quá nhiều lần. Vui lòng thử lại sau 5 phút.' })
   @ResponseMessage('Gửi yêu cầu đặt lại mật khẩu thành công')
   @Post('forgot-password')
   async forgotPassword(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -201,6 +203,7 @@ export class AuthGatewayController {
   }
 
   @Public()
+  @RateLimit({ points: 5, duration: 60, message: 'Bạn thao tác đặt lại mật khẩu quá nhanh. Vui lòng thử lại sau 1 phút.' })
   @ResponseMessage('Đặt lại mật khẩu thành công')
   @Post('reset-password')
   async resetPassword(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
