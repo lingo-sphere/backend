@@ -8,6 +8,8 @@
   "scripts": {
     "dev": "concurrently \"nest start discovery-server --watch\" \"nest start auth-service --watch\" \"nest start user-service --watch\" \"nest start course-service --watch\" \"nest start practice-service --watch\" \"nest start exam-service --watch\" \"nest start progress-service --watch\" \"nest start notification-service --watch\" \"nest start ai-service --watch\" \"nest start vocabulary-service --watch\" \"nest start media-service --watch\" \"nest start community-service --watch\" \"nest start api-gateway --watch\"",
     "build": "nest build",
+    "build:all": "nest build discovery-server && nest build auth-service && nest build user-service && nest build course-service && nest build practice-service && nest build exam-service && nest build progress-service && nest build notification-service && nest build ai-service && nest build vocabulary-service && nest build media-service && nest build community-service && nest build api-gateway",
+    "start:pm2": "pm2 start ecosystem.config.js",
     "db:drop": "node db/drop-all-dbs.js",
     "migrate:paths": "ts-node -r tsconfig-paths/register scripts/migrate-file-paths-to-relative.ts",
     "seed:ipa": "node -e \"require('./db/seeds/ipa.seed').seedIpaSymbols(process.env.MONGODB_URI_VOCABULARY, console)\"",
