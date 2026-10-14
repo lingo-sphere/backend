@@ -5,12 +5,12 @@ WORKDIR /app
 
 RUN apk add --no-cache python3 make g++
 
-COPY package*.json ./
-RUN npm ci
+COPY package.json .npmrc ./
+RUN npm install --legacy-peer-deps
 
 COPY . .
 RUN npm run build:all
-RUN npm prune --omit=dev
+RUN npm prune --omit=dev --legacy-peer-deps
 
 FROM node:20-alpine AS runner
 

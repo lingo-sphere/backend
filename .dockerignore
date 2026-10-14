@@ -1,0 +1,6 @@
+# Danh sách các thư mục và tập tin bỏ qua khi đóng gói Docker.
+node_modules
+dist
+.git
+.github
+.env
