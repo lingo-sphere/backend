@@ -23,7 +23,6 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/ecosystem.config.js ./ecosystem.config.js
 COPY --from=builder /app/apps/api-gateway/views ./apps/api-gateway/views
-COPY --from=builder /app/libs/common/assets ./libs/common/assets
 
 EXPOSE 8080
 
