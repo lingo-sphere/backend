@@ -13,6 +13,10 @@
       ],
       "@apps/media-service/*": [
         "apps/media-service/*"
+      ],
+      "soft-delete-plugin-mongoose": [
+        "node_modules/soft-delete-plugin-mongoose/dist/src/index",
+        "node_modules/soft-delete-plugin-mongoose/dist/index"
       ]
     }
   },
