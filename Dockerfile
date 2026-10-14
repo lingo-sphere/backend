@@ -6,6 +6,7 @@ WORKDIR /app
 RUN apk add --no-cache python3 make g++
 
 COPY package.json .npmrc ./
+COPY scripts/patch-soft-delete.js ./scripts/patch-soft-delete.js
 RUN npm install --legacy-peer-deps
 
 COPY . .
