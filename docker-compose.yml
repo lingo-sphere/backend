@@ -1,15 +1,27 @@
+# Cấu hình Docker Compose triển khai Backend Microservices và Whisper AI Service.
 services:
-  # Máy chủ Whisper.cpp (Speech-to-Text siêu nhẹ trên CPU cho Chấm Điểm Nói)
+  backend:
+    image: ghcr.io/lingo-sphere/backend:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: lingo_backend
+    restart: always
+    env_file:
+      - .env
+    ports:
+      - "8080:8080"
+
   whisper:
     build:
       context: .
       dockerfile: Dockerfile.whisper
     container_name: lingo_whisper
+    restart: always
     ports:
       - "8081:8080"
     volumes:
       - whisper_data:/models
-    restart: always
 
 volumes:
   whisper_data:
