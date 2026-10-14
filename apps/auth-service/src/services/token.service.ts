@@ -1,8 +1,6 @@
-/**
- * @file token.service.ts
- * @description Service quản lý khởi tạo, xác thực, làm mới và thu hồi JWT tokens và phiên đăng nhập
- */
+// Service quản lý khởi tạo, xác thực, làm mới và thu hồi JWT tokens và phiên đăng nhập.
 
+import * as crypto from 'crypto';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
@@ -94,13 +92,17 @@ export class TokenService {
     };
   }
 
+  private hashToken(token: string): string {
+    return crypto.createHash('sha256').update(token).digest('hex');
+  }
+
   async saveRefreshToken(accountId: string, token: string, ipAddress?: string): Promise<void> {
     const decoded = this.jwtService.decode<{ exp?: number }>(token);
     const expiresAt = decoded?.exp ? new Date(decoded.exp * 1000) : new Date(Date.now() + 7 * 24 * 3600 * 1000);
 
     await this.authRefreshTokenModel.create({
       account_id: accountId,
-      token_hash: token,
+      token_hash: this.hashToken(token),
       expires_at: expiresAt,
       created_by_ip: ipAddress,
     });
@@ -131,10 +133,18 @@ export class TokenService {
       }
     }
 
-    const storedToken = await this.authRefreshTokenModel.findOne({
+    const hashedToken = this.hashToken(refresh_token);
+    let storedToken = await this.authRefreshTokenModel.findOne({
       account_id: payload.sub,
-      token_hash: refresh_token,
+      token_hash: hashedToken,
     });
+
+    if (!storedToken) {
+      storedToken = await this.authRefreshTokenModel.findOne({
+        account_id: payload.sub,
+        token_hash: refresh_token,
+      });
+    }
 
     if (!storedToken) {
       throw new UnauthorizedException('Refresh token không tồn tại');

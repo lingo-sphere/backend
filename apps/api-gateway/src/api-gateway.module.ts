@@ -34,6 +34,7 @@ import {
   JwtAuthGuard,
   JwtStrategy,
   RabbitMQModule,
+  RateLimitGuard,
   RedisModule,
   RolesGuard,
 } from '@libs/common/src';
@@ -91,6 +92,10 @@ import {
     {
       provide: APP_GUARD,
       useClass: RolesGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RateLimitGuard,
     },
     {
       provide: DiscoveryClientService,
