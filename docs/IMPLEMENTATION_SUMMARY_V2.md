@@ -4,7 +4,7 @@
 
 ### ✅ Phase 1: Critical Fixes
 
-| Task                                             | Status  | Files                                                                   |
+|  Task                                             | Status  | Files                                                                   |
 | ------------------------------------------------ | ------- | ----------------------------------------------------------------------- |
 | Remove duplicate SpacedRepetitionSchedule schema | ✅ Done | Deleted `modules/mistakes/schemas/spaced-repetition-schedule.schema.ts` |
 | Remove duplicate UserMistake schema              | ✅ Done | Deleted `modules/core/schemas/user-mistake.schema.ts`                   |
