@@ -50,6 +50,8 @@ export const AUTH_SERVICE_CONFIG = () => ({
   google: {
     clientId: process.env.GOOGLE_CLIENT_ID,
     clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+    iosClientId: process.env.GOOGLE_IOS_CLIENT_ID,
+    androidClientId: process.env.GOOGLE_ANDROID_CLIENT_ID,
   },
 });
 
@@ -168,6 +170,25 @@ export const EXAM_SERVICE_CONFIG = () => ({
   rabbitmq: {
     url: process.env.RABBITMQ_URL,
   },
+  gemini: {
+    apiKey: process.env.GEMINI_API_KEY,
+    model: process.env.GEMINI_MODEL,
+  },
+  r2: {
+    accountId: process.env.R2_ACCOUNT_ID,
+    accessKeyId: process.env.R2_ACCESS_KEY_ID,
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
+    bucketName: process.env.R2_BUCKET_NAME,
+    publicUrl: process.env.R2_PUBLIC_URL,
+  },
+  ai: {
+    host: process.env.AI_SERVICE_HOST,
+    port: parseInt(process.env.AI_SERVICE_PORT, 10),
+  },
+  media: {
+    host: process.env.MEDIA_SERVICE_HOST,
+    port: parseInt(process.env.MEDIA_SERVICE_PORT, 10),
+  },
   discovery: {
     url: process.env.DISCOVERY_URL,
     ttl: parseInt(process.env.DISCOVERY_TTL, 10),
@@ -175,6 +196,7 @@ export const EXAM_SERVICE_CONFIG = () => ({
 });
 
 export const PROGRESS_SERVICE_CONFIG = () => ({
+  frontendUrl: process.env.FRONTEND_URL,
   course: {
     host: process.env.COURSE_SERVICE_HOST,
     port: parseInt(process.env.COURSE_SERVICE_PORT, 10),
@@ -426,6 +448,10 @@ export const API_GATEWAY_CONFIG = () => ({
     practiceUri: process.env.MONGODB_URI_PRACTICE,
   },
   r2: {
+    accountId: process.env.R2_ACCOUNT_ID,
+    accessKeyId: process.env.R2_ACCESS_KEY_ID,
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
+    bucketName: process.env.R2_BUCKET_NAME,
     publicUrl: process.env.R2_PUBLIC_URL,
   },
 });

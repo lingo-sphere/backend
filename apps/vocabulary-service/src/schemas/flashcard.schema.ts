@@ -18,7 +18,7 @@ export class Flashcard {
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'FlashcardDeck', index: true })
   deck_id: string;
 
-  @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'LexicalItem', index: true })
+  @Prop({ required: false, type: String, ref: 'Vocabulary', index: true })
   lexical_item_id: string;
 
   @Prop({ default: 0 })

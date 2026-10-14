@@ -16,6 +16,7 @@ import { CreateLessonQuestionDto } from '@apps/course-service/src/dto/question/c
 import { UpdateLessonQuestionDto } from '@apps/course-service/src/dto/question/update-lesson-question.dto';
 import { SubmitLessonQuizDto } from '@apps/course-service/src/dto/question/submit-lesson-quiz.dto';
 import { DiscoveryClientService } from '@libs/config/src';
+import { IUser } from '@libs/common/src';
 
 @Injectable()
 export class CourseServiceService {
@@ -56,16 +57,20 @@ export class CourseServiceService {
     return this.courseService.updateCourseApprovalStatus(courseId, status, rejectionReason);
   }
 
-  getCourseById(id: string, sanitize = true) {
-    return this.courseService.getCourseById(id, sanitize);
+  getBestsellers(category?: string) {
+    return this.courseService.getBestsellers(category);
+  }
+
+  getCourseById(id: string, sanitizeQuery?: string, user?: IUser) {
+    return this.courseService.getCourseById(id, sanitizeQuery, user);
   }
 
   getCourseEnrollments(courseId: string) {
     return this.courseService.getCourseEnrollments(courseId);
   }
 
-  getCourseCurriculum(courseId: string, sanitize = true) {
-    return this.courseService.getCourseCurriculum(courseId, sanitize);
+  getCourseCurriculum(courseId: string, sanitizeQuery?: string, user?: IUser) {
+    return this.courseService.getCourseCurriculumWithUser(courseId, sanitizeQuery, user);
   }
 
   updateCourse(id: string, dto: UpdateCourseDto) {
@@ -185,6 +190,10 @@ export class CourseServiceService {
     return this.courseService.getCourseNotes(courseId, userId, lessonId, role);
   }
 
+  getMyCourseNotes(userId: string) {
+    return this.courseService.getMyCourseNotes(userId);
+  }
+
   deleteCourseNote(noteId: string, userId: string) {
     return this.courseService.deleteCourseNote(noteId, userId);
   }
@@ -219,29 +228,6 @@ export class CourseServiceService {
 
   getEnrollmentStatus(userId: string, courseId: string, role?: string) {
     return this.courseService.getEnrollmentStatus(userId, courseId, role);
-  }
-  createRoadmap(dto: any) {
-    return this.courseService.createRoadmap(dto);
-  }
-
-  getAllRoadmaps(query?: any) {
-    return this.courseService.getAllRoadmaps(query);
-  }
-
-  getRoadmapById(id: string) {
-    return this.courseService.getRoadmapById(id);
-  }
-
-  updateRoadmap(id: string, dto: any) {
-    return this.courseService.updateRoadmap(id, dto);
-  }
-
-  deleteRoadmap(id: string) {
-    return this.courseService.deleteRoadmap(id);
-  }
-
-  getRecommendedRoadmap(query: any) {
-    return this.courseService.getRecommendedRoadmap(query);
   }
 
   resetUserData(userId: string) {

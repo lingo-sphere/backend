@@ -1,6 +1,6 @@
 // Service quản lý danh mục đề thi TOEIC, cấu trúc đề thi và phân giải mã đề thi kiểm tra đầu vào
 
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { ExamType, ToeicExam, ToeicExamModel } from '@apps/exam-service/src/schemas/toeic-exam.schema';
@@ -9,16 +9,20 @@ import { ToeicExamQuestion, ToeicExamQuestionModel } from '@apps/exam-service/sr
 import { AttemptStatus, ExamAttempt, ExamAttemptModel } from '@apps/exam-service/src/schemas/exam-attempt.schema';
 import { CreateToeicExamDto } from '@apps/exam-service/src/dto/exam/create-toeic-exam.dto';
 import { UpdateToeicExamDto } from '@apps/exam-service/src/dto/exam/update-toeic-exam.dto';
-import { RedisService } from '@libs/common/src';
+import { normalizeQuestionsArray, normalizeToRelativePath, RedisService } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 
 @Injectable()
 export class ExamService {
+  private readonly logger = new Logger(ExamService.name);
+
   constructor(
     @InjectModel(ToeicExam.name) private readonly examModel: ToeicExamModel,
     @InjectModel(ToeicPart.name) private readonly partModel: ToeicPartModel,
     @InjectModel(ToeicExamQuestion.name) private readonly examQuestionModel: ToeicExamQuestionModel,
     @InjectModel(ExamAttempt.name) private readonly attemptModel: ExamAttemptModel,
     private readonly redisService: RedisService,
+    private readonly discoveryClientService: DiscoveryClientService,
   ) {}
 
   async createExam(dto: CreateToeicExamDto) {
@@ -48,14 +52,24 @@ export class ExamService {
       ? dto.questions.length
       : (dto.total_questions || 30);
 
-    const examType = dto.exam_type || dto.type || (dto.is_system_placement ? ExamType.DIAGNOSTIC_TEST : ExamType.FULL_TEST);
+    const examType =
+      dto.exam_type ||
+      dto.type ||
+      (dto.is_system_placement ? ExamType.DIAGNOSTIC_TEST : ExamType.FULL_TEST);
+
+    const sanitizedQuestions = Array.isArray(dto.questions)
+      ? normalizeQuestionsArray(dto.questions as Array<Record<string, unknown>>)
+      : undefined;
 
     return this.examModel.create({
       ...dto,
+      thumbnail_url: dto.thumbnail_url ? normalizeToRelativePath(dto.thumbnail_url) : undefined,
+      audio_url: dto.audio_url ? normalizeToRelativePath(dto.audio_url) : undefined,
       exam_type: examType,
       code,
       total_questions: totalQuestions,
       is_published: isPublished,
+      ...(sanitizedQuestions ? { questions: sanitizedQuestions } : {}),
     });
   }
 
@@ -73,10 +87,24 @@ export class ExamService {
     if (examType) filter.exam_type = examType;
     if (releaseYear) filter.release_year = Number(releaseYear);
     if (isOfficial !== undefined) filter.is_official = String(isOfficial) === 'true';
-    if (isSystemPlacement !== undefined) filter.is_system_placement = String(isSystemPlacement) === 'true';
+    if (isSystemPlacement !== undefined) {
+      if (String(isSystemPlacement) === 'true') {
+        filter.$or = [
+          { is_system_placement: true },
+          { exam_type: ExamType.DIAGNOSTIC_TEST },
+          { placement_type: { $in: ['2SKILLS', '4SKILLS'] } },
+          { code: { $regex: 'placement', $options: 'i' } },
+        ];
+      } else {
+        filter.is_system_placement = { $ne: true };
+        filter.exam_type = { $ne: ExamType.DIAGNOSTIC_TEST };
+        filter.code = { $not: { $regex: 'placement', $options: 'i' } };
+        filter.title = { $not: { $regex: 'đầu vào', $options: 'i' } };
+      }
+    }
     if (skillsEnabled) filter.skills_enabled = skillsEnabled;
     if (isPublished === 'true') {
-      filter.is_published = true;
+      filter.is_published = { $ne: false };
     } else if (isPublished === 'false') {
       filter.is_published = false;
     }
@@ -157,7 +185,20 @@ export class ExamService {
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${id}`);
     }
-    return exam;
+    const rawExam = typeof (exam as { toObject?: () => Record<string, unknown> }).toObject === 'function'
+      ? (exam as { toObject: () => Record<string, unknown> }).toObject()
+      : { ...exam };
+
+    if (Array.isArray(rawExam.questions)) {
+      rawExam.questions = rawExam.questions.map((rawQ: unknown) => {
+        const q = (rawQ && typeof (rawQ as { toObject?: () => Record<string, unknown> }).toObject === 'function')
+          ? (rawQ as { toObject: () => Record<string, unknown> }).toObject()
+          : (rawQ as Record<string, unknown>);
+        const { correct_option, correct_answer, explanation, explanation_en, explanation_vi, ...safeQ } = q || {};
+        return safeQ;
+      });
+    }
+    return rawExam;
   }
 
   async updateExam(id: string, dto: UpdateToeicExamDto) {
@@ -167,8 +208,15 @@ export class ExamService {
     }
 
     const updatePayload: Record<string, unknown> = { ...dto };
+    if (dto.thumbnail_url !== undefined) {
+      updatePayload.thumbnail_url = normalizeToRelativePath(dto.thumbnail_url) || undefined;
+    }
+    if (dto.audio_url !== undefined) {
+      updatePayload.audio_url = normalizeToRelativePath(dto.audio_url) || undefined;
+    }
     if (dto.questions && Array.isArray(dto.questions)) {
       updatePayload.total_questions = dto.questions.length;
+      updatePayload.questions = normalizeQuestionsArray(dto.questions as Array<Record<string, unknown>>);
     }
 
     if (dto.is_published === true) {
@@ -208,11 +256,67 @@ export class ExamService {
     if (!current) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${id}`);
     }
+
+    const realExamId = String(current._id);
+    const mediaUrls = new Set<string>();
+
+    if (current.audio_url) {
+      mediaUrls.add(current.audio_url);
+    }
+    if (current.thumbnail_url) {
+      mediaUrls.add(current.thumbnail_url);
+    }
+
+    if (Array.isArray(current.questions)) {
+      for (const q of current.questions) {
+        if (q && typeof q === 'object') {
+          const rawQ = q as Record<string, unknown>;
+          if (typeof rawQ.media_url === 'string') mediaUrls.add(rawQ.media_url);
+          if (typeof rawQ.audio_url === 'string') mediaUrls.add(rawQ.audio_url);
+          if (typeof rawQ.image_url === 'string') mediaUrls.add(rawQ.image_url);
+        }
+      }
+    }
+
+    const linkedExamQuestions = await this.examQuestionModel
+      .find({ $or: [{ exam_id: realExamId }, { exam_id: id }] })
+      .populate('question_id')
+      .exec();
+
+    for (const eq of linkedExamQuestions) {
+      const populated = (eq as { question_id?: unknown }).question_id;
+      if (populated && typeof populated === 'object') {
+        const q = populated as Record<string, unknown>;
+        if (typeof q.audio_url === 'string') mediaUrls.add(q.audio_url);
+        if (typeof q.media_url === 'string') mediaUrls.add(q.media_url);
+        if (typeof q.image_url === 'string') mediaUrls.add(q.image_url);
+        if (typeof q.audio_media_id === 'string') mediaUrls.add(q.audio_media_id);
+        if (typeof q.image_media_id === 'string') mediaUrls.add(q.image_media_id);
+      }
+    }
+
+    const cleanUrls = Array.from(mediaUrls).filter((u): u is string => Boolean(u && typeof u === 'string'));
+    if (cleanUrls.length > 0) {
+      try {
+        await this.discoveryClientService.callService('media', '/cleanup-temp', {
+          method: 'POST',
+          body: { file_urls: cleanUrls },
+        });
+        this.logger.log(`[Exam Delete] Đã yêu cầu media-service xóa ${cleanUrls.length} file media R2 cho đề thi ID: ${realExamId}`);
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`[Exam Delete] Không thể xóa file media Cloudflare R2 cho đề thi ${id}: ${msg}`);
+      }
+    }
+
+    await this.examQuestionModel.deleteMany({ $or: [{ exam_id: realExamId }, { exam_id: id }] });
     await this.examModel.findByIdAndDelete(current._id);
+
     await this.redisService.del(`exam:structure:sanitized:${id}`);
     await this.redisService.del(`exam:structure:full:${id}`);
     await this.redisService.del(`exam:structure:sanitized:${String(current._id)}`);
     await this.redisService.del(`exam:structure:full:${String(current._id)}`);
+
     return { message: 'Đã xóa đề thi thành công' };
   }
 
@@ -253,7 +357,7 @@ export class ExamService {
           if (sanitize && eq.question_id) {
             const rawQ = eq.question_id as unknown as { toObject?: () => Record<string, unknown> };
             const qObj = rawQ && typeof rawQ.toObject === 'function' ? rawQ.toObject() : (rawQ as unknown as Record<string, unknown>);
-            const { correct_option, explanation_en, explanation_vi, ...safeQuestion } = qObj;
+            const { correct_option, correct_answer, explanation, explanation_en, explanation_vi, ...safeQuestion } = qObj || {};
             questionData = safeQuestion;
           }
           return {

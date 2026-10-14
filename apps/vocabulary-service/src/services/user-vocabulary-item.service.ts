@@ -18,14 +18,15 @@ export class UserVocabularyItemService {
     private readonly userVocabularyItemModel: Model<UserVocabularyItemDocument>,
     @InjectModel(Vocabulary.name)
     private readonly vocabularyModel: Model<VocabularyDocument>,
-  ) {}
+  ) { }
 
   /**
    * Lưu một meaning vào danh sách đã lưu
    */
   async saveVocabulary(userId: string, lexicalItemId: string, meaningIndex: number) {
-    // Validate vocabulary exists
-    const vocab = await this.vocabularyModel.findById(lexicalItemId).lean().exec();
+    // Query directly as string - _id in DB is string, not ObjectId
+    const vocab = await this.vocabularyModel.collection.findOne({ _id: lexicalItemId } as any);
+
     if (!vocab) {
       throw new NotFoundException(`Không tìm thấy từ vựng với ID: ${lexicalItemId}`);
     }

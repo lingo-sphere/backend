@@ -4,9 +4,9 @@ export const INIT_USER_PROFILES = [
   {
     user_id: "usr_admin_001",
     email: "admin@lingosphere.local",
-    full_name: "LingoSphere Super Admin",
+    full_name: "LingoSphere Admin",
     avatar_url: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150",
-    bio: "Tổng quản trị viên hệ sinh thái LingoSphere.",
+    bio: "Quản trị viên hệ sinh thái LingoSphere.",
     role: ADMIN_ROLE,
     is_active: true,
     is_premium: true,
@@ -51,7 +51,6 @@ export const INIT_GAMIFICATIONS = [
     streak_count: 14,
     longest_streak: 21,
     last_study_date: new Date().toISOString(),
-    gems: 120,
     badges: [
       { id: "badge-01", name: "Khởi đầu ấn tượng", tier: "bronze", earned_at: "2026-08-15T00:00:00Z" },
       { id: "badge-02", name: "Chiến binh 7 ngày", tier: "silver", earned_at: "2026-08-22T00:00:00Z" },
@@ -65,7 +64,6 @@ export const INIT_GAMIFICATIONS = [
     streak_count: 4,
     longest_streak: 7,
     last_study_date: new Date().toISOString(),
-    gems: 45,
     badges: [
       { id: "badge-01", name: "Khởi đầu ấn tượng", tier: "bronze", earned_at: "2026-08-22T00:00:00Z" },
     ],

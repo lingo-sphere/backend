@@ -1,12 +1,9 @@
-/**
- * @file notification-gateway.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ notification-gateway
- */
+// Controller API Gateway điều hướng yêu cầu cho dịch vụ thông báo.
 
 import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { ResponseMessage, User, IUser } from '@libs/common/src';
+import { ResponseMessage, Roles, User, IUser, UserRole } from '@libs/common/src';
 
 @Controller('notifications')
 export class NotificationGatewayController {
@@ -35,6 +32,7 @@ export class NotificationGatewayController {
     );
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo thông báo mới thành công')
   @Post()
   async createNotification(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -86,6 +84,7 @@ export class NotificationGatewayController {
     return this.apiGatewayService.forwardRequest('notification', 'DELETE', `/notifications/my/clear-all/${user.user_id}${roleQuery}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Cập nhật trạng thái ghim thông báo thành công')
   @Put(':id/pin')
   async togglePinNotification(@Param('id') id: string, @Body() body: { is_pinned: boolean }, @Headers() headers: IncomingHttpHeaders) {
@@ -94,8 +93,10 @@ export class NotificationGatewayController {
 
   @ResponseMessage('Xóa thông báo thành công')
   @Delete(':id')
-  async deleteNotification(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('notification', 'DELETE', `/notifications/${id}`, undefined, headers);
+  async deleteNotification(@Param('id') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const roleQuery = user?.role ? `&role=${user.role}` : '';
+    const userQuery = user?.user_id ? `?userId=${user.user_id}${roleQuery}` : '';
+    return this.apiGatewayService.forwardRequest('notification', 'DELETE', `/notifications/${id}${userQuery}`, undefined, headers);
   }
 
   @ResponseMessage('Lấy cài đặt thông báo của tôi thành công')
@@ -122,6 +123,7 @@ export class NotificationGatewayController {
     return this.apiGatewayService.forwardRequest('notification', 'DELETE', `/notifications/devices/${deviceId}/${user.user_id}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo template thông báo thành công')
   @Post('templates')
   async createTemplate(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -129,12 +131,14 @@ export class NotificationGatewayController {
     return this.apiGatewayService.forwardRequest('notification', 'POST', `/notifications/templates${adminIdQuery}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy danh sách template thông báo thành công')
   @Get('templates')
   async getAllTemplates(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('notification', 'GET', '/notifications/templates', undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo chiến dịch thông báo thành công')
   @Post('campaigns')
   async createCampaign(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -142,12 +146,14 @@ export class NotificationGatewayController {
     return this.apiGatewayService.forwardRequest('notification', 'POST', `/notifications/campaigns${adminIdQuery}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Kích hoạt gửi thông báo nhắc học thành công')
   @Post('cron/run-daily-reminders')
   async triggerDailyReminders(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('notification', 'POST', '/notifications/cron/run-daily-reminders', body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Lấy lịch sử nhắc nhở của học viên thành công')
   @Get('admin/learners/:userId/reminders')
   async getLearnerReminders(

@@ -12,7 +12,6 @@ import { CourseScheduleService } from '@apps/progress-service/src/services/cours
 import { StudyReminderScheduler } from '@apps/progress-service/src/services/study-reminder.scheduler';
 import { AssessmentProgressService } from '@apps/progress-service/src/services/assessment-progress.service';
 import { SkillSubmissionService } from '@apps/progress-service/src/services/skill-submission.service';
-import { RoadmapProgressService } from '@apps/progress-service/src/services/roadmap-progress.service';
 import { ProgressAnalyticsService } from '@apps/progress-service/src/services/progress-analytics.service';
 import { ProgressEventConsumer } from '@apps/progress-service/src/services/progress-event.consumer';
 import { configOptions } from '@libs/config/configuration';
@@ -24,7 +23,8 @@ import { UserCourseProgress, UserCourseProgressSchema } from '@apps/progress-ser
 import { UserModuleProgress, UserModuleProgressSchema } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { UserLessonRecord, UserLessonRecordSchema } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
 import { UserSkillSubmission, UserSkillSubmissionSchema } from '@apps/progress-service/src/schemas/user-skill-submission.schema';
-import { UserRoadmapProgress, UserRoadmapProgressSchema } from '@apps/progress-service/src/schemas/user-roadmap-progress.schema';
+import { CourseTestSession, CourseTestSessionSchema } from '@apps/progress-service/src/schemas/course-test-session.schema';
+import { ProgressAutoSubmitCron } from '@apps/progress-service/src/services/progress-auto-submit.cron';
 
 @Module({
   imports: [
@@ -46,7 +46,7 @@ import { UserRoadmapProgress, UserRoadmapProgressSchema } from '@apps/progress-s
       { name: UserModuleProgress.name, schema: UserModuleProgressSchema },
       { name: UserLessonRecord.name, schema: UserLessonRecordSchema },
       { name: UserSkillSubmission.name, schema: UserSkillSubmissionSchema },
-      { name: UserRoadmapProgress.name, schema: UserRoadmapProgressSchema },
+      { name: CourseTestSession.name, schema: CourseTestSessionSchema },
     ]),
     RedisModule,
     RabbitMQModule,
@@ -61,9 +61,9 @@ import { UserRoadmapProgress, UserRoadmapProgressSchema } from '@apps/progress-s
     StudyReminderScheduler,
     AssessmentProgressService,
     SkillSubmissionService,
-    RoadmapProgressService,
     ProgressAnalyticsService,
     ProgressEventConsumer,
+    ProgressAutoSubmitCron,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'progress'),
@@ -76,7 +76,6 @@ import { UserRoadmapProgress, UserRoadmapProgressSchema } from '@apps/progress-s
     CourseScheduleService,
     AssessmentProgressService,
     SkillSubmissionService,
-    RoadmapProgressService,
     ProgressAnalyticsService,
   ],
 })

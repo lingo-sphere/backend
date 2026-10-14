@@ -61,7 +61,7 @@ export class CartService {
           const liveDiscountPrice = typeof liveCourse.discount_price === 'number' ? liveCourse.discount_price : item.discount_price || 0;
           const liveTitle = liveCourse.title || item.title;
           const liveThumbnail = liveCourse.thumbnail_url || item.thumbnail_url || '';
-          const liveInstructor = liveCourse.author_name || item.instructor_name || 'LingoSphere Academic Team';
+          const liveInstructor = liveCourse.author_name || item.instructor_name || '';
 
           if (
             item.price !== livePrice ||
@@ -79,6 +79,7 @@ export class CartService {
             instructor_name: liveInstructor,
             price: livePrice,
             discount_price: liveDiscountPrice,
+            category: liveCourse.category,
             added_at: item.added_at || new Date(),
           });
         } else {
@@ -135,9 +136,10 @@ export class CartService {
       course_id: cId,
       title: course.title,
       thumbnail_url: course.thumbnail_url || '',
-      instructor_name: course.author_name || 'LingoSphere Academic Team',
+      instructor_name: course.author_name || '',
       price: course.price || 0,
       discount_price: course.discount_price || 0,
+      category: course.category,
       added_at: new Date(),
     });
 

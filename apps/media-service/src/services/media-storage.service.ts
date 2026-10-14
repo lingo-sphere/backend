@@ -3,16 +3,17 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
-import { S3Client, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command, GetObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Request, Response } from 'express';
+import { Readable } from 'stream';
+import { extractR2StorageKey } from '@libs/common/src/utils/r2-storage.util';
 import { v4 as uuidv4 } from 'uuid';
 import { ValidateObjectId } from '@libs/common/src';
 import { MediaFile, MediaFileModel, MediaOwnerType, MediaContentType, MediaStatus } from '@apps/media-service/src/schemas/media-file.schema';
 import { MediaUploadLog, MediaUploadLogModel } from '@apps/media-service/src/schemas/media-upload-log.schema';
 import { MediaUsageLog, MediaUsageLogModel, MediaRequestType } from '@apps/media-service/src/schemas/media-usage-log.schema';
 import { PresignedUploadDto, UploadMediaDto } from '@apps/media-service/src/dto/upload-media.dto';
-import { VideoTranscoderService } from '@apps/media-service/src/video-transcoder.service';
 import { MediaQuotaService } from '@apps/media-service/src/services/media-quota.service';
 
 @Injectable()
@@ -28,7 +29,6 @@ export class MediaStorageService {
     @InjectModel(MediaUsageLog.name) private readonly usageLogModel: MediaUsageLogModel,
     private readonly mediaQuotaService: MediaQuotaService,
     private readonly configService: ConfigService,
-    private readonly videoTranscoderService: VideoTranscoderService,
   ) {
     const accountId = this.configService.getOrThrow<string>('r2.accountId');
     const accessKeyId = this.configService.getOrThrow<string>('r2.accessKeyId');
@@ -53,7 +53,7 @@ export class MediaStorageService {
     return MediaContentType.DOCUMENT;
   }
 
-  async uploadFile(file: Express.Multer.File, userId?: string, dto?: UploadMediaDto, userRole?: string) {
+  async uploadFile(file: any, userId?: string, dto?: UploadMediaDto, userRole?: string) {
     if (!file) {
       throw new BadRequestException('Vui lòng chọn file để tải lên');
     }
@@ -84,6 +84,11 @@ export class MediaStorageService {
     const contentType = customContentType ? customContentType : this.detectContentType(file.mimetype);
     const sanitizedFilename = file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
     const folder = dto?.folder ? dto.folder.replace(/^\/+|\/+$/g, '') : `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}`;
+    const isDirectConfirm =
+      source_context === 'COMMUNITY_CHAT' ||
+      dto?.folder === 'comuniti' ||
+      folder.startsWith('comuniti');
+    const initialStatus = isDirectConfirm ? MediaStatus.CONFIRMED : MediaStatus.TEMP;
 
     const extMatch = sanitizedFilename.match(/(\.[^.]+)$/);
     const ext = extMatch ? extMatch[1] : '';
@@ -93,117 +98,40 @@ export class MediaStorageService {
 
     const isVideo = file.mimetype.startsWith('video/') || sanitizedFilename.toLowerCase().endsWith('.mp4');
     const gatewayBaseUrl = this.configService.getOrThrow<string>('gatewayUrl');
-    let fileUrl = `${gatewayBaseUrl}/media/stream/${storageKey}`;
-    let initialQualities: Record<string, string> = {
-      '1080p': fileUrl,
-    };
+    const fileUrl = `${gatewayBaseUrl}/media/stream/${storageKey}`;
 
-    if (isVideo) {
-      const rawStorageKey = storageKey;
-      const hlsMasterKey = `${folder}/hls/master.m3u8`;
-      fileUrl = `${gatewayBaseUrl}/media/stream/${hlsMasterKey}`;
-      initialQualities = {
-        auto: fileUrl,
-        '1080p': `${gatewayBaseUrl}/media/stream/${folder}/hls/1080p/playlist.m3u8`,
-        '720p': `${gatewayBaseUrl}/media/stream/${folder}/hls/720p/playlist.m3u8`,
-        '360p': `${gatewayBaseUrl}/media/stream/${folder}/hls/360p/playlist.m3u8`,
-      };
+    const uploadBuffer = file.buffer;
 
-      const command = new PutObjectCommand({
-        Bucket: this.bucketName,
-        Key: rawStorageKey,
-        Body: file.buffer,
-        ContentType: file.mimetype,
+    const command = new PutObjectCommand({
+      Bucket: this.bucketName,
+      Key: storageKey,
+      Body: uploadBuffer,
+      ContentType: file.mimetype,
+    });
+
+    try {
+      await this.s3Client.send(command);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.error(`[R2 Upload Error] Lỗi tải lên Cloudflare R2: ${msg}`);
+      await this.uploadLogModel.create({
+        user_id: userId,
+        filename: file.originalname,
+        file_size_bytes: uploadBuffer.length,
+        mime_type: file.mimetype,
+        storage_key: storageKey,
+        upload_method: 'DIRECT',
+        status: 'FAILED',
+        rejection_reason: msg,
+        upload_duration_ms: Date.now() - startTime,
       });
 
-      try {
-        await this.s3Client.send(command);
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.logger.error(`[R2 Upload Error] Lỗi tải lên Cloudflare R2: ${msg}`);
-        await this.uploadLogModel.create({
-          user_id: userId,
-          filename: file.originalname,
-          file_size_bytes: file.size,
-          mime_type: file.mimetype,
-          storage_key: rawStorageKey,
-          upload_method: 'DIRECT',
-          status: 'FAILED',
-          rejection_reason: msg,
-          upload_duration_ms: Date.now() - startTime,
-        });
-        throw new BadRequestException(`Lỗi khi tải file lên máy chủ lưu trữ: ${msg}`);
+      if (msg.includes('SSL') || msg.includes('handshake')) {
+        throw new BadRequestException(
+          'Lỗi kết nối SSL tới Cloudflare R2! Vui lòng kiểm tra R2 subscription và Account ID trên Cloudflare Dashboard.',
+        );
       }
-
-      this.logger.log(`[HLS Transcode Queue] Bắt đầu tác vụ nén HLS ngầm cho video: ${sanitizedFilename}`);
-      this.videoTranscoderService
-        .transcodeToHls(
-          file.buffer,
-          folder,
-          this.s3Client,
-          this.bucketName,
-          this.publicUrl,
-        )
-        .then(async (hlsResult) => {
-          this.logger.log(`[HLS Transcode] Đã nén thành công (${hlsResult.totalSegmentsCount} segments). Đang xóa file MP4 gốc (${rawStorageKey}) để giải phóng dung lượng...`);
-          await this.s3Client
-            .send(
-              new DeleteObjectCommand({
-                Bucket: this.bucketName,
-                Key: rawStorageKey,
-              }),
-            )
-            .catch((delErr) => this.logger.warn(`[Delete Raw MP4 Warning] Không thể xóa file gốc: ${delErr.message}`));
-
-          await this.mediaFileModel
-            .updateOne(
-              { storage_key: hlsMasterKey },
-              {
-                $set: {
-                  is_high_quality: true,
-                  qualities: initialQualities,
-                },
-              },
-            )
-            .catch(() => {});
-        })
-        .catch((err) => {
-          this.logger.error(`[HLS Background Error] Lỗi nén HLS ngầm cho video ${sanitizedFilename}: ${err.message}`);
-        });
-
-      storageKey = hlsMasterKey;
-    } else {
-      const command = new PutObjectCommand({
-        Bucket: this.bucketName,
-        Key: storageKey,
-        Body: file.buffer,
-        ContentType: file.mimetype,
-      });
-
-      try {
-        await this.s3Client.send(command);
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.logger.error(`[R2 Upload Error] Lỗi tải lên Cloudflare R2: ${msg}`);
-        await this.uploadLogModel.create({
-          user_id: userId,
-          filename: file.originalname,
-          file_size_bytes: file.size,
-          mime_type: file.mimetype,
-          storage_key: storageKey,
-          upload_method: 'DIRECT',
-          status: 'FAILED',
-          rejection_reason: msg,
-          upload_duration_ms: Date.now() - startTime,
-        });
-
-        if (msg.includes('SSL') || msg.includes('handshake')) {
-          throw new BadRequestException(
-            'Lỗi kết nối SSL tới Cloudflare R2! Vui lòng kiểm tra R2 subscription và Account ID trên Cloudflare Dashboard.',
-          );
-        }
-        throw new BadRequestException(`Lỗi khi tải file lên máy chủ lưu trữ: ${msg}`);
-      }
+      throw new BadRequestException(`Lỗi khi tải file lên máy chủ lưu trữ: ${msg}`);
     }
 
     let mediaDoc: any;
@@ -211,8 +139,7 @@ export class MediaStorageService {
       mediaDoc = await this.mediaFileModel.create({
         filename: file.originalname,
         storage_key: storageKey,
-        file_path: fileUrl,
-        qualities: initialQualities,
+        file_path: storageKey,
         mime_type: file.mimetype,
         file_size_bytes: file.size,
         media_owner_type: ownerType,
@@ -224,7 +151,7 @@ export class MediaStorageService {
         alt_text_en,
         alt_text_vi,
         is_active: true,
-        status: MediaStatus.TEMP,
+        status: initialStatus,
         is_verified: true,
       });
     } catch (createErr: unknown) {
@@ -235,15 +162,14 @@ export class MediaStorageService {
           {
             $set: {
               filename: file.originalname,
-              file_path: fileUrl,
-              qualities: initialQualities,
+              file_path: storageKey,
               mime_type: file.mimetype,
               file_size_bytes: file.size,
               media_owner_type: ownerType,
               content_type: contentType,
               user_id: userId,
               is_active: true,
-              status: MediaStatus.TEMP,
+              status: initialStatus,
               is_verified: true,
             },
           },
@@ -271,14 +197,15 @@ export class MediaStorageService {
       await this.mediaQuotaService.updateUserQuotaUsage(userId, file.size, 1);
     }
 
+    const runtimeStreamUrl = `${gatewayBaseUrl}/media/stream/${storageKey}`;
     return {
       id: mediaDoc._id,
       filename: mediaDoc.filename,
-      url: mediaDoc.file_path,
-      file_url: mediaDoc.file_path,
-      public_url: mediaDoc.file_path,
-      qualities: initialQualities,
+      url: mediaDoc.storage_key,
+      file_url: mediaDoc.storage_key,
+      public_url: mediaDoc.storage_key,
       storage_key: mediaDoc.storage_key,
+      stream_url: runtimeStreamUrl,
       mime_type: mediaDoc.mime_type,
       content_type: mediaDoc.content_type,
       file_size_bytes: mediaDoc.file_size_bytes,
@@ -302,8 +229,17 @@ export class MediaStorageService {
     await this.mediaQuotaService.checkStorageQuota(incomingSize, userId, userRole, ownerType);
 
     const sanitizedFilename = filename.replace(/[^a-zA-Z0-9.-]/g, '_');
+    const extMatch = sanitizedFilename.match(/(\.[^.]+)$/);
+    const ext = extMatch ? extMatch[1] : '';
+    const nameWithoutExt = ext ? sanitizedFilename.slice(0, -ext.length) : sanitizedFilename;
+    const uniqueFilename = `${nameWithoutExt}-${Date.now()}_${uuidv4().substring(0, 6)}${ext}`;
     const folder = dto?.folder ? dto.folder.replace(/^\/+|\/+$/g, '') : `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}`;
-    const storageKey = `${folder}/${sanitizedFilename}`;
+    const isDirectConfirm =
+      dto?.source_context === 'COMMUNITY_CHAT' ||
+      dto?.folder === 'comuniti' ||
+      folder.startsWith('comuniti');
+    const initialStatus = isDirectConfirm ? MediaStatus.CONFIRMED : MediaStatus.TEMP;
+    const storageKey = `${folder}/${uniqueFilename}`;
 
     const command = new PutObjectCommand({
       Bucket: this.bucketName,
@@ -313,6 +249,8 @@ export class MediaStorageService {
 
     try {
       const uploadUrl = await getSignedUrl(this.s3Client, command, { expiresIn: 3600 });
+      const gatewayBaseUrl = this.configService.getOrThrow<string>('gatewayUrl');
+      const streamUrl = `${gatewayBaseUrl}/media/stream/${storageKey}`;
       const publicFileUrl = `${this.publicUrl}/${storageKey}`;
 
       await this.uploadLogModel.create({
@@ -325,9 +263,34 @@ export class MediaStorageService {
         status: 'SUCCESS',
       });
 
+      await this.mediaFileModel
+        .findOneAndUpdate(
+          { storage_key: storageKey },
+          {
+            $set: {
+              filename,
+              file_path: storageKey,
+              mime_type,
+              file_size_bytes: incomingSize,
+              media_owner_type: ownerType,
+              content_type: this.detectContentType(mime_type),
+              user_id: userId,
+              is_active: true,
+              status: initialStatus,
+              is_verified: true,
+            },
+          },
+          { new: true, upsert: true },
+        )
+        .catch(() => {});
+
       return {
         upload_url: uploadUrl,
-        public_url: publicFileUrl,
+        public_url: storageKey,
+        file_url: storageKey,
+        url: storageKey,
+        stream_url: streamUrl,
+        raw_r2_url: publicFileUrl,
         storage_key: storageKey,
         expires_in_seconds: 3600,
       };
@@ -366,32 +329,11 @@ export class MediaStorageService {
     }
 
     try {
-      if (media.storage_key && media.storage_key.includes('/hls/')) {
-        const folderPrefix = media.storage_key.substring(0, media.storage_key.indexOf('/hls/') + 5);
-        const listCmd = new ListObjectsV2Command({
-          Bucket: this.bucketName,
-          Prefix: folderPrefix,
-        });
-        const listed = await this.s3Client.send(listCmd);
-        if (listed.Contents && listed.Contents.length > 0) {
-          for (const item of listed.Contents) {
-            if (item.Key) {
-              await this.s3Client.send(
-                new DeleteObjectCommand({
-                  Bucket: this.bucketName,
-                  Key: item.Key,
-                }),
-              );
-            }
-          }
-        }
-      } else {
-        const command = new DeleteObjectCommand({
-          Bucket: this.bucketName,
-          Key: media.storage_key,
-        });
-        await this.s3Client.send(command);
-      }
+      const command = new DeleteObjectCommand({
+        Bucket: this.bucketName,
+        Key: media.storage_key,
+      });
+      await this.s3Client.send(command);
     } catch {}
 
     await this.mediaFileModel.deleteOne({ _id: id });
@@ -413,7 +355,6 @@ export class MediaStorageService {
         $or: [
           { file_path: { $in: cleanUrls } },
           { storage_key: { $in: cleanUrls } },
-          { 'qualities.1080p': { $in: cleanUrls } },
         ],
       },
       {
@@ -438,6 +379,10 @@ export class MediaStorageService {
       lookupKeys.add(u);
       const rawPath = u.split('?')[0];
       lookupKeys.add(rawPath);
+      const extracted = extractR2StorageKey(u);
+      if (extracted) {
+        lookupKeys.add(extracted);
+      }
       const streamMatch = rawPath.match(/\/media\/stream\/(.+)$/);
       if (streamMatch && streamMatch[1]) {
         lookupKeys.add(streamMatch[1]);
@@ -445,6 +390,13 @@ export class MediaStorageService {
           lookupKeys.add(decodeURIComponent(streamMatch[1]));
         } catch {}
       }
+      try {
+        const parsed = new URL(rawPath);
+        const pathOnly = parsed.pathname.replace(/^\/+/, '');
+        if (pathOnly) {
+          lookupKeys.add(pathOnly);
+        }
+      } catch {}
     }
     const keysArray = Array.from(lookupKeys);
 
@@ -452,7 +404,6 @@ export class MediaStorageService {
       $or: [
         { file_path: { $in: keysArray } },
         { storage_key: { $in: keysArray } },
-        { 'qualities.1080p': { $in: keysArray } },
       ],
     });
 
@@ -487,6 +438,8 @@ export class MediaStorageService {
               Key: key,
             }),
           );
+          processedKeys.add(key);
+          deletedCount++;
         } catch {}
       }
     }
@@ -500,6 +453,7 @@ export class MediaStorageService {
       const cutoffTime = new Date(Date.now() - 24 * 60 * 60 * 1000);
       const orphanedFiles = await this.mediaFileModel.find({
         status: MediaStatus.TEMP,
+        storage_key: { $not: /^comuniti\// },
         created_at: { $lt: cutoffTime },
       });
 
@@ -532,10 +486,63 @@ export class MediaStorageService {
   }
 
   async streamMedia(storageKey: string, req: Request, res: Response) {
-    const cleanKey = storageKey.replace(/^\/+/, '');
+    const cleanKey = extractR2StorageKey(storageKey);
+    if (!cleanKey) {
+      return res.status(404).json({ statusCode: 404, message: 'Đường dẫn tệp media không hợp lệ' });
+    }
+
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', '*');
-    return res.redirect(302, `${this.publicUrl}/${cleanKey}`);
+
+    try {
+      const rangeHeader = req.headers['range'];
+      const command = new GetObjectCommand({
+        Bucket: this.bucketName,
+        Key: cleanKey,
+        Range: rangeHeader,
+      });
+
+      const s3Res = await this.s3Client.send(command);
+
+      res.setHeader('Accept-Ranges', 'bytes');
+      if (s3Res.ContentType) {
+        res.setHeader('Content-Type', s3Res.ContentType);
+      }
+      if (s3Res.ContentLength !== undefined) {
+        res.setHeader('Content-Length', s3Res.ContentLength);
+      }
+      if (s3Res.ContentRange) {
+        res.setHeader('Content-Range', s3Res.ContentRange);
+      }
+      if (s3Res.ETag) {
+        res.setHeader('ETag', s3Res.ETag);
+      }
+      if (s3Res.LastModified) {
+        res.setHeader('Last-Modified', s3Res.LastModified.toUTCString());
+      }
+
+      const statusCode = s3Res.$metadata.httpStatusCode || (rangeHeader ? 206 : 200);
+      res.status(statusCode);
+
+      const bodyObj = s3Res.Body as any;
+      if (bodyObj && typeof bodyObj.pipe === 'function') {
+        req.on('close', () => {
+          if (typeof bodyObj.destroy === 'function') {
+            bodyObj.destroy();
+          }
+        });
+        bodyObj.pipe(res);
+        return;
+      } else if (bodyObj && typeof bodyObj.transformToByteArray === 'function') {
+        const bytes = await bodyObj.transformToByteArray();
+        res.end(Buffer.from(bytes));
+        return;
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`[Media Service Stream Error] Không thể đọc file: ${cleanKey} - ${msg}`);
+      return res.status(404).json({ statusCode: 404, message: 'Không tìm thấy tệp media trên kho lưu trữ' });
+    }
   }
 }

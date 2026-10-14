@@ -6,6 +6,7 @@
 import { NestFactory } from '@nestjs/core';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { json, urlencoded } from 'express';
 import { AiServiceModule } from '@apps/ai-service/src/ai-service.module';
 import { AI_SERVICE_ENV, validateEnv } from '@libs/config/src/env.validator';
 import { AllExceptionsFilter, fixDnsForAtlas } from '@libs/common/src';
@@ -17,6 +18,8 @@ async function bootstrap() {
   validateEnv(AI_SERVICE_ENV);
 
   const app = await NestFactory.create(AiServiceModule);
+  app.use(json({ limit: '50mb' }));
+  app.use(urlencoded({ limit: '50mb', extended: true }));
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

@@ -185,7 +185,7 @@ export class ApiGatewayService {
   async forwardUpload(
     serviceName: MicroserviceName,
     path: string,
-    file: Express.Multer.File,
+    file: any,
     body?: Record<string, unknown>,
     headers?: IncomingHttpHeaders | Record<string, string | string[] | undefined>,
   ): Promise<unknown> {

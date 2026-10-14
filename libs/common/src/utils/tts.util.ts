@@ -1,15 +1,10 @@
 /**
  * @file tts.util.ts
- * @description Text-to-Speech utility - Piper TTS local với FFmpeg conversion
+ * @description Text-to-Speech utility - Sử dụng Microsoft Edge TTS chất lượng cao (Azure Neural Voice)
  */
 
 import { Logger } from '@nestjs/common';
-import { spawn } from 'child_process';
-import { tmpdir } from 'os';
-import { join, dirname } from 'path';
-import { writeFile, readFile, unlink } from 'fs/promises';
-import { existsSync } from 'fs';
-import { resolve } from 'path';
+import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 
 export interface TTSResult {
   audioBuffer: Buffer;
@@ -17,257 +12,116 @@ export interface TTSResult {
   format: string;
 }
 
+export const TTS_VOICES = {
+  US: 'en-US-JennyNeural',
+  UK: 'en-GB-SoniaNeural',
+  AU: 'en-AU-NatashaNeural',
+} as const;
+
 /**
- * Get piper executable path from env or use system PATH
+ * Generate audio sử dụng Microsoft Edge TTS (Azure Neural Voice)
+ * Âm thanh trong trẻo 24kHz 48kbps MP3 chuẩn phòng thu, không có tạp âm hay rè
  */
-function getPiperCommand(): string {
-  const envPath = process.env.PIPER_COMMAND || process.env.PIPER_PATH || 'piper';
+export async function generateEdgeTTS(
+  text: string,
+  voice: string = TTS_VOICES.US,
+): Promise<TTSResult | null> {
+  const logger = new Logger('EdgeTTS');
+  logger.debug(`[EdgeTTS] Generating audio for: "${text}" with voice: ${voice}`);
 
-  // If envPath points to a directory, find piper.exe in it
-  if (envPath && !envPath.endsWith('.exe') && !envPath.endsWith('.cmd')) {
-    // Try adding .exe
-    const withExe = join(envPath, 'piper.exe');
-    if (existsSync(withExe)) {
-      return withExe;
-    }
-    // Try with .cmd (for Windows Python scripts)
-    const withCmd = join(envPath, 'piper.cmd');
-    if (existsSync(withCmd)) {
-      return withCmd;
-    }
-    // Try just piper in that directory
-    const justPiper = join(envPath, 'piper');
-    if (existsSync(justPiper)) {
-      return justPiper;
-    }
-  }
+  return new Promise(async (resolve) => {
+    try {
+      const tts = new MsEdgeTTS();
+      await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
 
-  return envPath;
+      const { audioStream } = tts.toStream(text);
+      const chunks: Buffer[] = [];
+
+      audioStream.on('data', (chunk: Buffer) => {
+        chunks.push(chunk);
+      });
+
+      audioStream.on('end', () => {
+        const audioBuffer = Buffer.concat(chunks.map((c) => Uint8Array.from(c)));
+        // 48kbps = 6,000 bytes/giây
+        const durationMs = Math.round((audioBuffer.length / 6000) * 1000);
+        logger.debug(`[EdgeTTS] Generated ${audioBuffer.length} bytes, ~${durationMs}ms`);
+
+        resolve({
+          audioBuffer,
+          durationMs,
+          format: 'mp3',
+        });
+      });
+
+      audioStream.on('error', (err: any) => {
+        logger.error(`[EdgeTTS] Stream error: ${err.message || err}`);
+        resolve(null);
+      });
+    } catch (error: any) {
+      logger.error(`[EdgeTTS] Failed to generate TTS: ${error.message || error}`);
+      resolve(null);
+    }
+  });
 }
 
 /**
- * Generate audio sử dụng Piper TTS local và convert sang MP3 bằng FFmpeg
+ * Generate TTS cho giọng US (American English - Jenny Neural)
+ */
+export async function generateTTSUS(text: string): Promise<TTSResult | null> {
+  return generateEdgeTTS(text, TTS_VOICES.US);
+}
+
+/**
+ * Generate TTS cho giọng UK (British English - Sonia Neural)
+ */
+export async function generateTTSUK(text: string): Promise<TTSResult | null> {
+  return generateEdgeTTS(text, TTS_VOICES.UK);
+}
+
+/**
+ * Generate TTS cho giọng AU (Australian English - Natasha Neural)
+ */
+export async function generateTTSAU(text: string): Promise<TTSResult | null> {
+  return generateEdgeTTS(text, TTS_VOICES.AU);
+}
+
+/**
+ * Generate TTS chung (mặc định US nếu không chỉ định)
  */
 export async function generateTTS(
   text: string,
-  modelPath: string,
+  voice: string = TTS_VOICES.US,
 ): Promise<TTSResult | null> {
-  const logger = new Logger('TTS');
-
-  logger.debug(`[TTS] Generating audio for: "${text}"`);
-  logger.debug(`[TTS] Using model: ${modelPath}`);
-  logger.debug(`[TTS] Using piper command: ${getPiperCommand()}`);
-
-  // Generate WAV from Piper
-  const wavBuffer = await generateWavFromPiper(text, modelPath, logger);
-  if (!wavBuffer) {
-    return null;
-  }
-
-  // Convert WAV to MP3 using FFmpeg
-  const mp3Buffer = await convertWavToMp3(wavBuffer, logger);
-  if (!mp3Buffer) {
-    return null;
-  }
-
-  const durationMs = Math.round(wavBuffer.length / 44100 * 1000);
-  logger.debug(`[TTS] Generated ${mp3Buffer.length} bytes, ~${durationMs}ms`);
-
-  return {
-    audioBuffer: mp3Buffer,
-    durationMs,
-    format: 'mp3',
-  };
+  return generateEdgeTTS(text, voice);
 }
 
 /**
- * Generate WAV audio từ Piper TTS
+ * Chuẩn hóa accent code sang chuẩn IETF (en-US, en-UK, en-AU)
  */
-async function generateWavFromPiper(
-  text: string,
-  modelPath: string,
-  logger: Logger,
-): Promise<Buffer | null> {
-  return new Promise((resolve) => {
-    const piperCmd = getPiperCommand();
-
-    // Try to find piper in common locations if not in PATH
-    let finalPiperCmd = piperCmd;
-
-    // If just 'piper', try to find it in common locations
-    if (piperCmd === 'piper') {
-      const possiblePaths = [
-        join(process.cwd(), 'node_modules', '.bin', 'piper'),
-        join(process.cwd(), 'bin', 'piper.exe'),
-        join(process.cwd(), 'piper.exe'),
-        'D:\\ffmpeg\\piper.exe',
-        join(dirname(modelPath), '..', '..', 'piper.exe'),
-      ];
-
-      for (const p of possiblePaths) {
-        if (existsSync(p)) {
-          finalPiperCmd = p;
-          break;
-        }
-      }
-    }
-
-    logger.debug(`[TTS] Final piper path: ${finalPiperCmd}`);
-
-    const piperProcess = spawn(finalPiperCmd, [
-      '--model', modelPath,
-      '--output_file', '-',
-    ], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-
-    // Collect chunks
-    const chunks: Buffer[] = [];
-    let stderr = '';
-
-    piperProcess.stdout?.on('data', (chunk: Buffer) => {
-      chunks.push(chunk);
-    });
-
-    piperProcess.stderr?.on('data', (data: Buffer) => {
-      stderr += data.toString();
-    });
-
-    piperProcess.on('close', (code) => {
-      if (code === 0 && chunks.length > 0) {
-        const result = Buffer.concat(chunks.map((chunk) => Uint8Array.from(chunk)));
-        logger.debug(`[TTS] WAV generated: ${result.length} bytes`);
-        resolve(result);
-      } else {
-        logger.error(`[TTS] Piper exited with code ${code}: ${stderr}`);
-        resolve(null);
-      }
-    });
-
-    piperProcess.on('error', (err) => {
-      logger.error(`[TTS] Failed to start piper: ${err.message}`);
-      logger.error(`[TTS] Piper command used: ${finalPiperCmd}`);
-      logger.error('[TTS] Solutions:');
-      logger.error('[TTS] 1. pip install piper-tts');
-      logger.error('[TTS] 2. Download piper.exe from https://github.com/rhasspy/piper/releases');
-      logger.error('[TTS] 3. Set PIPER_PATH in .env to full path of piper.exe');
-      resolve(null);
-    });
-
-    piperProcess.stdin?.write(text);
-    piperProcess.stdin?.end();
-  });
+export function normalizeAccentTag(accentOrVoice: string): string {
+  const lower = (accentOrVoice || '').toLowerCase().replace('_', '-');
+  if (lower === 'us' || lower === 'en-us') return 'en-US';
+  if (lower === 'uk' || lower === 'en-uk' || lower === 'en-gb') return 'en-UK';
+  if (lower === 'au' || lower === 'en-au') return 'en-AU';
+  return accentOrVoice;
 }
 
 /**
- * Convert WAV buffer to MP3 using FFmpeg
+ * Cấu trúc key R2 chuẩn hóa:
+ * vocabulary/audio/en-US/B1/a/aasvogel.mp3
+ * vocabulary/audio/en-UK/B1/a/aasvogel.mp3
+ * vocabulary/audio/en-AU/B1/a/aasvogel.mp3 (trong tương lai)
  */
-async function convertWavToMp3(
-  wavBuffer: Buffer,
-  logger: Logger,
-): Promise<Buffer | null> {
-  const tempWavPath = join(tmpdir(), `tts_${Date.now()}.wav`);
-  const tempMp3Path = join(tmpdir(), `tts_${Date.now()}.mp3`);
-
-  try {
-    // Write WAV to temp file
-    await writeFile(
-      tempWavPath,
-      new Uint8Array(wavBuffer),
-    );
-
-    // Convert to MP3 using FFmpeg
-    const converted = await runFfmpeg(tempWavPath, tempMp3Path, logger);
-
-    if (!converted) {
-      return null;
-    }
-
-    // Read MP3 file
-    const mp3Buffer = await readFile(tempMp3Path);
-
-    // Cleanup temp files
-    await unlink(tempWavPath).catch(() => { });
-    await unlink(tempMp3Path).catch(() => { });
-
-    return mp3Buffer;
-  } catch (error) {
-    logger.error(`[TTS] FFmpeg conversion failed: ${error}`);
-    await unlink(tempWavPath).catch(() => { });
-    await unlink(tempMp3Path).catch(() => { });
-    return null;
-  }
-}
-
-/**
- * Run FFmpeg to convert audio
- */
-function runFfmpeg(inputPath: string, outputPath: string, logger: Logger): Promise<boolean> {
-  return new Promise((resolve) => {
-    const ffmpegProcess = spawn('ffmpeg', [
-      '-y',
-      '-i', inputPath,
-      '-codec:a', 'libmp3lame',
-      '-q:a', '2',
-      '-ar', '44100',
-      '-ac', '2',
-      outputPath,
-    ], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-
-    let stderr = '';
-
-    ffmpegProcess.stderr?.on('data', (data: Buffer) => {
-      stderr += data.toString();
-    });
-
-    ffmpegProcess.on('close', (code) => {
-      if (code === 0) {
-        logger.debug('[TTS] FFmpeg converted successfully');
-        resolve(true);
-      } else {
-        logger.error(`[TTS] FFmpeg exited with code ${code}: ${stderr}`);
-        resolve(false);
-      }
-    });
-
-    ffmpegProcess.on('error', (err) => {
-      logger.error(`[TTS] FFmpeg error: ${err.message}`);
-      resolve(false);
-    });
-  });
-}
-
-/**
- * Generate TTS cho US voice
- */
-export async function generateTTSUS(
-  text: string,
-  modelsPath: string,
-): Promise<TTSResult | null> {
-  const modelPath = join(modelsPath, 'en_us', 'hfc_female', 'en_US-hfc_female-medium.onnx');
-  return generateTTS(text, modelPath);
-}
-
-/**
- * Generate TTS cho UK voice
- */
-export async function generateTTSUK(
-  text: string,
-  modelsPath: string,
-): Promise<TTSResult | null> {
-  const modelPath = join(modelsPath, 'en_uk', 'alan', 'en_GB-alan-medium.onnx');
-  return generateTTS(text, modelPath);
-}
-
 export function buildAudioStorageKey(
   word: string,
   cefrLevel: string,
-  voiceType: 'us' | 'uk',
+  voiceType: string,
   format: string = 'mp3',
 ): string {
   const slug = word.toLowerCase().replace(/\s+/g, '-');
   const firstChar = word[0].toLowerCase();
-  return `audio/vocabulary/${voiceType}/${cefrLevel.toLowerCase()}/${firstChar}/${slug}.${format}`;
+  const accentTag = normalizeAccentTag(voiceType);
+  return `vocabulary/audio/${accentTag}/${cefrLevel.toUpperCase()}/${firstChar}/${slug}.${format}`;
 }
+

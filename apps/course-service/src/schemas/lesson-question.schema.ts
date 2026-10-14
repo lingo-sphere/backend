@@ -54,6 +54,12 @@ export class LessonQuestion {
   @Prop({ required: false })
   explanation: string;
 
+  @Prop({ required: false })
+  domain?: string;
+
+  @Prop({ required: false })
+  context_id?: string;
+
   @Prop({ default: 1 })
   order_index: number;
 

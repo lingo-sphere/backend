@@ -1,8 +1,4 @@
-/**
- * @file ai-user-quota.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể ai-user-quota
- */
-
+// Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể ai-user-quota.
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { softDeletePlugin } from 'soft-delete-plugin-mongoose';
@@ -90,6 +86,12 @@ export class AiUserQuota {
 
   @Prop({ default: 0 })
   chat_used_monthly: number;
+
+  @Prop({ default: 0 })
+  chat_used_today: number;
+
+  @Prop({ required: false })
+  last_chat_date: Date;
 
   @Prop({ default: false })
   chat_unlimited: boolean;

@@ -1,7 +1,4 @@
-/**
- * @file exam-service.service.ts
- * @description Service điều phối chính các nghiệp vụ đề thi, ngân hàng câu hỏi, lượt thi và hồ sơ năng lực học viên
- */
+// Service điều phối chính các nghiệp vụ đề thi, ngân hàng câu hỏi, lượt thi và hồ sơ năng lực học viên.
 
 import { Injectable } from '@nestjs/common';
 import { CreateToeicExamDto } from '@apps/exam-service/src/dto/exam/create-toeic-exam.dto';
@@ -9,15 +6,18 @@ import { UpdateToeicExamDto } from '@apps/exam-service/src/dto/exam/update-toeic
 import { AddQuestionsToExamDto } from '@apps/exam-service/src/dto/exam/add-questions-to-exam.dto';
 import { StartExamAttemptDto } from '@apps/exam-service/src/dto/attempt/start-exam-attempt.dto';
 import { SubmitExamAttemptDto } from '@apps/exam-service/src/dto/attempt/submit-exam-attempt.dto';
+import { SyncExamAnswersDto } from '@apps/exam-service/src/dto/attempt/sync-exam-answers.dto';
 import { UpdateAttemptScoreDto } from '@apps/exam-service/src/dto/attempt/update-attempt-score.dto';
 import { CreateToeicPartDto } from '@apps/exam-service/src/dto/part/create-toeic-part.dto';
 import { CreateToeicPassageDto } from '@apps/exam-service/src/dto/passage/create-toeic-passage.dto';
 import { CreateToeicQuestionDto } from '@apps/exam-service/src/dto/question/create-toeic-question.dto';
+import { AiExtractKeysDto, AiImportExamDto, LocalBatchImportDto } from '@apps/exam-service/src/dto/exam/ai-import-exam.dto';
 import { ExamService } from '@apps/exam-service/src/services/exam.service';
 import { ExamContentService } from '@apps/exam-service/src/services/exam-content.service';
 import { ExamAttemptService } from '@apps/exam-service/src/services/exam-attempt.service';
 import { ExamProfileService } from '@apps/exam-service/src/services/exam-profile.service';
 import { ExamAnalyticsService } from '@apps/exam-service/src/services/exam-analytics.service';
+import { ToeicAiImporterService } from '@apps/exam-service/src/services/toeic-ai-importer.service';
 
 @Injectable()
 export class ExamServiceService {
@@ -27,7 +27,24 @@ export class ExamServiceService {
     private readonly examAttemptService: ExamAttemptService,
     private readonly examProfileService: ExamProfileService,
     private readonly examAnalyticsService: ExamAnalyticsService,
+    private readonly toeicAiImporterService: ToeicAiImporterService,
   ) {}
+
+  async aiImportExam(dto: AiImportExamDto, userId?: string) {
+    return this.toeicAiImporterService.importFromUploadedPayload(dto, userId);
+  }
+
+  async aiPreviewExam(dto: AiImportExamDto) {
+    return this.toeicAiImporterService.previewFromUploadedPayload(dto);
+  }
+
+  async aiExtractKeys(dto: AiExtractKeysDto) {
+    return this.toeicAiImporterService.extractAnswerKeys(dto.key_lc_base64, dto.key_rc_base64);
+  }
+
+  async aiLocalBatchImport(dto: LocalBatchImportDto) {
+    return this.toeicAiImporterService.importLocalExamFolder(dto);
+  }
 
   async createExam(dto: CreateToeicExamDto) {
     return this.examService.createExam(dto);
@@ -89,6 +106,14 @@ export class ExamServiceService {
     return this.examAttemptService.submitExamAttempt(attemptId, userId, dto);
   }
 
+  async syncExamAnswers(attemptId: string, userId: string, dto: SyncExamAnswersDto) {
+    return this.examAttemptService.syncExamAnswers(attemptId, userId, dto);
+  }
+
+  async getActiveExamAttempt(examId: string, userId: string) {
+    return this.examAttemptService.getActiveExamAttempt(examId, userId);
+  }
+
   async getAttemptResult(attemptId: string, userId: string) {
     return this.examAttemptService.getAttemptResult(attemptId, userId);
   }
@@ -117,6 +142,22 @@ export class ExamServiceService {
     sortOrder?: 'asc' | 'desc';
   }) {
     return this.examAttemptService.getAdminPlacementAttempts(query);
+  }
+
+  async getAdminToeicAttempts(query: {
+    page?: number;
+    limit?: number;
+    search?: string;
+    examId?: string;
+    skills?: string;
+    minScore?: number;
+    maxScore?: number;
+    fromDate?: string;
+    toDate?: string;
+    sortBy?: string;
+    sortOrder?: 'asc' | 'desc';
+  }) {
+    return this.examAttemptService.getAdminToeicAttempts(query);
   }
 
   async getAdminAttemptResult(attemptId: string) {

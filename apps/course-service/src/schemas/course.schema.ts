@@ -23,12 +23,6 @@ export enum SkillType {
   WRITING = 'WRITING',
 }
 
-export enum CourseLevel {
-  BEGINNER = 'BEGINNER',
-  INTERMEDIATE = 'INTERMEDIATE',
-  ADVANCED = 'ADVANCED',
-}
-
 @Schema({
   collection: 'courses',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -61,9 +55,6 @@ export class Course {
   @Prop({ type: [String], enum: SkillType, default: [SkillType.LISTENING, SkillType.READING] })
   skills: string[];
 
-  @Prop({ required: false, enum: CourseLevel })
-  level: string;
-
   @Prop({ default: 0 })
   total_modules: number;
 
@@ -85,10 +76,13 @@ export class Course {
   @Prop({ default: 0 })
   students_count?: number;
 
+  @Prop({ default: false })
+  is_bestseller?: boolean;
+
   @Prop({ required: false })
   author_id?: string;
 
-  @Prop({ required: false, default: 'Đội ngũ Giảng viên LingoSphere' })
+  @Prop({ required: false })
   author_name?: string;
 
   @Prop({ required: false })
@@ -97,7 +91,7 @@ export class Course {
   @Prop({ required: false })
   author_avatar?: string;
 
-  @Prop({ required: false, default: 'Giảng viên chuyên môn' })
+  @Prop({ required: false })
   author_title?: string;
 
   @Prop({ required: false })

@@ -99,7 +99,7 @@ export class UserServiceService implements OnModuleInit {
     await this.rabbitMQService.consume<UserLearningActivityQueueData>('user_queue', async (data) => {
       if (!data || !data.user_id) return;
       const userId = data.user_id;
-      const xp = data.xp_earned;
+      const xp = typeof data.xp_earned === 'number' ? data.xp_earned : 0;
       const event = data.event ? data.event : 'PRACTICE_COMPLETED';
       const eventKey = data.event_id || `${event}:${userId}:${data.session_id || data.exercise_id || data.lesson_id || 'single'}`;
 
@@ -122,12 +122,14 @@ export class UserServiceService implements OnModuleInit {
         }
 
         await this.gamificationService.updateStreak(userId);
+        const minutes = data.duration_seconds ? Math.max(1, Math.round(data.duration_seconds / 60)) : 1;
         await this.gamificationService.recordDailyActivity(userId, {
           xpEarned: xp,
-          minutesSpent: data.duration_seconds ? Math.round(data.duration_seconds / 60) : 5,
+          minutesSpent: minutes,
           practicesCompleted: event.includes('PRACTICE') || event.includes('LISTENING') || event.includes('SPEAKING') || event.includes('WRITING') ? 1 : 0,
           lessonsCompleted: event === 'LESSON_COMPLETED' ? 1 : 0,
           examsCompleted: event === 'TOEIC_ATTEMPT_SUBMITTED' ? 1 : 0,
+          vocabReviewed: (data as any).vocab_reviewed || 0,
         });
 
         if (event === 'USER_PLACEMENT_COMPLETED') {
@@ -310,8 +312,8 @@ export class UserServiceService implements OnModuleInit {
     return this.subscriptionService.getPaymentOrderStatus(orderCode);
   }
 
-  simulatePaymentOrder(orderCode: string) {
-    return this.subscriptionService.simulatePaymentOrder(orderCode);
+  simulatePaymentOrder(orderCode: string, amount?: number) {
+    return this.subscriptionService.simulatePaymentOrder(orderCode, amount);
   }
 
   handleSePayWebhook(authHeader: string | undefined, payload: SePayWebhookDto) {

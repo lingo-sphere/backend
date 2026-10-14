@@ -29,9 +29,6 @@ export class WishlistItem {
   @Prop({ required: false })
   category?: string;
 
-  @Prop({ required: false })
-  level?: string;
-
   @Prop({ default: Date.now })
   added_at: Date;
 }

@@ -10,7 +10,7 @@ import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learn
 import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 import { VocabularyGenerationService } from '@apps/ai-service/src/services/vocabulary-generation.service';
 import { GenerateAiDto } from '@apps/ai-service/src/dto/generate-ai.dto';
-import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
+import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto, GenerateTopicQuestionsDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
 import { GenerateRecommendationDto, ActionRecommendationDto } from '@apps/ai-service/src/dto/ai-recommendation.dto';
 import { TranslateTextDto } from '@apps/ai-service/src/dto/ai-translation.dto';
 import { CreateChatSessionDto, SendChatMessageDto } from '@apps/ai-service/src/dto/ai-chat.dto';
@@ -101,6 +101,11 @@ export class AiServiceController {
   @Post('teacher/generate-quiz/:userId')
   async generateQuizForTeacher(@Param('userId') userId: string, @Body() dto: TeacherGenerateQuizDto) {
     return this.evaluationService.generateQuizForTeacher(dto, userId);
+  }
+
+  @Post('generate-topic-questions/:userId')
+  async generateTopicQuestions(@Param('userId') userId: string, @Body() dto: GenerateTopicQuestionsDto) {
+    return this.evaluationService.generateTopicQuestions(dto, userId);
   }
 
   @Get('evaluations/my/:userId')

@@ -22,14 +22,8 @@ export class VocabularyGenerationService {
   private readonly geminiModel: string;
 
   constructor(private readonly configService: ConfigService) {
-    this.geminiApiKey =
-      this.configService.get<string>('gemini.apiKey') ||
-      this.configService.get<string>('GEMINI_API_KEY') ||
-      '';
-    this.geminiModel =
-      this.configService.get<string>('gemini.model') ||
-      this.configService.get<string>('GEMINI_MODEL') ||
-      'gemini-2.0-flash-exp';
+    this.geminiApiKey = this.configService.getOrThrow<string>('gemini.apiKey');
+    this.geminiModel = this.configService.getOrThrow<string>('gemini.model');
   }
 
   /**

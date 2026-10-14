@@ -32,6 +32,8 @@ const PERMITTED_PREFIXES = [
   '/users/profile',
   '/users/gamification',
   '/users/subscriptions',
+  '/users/achievements',
+  '/users/behavior',
   '/community/eligibility',
   '/community/room',
   '/community/messages',
@@ -99,14 +101,8 @@ export class RolesGuard implements CanActivate {
       return false;
     }
 
-    const userRole = (typeof user.role === 'string' ? user.role : user.role?.name || user.role_id || '').toUpperCase();
-    const userEmail = (user.email || '').toLowerCase();
-    if (
-      userRole === 'ADMIN' ||
-      userRole === 'SUPER_ADMIN' ||
-      userRole === 'SUPERADMIN' ||
-      userEmail === 'admin@gmail.com'
-    ) {
+    const userRole = (typeof user.role === 'string' ? user.role : '').toUpperCase();
+    if (userRole === 'ADMIN') {
       return true;
     }
 
@@ -124,7 +120,7 @@ export class RolesGuard implements CanActivate {
     }
 
     if (this.redisService && this.discoveryClientService) {
-      const roleKey = (user.role || user.role_id || '').toUpperCase();
+      const roleKey = (typeof user.role === 'string' ? user.role : '').toUpperCase();
       if (roleKey) {
         const targetMethod = request.method.toUpperCase();
         const targetRoutePath = request.route?.path;

@@ -43,8 +43,8 @@ export class NotificationServiceService {
     return this.inAppNotificationService.markAllAsRead(userId, role);
   }
 
-  async deleteNotification(notificationId: string) {
-    return this.inAppNotificationService.deleteNotification(notificationId);
+  async deleteNotification(notificationId: string, userId?: string, role?: string) {
+    return this.inAppNotificationService.deleteNotification(notificationId, userId, role);
   }
 
   async deleteAllNotifications(userId?: string, role?: string) {

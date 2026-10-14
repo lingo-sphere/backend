@@ -1,0 +1,76 @@
+// Schema Mongoose định nghĩa phiên làm bài thi khóa học (Challenge, Post-mini, Final Test).
+
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Document } from 'mongoose';
+import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
+
+export type CourseTestSessionDocument = CourseTestSession & Document;
+export type CourseTestSessionModel = SoftDeleteModel<CourseTestSessionDocument>;
+
+export enum CourseSessionStatus {
+  IN_PROGRESS = 'IN_PROGRESS',
+  SUBMITTED = 'SUBMITTED',
+  EXPIRED = 'EXPIRED',
+}
+
+@Schema({
+  collection: 'course_test_sessions',
+  timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
+})
+export class CourseTestSession {
+  @Prop({ required: true, index: true })
+  user_id: string;
+
+  @Prop({ required: true, index: true })
+  course_id: string;
+
+  @Prop({ required: false, default: '' })
+  module_id?: string;
+
+  @Prop({ required: true, default: 'challenge' })
+  test_type: string;
+
+  @Prop({ default: () => new Date() })
+  started_at: Date;
+
+  @Prop({ required: true, index: true })
+  expires_at: Date;
+
+  @Prop({ default: 15 })
+  duration_minutes: number;
+
+  @Prop({ default: 80 })
+  passing_score: number;
+
+  @Prop({ default: 1 })
+  order_index: number;
+
+  @Prop({ required: true, enum: CourseSessionStatus, default: CourseSessionStatus.IN_PROGRESS, index: true })
+  status: string;
+
+  @Prop({ type: [Object], default: [] })
+  interim_answers: Array<{
+    question_index: number;
+    question_id?: string;
+    selected_index?: number;
+    selected_option?: string;
+    updated_at?: Date;
+  }>;
+
+  @Prop({ type: [Object], default: [] })
+  raw_questions: Array<Record<string, unknown>>;
+
+  @Prop({ required: false })
+  submitted_at?: Date;
+
+  @Prop({ default: 0 })
+  score?: number;
+
+  @Prop({ default: false })
+  is_passed?: boolean;
+}
+
+export const CourseTestSessionSchema = SchemaFactory.createForClass(CourseTestSession);
+CourseTestSessionSchema.plugin(softDeletePlugin);
+CourseTestSessionSchema.index({ user_id: 1, course_id: 1, module_id: 1, test_type: 1, status: 1 });
+CourseTestSessionSchema.index({ expires_at: 1, status: 1 });

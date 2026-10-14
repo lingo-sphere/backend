@@ -38,7 +38,6 @@ export class UserGamificationService {
         current_streak: 0,
         longest_streak: 0,
         streak_freezes_left: 2,
-        gems: 50,
         league: 'BRONZE',
       });
     }
@@ -64,7 +63,6 @@ export class UserGamificationService {
         current_streak: 0,
         longest_streak: 0,
         streak_freezes_left: 2,
-        gems: 50,
         league: 'BRONZE',
       });
     }
@@ -128,11 +126,6 @@ export class UserGamificationService {
 
   async useStreakFreeze(userId: string) {
     const gamification = await this.getGamification(userId);
-    if (gamification.gems < 50) {
-      throw new BadRequestException('Bạn không đủ Gems để mua Streak Freeze (cần 50 Gems)');
-    }
-
-    gamification.gems -= 50;
     gamification.streak_freezes_left += 1;
     await gamification.save();
     return gamification;
@@ -153,10 +146,8 @@ export class UserGamificationService {
       result.push({
         rank: i + 1,
         user_id: g.user_id,
-        full_name: profile?.full_name ? profile.full_name : 'Học viên ẩn danh',
-        user_name: profile?.full_name ? profile.full_name : 'Học viên ẩn danh',
+        full_name: profile?.full_name,
         avatar_url: profile?.avatar_url,
-        user_avatar: profile?.avatar_url,
         xp: g[sortField] !== undefined ? g[sortField] : 0,
         level: g.level,
         current_streak: g.current_streak,
@@ -273,7 +264,6 @@ export class UserGamificationService {
             current_streak: 0,
             longest_streak: 0,
             streak_freezes_left: 2,
-            gems: 50,
             league: 'BRONZE',
             unlocked_badges: [],
           },

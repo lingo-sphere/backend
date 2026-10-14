@@ -32,7 +32,7 @@ export class MediaServiceController {
   constructor(
     private readonly mediaServiceService: MediaServiceService,
     private readonly vocabularyAudioService: VocabularyAudioService,
-  ) {}
+  ) { }
 
   @Get('hello')
   getHello(): string {
@@ -40,9 +40,7 @@ export class MediaServiceController {
   }
 
   @Get('stream/*')
-  async streamMedia(@Req() req: Request, @Res() res: Response) {
-    const params = req.params as Record<string, string | undefined>;
-    const storageKey = params['0'] || params['*'] || '';
+  async streamMedia(@Param('0') storageKey: string, @Req() req: Request, @Res() res: Response) {
     return this.mediaServiceService.streamMedia(storageKey, req, res);
   }
 
@@ -57,7 +55,7 @@ export class MediaServiceController {
   @Post('upload')
   @UseInterceptors(FileInterceptor('file'))
   async uploadFile(
-    @UploadedFile() file: Express.Multer.File,
+    @UploadedFile() file: any,
     @Body() dto: UploadMediaDto,
     @Query('userId') userId?: string,
     @Headers('x-user-role') userRole?: string,
@@ -173,7 +171,19 @@ export class MediaServiceController {
   async getVocabularyAudioStatus() {
     return {
       tts_available: this.vocabularyAudioService.isTtsAvailable(),
-      models_path: this.vocabularyAudioService.getTtsModelsPath(),
+      provider: 'msedge-tts',
+      voices: {
+        us: 'en-US-JennyNeural',
+        uk: 'en-GB-SoniaNeural',
+        au: 'en-AU-NatashaNeural',
+      },
     };
+  }
+
+  // ==================== PRACTICE AUDIO ====================
+
+  @Post('practice/audio/generate')
+  async generatePracticeAudio(@Body() body: { text: string }) {
+    return this.mediaServiceService.generatePracticeAudio(body.text);
   }
 }

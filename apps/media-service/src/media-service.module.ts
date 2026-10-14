@@ -10,13 +10,13 @@ import { MediaStorageService } from '@apps/media-service/src/services/media-stor
 import { MediaQuotaService } from '@apps/media-service/src/services/media-quota.service';
 import { MediaPronunciationService } from '@apps/media-service/src/services/media-pronunciation.service';
 import { MediaCollectionService } from '@apps/media-service/src/services/media-collection.service';
-import { VideoTranscoderService } from '@apps/media-service/src/video-transcoder.service';
 import { configOptions } from '@libs/config/configuration';
 import { MEDIA_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
 import { RedisModule, RabbitMQModule } from '@libs/common/src';
 import { VocabularyAudioService } from '@apps/media-service/src/services/vocabulary-audio.service';
 import { VocabularyAudioConsumer } from '@apps/media-service/src/services/vocabulary-audio.consumer';
+import { PracticeAudioService } from '@apps/media-service/src/services/practice-audio.service';
 
 import { MediaFile, MediaFileSchema } from '@apps/media-service/src/schemas/media-file.schema';
 import { MediaCollection, MediaCollectionSchema } from '@apps/media-service/src/schemas/media-collection.schema';
@@ -71,9 +71,9 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
     MediaQuotaService,
     MediaPronunciationService,
     MediaCollectionService,
-    VideoTranscoderService,
     VocabularyAudioService,
     VocabularyAudioConsumer,
+    PracticeAudioService,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'media'),
@@ -86,8 +86,8 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
     MediaQuotaService,
     MediaPronunciationService,
     MediaCollectionService,
-    VideoTranscoderService,
     VocabularyAudioService,
+    PracticeAudioService,
   ],
 })
 export class MediaServiceModule {}

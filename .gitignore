@@ -46,6 +46,10 @@ lerna-debug.log*
 .temp
 .tmp
 
+# Scripts (seed data, migrations, utilities)
+scripts/
+
+
 # Runtime data
 pids
 *.pid

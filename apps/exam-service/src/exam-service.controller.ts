@@ -1,7 +1,4 @@
-/**
- * @file exam-service.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ exam-service
- */
+// Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ exam-service.
 
 import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { ExamServiceService } from '@apps/exam-service/src/exam-service.service';
@@ -10,14 +7,36 @@ import { UpdateToeicExamDto } from '@apps/exam-service/src/dto/exam/update-toeic
 import { AddQuestionsToExamDto } from '@apps/exam-service/src/dto/exam/add-questions-to-exam.dto';
 import { StartExamAttemptDto } from '@apps/exam-service/src/dto/attempt/start-exam-attempt.dto';
 import { SubmitExamAttemptDto } from '@apps/exam-service/src/dto/attempt/submit-exam-attempt.dto';
+import { SyncExamAnswersDto } from '@apps/exam-service/src/dto/attempt/sync-exam-answers.dto';
 import { UpdateAttemptScoreDto } from '@apps/exam-service/src/dto/attempt/update-attempt-score.dto';
 import { CreateToeicPartDto } from '@apps/exam-service/src/dto/part/create-toeic-part.dto';
 import { CreateToeicPassageDto } from '@apps/exam-service/src/dto/passage/create-toeic-passage.dto';
 import { CreateToeicQuestionDto } from '@apps/exam-service/src/dto/question/create-toeic-question.dto';
+import { AiExtractKeysDto, AiImportExamDto, LocalBatchImportDto } from '@apps/exam-service/src/dto/exam/ai-import-exam.dto';
 
 @Controller('exams')
 export class ExamServiceController {
   constructor(private readonly examServiceService: ExamServiceService) {}
+
+  @Post('ai-import')
+  async aiImportExam(@Body() dto: AiImportExamDto, @Headers('x-user-id') userId?: string) {
+    return this.examServiceService.aiImportExam(dto, userId);
+  }
+
+  @Post('ai-import/preview')
+  async aiPreviewExam(@Body() dto: AiImportExamDto) {
+    return this.examServiceService.aiPreviewExam(dto);
+  }
+
+  @Post('ai-import/extract-keys')
+  async aiExtractKeys(@Body() dto: AiExtractKeysDto) {
+    return this.examServiceService.aiExtractKeys(dto);
+  }
+
+  @Post('ai-import/local-batch')
+  async aiLocalBatchImport(@Body() dto: LocalBatchImportDto) {
+    return this.examServiceService.aiLocalBatchImport(dto);
+  }
 
   @Post()
   async createExam(@Body() dto: CreateToeicExamDto) {
@@ -100,6 +119,23 @@ export class ExamServiceController {
     return this.examServiceService.submitExamAttempt(attemptId, userId, dto);
   }
 
+  @Put('attempts/:attemptId/sync-answers/:userId')
+  async syncExamAnswers(
+    @Param('attemptId') attemptId: string,
+    @Param('userId') userId: string,
+    @Body() dto: SyncExamAnswersDto,
+  ) {
+    return this.examServiceService.syncExamAnswers(attemptId, userId, dto);
+  }
+
+  @Get(':id/active/:userId')
+  async getActiveExamAttempt(
+    @Param('id') id: string,
+    @Param('userId') userId: string,
+  ) {
+    return this.examServiceService.getActiveExamAttempt(id, userId);
+  }
+
   @Get('attempts/:attemptId/result/:userId')
   async getAttemptResult(
     @Param('attemptId') attemptId: string,
@@ -134,6 +170,35 @@ export class ExamServiceController {
       page,
       limit,
       search,
+      minScore,
+      maxScore,
+      fromDate,
+      toDate,
+      sortBy,
+      sortOrder,
+    });
+  }
+
+  @Get('admin/toeic-attempts')
+  async getAdminToeicAttempts(
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+    @Query('search') search?: string,
+    @Query('examId') examId?: string,
+    @Query('skills') skills?: string,
+    @Query('minScore') minScore?: number,
+    @Query('maxScore') maxScore?: number,
+    @Query('fromDate') fromDate?: string,
+    @Query('toDate') toDate?: string,
+    @Query('sortBy') sortBy?: string,
+    @Query('sortOrder') sortOrder?: 'asc' | 'desc',
+  ) {
+    return this.examServiceService.getAdminToeicAttempts({
+      page,
+      limit,
+      search,
+      examId,
+      skills,
       minScore,
       maxScore,
       fromDate,

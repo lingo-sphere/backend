@@ -1,8 +1,8 @@
 // Service quản lý kết quả bài thi thử thách, kiểm tra chương, thi tốt nghiệp và phân tích câu sai.
 
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { OutboxService } from '@libs/common/src';
+import { OutboxService, normalizeQuestionsArray } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource, FinalTestAttemptRecord } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserModuleProgress, UserModuleProgressModel, UserModuleProgressDocument, ModuleProgressStatus, TestAttemptRecord, AttemptAnswerRecord, GradedQuestionRecord } from '@apps/progress-service/src/schemas/user-module-progress.schema';
@@ -11,6 +11,9 @@ import { SubmitPostMiniDto } from '@apps/progress-service/src/dto/submit-post-mi
 import { SubmitFinalTestDto } from '@apps/progress-service/src/dto/submit-final-test.dto';
 import { ExplainTestMistakesDto, WrongQuestionItemDto, AiExplanationResponse } from '@apps/progress-service/src/dto/explain-mistakes.dto';
 import { CourseProgressService } from '@apps/progress-service/src/services/course-progress.service';
+import { CourseTestSession, CourseTestSessionModel, CourseSessionStatus } from '@apps/progress-service/src/schemas/course-test-session.schema';
+import { StartCourseTestSessionDto } from '@apps/progress-service/src/dto/start-course-test-session.dto';
+import { SyncCourseTestAnswersDto } from '@apps/progress-service/src/dto/sync-course-test-answers.dto';
 
 @Injectable()
 export class AssessmentProgressService {
@@ -19,10 +22,37 @@ export class AssessmentProgressService {
   constructor(
     @InjectModel(UserCourseProgress.name) private readonly courseProgressModel: UserCourseProgressModel,
     @InjectModel(UserModuleProgress.name) private readonly moduleProgressModel: UserModuleProgressModel,
+    @InjectModel(CourseTestSession.name) private readonly sessionModel: CourseTestSessionModel,
     private readonly courseProgressService: CourseProgressService,
     private readonly discoveryClientService: DiscoveryClientService,
     private readonly outboxService: OutboxService,
   ) {}
+
+  private async ensureUserEnrolled(userId: string, courseId: string) {
+    if (!userId || userId === 'guest_user') {
+      throw new ForbiddenException('Vui lòng đăng nhập để thực hiện bài thi.');
+    }
+    const enrollmentStatus = await this.discoveryClientService.callService<{ is_enrolled?: boolean }>(
+      'course-service',
+      `/courses/${courseId}/enrollment-status`,
+      { timeout: 3000, headers: { 'x-user-id': userId } },
+    ).catch(() => null);
+
+    if (enrollmentStatus?.is_enrolled) {
+      return true;
+    }
+
+    const curriculum = await this.courseProgressService.getCourseCurriculumFromService(courseId, false).catch(() => null);
+    const coursePrice = typeof (curriculum as Record<string, unknown>)?.price === 'number'
+      ? (curriculum as Record<string, unknown>).price
+      : ((curriculum as Record<string, unknown>)?.course as Record<string, unknown>)?.price;
+
+    if (typeof coursePrice === 'number' && coursePrice <= 0) {
+      return true;
+    }
+
+    throw new ForbiddenException('Bạn chưa đăng ký hoặc mua khóa học này để tham gia bài thi.');
+  }
 
   private gradeTestQuestions(
     rawQuestions: Array<Record<string, unknown>>,
@@ -57,7 +87,7 @@ export class AssessmentProgressService {
 
     rawQuestions.forEach((q, idx) => {
       const submitted = submittedAnswers.find(
-        (a) => a.question_index === idx || (a.question_id && a.question_id === String(q._id || q.id))
+        (a) => a.question_index === idx || (a.question_id && a.question_id === String(q._id))
       );
       const options = Array.isArray(q.options) ? (q.options as string[]) : [];
       let isCorrect = false;
@@ -113,7 +143,7 @@ export class AssessmentProgressService {
 
       gradedQuestions.push({
         question_index: idx,
-        question_id: String(q._id || q.id || idx),
+        question_id: String(q._id ?? idx),
         is_correct: isCorrect,
         selected_index: optIndex,
         selected_option: userSelectedText,
@@ -149,6 +179,7 @@ export class AssessmentProgressService {
 
   async submitModuleChallenge(userId: string, courseId: string, moduleId: string, dto: SubmitChallengeDto) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
+    await this.ensureUserEnrolled(userId, targetCourseId);
     const { passing_score, challenge_attempt_id, order_index } = dto;
     const attemptId = challenge_attempt_id || `att_ch_${Date.now()}`;
     const orderIdx = order_index && order_index > 0 ? Number(order_index) : 1;
@@ -296,6 +327,21 @@ export class AssessmentProgressService {
 
       this.logger.log(`Học viên [${userId}] đã pass Challenge Test Chương [${moduleId}] với ${score} điểm -> Mở khóa chương tiếp theo thành công!`);
 
+      await this.sessionModel.updateMany(
+        {
+          user_id: userId,
+          course_id: targetCourseId,
+          module_id: moduleId,
+          status: CourseSessionStatus.IN_PROGRESS,
+        },
+        {
+          status: CourseSessionStatus.SUBMITTED,
+          submitted_at: new Date(),
+          score,
+          is_passed: true,
+        },
+      );
+
       return {
         is_passed: true,
         score,
@@ -317,6 +363,21 @@ export class AssessmentProgressService {
 
       this.logger.log(`Học viên [${userId}] làm bài Challenge Test Chương [${moduleId}] chưa đạt: ${score} điểm -> Chương sau vẫn bị khóa.`);
 
+      await this.sessionModel.updateMany(
+        {
+          user_id: userId,
+          course_id: targetCourseId,
+          module_id: moduleId,
+          status: CourseSessionStatus.IN_PROGRESS,
+        },
+        {
+          status: CourseSessionStatus.SUBMITTED,
+          submitted_at: new Date(),
+          score,
+          is_passed: false,
+        },
+      );
+
       return {
         is_passed: false,
         score,
@@ -335,6 +396,7 @@ export class AssessmentProgressService {
 
   async submitModulePostMini(userId: string, courseId: string, moduleId: string, dto: SubmitPostMiniDto) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
+    await this.ensureUserEnrolled(userId, targetCourseId);
     const { post_mini_attempt_id, order_index } = dto;
     const attemptId = post_mini_attempt_id || `att_pm_${Date.now()}`;
     const orderIdx = order_index && order_index > 0 ? Number(order_index) : 1;
@@ -551,6 +613,7 @@ export class AssessmentProgressService {
 
   async submitCourseFinalTest(userId: string, courseId: string, dto: SubmitFinalTestDto) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
+    await this.ensureUserEnrolled(userId, targetCourseId);
     const { final_test_attempt_id } = dto;
     const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId, false);
     const rawQuestions = ((curriculum as Record<string, unknown>)?.final_test_questions ||
@@ -597,8 +660,8 @@ export class AssessmentProgressService {
         course_id: targetCourseId,
         total_lessons_count: totalLessons,
         total_modules_count: totalModules,
-        completed_lessons_count: totalLessons,
-        completed_modules_count: totalModules,
+        completed_lessons_count: 0,
+        completed_modules_count: 0,
         status: ProgressStatus.IN_PROGRESS,
       });
     } else {
@@ -661,7 +724,7 @@ export class AssessmentProgressService {
       await this.outboxService.createEvent('user_queue', 'COURSE_COMPLETED', {
         event: 'COURSE_COMPLETED',
         user_id: userId,
-        course_id: courseProgress.course_id || targetCourseId,
+        course_id: targetCourseId,
         final_score: score,
         xp_earned: 100,
         timestamp: new Date().toISOString(),
@@ -671,11 +734,26 @@ export class AssessmentProgressService {
       this.logger.log(`Học viên [${userId}] làm bài Final Test khóa học [${targetCourseId}] chưa đạt: ${score}/${passingScore}`);
     }
 
+    await this.sessionModel.updateMany(
+      {
+        user_id: userId,
+        course_id: targetCourseId,
+        test_type: 'final-test',
+        status: CourseSessionStatus.IN_PROGRESS,
+      },
+      {
+        status: CourseSessionStatus.SUBMITTED,
+        submitted_at: new Date(),
+        score,
+        is_passed: isPassed,
+      },
+    );
+
     return {
       message: isPassed
         ? 'Chúc mừng bạn đã hoàn thành toàn bộ khóa học!'
         : `Bạn đạt ${score}/${passingScore} điểm. Cần tối thiểu ${passingScore}% để tốt nghiệp khóa học.`,
-      course_id: courseProgress.course_id || targetCourseId,
+      course_id: targetCourseId,
       final_test_score: score,
       highest_score: effectiveFinalScore,
       is_new_high_score: score > prevBestFinal,
@@ -859,10 +937,10 @@ export class AssessmentProgressService {
       }
 
       const graded = savedGraded.find(
-        (g) => Number(g.question_index) === idx || (g.question_id && String(g.question_id) === String(q._id || q.id))
+        (g) => Number(g.question_index) === idx || (g.question_id && String(g.question_id) === String(q._id))
       );
       const answer = savedAnswers.find(
-        (a) => Number(a.question_index) === idx || (a.question_id && String(a.question_id) === String(q._id || q.id))
+        (a) => Number(a.question_index) === idx || (a.question_id && String(a.question_id) === String(q._id))
       );
 
       let isCorrect: boolean | undefined = undefined;
@@ -915,5 +993,216 @@ export class AssessmentProgressService {
       submitted_at: attemptRecord.submitted_at,
       questions,
     };
+  }
+
+  async startCourseTestSession(
+    userId: string,
+    courseId: string,
+    moduleId: string,
+    dto: StartCourseTestSessionDto,
+  ) {
+    const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
+    await this.ensureUserEnrolled(userId, targetCourseId);
+    const { test_type, duration_minutes, passing_score, order_index, raw_questions, retry } = dto;
+    const durMin = typeof duration_minutes === 'number' && duration_minutes > 0 ? duration_minutes : 15;
+    const passScore = typeof passing_score === 'number' && passing_score > 0 ? passing_score : 80;
+
+    let existing = await this.sessionModel.findOne({
+      user_id: userId,
+      course_id: targetCourseId,
+      module_id: moduleId || '',
+      test_type,
+      status: CourseSessionStatus.IN_PROGRESS,
+    });
+
+    if (existing) {
+      if (retry || (existing.expires_at && existing.expires_at.getTime() <= Date.now())) {
+        existing.status = CourseSessionStatus.EXPIRED;
+        existing.submitted_at = new Date();
+        await existing.save();
+        existing = null;
+      }
+    }
+
+    if (!existing) {
+      const startedAt = new Date();
+      const expiresAt = new Date(startedAt.getTime() + durMin * 60 * 1000);
+      existing = await this.sessionModel.create({
+        user_id: userId,
+        course_id: courseId,
+        module_id: moduleId || '',
+        test_type,
+        started_at: startedAt,
+        expires_at: expiresAt,
+        duration_minutes: durMin,
+        passing_score: passScore,
+        order_index: typeof order_index === 'number' ? order_index : 1,
+        status: CourseSessionStatus.IN_PROGRESS,
+        interim_answers: [],
+        raw_questions: Array.isArray(raw_questions)
+          ? normalizeQuestionsArray(raw_questions as Array<Record<string, unknown>>)
+          : [],
+      });
+    }
+
+    return {
+      session_id: existing._id,
+      started_at: existing.started_at,
+      expires_at: existing.expires_at,
+      duration_minutes: existing.duration_minutes,
+      interim_answers: existing.interim_answers || [],
+      status: existing.status,
+    };
+  }
+
+  async syncCourseTestAnswers(
+    sessionId: string,
+    userId: string,
+    dto: SyncCourseTestAnswersDto,
+  ) {
+    const session = await this.sessionModel.findOne({
+      _id: sessionId,
+      user_id: userId,
+      status: CourseSessionStatus.IN_PROGRESS,
+    });
+
+    if (!session) {
+      return { success: false, message: 'Không tìm thấy phiên làm bài đang diễn ra' };
+    }
+
+    if (session.expires_at && session.expires_at.getTime() <= Date.now()) {
+      return { success: false, is_expired: true, message: 'Bài thi đã hết thời gian làm bài' };
+    }
+
+    const currentMap = new Map<number, { question_index: number; question_id?: string; selected_index?: number; selected_option?: string; updated_at?: Date }>();
+    if (Array.isArray(session.interim_answers)) {
+      session.interim_answers.forEach((ans) => {
+        if (typeof ans.question_index === 'number') currentMap.set(ans.question_index, ans);
+      });
+    }
+
+    if (Array.isArray(dto.answers)) {
+      dto.answers.forEach((ans) => {
+        if (typeof ans.question_index === 'number') {
+          currentMap.set(ans.question_index, {
+            question_index: ans.question_index,
+            question_id: ans.question_id,
+            selected_index: ans.selected_index,
+            selected_option: ans.selected_option,
+            updated_at: new Date(),
+          });
+        }
+      });
+    }
+
+    session.interim_answers = Array.from(currentMap.values());
+    await session.save();
+
+    return {
+      success: true,
+      saved_count: session.interim_answers.length,
+      expires_at: session.expires_at,
+    };
+  }
+
+  async getActiveCourseTestSession(
+    userId: string,
+    courseId: string,
+    moduleId?: string,
+    testType?: string,
+  ) {
+    const filter: Record<string, unknown> = {
+      user_id: userId,
+      course_id: courseId,
+      status: CourseSessionStatus.IN_PROGRESS,
+    };
+    if (moduleId) filter.module_id = moduleId;
+    if (testType) filter.test_type = testType;
+
+    const session = await this.sessionModel.findOne(filter);
+    if (!session) return null;
+
+    if (session.expires_at && session.expires_at.getTime() <= Date.now()) {
+      return {
+        is_expired: true,
+        session_id: session._id,
+        status: CourseSessionStatus.EXPIRED,
+      };
+    }
+
+    return {
+      session_id: session._id,
+      started_at: session.started_at,
+      expires_at: session.expires_at,
+      duration_minutes: session.duration_minutes,
+      interim_answers: session.interim_answers || [],
+      status: session.status,
+    };
+  }
+
+  async autoSubmitExpiredSessions() {
+    const expiredSessions = await this.sessionModel
+      .find({
+        status: CourseSessionStatus.IN_PROGRESS,
+        expires_at: { $lte: new Date() },
+      })
+      .limit(20)
+      .exec();
+
+    for (const session of expiredSessions) {
+      try {
+        const submittedAnswers = (session.interim_answers || []).map((ans) => ({
+          question_index: ans.question_index,
+          question_id: ans.question_id,
+          selected_index: ans.selected_index,
+          selected_option: ans.selected_option,
+        }));
+
+        const rawQuestions = session.raw_questions || [];
+        const { calculatedScore, correctCount } = this.gradeTestQuestions(
+          rawQuestions,
+          submittedAnswers,
+        );
+        const score = calculatedScore;
+
+        if (session.test_type === 'challenge' && session.module_id) {
+          await this.submitModuleChallenge(session.user_id, session.course_id, session.module_id, {
+            score,
+            correct_count: correctCount,
+            total_questions: rawQuestions.length,
+            passing_score: session.passing_score,
+            order_index: session.order_index,
+            answers: submittedAnswers,
+          });
+        } else if (session.test_type === 'post-mini' && session.module_id) {
+          await this.submitModulePostMini(session.user_id, session.course_id, session.module_id, {
+            score,
+            correct_count: correctCount,
+            total_questions: rawQuestions.length,
+            order_index: session.order_index,
+            answers: submittedAnswers,
+          });
+        } else if (session.test_type === 'final-test') {
+          await this.submitCourseFinalTest(session.user_id, session.course_id, {
+            score,
+            correct_count: correctCount,
+            total_questions: rawQuestions.length,
+            answers: submittedAnswers,
+          });
+        }
+
+        session.status = CourseSessionStatus.EXPIRED;
+        session.submitted_at = new Date();
+        session.score = score;
+        session.is_passed = score >= session.passing_score;
+        await session.save();
+      } catch (error) {
+        this.logger.error(`Lỗi khi auto-submit session ${session._id}:`, error);
+        await this.sessionModel.updateOne(
+          { _id: session._id },
+          { status: CourseSessionStatus.EXPIRED, submitted_at: new Date() },
+        );
+      }
+    }
   }
 }

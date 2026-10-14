@@ -9,7 +9,6 @@ import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSo
 import { UserModuleProgress, UserModuleProgressModel, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { UserLessonRecord, UserLessonRecordModel } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
 import { UserSkillSubmission, UserSkillSubmissionModel } from '@apps/progress-service/src/schemas/user-skill-submission.schema';
-import { UserRoadmapProgress, UserRoadmapProgressModel } from '@apps/progress-service/src/schemas/user-roadmap-progress.schema';
 import { EnrollCourseDto } from '@apps/progress-service/src/dto/enroll-course.dto';
 import { CompleteLessonDto } from '@apps/progress-service/src/dto/complete-lesson.dto';
 import { EstablishBaselineDto } from '@apps/progress-service/src/dto/establish-baseline.dto';
@@ -37,7 +36,6 @@ export class CourseProgressService {
     @InjectModel(UserModuleProgress.name) private readonly moduleProgressModel: UserModuleProgressModel,
     @InjectModel(UserLessonRecord.name) private readonly lessonRecordModel: UserLessonRecordModel,
     @InjectModel(UserSkillSubmission.name) private readonly skillSubmissionModel: UserSkillSubmissionModel,
-    @InjectModel(UserRoadmapProgress.name) private readonly roadmapProgressModel: UserRoadmapProgressModel,
     private readonly outboxService: OutboxService,
     private readonly discoveryClientService: DiscoveryClientService,
   ) {}
@@ -58,8 +56,8 @@ export class CourseProgressService {
         `/courses/${encodeURIComponent(cleanSlug)}`,
         { timeout: 3000 },
       );
-      if (course?._id || course?.id) {
-        return String(course._id || course.id);
+      if (course?._id) {
+        return String(course._id);
       }
     } catch {}
     return courseId;
@@ -101,7 +99,7 @@ export class CourseProgressService {
 
     if (curriculum?.modules && Array.isArray(curriculum.modules) && curriculum.modules.length > 0) {
       for (const [idx, mod] of curriculum.modules.entries()) {
-        const modId = String(mod._id || mod.id || `mod_${course_id}_${idx + 1}`);
+        const modId = String(mod._id);
         const existingModule = await this.moduleProgressModel.findOne({ user_id: userId, course_id, module_id: modId });
         if (!existingModule) {
           await this.moduleProgressModel.create({
@@ -207,6 +205,20 @@ export class CourseProgressService {
       .find({ user_id: userId, course_id: targetCourseId, is_completed: true })
       .exec();
 
+    if (courseProgress) {
+      const actualCompleted = lessonRecords.length;
+      if (courseProgress.completed_lessons_count !== actualCompleted) {
+        courseProgress.completed_lessons_count = actualCompleted;
+      }
+      const totalL = courseProgress.total_lessons_count > 0 ? courseProgress.total_lessons_count : 1;
+      courseProgress.progress_percentage = Math.min(100, Math.round((actualCompleted / totalL) * 100));
+      if (actualCompleted >= courseProgress.total_lessons_count && courseProgress.total_lessons_count > 0) {
+        courseProgress.status = ProgressStatus.COMPLETED;
+        courseProgress.completed_at = courseProgress.completed_at || new Date();
+      }
+      await courseProgress.save();
+    }
+
     return {
       course_progress: courseProgress,
       modules_progress: moduleProgresses,
@@ -284,11 +296,11 @@ export class CourseProgressService {
           }
         }
         const currentIdx = allLessons.findIndex(
-          (l) => String(l._id || l.id) === lesson_id,
+          (l) => String(l._id) === lesson_id,
         );
         if (currentIdx > 0) {
           const prevLesson = allLessons[currentIdx - 1];
-          const prevLessonId = String(prevLesson._id || prevLesson.id);
+          const prevLessonId = String(prevLesson._id);
           const prevRecord = await this.lessonRecordModel.findOne({
             user_id: userId,
             lesson_id: prevLessonId,
@@ -335,6 +347,10 @@ export class CourseProgressService {
         });
         const totalL = progress.total_lessons_count > 0 ? progress.total_lessons_count : 1;
         progress.progress_percentage = Math.min(100, Math.round((progress.completed_lessons_count / totalL) * 100));
+        if (progress.completed_lessons_count >= progress.total_lessons_count && progress.total_lessons_count > 0) {
+          progress.status = ProgressStatus.COMPLETED;
+          progress.completed_at = progress.completed_at || new Date();
+        }
         progress.last_accessed_at = new Date();
         await progress.save();
       }
@@ -726,7 +742,6 @@ export class CourseProgressService {
       this.moduleProgressModel.deleteMany({ user_id: userId }).exec(),
       this.lessonRecordModel.deleteMany({ user_id: userId }).exec(),
       this.skillSubmissionModel.deleteMany({ user_id: userId }).exec(),
-      this.roadmapProgressModel.deleteMany({ user_id: userId }).exec(),
     ]);
     return { success: true, message: 'Đã xóa toàn bộ tiến độ học tập của người dùng thành công' };
   }

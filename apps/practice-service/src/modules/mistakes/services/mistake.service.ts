@@ -1,0 +1,982 @@
+/**
+ * @file mistake.service.ts
+ * =============================================================================
+ * SERVICE - MISTAKES & SRS
+ * =============================================================================
+ *
+ * ENGLISH:
+ *   Service managing user mistakes and Spaced Repetition System (SRS SM-2).
+ *   Integrated with PracticeItem (unified question) for question references.
+ *
+ * VIETNAMESE:
+ *   Service quản lý câu hỏi làm sai và hệ thống Spaced Repetition (SRS SM-2).
+ *   Tích hợp với PracticeItem (câu hỏi thống nhất).
+ *
+ * DATA FLOW:
+ *   Course → MistakeService.recordBatchMistakes() → UserPracticeProfileService.updateProfileFromMistake()
+ *
+ * MIGRATION:
+ *   - PracticeQuestion ĐÃ ĐƯỢC THAY THẾ bởi PracticeItem
+ *
+ * =============================================================================
+ */
+
+import { Injectable, NotFoundException, Logger, Inject, forwardRef } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
+import { ValidateObjectId } from '@libs/common/src';
+import { UserMistake, UserMistakeModel, MistakeStatus } from '../schemas/user-mistake.schema';
+import { SpacedRepetitionSchedule, SpacedRepetitionScheduleModel, SrsContentType } from '../../srs/schemas/spaced-repetition-schedule.schema';
+import { PracticeItem, PracticeItemModel } from '../../core/schemas/practice-item.schema';
+import { GrammarKnowledge, GrammarKnowledgeModel } from '../../taxonomy/schemas/grammar-knowledge.schema';
+import { PracticeContext, PracticeContextModel } from '../../taxonomy/schemas/practice-context.schema';
+import { MistakeSourceType } from '../../common/enums/mistake.enums';
+import { UserPracticeProfileService } from '../../core/services/user-practice-profile.service';
+
+@Injectable()
+export class MistakeService {
+  private readonly logger = new Logger(MistakeService.name);
+
+  constructor(
+    @InjectModel(UserMistake.name) private readonly mistakeModel: UserMistakeModel,
+    @InjectModel(SpacedRepetitionSchedule.name) private readonly srsModel: SpacedRepetitionScheduleModel,
+    @InjectModel(PracticeItem.name) private readonly questionModel: PracticeItemModel,
+    @InjectModel(GrammarKnowledge.name) private readonly grammarModel: GrammarKnowledgeModel,
+    @InjectModel(PracticeContext.name) private readonly contextModel: PracticeContextModel,
+    @Inject(forwardRef(() => UserPracticeProfileService))
+    private readonly profileService: UserPracticeProfileService,
+  ) { }
+
+  /**
+   * Format mistake item for response
+   */
+  private formatMistakeItem(doc: Record<string, unknown>, question?: any) {
+    const rawOpts = doc.options;
+    const options = Array.isArray(rawOpts)
+      ? rawOpts.map((opt: unknown) => {
+        if (typeof opt === 'string') return opt;
+        if (opt && typeof opt === 'object' && 'text' in opt) {
+          return String((opt as { text: unknown }).text);
+        }
+        return String(opt);
+      })
+      : [];
+
+    const snapshot = (doc.classification_snapshot || {}) as Record<string, unknown>;
+    const qData = (doc.question_data || question?.question_data || {}) as Record<string, any>;
+    const questionType = (doc.question_type as string) || (snapshot.question_type as string) || question?.question_type || (options.length > 0 ? 'MULTIPLE_CHOICE' : 'FILL_BLANK');
+    const orderingItems = (doc.ordering_items as string[])?.length
+      ? doc.ordering_items
+      : qData?.ordering_items || question?.question_data?.ordering_items || [];
+
+    return {
+      ...doc,
+      options,
+      question_type: questionType,
+      ordering_items: orderingItems,
+      question_data: qData,
+      source_context: (doc.source_title as string) || (doc.source_context as string) || 'Bài kiểm tra',
+    };
+  }
+
+  /**
+   * Resolve topic_name_vi từ taxonomy
+   *
+   * Priority:
+   * 1. GrammarKnowledge.name_vi (nếu có grammar_knowledge_id)
+   * 2. Context.name_vi (nếu có context_id)
+   * 3. Frontend-provided topic_name_vi (fallback)
+   */
+  private async resolveTopicName(
+    grammarKnowledgeId?: string,
+    contextId?: string,
+    fallbackTopic?: string,
+  ): Promise<string> {
+    // Priority 1: Grammar knowledge
+    if (grammarKnowledgeId) {
+      try {
+        const grammar = await this.grammarModel.findById(grammarKnowledgeId).lean();
+        if (grammar?.name_vi) {
+          return grammar.name_vi;
+        }
+      } catch (error) {
+        // Grammar not found, continue
+      }
+    }
+
+    // Priority 2: Context
+    if (contextId) {
+      try {
+        const context = await this.contextModel.findById(contextId).lean();
+        if (context) {
+          const breadcrumb = await this.getContextBreadcrumb(contextId);
+          if (breadcrumb.length > 0) {
+            const lastCtx = breadcrumb[breadcrumb.length - 1];
+            return lastCtx.name_vi || lastCtx.name_en || fallbackTopic || 'Chủ đề học tập';
+          }
+          return context.name_vi || context.name_en || fallbackTopic || 'Chủ đề học tập';
+        }
+      } catch (error) {
+        // Context not found, continue
+      }
+    }
+
+    return fallbackTopic || 'Chủ đề học tập';
+  }
+
+  /**
+   * Get context breadcrumb for hierarchical display
+   */
+  private async getContextBreadcrumb(contextId: string): Promise<Array<{ _id: string; name_en: string; name_vi?: string }>> {
+    const breadcrumb: Array<{ _id: string; name_en: string; name_vi?: string }> = [];
+    let currentId: string | null = contextId;
+    const visited = new Set<string>();
+
+    while (currentId && !visited.has(currentId)) {
+      visited.add(currentId);
+      const context = await this.contextModel.findById(currentId).lean();
+      if (!context) break;
+
+      breadcrumb.unshift({
+        _id: (context as any)._id.toString(),
+        name_en: context.name_en,
+        name_vi: context.name_vi,
+      });
+
+      currentId = context.parent_id || null;
+    }
+
+    return breadcrumb;
+  }
+
+  /**
+   * Create a new mistake record
+   */
+  async createMistake(data: {
+    user_id: string;
+    question_id: string;
+    source_type: string;
+    source_id?: string;
+    source_title?: string;
+    question_text: string;
+    question_text_vi?: string;
+    options?: Array<{ key: string; text: string }>;
+    question_type?: string;
+    ordering_items?: string[];
+    question_data?: Record<string, any>;
+    user_answer: string;
+    correct_answer: string;
+    explanation?: string;
+    explanation_vi?: string;
+    exercise_type?: string;
+    classification_snapshot: {
+      domain: string;
+      question_type?: string;
+      exercise_type?: string;
+      context_id?: string;
+      grammar_knowledge_id?: string;
+      cefr_level?: string;
+      passage_id?: string;
+      listening_exercise_id?: string;
+      context_path?: string[];
+    };
+    topic_tags?: string[];
+    topic_name_vi?: string;
+    difficulty_level?: string;
+    cefr_level?: string;
+  }) {
+    const {
+      user_id: userId,
+      question_id,
+      source_type,
+      source_id,
+      source_title,
+      question_text,
+      question_text_vi,
+      options,
+      question_type,
+      ordering_items = [],
+      question_data,
+      user_answer,
+      correct_answer,
+      explanation,
+      explanation_vi,
+      exercise_type,
+      classification_snapshot,
+      topic_tags = [],
+      topic_name_vi,
+      difficulty_level,
+      cefr_level,
+    } = data;
+
+    const existing = await this.mistakeModel
+      .findOne({ user_id: userId, question_id, isDeleted: false })
+      .exec();
+
+    if (existing) {
+      return this.mistakeModel.findByIdAndUpdate(
+        existing._id,
+        {
+          $set: {
+            user_answer,
+            correct_answer,
+            explanation,
+            explanation_vi,
+            question_type: question_type || classification_snapshot.question_type,
+            ordering_items,
+            question_data,
+            classification_snapshot,
+            topic_tags,
+            topic_name_vi,
+            status: MistakeStatus.NEED_PRACTICE,
+            first_mistake_at: existing.first_mistake_at || new Date(),
+            last_reviewed_at: new Date(),
+            next_due_at: new Date(),
+          },
+          $inc: { total_practice_attempts: 1 },
+        },
+        { new: true },
+      );
+    }
+
+    return this.mistakeModel.create({
+      user_id: userId,
+      question_id,
+      source_type,
+      source_id,
+      source_title,
+      question_text,
+      question_text_vi,
+      options,
+      question_type: question_type || classification_snapshot.question_type,
+      ordering_items,
+      question_data,
+      user_answer,
+      correct_answer,
+      explanation,
+      explanation_vi,
+      classification_snapshot,
+      topic_tags,
+      topic_name_vi,
+      difficulty_level,
+      cefr_level,
+      status: MistakeStatus.NEED_PRACTICE,
+      first_mistake_at: new Date(),
+      last_reviewed_at: new Date(),
+      next_due_at: new Date(),
+    });
+  }
+
+  /**
+   * Record multiple mistakes in batch
+   */
+  async recordBatchMistakes(
+    userId: string,
+    mistakes: Array<{
+      question_id: string;
+      source_type?: string;
+      source_id?: string;
+      source_title?: string;
+      source_context?: string;
+      question_text: string;
+      options?: Array<{ key: string; text: string } | string>;
+      user_answer: string;
+      correct_answer: string;
+      explanation?: string;
+      topic_tags?: string[];
+      topic_name_vi?: string;
+      difficulty_level?: string;
+      // Classification fields
+      domain?: string;
+      exercise_type?: string;
+      // Taxonomy references - để resolve topic_name_vi
+      grammar_knowledge_id?: string;
+      context_id?: string;
+      cefr_level?: string;
+    }>,
+  ) {
+    if (!mistakes || mistakes.length === 0) {
+      return { recorded_count: 0 };
+    }
+
+    let recordedCount = 0;
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+    for (const item of mistakes) {
+      // Resolve topic_name_vi từ taxonomy (grammar_knowledge_id -> context_id -> fallback)
+      const resolvedTopicName = await this.resolveTopicName(
+        item.grammar_knowledge_id,
+        item.context_id,
+        item.topic_name_vi,
+      );
+
+      const existing = await this.mistakeModel.findOne({
+        user_id: userId,
+        $or: [
+          { question_id: item.question_id },
+          ...(item.question_text
+            ? [{ question_text: item.question_text, ...(item.source_id ? { source_id: item.source_id } : {}) }]
+            : []),
+        ],
+        isDeleted: false,
+      });
+
+      const sourceType = item.source_type || MistakeSourceType.COURSE_CHAPTER_TEST;
+      const sourceTitle = item.source_title || item.source_context || 'Bài kiểm tra';
+
+      if (existing) {
+        const scheduleId = existing.srs_schedule_id;
+        if (scheduleId) {
+          await this.srsModel.findByIdAndUpdate(scheduleId, {
+            $set: {
+              interval_days: 1,
+              repetitions: 0,
+              due_at: tomorrow,
+              due_type: 'NEW',
+              status: 'PENDING',
+            },
+          });
+        }
+
+        await this.mistakeModel.findByIdAndUpdate(existing._id, {
+          $set: {
+            question_id: item.question_id || existing.question_id,
+            source_type: sourceType,
+            source_title: sourceTitle,
+            options: item.options?.length ? item.options : existing.options,
+            user_answer: item.user_answer,
+            correct_answer: item.correct_answer,
+            explanation: item.explanation || existing.explanation,
+            topic_name_vi: resolvedTopicName,  // Use resolved from taxonomy
+            difficulty_level: item.difficulty_level || existing.difficulty_level,
+            consecutive_correct: 0,
+            status: MistakeStatus.NEED_PRACTICE,
+            last_reviewed_at: new Date(),
+            next_due_at: tomorrow,
+          },
+        });
+
+        // Update user practice profile (skills + weaknesses)
+        try {
+          await this.profileService.updateProfileFromMistake(userId, {
+            classification_snapshot: {
+              domain: item.domain || existing.classification_snapshot?.domain || 'GRAMMAR',
+              cefr_level: item.cefr_level,
+              exercise_type: item.exercise_type,
+              grammar_knowledge_id: item.grammar_knowledge_id,
+              context_id: item.context_id,
+            },
+          });
+        } catch (error) {
+          this.logger.error('Failed to update profile from mistake:', error);
+        }
+
+        recordedCount++;
+      } else {
+        const srsRecord = await this.srsModel.create({
+          user_id: userId,
+          content_type: SrsContentType.MISTAKE,
+          content_id: item.question_id,
+          due_at: tomorrow,
+          due_type: 'NEW',
+          interval_days: 1,
+          repetitions: 0,
+          ease_factor: 2.5,
+          lapses: 0,
+          status: 'PENDING',
+        });
+
+        await this.mistakeModel.create({
+          user_id: userId,
+          question_id: item.question_id,
+          source_type: sourceType,
+          source_id: item.source_id,
+          source_title: sourceTitle,
+          question_text: item.question_text,
+          options: item.options,
+          user_answer: item.user_answer,
+          correct_answer: item.correct_answer,
+          explanation: item.explanation || '',
+          topic_name_vi: resolvedTopicName,  // Use resolved from taxonomy
+          difficulty_level: item.difficulty_level || 'INTERMEDIATE',
+          cefr_level: item.cefr_level,
+          srs_schedule_id: srsRecord._id.toString(),
+          consecutive_correct: 0,
+          status: MistakeStatus.NEED_PRACTICE,
+          next_due_at: tomorrow,
+          classification_snapshot: {
+            domain: item.domain || 'GRAMMAR',
+            exercise_type: item.exercise_type,
+            grammar_knowledge_id: item.grammar_knowledge_id,
+            context_id: item.context_id,
+            cefr_level: item.cefr_level,
+            context_path: [],
+          },
+        });
+
+        // Update user practice profile (skills + weaknesses)
+        try {
+          await this.profileService.updateProfileFromMistake(userId, {
+            classification_snapshot: {
+              domain: item.domain || 'GRAMMAR',
+              cefr_level: item.cefr_level,
+              exercise_type: item.exercise_type,
+              grammar_knowledge_id: item.grammar_knowledge_id,
+              context_id: item.context_id,
+            },
+          });
+        } catch (error) {
+          this.logger.error('Failed to update profile from mistake:', error);
+        }
+
+        recordedCount++;
+      }
+    }
+
+    return { recorded_count: recordedCount };
+  }
+
+  /**
+   * Get user's mistakes with pagination
+   */
+  async getUserMistakes(
+    userId: string,
+    options?: {
+      status?: string;
+      domain?: string;
+      grammar_knowledge_id?: string;
+      context_id?: string;
+      limit?: number;
+      page?: number;
+    },
+  ) {
+    const { status, domain, grammar_knowledge_id, context_id, limit = 20, page = 1 } = options || {};
+    const filter: Record<string, unknown> = { user_id: userId, isDeleted: false };
+    if (status) filter.status = status;
+    if (domain) filter['classification_snapshot.domain'] = domain;
+    if (grammar_knowledge_id) filter['classification_snapshot.grammar_knowledge_id'] = grammar_knowledge_id;
+    if (context_id) filter['classification_snapshot.context_id'] = context_id;
+
+    const skip = (page - 1) * limit;
+    const [mistakes, total] = await Promise.all([
+      this.mistakeModel
+        .find(filter)
+        .skip(skip)
+        .limit(limit)
+        .sort({ next_due_at: 1 })
+        .lean()
+        .exec(),
+      this.mistakeModel.countDocuments(filter).exec(),
+    ]);
+
+    const questionIds = mistakes.map((m) => (m as any).question_id).filter(Boolean);
+    const validQuestionIds = questionIds.filter((id) => Types.ObjectId.isValid(id));
+    const questions = validQuestionIds.length > 0 ? await this.questionModel.find({ _id: { $in: validQuestionIds } }).lean().exec() : [];
+    const questionMap = new Map(questions.map((q: any) => [q._id.toString(), q]));
+
+    const formatted = mistakes.map((item) => this.formatMistakeItem(item as Record<string, unknown>, questionMap.get((item as any).question_id?.toString())));
+    return { mistakes: formatted, pagination: { total, page, limit, total_pages: Math.ceil(total / limit) } };
+  }
+
+  /**
+   * Get user's mistakes with full stats
+   */
+  async getMyMistakes(
+    userId: string,
+    query: {
+      page?: number;
+      limit?: number;
+      status?: string;
+      tag?: string;
+      topic?: string;
+      domain?: string;
+      is_due?: boolean;
+      due_only?: boolean;
+    },
+  ) {
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
+    const skip = (page - 1) * limit;
+
+    const filter: Record<string, unknown> = { user_id: userId, isDeleted: false };
+
+    if (query.status && query.status !== 'ALL' && query.status !== 'DUE') {
+      filter.status = query.status;
+    }
+
+    // Filter by domain (LISTENING, READING, GRAMMAR, etc.)
+    if (query.domain && query.domain !== 'ALL') {
+      filter['classification_snapshot.domain'] = query.domain;
+    }
+
+    const topicFilter = query.tag || query.topic;
+    if (topicFilter && topicFilter !== 'ALL') {
+      filter.topic_name_vi = topicFilter;
+    }
+
+    if (query.is_due || query.due_only) {
+      filter.next_due_at = { $lte: new Date() };
+      filter.status = { $ne: MistakeStatus.MASTERED };
+    }
+
+    // Build domain filter for summary queries
+    const domainFilter = query.domain && query.domain !== 'ALL' ? { 'classification_snapshot.domain': query.domain } : {};
+
+    const [items, total, dueCount, needPracticeCount, practicingCount, masteredCount, topicAggregation] = await Promise.all([
+      this.mistakeModel.find(filter).sort({ next_due_at: 1, created_at: -1 }).skip(skip).limit(limit).lean().exec(),
+      this.mistakeModel.countDocuments(filter),
+      this.mistakeModel.countDocuments({ user_id: userId, isDeleted: false, next_due_at: { $lte: new Date() }, status: { $ne: MistakeStatus.MASTERED }, ...domainFilter }),
+      this.mistakeModel.countDocuments({ user_id: userId, isDeleted: false, status: MistakeStatus.NEED_PRACTICE, ...domainFilter }),
+      this.mistakeModel.countDocuments({ user_id: userId, isDeleted: false, status: MistakeStatus.PRACTICING, ...domainFilter }),
+      this.mistakeModel.countDocuments({ user_id: userId, isDeleted: false, status: MistakeStatus.MASTERED, ...domainFilter }),
+      this.mistakeModel.aggregate([
+        { $match: { user_id: userId, isDeleted: false, status: { $ne: MistakeStatus.MASTERED }, ...domainFilter } },
+        { $group: { _id: '$topic_name_vi', count: { $sum: 1 } } },
+        { $sort: { count: -1 } },
+      ]),
+    ]);
+
+    const questionIds = items.map((m) => (m as any).question_id).filter(Boolean);
+    const validQuestionIds = questionIds.filter((id) => Types.ObjectId.isValid(id));
+    const questions = validQuestionIds.length > 0 ? await this.questionModel.find({ _id: { $in: validQuestionIds } }).lean().exec() : [];
+    const questionMap = new Map(questions.map((q: any) => [q._id.toString(), q]));
+
+    const formattedItems = items.map((item) => this.formatMistakeItem(item as Record<string, unknown>, questionMap.get((item as any).question_id?.toString())));
+    const topicGroups = topicAggregation.map((t) => ({
+      topic: t._id || 'Chủ đề khác',
+      topic_name: t._id || 'Chủ đề khác',
+      count: t.count,
+    }));
+
+    const summaryData = {
+      total_all: total,
+      total_due_today: dueCount,
+      total_need_practice: needPracticeCount,
+      total_practicing: practicingCount,
+      total_mastered: masteredCount,
+    };
+
+    return {
+      items: formattedItems,
+      pagination: { page, limit, total, total_pages: Math.ceil(total / limit) },
+      summary: summaryData,
+      stats: summaryData,
+      topic_groups: topicGroups,
+    };
+  }
+
+  /**
+   * Get mistakes due for review
+   */
+  async getDueMistakes(userId: string, limit = 50) {
+    const now = new Date();
+    const rawItems = await this.mistakeModel
+      .find({
+        user_id: userId,
+        status: { $in: [MistakeStatus.NEED_PRACTICE, MistakeStatus.PRACTICING] },
+        next_due_at: { $lte: now },
+        isDeleted: false,
+      })
+      .limit(limit)
+      .sort({ next_due_at: 1 })
+      .lean()
+      .exec();
+
+    const questionIds = rawItems.map((m) => (m as any).question_id).filter(Boolean);
+    const validQuestionIds = questionIds.filter((id) => Types.ObjectId.isValid(id));
+    const questions = validQuestionIds.length > 0 ? await this.questionModel.find({ _id: { $in: validQuestionIds } }).lean().exec() : [];
+    const questionMap = new Map(questions.map((q: any) => [q._id.toString(), q]));
+
+    const items = rawItems.map((item) => this.formatMistakeItem(item as Record<string, unknown>, questionMap.get((item as any).question_id?.toString())));
+    return { total_due: items.length, items };
+  }
+
+  /**
+   * Get mistakes by domain
+   */
+  async getMistakesByDomain(userId: string, domain: string) {
+    return this.mistakeModel
+      .find({ user_id: userId, 'classification_snapshot.domain': domain, isDeleted: false })
+      .sort({ created_at: -1 })
+      .lean()
+      .exec();
+  }
+
+  /**
+   * Get mistakes by grammar topic
+   */
+  async getMistakesByGrammar(userId: string, grammarKnowledgeId: string) {
+    return this.mistakeModel
+      .find({ user_id: userId, 'classification_snapshot.grammar_knowledge_id': grammarKnowledgeId, isDeleted: false })
+      .sort({ created_at: -1 })
+      .lean()
+      .exec();
+  }
+
+  /**
+   * Get mistake statistics
+   */
+  async getMistakeStats(userId: string) {
+    const stats = await this.mistakeModel.aggregate([
+      { $match: { user_id: userId, isDeleted: false } },
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]);
+    const domainStats = await this.mistakeModel.aggregate([
+      { $match: { user_id: userId, isDeleted: false } },
+      { $group: { _id: '$classification_snapshot.domain', count: { $sum: 1 }, avg_accuracy: { $avg: '$accuracy_rate' } } },
+    ]);
+    return {
+      by_status: stats.reduce((acc, s) => ({ ...acc, [s._id]: s.count }), {}),
+      by_domain: domainStats.reduce((acc, s) => ({ ...acc, [s._id]: { count: s.count, avg_accuracy: s.avg_accuracy } }), {}),
+    };
+  }
+
+  /**
+   * Mark mistake as practiced
+   */
+  async markAsPracticed(userId: string, mistakeId: string, isCorrect: boolean) {
+    const mistake = await this.mistakeModel.findOne({ _id: mistakeId, user_id: userId, isDeleted: false }).exec();
+    if (!mistake) throw new NotFoundException('Không tìm thấy mistake');
+
+    const updateData: Record<string, unknown> = { last_reviewed_at: new Date(), $inc: { total_practice_attempts: 1 } };
+
+    if (isCorrect) {
+      updateData.consecutive_correct = mistake.consecutive_correct + 1;
+      updateData.total_practice_correct = mistake.total_practice_correct + 1;
+      updateData.accuracy_rate = ((mistake.total_practice_correct || 0) + 1) / ((mistake.total_practice_attempts || 0) + 1) * 100;
+      if ((mistake.consecutive_correct || 0) + 1 > (mistake.best_streak || 0)) {
+        updateData.best_streak = mistake.consecutive_correct + 1;
+      }
+      if ((mistake.consecutive_correct || 0) + 1 >= 3) {
+        updateData.status = MistakeStatus.MASTERED;
+        updateData.next_due_at = null;
+      } else {
+        updateData.next_due_at = this.calculateNextDueDate(mistake.consecutive_correct + 1);
+      }
+    } else {
+      updateData.consecutive_correct = 0;
+      updateData.status = MistakeStatus.NEED_PRACTICE;
+      updateData.next_due_at = new Date();
+    }
+
+    return this.mistakeModel.findByIdAndUpdate(mistakeId, updateData, { new: true });
+  }
+
+  /**
+   * Submit mistake review with SERVER-SIDE GRADING
+   *
+   * SECURITY: Server tự chấm điểm từ PracticeItem.question_data.correct_answer
+   * KHÔNG tin is_correct từ client
+   */
+  async submitMistakeReview(
+    userId: string,
+    mistakeId: string,
+    userAnswer: string
+  ): Promise<{
+    is_correct: boolean;
+    consecutive_correct: number;
+    status: string;
+    next_due_at: Date;
+    message: string;
+    mistake: Record<string, unknown> | null;
+  }> {
+    // 1. Lấy mistake
+    const mistake = await this.mistakeModel.findOne({ _id: mistakeId, user_id: userId, isDeleted: false });
+    if (!mistake) {
+      throw new NotFoundException(`Không tìm thấy câu hỏi sai cho ID: ${mistakeId}`);
+    }
+
+    // 2. Lấy PracticeItem để get correct_answer (SERVER-SIDE GRADING)
+    let isCorrect = false;
+    let expectedAnswer = mistake.correct_answer || '';
+    let alternativeAnswers: string[] = [];
+
+    if (mistake.question_id && Types.ObjectId.isValid(mistake.question_id)) {
+      const question = await this.questionModel.findById(mistake.question_id).lean();
+      if (question) {
+        const qData = (question as any).question_data || {};
+        if (qData.correct_answer) {
+          expectedAnswer = qData.correct_answer;
+        } else if (qData.options) {
+          const correctOpt = qData.options.find((o: any) => o.is_correct);
+          if (correctOpt) {
+            expectedAnswer = correctOpt.key || correctOpt.text;
+          }
+        }
+        if (Array.isArray(qData.alternative_answers)) {
+          alternativeAnswers = qData.alternative_answers;
+        }
+      }
+    }
+
+    const norm = (s: string) => (s || '').trim().toLowerCase();
+    const normPunct = (s: string) => norm(s).replace(/[.,!?;:'"()]/g, '').replace(/\s+/g, ' ');
+
+    const submittedNorm = norm(userAnswer);
+    const expectedNorm = norm(expectedAnswer);
+
+    if (submittedNorm === expectedNorm || normPunct(userAnswer) === normPunct(expectedAnswer)) {
+      isCorrect = true;
+    } else if (alternativeAnswers.some((alt) => norm(alt) === submittedNorm || normPunct(alt) === normPunct(userAnswer))) {
+      isCorrect = true;
+    }
+
+    // 3. Update mistake progress
+    return this.updateMistakeProgress(mistakeId, isCorrect, userAnswer);
+  }
+
+  /**
+   * Update mistake progress based on answer result
+   * Dùng chung cho cả submitMistakeReview và reviewMistake
+   */
+  private async updateMistakeProgress(
+    mistakeId: string,
+    isCorrect: boolean,
+    userAnswer?: string,
+  ): Promise<{
+    is_correct: boolean;
+    consecutive_correct: number;
+    status: string;
+    next_due_at: Date;
+    message: string;
+    mistake: Record<string, unknown> | null;
+  }> {
+    const mistake = await this.mistakeModel.findById(mistakeId);
+    if (!mistake) {
+      throw new NotFoundException(`Không tìm thấy mistake`);
+    }
+
+    let consecutiveCorrect = mistake.consecutive_correct || 0;
+    let newStatus = mistake.status;
+    let nextDueAt: Date;
+
+    if (isCorrect) {
+      consecutiveCorrect += 1;
+      if (consecutiveCorrect >= 3) {
+        newStatus = MistakeStatus.MASTERED;
+        nextDueAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
+        // Xóa SRS schedule khi mastered
+        if (mistake.srs_schedule_id) {
+          await this.srsModel.findByIdAndUpdate(mistake.srs_schedule_id, {
+            $set: { status: 'COMPLETED', completed_at: new Date() }
+          });
+        }
+      } else {
+        newStatus = MistakeStatus.PRACTICING;
+        const intervalDays = consecutiveCorrect === 1 ? 3 : 7;
+        nextDueAt = new Date(Date.now() + intervalDays * 24 * 60 * 60 * 1000);
+        // Update SRS interval
+        if (mistake.srs_schedule_id) {
+          await this.srsModel.findByIdAndUpdate(mistake.srs_schedule_id, {
+            $set: {
+              interval_days: intervalDays,
+              repetitions: consecutiveCorrect,
+              due_at: nextDueAt,
+              due_type: 'REVIEW'
+            }
+          });
+        }
+      }
+    } else {
+      consecutiveCorrect = 0;
+      newStatus = MistakeStatus.NEED_PRACTICE;
+      nextDueAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // Tomorrow
+      // Reset SRS
+      if (mistake.srs_schedule_id) {
+        await this.srsModel.findByIdAndUpdate(mistake.srs_schedule_id, {
+          $set: {
+            interval_days: 1,
+            repetitions: 0,
+            due_at: nextDueAt,
+            due_type: 'RELEARNING'
+          }
+        });
+      }
+    }
+
+    const updateFields: Record<string, any> = {
+      consecutive_correct: consecutiveCorrect,
+      status: newStatus,
+      last_reviewed_at: new Date(),
+      next_due_at: nextDueAt,
+      total_practice_attempts: (mistake.total_practice_attempts || 0) + 1,
+    };
+    if (userAnswer !== undefined) {
+      updateFields.user_answer = userAnswer;
+    }
+    if (isCorrect) {
+      updateFields.total_practice_correct = (mistake.total_practice_correct || 0) + 1;
+    }
+
+    const updated = await this.mistakeModel.findByIdAndUpdate(
+      mistakeId,
+      { $set: updateFields },
+      { new: true },
+    ).lean().exec();
+
+    const formattedMistake = updated ? this.formatMistakeItem(updated as Record<string, unknown>) : null;
+
+    return {
+      is_correct: isCorrect,
+      consecutive_correct: consecutiveCorrect,
+      status: newStatus,
+      next_due_at: nextDueAt,
+      message: isCorrect
+        ? newStatus === MistakeStatus.MASTERED
+          ? '🎉 Tuyệt vời! Bạn đã làm chủ hoàn toàn câu hỏi này!'
+          : `✅ Làm đúng! Tiến độ: ${consecutiveCorrect}/3 lần liên tiếp.`
+        : '❌ Chưa chính xác, câu này sẽ được lên lịch ôn lại vào ngày mai.',
+      mistake: formattedMistake,
+    };
+  }
+
+  /**
+   * Review a mistake (hỗ trợ cả client evaluation và lưu user_answer)
+   */
+  @ValidateObjectId()
+  async reviewMistake(userId: string, mistakeId: string, dto: { is_correct: boolean; user_answer?: string }) {
+    // Verify user owns the mistake
+    const mistake = await this.mistakeModel.findOne({ _id: mistakeId, user_id: userId, isDeleted: false });
+    if (!mistake) {
+      throw new NotFoundException(`Không tìm thấy câu hỏi sai cho ID: ${mistakeId}`);
+    }
+
+    // Record review event into practice profile & daily stats
+    try {
+      if (this.profileService) {
+        await this.profileService.updateProfileFromMistake(userId, {
+          classification_snapshot: {
+            domain: (mistake as any).classification_snapshot?.domain || (mistake as any).domain || 'GRAMMAR',
+            cefr_level: (mistake as any).cefr_level,
+            exercise_type: (mistake as any).exercise_type || (mistake as any).classification_snapshot?.exercise_type,
+            grammar_knowledge_id: (mistake as any).classification_snapshot?.grammar_knowledge_id,
+            context_id: (mistake as any).classification_snapshot?.context_id,
+          },
+          is_correct: dto.is_correct,
+        });
+      }
+    } catch (err) {
+      this.logger.error('[MistakeService] Failed to update profile from mistake review:', err);
+    }
+
+    return this.updateMistakeProgress(mistakeId, dto.is_correct, dto.user_answer);
+  }
+
+  /**
+   * Update mistake status
+   */
+  async updateMistakeStatus(userId: string, mistakeId: string, status: string) {
+    return this.mistakeModel.findOneAndUpdate(
+      { _id: mistakeId, user_id: userId, isDeleted: false },
+      { $set: { status } },
+      { new: true },
+    );
+  }
+
+  /**
+   * Get practice questions for mistakes review
+   */
+  async getPracticeQuestionsForMistakes(userId: string, limit = 10) {
+    const dueResult = await this.getDueMistakes(userId, limit);
+    const dueMistakes = dueResult.items;
+    const questions = [];
+
+    for (const mistake of dueMistakes) {
+      const classification = (mistake as Record<string, unknown>).classification_snapshot as Record<string, string> | undefined;
+      if (!classification?.domain) continue;
+
+      const mistakeQId = (mistake as Record<string, unknown>).question_id as string | undefined;
+      const similarFilter: Record<string, any> = {
+        status: 'PUBLISHED',
+        domain: classification.domain,
+        ...(classification.grammar_knowledge_id && { grammar_knowledge_id: classification.grammar_knowledge_id }),
+        ...(classification.context_id && { context_id: classification.context_id }),
+      };
+      if (mistakeQId && Types.ObjectId.isValid(mistakeQId)) {
+        similarFilter._id = { $ne: mistakeQId };
+      }
+
+      const similarQuestions = await this.questionModel
+        .find(similarFilter)
+        .limit(5)
+        .select('-question_data.options.is_correct')
+        .lean()
+        .exec();
+
+      questions.push({ mistake, similar_questions: similarQuestions });
+    }
+
+    return questions;
+  }
+
+  /**
+   * Get questions for topic drill
+   */
+  async getTopicDrillQuestions(userId: string, tag: string, limit = 10) {
+    const cleanTag = (tag || '').trim();
+    const queryLimit = Math.min(30, Math.max(5, Number(limit) || 10));
+
+    const filter: Record<string, unknown> = { isDeleted: { $ne: true } };
+
+    if (cleanTag) {
+      filter.$or = [
+        { domain: { $regex: new RegExp(cleanTag, 'i') } },
+        { exercise_type: { $regex: new RegExp(cleanTag, 'i') } },
+      ];
+    }
+
+    const questions = await this.questionModel
+      .find(filter)
+      .limit(queryLimit)
+      .lean()
+      .exec();
+
+    return {
+      topic: cleanTag,
+      total_found: questions.length,
+      questions: questions.map((q: any) => {
+        const questionData = q.question_data || {};
+        const rawOptions = questionData.options || [];
+
+        return {
+          _id: String(q._id),
+          question_text: q.question_text_en || q.question_text || '',
+          question_text_vi: q.question_text_vi,
+          options: rawOptions.map((opt: any) => opt.text || opt),
+          correct_answer: questionData.correct_answer || '',
+          explanation: questionData.explanation || '',
+          difficulty_level: q.difficulty_level || 'INTERMEDIATE',
+          domain: q.domain || 'GENERAL',
+        };
+      }),
+    };
+  }
+
+  /**
+   * Delete a mistake
+   */
+  async deleteMistake(userId: string, mistakeId: string) {
+    const mistake = await this.mistakeModel.findOneAndUpdate(
+      { _id: mistakeId, user_id: userId },
+      { $set: { isDeleted: true, deletedAt: new Date() } },
+      { new: true },
+    );
+    if (mistake?.srs_schedule_id) {
+      await this.srsModel.findByIdAndUpdate(mistake.srs_schedule_id, {
+        $set: { status: 'CANCELLED' },
+      });
+    }
+    return { success: true, message: 'Đã xóa câu hỏi khỏi sổ tay thành công' };
+  }
+
+  /**
+   * Calculate next due date based on consecutive correct answers
+   */
+  private calculateNextDueDate(consecutiveCorrect: number): Date {
+    const now = new Date();
+    const intervals = [0, 0, 1, 3, 7, 14, 30];
+    const days = intervals[Math.min(consecutiveCorrect, intervals.length - 1)];
+    now.setDate(now.getDate() + days);
+    return now;
+  }
+}

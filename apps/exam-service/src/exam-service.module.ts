@@ -1,6 +1,7 @@
 // Module cấu hình các thành phần controllers, providers và schemas cho exam-service.
 
 import { Module } from '@nestjs/common';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ExamServiceController } from '@apps/exam-service/src/exam-service.controller';
@@ -10,6 +11,8 @@ import { ExamContentService } from '@apps/exam-service/src/services/exam-content
 import { ExamAttemptService } from '@apps/exam-service/src/services/exam-attempt.service';
 import { ExamProfileService } from '@apps/exam-service/src/services/exam-profile.service';
 import { ExamAnalyticsService } from '@apps/exam-service/src/services/exam-analytics.service';
+import { ExamAutoSubmitCron } from '@apps/exam-service/src/services/exam-auto-submit.cron';
+import { ToeicAiImporterService } from '@apps/exam-service/src/services/toeic-ai-importer.service';
 import { configOptions } from '@libs/config/configuration';
 import { EXAM_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -111,6 +114,7 @@ import {
     RedisModule,
     RabbitMQModule,
     OutboxModule,
+    ScheduleModule.forRoot(),
   ],
   controllers: [ExamServiceController],
   providers: [
@@ -120,6 +124,8 @@ import {
     ExamProfileService,
     ExamAnalyticsService,
     ExamServiceService,
+    ToeicAiImporterService,
+    ExamAutoSubmitCron,
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'exam'),
@@ -133,6 +139,7 @@ import {
     ExamProfileService,
     ExamAnalyticsService,
     ExamServiceService,
+    ToeicAiImporterService,
   ],
 })
 export class ExamServiceModule {}

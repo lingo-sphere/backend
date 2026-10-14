@@ -6,7 +6,7 @@
 import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { Public, ResponseMessage, User, IUser } from '@libs/common/src';
+import { Public, ResponseMessage, Roles, User, IUser, UserRole } from '@libs/common/src';
 
 @Controller('vocabulary')
 export class VocabularyGatewayController {
@@ -21,6 +21,7 @@ export class VocabularyGatewayController {
 
   // ==================== LEXICAL ITEMS CRUD ====================
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo từ vựng thành công')
   @Post('lexical-items')
   async createLexicalItem(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -29,12 +30,14 @@ export class VocabularyGatewayController {
 
   // ==================== INGESTION ====================
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo từ vựng tự động bằng AI thành công')
   @Post('ingest')
   async ingestVocabulary(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('vocabulary', 'POST', '/vocabulary/ingest', body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo nhiều từ vựng tự động thành công')
   @Post('ingest/batch')
   async ingestVocabularyBatch(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -68,10 +71,9 @@ export class VocabularyGatewayController {
 
   @ResponseMessage('Lấy lịch sử tìm kiếm thành công')
   @Get('search-history')
-  async getSearchHistory(@Query('userId') userId: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
-    // Parse integer params
+  async getSearchHistory(@User() user: IUser, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     const params = new URLSearchParams();
-    params.append('userId', userId);
+    params.append('userId', user.user_id);
     if (query.limit) params.append('limit', String(parseInt(query.limit, 10)));
     if (query.q) params.append('q', query.q);
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/search-history?${params.toString()}`, undefined, headers);
@@ -79,14 +81,14 @@ export class VocabularyGatewayController {
 
   @ResponseMessage('Lưu lịch sử tìm kiếm thành công')
   @Post('search-history')
-  async saveSearchHistory(@Query('userId') userId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/search-history?userId=${userId}`, body, headers);
+  async saveSearchHistory(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/search-history?userId=${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Xóa lịch sử tìm kiếm thành công')
   @Delete('search-history/:id')
-  async deleteSearchHistory(@Param('id') historyId: string, @Query('userId') userId: string, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('vocabulary', 'DELETE', `/vocabulary/search-history/${historyId}?userId=${userId}`, undefined, headers);
+  async deleteSearchHistory(@Param('id') historyId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'DELETE', `/vocabulary/search-history/${historyId}?userId=${user.user_id}`, undefined, headers);
   }
 
   @Public()
@@ -126,12 +128,14 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/lexical-items/${id}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Cập nhật từ vựng thành công')
   @Put('lexical-items/:id')
   async updateLexicalItem(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('vocabulary', 'PUT', `/vocabulary/lexical-items/${id}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo ký hiệu IPA thành công')
   @Post('ipa-symbols')
   async createIpaSymbol(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -153,6 +157,7 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/ipa-symbols/${id}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Cập nhật ký hiệu IPA thành công')
   @Put('ipa-symbols/:id')
   async updateIpaSymbol(
@@ -163,6 +168,7 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'PUT', `/vocabulary/ipa-symbols/${id}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Upload audio IPA thành công')
   @Post('ipa-symbols/:id/upload-audio')
   async uploadIpaSymbolAudio(
@@ -170,10 +176,10 @@ export class VocabularyGatewayController {
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders
   ) {
-    // Forward to vocabulary service for multipart handling
     return this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/ipa-symbols/${id}/upload-audio`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo chủ đề thành công')
   @Post('topics')
   async createTopic(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -195,6 +201,7 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/topics/${id}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo chủ điểm ngữ pháp thành công')
   @Post('grammar-points')
   async createGrammarPoint(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -246,6 +253,25 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/flashcards/decks/${id}`, undefined, headers);
   }
 
+  @ResponseMessage('Cập nhật bộ thẻ Flashcard thành công')
+  @Put('flashcards/decks/:id')
+  async updateFlashcardDeck(
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders
+  ) {
+    const userIdQuery = user ? `?userId=${user.user_id}` : '';
+    return this.apiGatewayService.forwardRequest('vocabulary', 'PUT', `/vocabulary/flashcards/decks/${id}${userIdQuery}`, body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy số lượng học viên đang lưu bộ thẻ thành công')
+  @Get('flashcards/decks/:id/savers-count')
+  async getDeckSaversCount(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/flashcards/decks/${id}/savers-count`, undefined, headers);
+  }
+
   @ResponseMessage('Thêm thẻ vào bộ Flashcard thành công')
   @Post('flashcards/decks/:deckId/cards')
   async addCardToDeck(@Param('deckId') deckId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -264,10 +290,23 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/flashcards/decks/${deckId}/fork/${user.user_id}`, undefined, headers);
   }
 
+  @ResponseMessage('Xóa bộ thẻ Flashcard thành công')
+  @Delete('flashcards/decks/:id')
+  async deleteFlashcardDeck(@Param('id') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const userIdQuery = user ? `?userId=${user.user_id}` : '';
+    return this.apiGatewayService.forwardRequest('vocabulary', 'DELETE', `/vocabulary/flashcards/decks/${id}${userIdQuery}`, undefined, headers);
+  }
+
   @ResponseMessage('Đăng ký học bộ thẻ Flashcard thành công')
   @Post('flashcards/decks/:deckId/enroll')
   async enrollDeck(@Param('deckId') deckId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/flashcards/decks/${deckId}/enroll/${user.user_id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Hủy lưu bộ thẻ khỏi danh sách của bạn thành công')
+  @Delete('flashcards/decks/:deckId/enroll')
+  async unenrollDeck(@Param('deckId') deckId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'DELETE', `/vocabulary/flashcards/decks/${deckId}/enroll/${user.user_id}`, undefined, headers);
   }
 
   @ResponseMessage('Lấy danh sách bộ thẻ đã đăng ký thành công')
@@ -293,11 +332,79 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/reviews/${sessionId}/submit/${user.user_id}`, body, headers);
   }
 
+  // ==================== ADAPTIVE LEARNING SESSIONS ====================
+
+  @ResponseMessage('Bắt đầu phiên học thích ứng thành công')
+  @Post('learning-sessions')
+  async startLearningSession(
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/learning-sessions/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Lấy câu hỏi tiếp theo thành công')
+  @Get('learning-sessions/:sessionId/next')
+  async getNextLearningQuestion(
+    @Param('sessionId') sessionId: string,
+    @Query('mode') mode: string,
+    @Query('vocabId') vocabId: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const params = new URLSearchParams();
+    if (mode) params.append('mode', mode);
+    if (vocabId) params.append('vocabId', vocabId);
+    const queryStr = params.toString() ? `?${params.toString()}` : '';
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/learning-sessions/${sessionId}/next/${user.user_id}${queryStr}`, undefined, headers);
+  }
+
+  @ResponseMessage('Gửi câu trả lời bài tập thành công')
+  @Post('learning-sessions/:sessionId/answers')
+  async submitLearningAnswer(
+    @Param('sessionId') sessionId: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/learning-sessions/${sessionId}/answers/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Hoàn thành phiên học thích ứng thành công')
+  @Post('learning-sessions/:sessionId/complete')
+  async completeLearningSession(
+    @Param('sessionId') sessionId: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/learning-sessions/${sessionId}/complete/${user.user_id}`, {}, headers);
+  }
+
+  // ==================== WRONG WORDS COLLECTION ====================
+
+  @ResponseMessage('Lấy danh sách từ sai thành công')
+  @Get('wrong-words')
+  async getWrongWords(
+    @Query() query: Record<string, string>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/wrong-words/${user.user_id}${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
   @ResponseMessage('Lấy tiến độ học từ vựng của tôi thành công')
   @Get('progress/my')
   async getMyVocabProgress(@Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/progress/my/${user.user_id}${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @ResponseMessage('Lấy dữ liệu phân tích Vocabulary Dashboard thành công')
+  @Get('dashboard/overview')
+  async getVocabularyDashboardOverview(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/dashboard/overview/${user.user_id}`, undefined, headers);
   }
 
   @ResponseMessage('Lấy cài đặt học từ vựng thành công')
@@ -310,6 +417,12 @@ export class VocabularyGatewayController {
   @Put('settings')
   async updateMyLearningSettings(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('vocabulary', 'PUT', `/vocabulary/settings/${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Lấy tiến độ học hàng ngày thành công')
+  @Get('daily-progress')
+  async getMyDailyProgress(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/daily-progress/${user.user_id}`, undefined, headers);
   }
 
   // ==================== SAVED VOCABULARY (Saved by Meaning) ====================
@@ -418,6 +531,22 @@ export class VocabularyGatewayController {
       'GET',
       `/vocabulary/saved/indices?${params.toString()}`,
       undefined,
+      headers,
+    );
+  }
+
+  @Public()
+  @ResponseMessage('Tự động sinh audio TTS và lưu vào từ vựng thành công')
+  @Post('audio/auto-generate')
+  async autoGenerateVocabularyAudio(
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest(
+      'vocabulary',
+      'POST',
+      '/vocabulary/audio/auto-generate',
+      body,
       headers,
     );
   }

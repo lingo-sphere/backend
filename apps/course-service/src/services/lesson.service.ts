@@ -20,6 +20,8 @@ import {
   createR2Client,
   deleteR2Objects,
   extractR2StorageKey,
+  normalizeQuestionsArray,
+  normalizeToRelativePath,
 } from '@libs/common/src';
 
 @Injectable()
@@ -69,7 +71,7 @@ export class LessonService {
       description: description,
       order_index: order_index,
       is_free_preview: is_free_preview,
-      theory_file_url,
+      theory_file_url: normalizeToRelativePath(theory_file_url) || undefined,
       theory_file_name,
     });
 
@@ -88,9 +90,34 @@ export class LessonService {
 
   @ValidateObjectId()
   async updateModule(moduleId: string, dto: Record<string, unknown>) {
+    const payload = { ...dto };
+    if (typeof payload.theory_file_url === 'string') {
+      payload.theory_file_url = normalizeToRelativePath(payload.theory_file_url) || undefined;
+    }
+    if (typeof payload.speaking_file_url === 'string') {
+      payload.speaking_file_url = normalizeToRelativePath(payload.speaking_file_url) || undefined;
+    }
+    if (typeof payload.writing_file_url === 'string') {
+      payload.writing_file_url = normalizeToRelativePath(payload.writing_file_url) || undefined;
+    }
+    if (typeof payload.test_audio_url === 'string') {
+      payload.test_audio_url = normalizeToRelativePath(payload.test_audio_url) || undefined;
+    }
+    if (typeof payload.challenge_audio_url === 'string') {
+      payload.challenge_audio_url = normalizeToRelativePath(payload.challenge_audio_url) || undefined;
+    }
+    if (typeof payload.audio_url === 'string') {
+      payload.audio_url = normalizeToRelativePath(payload.audio_url) || undefined;
+    }
+    if (Array.isArray(payload.challenge_questions)) {
+      payload.challenge_questions = normalizeQuestionsArray(payload.challenge_questions as Array<Record<string, unknown>>);
+    }
+    if (Array.isArray(payload.post_mini_questions)) {
+      payload.post_mini_questions = normalizeQuestionsArray(payload.post_mini_questions as Array<Record<string, unknown>>);
+    }
     const module = await this.courseModuleModel.findByIdAndUpdate(
       moduleId,
-      { $set: dto },
+      { $set: payload },
       { new: true },
     );
     if (!module) {
@@ -132,11 +159,6 @@ export class LessonService {
 
     for (const lesson of lessons) {
       addKey(lesson.video_url);
-      if (lesson.qualities && typeof lesson.qualities === 'object') {
-        Object.values(lesson.qualities).forEach((val) => {
-          if (typeof val === 'string') addKey(val);
-        });
-      }
     }
 
     for (const q of questions) {
@@ -197,15 +219,14 @@ export class LessonService {
     }
 
     const count = await this.courseLessonModel.countDocuments({ module_id: moduleId });
-    const { video_url: finalVideoUrl, qualities: finalQualities } = this.normalizeVideoToHls(video_url);
+    const cleanVideoUrl = video_url ? video_url.trim() : undefined;
     const lesson = await this.courseLessonModel.create({
       course_id: courseId,
       module_id: moduleId,
       title,
-      lesson_type: finalVideoUrl ? LessonType.VIDEO : lesson_type,
-      video_url: finalVideoUrl,
-      qualities: finalQualities,
-      theory_file_url,
+      lesson_type: cleanVideoUrl ? LessonType.VIDEO : lesson_type,
+      video_url: normalizeToRelativePath(cleanVideoUrl) || '',
+      theory_file_url: normalizeToRelativePath(theory_file_url) || undefined,
       theory_file_name,
       content_html: content_html,
       exam_id: exam_id,
@@ -273,13 +294,6 @@ export class LessonService {
       const oldVidKey = extractR2StorageKey(lesson.video_url);
       if (oldVidKey) mediaKeys.push(oldVidKey);
 
-      if (lesson.qualities && typeof lesson.qualities === 'object') {
-        Object.values(lesson.qualities).forEach((val) => {
-          const qk = extractR2StorageKey(val as string);
-          if (qk) mediaKeys.push(qk);
-        });
-      }
-
       if (mediaKeys.length > 0) {
         await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, mediaKeys, this.logger);
         this.logger.log(`[Lesson Video Cleanup] Đã xóa video cũ trên R2 khi cập nhật bài học ${lessonId}: ${mediaKeys.join(', ')}`);
@@ -287,11 +301,8 @@ export class LessonService {
     }
 
     let finalVideoUrl = video_url;
-    let finalQualities = lesson.qualities;
     if (video_url !== undefined) {
-      const normalized = this.normalizeVideoToHls(video_url, lesson.qualities);
-      finalVideoUrl = normalized.video_url;
-      finalQualities = normalized.qualities;
+      finalVideoUrl = video_url ? video_url.trim() : undefined;
     }
 
     const updated = await this.courseLessonModel.findByIdAndUpdate(
@@ -299,8 +310,8 @@ export class LessonService {
       {
         $set: {
           title,
-          ...(finalVideoUrl !== undefined ? { video_url: finalVideoUrl, qualities: finalQualities } : {}),
-          ...(theory_file_url !== undefined ? { theory_file_url } : {}),
+          ...(finalVideoUrl !== undefined ? { video_url: normalizeToRelativePath(finalVideoUrl) } : {}),
+          ...(theory_file_url !== undefined ? { theory_file_url: normalizeToRelativePath(theory_file_url) } : {}),
           ...(theory_file_name !== undefined ? { theory_file_name } : {}),
           content_html,
           exam_id,
@@ -314,54 +325,6 @@ export class LessonService {
     await this.invalidateCourseCache(updated!.course_id);
 
     return updated;
-  }
-
-  private normalizeVideoToHls(videoUrl?: string, existingQualities?: Record<string, string>): {
-    video_url?: string;
-    qualities?: Record<string, string>;
-  } {
-    if (!videoUrl || !videoUrl.trim()) {
-      return { video_url: videoUrl, qualities: existingQualities };
-    }
-
-    const trimmed = videoUrl.trim();
-    if (trimmed.includes('.m3u8')) {
-      const folderMatch = trimmed.match(/(.+)\/hls\/([^/]+)\/master\.m3u8/);
-      if (folderMatch) {
-        const basePrefix = `${folderMatch[1]}/hls/${folderMatch[2]}`;
-        const autoQualities = {
-          auto: trimmed,
-          '1080p': `${basePrefix}/1080p/playlist.m3u8`,
-          '720p': `${basePrefix}/720p/playlist.m3u8`,
-          '360p': `${basePrefix}/360p/playlist.m3u8`,
-        };
-        return {
-          video_url: trimmed,
-          qualities: existingQualities && Object.keys(existingQualities).length > 0 ? existingQualities : autoQualities,
-        };
-      }
-      return { video_url: trimmed, qualities: existingQualities };
-    }
-
-    if (trimmed.includes('.mp4')) {
-      const r2Match = trimmed.match(/(https:\/\/[^/]+\/courses\/[^/]+)/);
-      if (r2Match) {
-        const basePrefix = r2Match[1];
-        const hlsMaster = `${basePrefix}/hls/master.m3u8`;
-        const autoQualities = {
-          auto: hlsMaster,
-          '1080p': `${basePrefix}/hls/1080p/playlist.m3u8`,
-          '720p': `${basePrefix}/hls/720p/playlist.m3u8`,
-          '360p': `${basePrefix}/hls/360p/playlist.m3u8`,
-        };
-        return {
-          video_url: hlsMaster,
-          qualities: existingQualities && Object.keys(existingQualities).length > 0 ? existingQualities : autoQualities,
-        };
-      }
-    }
-
-    return { video_url: trimmed, qualities: existingQualities };
   }
 
   @ValidateObjectId()
@@ -380,11 +343,6 @@ export class LessonService {
     };
 
     addKey(lesson.video_url);
-    if (lesson.qualities && typeof lesson.qualities === 'object') {
-      Object.values(lesson.qualities).forEach((val) => {
-        if (typeof val === 'string') addKey(val);
-      });
-    }
 
     for (const q of questions) {
       addKey(q.audio_url);

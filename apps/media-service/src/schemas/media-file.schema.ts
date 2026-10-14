@@ -1,7 +1,4 @@
-/**
- * @file media-file.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể media-file
- */
+// Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể tệp media lưu trữ.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
@@ -71,8 +68,6 @@ export class MediaFile {
   @Prop({ required: false })
   thumbnail_file_path?: string;
 
-  @Prop({ type: Object, required: false })
-  qualities?: Record<string, string>;
 
   @Prop({ required: true, default: MediaOwnerType.USER, index: true })
   media_owner_type: string;

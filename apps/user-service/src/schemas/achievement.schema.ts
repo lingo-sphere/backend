@@ -57,8 +57,8 @@ export class Achievement {
   @Prop({ default: 0 })
   xp_reward: number;
 
-  @Prop({ default: 0 })
-  gem_reward: number;
+
+
 
   @Prop({ required: true, enum: AchievementRarity, default: AchievementRarity.COMMON })
   rarity: string;

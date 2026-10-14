@@ -6,6 +6,7 @@ import {
   Delete,
   Get,
   Headers,
+  Logger,
   Options,
   Param,
   Post,
@@ -17,30 +18,131 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
-import * as http from 'http';
-import * as https from 'https';
+import { Readable } from 'stream';
+import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { IncomingHttpHeaders } from 'http';
 import { ConfigService } from '@nestjs/config';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { Public, ResponseMessage, User, IUser, Roles, UserRole } from '@libs/common/src';
+import { createR2Client, extractR2StorageKey, R2ClientContext } from '@libs/common/src/utils/r2-storage.util';
 
 @Controller('media')
 export class MediaGatewayController {
+  private readonly logger = new Logger(MediaGatewayController.name);
+  private readonly r2Context: R2ClientContext;
+
   constructor(
     private readonly apiGatewayService: ApiGatewayService,
     private readonly configService: ConfigService,
-  ) {}
+  ) {
+    this.r2Context = createR2Client(this.configService);
+  }
 
   @Public()
   @Get('stream/*')
-  async streamMedia(@Req() req: Request, @Res() res: Response) {
-    const params = req.params as Record<string, string | undefined>;
-    const storageKey = params['0'] || params['*'] || '';
-    const cleanKey = storageKey.replace(/^\/+/, '');
-    const r2PublicUrl = this.configService.getOrThrow<string>('r2.publicUrl').replace(/\/$/, '');
+  async streamMedia(
+    @Param('0') storageKey: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const cleanKey = extractR2StorageKey(storageKey);
+
+    if (!cleanKey) {
+      return res.status(404).json({
+        statusCode: 404,
+        message: 'Đường dẫn tệp media không hợp lệ',
+      });
+    }
+
+    const isVideoOrAudio = /\.(mp4|webm|mp3|m4a|wav|ogg)$/i.test(cleanKey);
+
+    if (isVideoOrAudio) {
+      const requestSource = (req.headers.referer ?? req.headers.origin) as string | undefined;
+      if (requestSource) {
+        const corsOrigins = this.configService.getOrThrow<string[]>('gateway.corsOrigins');
+        const isAllowedOrigin = corsOrigins.some((allowed) => {
+          try {
+            const allowedUrl = new URL(allowed);
+            const reqUrl = new URL(requestSource);
+            return (
+              reqUrl.host === allowedUrl.host ||
+              reqUrl.hostname === 'localhost' ||
+              reqUrl.hostname === '127.0.0.1'
+            );
+          } catch {
+            return requestSource.includes(allowed);
+          }
+        });
+
+        if (!isAllowedOrigin) {
+          return res.status(403).json({
+            statusCode: 403,
+            message: 'Truy cập tài nguyên media bị từ chối do không xuất phát từ nguồn hợp lệ',
+          });
+        }
+      }
+    }
+
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', '*');
+
+    if (this.r2Context.s3Client && this.r2Context.bucketName) {
+      try {
+        const rangeHeader = req.headers['range'];
+        const command = new GetObjectCommand({
+          Bucket: this.r2Context.bucketName,
+          Key: cleanKey,
+          Range: rangeHeader,
+        });
+
+        const s3Res = await this.r2Context.s3Client.send(command);
+
+        res.setHeader('Accept-Ranges', 'bytes');
+        if (s3Res.ContentType) {
+          res.setHeader('Content-Type', s3Res.ContentType);
+        }
+        if (s3Res.ContentLength !== undefined) {
+          res.setHeader('Content-Length', s3Res.ContentLength);
+        }
+        if (s3Res.ContentRange) {
+          res.setHeader('Content-Range', s3Res.ContentRange);
+        }
+        if (s3Res.ETag) {
+          res.setHeader('ETag', s3Res.ETag);
+        }
+        if (s3Res.LastModified) {
+          res.setHeader('Last-Modified', s3Res.LastModified.toUTCString());
+        }
+
+        const statusCode = s3Res.$metadata.httpStatusCode || (rangeHeader ? 206 : 200);
+        res.status(statusCode);
+
+        const bodyObj = s3Res.Body as any;
+        if (bodyObj && typeof bodyObj.pipe === 'function') {
+          req.on('close', () => {
+            if (typeof bodyObj.destroy === 'function') {
+              bodyObj.destroy();
+            }
+          });
+          bodyObj.pipe(res);
+          return;
+        } else if (bodyObj && typeof bodyObj.transformToByteArray === 'function') {
+          const bytes = await bodyObj.transformToByteArray();
+          res.end(Buffer.from(bytes));
+          return;
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`[Stream Error] Không thể đọc file từ R2: ${cleanKey} - ${msg}`);
+        return res.status(404).json({
+          statusCode: 404,
+          message: 'Không tìm thấy tệp media trên kho lưu trữ',
+        });
+      }
+    }
+
+    const r2PublicUrl = this.configService.getOrThrow<string>('r2.publicUrl').replace(/\/$/, '');
     return res.redirect(302, `${r2PublicUrl}/${cleanKey}`);
   }
 
@@ -57,7 +159,7 @@ export class MediaGatewayController {
   @Post('upload')
   @UseInterceptors(FileInterceptor('file'))
   async uploadMedia(
-    @UploadedFile() file: Express.Multer.File,
+    @UploadedFile() file: any,
     @Body() body: Record<string, unknown>,
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
@@ -188,5 +290,12 @@ export class MediaGatewayController {
   @Get('storage/quota')
   async getMyStorageQuota(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('media', 'GET', `/media/storage/quota/${user.user_id}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Tạo hoặc lấy audio luyện tập thành công')
+  @Post('practice/audio/generate')
+  async generatePracticeAudio(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('media', 'POST', '/media/practice/audio/generate', body, headers);
   }
 }

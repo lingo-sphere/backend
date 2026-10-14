@@ -54,6 +54,17 @@ export class ExamAttempt {
   started_at: Date;
 
   @Prop({ required: false })
+  expires_at?: Date;
+
+  @Prop({ type: [Object], default: [] })
+  interim_answers?: Array<{
+    question_id: string;
+    selected_option?: string;
+    question_number?: number;
+    updated_at?: Date;
+  }>;
+
+  @Prop({ required: false })
   submitted_at: Date;
 
   @Prop({ default: 0 })
@@ -127,3 +138,4 @@ export const ExamAttemptSchema = SchemaFactory.createForClass(ExamAttempt);
 ExamAttemptSchema.plugin(softDeletePlugin);
 ExamAttemptSchema.index({ user_id: 1, exam_id: 1 });
 ExamAttemptSchema.index({ user_id: 1, status: 1 });
+ExamAttemptSchema.index({ expires_at: 1, status: 1 });

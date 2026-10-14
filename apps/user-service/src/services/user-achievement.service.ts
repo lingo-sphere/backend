@@ -8,7 +8,6 @@ import { InjectModel } from '@nestjs/mongoose';
 import { ValidateObjectId } from '@libs/common/src';
 import { Achievement, AchievementModel } from '@apps/user-service/src/schemas/achievement.schema';
 import { UserAchievement, UserAchievementModel } from '@apps/user-service/src/schemas/user-achievement.schema';
-import { UserGamification, UserGamificationModel } from '@apps/user-service/src/schemas/user-gamification.schema';
 import { XpSourceType } from '@apps/user-service/src/schemas/user-xp-log.schema';
 import { CreateAchievementDto } from '@apps/user-service/src/dto/create-achievement.dto';
 import { UserGamificationService } from '@apps/user-service/src/services/user-gamification.service';
@@ -20,12 +19,11 @@ export class UserAchievementService {
   constructor(
     @InjectModel(Achievement.name) private readonly achievementModel: AchievementModel,
     @InjectModel(UserAchievement.name) private readonly userAchievementModel: UserAchievementModel,
-    @InjectModel(UserGamification.name) private readonly userGamificationModel: UserGamificationModel,
     private readonly gamificationService: UserGamificationService,
   ) {}
 
   async createAchievement(dto: CreateAchievementDto) {
-    const { code, name_en, name_vi, description_en, description_vi, icon_url, badge_color, achievement_type, rarity, xp_reward, gem_reward, display_order, criteria } = dto;
+    const { code, name_en, name_vi, description_en, description_vi, icon_url, badge_color, achievement_type, rarity, xp_reward, display_order, criteria } = dto;
     return this.achievementModel.create({
       code,
       name_en,
@@ -37,7 +35,7 @@ export class UserAchievementService {
       achievement_type,
       rarity,
       xp_reward,
-      gem_reward,
+
       display_order,
       criteria,
       is_active: true,
@@ -117,23 +115,23 @@ export class UserAchievementService {
     userAch.is_claimed = true;
     userAch.claimed_at = new Date();
     userAch.xp_earned = ach.xp_reward;
-    userAch.gems_earned = ach.gem_reward;
+
     await userAch.save();
 
     if (ach.xp_reward > 0) {
       await this.gamificationService.addXp(userId, ach.xp_reward, XpSourceType.ACHIEVEMENT, achievementId, `Thưởng danh hiệu: ${ach.name_vi}`);
     }
-    if (ach.gem_reward > 0) {
-      await this.userGamificationModel.findOneAndUpdate(
-        { user_id: userId },
-        { $inc: { gems: ach.gem_reward } },
-      );
-    }
+
+
+
+
+
+
 
     return {
-      message: `Đã nhận thành công +${ach.xp_reward} XP và +${ach.gem_reward} Gems!`,
+      message: `Đã nhận thành công +${ach.xp_reward} XP!`,
       reward_xp: ach.xp_reward,
-      reward_gems: ach.gem_reward,
+
     };
   }
 

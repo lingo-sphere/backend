@@ -249,8 +249,8 @@ export class CommunityGatewayController {
   ) {
     const customHeaders = {
       ...headers,
-      'x-user-id': user?.user_id || 'admin',
-      'x-user-role': String(user?.role || 'ADMIN'),
+      'x-user-id': user.user_id,
+      'x-user-role': String(user.role),
     };
     return this.apiGatewayService.forwardRequest(
       'community',
@@ -271,8 +271,8 @@ export class CommunityGatewayController {
   ) {
     const customHeaders = {
       ...headers,
-      'x-user-id': user?.user_id || 'admin',
-      'x-user-role': String(user?.role || 'ADMIN'),
+      'x-user-id': user.user_id,
+      'x-user-role': String(user.role),
     };
     return this.apiGatewayService.forwardRequest(
       'community',
@@ -293,8 +293,8 @@ export class CommunityGatewayController {
   ) {
     const customHeaders = {
       ...headers,
-      'x-user-id': user?.user_id || 'admin',
-      'x-user-role': String(user?.role || 'ADMIN'),
+      'x-user-id': user.user_id,
+      'x-user-role': String(user.role),
     };
     return this.apiGatewayService.forwardRequest(
       'community',

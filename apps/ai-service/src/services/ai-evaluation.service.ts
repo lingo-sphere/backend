@@ -1,4 +1,5 @@
-// DTO gửi bài thi Nói/Viết để AI chấm điểm và sửa lỗi
+// Dịch vụ AI chấm điểm bài làm, giải thích câu sai và sinh đề luyện tập theo chủ điểm.
+
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -9,7 +10,7 @@ import {
 } from '@apps/ai-service/src/schemas/ai-evaluation-result.schema';
 import { AiPrompt, AiPromptDocument } from '@apps/ai-service/src/schemas/ai-prompt.schema';
 import { AiUsageLog, AiUsageLogDocument } from '@apps/ai-service/src/schemas/ai-usage.schema';
-import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
+import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto, GenerateTopicQuestionsDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
 import { AiEngineService } from '@apps/ai-service/src/services/ai-engine.service';
 import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 import { AiCacheService } from '@apps/ai-service/src/services/ai-cache.service';
@@ -25,7 +26,7 @@ export class AiEvaluationService {
     private readonly aiEngineService: AiEngineService,
     private readonly aiQuotaService: AiQuotaService,
     private readonly aiCacheService: AiCacheService,
-  ) {}
+  ) { }
 
   async evaluateSubmission(dto: EvaluateSubmissionDto, userId: string) {
     const { source_service, source_type, source_id, evaluation_type, input_data } = dto;
@@ -73,10 +74,13 @@ QUY TẮC CHẤM ĐIỂM NGHIÊM NGẶT:
 2. TIÊU CHÍ CHẤM ĐIỂM (Thang 0 - 100):
    - criteria_scores:
      + task_achievement: Mức độ bám sát và hoàn thành nội dung đề bài (0 - 100)
-     + pronunciation: Độ chuẩn xác phát âm các từ trong đề bài (0 - 100)
-     + fluency: Độ trôi chảy, ngữ điệu, tốc độ nói (0 - 100)
+     + pronunciation: Độ chuẩn xác phát âm các từ trong đề bài (0 - 100) — chỉ dùng cho SPEAKING
+     + fluency: Độ trôi chảy, ngữ điệu, tốc độ nói (0 - 100) — chỉ dùng cho SPEAKING
      + lexical_resource: Từ vựng sử dụng (0 - 100)
      + grammatical_accuracy: Ngữ pháp (0 - 100)
+     + coherence: Tính mạch lạc, liên kết ý, sử dụng từ nối (0 - 100) — chỉ dùng cho WRITING
+     + naturalness: Độ tự nhiên của diễn đạt, ngữ điệu tự nhiên (0 - 100)
+     + register: Phong cách ngôn ngữ phù hợp với ngữ cảnh (0 - 100) — chỉ dùng cho WRITING
    - overall_score: Điểm tổng hợp chính xác phản ánh chất lượng bài làm (0 - 100).
 
 Cấu trúc JSON đầu ra bắt buộc:
@@ -88,7 +92,10 @@ Cấu trúc JSON đầu ra bắt buộc:
     "pronunciation": 80,
     "fluency": 85,
     "lexical_resource": 85,
-    "grammatical_accuracy": 90
+    "grammatical_accuracy": 90,
+    "coherence": 82,
+    "naturalness": 78,
+    "register": 80
   },
   "strengths": ["Điểm mạnh cụ thể so với đề bài"],
   "weaknesses": ["Các từ đọc sai hoặc đọc sót so với đề bài"],
@@ -96,12 +103,35 @@ Cấu trúc JSON đầu ra bắt buộc:
     {
       "original": "He go to school yesterday",
       "corrected": "He went to school yesterday",
+      "category": "TENSE",
       "explanation": "Cần chia động từ ở thì quá khứ đơn vì có trạng từ yesterday"
     }
   ],
-  "improved_version": "Đoạn văn mẫu phát âm chuẩn...",
-  "detailed_feedback": "Lời nhận xét chi tiết đối chiếu trực tiếp giữa bài làm của học sinh và đề bài yêu cầu..."
-}`;
+  "phoneme_errors": [],
+  "stress_errors": [],
+  "mispronounced_words": [],
+  "covered_ideas": ["Mô tả người phụ nữ đang ngồi làm việc"],
+  "missing_ideas": ["Chưa nhắc đến quang cảnh văn phòng phía sau"],
+  "vietnamese_english_translatisms": [
+    {
+      "phrase": "open the light",
+      "natural_alternative": "turn on the light"
+    }
+  ],
+  "cefr_distribution": {
+    "A1_A2_percent": 70,
+    "B1_B2_percent": 25,
+    "C1_C2_percent": 5
+  },
+  "hesitation_filler_words": ["um", "uh"],
+  "actionable_tips": ["Luyện nói câu dài hơn bằng cách dùng liên từ nối 'because' hoặc 'although'."],
+  "improved_version": "Đoạn văn mẫu diễn đạt chuẩn tự nhiên...",
+  "detailed_feedback": "Lời nhận xét sư phạm súc tích (1 Điểm mạnh, 1-2 Điểm ưu tiên cần sửa, 1 Gợi ý hành động tiếp theo)..."
+};
+
+LƯU Ý QUAN TRỌNG VỀ ÂM HỌC (ACOUSTIC INTEGRITY):
+- Bạn KHÔNG được tự suy diễn lỗi âm vị cụ thể (phoneme_errors) hay trọng âm (stress_errors) chỉ từ chuỗi văn bản transcript của Whisper vì không có dữ liệu sóng âm thực tế. Hãy luôn để 'phoneme_errors': [] và 'stress_errors': [].
+- Tập trung đánh giá chuẩn xác: mức độ hoàn thành đề bài (task_achievement), sự phong phú từ vựng (lexical_resource), độ chính xác ngữ pháp (grammatical_accuracy), tính liên kết (coherence) và độ tự nhiên (naturalness).`;
 
     const studentContent = student_submission;
     const userPrompt = `Đánh giá và so sánh bài làm của học sinh đối chiếu với đề bài:
@@ -281,6 +311,42 @@ Trả về định dạng JSON thuần túy:
     return (
       completion.json
     );
+  }
+
+  async generateTopicQuestions(dto: GenerateTopicQuestionsDto, userId: string) {
+    const topic = dto.topic || 'General Grammar';
+    const count = Math.min(15, Math.max(3, Number(dto.count) || 5));
+    const difficulty = dto.difficulty || 'INTERMEDIATE';
+
+    const systemPrompt = `Bạn là chuyên gia khảo thí và biên soạn câu hỏi trắc nghiệm tiếng Anh chuyên nghiệp.
+Nhiệm vụ của bạn là tạo chính xác ${count} câu hỏi trắc nghiệm ngữ pháp/từ vựng xoay quanh chủ điểm: "${topic}".
+Độ khó: ${difficulty}.
+Trả về định dạng JSON thuần túy (không bọc trong markdown code block, không thêm văn bản giải thích ngoài JSON):
+{
+  "topic": "${topic}",
+  "difficulty": "${difficulty}",
+  "total_generated": ${count},
+  "questions": [
+    {
+      "question_number": 1,
+      "question_text": "Nội dung câu hỏi bằng tiếng Anh...",
+      "question_text_vi": "Bản dịch nghĩa câu hỏi sang tiếng Việt...",
+      "options": [
+        "Lựa chọn A",
+        "Lựa chọn B",
+        "Lựa chọn C",
+        "Lựa chọn D"
+      ],
+      "correct_answer": "Lựa chọn đúng (phải trùng khớp chính xác với 1 trong 4 lựa chọn trên)",
+      "explanation": "Lời giải thích ngữ pháp chi tiết bằng tiếng Việt..."
+    }
+  ]
+}`;
+
+    const userPrompt = `Hãy biên soạn bộ đề gồm ${count} câu trắc nghiệm thực hành chuyên sâu về chủ đề: "${topic}".`;
+    const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
+
+    return completion.json;
   }
 }
 

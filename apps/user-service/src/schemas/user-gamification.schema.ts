@@ -47,8 +47,8 @@ export class UserGamification {
   @Prop({ default: 2 })
   streak_freezes_left: number;
 
-  @Prop({ default: 0 })
-  gems: number;
+
+
 
   @Prop({ required: false })
   last_active_date?: Date;

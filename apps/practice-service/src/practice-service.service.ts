@@ -1,64 +1,37 @@
-// Facade Service điều phối các dịch vụ luyện tập, ôn tập SRS, kỹ năng và nhật ký.
+/**
+ * @file practice-service.service.ts
+ * @description Facade Service điều phối các dịch vụ luyện tập
+ */
 
 import { Injectable } from '@nestjs/common';
-import { CreatePracticeSetDto } from '@apps/practice-service/src/dto/practice-set.dto';
-import { CreatePracticeQuestionDto } from '@apps/practice-service/src/dto/practice-question.dto';
-import { StartPracticeSessionDto, SubmitPracticeSessionDto } from '@apps/practice-service/src/dto/practice-session.dto';
-import { CreateSrsItemDto, SubmitSrsReviewDto } from '@apps/practice-service/src/dto/spaced-repetition.dto';
-import { CreateListeningExerciseDto, CreateTranscriptSegmentDto, SubmitListeningDictationDto } from '@apps/practice-service/src/dto/listening-exercise.dto';
-import { CreateSpeakingExerciseDto, SubmitSpeakingAttemptDto } from '@apps/practice-service/src/dto/speaking-exercise.dto';
-import { CreateWritingExerciseDto, SubmitWritingSubmissionDto } from '@apps/practice-service/src/dto/writing-exercise.dto';
-import { SubmitDailyJournalDto } from '@apps/practice-service/src/dto/daily-journal.dto';
-import { PracticeSetService } from '@apps/practice-service/src/services/practice-set.service';
-import { SrsService } from '@apps/practice-service/src/services/srs.service';
-import { ListeningPracticeService } from '@apps/practice-service/src/services/listening-practice.service';
-import { SpeakingPracticeService } from '@apps/practice-service/src/services/speaking-practice.service';
-import { WritingPracticeService } from '@apps/practice-service/src/services/writing-practice.service';
-import { DailyJournalService } from '@apps/practice-service/src/services/daily-journal.service';
+import { InjectModel } from '@nestjs/mongoose';
+import { SrsService } from './modules/srs/services/srs.service';
+import { ListeningPracticeService } from './modules/core/services/listening-practice.service';
+import { SpeakingPracticeService } from './modules/core/services/speaking-practice.service';
+import { WritingPracticeService } from './modules/core/services/writing-practice.service';
+import { UserPracticeProfile, UserPracticeProfileModel } from './modules/core/schemas/user-practice-profile.schema';
+import { CreateListeningExerciseDto, CreateTranscriptSegmentDto, SubmitListeningDictationDto } from './modules/core/dto/listening-exercise.dto';
+import { CreateSpeakingExerciseDto, SubmitSpeakingAttemptDto } from './modules/core/dto/speaking-exercise.dto';
+import { CreateWritingExerciseDto, SubmitWritingSubmissionDto } from './modules/core/dto/writing-exercise.dto';
+import { CreateSrsItemDto, SubmitSrsReviewDto } from './modules/srs/dto/spaced-repetition.dto';
 
 @Injectable()
 export class PracticeServiceService {
   constructor(
-    private readonly practiceSetService: PracticeSetService,
     private readonly srsService: SrsService,
     private readonly listeningService: ListeningPracticeService,
     private readonly speakingService: SpeakingPracticeService,
     private readonly writingService: WritingPracticeService,
-    private readonly journalService: DailyJournalService,
-  ) {}
+    @InjectModel(UserPracticeProfile.name) private readonly profileModel: UserPracticeProfileModel,
+  ) { }
 
   getHello(): string {
-    return 'Practice Service Running!';
+    return 'Practice Service V2 Running!';
   }
 
-  async createPracticeSet(dto: CreatePracticeSetDto, creatorId?: string) {
-    return this.practiceSetService.createPracticeSet(dto, creatorId);
-  }
-
-  async getAllPracticeSets(domain?: string, cefrLevel?: string) {
-    return this.practiceSetService.getAllPracticeSets(domain, cefrLevel);
-  }
-
-  async getPracticeSetById(id: string) {
-    return this.practiceSetService.getPracticeSetById(id);
-  }
-
-  async createPracticeQuestion(dto: CreatePracticeQuestionDto, creatorId?: string) {
-    return this.practiceSetService.createPracticeQuestion(dto, creatorId);
-  }
-
-  async getQuestionsBySetId(setId: string) {
-    return this.practiceSetService.getQuestionsBySetId(setId);
-  }
-
-  async startPracticeSession(userId: string, dto: StartPracticeSessionDto) {
-    return this.practiceSetService.startPracticeSession(userId, dto);
-  }
-
-  async submitPracticeSession(userId: string, sessionId: string, dto: SubmitPracticeSessionDto) {
-    return this.practiceSetService.submitPracticeSession(userId, sessionId, dto);
-  }
-
+  // ============================================================================
+  // SRS Methods
+  // ============================================================================
   async createSrsItem(userId: string, dto: CreateSrsItemDto) {
     return this.srsService.createSrsItem(userId, dto);
   }
@@ -71,12 +44,15 @@ export class PracticeServiceService {
     return this.srsService.submitSrsReview(userId, dto);
   }
 
+  // ============================================================================
+  // Listening Methods
+  // ============================================================================
   async createListeningExercise(dto: CreateListeningExerciseDto, creatorId?: string) {
     return this.listeningService.createListeningExercise(dto, creatorId);
   }
 
-  async getAllListeningExercises(toeicPart?: number, difficulty?: string) {
-    return this.listeningService.getAllListeningExercises(toeicPart, difficulty);
+  async getAllListeningExercises(difficulty?: string) {
+    return this.listeningService.getAllListeningExercises(difficulty);
   }
 
   async getListeningExerciseById(id: string) {
@@ -91,6 +67,9 @@ export class PracticeServiceService {
     return this.listeningService.submitListeningDictation(userId, dto);
   }
 
+  // ============================================================================
+  // Speaking Methods
+  // ============================================================================
   async createSpeakingExercise(dto: CreateSpeakingExerciseDto, creatorId?: string) {
     return this.speakingService.createSpeakingExercise(dto, creatorId);
   }
@@ -107,6 +86,9 @@ export class PracticeServiceService {
     return this.speakingService.submitSpeakingAttempt(userId, dto);
   }
 
+  // ============================================================================
+  // Writing Methods
+  // ============================================================================
   async createWritingExercise(dto: CreateWritingExerciseDto, creatorId?: string) {
     return this.writingService.createWritingExercise(dto, creatorId);
   }
@@ -123,19 +105,24 @@ export class PracticeServiceService {
     return this.writingService.submitWritingSubmission(userId, dto);
   }
 
-  async getDailyJournalPrompt() {
-    return this.journalService.getDailyJournalPrompt();
-  }
-
-  async submitDailyJournal(userId: string, dto: SubmitDailyJournalDto) {
-    return this.journalService.submitDailyJournal(userId, dto);
-  }
-
-  async getDailyJournalHistory(userId: string, limit: number = 30) {
-    return this.journalService.getDailyJournalHistory(userId, limit);
-  }
-
-  async getUserPracticeProfile(userId: string) {
-    return this.journalService.getUserPracticeProfile(userId);
+  // ============================================================================
+  // User Practice Profile
+  // ============================================================================
+  async getUserPracticeProfile(userId: string): Promise<Record<string, unknown>> {
+    let profile = await this.profileModel.findOne({ user_id: userId, isDeleted: false }).lean().exec();
+    if (!profile) {
+      // Create default profile if not exists
+      profile = await this.profileModel.create({
+        user_id: userId,
+        total_xp: 0,
+        level: 1,
+        streak_days: 0,
+        total_practice_sessions: 0,
+        total_questions_answered: 0,
+        total_correct_answers: 0,
+        accuracy_rate: 0,
+      });
+    }
+    return profile;
   }
 }
