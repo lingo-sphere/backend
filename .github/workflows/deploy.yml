@@ -1,4 +1,4 @@
-# Quy trình CI/CD tự động kiểm thử và triển khai trực tiếp lên VPS.
+# Quy trình CI/CD tự động đóng gói Docker image lên GHCR và triển khai nhanh về VPS.
 name: Deploy Backend to VPS
 
 on:
@@ -9,11 +9,11 @@ on:
 
 permissions:
   contents: read
-  deployments: write
+  packages: write
 
 jobs:
-  verify:
-    name: 🧪 CI - Verify Build & Types
+  build_and_push:
+    name: 🐳 Build & Push Docker Image (GHCR)
     runs-on: ubuntu-latest
     steps:
       - name: ⬇️ Checkout Source Code
@@ -31,9 +31,29 @@ jobs:
       - name: 🏗️ Verify API Gateway Build
         run: npx nest build api-gateway
 
+      - name: 🔧 Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 🔑 Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🏗️ Build and Push Docker Image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: ghcr.io/${{ github.repository }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
   deploy:
-    name: 🚀 CD - Direct Build & Deploy on VPS
-    needs: verify
+    name: 🚀 CD - Ultra-fast Deploy on VPS
+    needs: build_and_push
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     environment:
@@ -51,7 +71,7 @@ jobs:
           script: |
             set -e
             echo "=================================================="
-            echo "🚀 STARTING DIRECT BUILD & DEPLOYMENT ON VPS..."
+            echo "🚀 STARTING ULTRA-FAST DEPLOYMENT ON VPS..."
             echo "=================================================="
 
             TARGET_DIR="/var/www/backend"
@@ -63,7 +83,6 @@ jobs:
             cd "$TARGET_DIR"
             git config --global --add safe.directory "$TARGET_DIR" || true
 
-            TARGET_BRANCH="main"
             REPO_URL="https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
 
             if [ ! -d ".git" ]; then
@@ -79,7 +98,7 @@ jobs:
               cp .env /tmp/backend_env_backup
             fi
 
-            echo "📥 Syncing latest code from origin/main..."
+            echo "📥 Syncing latest configuration from origin/main..."
             git fetch origin main
             git checkout -B main origin/main
             git reset --hard origin/main
@@ -88,8 +107,14 @@ jobs:
               cp /tmp/backend_env_backup .env
             fi
 
-            echo "🐳 Building and rolling out backend container on VPS..."
-            docker compose up -d --build backend
+            echo "🔑 Authenticating with GitHub Container Registry..."
+            echo "${{ secrets.ACTION_ACCESS_TOKEN || secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+            echo "⚡ Pulling pre-built Docker image from GHCR..."
+            docker pull ghcr.io/${{ github.repository }}:latest
+
+            echo "🐳 Rolling out backend container with new image..."
+            docker compose up -d backend
 
             echo "⏳ Waiting 15s for services to initialize..."
             sleep 15
