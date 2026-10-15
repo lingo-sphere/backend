@@ -7,13 +7,13 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
 import { join } from 'path';
-import { json, urlencoded } from 'express';
+import { json, urlencoded, Request, Response, NextFunction } from 'express';
+import { JwtService } from '@nestjs/jwt';
 import { ApiGatewayModule } from '@apps/api-gateway/src/api-gateway.module';
 import { API_GATEWAY_ENV, validateEnv } from '@libs/config/src/env.validator';
 import { AllExceptionsFilter, BetterStackService, TransformInterceptor, fixDnsForAtlas } from '@libs/common/src';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 
-// Fix DNS cho MongoDB Atlas (nếu có)
 if (typeof fixDnsForAtlas === 'function') {
   fixDnsForAtlas();
 }
@@ -81,26 +81,78 @@ async function bootstrap() {
   const betterStack = app.get(BetterStackService);
   app.useGlobalFilters(new AllExceptionsFilter(betterStack));
 
-  const isProduction = process.env.NODE_ENV === 'production';
-  if (!isProduction) {
-    const swaggerConfig = new DocumentBuilder()
-      .setTitle('LingoSphere Microservices API Gateway')
-      .setDescription('Tài liệu API hệ thống LingoSphere Backend Microservices')
-      .setVersion('1.0')
-      .addBearerAuth()
-      .build();
+  const jwtService = app.get(JwtService);
+  const jwtSecret = config.getOrThrow<string>('jwt.accessSecret');
 
-    const document = SwaggerModule.createDocument(app, swaggerConfig);
-    SwaggerModule.setup('api/docs', app, document);
-  }
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const path = req.path;
+    const isDocs =
+      path === '/api/docs' ||
+      path === '/api/docs/' ||
+      path.startsWith('/api/docs/') ||
+      path === '/api/docs-json' ||
+      path === '/api/docs-yaml';
+
+    if (!isDocs || path === '/api/docs/login' || path === '/api/docs/logout') {
+      return next();
+    }
+
+    const token =
+      req.cookies?.admin_docs_token ||
+      req.cookies?.access_token ||
+      req.cookies?.lingosphere_access_token ||
+      (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7).trim() : null) ||
+      (typeof req.query?.token === 'string' ? req.query.token : null);
+
+    if (token) {
+      try {
+        const payload = jwtService.verify(token, { secret: jwtSecret }) as { role?: string };
+        if (payload && payload.role === 'ADMIN') {
+          if (typeof req.query?.token === 'string') {
+            const isProduction = config.get<string>('gateway.nodeEnv') === 'production';
+            res.cookie('admin_docs_token', token, {
+              httpOnly: true,
+              secure: isProduction,
+              sameSite: 'lax',
+              path: '/',
+              maxAge: 86400000,
+            });
+          }
+          return next();
+        }
+      } catch {
+        res.clearCookie('admin_docs_token', { path: '/' });
+      }
+    }
+
+    if (path.endsWith('-json') || path.endsWith('-yaml') || req.headers.accept?.includes('application/json')) {
+      return res.status(401).json({
+        statusCode: 401,
+        message: 'Tài liệu API yêu cầu quyền Quản trị viên (ADMIN)',
+      });
+    }
+
+    return res.redirect('/api/docs/login');
+  });
+
+  const swaggerConfig = new DocumentBuilder()
+    .setTitle('LingoSphere Microservices API Gateway')
+    .setDescription('Tài liệu API hệ thống LingoSphere Backend Microservices')
+    .setVersion('1.0')
+    .addBearerAuth()
+    .build();
+
+  const document = SwaggerModule.createDocument(app, swaggerConfig);
+  SwaggerModule.setup('api/docs', app, document, {
+    customSiteTitle: 'LingoSphere API Documentation (Admin)',
+    customfavIcon: '/assets/lingosphere-logo.png',
+  });
 
   const port = config.getOrThrow<number>('gateway.port');
   const host = config.getOrThrow<string>('gateway.host');
   await app.listen(port, host);
   const logger = new Logger('Bootstrap');
   logger.log(`🚀 API Gateway running on http://${host}:${port}`);
-  if (!isProduction) {
-    logger.log(`📖 Swagger API Docs available at http://${host}:${port}/api/docs`);
-  }
+  logger.log(`📖 Swagger API Docs protected at http://${host}:${port}/api/docs (Requires ADMIN)`);
 }
 bootstrap();
