@@ -2,6 +2,8 @@
 
 import { Controller, Get, Res } from '@nestjs/common';
 import { Response } from 'express';
+import { existsSync } from 'fs';
+import { join } from 'path';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { Public, ResponseMessage } from '@libs/common/src';
 
@@ -22,6 +24,16 @@ export class GatewayRootController {
   }
 
   @Public()
+  @Get(['favicon.ico', 'assets/lingosphere-logo.png'])
+  getFavicon(@Res() res: Response) {
+    const iconPath = join(process.cwd(), 'apps', 'api-gateway', 'views', 'lingosphere-logo.png');
+    if (existsSync(iconPath)) {
+      return res.sendFile(iconPath);
+    }
+    return res.redirect('https://www.lingosphere.io.vn/assets/lingosphere-logo.png');
+  }
+
+  @Public()
   @ResponseMessage('Kiểm tra trạng thái sức khỏe toàn bộ Microservices thành công')
   @Get(['health', 'system/health'])
   async healthCheck() {
@@ -35,3 +47,4 @@ export class GatewayRootController {
     return this.apiGatewayService.getDiscoveredServices();
   }
 }
+
