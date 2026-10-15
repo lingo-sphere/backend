@@ -127,8 +127,14 @@ export class GatewayRootController {
   @Public()
   @Get('api/docs/logout')
   handleDocsLogout(@Res() res: Response) {
-    res.clearCookie('admin_docs_token', { path: '/' });
-    return res.redirect('/');
+    const isProduction = this.configService.get<string>('gateway.nodeEnv') === 'production';
+    res.clearCookie('admin_docs_token', {
+      path: '/',
+      httpOnly: true,
+      secure: isProduction,
+      sameSite: 'lax',
+    });
+    return res.redirect('/api/docs/login');
   }
 }
 

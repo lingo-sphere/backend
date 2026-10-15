@@ -146,6 +146,93 @@ async function bootstrap() {
   SwaggerModule.setup('api/docs', app, document, {
     customSiteTitle: 'LingoSphere API Documentation (Admin)',
     customfavIcon: '/assets/lingosphere-logo.png',
+    customCss: `
+      .swagger-ui .topbar-wrapper {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        width: 100% !important;
+      }
+      .lingo-docs-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-left: auto;
+      }
+      .lingo-docs-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        background: rgba(16, 185, 129, 0.15);
+        color: #10b981;
+        border: 1px solid rgba(16, 185, 129, 0.3);
+        padding: 5px 10px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+      }
+      .lingo-docs-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 14px;
+        border-radius: 6px;
+        font-size: 12px;
+        font-weight: 600;
+        text-decoration: none !important;
+        transition: all 0.2s ease;
+        cursor: pointer;
+        border: 1px solid transparent;
+      }
+      .lingo-docs-btn-home {
+        background: rgba(255, 255, 255, 0.1);
+        color: #f3f4f6 !important;
+        border-color: rgba(255, 255, 255, 0.15);
+      }
+      .lingo-docs-btn-home:hover {
+        background: rgba(255, 255, 255, 0.2);
+        color: #ffffff !important;
+      }
+      .lingo-docs-btn-logout {
+        background: #ef4444;
+        color: #ffffff !important;
+        box-shadow: 0 2px 8px rgba(239, 68, 68, 0.35);
+      }
+      .lingo-docs-btn-logout:hover {
+        background: #dc2626;
+        box-shadow: 0 4px 12px rgba(239, 68, 68, 0.5);
+      }
+    `,
+    customJsStr: `
+      (function() {
+        function injectDocsActions() {
+          if (document.getElementById('lingo-docs-actions')) return;
+          var topbarWrapper = document.querySelector('.topbar-wrapper');
+          if (!topbarWrapper) {
+            setTimeout(injectDocsActions, 150);
+            return;
+          }
+          var container = document.createElement('div');
+          container.id = 'lingo-docs-actions';
+          container.className = 'lingo-docs-actions';
+          container.innerHTML = '<span class="lingo-docs-badge">🛡️ ADMIN</span>' +
+            '<a href="/" class="lingo-docs-btn lingo-docs-btn-home">🌐 Trang chủ Gateway</a>' +
+            '<a href="/api/docs/logout" class="lingo-docs-btn lingo-docs-btn-logout" title="Đăng xuất khỏi phiên Quản trị viên">🚪 Đăng xuất</a>';
+          topbarWrapper.appendChild(container);
+        }
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', injectDocsActions);
+        } else {
+          injectDocsActions();
+        }
+        setInterval(function() {
+          if (!document.getElementById('lingo-docs-actions')) {
+            injectDocsActions();
+          }
+        }, 1000);
+      })();
+    `,
   });
 
   const port = config.getOrThrow<number>('gateway.port');
