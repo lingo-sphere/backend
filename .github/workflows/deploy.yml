@@ -35,20 +35,21 @@ jobs:
     name: 🚀 CD - Direct Build & Deploy on VPS
     needs: verify
     runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     environment:
       name: production
       url: https://api.lingosphere.io.vn
     steps:
       - name: 🔐 Execute Remote Deployment via SSH
-        uses: appleboy/ssh-action@v1.0.3
+        uses: appleboy/ssh-action@v1.2.1
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USERNAME }}
           key: ${{ secrets.VPS_SSH_KEY }}
           password: ${{ secrets.VPS_PASSWORD }}
           port: 22
-          script_stop: true
           script: |
+            set -e
             echo "=================================================="
             echo "🚀 STARTING DIRECT BUILD & DEPLOYMENT ON VPS..."
             echo "=================================================="
@@ -60,14 +61,18 @@ jobs:
             fi
 
             cd "$TARGET_DIR"
+            git config --global --add safe.directory "$TARGET_DIR" || true
+
+            TARGET_BRANCH="main"
+            REPO_URL="https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
 
             if [ ! -d ".git" ]; then
               echo "📦 Initializing Git repository in $TARGET_DIR..."
               git init
               git branch -M main
-              git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+              git remote add origin "$REPO_URL"
             else
-              git remote set-url origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+              git remote set-url origin "$REPO_URL"
             fi
 
             if [ -f ".env" ]; then
@@ -76,6 +81,7 @@ jobs:
 
             echo "📥 Syncing latest code from origin/main..."
             git fetch origin main
+            git checkout -B main origin/main
             git reset --hard origin/main
 
             if [ -f "/tmp/backend_env_backup" ]; then
