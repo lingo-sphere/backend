@@ -27,7 +27,7 @@ export const ResponseMessage = (message: string) => SetMetadata(RESPONSE_MESSAGE
 
 export const ROLES_KEY = 'roles';
 export const Roles = (...roles: UserRole[]) => SetMetadata(ROLES_KEY, roles);
- 
+
 export const User = createParamDecorator(
   (data: unknown, ctx: ExecutionContext): IUser => {
     const request = ctx.switchToHttp().getRequest();
