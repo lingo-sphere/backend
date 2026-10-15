@@ -1,11 +1,7 @@
-/**
- * @file gateway-root.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ gateway-root
- */
+// Controller tiếp nhận và xử lý các tuyến API HTTP cho API Gateway.
 
 import { Controller, Get, Res } from '@nestjs/common';
 import { Response } from 'express';
-import { ConfigService } from '@nestjs/config';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { Public, ResponseMessage } from '@libs/common/src';
 
@@ -13,7 +9,6 @@ import { Public, ResponseMessage } from '@libs/common/src';
 export class GatewayRootController {
   constructor(
     private readonly apiGatewayService: ApiGatewayService,
-    private readonly configService: ConfigService,
   ) {}
 
   @Public()
@@ -22,14 +17,21 @@ export class GatewayRootController {
     return res.render('index', {
       title: 'LingoSphere Platform - Microservices API Gateway',
       totalServices: 13,
-      discoveryUrl: this.configService.getOrThrow<string>('discovery.url'),
+      discoveryUrl: '/discovery',
     });
   }
 
   @Public()
   @ResponseMessage('Kiểm tra trạng thái sức khỏe toàn bộ Microservices thành công')
-  @Get('system/health')
+  @Get(['health', 'system/health'])
   async healthCheck() {
     return this.apiGatewayService.getSystemHealth();
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách các dịch vụ từ Discovery Server thành công')
+  @Get(['discovery', 'system/discovery'])
+  async getDiscovery() {
+    return this.apiGatewayService.getDiscoveredServices();
   }
 }

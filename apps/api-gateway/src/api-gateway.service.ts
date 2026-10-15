@@ -1,7 +1,4 @@
-/**
- * @file api-gateway.service.ts
- * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ api-gateway
- */
+// Service xử lý các logic nghiệp vụ chính cho api-gateway.
 
 import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
@@ -106,6 +103,10 @@ export class ApiGatewayService {
       },
       microservices: microservicesStatus,
     };
+  }
+
+  async getDiscoveredServices() {
+    return this.discoveryClientService.getAllDiscoveredServices();
   }
 
   async forwardRequest(
