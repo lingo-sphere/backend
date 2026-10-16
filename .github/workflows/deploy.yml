@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - develop
   workflow_dispatch:
 
 permissions:
@@ -43,7 +44,7 @@ jobs:
     name: 🚀 CD - Ultra-fast Deploy on VPS
     needs: build_and_push
     runs-on: ubuntu-latest
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || github.event_name == 'workflow_dispatch'
     environment:
       name: production
       url: https://api.lingosphere.io.vn
@@ -73,10 +74,15 @@ jobs:
 
             REPO_URL="https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
 
+            DEPLOY_BRANCH="${{ github.ref_name }}"
+            if [ -z "$DEPLOY_BRANCH" ]; then
+              DEPLOY_BRANCH="main"
+            fi
+
             if [ ! -d ".git" ]; then
               echo "📦 Initializing Git repository in $TARGET_DIR..."
               git init
-              git branch -M main
+              git branch -M "$DEPLOY_BRANCH"
               git remote add origin "$REPO_URL"
             else
               git remote set-url origin "$REPO_URL"
@@ -86,10 +92,10 @@ jobs:
               cp .env /tmp/backend_env_backup
             fi
 
-            echo "📥 Syncing latest configuration from origin/main..."
-            git fetch origin main
-            git checkout -B main origin/main
-            git reset --hard origin/main
+            echo "📥 Syncing latest configuration from origin/$DEPLOY_BRANCH..."
+            git fetch origin "$DEPLOY_BRANCH"
+            git checkout -B "$DEPLOY_BRANCH" "origin/$DEPLOY_BRANCH"
+            git reset --hard "origin/$DEPLOY_BRANCH"
 
             if [ -f "/tmp/backend_env_backup" ]; then
               cp /tmp/backend_env_backup .env
