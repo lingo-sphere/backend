@@ -294,6 +294,17 @@ export class PracticeServiceController {
     return this.grammarPracticeService.submitSession(userId, dto);
   }
 
+  @Get('grammar/sessions')
+  async getGrammarSessions(
+    @Query('userId') userId?: string,
+    @Query('limit') limit?: string,
+    @Query('page') page?: string,
+  ) {
+    const limitNum = limit ? parseInt(limit, 10) : 10;
+    const pageNum = page ? parseInt(page, 10) : 1;
+    return this.grammarPracticeService.getGrammarSessions(userId, limitNum, pageNum);
+  }
+
   @Get('grammar/tree')
   async getGrammarTree() {
     return this.contextService.getGrammarTree();
@@ -574,6 +585,20 @@ export class PracticeServiceController {
     return this.listeningSessionService.getResult(sessionId, userId);
   }
 
+  @Get('listening/sessions')
+  async getListeningSessions(
+    @Query('userId') userId?: string,
+    @Query('limit') limit?: number,
+    @Query('page') page?: number,
+  ) {
+    const effectiveUserId = userId || '';
+    return this.listeningSessionService.getListeningSessions(
+      effectiveUserId,
+      limit ? Number(limit) : 10,
+      page ? Number(page) : 1,
+    );
+  }
+
   // ============================================================================
   // SPEAKING
   // ============================================================================
@@ -842,6 +867,17 @@ export class PracticeServiceController {
   ) {
     const limitNum = limit ? parseInt(limit, 10) : 10;
     return this.analyticsService.getAllWeaknesses(userId, limitNum);
+  }
+
+  /**
+   * Get grammar performance broken down by context
+   */
+  @Get('analytics/:userId/grammar/context-breakdown')
+  async getGrammarContextBreakdown(
+    @Param('userId') userId: string,
+    @Query('period') period?: string,
+  ) {
+    return this.analyticsService.getGrammarContextBreakdown(userId, (period as any) || '30d');
   }
 
   // ============================================================================

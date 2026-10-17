@@ -24,7 +24,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { HttpModule } from '@nestjs/axios';
-import { OutboxModule } from '@libs/common/src';
+import { OutboxModule, RedisModule } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 
 // Core Practice - UNIFIED
@@ -141,6 +141,7 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
       { name: UserWeakness.name, schema: UserWeaknessSchema },
     ]),
     OutboxModule,
+    RedisModule,
     ConfigModule,
     HttpModule.register({
       timeout: 60000,

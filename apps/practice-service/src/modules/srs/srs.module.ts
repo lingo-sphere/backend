@@ -6,6 +6,7 @@
 
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { OutboxModule } from '@libs/common/src';
 
 import { SpacedRepetitionSchedule, SpacedRepetitionScheduleSchema } from './schemas/spaced-repetition-schedule.schema';
 
@@ -16,6 +17,7 @@ import { SrsService } from './services/srs.service';
     MongooseModule.forFeature([
       { name: SpacedRepetitionSchedule.name, schema: SpacedRepetitionScheduleSchema },
     ]),
+    OutboxModule,
   ],
   providers: [SrsService],
   exports: [SrsService],

@@ -91,37 +91,77 @@ export class UserGamificationService {
     return gamification;
   }
 
-  async updateStreak(userId: string) {
+  async updateStreak(userId: string): Promise<{
+    gamification: any;
+    streakUpdated: boolean;
+    current_streak: number;
+    longest_streak: number;
+    is_new_record: boolean;
+  }> {
     const today = new Date().toISOString().split('T')[0];
     const gamification = await this.getGamification(userId);
 
     if (gamification.last_streak_date === today) {
-      return gamification;
+      return {
+        gamification,
+        streakUpdated: false,
+        current_streak: gamification.current_streak,
+        longest_streak: gamification.longest_streak,
+        is_new_record: false,
+      };
     }
 
     const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    let isNewRecord = false;
 
     if (gamification.last_streak_date === yesterday) {
       gamification.current_streak += 1;
       if (gamification.current_streak > gamification.longest_streak) {
         gamification.longest_streak = gamification.current_streak;
+        isNewRecord = true;
       }
     } else if (!gamification.last_streak_date) {
       gamification.current_streak = 1;
       gamification.longest_streak = 1;
+      isNewRecord = true;
     } else {
       if (gamification.streak_freezes_left > 0) {
         gamification.streak_freezes_left -= 1;
         gamification.current_streak += 1;
         this.logger.log(`🛡️ User ${userId} đã kích hoạt Streak Freeze để cứu chuỗi Streak!`);
+        if (gamification.current_streak > gamification.longest_streak) {
+          gamification.longest_streak = gamification.current_streak;
+          isNewRecord = true;
+        }
       } else {
         gamification.current_streak = 1;
       }
     }
 
     gamification.last_streak_date = today;
+    if (gamification.current_streak > gamification.longest_streak) {
+      gamification.longest_streak = gamification.current_streak;
+      isNewRecord = true;
+    }
     await gamification.save();
-    return gamification;
+
+    // Đồng bộ đồng thời vào user_profiles để đảm bảo nhất quán tuyệt đối giữa 2 bảng
+    try {
+      await this.userProfileModel.updateOne(
+        { user_id: userId },
+        { $set: { streak_count: gamification.current_streak } }
+      );
+    } catch (profErr) {
+      this.logger.warn(`Không thể đồng bộ streak_count sang user_profiles: ${profErr}`);
+    }
+
+    return {
+      gamification,
+      streakUpdated: true,
+      current_streak: gamification.current_streak,
+      longest_streak: gamification.longest_streak,
+      is_new_record: isNewRecord,
+    };
   }
 
   async useStreakFreeze(userId: string) {

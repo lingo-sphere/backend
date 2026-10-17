@@ -10,6 +10,7 @@ import { PracticeSession, PracticeSessionModel } from '../schemas/practice-sessi
 import { PracticeAttempt, PracticeAttemptModel } from '../schemas/practice-attempt.schema';
 import { PracticeItem, PracticeItemModel } from '../schemas/practice-item.schema';
 import { ListeningExercise, ListeningExerciseModel } from '../schemas/listening-exercise.schema';
+import { PracticeContext, PracticeContextModel } from '../../taxonomy/schemas/practice-context.schema';
 import { ContextService } from '../../taxonomy/services/context.service';
 import { MistakeService } from '../../mistakes/services/mistake.service';
 import { UserPracticeProfileService } from './user-practice-profile.service';
@@ -25,6 +26,8 @@ import {
   TIME_PRESET_CONFIG,
 } from '../dto/listening-session.dto';
 
+import { OutboxService } from '@libs/common/src';
+
 @Injectable()
 export class ListeningSessionService {
   private readonly logger = new Logger(ListeningSessionService.name);
@@ -34,9 +37,11 @@ export class ListeningSessionService {
     @InjectModel(PracticeAttempt.name) private readonly attemptModel: PracticeAttemptModel,
     @InjectModel(PracticeItem.name) private readonly practiceItemModel: PracticeItemModel,
     @InjectModel(ListeningExercise.name) private readonly listeningModel: ListeningExerciseModel,
+    @InjectModel(PracticeContext.name) private readonly contextModel: PracticeContextModel,
     @Inject(forwardRef(() => ContextService)) private readonly contextService: ContextService,
     private readonly profileService: UserPracticeProfileService,
     @Inject(forwardRef(() => MistakeService)) private readonly mistakeService: MistakeService,
+    private readonly outboxService: OutboxService,
   ) { }
 
   // ============================================================================
@@ -477,6 +482,29 @@ export class ListeningSessionService {
       time_spent_seconds: total_time_seconds || 0,
     });
 
+    // Phát sự kiện outbox sang user_queue để gamification cập nhật streak & XP
+    const effectiveUserId = userId || (session as any).user_id || '';
+    if (effectiveUserId) {
+      try {
+        await this.outboxService.createEvent('user_queue', 'LISTENING_COMPLETED', {
+          event: 'LISTENING_COMPLETED',
+          user_id: effectiveUserId,
+          session_id,
+          domain: 'LISTENING',
+          exercise_type: session.exercise_type || 'PART1',
+          context_id: session.context_id,
+          xp_earned: correctCount * 5,
+          duration_seconds: total_time_seconds || 0,
+          score_percent: scorePercent,
+          correct_count: correctCount,
+          total_questions: session.total_questions,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (evtErr) {
+        this.logger.warn(`[ListeningSession] Không thể gửi event LISTENING_COMPLETED sang user_queue: ${evtErr}`);
+      }
+    }
+
     return {
       session_id,
       total_questions: session.total_questions,
@@ -665,5 +693,111 @@ export class ListeningSessionService {
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
     return shuffled;
+  }
+
+  /**
+   * Lấy lịch sử các phiên luyện nghe của user
+   */
+  async getListeningSessions(
+    userId: string,
+    limit: number = 10,
+    page: number = 1,
+  ): Promise<{
+    total: number;
+    page: number;
+    limit: number;
+    items: Array<{
+      session_id: string;
+      practice_mode: string;
+      context_id?: string;
+      context_name?: string;
+      cefr_level?: string;
+      exercise_type?: string;
+      total_questions: number;
+      answered_questions: number;
+      correct_answers: number;
+      score_percent: number;
+      time_spent_seconds: number;
+      status: string;
+      started_at?: Date;
+      completed_at?: Date;
+    }>;
+  }> {
+    if (!userId) {
+      return { total: 0, page, limit, items: [] };
+    }
+
+    const skip = (Math.max(1, page) - 1) * limit;
+    const filter = {
+      user_id: userId,
+      domain: 'LISTENING',
+      isDeleted: { $ne: true },
+    };
+
+    const [total, sessions] = await Promise.all([
+      this.sessionModel.countDocuments(filter),
+      this.sessionModel
+        .find(filter)
+        .sort({ completed_at: -1, created_at: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean()
+        .exec(),
+    ]);
+
+    const contextIds = [
+      ...new Set(
+        sessions.map((s: any) => s.context_id).filter((c: any) => Boolean(c) && c !== 'general'),
+      ),
+    ];
+
+    let contexts: any[] = [];
+    if (contextIds.length > 0) {
+      const objIds = contextIds.filter((id) => /^[0-9a-fA-F]{24}$/.test(String(id))).map((id) => new Types.ObjectId(String(id)));
+      const codeIds = contextIds.map(String);
+      contexts = await this.contextModel
+        .find({
+          $or: [
+            { _id: { $in: objIds } },
+            { code: { $in: codeIds } },
+          ],
+        })
+        .lean()
+        .exec();
+    }
+
+    const contextMap = new Map<string, string>();
+    for (const ctx of contexts as any[]) {
+      const id = ctx._id?.toString() || ctx.code;
+      contextMap.set(id, ctx.name_vi || ctx.name_en || id);
+      if (ctx.code) contextMap.set(ctx.code, ctx.name_vi || ctx.name_en || ctx.code);
+    }
+
+    const items = sessions.map((s: any) => {
+      const contextName = s.context_id
+        ? contextMap.get(s.context_id.toString()) || s.context_id
+        : 'Nghe hiểu tổng hợp';
+
+      return {
+        session_id: s._id.toString(),
+        practice_mode: s.practice_mode || 'PRACTICE',
+        context_id: s.context_id,
+        context_name: contextName,
+        cefr_level: s.cefr_level || 'A2',
+        exercise_type: s.exercise_type || 'PICTURE_DESCRIPTION',
+        total_questions: s.total_questions || 0,
+        answered_questions: s.answered_questions || 0,
+        correct_answers: s.correct_answers || 0,
+        score_percent: typeof s.score_percent === 'number'
+          ? s.score_percent
+          : (s.total_questions ? Math.round(((s.correct_answers || 0) / s.total_questions) * 100) : 0),
+        time_spent_seconds: s.time_spent_seconds || 0,
+        status: s.status,
+        started_at: s.started_at || s.created_at,
+        completed_at: s.completed_at,
+      };
+    });
+
+    return { total, page, limit, items };
   }
 }

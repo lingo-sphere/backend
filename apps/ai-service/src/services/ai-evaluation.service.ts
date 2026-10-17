@@ -10,7 +10,7 @@ import {
 } from '@apps/ai-service/src/schemas/ai-evaluation-result.schema';
 import { AiPrompt, AiPromptDocument } from '@apps/ai-service/src/schemas/ai-prompt.schema';
 import { AiUsageLog, AiUsageLogDocument } from '@apps/ai-service/src/schemas/ai-usage.schema';
-import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto, GenerateTopicQuestionsDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
+import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto, GenerateTopicQuestionsDto, DiagnoseWeaknessesDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
 import { AiEngineService } from '@apps/ai-service/src/services/ai-engine.service';
 import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 import { AiCacheService } from '@apps/ai-service/src/services/ai-cache.service';
@@ -347,6 +347,102 @@ Trả về định dạng JSON thuần túy (không bọc trong markdown code bl
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
 
     return completion.json;
+  }
+
+  async diagnoseUserWeaknesses(dto: DiagnoseWeaknessesDto, userId: string) {
+    const { weaknesses, blind_spots_count = 0 } = dto;
+    if (!weaknesses || weaknesses.length === 0) {
+      return {
+        status_badge: '🟢 Kiểm soát tốt',
+        headline: 'Chưa phát hiện điểm yếu nghiêm trọng nào trong các lần làm bài gần đây.',
+        total_critical_count: 0,
+        other_mistakes_count: 0,
+        diagnosed_weaknesses: [],
+        next_morning_plan: [
+          {
+            step: 1,
+            duration: '5 phút',
+            title: 'Duy trì phản xạ từ vựng',
+            action_text: 'Vào ôn 10 thẻ từ vựng SRS',
+            action_url: '/vocabulary/notebook',
+          },
+          {
+            step: 2,
+            duration: '10 phút',
+            title: 'Luyện 1 bài đọc hoặc nghe mới',
+            action_text: 'Chọn bài đọc ngẫu nhiên',
+            action_url: '/reading',
+          },
+        ],
+      };
+    }
+
+    const systemPrompt = `Bạn là Chuyên gia Khảo thí và Cố vấn Sư phạm AI hàng đầu của nền tảng LingoSphere.
+Nhiệm vụ của bạn là CHẨN ĐOÁN CHUYÊN SÂU & CÁ NHÂN HÓA các điểm yếu cốt lõi của học viên dựa trên các câu hỏi và lỗi sai thực tế họ đã mắc phải qua các kỹ năng (Grammar, Listening, Reading, Writing, Speaking).
+
+Với MỖI ĐIỂM YẾU trong danh sách, bạn PHẢI phân tích kỹ mẫu câu sai thực tế (sample_mistakes) để suy luận:
+1. "root_cause": Nguyên nhân cốt lõi cá nhân hóa - học viên nhầm lẫn cấu trúc/thì nào, hiểu sai nghĩa từ vựng trong ngữ cảnh nào, hoặc bị phản xạ dịch word-by-word ra sao. Hãy viết súc tích, mang tính giáo dục cao (khoảng 1-2 câu).
+2. "exam_trap": Bẫy đề thi cần đề phòng trong các bài thi TOEIC/IELTS (ví dụ: bẫy từ hạn định, đảo ngữ, đại từ quan hệ rút gọn, các từ đồng âm/gần nghĩa, v.v.).
+3. "context_hint": Bối cảnh đề thi hoặc ngữ cảnh giao tiếp thực tế hay gặp điểm yếu này (ví dụ: "Part 5 (Thư tín thương mại)", "Part 7 (Email đàm phán)", "Part 3 (Hội thoại công sở)").
+4. "next_morning_step": Hành động cụ thể 3-5 phút học viên nên làm sáng mai để khắc phục dứt điểm.
+
+Đồng thời, bạn tổng hợp một "ai_daily_summary" gồm:
+- "status_badge": Nhãn trạng thái (ví dụ: "🔴 Cần can thiệp gấp", "🟡 Cần củng cố trọng tâm", "🟢 Tiến bộ đều").
+- "headline": Nhận định tổng quan sắc bén về tình trạng học tập hiện tại.
+- "next_morning_plan": Kế hoạch hành động 2-3 bước nhỏ (tổng thời gian 10-15 phút) vào sáng mai cho học viên. Mỗi bước gồm: step (số), duration (phút), title (tiêu đề ngắn), action_text (hành động cụ thể), action_url (đường dẫn tương ứng: /grammar, /reading, /listening, /vocabulary/notebook, /practice/mistakes).
+
+Định dạng trả về JSON THUẦN TÚY (không bọc trong markdown code block, không thêm văn bản ngoài JSON):
+{
+  "status_badge": "🔴 Cần củng cố trọng tâm",
+  "headline": "...",
+  "diagnosed_weaknesses": [
+    {
+      "topic_name": "Tên chủ đề",
+      "skill": "grammar | reading | listening | writing | speaking",
+      "root_cause": "...",
+      "exam_trap": "...",
+      "context_hint": "...",
+      "next_morning_step": "..."
+    }
+  ],
+  "next_morning_plan": [
+    {
+      "step": 1,
+      "duration": "4 phút",
+      "title": "...",
+      "action_text": "...",
+      "action_url": "/grammar"
+    }
+  ]
+}`;
+
+    const userPrompt = `Hãy chẩn đoán chi tiết các điểm yếu sau của học viên (User ID: ${userId}, Blind spots: ${blind_spots_count}):
+${JSON.stringify(weaknesses, null, 2)}`;
+
+    try {
+      const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
+      if (completion && completion.json) {
+        return completion.json;
+      }
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      // Fallback nếu AI lỗi
+      return {
+        status_badge: '🟡 Cần củng cố',
+        headline: `Phát hiện ${weaknesses.length} điểm yếu cần ưu tiên cải thiện trong các bài làm gần đây.`,
+        error: errMsg,
+        diagnosed_weaknesses: [],
+        next_morning_plan: [
+          {
+            step: 1,
+            duration: '5 phút',
+            title: 'Ôn tập câu sai',
+            action_text: 'Vào sổ tay làm lại các câu chưa chính xác',
+            action_url: '/practice/mistakes',
+          },
+        ],
+      };
+    }
   }
 }
 

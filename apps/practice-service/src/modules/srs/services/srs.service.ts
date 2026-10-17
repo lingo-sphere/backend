@@ -3,14 +3,20 @@
  * @description Service quản lý lịch ôn tập lặp lại ngắt quãng (Spaced Repetition)
  */
 
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { OutboxService } from '@libs/common/src';
 import { SpacedRepetitionSchedule, SpacedRepetitionScheduleModel } from '../schemas/spaced-repetition-schedule.schema';
 import { CreateSrsItemDto, SubmitSrsReviewDto } from '../dto/spaced-repetition.dto';
 
 @Injectable()
 export class SrsService {
-  constructor(@InjectModel(SpacedRepetitionSchedule.name) private readonly srsModel: SpacedRepetitionScheduleModel) { }
+  private readonly logger = new Logger(SrsService.name);
+
+  constructor(
+    @InjectModel(SpacedRepetitionSchedule.name) private readonly srsModel: SpacedRepetitionScheduleModel,
+    private readonly outboxService: OutboxService,
+  ) { }
 
   async createSrsItem(userId: string, dto: CreateSrsItemDto) {
     const { content_type, content_id, deck_id, context_id, context_path, grammar_knowledge_id,
@@ -82,12 +88,30 @@ export class SrsService {
     ease_factor = Math.max(1.3, ease_factor + (0.1 - (5 - grade) * (0.08 + (5 - grade) * 0.02)));
     const nextDueAt = new Date(Date.now() + interval_days * 24 * 60 * 60 * 1000);
 
-    return this.srsModel.findByIdAndUpdate(srs_id, {
+    const updated = await this.srsModel.findByIdAndUpdate(srs_id, {
       $set: {
         interval_days, repetitions, ease_factor: Number(ease_factor.toFixed(2)), lapses, due_at: nextDueAt,
         due_type, total_reviews, correct_reviews, last_interval_days: interval_days, status: 'PENDING', completed_at: new Date()
       },
     }, { new: true });
+
+    // Phát sự kiện outbox sang user_queue để gamification cập nhật streak & XP
+    try {
+      await this.outboxService.createEvent('user_queue', 'SRS_REVIEW_COMPLETED', {
+        event: 'SRS_REVIEW_COMPLETED',
+        user_id: userId,
+        srs_id,
+        content_type: srsItem.content_type,
+        content_id: srsItem.content_id,
+        grade,
+        xp_earned: grade >= 3 ? 5 : 1,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (evtErr) {
+      this.logger.warn(`[SrsService] Không thể gửi event SRS_REVIEW_COMPLETED sang user_queue: ${evtErr}`);
+    }
+
+    return updated;
   }
 
   async deleteSrsItem(userId: string, srsId: string) {

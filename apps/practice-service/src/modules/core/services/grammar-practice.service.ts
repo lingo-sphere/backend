@@ -6,6 +6,7 @@ import { PracticeAttempt, PracticeAttemptModel } from '../schemas/practice-attem
 import { GrammarKnowledge, GrammarKnowledgeModel } from '../../taxonomy/schemas/grammar-knowledge.schema';
 import { UserPracticeProfile, UserPracticeProfileModel } from '../schemas/user-practice-profile.schema';
 import { UserPracticeProfileService } from './user-practice-profile.service';
+import { UserWeaknessService } from './user-weakness.service';
 import { MistakeService } from '../../mistakes/services/mistake.service';
 import { SessionStatus } from '../../common/enums';
 import {
@@ -17,6 +18,8 @@ import {
   GrammarSessionResponseDto,
   GrammarSessionResultDto,
 } from '../dto/grammar-practice.dto';
+
+import { OutboxService } from '@libs/common/src';
 
 const CEFR_LEVEL_METADATA: Record<string, { display_name: string; meaning: string }> = {
   A1: { display_name: 'Beginner', meaning: 'Ngữ pháp nền tảng' },
@@ -37,8 +40,10 @@ export class GrammarPracticeService {
     @InjectModel(GrammarKnowledge.name) private readonly grammarModel: GrammarKnowledgeModel,
     @InjectModel(UserPracticeProfile.name) private readonly profileModel: UserPracticeProfileModel,
     private readonly profileService: UserPracticeProfileService,
+    private readonly weaknessService: UserWeaknessService,
     @Inject(forwardRef(() => MistakeService))
     private readonly mistakeService: MistakeService,
+    private readonly outboxService: OutboxService,
   ) {}
 
   /**
@@ -393,7 +398,33 @@ export class GrammarPracticeService {
           await this.profileService.updateProfileFromAttempt(effectiveUserId, attempt as any, isCorrect);
         }
 
-        // 2. Tự động lưu lỗi sai vào Mistake Vault (khi trả lời sai)
+        // 2. Tự động theo dõi điểm yếu (UserWeakness) cho Grammar & Context
+        if (effectiveUserId) {
+          const grammarKnowledgeId = practiceItem.grammar_knowledge_id || session.grammar_knowledge_id;
+          if (grammarKnowledgeId) {
+            await this.weaknessService.track({
+              userId: effectiveUserId,
+              weaknessType: 'grammar',
+              targetId: grammarKnowledgeId.toString(),
+              topicName: topicNameVi,
+              isCorrect,
+              cefrLevel: practiceItem.cefr_level || session.cefr_level,
+            });
+          }
+
+          const contextId = practiceItem.context_id || session.context_id;
+          if (contextId && contextId !== 'general') {
+            await this.weaknessService.track({
+              userId: effectiveUserId,
+              weaknessType: 'context',
+              targetId: contextId.toString(),
+              isCorrect,
+              cefrLevel: practiceItem.cefr_level || session.cefr_level,
+            });
+          }
+        }
+
+        // 3. Tự động lưu lỗi sai vào Mistake Vault (khi trả lời sai)
         if (!isCorrect && effectiveUserId) {
           await this.mistakeService.createMistake({
             user_id: effectiveUserId,
@@ -439,6 +470,27 @@ export class GrammarPracticeService {
       status: SessionStatus.COMPLETED,
       completed_at: new Date(),
     });
+
+    // Phát sự kiện outbox sang user_queue để gamification cập nhật streak & XP
+    if (effectiveUserId) {
+      try {
+        await this.outboxService.createEvent('user_queue', 'GRAMMAR_COMPLETED', {
+          event: 'GRAMMAR_COMPLETED',
+          user_id: effectiveUserId,
+          session_id,
+          domain: 'GRAMMAR',
+          grammar_knowledge_id: session.grammar_knowledge_id,
+          xp_earned: correctCount * 5,
+          duration_seconds: total_time_seconds || 0,
+          accuracy_percent: accuracyRate,
+          correct_count: correctCount,
+          total_questions: totalQuestions,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (evtErr) {
+        this.logger.warn(`[GrammarSession] Không thể gửi event GRAMMAR_COMPLETED sang user_queue: ${evtErr}`);
+      }
+    }
 
     return {
       session_id,
@@ -498,5 +550,92 @@ export class GrammarPracticeService {
       return correctOpt ? `${correctOpt.key}. ${correctOpt.text}` : '';
     }
     return qData.correct_answer || (qData.alternative_answers || [])[0] || '';
+  }
+
+  /**
+   * Lấy lịch sử các phiên làm bài ngữ pháp của người dùng
+   */
+  async getGrammarSessions(
+    userId?: string,
+    limit: number = 10,
+    page: number = 1,
+  ): Promise<{
+    total: number;
+    page: number;
+    limit: number;
+    items: Array<{
+      session_id: string;
+      practice_mode: string;
+      grammar_knowledge_id?: string;
+      topic_name_vi?: string;
+      topic_name_en?: string;
+      cefr_level?: string;
+      total_questions: number;
+      answered_questions: number;
+      correct_answers: number;
+      score_percent: number;
+      time_spent_seconds: number;
+      status: string;
+      started_at?: Date;
+      completed_at?: Date;
+    }>;
+  }> {
+    if (!userId) {
+      return { total: 0, page, limit, items: [] };
+    }
+
+    const skip = (Math.max(1, page) - 1) * limit;
+    const filter = {
+      user_id: userId,
+      domain: 'GRAMMAR',
+      isDeleted: { $ne: true },
+    };
+
+    const [total, sessions] = await Promise.all([
+      this.sessionModel.countDocuments(filter),
+      this.sessionModel
+        .find(filter)
+        .sort({ completed_at: -1, created_at: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean()
+        .exec(),
+    ]);
+
+    const topicIds = [
+      ...new Set(
+        sessions.map((s: any) => s.grammar_knowledge_id).filter(Boolean),
+      ),
+    ];
+
+    const grammars =
+      topicIds.length > 0
+        ? await this.grammarModel.find({ _id: { $in: topicIds } }).lean().exec()
+        : [];
+    const grammarMap = new Map(grammars.map((g: any) => [g._id.toString(), g]));
+
+    const items = sessions.map((s: any) => {
+      const g = s.grammar_knowledge_id
+        ? grammarMap.get(s.grammar_knowledge_id.toString())
+        : null;
+      return {
+        session_id: s._id.toString(),
+        practice_mode: s.practice_mode,
+        grammar_knowledge_id: s.grammar_knowledge_id,
+        topic_name_vi: g?.name_vi || g?.name_en || 'Luyện tập Ngữ pháp',
+        topic_name_en: g?.name_en || 'Grammar Practice',
+        cefr_level: s.cefr_level || g?.cefr_level || 'A1',
+        total_questions: s.total_questions || 0,
+        answered_questions: s.answered_questions || 0,
+        correct_answers: s.correct_answers || 0,
+        score_percent: s.score_percent || 0,
+        time_spent_seconds: s.time_spent_seconds || 0,
+        status: s.status,
+        started_at: s.started_at,
+        completed_at: s.completed_at,
+      };
+    });
+
+    return { total, page, limit, items };
   }
 }

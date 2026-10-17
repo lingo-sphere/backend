@@ -117,3 +117,70 @@ export class GenerateTopicQuestionsDto {
   @IsOptional()
   difficulty?: string;
 }
+
+export class SampleMistakeItemDto {
+  @IsString()
+  @IsNotEmpty()
+  question: string;
+
+  @IsString()
+  @IsNotEmpty()
+  user_answer: string;
+
+  @IsString()
+  @IsNotEmpty()
+  correct_answer: string;
+
+  @IsOptional()
+  @IsString()
+  explanation?: string;
+
+  @IsOptional()
+  @IsString()
+  context_name?: string;
+
+  @IsOptional()
+  @IsString()
+  domain?: string;
+}
+
+export class WeaknessToDiagnoseDto {
+  @IsString()
+  @IsNotEmpty()
+  topic_name: string;
+
+  @IsString()
+  @IsNotEmpty()
+  skill: string;
+
+  @IsOptional()
+  accuracy_rate?: number;
+
+  @IsOptional()
+  total_mistakes?: number;
+
+  @IsOptional()
+  total_attempts?: number;
+
+  @IsOptional()
+  @IsString()
+  cefr_level?: string;
+
+  @IsOptional()
+  @IsString()
+  context_name?: string;
+
+  @IsArray()
+  @IsOptional()
+  sample_mistakes?: SampleMistakeItemDto[];
+}
+
+export class DiagnoseWeaknessesDto {
+  @IsArray()
+  @IsNotEmpty({ message: 'Danh sách điểm yếu không được để trống' })
+  weaknesses: WeaknessToDiagnoseDto[];
+
+  @IsOptional()
+  @IsInt()
+  blind_spots_count?: number;
+}

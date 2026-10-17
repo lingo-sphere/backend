@@ -28,6 +28,7 @@ import { PracticeAttempt, PracticeAttemptSchema } from '../core/schemas/practice
 import { UserMistake, UserMistakeSchema } from '../mistakes/schemas/user-mistake.schema';
 import { SpacedRepetitionSchedule, SpacedRepetitionScheduleSchema } from '../srs/schemas/spaced-repetition-schedule.schema';
 import { CoreModule } from '../core/core.module';
+import { OutboxModule } from '@libs/common/src';
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { CoreModule } from '../core/core.module';
       { name: SpacedRepetitionSchedule.name, schema: SpacedRepetitionScheduleSchema },
     ]),
     CoreModule,  // Import to access UserPracticeProfileService
+    OutboxModule,
   ],
   controllers: [RemedialController],
   providers: [RemedialService],
