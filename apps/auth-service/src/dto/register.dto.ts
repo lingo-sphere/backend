@@ -1,10 +1,6 @@
-/**
- * @file register.dto.ts
- * @description DTO xác thực thông tin đăng ký tài khoản mới
- */
+// DTO xác thực thông tin đăng ký tài khoản người dùng mới.
 
-import { IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, MinLength } from 'class-validator';
-import { UserRole } from '@apps/auth-service/src/schemas/auth-account.schema';
+import { IsEmail, IsNotEmpty, IsString, MinLength } from 'class-validator';
 
 export class RegisterDto {
   @IsEmail({}, { message: 'Địa chỉ Email không đúng định dạng' })
@@ -19,8 +15,4 @@ export class RegisterDto {
   @IsString({ message: 'Họ và tên phải là chuỗi ký tự' })
   @IsNotEmpty({ message: 'Họ và tên không được để trống' })
   full_name: string;
-
-  @IsEnum(UserRole, { message: 'Vai trò (role) không hợp lệ (STUDENT, INSTRUCTOR, ADMIN)' })
-  @IsOptional()
-  role?: UserRole;
 }

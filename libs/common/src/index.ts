@@ -14,6 +14,7 @@ export * from '@libs/common/src/rabbitmq/rabbitmq.module';
 export * from '@libs/common/src/redis/redis.service';
 export * from '@libs/common/src/redis/redis.module';
 export * from '@libs/common/src/middlewares/correlation-id.middleware';
+export * from '@libs/common/src/middlewares/scanner-blocker.middleware';
 export * from '@libs/common/src/outbox/schemas/outbox-event.schema';
 export * from '@libs/common/src/outbox/outbox.service';
 export * from '@libs/common/src/outbox/outbox.module';
@@ -26,4 +27,7 @@ export { generateTTS, buildPracticeAudioStorageKey, buildPracticeImageStorageKey
 export * from '@libs/common/src/utils/dns-fix';
 export * from '@libs/common/src/idempotency/idempotency.service';
 export * from '@libs/common/src/idempotency/idempotency.module';
+export * from '@libs/common/src/decorators/rate-limit.decorator';
+export * from '@libs/common/src/guards/rate-limit.guard';
 export * from '@libs/common/src/utils/file-path.util';
+

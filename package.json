@@ -7,7 +7,12 @@
   "license": "UNLICENSED",
   "scripts": {
     "dev": "concurrently \"nest start discovery-server --watch\" \"nest start auth-service --watch\" \"nest start user-service --watch\" \"nest start course-service --watch\" \"nest start practice-service --watch\" \"nest start exam-service --watch\" \"nest start progress-service --watch\" \"nest start notification-service --watch\" \"nest start ai-service --watch\" \"nest start vocabulary-service --watch\" \"nest start media-service --watch\" \"nest start community-service --watch\" \"nest start api-gateway --watch\"",
+    "prebuild": "node scripts/patch-soft-delete.js",
+    "prebuild:all": "node scripts/patch-soft-delete.js",
+    "postinstall": "node scripts/patch-soft-delete.js",
     "build": "nest build",
+    "build:all": "node scripts/build-all.js",
+    "start:pm2": "pm2 start ecosystem.config.js",
     "db:drop": "node db/drop-all-dbs.js",
     "migrate:paths": "ts-node -r tsconfig-paths/register scripts/migrate-file-paths-to-relative.ts",
     "seed:ipa": "node -e \"require('./db/seeds/ipa.seed').seedIpaSymbols(process.env.MONGODB_URI_VOCABULARY, console)\"",

@@ -378,6 +378,11 @@ export const API_GATEWAY_CONFIG = () => ({
       .split(',')
       .map((origin) => origin.trim())
       .filter(Boolean),
+    mobileLatestVersion: process.env.MOBILE_LATEST_VERSION,
+    mobileMinVersion: process.env.MOBILE_MIN_VERSION,
+    mobileForceUpdate: process.env.MOBILE_FORCE_UPDATE,
+    mobileAndroidDownloadUrl: process.env.MOBILE_ANDROID_DOWNLOAD_URL,
+    mobileIosDownloadUrl: process.env.MOBILE_IOS_DOWNLOAD_URL,
   },
   auth: {
     host: process.env.AUTH_SERVICE_HOST,

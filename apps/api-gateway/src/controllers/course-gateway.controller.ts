@@ -422,15 +422,36 @@ export class CourseGatewayController {
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Cập nhật khóa học thành công')
   @Put(':id')
-  async updateCourse(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'PUT', `/courses/${id}`, body, headers);
+  async updateCourse(
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'PUT', `/courses/${id}`, body, customHeaders);
   }
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Xóa khóa học thành công')
   @Delete(':id')
-  async deleteCourse(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/${id}`, undefined, headers);
+  async deleteCourse(
+    @Param('id') id: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/${id}`, undefined, customHeaders);
   }
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)

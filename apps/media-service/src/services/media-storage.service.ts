@@ -84,6 +84,11 @@ export class MediaStorageService {
     const contentType = customContentType ? customContentType : this.detectContentType(file.mimetype);
     const sanitizedFilename = file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
     const folder = dto?.folder ? dto.folder.replace(/^\/+|\/+$/g, '') : `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}`;
+    const isDirectConfirm =
+      source_context === 'COMMUNITY_CHAT' ||
+      dto?.folder === 'comuniti' ||
+      folder.startsWith('comuniti');
+    const initialStatus = isDirectConfirm ? MediaStatus.CONFIRMED : MediaStatus.TEMP;
 
     const extMatch = sanitizedFilename.match(/(\.[^.]+)$/);
     const ext = extMatch ? extMatch[1] : '';
@@ -146,7 +151,7 @@ export class MediaStorageService {
         alt_text_en,
         alt_text_vi,
         is_active: true,
-        status: MediaStatus.TEMP,
+        status: initialStatus,
         is_verified: true,
       });
     } catch (createErr: unknown) {
@@ -164,7 +169,7 @@ export class MediaStorageService {
               content_type: contentType,
               user_id: userId,
               is_active: true,
-              status: MediaStatus.TEMP,
+              status: initialStatus,
               is_verified: true,
             },
           },
@@ -229,6 +234,11 @@ export class MediaStorageService {
     const nameWithoutExt = ext ? sanitizedFilename.slice(0, -ext.length) : sanitizedFilename;
     const uniqueFilename = `${nameWithoutExt}-${Date.now()}_${uuidv4().substring(0, 6)}${ext}`;
     const folder = dto?.folder ? dto.folder.replace(/^\/+|\/+$/g, '') : `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}`;
+    const isDirectConfirm =
+      dto?.source_context === 'COMMUNITY_CHAT' ||
+      dto?.folder === 'comuniti' ||
+      folder.startsWith('comuniti');
+    const initialStatus = isDirectConfirm ? MediaStatus.CONFIRMED : MediaStatus.TEMP;
     const storageKey = `${folder}/${uniqueFilename}`;
 
     const command = new PutObjectCommand({
@@ -266,7 +276,7 @@ export class MediaStorageService {
               content_type: this.detectContentType(mime_type),
               user_id: userId,
               is_active: true,
-              status: MediaStatus.TEMP,
+              status: initialStatus,
               is_verified: true,
             },
           },
@@ -443,6 +453,7 @@ export class MediaStorageService {
       const cutoffTime = new Date(Date.now() - 24 * 60 * 60 * 1000);
       const orphanedFiles = await this.mediaFileModel.find({
         status: MediaStatus.TEMP,
+        storage_key: { $not: /^comuniti\// },
         created_at: { $lt: cutoffTime },
       });
 

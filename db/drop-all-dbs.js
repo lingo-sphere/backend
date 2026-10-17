@@ -1,8 +1,21 @@
+// Kịch bản làm sạch cơ sở dữ liệu môi trường cục bộ/phát triển kèm chốt an toàn chống xóa nhầm production.
+
 const mongoose = require('mongoose');
 const dotenv = require('dotenv');
 const path = require('path');
 
 dotenv.config({ path: path.resolve(__dirname, '../.env') });
+
+if (process.env.NODE_ENV === 'production') {
+  console.error('❌ TỪ CHỐI THỰC THI: Script drop database bị cấm tuyệt đối trên môi trường PRODUCTION!');
+  process.exit(1);
+}
+
+const isForce = process.argv.includes('--force-dangerously');
+if (!isForce) {
+  console.error('❌ TỪ CHỐI THỰC THI: Bạn phải truyền thêm cờ --force-dangerously để xác nhận bạn hiểu rủi ro xóa sạch database.');
+  process.exit(1);
+}
 
 const dbUris = [
   { name: 'auth_db', uri: process.env.MONGODB_URI_AUTH },
@@ -19,7 +32,7 @@ const dbUris = [
 ];
 
 async function dropAllDatabases() {
-  console.log('🚀 Bắt đầu quá trình xóa sạch toàn bộ Database trên MongoDB Atlas...\n');
+  console.log('🚀 Bắt đầu quá trình xóa sạch toàn bộ Database dev...\n');
 
   let count = 0;
   for (const item of dbUris) {
@@ -39,7 +52,7 @@ async function dropAllDatabases() {
     }
   }
 
-  console.log(`\n🎉 HOÀN TẤT! Đã xóa sạch thành công ${count} database.`);
+  console.log(`\n🎉 HOÀN TẤT! Đã xóa thành công ${count} database.`);
   process.exit(0);
 }
 

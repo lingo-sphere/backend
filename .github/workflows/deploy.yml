@@ -1,0 +1,124 @@
+# Quy trình CI/CD tự động đóng gói Docker image lên GHCR và triển khai nhanh về VPS.
+name: Deploy Backend to VPS
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build_and_push:
+    name: 🐳 Build & Push Docker Image (GHCR)
+    runs-on: ubuntu-latest
+    steps:
+      - name: ⬇️ Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: 🔧 Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 🔑 Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🏗️ Build and Push Docker Image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: ghcr.io/${{ github.repository }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: 🚀 CD - Ultra-fast Deploy on VPS
+    needs: build_and_push
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || github.event_name == 'workflow_dispatch'
+    environment:
+      name: production
+      url: https://api.lingosphere.io.vn
+    steps:
+      - name: 🔐 Execute Remote Deployment via SSH
+        uses: appleboy/ssh-action@v1.2.1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USERNAME }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: 22
+          script: |
+            set -e
+            echo "=================================================="
+            echo "🚀 STARTING ULTRA-FAST DEPLOYMENT ON VPS..."
+            echo "=================================================="
+
+            TARGET_DIR="/var/www/backend"
+            if [ ! -d "$TARGET_DIR" ]; then
+              echo "❌ Error: Target directory $TARGET_DIR does not exist!"
+              exit 1
+            fi
+
+            cd "$TARGET_DIR"
+            git config --global --add safe.directory "$TARGET_DIR" || true
+
+            REPO_URL="https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+
+            DEPLOY_BRANCH="${{ github.ref_name }}"
+            if [ -z "$DEPLOY_BRANCH" ]; then
+              DEPLOY_BRANCH="main"
+            fi
+
+            if [ ! -d ".git" ]; then
+              echo "📦 Initializing Git repository in $TARGET_DIR..."
+              git init
+              git branch -M "$DEPLOY_BRANCH"
+              git remote add origin "$REPO_URL"
+            else
+              git remote set-url origin "$REPO_URL"
+            fi
+
+            if [ -f ".env" ]; then
+              cp .env /tmp/backend_env_backup
+            fi
+
+            echo "📥 Syncing latest configuration from origin/$DEPLOY_BRANCH..."
+            git fetch origin "$DEPLOY_BRANCH"
+            git checkout -B "$DEPLOY_BRANCH" "origin/$DEPLOY_BRANCH"
+            git reset --hard "origin/$DEPLOY_BRANCH"
+
+            if [ -f "/tmp/backend_env_backup" ]; then
+              cp /tmp/backend_env_backup .env
+            fi
+
+            echo "🔑 Authenticating with GitHub Container Registry..."
+            echo "${{ secrets.ACTION_ACCESS_TOKEN || secrets.PAT_TOKEN || secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+            echo "⚡ Pulling pre-built Docker image from GHCR..."
+            docker pull ghcr.io/${{ github.repository }}:latest
+
+            echo "🐳 Rolling out backend container with new image..."
+            docker compose up -d backend
+
+            echo "⏳ Waiting 15s for services to initialize..."
+            sleep 15
+
+            docker exec lingo_backend pm2 status || (echo "❌ Container processes unhealthy!" && exit 1)
+
+            echo "🧹 Cleaning up old images & cache on VPS..."
+            docker image prune -f
+            docker builder prune -a -f
+
+            echo "=================================================="
+            echo "✅ DEPLOYMENT FINISHED SUCCESSFULLY!"
+            echo "=================================================="

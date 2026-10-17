@@ -1,7 +1,4 @@
-/**
- * @file otp.service.ts
- * @description Service xử lý sinh mã OTP, xác thực mã xác nhận và liên kết kích hoạt email đăng ký
- */
+// Service xử lý sinh mã OTP, xác thực mã xác nhận và liên kết kích hoạt email đăng ký.
 
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -79,11 +76,23 @@ export class OtpService {
     }
 
     const cached: PendingRegistrationData = typeof cachedRaw === 'string' ? JSON.parse(cachedRaw) : cachedRaw;
+    const attemptKey = `register_otp_attempts:${normalizedEmail}`;
 
     if (cached.otp !== otp.trim()) {
-      throw new BadRequestException('Mã OTP không chính xác. Vui lòng thử lại.');
+      const attempts = ((await this.redisService.get<number>(attemptKey)) || 0) + 1;
+      await this.redisService.set(attemptKey, attempts, 900);
+      if (attempts >= 5) {
+        await Promise.all([
+          this.redisService.del(`register_pending:${normalizedEmail}`),
+          this.redisService.del(`register_token:${cached.token}`),
+          this.redisService.del(attemptKey),
+        ]);
+        throw new BadRequestException('Bạn đã nhập sai mã OTP quá 5 lần. Phiên đăng ký đã bị hủy để đảm bảo an toàn. Vui lòng thực hiện đăng ký lại.');
+      }
+      throw new BadRequestException(`Mã OTP không chính xác. Bạn còn ${5 - attempts} lần thử.`);
     }
 
+    await this.redisService.del(attemptKey);
     return cached;
   }
 
@@ -104,7 +113,10 @@ export class OtpService {
   }
 
   async clearPendingRegistration(email: string, token?: string): Promise<void> {
-    const promises: Promise<unknown>[] = [this.redisService.del(`register_pending:${email}`)];
+    const promises: Promise<unknown>[] = [
+      this.redisService.del(`register_pending:${email}`),
+      this.redisService.del(`register_otp_attempts:${email}`),
+    ];
     if (token) {
       promises.push(this.redisService.del(`register_token:${token}`));
     }

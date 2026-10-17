@@ -1,13 +1,11 @@
-/**
- * @file auth-service.service.ts
- * @description Service điều phối chính các luồng đăng ký, đăng nhập và quản lý tài khoản người dùng
- */
+// Service điều phối chính các luồng đăng ký, đăng nhập và quản lý tài khoản người dùng.
 
 import {
   AccountStatus,
   AuthAccount,
   AuthAccountDocument,
   AuthProvider,
+  UserRole,
 } from '@apps/auth-service/src/schemas/auth-account.schema';
 import { AuthAuditAction } from '@apps/auth-service/src/schemas/auth-audit-log.schema';
 import { Role, RoleModel } from '@apps/auth-service/src/schemas/role.schema';
@@ -47,7 +45,7 @@ export class AuthServiceService {
   ) {}
 
   async register(dto: RegisterDto) {
-    const { email, password, full_name, role } = dto;
+    const { email, password, full_name } = dto;
     const normalizedEmail = email.toLowerCase().trim();
 
     const [existing, passwordHash] = await Promise.all([
@@ -66,7 +64,7 @@ export class AuthServiceService {
       email: normalizedEmail,
       password_hash: passwordHash,
       full_name,
-      role,
+      role: UserRole.STUDENT,
       otp: '',
       token: '',
     });
@@ -136,7 +134,7 @@ export class AuthServiceService {
       email,
       full_name,
       password_hash,
-      role,
+      role: data.role || UserRole.STUDENT,
       status: AccountStatus.ACTIVE,
     });
 

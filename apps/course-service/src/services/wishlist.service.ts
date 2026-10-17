@@ -27,7 +27,72 @@ export class WishlistService {
         items: [],
         total_items: 0,
       });
+      return wishlist;
     }
+
+    if (wishlist.items && wishlist.items.length > 0) {
+      const courseIds = wishlist.items.map((it) => it.course_id);
+      const validObjectIds = courseIds
+        .filter((id) => Types.ObjectId.isValid(id))
+        .map((id) => new Types.ObjectId(id));
+
+      const activeCourses = await this.courseModel.find({
+        $or: [
+          ...(validObjectIds.length > 0 ? [{ _id: { $in: validObjectIds } }] : []),
+          { slug: { $in: courseIds } },
+        ],
+      });
+
+      const courseMap = new Map<string, any>();
+      activeCourses.forEach((c: any) => {
+        courseMap.set(c._id.toString(), c);
+        if (c.slug) courseMap.set(c.slug, c);
+      });
+
+      const updatedItems = [];
+      let hasChanges = false;
+
+      for (const item of wishlist.items) {
+        const liveCourse = courseMap.get(item.course_id);
+        if (liveCourse) {
+          const livePrice = typeof liveCourse.price === 'number' ? liveCourse.price : item.price || 0;
+          const liveDiscountPrice = typeof liveCourse.discount_price === 'number' ? liveCourse.discount_price : item.discount_price || 0;
+          const liveTitle = liveCourse.title || item.title;
+          const liveThumbnail = liveCourse.thumbnail_url || item.thumbnail_url || '';
+          const liveInstructor = liveCourse.author_name || item.instructor_name || '';
+
+          if (
+            item.price !== livePrice ||
+            item.discount_price !== liveDiscountPrice ||
+            item.title !== liveTitle ||
+            item.thumbnail_url !== liveThumbnail ||
+            item.instructor_name !== liveInstructor
+          ) {
+            hasChanges = true;
+          }
+
+          updatedItems.push({
+            course_id: liveCourse._id.toString(),
+            title: liveTitle,
+            thumbnail_url: liveThumbnail,
+            instructor_name: liveInstructor,
+            price: livePrice,
+            discount_price: liveDiscountPrice,
+            category: liveCourse.category,
+            added_at: item.added_at || new Date(),
+          });
+        } else {
+          updatedItems.push(item);
+        }
+      }
+
+      if (hasChanges) {
+        wishlist.items = updatedItems;
+        wishlist.total_items = updatedItems.length;
+        await wishlist.save();
+      }
+    }
+
     return wishlist;
   }
 

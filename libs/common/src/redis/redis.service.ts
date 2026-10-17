@@ -94,4 +94,18 @@ export class RedisService {
       return false;
     }
   }
+
+  async incr(key: string, ttlSeconds?: number): Promise<number> {
+    try {
+      const current = await this.client.incr(key);
+      if (current === 1 && ttlSeconds && ttlSeconds > 0) {
+        await this.client.expire(key, ttlSeconds);
+      }
+      return current;
+    } catch (err: unknown) {
+      const msg = (err as Error)?.message || 'Lỗi không xác định';
+      this.logger.error(`[Redis Incr Error] Lỗi tăng key [${key}]: ${msg}`);
+      return 1;
+    }
+  }
 }

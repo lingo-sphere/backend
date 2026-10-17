@@ -1,5 +1,5 @@
-// Service xử lý logic lưu trữ, tạo mới, cập nhật và tìm kiếm khóa học
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+// Service xử lý logic lưu trữ, tạo mới, cập nhật và tìm kiếm khóa học.
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
@@ -545,7 +545,7 @@ export class CourseService {
     return true;
   }
 
-  async updateCourse(id: string, dto: UpdateCourseDto) {
+  async updateCourse(id: string, dto: UpdateCourseDto, user?: IUser) {
     let course = null;
     if (Types.ObjectId.isValid(id)) {
       course = await this.courseModel.findById(id);
@@ -555,6 +555,12 @@ export class CourseService {
     }
     if (!course) {
       throw new NotFoundException(`Không tìm thấy khóa học cho ID hoặc Slug: ${id}`);
+    }
+
+    if (user && user.role !== UserRole.ADMIN) {
+      if (course.author_id && course.author_id.toString() !== user.user_id) {
+        throw new ForbiddenException('Bạn không có quyền chỉnh sửa khóa học của giảng viên khác');
+      }
     }
 
     const {
@@ -913,10 +919,16 @@ export class CourseService {
   }
 
   @ValidateObjectId()
-  async deleteCourse(id: string) {
+  async deleteCourse(id: string, user?: IUser) {
     const course = await this.courseModel.findById(id);
     if (!course) {
       throw new NotFoundException(`Không tìm thấy khóa học cho ID: ${id}`);
+    }
+
+    if (user && user.role !== UserRole.ADMIN) {
+      if (course.author_id && course.author_id.toString() !== user.user_id) {
+        throw new ForbiddenException('Bạn không có quyền xóa khóa học của giảng viên khác');
+      }
     }
 
     const modules = await this.courseModuleModel.find({ course_id: id }).exec();

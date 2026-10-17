@@ -47,8 +47,9 @@ lerna-debug.log*
 .tmp
 
 # Scripts (seed data, migrations, utilities)
-scripts/
-
+scripts/*
+!scripts/patch-soft-delete.js
+!scripts/build-all.js
 
 # Runtime data
 pids
@@ -59,4 +60,3 @@ pids
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
-package-lock.json
