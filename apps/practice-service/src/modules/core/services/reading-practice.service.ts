@@ -753,7 +753,7 @@ export class ReadingPracticeService {
       })
       .lean();
 
-    const questionMap = new Map(questions.map((q: any) => [String(q._id), q]));
+    const questionMap = new Map<any, any>(questions.map((q) => [String(q._id), q]));
 
     const wrongAnswers = attempt.answers
       .filter((a: any) => !a.is_correct)

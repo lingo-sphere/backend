@@ -612,7 +612,7 @@ export class GrammarPracticeService {
       topicIds.length > 0
         ? await this.grammarModel.find({ _id: { $in: topicIds } }).lean().exec()
         : [];
-    const grammarMap = new Map(grammars.map((g: any) => [g._id.toString(), g]));
+    const grammarMap = new Map<any, any>(grammars.map((g) => [g._id.toString(), g]));
 
     const items = sessions.map((s: any) => {
       const g = s.grammar_knowledge_id

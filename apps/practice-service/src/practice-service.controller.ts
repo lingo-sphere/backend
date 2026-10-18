@@ -19,12 +19,16 @@ import { FileInterceptor } from '@nestjs/platform-express';
 
 import { CreateSrsItemDto, SubmitSrsReviewDto } from './modules/srs/dto/spaced-repetition.dto';
 import { CreateListeningExerciseDto, CreateTranscriptSegmentDto, SubmitListeningDictationDto } from './modules/core/dto/listening-exercise.dto';
-import { CreateListeningPart1Dto } from './modules/core/dto/listening-part1.dto';
+import { CreateListeningPart1Dto, QueryPart1Dto } from './modules/core/dto/listening-part1.dto';
 import { CreateSpeakingExerciseDto, SubmitSpeakingAttemptDto } from './modules/core/dto/speaking-exercise.dto';
 import { CreateWritingExerciseDto, SubmitWritingSubmissionDto } from './modules/core/dto/writing-exercise.dto';
 import { CreateReadingPassageDto, CreateReadingQuestionDto, SubmitReadingAttemptDto } from './modules/core/dto/reading.dto';
 import { CreatePronunciationExerciseDto, SubmitPronunciationAttemptDto } from './modules/pronunciation/dto/pronunciation.dto';
 import { ListeningSessionService } from './modules/core/services/listening-session.service';
+import { ListeningPart1Service } from './modules/core/services/listening-part1.service';
+import { ListeningPart2Service } from './modules/core/services/listening-part2.service';
+import { ListeningPart3Service } from './modules/core/services/listening-part3.service';
+import { ListeningPart4Service } from './modules/core/services/listening-part4.service';
 import { GrammarPracticeService } from './modules/core/services/grammar-practice.service';
 import {
   CreateListeningSessionDto,
@@ -36,6 +40,36 @@ import {
   SubmitGrammarAnswerDto,
   SubmitGrammarSessionDto,
 } from './modules/core/dto/grammar-practice.dto';
+import {
+  CreatePart2SessionDto,
+  SubmitPart2AnswerDto,
+  SubmitPart2SessionDto,
+  CreateQuestionResponseDto,
+  QueryQuestionResponsesDto,
+} from './modules/core/dto/listening-part2.dto';
+import {
+  CreatePart3SessionDto,
+  SubmitPart3AnswerDto,
+  SubmitPart3SessionDto,
+  CreateConversationDto,
+  QueryConversationsDto,
+} from './modules/core/dto/listening-part3.dto';
+import {
+  CreatePart4SessionDto,
+  SubmitPart4AnswerDto,
+  SubmitPart4SessionDto,
+  CreateTalkDto,
+  QueryTalksDto,
+} from './modules/core/dto/listening-part4.dto';
+import { ListeningDictationService } from './modules/core/services/listening-dictation.service';
+import {
+  CreateDictationDto,
+  ParseAudioDto,
+  CreateDictationSessionDto,
+  SubmitSegmentAnswerDto,
+  SubmitDictationDto,
+  QueryDictationsDto,
+} from './modules/core/dto/dictation.dto';
 
 @Controller('practice')
 export class PracticeServiceController {
@@ -50,6 +84,11 @@ export class PracticeServiceController {
     private readonly speakingService: SpeakingPracticeService,
     private readonly writingService: WritingPracticeService,
     private readonly listeningSessionService: ListeningSessionService,
+    private readonly listeningPart1Service: ListeningPart1Service,
+    private readonly listeningPart2Service: ListeningPart2Service,
+    private readonly listeningPart3Service: ListeningPart3Service,
+    private readonly listeningPart4Service: ListeningPart4Service,
+    private readonly listeningDictationService: ListeningDictationService,
     private readonly grammarPracticeService: GrammarPracticeService,
     private readonly profileService: UserPracticeProfileService,
     private readonly dailyService: UserSkillDailyService,
@@ -554,11 +593,44 @@ export class PracticeServiceController {
     @Body() dto: CreateListeningPart1Dto,
     @Query('creatorId') creatorId?: string,
   ) {
-    return this.listeningService.createListeningPart1(dto, file, creatorId);
+    return this.listeningPart1Service.createPart1(dto, file?.buffer, file?.originalname, creatorId);
+  }
+
+  @Get('listening/part1')
+  async getAllPart1Exercises(@Query() query: QueryPart1Dto) {
+    return this.listeningPart1Service.getAllPart1Questions(query);
+  }
+
+  @Get('listening/part1/:id')
+  async getPart1ById(@Param('id') id: string) {
+    return this.listeningPart1Service.getPart1ById(id);
   }
 
   // ============================================================================
-  // LISTENING SESSION (Part 1 với 6 câu)
+  // LISTENING PART 1 SESSION
+  // ============================================================================
+  @Post('listening/part1/sessions')
+  async createPart1Session(@Body() dto: any, @Query('userId') userId?: string) {
+    return this.listeningPart1Service.createSession(userId, dto);
+  }
+
+  @Get('listening/part1/sessions/:sessionId')
+  async getPart1Session(@Param('sessionId') sessionId: string, @Query('userId') userId?: string) {
+    return this.listeningPart1Service.getSession(sessionId, userId);
+  }
+
+  @Post('listening/part1/sessions/answer')
+  async submitPart1Answer(@Body() dto: any, @Query('userId') userId?: string) {
+    return this.listeningPart1Service.submitAnswer(userId, dto);
+  }
+
+  @Post('listening/part1/sessions/submit')
+  async submitPart1Session(@Body() dto: any, @Query('userId') userId?: string) {
+    return this.listeningPart1Service.submitSession(userId, dto);
+  }
+
+  // ============================================================================
+  // LISTENING SESSION (Legacy - Part 1, 6 câu)
   // ============================================================================
   @Post('listening/sessions')
   async createListeningSession(@Body() dto: CreateListeningSessionDto, @Query('userId') userId?: string) {
@@ -597,6 +669,199 @@ export class PracticeServiceController {
       limit ? Number(limit) : 10,
       page ? Number(page) : 1,
     );
+  }
+
+  // ============================================================================
+  // LISTENING PART 2 - Question Response
+  // ============================================================================
+  @Post('listening/part2/questions')
+  async createPart2Question(@Body() dto: CreateQuestionResponseDto, @Query('creatorId') creatorId?: string) {
+    return this.listeningPart2Service.createQuestionResponse(dto, creatorId);
+  }
+
+  @Get('listening/part2/questions')
+  async getAllPart2Questions(@Query() query: QueryQuestionResponsesDto) {
+    return this.listeningPart2Service.getAllQuestionResponses(query);
+  }
+
+  @Get('listening/part2/questions/:id')
+  async getPart2QuestionById(@Param('id') id: string) {
+    return this.listeningPart2Service.getQuestionResponseById(id);
+  }
+
+  @Post('listening/part2/sessions')
+  async createPart2Session(@Body() dto: CreatePart2SessionDto, @Query('userId') userId?: string) {
+    return this.listeningPart2Service.createSession(userId, dto);
+  }
+
+  @Get('listening/part2/sessions/:sessionId')
+  async getPart2Session(@Param('sessionId') sessionId: string, @Query('userId') userId?: string) {
+    return this.listeningPart2Service.getSession(sessionId, userId);
+  }
+
+  @Post('listening/part2/sessions/answer')
+  async submitPart2Answer(@Body() dto: SubmitPart2AnswerDto, @Query('userId') userId?: string) {
+    return this.listeningPart2Service.submitAnswer(userId, dto);
+  }
+
+  @Post('listening/part2/sessions/submit')
+  async submitPart2Session(@Body() dto: SubmitPart2SessionDto, @Query('userId') userId?: string) {
+    return this.listeningPart2Service.submitSession(userId, dto);
+  }
+
+  // ============================================================================
+  // LISTENING PART 3 - Short Conversations
+  // ============================================================================
+  @Post('listening/part3/conversations')
+  async createPart3Conversation(@Body() dto: CreateConversationDto, @Query('creatorId') creatorId?: string) {
+    return this.listeningPart3Service.createConversation(dto, creatorId);
+  }
+
+  @Get('listening/part3/conversations')
+  async getAllPart3Conversations(@Query() query: QueryConversationsDto) {
+    return this.listeningPart3Service.getAllConversations(query);
+  }
+
+  @Get('listening/part3/conversations/:id')
+  async getPart3ConversationById(@Param('id') id: string) {
+    return this.listeningPart3Service.getConversationById(id);
+  }
+
+  @Post('listening/part3/sessions')
+  async createPart3Session(@Body() dto: CreatePart3SessionDto, @Query('userId') userId?: string) {
+    return this.listeningPart3Service.createSession(userId, dto);
+  }
+
+  @Get('listening/part3/sessions/:sessionId')
+  async getPart3Session(@Param('sessionId') sessionId: string, @Query('userId') userId?: string) {
+    return this.listeningPart3Service.getSession(sessionId, userId);
+  }
+
+  @Post('listening/part3/sessions/answer')
+  async submitPart3Answer(@Body() dto: SubmitPart3AnswerDto, @Query('userId') userId?: string) {
+    return this.listeningPart3Service.submitAnswer(userId, dto);
+  }
+
+  @Post('listening/part3/sessions/replay')
+  async replayPart3Conversation(@Body() dto: any) {
+    return this.listeningPart3Service.replayConversation(dto);
+  }
+
+  @Post('listening/part3/sessions/submit')
+  async submitPart3Session(@Body() dto: SubmitPart3SessionDto, @Query('userId') userId?: string) {
+    return this.listeningPart3Service.submitSession(userId, dto);
+  }
+
+  // ============================================================================
+  // LISTENING PART 4 - Short Talks
+  // ============================================================================
+  @Post('listening/part4/talks')
+  async createPart4Talk(@Body() dto: CreateTalkDto, @Query('creatorId') creatorId?: string) {
+    return this.listeningPart4Service.createTalk(dto, creatorId);
+  }
+
+  @Get('listening/part4/talks')
+  async getAllPart4Talks(@Query() query: QueryTalksDto) {
+    return this.listeningPart4Service.getAllTalks(query);
+  }
+
+  @Get('listening/part4/talks/:id')
+  async getPart4TalkById(@Param('id') id: string) {
+    return this.listeningPart4Service.getTalkById(id);
+  }
+
+  @Post('listening/part4/sessions')
+  async createPart4Session(@Body() dto: CreatePart4SessionDto, @Query('userId') userId?: string) {
+    return this.listeningPart4Service.createSession(userId, dto);
+  }
+
+  @Get('listening/part4/sessions/:sessionId')
+  async getPart4Session(@Param('sessionId') sessionId: string, @Query('userId') userId?: string) {
+    return this.listeningPart4Service.getSession(sessionId, userId);
+  }
+
+  @Post('listening/part4/sessions/answer')
+  async submitPart4Answer(@Body() dto: SubmitPart4AnswerDto, @Query('userId') userId?: string) {
+    return this.listeningPart4Service.submitAnswer(userId, dto);
+  }
+
+  @Post('listening/part4/sessions/replay')
+  async replayPart4Talk(@Body() dto: any) {
+    return this.listeningPart4Service.replayTalk(dto);
+  }
+
+  @Post('listening/part4/sessions/submit')
+  async submitPart4Session(@Body() dto: SubmitPart4SessionDto, @Query('userId') userId?: string) {
+    return this.listeningPart4Service.submitSession(userId, dto);
+  }
+
+  // ============================================================================
+  // LISTENING DICTATION (Long audio exercises)
+  // ============================================================================
+  @Post('dictation/exercises')
+  async createDictation(@Body() dto: CreateDictationDto, @Query('creatorId') creatorId?: string) {
+    return this.listeningDictationService.createDictation(dto, creatorId);
+  }
+
+  @Post('dictation/parse-audio')
+  async parseAudio(@Body() dto: ParseAudioDto) {
+    return this.listeningDictationService.parseAudio(dto);
+  }
+
+  @Get('dictation/exercises')
+  async getAllDictations(@Query() query: QueryDictationsDto) {
+    return this.listeningDictationService.getAllDictations(query);
+  }
+
+  @Get('dictation/exercises/:id')
+  async getDictationById(@Param('id') id: string) {
+    return this.listeningDictationService.getDictationById(id);
+  }
+
+  @Post('dictation/sessions')
+  async createDictationSession(@Body() dto: CreateDictationSessionDto, @Query('userId') userId?: string) {
+    return this.listeningDictationService.createSession(userId, dto);
+  }
+
+  @Get('dictation/sessions/:sessionId')
+  async getDictationSession(@Param('sessionId') sessionId: string, @Query('userId') userId?: string) {
+    return this.listeningDictationService.getSession(sessionId, userId);
+  }
+
+  @Post('dictation/sessions/:attemptId/segment')
+  async submitDictationSegment(
+    @Param('attemptId') attemptId: string,
+    @Body() dto: SubmitSegmentAnswerDto,
+    @Query('userId') userId?: string,
+  ) {
+    return this.listeningDictationService.submitSegmentAnswer(userId, attemptId, dto);
+  }
+
+  @Post('dictation/sessions/:attemptId/replay')
+  async replayDictationSegment(
+    @Param('attemptId') attemptId: string,
+    @Body() dto: { segment_index: number },
+    @Query('userId') userId?: string,
+  ) {
+    return this.listeningDictationService.replaySegment(userId, attemptId, dto);
+  }
+
+  @Post('dictation/sessions/:attemptId/hint')
+  async useDictationHint(
+    @Param('attemptId') attemptId: string,
+    @Body() dto: { segment_index: number; blank_index: number },
+    @Query('userId') userId?: string,
+  ) {
+    return this.listeningDictationService.useHint(userId, attemptId, dto);
+  }
+
+  @Post('dictation/sessions/:attemptId/submit')
+  async submitDictation(
+    @Param('attemptId') attemptId: string,
+    @Body() dto: SubmitDictationDto,
+    @Query('userId') userId?: string,
+  ) {
+    return this.listeningDictationService.submitDictation(userId, attemptId, dto);
   }
 
   // ============================================================================

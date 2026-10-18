@@ -872,4 +872,314 @@ export class PracticeGatewayController {
     }
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/vocabulary/analytics/${userId}`, undefined, headers);
   }
+
+  // ============================================================================
+  // LISTENING PART 1 - Picture Description
+  // ============================================================================
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo bài nghe Part 1 thành công')
+  @Post('listening/part1')
+  @UseInterceptors(FileInterceptor('image'))
+  async createListeningPart1(
+    @UploadedFile() file: any,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const creatorIdQuery = user ? `?creatorId=${user.user_id}` : '';
+    if (file) {
+      return this.apiGatewayService.forwardUpload('practice', `/practice/listening/part1${creatorIdQuery}`, file, body, headers);
+    }
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part1${creatorIdQuery}`, body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách bài nghe Part 1 thành công')
+  @Get('listening/part1')
+  async getAllPart1Exercises(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/part1${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy chi tiết bài nghe Part 1 thành công')
+  @Get('listening/part1/:id')
+  async getPart1ById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/part1/${id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Tạo phiên luyện nghe Part 1 thành công')
+  @Post('listening/part1/sessions')
+  async createPart1Session(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part1/sessions?userId=${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Lấy phiên luyện nghe Part 1 thành công')
+  @Get('listening/part1/sessions/:sessionId')
+  async getPart1Session(@Param('sessionId') sessionId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/part1/sessions/${sessionId}?userId=${user.user_id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Nộp câu trả lời Part 1 thành công')
+  @Post('listening/part1/sessions/answer')
+  async submitPart1Answer(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part1/sessions/answer?userId=${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Nộp phiên luyện nghe Part 1 thành công')
+  @Post('listening/part1/sessions/submit')
+  async submitPart1Session(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part1/sessions/submit?userId=${user.user_id}`, body, headers);
+  }
+
+  // ============================================================================
+  // LISTENING PART 2 - Question Response
+  // ============================================================================
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo câu hỏi Part 2 thành công')
+  @Post('listening/part2/questions')
+  async createPart2Question(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const creatorIdQuery = user ? `?creatorId=${user.user_id}` : '';
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part2/questions${creatorIdQuery}`, body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách câu hỏi Part 2 thành công')
+  @Get('listening/part2/questions')
+  async getAllPart2Questions(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/part2/questions${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy chi tiết câu hỏi Part 2 thành công')
+  @Get('listening/part2/questions/:id')
+  async getPart2QuestionById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/part2/questions/${id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Tạo phiên luyện nghe Part 2 thành công')
+  @Post('listening/part2/sessions')
+  async createPart2Session(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part2/sessions?userId=${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Lấy phiên luyện nghe Part 2 thành công')
+  @Get('listening/part2/sessions/:sessionId')
+  async getPart2Session(@Param('sessionId') sessionId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/part2/sessions/${sessionId}?userId=${user.user_id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Nộp câu trả lời Part 2 thành công')
+  @Post('listening/part2/sessions/answer')
+  async submitPart2Answer(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part2/sessions/answer?userId=${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Nộp phiên luyện nghe Part 2 thành công')
+  @Post('listening/part2/sessions/submit')
+  async submitPart2Session(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part2/sessions/submit?userId=${user.user_id}`, body, headers);
+  }
+
+  // ============================================================================
+  // LISTENING PART 3 - Short Conversations
+  // ============================================================================
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo đoạn hội thoại Part 3 thành công')
+  @Post('listening/part3/conversations')
+  async createPart3Conversation(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const creatorIdQuery = user ? `?creatorId=${user.user_id}` : '';
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part3/conversations${creatorIdQuery}`, body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách hội thoại Part 3 thành công')
+  @Get('listening/part3/conversations')
+  async getAllPart3Conversations(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/part3/conversations${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy chi tiết hội thoại Part 3 thành công')
+  @Get('listening/part3/conversations/:id')
+  async getPart3ConversationById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/part3/conversations/${id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Tạo phiên luyện nghe Part 3 thành công')
+  @Post('listening/part3/sessions')
+  async createPart3Session(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part3/sessions?userId=${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Lấy phiên luyện nghe Part 3 thành công')
+  @Get('listening/part3/sessions/:sessionId')
+  async getPart3Session(@Param('sessionId') sessionId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/part3/sessions/${sessionId}?userId=${user.user_id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Nộp câu trả lời Part 3 thành công')
+  @Post('listening/part3/sessions/answer')
+  async submitPart3Answer(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part3/sessions/answer?userId=${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Phát lại audio Part 3 thành công')
+  @Post('listening/part3/sessions/replay')
+  async replayPart3Conversation(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', '/practice/listening/part3/sessions/replay', body, headers);
+  }
+
+  @ResponseMessage('Nộp phiên luyện nghe Part 3 thành công')
+  @Post('listening/part3/sessions/submit')
+  async submitPart3Session(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part3/sessions/submit?userId=${user.user_id}`, body, headers);
+  }
+
+  // ============================================================================
+  // LISTENING PART 4 - Short Talks
+  // ============================================================================
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo bài nói Part 4 thành công')
+  @Post('listening/part4/talks')
+  async createPart4Talk(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const creatorIdQuery = user ? `?creatorId=${user.user_id}` : '';
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part4/talks${creatorIdQuery}`, body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách bài nói Part 4 thành công')
+  @Get('listening/part4/talks')
+  async getAllPart4Talks(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/part4/talks${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy chi tiết bài nói Part 4 thành công')
+  @Get('listening/part4/talks/:id')
+  async getPart4TalkById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/part4/talks/${id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Tạo phiên luyện nghe Part 4 thành công')
+  @Post('listening/part4/sessions')
+  async createPart4Session(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part4/sessions?userId=${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Lấy phiên luyện nghe Part 4 thành công')
+  @Get('listening/part4/sessions/:sessionId')
+  async getPart4Session(@Param('sessionId') sessionId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/part4/sessions/${sessionId}?userId=${user.user_id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Nộp câu trả lời Part 4 thành công')
+  @Post('listening/part4/sessions/answer')
+  async submitPart4Answer(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part4/sessions/answer?userId=${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Phát lại audio Part 4 thành công')
+  @Post('listening/part4/sessions/replay')
+  async replayPart4Talk(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', '/practice/listening/part4/sessions/replay', body, headers);
+  }
+
+  @ResponseMessage('Nộp phiên luyện nghe Part 4 thành công')
+  @Post('listening/part4/sessions/submit')
+  async submitPart4Session(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part4/sessions/submit?userId=${user.user_id}`, body, headers);
+  }
+
+  // ============================================================================
+  // LISTENING DICTATION
+  // ============================================================================
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo bài dictation thành công')
+  @Post('dictation/exercises')
+  async createDictation(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const creatorIdQuery = user ? `?creatorId=${user.user_id}` : '';
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/dictation/exercises${creatorIdQuery}`, body, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Phân tích audio cho dictation thành công')
+  @Post('dictation/parse-audio')
+  async parseAudioDictation(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', '/practice/dictation/parse-audio', body, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách bài dictation thành công')
+  @Get('dictation/exercises')
+  async getAllDictations(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/dictation/exercises${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy chi tiết bài dictation thành công')
+  @Get('dictation/exercises/:id')
+  async getDictationById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/dictation/exercises/${id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Tạo phiên luyện tập dictation thành công')
+  @Post('dictation/sessions')
+  async createDictationSession(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/dictation/sessions?userId=${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Lấy phiên luyện tập dictation thành công')
+  @Get('dictation/sessions/:sessionId')
+  async getDictationSession(@Param('sessionId') sessionId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/dictation/sessions/${sessionId}?userId=${user.user_id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Nộp kết quả đoạn dictation thành công')
+  @Post('dictation/sessions/:attemptId/segment')
+  async submitDictationSegment(
+    @Param('attemptId') attemptId: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/dictation/sessions/${attemptId}/segment?userId=${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Phát lại đoạn dictation thành công')
+  @Post('dictation/sessions/:attemptId/replay')
+  async replayDictationSegment(
+    @Param('attemptId') attemptId: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/dictation/sessions/${attemptId}/replay?userId=${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Sử dụng gợi ý dictation thành công')
+  @Post('dictation/sessions/:attemptId/hint')
+  async useDictationHint(
+    @Param('attemptId') attemptId: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/dictation/sessions/${attemptId}/hint?userId=${user.user_id}`, body, headers);
+  }
+
+  @ResponseMessage('Nộp bài dictation thành công')
+  @Post('dictation/sessions/:attemptId/submit')
+  async submitDictation(
+    @Param('attemptId') attemptId: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/dictation/sessions/${attemptId}/submit?userId=${user.user_id}`, body, headers);
+  }
 }

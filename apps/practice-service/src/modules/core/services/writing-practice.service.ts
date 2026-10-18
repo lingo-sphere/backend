@@ -439,8 +439,8 @@ export class WritingPracticeService {
     contextPerformance.sort((a, b) => a.avg_score - b.avg_score);
 
     // Get unique contexts and types practiced
-    const practicedContexts = [...new Set(submissions.map((s: any) => s.context_id).filter(Boolean))];
-    const practicedTypes = [...new Set(submissions.map((s: any) => s.exercise_type).filter(Boolean))];
+    const practicedContexts = [...new Set<string>(submissions.map((s: any) => s.context_id).filter(Boolean) as string[])];
+    const practicedTypes = [...new Set<string>(submissions.map((s: any) => s.exercise_type).filter(Boolean) as string[])];
 
     return {
       submissions,
