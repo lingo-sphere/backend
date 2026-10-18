@@ -11,7 +11,7 @@ import { json, urlencoded, Request, Response, NextFunction } from 'express';
 import { JwtService } from '@nestjs/jwt';
 import { ApiGatewayModule } from '@apps/api-gateway/src/api-gateway.module';
 import { API_GATEWAY_ENV, validateEnv } from '@libs/config/src/env.validator';
-import { AllExceptionsFilter, BetterStackService, TransformInterceptor, fixDnsForAtlas } from '@libs/common/src';
+import { AllExceptionsFilter, BetterStackService, TransformInterceptor, fixDnsForAtlas, scannerBlockerMiddleware } from '@libs/common/src';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 
 if (typeof fixDnsForAtlas === 'function') {
@@ -22,6 +22,7 @@ async function bootstrap() {
   validateEnv(API_GATEWAY_ENV);
 
   const app = await NestFactory.create<NestExpressApplication>(ApiGatewayModule);
+  app.use(scannerBlockerMiddleware);
   const config = app.get(ConfigService);
   const reflector = app.get(Reflector);
 

@@ -1,6 +1,6 @@
 // Controller tiếp nhận và xử lý các tuyến API HTTP cho API Gateway.
 
-import { Body, Controller, Get, Headers, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Post, Query, Req, Res } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { IncomingHttpHeaders } from 'http';
 import { existsSync } from 'fs';
@@ -35,7 +35,7 @@ export class GatewayRootController {
     if (existsSync(iconPath)) {
       return res.sendFile(iconPath);
     }
-    return res.redirect('https://www.lingosphere.io.vn/assets/lingosphere-logo.png');
+    return res.redirect('https://www.lingosphere.online/assets/lingosphere-logo.png');
   }
 
   @Public()
@@ -50,6 +50,13 @@ export class GatewayRootController {
   @Get(['discovery', 'system/discovery'])
   async getDiscovery() {
     return this.apiGatewayService.getDiscoveredServices();
+  }
+
+  @Public()
+  @ResponseMessage('Lấy thông tin phiên bản ứng dụng di động thành công')
+  @Get(['system/app-version', 'api/system/app-version'])
+  getAppVersion(@Query('platform') platform?: string) {
+    return this.apiGatewayService.getMobileAppVersion(platform);
   }
 
   @Public()

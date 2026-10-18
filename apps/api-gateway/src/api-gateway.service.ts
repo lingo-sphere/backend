@@ -229,4 +229,44 @@ export class ApiGatewayService {
       );
     }
   }
+
+  public getMobileAppVersion(platform?: string) {
+    const latestVersion = this.configService.get<string>('gateway.mobileLatestVersion') || '1.0.0';
+    const minVersion = this.configService.get<string>('gateway.mobileMinVersion') || '1.0.0';
+    const forceUpdate = this.configService.get<string>('gateway.mobileForceUpdate') === 'true';
+    const androidDownloadUrl = this.configService.get<string>('gateway.mobileAndroidDownloadUrl')
+      || this.configService.get<string>('gateway.mobileDownloadUrl')
+      || 'https://github.com/lingo-sphere/backend/releases/latest';
+    const iosDownloadUrl = this.configService.get<string>('gateway.mobileIosDownloadUrl')
+      || 'https://testflight.apple.com';
+
+    const normalizedPlatform = (platform || '').toLowerCase();
+    const isIos = normalizedPlatform === 'ios';
+    const downloadUrl = isIos ? iosDownloadUrl : androidDownloadUrl;
+
+    return {
+      platform: normalizedPlatform || 'all',
+      latest_version: latestVersion,
+      min_version: minVersion,
+      force_update: forceUpdate,
+      download_url: downloadUrl,
+      store_urls: {
+        android: androidDownloadUrl,
+        ios: iosDownloadUrl,
+      },
+      release_date: new Date().toISOString().split('T')[0],
+      release_notes: {
+        vi: [
+          'Hỗ trợ toàn diện 13 Microservices trên nền tảng LingoSphere.',
+          'Nâng cấp hệ thống luyện phát âm và nhận diện giọng nói AI Whisper.',
+          'Tối ưu hóa hiệu năng, giao diện bài thi TOEIC và kết nối thời gian thực.',
+        ],
+        en: [
+          'Full support for LingoSphere 13 Microservices ecosystem.',
+          'Enhanced AI Whisper pronunciation and speech analysis.',
+          'Performance optimizations, TOEIC exam UI, and real-time network stability.',
+        ],
+      },
+    };
+  }
 }
