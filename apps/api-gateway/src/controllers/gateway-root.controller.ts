@@ -35,7 +35,7 @@ export class GatewayRootController {
     if (existsSync(iconPath)) {
       return res.sendFile(iconPath);
     }
-    return res.redirect('https://www.lingosphere.io.vn/assets/lingosphere-logo.png');
+    return res.redirect('https://www.lingosphere.online/assets/lingosphere-logo.png');
   }
 
   @Public()

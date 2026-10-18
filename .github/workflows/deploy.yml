@@ -47,7 +47,7 @@ jobs:
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || github.event_name == 'workflow_dispatch'
     environment:
       name: production
-      url: https://api.lingosphere.io.vn
+      url: https://api.lingosphere.online
     steps:
       - name: 🔐 Execute Remote Deployment via SSH
         uses: appleboy/ssh-action@v1.2.1
