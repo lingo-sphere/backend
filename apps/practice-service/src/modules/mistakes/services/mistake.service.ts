@@ -24,7 +24,7 @@
 import { Injectable, NotFoundException, Logger, Inject, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
-import { ValidateObjectId } from '@libs/common/src';
+import { ValidateObjectId, OutboxService } from '@libs/common/src';
 import { UserMistake, UserMistakeModel, MistakeStatus } from '../schemas/user-mistake.schema';
 import { SpacedRepetitionSchedule, SpacedRepetitionScheduleModel, SrsContentType } from '../../srs/schemas/spaced-repetition-schedule.schema';
 import { PracticeItem, PracticeItemModel } from '../../core/schemas/practice-item.schema';
@@ -45,6 +45,7 @@ export class MistakeService {
     @InjectModel(PracticeContext.name) private readonly contextModel: PracticeContextModel,
     @Inject(forwardRef(() => UserPracticeProfileService))
     private readonly profileService: UserPracticeProfileService,
+    private readonly outboxService: OutboxService,
   ) { }
 
   /**
@@ -857,6 +858,23 @@ export class MistakeService {
       }
     } catch (err) {
       this.logger.error('[MistakeService] Failed to update profile from mistake review:', err);
+    }
+
+    try {
+      await this.outboxService.createEvent('user_queue', 'PRACTICE_COMPLETED', {
+        event: 'PRACTICE_COMPLETED',
+        user_id: userId,
+        session_id: mistakeId,
+        exercise_id: mistake.question_id,
+        domain: (mistake as any).classification_snapshot?.domain || 'MISTAKE_REVIEW',
+        xp_earned: dto.is_correct ? 5 : 1,
+        duration_seconds: 30,
+        correct_count: dto.is_correct ? 1 : 0,
+        total_questions: 1,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (outboxErr) {
+      this.logger.warn(`[MistakeService] Không thể gửi event sang user_queue: ${outboxErr}`);
     }
 
     return this.updateMistakeProgress(mistakeId, dto.is_correct, dto.user_answer);

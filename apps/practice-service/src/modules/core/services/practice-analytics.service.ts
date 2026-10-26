@@ -19,7 +19,7 @@
 
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import { differenceInDays } from 'date-fns';
 import {
   EvidenceWeight,
@@ -36,6 +36,8 @@ import { SpeakingAttempt, SpeakingAttemptDocument } from '../schemas/speaking-at
 import { WritingSubmission, WritingSubmissionDocument } from '../schemas/writing-submission.schema';
 import { UserWeakness, UserWeaknessDocument } from '../schemas/user-weakness.schema';
 import { PronunciationAttempt, PronunciationAttemptDocument } from '../../pronunciation/schemas/pronunciation-attempt.schema';
+import { GrammarKnowledge, GrammarKnowledgeDocument } from '../../taxonomy/schemas/grammar-knowledge.schema';
+import { PracticeContext, PracticeContextDocument } from '../../taxonomy/schemas/practice-context.schema';
 
 export type SkillType = 'grammar' | 'reading' | 'listening' | 'speaking' | 'writing' | 'pronunciation';
 
@@ -48,7 +50,14 @@ export interface SkillStatsResult {
   trend: 'IMPROVING' | 'STABLE' | 'DECLINING';
   trend_score: number;
   last_practiced_at?: Date;
-  by_dimension?: Record<string, { accuracy: number; correct: number; total: number }>;
+  by_dimension?: Record<string, { accuracy: number; correct: number; total: number; name?: string }>;
+  by_context?: Record<string, {
+    accuracy: number;
+    correct: number;
+    total: number;
+    context_name?: string;
+    cefr_level?: string;
+  }>;
 }
 
 export interface WeaknessAnalysisResult {
@@ -63,6 +72,20 @@ export interface WeaknessAnalysisResult {
   trend_score: number;
   weakness_score: number;
   recommended_actions: string[];
+  grammar_knowledge?: {
+    code: string;
+    name_vi: string;
+    name_en: string;
+    category: string;
+    cefr_level: string;
+    structure_pattern?: string;
+  };
+  ai_insights?: {
+    root_cause?: string;
+    exam_trap?: string;
+    context_hint?: string;
+    suggested_fix?: string;
+  };
 }
 
 export interface PracticeAnalyticsQuery {
@@ -84,7 +107,9 @@ export class PracticeAnalyticsService {
     @InjectModel(WritingSubmission.name) private writingSubmissionModel: Model<WritingSubmissionDocument>,
     @InjectModel(UserWeakness.name) private userWeaknessModel: Model<UserWeaknessDocument>,
     @InjectModel(PronunciationAttempt.name) private pronunciationAttemptModel: Model<PronunciationAttemptDocument>,
-  ) {}
+    @InjectModel(GrammarKnowledge.name) private grammarModel: Model<GrammarKnowledgeDocument>,
+    @InjectModel(PracticeContext.name) private contextModel: Model<PracticeContextDocument>,
+  ) { }
 
   // ============================================================================
   // G1: TIME FILTER SUPPORT
@@ -259,10 +284,31 @@ export class PracticeAnalyticsService {
         // Generate recommendations
         const recommendations = this.generateRecommendations(accuracy, trend, stats.attempts, dimensionId);
 
+        let grammarKnowledge = undefined;
+        let dimensionDisplayName = stats.name || dimensionId;
+        if (skill === 'grammar' && dimensionId !== 'general') {
+          const isObjectId = /^[0-9a-fA-F]{24}$/.test(dimensionId);
+          const grammar = await this.grammarModel
+            .findOne(isObjectId ? { _id: new Types.ObjectId(dimensionId) } : { code: dimensionId })
+            .lean();
+
+          if (grammar) {
+            dimensionDisplayName = (grammar as any).name_vi || (grammar as any).name_en || dimensionDisplayName;
+            grammarKnowledge = {
+              code: (grammar as any).code,
+              name_vi: (grammar as any).name_vi || (grammar as any).name_en,
+              name_en: (grammar as any).name_en,
+              category: (grammar as any).category,
+              cefr_level: (grammar as any).cefr_level,
+              structure_pattern: (grammar as any).structure_pattern,
+            };
+          }
+        }
+
         weaknesses.push({
           skill,
           dimension_id: dimensionId,
-          dimension_name: stats.name || dimensionId,
+          dimension_name: dimensionDisplayName,
           accuracy,
           attempts: stats.attempts,
           questions: stats.total,
@@ -271,6 +317,7 @@ export class PracticeAnalyticsService {
           trend_score: trendScore,
           weakness_score: Math.round(weaknessScore * 100) / 100,
           recommended_actions: recommendations,
+          grammar_knowledge: grammarKnowledge,
         });
       }
 
@@ -402,20 +449,11 @@ export class PracticeAnalyticsService {
 
     let totalCorrect = 0;
     let totalQuestions = 0;
-    const byDimension: Record<string, { accuracy: number; correct: number; total: number }> = {};
 
-    for (const attempt of attempts) {
-      const stats = this.extractAttemptStats(attempt, skill);
+    const dimensionStats = await this.groupByDimension(attempts, skill);
+    for (const stats of Object.values(dimensionStats)) {
       totalCorrect += stats.correct;
       totalQuestions += stats.total;
-
-      for (const [dim, s] of Object.entries(stats.byDimension)) {
-        if (!byDimension[dim]) {
-          byDimension[dim] = { accuracy: 0, correct: 0, total: 0 };
-        }
-        byDimension[dim].correct += s.correct;
-        byDimension[dim].total += s.total;
-      }
     }
 
     // Calculate accuracy
@@ -434,14 +472,18 @@ export class PracticeAnalyticsService {
     else trend = 'STABLE';
 
     // Calculate dimension accuracies
-    const dimensionAccuracy: Record<string, { accuracy: number; correct: number; total: number }> = {};
-    for (const [dim, s] of Object.entries(byDimension)) {
+    const dimensionAccuracy: Record<string, { accuracy: number; correct: number; total: number; name?: string }> = {};
+    for (const [dim, s] of Object.entries(dimensionStats)) {
       dimensionAccuracy[dim] = {
-        accuracy: s.total > 0 ? (s.correct / s.total) * 100 : 0,
+        accuracy: s.total > 0 ? Math.round((s.correct / s.total) * 100) : 0,
         correct: s.correct,
         total: s.total,
+        name: s.name,
       };
     }
+
+    // Calculate context breakdown (shared across all skills)
+    const byContext = await this.groupByContext(attempts, skill);
 
     return {
       skill,
@@ -451,8 +493,9 @@ export class PracticeAnalyticsService {
       evidence,
       trend,
       trend_score: Math.round(trendScore * 100) / 100,
-      last_practiced_at: attempts[0]?.completed_at,
+      last_practiced_at: attempts[0]?.completed_at || attempts[0]?.created_at,
       by_dimension: dimensionAccuracy,
+      by_context: byContext,
     };
   }
 
@@ -583,7 +626,16 @@ export class PracticeAnalyticsService {
     } else if (skill === 'listening' || skill === 'grammar') {
       if (Array.isArray(attempt.answers) && attempt.answers.length > 0) {
         for (const answer of attempt.answers) {
-          const dim = answer.exercise_type || answer.question_type || 'general';
+          const dim =
+            (skill === 'grammar'
+              ? answer.grammar_knowledge_id ||
+              answer.classification_snapshot?.grammar_knowledge_id ||
+              attempt.classification_snapshot?.grammar_knowledge_id ||
+              attempt.grammar_knowledge_id
+              : null) ||
+            answer.exercise_type ||
+            answer.question_type ||
+            'general';
           if (!byDimension[dim]) {
             byDimension[dim] = { correct: 0, total: 0 };
           }
@@ -613,11 +665,22 @@ export class PracticeAnalyticsService {
         if (itemTotal > 0) {
           correct += itemCorrect;
           total += itemTotal;
-          const dim = attempt.mode || 'listening_dictation';
+          const dim =
+            (skill === 'grammar'
+              ? attempt.classification_snapshot?.grammar_knowledge_id || attempt.grammar_knowledge_id
+              : null) ||
+            attempt.mode ||
+            'listening_dictation';
           byDimension[dim] = { correct: itemCorrect, total: itemTotal };
         }
       } else if (typeof attempt.is_correct === 'boolean') {
-        const dim = attempt.classification_snapshot?.exercise_type || attempt.exercise_type || 'general';
+        const dim =
+          (skill === 'grammar'
+            ? attempt.classification_snapshot?.grammar_knowledge_id || attempt.grammar_knowledge_id
+            : null) ||
+          attempt.classification_snapshot?.exercise_type ||
+          attempt.exercise_type ||
+          'general';
         if (!byDimension[dim]) {
           byDimension[dim] = { correct: 0, total: 0 };
         }
@@ -643,7 +706,7 @@ export class PracticeAnalyticsService {
     return { correct, total, byDimension };
   }
 
-  private async groupByDimension(attempts: any[], skill: SkillType): Promise<Record<string, any>> {
+  private async groupByDimension(attempts: any[], skill: SkillType): Promise<Record<string, { attempts: number; correct: number; total: number; name?: string }>> {
     const dimensions: Record<string, { attempts: number; correct: number; total: number; name?: string }> = {};
 
     for (const attempt of attempts) {
@@ -658,7 +721,130 @@ export class PracticeAnalyticsService {
       }
     }
 
+    if (skill === 'grammar') {
+      const dimKeys = Object.keys(dimensions).filter((k) => k !== 'general');
+      if (dimKeys.length > 0) {
+        const objectIdKeys = dimKeys
+          .filter((k) => /^[0-9a-fA-F]{24}$/.test(k))
+          .map((k) => new Types.ObjectId(k));
+        const codeKeys = dimKeys.filter((k) => !/^[0-9a-fA-F]{24}$/.test(k));
+
+        const grammars = await this.grammarModel
+          .find({
+            $or: [
+              ...(objectIdKeys.length > 0 ? [{ _id: { $in: objectIdKeys } }] : []),
+              ...(codeKeys.length > 0 ? [{ code: { $in: codeKeys } }] : []),
+            ],
+          })
+          .lean();
+
+        for (const g of grammars) {
+          const idStr = (g as any)._id.toString();
+          const codeStr = (g as any).code;
+          const name = (g as any).name_vi || (g as any).name_en;
+          if (dimensions[idStr]) dimensions[idStr].name = name;
+          if (codeStr && dimensions[codeStr]) dimensions[codeStr].name = name;
+        }
+      }
+    }
+
     return dimensions;
+  }
+
+  /**
+   * Group attempts by context_id - CHUNG cho tất cả skills
+   */
+  private async groupByContext(
+    attempts: any[],
+    _skill: SkillType,
+  ): Promise<
+    Record<
+      string,
+      {
+        accuracy: number;
+        correct: number;
+        total: number;
+        context_name?: string;
+        cefr_level?: string;
+      }
+    >
+  > {
+    const contexts: Record<string, { correct: number; total: number; context_id: string }> = {};
+
+    for (const attempt of attempts) {
+      const contextId =
+        attempt.classification_snapshot?.context_id ||
+        attempt.context_id ||
+        attempt.session_context_id ||
+        attempt.metadata?.context_id ||
+        null;
+
+      if (!contextId) continue;
+      const ctxKey = contextId.toString();
+
+      if (!contexts[ctxKey]) {
+        contexts[ctxKey] = { correct: 0, total: 0, context_id: ctxKey };
+      }
+
+      if (Array.isArray(attempt.answers) && attempt.answers.length > 0) {
+        contexts[ctxKey].total += attempt.answers.length;
+        contexts[ctxKey].correct += attempt.answers.filter((a: any) => a.is_correct).length;
+      } else if (attempt.total_correct !== undefined) {
+        const c = attempt.total_correct || 0;
+        const inc = attempt.total_incorrect || 0;
+        contexts[ctxKey].correct += c;
+        contexts[ctxKey].total += c + inc;
+      } else if (typeof attempt.is_correct === 'boolean') {
+        contexts[ctxKey].total += 1;
+        if (attempt.is_correct) contexts[ctxKey].correct += 1;
+      } else if (attempt.overall_score !== undefined || attempt.evaluation?.overall_score !== undefined) {
+        const score = attempt.evaluation?.overall_score ?? attempt.overall_score ?? 0;
+        contexts[ctxKey].total += 100;
+        contexts[ctxKey].correct += score;
+      }
+    }
+
+    const result: Record<
+      string,
+      { accuracy: number; correct: number; total: number; context_name?: string; cefr_level?: string }
+    > = {};
+
+    const contextIds = Object.keys(contexts).filter((id) => id !== 'general');
+    const contextMap = new Map<string, any>();
+
+    if (contextIds.length > 0) {
+      const objectIdKeys = contextIds
+        .filter((k) => /^[0-9a-fA-F]{24}$/.test(k))
+        .map((k) => new Types.ObjectId(k));
+      const codeKeys = contextIds.filter((k) => !/^[0-9a-fA-F]{24}$/.test(k));
+
+      const foundContexts = await this.contextModel
+        .find({
+          $or: [
+            ...(objectIdKeys.length > 0 ? [{ _id: { $in: objectIdKeys } }] : []),
+            ...(codeKeys.length > 0 ? [{ code: { $in: codeKeys } }] : []),
+          ],
+        })
+        .lean();
+
+      for (const c of foundContexts) {
+        contextMap.set((c as any)._id.toString(), c);
+        if ((c as any).code) contextMap.set((c as any).code, c);
+      }
+    }
+
+    for (const [ctxId, stats] of Object.entries(contexts)) {
+      const ctx = contextMap.get(ctxId);
+      result[ctxId] = {
+        accuracy: stats.total > 0 ? Math.round((stats.correct / stats.total) * 100) : 0,
+        correct: stats.correct,
+        total: stats.total,
+        context_name: ctx?.name_vi || ctx?.name_en || ctxId,
+        cefr_level: ctx?.cefr_level || undefined,
+      };
+    }
+
+    return result;
   }
 
   private async getAccuracyHistory(
@@ -686,12 +872,13 @@ export class PracticeAnalyticsService {
     const attempts = await this.getAttemptsForSkill(userId, skill, getDateRangeFromPeriod('90d'));
     const result: Record<string, { attempts: number; correct: number; total: number }> = {};
     for (const att of attempts) {
-      const snap = att.classification_snapshot || {};
-      const lvl = (snap.cefr_level || att.cefr_level || 'B1').toUpperCase();
+      const attAny = att as any;
+      const snap = attAny.classification_snapshot || {};
+      const lvl = (snap.cefr_level || attAny.cefr_level || 'B1').toUpperCase();
       if (!result[lvl]) result[lvl] = { attempts: 0, correct: 0, total: 0 };
       result[lvl].attempts++;
-      result[lvl].correct += (att.correct_count ?? (att.is_correct ? 1 : 0) ?? 0);
-      result[lvl].total += (att.total_questions ?? (Array.isArray(att.answers) ? att.answers.length : 1) ?? 1);
+      result[lvl].correct += (attAny.correct_count ?? (attAny.is_correct ? 1 : 0));
+      result[lvl].total += (attAny.total_questions ?? (Array.isArray(attAny.answers) ? attAny.answers.length : 1));
     }
     return result;
   }
@@ -744,5 +931,210 @@ export class PracticeAnalyticsService {
       this.logger.error(`Error getting all weaknesses: ${error}`);
       return [];
     }
+  }
+
+  /**
+   * Get grammar performance broken down by context
+   * Giúp user biết: Yếu ngữ pháp GÌ trong ngữ cảnh NÀO
+   */
+  async getGrammarContextBreakdown(
+    userId: string,
+    period: TimePeriod = '30d',
+  ): Promise<{
+    by_grammar_topic: Record<
+      string,
+      {
+        name_vi: string;
+        cefr_level: string;
+        total: number;
+        correct: number;
+        accuracy: number;
+        by_context: Record<
+          string,
+          {
+            context_name: string;
+            total: number;
+            correct: number;
+            accuracy: number;
+          }
+        >;
+      }
+    >;
+    by_context: Record<
+      string,
+      {
+        context_name: string;
+        cefr_level: string;
+        total: number;
+        correct: number;
+        accuracy: number;
+        grammar_topics: string[];
+      }
+    >;
+  }> {
+    const dateRange = getDateRangeFromPeriod(period);
+
+    // Get grammar attempts
+    const attempts = await this.practiceAttemptModel
+      .find({
+        user_id: userId,
+        domain: { $in: ['GRAMMAR', 'grammar'] },
+        $or: [
+          { completed_at: { $gte: dateRange.gte, $lte: dateRange.lte } },
+          { created_at: { $gte: dateRange.gte, $lte: dateRange.lte } },
+        ],
+      })
+      .lean();
+
+    // Group by grammar_knowledge_id AND context_id
+    const grammarContextMap: Record<string, { grammar_id: string; context_id: string; total: number; correct: number }> = {};
+
+    for (const attempt of attempts) {
+      const grammarId =
+        (attempt as any).classification_snapshot?.grammar_knowledge_id ||
+        (attempt as any).grammar_knowledge_id ||
+        'general';
+      const contextId =
+        (attempt as any).classification_snapshot?.context_id ||
+        (attempt as any).context_id ||
+        (attempt as any).session_context_id ||
+        'general';
+
+      const key = `${grammarId}__${contextId}`;
+
+      if (!grammarContextMap[key]) {
+        grammarContextMap[key] = {
+          grammar_id: grammarId,
+          context_id: contextId,
+          total: 0,
+          correct: 0,
+        };
+      }
+
+      const attemptAny = attempt as any;
+      if (Array.isArray(attemptAny.answers) && attemptAny.answers.length > 0) {
+        grammarContextMap[key].total += attemptAny.answers.length;
+        grammarContextMap[key].correct += attemptAny.answers.filter((a: any) => a.is_correct).length;
+      } else {
+        grammarContextMap[key].total += 1;
+        if (attemptAny.is_correct) grammarContextMap[key].correct += 1;
+      }
+    }
+
+    // Get GrammarKnowledge names
+    const grammarIds = [
+      ...new Set(
+        Object.values(grammarContextMap)
+          .map((v) => v.grammar_id)
+          .filter((id) => id !== 'general'),
+      ),
+    ];
+
+    const grammarObjIds = grammarIds.filter((k) => /^[0-9a-fA-F]{24}$/.test(k)).map((k) => new Types.ObjectId(k));
+    const grammarCodes = grammarIds.filter((k) => !/^[0-9a-fA-F]{24}$/.test(k));
+
+    const grammars = await this.grammarModel
+      .find({
+        $or: [
+          ...(grammarObjIds.length > 0 ? [{ _id: { $in: grammarObjIds } }] : []),
+          ...(grammarCodes.length > 0 ? [{ code: { $in: grammarCodes } }] : []),
+        ],
+      })
+      .lean();
+
+    const grammarMap = new Map<string, any>();
+    for (const g of grammars) {
+      grammarMap.set((g as any)._id.toString(), g);
+      if ((g as any).code) grammarMap.set((g as any).code, g);
+    }
+
+    // Get PracticeContext names
+    const contextIds = [
+      ...new Set(
+        Object.values(grammarContextMap)
+          .map((v) => v.context_id)
+          .filter((id) => id !== 'general'),
+      ),
+    ];
+
+    const contextObjIds = contextIds.filter((k) => /^[0-9a-fA-F]{24}$/.test(k)).map((k) => new Types.ObjectId(k));
+    const contextCodes = contextIds.filter((k) => !/^[0-9a-fA-F]{24}$/.test(k));
+
+    const contexts = await this.contextModel
+      .find({
+        $or: [
+          ...(contextObjIds.length > 0 ? [{ _id: { $in: contextObjIds } }] : []),
+          ...(contextCodes.length > 0 ? [{ code: { $in: contextCodes } }] : []),
+        ],
+      })
+      .lean();
+
+    const contextMap = new Map<string, any>();
+    for (const c of contexts) {
+      contextMap.set((c as any)._id.toString(), c);
+      if ((c as any).code) contextMap.set((c as any).code, c);
+    }
+
+    // Build response
+    const byGrammarTopic: Record<string, any> = {};
+    const byContext: Record<string, any> = {};
+
+    for (const [key, stats] of Object.entries(grammarContextMap)) {
+      const [grammarId, contextId] = key.split('__');
+
+      const grammar = grammarMap.get(grammarId);
+      const context = contextMap.get(contextId);
+
+      const grammarName = grammar?.name_vi || grammar?.name_en || (grammarId === 'general' ? 'Ngữ pháp chung' : grammarId);
+      const contextName = context?.name_vi || context?.name_en || (contextId === 'general' ? 'Ngữ cảnh tổng quát' : contextId);
+
+      // By grammar topic
+      if (!byGrammarTopic[grammarId]) {
+        byGrammarTopic[grammarId] = {
+          name_vi: grammarName,
+          cefr_level: grammar?.cefr_level || '',
+          total: 0,
+          correct: 0,
+          accuracy: 0,
+          by_context: {},
+        };
+      }
+      byGrammarTopic[grammarId].total += stats.total;
+      byGrammarTopic[grammarId].correct += stats.correct;
+      byGrammarTopic[grammarId].by_context[contextId] = {
+        context_name: contextName,
+        total: stats.total,
+        correct: stats.correct,
+        accuracy: stats.total > 0 ? Math.round((stats.correct / stats.total) * 100) : 0,
+      };
+
+      // By context
+      if (!byContext[contextId]) {
+        byContext[contextId] = {
+          context_name: contextName,
+          cefr_level: context?.cefr_level || '',
+          total: 0,
+          correct: 0,
+          accuracy: 0,
+          grammar_topics: [],
+        };
+      }
+      byContext[contextId].total += stats.total;
+      byContext[contextId].correct += stats.correct;
+      if (!byContext[contextId].grammar_topics.includes(grammarName)) {
+        byContext[contextId].grammar_topics.push(grammarName);
+      }
+    }
+
+    // Calculate overall accuracies
+    for (const topic of Object.values(byGrammarTopic)) {
+      topic.accuracy = topic.total > 0 ? Math.round((topic.correct / topic.total) * 100) : 0;
+    }
+
+    for (const ctx of Object.values(byContext)) {
+      ctx.accuracy = ctx.total > 0 ? Math.round((ctx.correct / ctx.total) * 100) : 0;
+    }
+
+    return { by_grammar_topic: byGrammarTopic, by_context: byContext };
   }
 }

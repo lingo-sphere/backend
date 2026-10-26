@@ -97,6 +97,8 @@ export interface QuestionData {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class PracticeItem {
+  @Prop({ default: 0 })
+  revision: number;
   // ==========================================================================
   // EN: Domain / VI: Domain
   // ==========================================================================

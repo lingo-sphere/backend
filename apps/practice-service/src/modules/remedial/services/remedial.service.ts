@@ -41,6 +41,7 @@ import { SpacedRepetitionSchedule, SpacedRepetitionScheduleModel } from '../../s
 import { PracticeMode, SessionStatus } from '../../common/enums';
 import { MistakeStatus } from '../../mistakes/schemas/user-mistake.schema';
 import { UserPracticeProfileService } from '../../core/services/user-practice-profile.service';
+import { OutboxService } from '@libs/common/src';
 
 export interface PracticeTarget {
   domain: string;
@@ -59,6 +60,7 @@ export class RemedialService {
     @InjectModel(UserMistake.name) private readonly mistakeModel: UserMistakeModel,
     @InjectModel(SpacedRepetitionSchedule.name) private readonly srsModel: SpacedRepetitionScheduleModel,
     private readonly profileService: UserPracticeProfileService,
+    private readonly outboxService: OutboxService,
   ) {}
 
   /**
@@ -301,6 +303,25 @@ export class RemedialService {
         }),
       },
     });
+
+    // 10. Phát sự kiện Outbox sang user_queue để cập nhật Streak & XP khi hoàn thành phiên remedial
+    if (isSessionComplete) {
+      try {
+        await this.outboxService.createEvent('user_queue', 'PRACTICE_COMPLETED', {
+          event: 'PRACTICE_COMPLETED',
+          user_id: userId,
+          session_id: sessionId,
+          domain: session.domain || 'REMEDIAL',
+          xp_earned: newCorrectCount * 10,
+          duration_seconds: (session.time_spent_seconds || 0) + (timeSpentSeconds || 0),
+          correct_count: newCorrectCount,
+          total_questions: session.total_questions,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (evtErr) {
+        console.warn(`[RemedialService] Không thể phát sự kiện PRACTICE_COMPLETED:`, evtErr);
+      }
+    }
 
     // 10. Return response
     return {

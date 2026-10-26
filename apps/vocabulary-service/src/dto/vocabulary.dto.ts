@@ -82,6 +82,11 @@ export class CreateVocabularyDto {
   us?: string;  // audio_us_path (relative)
   uk?: string;  // audio_uk_path (relative)
   m?: VocabularyMeaningDto[]; // meanings
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  topic_ids?: string[];
 }
 
 export class UpdateVocabularyDto {
@@ -91,11 +96,31 @@ export class UpdateVocabularyDto {
 
   @IsOptional()
   @IsString()
+  word?: string;
+
+  @IsOptional()
+  @IsString()
+  t?: string;
+
+  @IsOptional()
+  @IsString()
+  lexical_type?: string;
+
+  @IsOptional()
+  @IsString()
   p?: string;
 
   @IsOptional()
   @IsString()
+  pronunciation?: string;
+
+  @IsOptional()
+  @IsString()
   l?: string;
+
+  @IsOptional()
+  @IsString()
+  cefr_level?: string;
 
   @IsOptional()
   @IsBoolean()
@@ -111,13 +136,30 @@ export class UpdateVocabularyDto {
 
   @IsOptional()
   @IsString()
+  audio_url_us?: string;
+
+  @IsOptional()
+  @IsString()
   uk?: string;
+
+  @IsOptional()
+  @IsString()
+  audio_url_uk?: string;
 
   @IsOptional()
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => VocabularyMeaningDto)
   m?: VocabularyMeaningDto[];
+
+  @IsOptional()
+  @IsArray()
+  meanings?: any[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  topic_ids?: string[];
 }
 
 // Meaning DTOs

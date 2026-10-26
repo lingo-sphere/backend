@@ -18,11 +18,14 @@ export enum IpaSymbolType {
 
 @Schema({
   collection: 'ipa_symbols',
-  timestamps: { createdAt: 'created_at', updatedAt: false },
+  timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class IpaSymbol {
-  @Prop({ required: true, unique: true, index: true })
+  @Prop({ required: true, unique: true, index: true, immutable: true })
   symbol: string;
+
+  @Prop({ default: 0 })
+  revision: number;
 
   @Prop({ required: true, enum: IpaSymbolType, default: IpaSymbolType.VOWEL, index: true })
   symbol_type: string;

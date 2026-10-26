@@ -18,6 +18,9 @@ export enum XpSourceType {
   EXAM_PASS = 'EXAM_PASS',
   DAILY_LOGIN = 'DAILY_LOGIN',
   ADMIN_ADJUST = 'ADMIN_ADJUST',
+  MODULE_COMPLETE = 'MODULE_COMPLETE',
+  COURSE_COMPLETE = 'COURSE_COMPLETE',
+  CHALLENGE_PASSED = 'CHALLENGE_PASSED',
 }
 
 @Schema({
@@ -51,3 +54,5 @@ export const UserXpLogSchema = SchemaFactory.createForClass(UserXpLog);
 UserXpLogSchema.plugin(softDeletePlugin);
 UserXpLogSchema.index({ user_id: 1, created_at: -1 });
 UserXpLogSchema.index({ user_id: 1, source: 1 });
+
+

@@ -34,6 +34,16 @@ export * from './schemas/reading-attempt.schema';
 // Exercise schemas
 export * from './schemas/listening-exercise.schema';
 export * from './schemas/listening-attempt.schema';
+export * from './schemas/listening-conversation.schema';
+export * from './schemas/listening-talk.schema';
+export * from './schemas/listening-part-attempt.schema';
+
+// Dictation schemas
+export * from './schemas/dictation.schema';
+export * from './schemas/dictation-segment.schema';
+export * from './schemas/dictation-attempt.schema';
+
+// Speaking schemas (after dictation to avoid export conflicts)
 export * from './schemas/speaking-exercise.schema';
 export * from './schemas/speaking-attempt.schema';
 export * from './schemas/writing-exercise.schema';
@@ -44,7 +54,12 @@ export * from './schemas/user-practice-profile.schema';
 
 // Services
 export * from './services/listening-practice.service';
-export * from './services/listening-session.service';  // Listening Session (Part 1, 6 câu)
+export * from './services/listening-session.service';  // Legacy - kept for backward compatibility
+export * from './services/listening-part1.service';   // Part 1: Picture Description
+export * from './services/listening-part2.service';   // Part 2: Question-Response
+export * from './services/listening-part3.service';   // Part 3: Short Conversations
+export * from './services/listening-part4.service';   // Part 4: Short Talks
+export * from './services/listening-dictation.service'; // Dictation: Long audio exercises
 export * from './services/speaking-practice.service';
 export * from './services/writing-practice.service';
 export * from './services/user-practice-profile.service';  // Skills tracking & recommendations

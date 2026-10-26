@@ -51,6 +51,8 @@ export class UserSpeakingProfileService {
           naturalness: 0,
         },
         exercise_type_stats: {},
+        context_stats: {},
+        grammar_target_stats: {},
         chronic_weaknesses: {
           top_phoneme_errors: [],
           top_grammar_errors: [],
@@ -153,7 +155,57 @@ export class UserSpeakingProfileService {
         avg_score: newExAvg,
         last_attempt_at: new Date(),
       };
-      profile.exercise_type_stats = stats;
+            profile.exercise_type_stats = stats;
+
+      // 3.1. Thống kê tiến độ theo Ngữ cảnh giao tiếp (Context Progress)
+      if (exercise.context_id) {
+        const cStats = (profile.context_stats || {}) as any;
+        const ctxKey = exercise.context_id;
+        const prevC = cStats[ctxKey] || {
+          context_id: exercise.context_id,
+          context_name: exercise.context_path?.join(' > '),
+          attempts: 0,
+          avg_score: 0,
+        };
+        const newCAttempts = (prevC.attempts || 0) + 1;
+        const newCAvg = Math.round(
+          ((prevC.avg_score || 0) * (prevC.attempts || 0) + (attempt.overall_score || 0)) / newCAttempts,
+        );
+        cStats[ctxKey] = {
+          context_id: exercise.context_id,
+          context_name: exercise.context_path?.join(' > ') || prevC.context_name,
+          attempts: newCAttempts,
+          avg_score: newCAvg,
+          last_practiced_at: new Date(),
+        };
+        profile.context_stats = cStats;
+      }
+
+      // 3.2. Thống kê tiến độ theo Ngữ pháp mục tiêu (Target Grammar Progress)
+      if (Array.isArray(analysis.grammar_target_evaluation) && analysis.grammar_target_evaluation.length > 0) {
+        const gStats = (profile.grammar_target_stats || {}) as any;
+        for (const gt of analysis.grammar_target_evaluation) {
+          if (!gt.grammar_id) continue;
+          const prevG = gStats[gt.grammar_id] || {
+            grammar_id: gt.grammar_id,
+            grammar_name: gt.grammar_name,
+            attempts: 0,
+            avg_score: 0,
+          };
+          const newGAttempts = (prevG.attempts || 0) + 1;
+          const newGAvg = Math.round(
+            ((prevG.avg_score || 0) * (prevG.attempts || 0) + (gt.score ?? attempt.overall_score ?? 0)) / newGAttempts,
+          );
+          gStats[gt.grammar_id] = {
+            grammar_id: gt.grammar_id,
+            grammar_name: gt.grammar_name || prevG.grammar_name,
+            attempts: newGAttempts,
+            avg_score: newGAvg,
+            last_practiced_at: new Date(),
+          };
+        }
+        profile.grammar_target_stats = gStats;
+      }
 
       // 4. Cập nhật Điểm yếu cố hữu (Chronic Weaknesses)
       const weaknesses = profile.chronic_weaknesses || {

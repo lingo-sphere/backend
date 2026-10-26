@@ -37,6 +37,17 @@ export type WritingExerciseModel = SoftDeleteModel<WritingExerciseDocument>;
 
 @Schema({ collection: 'writing_exercises', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class WritingExercise {
+  @Prop({ enum: ['PRACTICAL', 'TOEIC'], default: 'PRACTICAL' })
+  grading_standard: 'PRACTICAL' | 'TOEIC';
+
+  @Prop({ type: [String], default: [] })
+  task_requirements: string[];
+
+  @Prop({ default: '' })
+  image_description: string;
+
+  @Prop({ default: 0 })
+  revision: number;
   // ==========================================================================
   // EN: Basic info / VI: Thông tin cơ bản
   // ==========================================================================
@@ -122,7 +133,7 @@ export class WritingExercise {
   // EN: Rubric / VI: Rubric
   // ==========================================================================
   @Prop({ type: Object, default: {} })
-  rubric?: { task_achievement?: number; vocabulary?: number; grammar?: number; coherence_cohesion?: number };
+  rubric?: { task_achievement?: number; vocabulary?: number; grammar?: number; coherence_cohesion?: number; naturalness?: number; register?: number };
 
   // ==========================================================================
   // EN: Word count limits / VI: Giới hạn số từ

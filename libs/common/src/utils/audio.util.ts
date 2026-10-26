@@ -23,24 +23,54 @@ export interface R2UploadResult {
 // TTS GENERATION (Edge TTS Azure Neural)
 // ============================================================================
 
+import axios from 'axios';
+
+export async function generateGoogleTTS(text: string): Promise<AudioResult | null> {
+  const logger = new Logger('AudioUtil');
+  try {
+    const url = `https://translate.google.com/translate_tts?ie=UTF-8&q=${encodeURIComponent(text)}&tl=en&client=tw-ob`;
+    const res = await axios.get(url, {
+      responseType: 'arraybuffer',
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+      },
+      timeout: 10000,
+    });
+    const audioBuffer = Buffer.from(res.data);
+    const durationMs = Math.round((audioBuffer.length / 4000) * 1000);
+    return {
+      audioBuffer,
+      durationMs,
+      format: 'mp3',
+    };
+  } catch (err: any) {
+    logger.error(`[GoogleTTS] Generation error: ${err.message || err}`);
+    return null;
+  }
+}
+
 /**
- * Generate audio từ text sử dụng Microsoft Edge TTS chất lượng cao
+ * Generate audio từ text sử dụng Microsoft Edge TTS chất lượng cao (fallback Google TTS)
  */
 export async function generateTTS(text: string, voice?: string): Promise<AudioResult | null> {
   const logger = new Logger('AudioUtil');
   logger.debug(`[TTS] Generating audio for: "${text.substring(0, 50)}..."`);
 
-  const result = await generateEdgeTTS(text, voice || TTS_VOICES.US);
-  if (!result) {
-    logger.error(`[TTS] Generation failed for: "${text.substring(0, 50)}..."`);
-    return null;
+  try {
+    const result = await generateEdgeTTS(text, voice || TTS_VOICES.US);
+    if (result && result.audioBuffer && result.audioBuffer.length > 0) {
+      return {
+        audioBuffer: result.audioBuffer,
+        durationMs: result.durationMs,
+        format: result.format,
+      };
+    }
+  } catch (edgeErr: any) {
+    logger.warn(`[TTS] Edge TTS failed (${edgeErr.message}), falling back to Google TTS...`);
   }
 
-  return {
-    audioBuffer: result.audioBuffer,
-    durationMs: result.durationMs,
-    format: result.format,
-  };
+  // Fallback to Google TTS
+  return generateGoogleTTS(text);
 }
 
 // ============================================================================

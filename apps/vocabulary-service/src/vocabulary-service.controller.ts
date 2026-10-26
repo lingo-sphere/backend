@@ -9,6 +9,7 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   Post,
   Put,
   Query,
@@ -18,10 +19,22 @@ import {
   UploadedFile,
   Logger,
 } from '@nestjs/common';
+import {
+  CreateGrammarPointAdminDto,
+  UpdateGrammarPointAdminDto,
+  GrammarAdminQueryDto,
+} from '@apps/vocabulary-service/src/dto/grammar-point-admin.dto';
+import {
+  CreateToeicTipAdminDto,
+  UpdateToeicTipAdminDto,
+  ToeicTipAdminQueryDto,
+} from '@apps/vocabulary-service/src/dto/toeic-tip-admin.dto';
 import { UserVocabularyItemService } from '@apps/vocabulary-service/src/services/user-vocabulary-item.service';
 import { LearningEngineService } from '@apps/vocabulary-service/src/services/learning-engine.service';
 import { UserWrongWordService } from '@apps/vocabulary-service/src/services/user-wrong-word.service';
 import { VocabularyDashboardService } from '@apps/vocabulary-service/src/services/vocabulary-dashboard.service';
+import { GrammarService } from '@apps/vocabulary-service/src/services/grammar.service';
+import { ToeicTipService } from '@apps/vocabulary-service/src/services/toeic-tip.service';
 import { Public, normalizeToRelativePath } from '@libs/common/src';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { VocabularyServiceService } from '@apps/vocabulary-service/src/vocabulary-service.service';
@@ -41,6 +54,8 @@ import {
   SearchHistoryQueryDto,
 } from '@apps/vocabulary-service/src/dto/vocabulary.dto';
 import { UpdateIpaSymbolDto } from '@apps/vocabulary-service/src/dto/ipa-symbol.dto';
+import { IpaService } from './services/ipa.service';
+import { IpaAdminQueryDto, IpaRevisionDto, validatedInput } from '@libs/common/src/utils/ipa-admin.util';
 import { CreateTopicDto } from '@apps/vocabulary-service/src/dto/topic.dto';
 
 @Controller('vocabulary')
@@ -49,12 +64,15 @@ export class VocabularyServiceController {
   private readonly logger = new Logger(VocabularyServiceController.name);
 
   constructor(
+    private readonly ipaAdminService: IpaService,
     private readonly vocabularyService: VocabularyServiceService,
     private readonly discoveryClient: DiscoveryClientService,
     private readonly userVocabularyItemService: UserVocabularyItemService,
     private readonly learningEngine: LearningEngineService,
     private readonly wrongWordService: UserWrongWordService,
     private readonly dashboardService: VocabularyDashboardService,
+    private readonly grammarService: GrammarService,
+    private readonly toeicTipService: ToeicTipService,
   ) { }
 
   // ==================== LEXICAL ITEMS ====================
@@ -333,6 +351,19 @@ export class VocabularyServiceController {
 
   // ==================== IPA SYMBOLS ====================
 
+  @Get('admin/ipa-symbols')
+  listAdminIpa(@Query() query: IpaAdminQueryDto) { return this.ipaAdminService.listAdminSymbols(query); }
+
+  @Get('admin/ipa-symbols/:id')
+  getAdminIpa(@Param('id') id: string) { return this.ipaAdminService.getAdminSymbol(id); }
+
+  @Put('admin/ipa-symbols/:id')
+  async updateAdminIpa(@Param('id') id: string, @Body() dto: UpdateIpaSymbolDto) {
+    validatedInput(IpaRevisionDto, { expected_revision: dto.expected_revision });
+    await this.ipaAdminService.updateIpaSymbol(id, dto);
+    return this.ipaAdminService.getAdminSymbol(id);
+  }
+
   @Get('ipa-symbols')
   async getAllIpaSymbols(@Query('symbol_type') symbolType?: string) {
     return this.vocabularyService.getAllIpaSymbols(symbolType);
@@ -414,6 +445,16 @@ export class VocabularyServiceController {
     return this.vocabularyService.getTopicById(id);
   }
 
+  @Put('topics/:id')
+  async updateTopic(@Param('id') id: string, @Body() dto: any) {
+    return this.vocabularyService.updateTopic(id, dto);
+  }
+
+  @Delete('topics/:id')
+  async deleteTopic(@Param('id') id: string) {
+    return this.vocabularyService.deleteTopic(id);
+  }
+
   // ==================== EXISTING ENDPOINTS (giữ nguyên) ====================
 
   @Post('flashcards/decks')
@@ -464,6 +505,14 @@ export class VocabularyServiceController {
   @Post('flashcards/decks/:deckId/cards')
   async addCardToDeck(@Param('deckId') deckId: string, @Body() dto: any) {
     return this.vocabularyService.addCardToDeck(deckId, dto);
+  }
+
+  @Delete('flashcards/decks/:deckId/cards/:cardId')
+  async removeCardFromDeck(
+    @Param('deckId') deckId: string,
+    @Param('cardId') cardId: string,
+  ) {
+    return this.vocabularyService.removeCardFromDeck(deckId, cardId);
   }
 
   @Post('flashcards/decks/:deckId/rate/:userId')
@@ -681,5 +730,131 @@ export class VocabularyServiceController {
   @Get('dashboard/overview/:userId')
   async getDashboardOverview(@Param('userId') userId: string) {
     return this.dashboardService.getDashboardOverview(userId);
+  }
+
+  // ==================== GRAMMAR POINTS ====================
+
+  @Get('grammar-points')
+  async getAllGrammarPoints(
+    @Query('grammarType') grammarType?: string,
+    @Query('cefrLevel') cefrLevel?: string,
+    @Query('isFeatured') isFeatured?: string,
+  ) {
+    const featured = isFeatured === 'true' ? true : isFeatured === 'false' ? false : undefined;
+    return this.grammarService.getAllGrammarPoints(grammarType, cefrLevel, featured);
+  }
+
+  @Get('grammar-points/:id')
+  async getGrammarPointById(@Param('id') id: string) {
+    return this.grammarService.getGrammarPointById(id);
+  }
+
+  // ==================== ADMIN GRAMMAR POINTS ====================
+
+  @Get('admin/grammar-points')
+  async getAdminGrammarPoints(@Query() query: GrammarAdminQueryDto) {
+    return this.grammarService.getAdminGrammarPoints(query);
+  }
+
+  @Get('admin/grammar-points/:id')
+  async getAdminGrammarPointById(@Param('id') id: string) {
+    return this.grammarService.getGrammarPointById(id);
+  }
+
+  @Post('admin/grammar-points')
+  async createAdminGrammarPoint(@Body() dto: CreateGrammarPointAdminDto) {
+    return this.grammarService.createAdminGrammarPoint(dto);
+  }
+
+  @Put('admin/grammar-points/:id')
+  async updateAdminGrammarPoint(
+    @Param('id') id: string,
+    @Body() dto: UpdateGrammarPointAdminDto,
+  ) {
+    return this.grammarService.updateAdminGrammarPoint(id, dto);
+  }
+
+  @Patch('admin/grammar-points/:id/publish')
+  async togglePublishGrammarPoint(
+    @Param('id') id: string,
+    @Body('is_published') is_published: boolean,
+  ) {
+    return this.grammarService.togglePublishGrammarPoint(id, Boolean(is_published));
+  }
+
+  @Delete('admin/grammar-points/:id')
+  async deleteAdminGrammarPoint(@Param('id') id: string) {
+    return this.grammarService.deleteGrammarPoint(id);
+  }
+
+  @Post('admin/grammar-points/:id/upload-image')
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadGrammarImage(
+    @Param('id') id: string,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    return this.grammarService.uploadGrammarImage(id, file);
+  }
+
+  // ==================== TOEIC TIPS ====================
+
+  @Get('toeic-tips')
+  async getAllToeicTips(
+    @Query('skill') skill?: string,
+    @Query('part') part?: string,
+  ) {
+    return this.toeicTipService.getAllTips(skill, part);
+  }
+
+  @Get('toeic-tips/:id')
+  async getToeicTipById(@Param('id') id: string) {
+    return this.toeicTipService.getTipById(id);
+  }
+
+  // ==================== ADMIN TOEIC TIPS ====================
+
+  @Get('admin/toeic-tips')
+  async getAdminToeicTips(@Query() query: ToeicTipAdminQueryDto) {
+    return this.toeicTipService.getAdminToeicTips(query);
+  }
+
+  @Get('admin/toeic-tips/:id')
+  async getAdminToeicTipById(@Param('id') id: string) {
+    return this.toeicTipService.getTipById(id);
+  }
+
+  @Post('admin/toeic-tips')
+  async createAdminToeicTip(@Body() dto: CreateToeicTipAdminDto) {
+    return this.toeicTipService.createAdminToeicTip(dto);
+  }
+
+  @Put('admin/toeic-tips/:id')
+  async updateAdminToeicTip(
+    @Param('id') id: string,
+    @Body() dto: UpdateToeicTipAdminDto,
+  ) {
+    return this.toeicTipService.updateAdminToeicTip(id, dto);
+  }
+
+  @Patch('admin/toeic-tips/:id/publish')
+  async togglePublishToeicTip(
+    @Param('id') id: string,
+    @Body('is_published') is_published: boolean,
+  ) {
+    return this.toeicTipService.togglePublishToeicTip(id, Boolean(is_published));
+  }
+
+  @Delete('admin/toeic-tips/:id')
+  async deleteAdminToeicTip(@Param('id') id: string) {
+    return this.toeicTipService.deleteToeicTip(id);
+  }
+
+  @Post('admin/toeic-tips/:id/upload-image')
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadTipImage(
+    @Param('id') id: string,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    return this.toeicTipService.uploadTipImage(id, file);
   }
 }

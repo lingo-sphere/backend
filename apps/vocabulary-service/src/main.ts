@@ -1,3 +1,4 @@
+import { validationException } from '@libs/common/src/utils/validation-error.util';
 /**
  * @file main.ts
  * @description Điểm khởi động dịch vụ vocabulary-service
@@ -19,6 +20,7 @@ async function bootstrap() {
   const app = await NestFactory.create(VocabularyServiceModule);
   app.useGlobalPipes(
     new ValidationPipe({
+      exceptionFactory: validationException,
       whitelist: true,
       transform: true,
       forbidNonWhitelisted: false,

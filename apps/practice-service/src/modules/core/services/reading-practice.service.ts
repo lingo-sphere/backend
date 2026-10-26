@@ -19,7 +19,9 @@
  * =============================================================================
  */
 
-import { Injectable, NotFoundException, Inject, forwardRef, Logger } from '@nestjs/common';
+import { ReadingAdminService } from './reading-admin.service';
+import { SaveReadingAdminDto } from '../dto/reading-admin.dto';
+import { Injectable, BadRequestException, NotFoundException, Inject, forwardRef, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { HttpService } from '@nestjs/axios';
 import { Model } from 'mongoose';
@@ -62,11 +64,12 @@ export class ReadingPracticeService {
     private readonly mistakeService: MistakeService,
     private readonly contextService: ContextService,
     private readonly httpService: HttpService,
+    private readonly adminService: ReadingAdminService,
   ) {
     // AI Service URL - ghép từ AI_SERVICE_HOST và AI_SERVICE_PORT có sẵn
     const host = process.env.AI_SERVICE_HOST || '127.0.0.1';
     const port = process.env.AI_SERVICE_PORT || '3007';
-    this.aiServiceUrl = `http://${host}:${port}`;
+    this.aiServiceUrl = process.env.AI_SERVICE_URL || `http://${host}:${port}`;
   }
 
   // ============================================================================
@@ -74,49 +77,8 @@ export class ReadingPracticeService {
   // ============================================================================
 
   async createPassage(dto: CreateReadingPassageDto, creatorId?: string) {
-    const {
-      title,
-      title_vi,
-      content,
-      content_summary,
-      source,
-      source_url,
-      author,
-      published_date,
-      context_id,
-      reading_type,
-      passage_metadata,
-      difficulty_level,
-      cefr_level,
-      tags,
-      media_id,
-      media_type,
-    } = dto;
-
-    const wordCount = content ? content.trim().split(/\s+/).length : 0;
-
-    return this.passageModel.create({
-      title,
-      title_vi,
-      content,
-      content_summary,
-      source,
-      source_url,
-      author,
-      published_date,
-      word_count: wordCount,
-      estimated_reading_time_minutes: Math.ceil(wordCount / 200),
-      context_id,
-      reading_type: reading_type || 'PART_7',
-      passage_metadata: passage_metadata || {},
-      difficulty_level: difficulty_level || 'MEDIUM',
-      cefr_level: cefr_level || 'B1',
-      tags: tags || [],
-      media_id,
-      media_type,
-      creator_id: creatorId,
-      status: 'PUBLISHED',
-    });
+    const { creator_id, ...data } = dto;
+    return this.adminService.save(null, { ...data, reading_type: dto.reading_type || 'PART_7', status: 'DRAFT', questions: [] } as SaveReadingAdminDto, creatorId);
   }
 
   async getAllPassages(options?: {
@@ -167,7 +129,7 @@ export class ReadingPracticeService {
 
   @ValidateObjectId()
   async getPassageById(id: string) {
-    const passage = await this.passageModel.findById(id).exec();
+    const passage = await this.passageModel.findOne({ _id: id, status: 'PUBLISHED' }).exec();
     if (!passage) throw new NotFoundException(`Không tìm thấy bài đọc ${id}`);
 
     // Lấy câu hỏi từ PracticeItem (domain = READING)
@@ -178,15 +140,16 @@ export class ReadingPracticeService {
         status: 'PUBLISHED',
       })
       .sort({ question_number: 1 })
-      .select('-question_data.correct_answer -question_data.alternative_answers')
+      .select('-question_data.correct_answer -question_data.alternative_answers -question_data.options.is_correct -question_data.explanation -question_data.explanation_vi')
       .lean()
       .exec();
 
     return { ...passage.toObject(), questions };
   }
 
+  @ValidateObjectId()
   async getPassageForAttempt(id: string) {
-    const passage = await this.passageModel.findById(id).exec();
+    const passage = await this.passageModel.findOne({ _id: id, status: 'PUBLISHED' }).exec();
     if (!passage)
       throw new NotFoundException(`Không tìm thấy bài đọc ${id}`);
 
@@ -213,78 +176,20 @@ export class ReadingPracticeService {
    * Tạo câu hỏi đọc - sử dụng PracticeItem
    */
   async createQuestion(dto: any, creatorId?: string) {
-    const {
-      passage_id,
-      question_number,
-      question_type,
-      exercise_type,
-      line_start,
-      line_end,
-      paragraph_index,
-      question_text_en,
-      question_text_vi,
-      instruction_en,
-      instruction_vi,
-      options,
-      correct_answer,
-      explanation,
-      explanation_vi,
-      alternative_answers,
-      grammar_knowledge_id,
-      vocabulary_ids,
-      context_id,
-      difficulty_level,
-      cefr_level,
-    } = dto;
-
-    // Build question_data theo format PracticeItem
-    const question_data: any = {
-      options: options?.map((opt: any) => ({
-        key: opt.key,
-        text: opt.text,
-        is_correct: opt.is_correct || false,
-      })),
-      correct_answer,
-      alternative_answers: alternative_answers || [],
-    };
-
-    if (explanation) {
-      question_data.explanation = explanation;
-      question_data.explanation_vi = explanation_vi;
-    }
-
-    return this.questionModel.create({
-      domain: 'READING', // Luôn là READING cho reading questions
-      question_type: question_type || QuestionType.MULTIPLE_CHOICE,
-      exercise_type,
-      passage_id,
-      question_number,
-      line_start,
-      line_end,
-      paragraph_index,
-      question_text_en,
-      question_text_vi,
-      instruction_en,
-      instruction_vi,
-      question_data,
-      context_id,
-      grammar_knowledge_id,
-      vocabulary_ids: vocabulary_ids || [],
-      difficulty_level: difficulty_level || 'MEDIUM',
-      cefr_level: cefr_level || 'B1',
-      creator_id: creatorId,
-      status: 'PUBLISHED',
-    });
+    const result = await this.adminService.addLegacyQuestion(dto, creatorId);
+    return result.questions[result.questions.length - 1];
   }
 
   @ValidateObjectId()
   async getQuestionById(id: string) {
-    const question = await this.questionModel.findById(id).lean().exec();
+    const question = await this.questionModel.findOne({ _id: id, domain: 'READING', status: 'PUBLISHED' }).select('-question_data.correct_answer -question_data.alternative_answers -question_data.options.is_correct -question_data.explanation -question_data.explanation_vi').lean().exec();
     if (!question) throw new NotFoundException(`Không tìm thấy câu hỏi ${id}`);
+    await this.getPassageForAttempt(question.passage_id);
     return question;
   }
 
   async getQuestionsByPassage(passageId: string) {
+    await this.getPassageForAttempt(passageId);
     return this.questionModel
       .find({
         domain: 'READING',
@@ -292,7 +197,7 @@ export class ReadingPracticeService {
         status: 'PUBLISHED',
       })
       .sort({ question_number: 1 })
-      .select('-question_data.correct_answer -question_data.alternative_answers')
+      .select('-question_data.correct_answer -question_data.alternative_answers -question_data.options.is_correct -question_data.explanation -question_data.explanation_vi')
       .lean()
       .exec();
   }
@@ -305,14 +210,18 @@ export class ReadingPracticeService {
     const { passage_id, answers, session_id } = dto;
     const { passage, questions } = await this.getPassageForAttempt(passage_id);
 
-    // Build question map từ PracticeItem
-    const questionMap = new Map<string, any>(
-      questions.map((q: any) => [String(q._id), q]),
-    );
+    // Only grade unique answers belonging to this passage.
+    const questionMap = new Map<string, any>(questions.map((question: any) => [String(question._id), question]));
+    if (!Array.isArray(answers)) throw new BadRequestException('Danh sách câu trả lời không hợp lệ');
+    const seen = new Set<string>();
+    for (const answer of answers) {
+      if (!answer || typeof answer.question_id !== 'string' || !questionMap.has(answer.question_id) || seen.has(answer.question_id) || typeof answer.user_answer !== 'string' || !Number.isFinite(answer.time_spent_seconds) || answer.time_spent_seconds < 0) throw new BadRequestException('Câu trả lời bị trùng, không thuộc bài hoặc thời gian không hợp lệ');
+      seen.add(answer.question_id);
+    }
 
     const skillScores: Record<string, { correct: number; total: number }> = {};
     let correctCount = 0;
-    const totalQuestions = answers.length;
+    const totalQuestions = questions.length;
 
     const processedAnswers = answers
       .map((ans: any, index: number) => {
@@ -584,7 +493,7 @@ export class ReadingPracticeService {
   private async getContextInfo(contextCode?: string): Promise<ContextInfoDto | null> {
     if (!contextCode) return null;
     try {
-      const context = await this.contextService.getContextByCode(contextCode);
+      const context = /^[a-f\d]{24}$/i.test(contextCode) ? await this.contextService.getContextById(contextCode) : await this.contextService.getContextByCode(contextCode);
       return {
         id: String(context._id),
         code: context.code,
@@ -753,7 +662,7 @@ export class ReadingPracticeService {
       })
       .lean();
 
-    const questionMap = new Map(questions.map((q: any) => [String(q._id), q]));
+    const questionMap = new Map<any, any>(questions.map((q) => [String(q._id), q]));
 
     const wrongAnswers = attempt.answers
       .filter((a: any) => !a.is_correct)

@@ -217,9 +217,15 @@ export class PronunciationPracticeService {
     }
 
     await this.outboxService.createEvent('user_queue', 'PRONUNCIATION_COMPLETED', {
-      event: 'PRONUNCIATION_COMPLETED', user_id: userId, exercise_id, domain: 'PRONUNCIATION',
+      event: 'PRONUNCIATION_COMPLETED',
+      event_id: `PRONUNCIATION_COMPLETED:${userId}:${attempt._id}`,
+      user_id: userId,
+      exercise_id,
+      session_id,
+      domain: 'PRONUNCIATION',
       xp_earned: Math.round((ai_evaluation?.overall_score || (isCorrect ? 100 : 0)) / 10),
       overall_score: ai_evaluation?.overall_score || (isCorrect ? 100 : 0),
+      duration_seconds: timeSpent,
     });
 
     return attempt;

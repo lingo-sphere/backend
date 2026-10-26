@@ -38,6 +38,8 @@ import { PracticeItem, PracticeItemModel } from '../schemas/practice-item.schema
 import { ReadingAttempt, ReadingAttemptModel } from '../schemas/reading-attempt.schema';
 import { UserSkillDailyService } from './user-skill-daily.service';
 import { UserWeaknessService } from './user-weakness.service';
+import { DiscoveryClientService } from '@libs/config/src';
+import { RedisService } from '@libs/common/src';
 
 export interface ProfileUpdateResult {
   updated: boolean;
@@ -234,6 +236,8 @@ export class UserPracticeProfileService {
     private readonly readingAttemptModel: ReadingAttemptModel,
     private readonly dailyService: UserSkillDailyService,
     private readonly weaknessService: UserWeaknessService,
+    private readonly discoveryClient: DiscoveryClientService,
+    private readonly redisService: RedisService,
   ) { }
 
   // ==========================================================================
@@ -390,10 +394,10 @@ export class UserPracticeProfileService {
     // 1. Update daily stats & AI averages in daily (handled atomically by updateAIAverages)
     await this.dailyService.updateAIAverages(userId, 'writing', {
       overallScore: scores.overall_score,
-      coherenceScore: scores.coherence_score || scores.overall_score,
-      taskAchievementScore: scores.task_achievement_score || scores.overall_score,
-      lexicalResourceScore: scores.lexical_resource_score || scores.overall_score,
-      grammaticalAccuracyScore: scores.grammatical_accuracy_score || scores.overall_score,
+      coherenceScore: scores.coherence_score ?? scores.overall_score,
+      taskAchievementScore: scores.task_achievement_score ?? scores.overall_score,
+      lexicalResourceScore: scores.lexical_resource_score ?? scores.overall_score,
+      grammaticalAccuracyScore: scores.grammatical_accuracy_score ?? scores.overall_score,
       naturalnessScore: scores.naturalness_score,
       registerScore: scores.register_score,
     });
@@ -688,32 +692,32 @@ export class UserPracticeProfileService {
             avg_task_achievement_score: weightedAvg(
               existing.avg_task_achievement_score || 0,
               existing.total_submissions || 0,
-              scores.task_achievement_score || scores.overall_score,
+              scores.task_achievement_score ?? scores.overall_score,
             ),
             avg_coherence_score: weightedAvg(
               existing.avg_coherence_score || 0,
               existing.total_submissions || 0,
-              scores.coherence_score || scores.overall_score,
+              scores.coherence_score ?? scores.overall_score,
             ),
             avg_lexical_resource_score: weightedAvg(
               existing.avg_lexical_resource_score || 0,
               existing.total_submissions || 0,
-              scores.lexical_resource_score || scores.overall_score,
+              scores.lexical_resource_score ?? scores.overall_score,
             ),
             avg_grammatical_accuracy_score: weightedAvg(
               existing.avg_grammatical_accuracy_score || 0,
               existing.total_submissions || 0,
-              scores.grammatical_accuracy_score || scores.overall_score,
+              scores.grammatical_accuracy_score ?? scores.overall_score,
             ),
             avg_naturalness_score: weightedAvg(
               existing.avg_naturalness_score || 0,
               existing.total_submissions || 0,
-              scores.naturalness_score || scores.overall_score,
+              scores.naturalness_score ?? scores.overall_score,
             ),
             avg_register_score: weightedAvg(
               existing.avg_register_score || 0,
               existing.total_submissions || 0,
-              scores.register_score || scores.overall_score,
+              scores.register_score ?? scores.overall_score,
             ),
             recent_overall_scores: {
               $each: [scores.overall_score],
@@ -1444,29 +1448,9 @@ export class UserPracticeProfileService {
       }
     }
 
-    const dailyBreakdown7d: Array<{
-      date: string;
-      day_name: string;
-      full_date_label: string;
-      attempts: number;
-      correct: number;
-      accuracy: number;
-      time_spent_seconds: number;
-      time_spent_formatted: string;
-      exercises_count: number;
-      questions_attempted: number;
-      questions_correct: number;
-      has_activity: boolean;
-      skills_practiced: any[];
-      skill_breakdown: {
-        grammar: { exercises: number; questions: number };
-        vocabulary: { exercises: number; questions: number };
-        reading: { exercises: number; questions: number };
-        listening: { exercises: number; questions: number };
-        writing: { exercises: number; questions: number };
-        speaking: { exercises: number; questions: number };
-      };
-    }> = [];
+    const dailyBreakdown7d: any[] = [];
+    const dailyBreakdown14d: any[] = [];
+    const dailyBreakdown30d: any[] = [];
 
     let thisWeekAttempts = 0;
     let thisWeekCorrect = 0;
@@ -1475,8 +1459,9 @@ export class UserPracticeProfileService {
     let thisWeekQuestions = 0;
     let thisWeekQuestionsCorrect = 0;
 
-    // Tính tổng cho chu kỳ hiện tại
-    for (let i = windowDays - 1; i >= 0; i--) {
+    // Tính tổng cho chu kỳ hiện tại (tối thiểu 30 ngày để đủ dữ liệu 7d, 14d, 30d toggle)
+    const scanDays = Math.max(windowDays, 30);
+    for (let i = scanDays - 1; i >= 0; i--) {
       const dateObj = subDays(new Date(), i);
       const dateStr = dateObj.toISOString().split('T')[0];
       const dayName = dayNames[dateObj.getDay()];
@@ -1524,36 +1509,47 @@ export class UserPracticeProfileService {
         pronunciation: { exercises: pronunciationExercises, questions: dayStat.skills.filter(s => s.skill === 'pronunciation').reduce((sum, s) => sum + (s.questions_attempted || 0), 0) || 0 },
       };
 
-      // Chỉ đưa vào biểu đồ cột mini tối đa 7 ngày gần nhất để giữ layout đẹp
+      const dayItem = {
+        date: dateStr,
+        day_name: dayName,
+        full_date_label: fullDateLabel,
+        attempts: dayStat.attempts,
+        correct: dayStat.correct,
+        accuracy,
+        time_spent_seconds: dayStat.time,
+        time_spent_formatted: dayTimeFormatted,
+        exercises_count: dayExercises,
+        questions_attempted: dayStat.questions_att,
+        questions_correct: dayStat.questions_cor,
+        has_activity: dayStat.time > 0 || dayStat.questions_att > 0 || dayExercises > 0,
+        skills_practiced: dayStat.skills || [],
+        skill_breakdown: skillBreakdown,
+      };
+
       if (i < 7) {
-        dailyBreakdown7d.push({
-          date: dateStr,
-          day_name: dayName,
-          full_date_label: fullDateLabel,
-          attempts: dayStat.attempts,
-          correct: dayStat.correct,
-          accuracy,
-          time_spent_seconds: dayStat.time,
-          time_spent_formatted: dayTimeFormatted,
-          exercises_count: dayExercises,
-          questions_attempted: dayStat.questions_att,
-          questions_correct: dayStat.questions_cor,
-          has_activity: dayStat.time > 0 || dayStat.questions_att > 0 || dayExercises > 0,
-          skills_practiced: dayStat.skills || [],
-          skill_breakdown: skillBreakdown,
-        });
+        dailyBreakdown7d.push(dayItem);
+      }
+      if (i < 14) {
+        dailyBreakdown14d.push(dayItem);
+      }
+      if (i < 30) {
+        dailyBreakdown30d.push(dayItem);
       }
 
-      thisWeekAttempts += dayStat.attempts;
-      thisWeekCorrect += dayStat.correct;
-      thisWeekTime += dayStat.time;
-      thisWeekExercises += dayExercises;
-      thisWeekQuestions += dayStat.questions_att;
-      thisWeekQuestionsCorrect += dayStat.questions_cor;
+      if (i < windowDays) {
+        thisWeekAttempts += dayStat.attempts;
+        thisWeekCorrect += dayStat.correct;
+        thisWeekTime += dayStat.time;
+        thisWeekExercises += dayExercises;
+        thisWeekQuestions += dayStat.questions_att;
+        thisWeekQuestionsCorrect += dayStat.questions_cor;
+      }
     }
 
-    // Đảm bảo dailyBreakdown7d sắp xếp theo thứ tự ngày tăng dần
+    // Đảm bảo dailyBreakdown sắp xếp theo thứ tự ngày tăng dần
     dailyBreakdown7d.sort((a, b) => a.date.localeCompare(b.date));
+    dailyBreakdown14d.sort((a, b) => a.date.localeCompare(b.date));
+    dailyBreakdown30d.sort((a, b) => a.date.localeCompare(b.date));
 
     let lastWeekAttempts = 0;
     let lastWeekCorrect = 0;
@@ -1644,6 +1640,8 @@ export class UserPracticeProfileService {
         pronunciation: 0,
       },
       daily_breakdown_7d: dailyBreakdown7d,
+      daily_breakdown_14d: dailyBreakdown14d,
+      daily_breakdown_30d: dailyBreakdown30d,
     };
 
     // 4. Context Performance Analysis (via Mongo db)
@@ -2381,7 +2379,8 @@ export class UserPracticeProfileService {
     }
 
     // 7. Chẩn đoán AI cho Top 5 lỗi cốt lõi & kế hoạch hành động
-    const { enrichedWeaknesses, aiDailySummary } = this.generateDiagnosticInsights(
+    const { enrichedWeaknesses, aiDailySummary } = await this.generateDiagnosticInsights(
+      userId,
       topWeaknesses,
       confidenceBreakdown.blind_spots_count,
     );
@@ -2785,13 +2784,14 @@ export class UserPracticeProfileService {
     );
   }
 
-  private generateDiagnosticInsights(
+  private async generateDiagnosticInsights(
+    userId: string,
     topWeaknesses: any[],
     blindSpotsCount: number,
-  ): {
+  ): Promise<{
     enrichedWeaknesses: any[];
     aiDailySummary: any;
-  } {
+  }> {
     if (!topWeaknesses || topWeaknesses.length === 0) {
       return {
         enrichedWeaknesses: [],
@@ -2943,20 +2943,20 @@ export class UserPracticeProfileService {
     const hasCritical = top5.some((x) => x.severity_level === 'CRITICAL');
     const hasBlindSpot = top5.some((x) => x.severity_level === 'BLIND_SPOT');
 
-    const statusBadge = hasCritical
+    let statusBadge = hasCritical
       ? '🔴 Phát hiện lỗi lặp lại nghiêm trọng'
       : hasBlindSpot
       ? '⚠️ Cần xử lý điểm mù nhận thức'
       : '🟡 Cần củng cố kiến thức';
 
-    const headline = hasCritical
+    let headline = hasCritical
       ? `Hệ thống đã phát hiện ${top5.length} lỗ hổng kiến thức cốt lõi đang kéo tụt điểm số của bạn nhiều nhất. Hãy ưu tiên xử lý trước khi làm đề mới.`
       : `Bạn có ${top5.length} điểm cần lưu ý để cải thiện độ chính xác và tránh các bẫy đề thi thường gặp.`;
 
     const topTopic = top5[0]?.topic_name || top5[0]?.target_id || 'Ngữ pháp';
     const topType = top5[0]?.weakness_type || 'grammar';
 
-    const nextMorningPlan = [
+    let nextMorningPlan = [
       {
         step: 1,
         duration: '4 phút',
@@ -2979,6 +2979,153 @@ export class UserPracticeProfileService {
         action_url: '/practice',
       },
     ];
+
+    // =========================================================================
+    // NÂNG CẤP AI: KẾT NỐI AI-SERVICE ĐỂ CHẨN ĐOÁN CÁ NHÂN HÓA QUA NGỮ CẢNH & CÂU SAI
+    // =========================================================================
+    try {
+      const today = new Date().toISOString().split('T')[0];
+      const cacheKey = `ai:diagnosis:${userId}:${today}`;
+      const cached = await this.redisService.get<any>(cacheKey);
+
+      if (cached && cached.diagnosed_weaknesses) {
+        this.logger.log(`⚡ [AI Diagnosis] Lấy kết quả chẩn đoán từ Redis cache cho user: ${userId}`);
+        const diagMap = new Map<string, any>(
+          cached.diagnosed_weaknesses.map((item: any) => [
+            `${(item.skill || '').toLowerCase()}:${(item.topic_name || '').toLowerCase()}`,
+            item,
+          ]),
+        );
+
+        const enrichedWithCache = top5.map((w) => {
+          const key = `${(w.weakness_type || w.skill || 'grammar').toLowerCase()}:${(w.topic_name || '').toLowerCase()}`;
+          const aiItem = diagMap.get(key);
+          if (aiItem) {
+            return {
+              ...w,
+              root_cause: aiItem.root_cause || w.root_cause,
+              exam_trap: aiItem.exam_trap || w.exam_trap,
+              context_hint: aiItem.context_hint || w.context_hint,
+              next_morning_step: aiItem.next_morning_step || w.next_morning_step,
+            };
+          }
+          return w;
+        });
+
+        return {
+          enrichedWeaknesses: enrichedWithCache,
+          aiDailySummary: {
+            status_badge: cached.status_badge || statusBadge,
+            headline: cached.headline || headline,
+            total_critical_count: top5.length,
+            other_mistakes_count: otherMistakesCount,
+            next_morning_plan: cached.next_morning_plan && cached.next_morning_plan.length > 0 ? cached.next_morning_plan : nextMorningPlan,
+          },
+        };
+      }
+
+      // 1. Gom các câu sai thực tế của từng topic để gửi cho AI
+      const db = this.attemptModel.db;
+      const weaknessesPayload = await Promise.all(
+        top5.map(async (w) => {
+          const targetId = w.target_id || '';
+          const topicName = w.topic_name || '';
+          const domain = (w.weakness_type || w.skill || 'grammar').toLowerCase();
+
+          // Tìm các câu sai cụ thể từ user_mistakes hoặc practice_attempts
+          let sampleMistakes: any[] = [];
+          try {
+            const mistakes = await db.collection('user_mistakes')
+              .find({
+                user_id: userId,
+                $or: [
+                  { 'classification_snapshot.grammar_knowledge_id': targetId },
+                  { 'classification_snapshot.context_id': targetId },
+                  { topic_name_vi: topicName },
+                  { 'classification_snapshot.domain': domain.toUpperCase() },
+                ],
+              })
+              .sort({ created_at: -1 })
+              .limit(3)
+              .toArray();
+
+            sampleMistakes = mistakes.map((m: any) => ({
+              question: m.question_text,
+              user_answer: m.user_answer,
+              correct_answer: m.correct_answer,
+              context_name: m.classification_snapshot?.context_path?.join(' > ') || '',
+              domain: m.classification_snapshot?.domain || domain,
+            }));
+          } catch {}
+
+          return {
+            topic_name: topicName,
+            skill: domain,
+            accuracy_rate: w.accuracy_rate,
+            total_mistakes: w.total_mistakes,
+            total_attempts: w.total_attempts,
+            cefr_level: w.cefr_level,
+            sample_mistakes: sampleMistakes,
+          };
+        }),
+      );
+
+      // 2. Gọi sang ai-service thông qua DiscoveryClient
+      const aiResponse = await this.discoveryClient.callService<any>(
+        'ai',
+        `/ai/evaluations/diagnose-weaknesses/${userId}`,
+        {
+          method: 'POST',
+          body: {
+            weaknesses: weaknessesPayload,
+            blind_spots_count: blindSpotsCount,
+          },
+          timeout: 10000,
+        },
+      );
+
+      if (aiResponse && aiResponse.diagnosed_weaknesses && Array.isArray(aiResponse.diagnosed_weaknesses)) {
+        this.logger.log(`🤖 [AI Diagnosis] Đã nhận phân tích AI chẩn đoán điểm yếu cá nhân hóa cho user: ${userId}`);
+
+        // Lưu Redis cache 24h (86400s)
+        await this.redisService.set(cacheKey, aiResponse, 86400).catch(() => {});
+
+        const diagMap = new Map<string, any>(
+          aiResponse.diagnosed_weaknesses.map((item: any) => [
+            `${(item.skill || '').toLowerCase()}:${(item.topic_name || '').toLowerCase()}`,
+            item,
+          ]),
+        );
+
+        const enrichedWithAI = top5.map((w) => {
+          const key = `${(w.weakness_type || w.skill || 'grammar').toLowerCase()}:${(w.topic_name || '').toLowerCase()}`;
+          const aiItem = diagMap.get(key);
+          if (aiItem) {
+            return {
+              ...w,
+              root_cause: aiItem.root_cause || w.root_cause,
+              exam_trap: aiItem.exam_trap || w.exam_trap,
+              context_hint: aiItem.context_hint || w.context_hint,
+              next_morning_step: aiItem.next_morning_step || w.next_morning_step,
+            };
+          }
+          return w;
+        });
+
+        return {
+          enrichedWeaknesses: enrichedWithAI,
+          aiDailySummary: {
+            status_badge: aiResponse.status_badge || statusBadge,
+            headline: aiResponse.headline || headline,
+            total_critical_count: top5.length,
+            other_mistakes_count: otherMistakesCount,
+            next_morning_plan: aiResponse.next_morning_plan && aiResponse.next_morning_plan.length > 0 ? aiResponse.next_morning_plan : nextMorningPlan,
+          },
+        };
+      }
+    } catch (aiErr: any) {
+      this.logger.warn(`[AI Diagnosis] Không thể gọi AI service hoặc timeout: ${aiErr?.message}. Dùng rule-based fallback.`);
+    }
 
     return {
       enrichedWeaknesses: top5,

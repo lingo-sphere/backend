@@ -38,6 +38,9 @@ export type SpeakingExerciseModel = SoftDeleteModel<SpeakingExerciseDocument>;
 // EN: Dialogue Turn & Scenario Interfaces / VI: Cấu trúc hội thoại theo chủ đề
 // ============================================================================
 export interface DialogueTurn {
+  turn_id?: string;
+  tts_voice?: string;
+  tts_text_hash?: string;
   turn_number: number;
   speaker: 'AI' | 'USER';
   speaker_name: string;             // VD: "Receptionist", "Interviewer", "Customer"
@@ -79,6 +82,8 @@ export interface SpeakingTimeConfiguration {
 
 @Schema({ collection: 'speaking_exercises', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class SpeakingExercise {
+  @Prop({ default: 0 })
+  revision: number;
   // ==========================================================================
   // EN: Basic info / VI: Thông tin cơ bản
   // ==========================================================================
@@ -164,7 +169,7 @@ export class SpeakingExercise {
   // EN: Rubric & Scoring / VI: Rubric & Chấm điểm
   // ==========================================================================
   @Prop({ type: Object, default: {} })
-  rubric: { pronunciation?: number; fluency?: number; vocabulary?: number; grammar?: number; coherence?: number };
+  rubric: { pronunciation?: number; fluency?: number; vocabulary?: number; grammar?: number; coherence?: number; content?: number };
 
   @Prop({ default: 5 })
   max_score: number; // Điểm tối đa

@@ -3,9 +3,12 @@
  * @description DTO cho bài tập viết
  */
 
-import { IsArray, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, IsMongoId } from 'class-validator';
 
 export class CreateWritingExerciseDto {
+  @IsOptional() @IsString() grading_standard?: 'PRACTICAL' | 'TOEIC';
+  @IsOptional() @IsArray() task_requirements?: string[];
+  @IsOptional() @IsString() image_description?: string;
   @IsNotEmpty() @IsString() title: string;
   @IsOptional() @IsString() title_vi?: string;
   @IsOptional() @IsString() description?: string;
@@ -27,7 +30,7 @@ export class CreateWritingExerciseDto {
   @IsOptional() @IsArray() alternative_answers?: string[];
   @IsOptional() @IsArray() keywords?: string[];
   @IsOptional() @IsArray() target_grammar_structures?: string[];
-  @IsOptional() rubric?: { task_achievement?: number; vocabulary?: number; grammar?: number; coherence_cohesion?: number };
+  @IsOptional() rubric?: { task_achievement?: number; vocabulary?: number; grammar?: number; coherence_cohesion?: number; naturalness?: number; register?: number };
   @IsOptional() @IsNumber() min_words?: number;
   @IsOptional() @IsNumber() max_words?: number;
   @IsOptional() @IsString() difficulty_level?: string;
@@ -36,6 +39,8 @@ export class CreateWritingExerciseDto {
 }
 
 export class SubmitWritingSubmissionDto {
+  @IsOptional() @IsMongoId() review_session_id?: string;
+  @IsOptional() @IsUUID(4) request_id?: string;
   @IsNotEmpty() @IsString() exercise_id: string;
   @IsOptional() @IsString() session_id?: string;
   @IsNotEmpty() @IsString() user_content: string;

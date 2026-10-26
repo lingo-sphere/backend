@@ -3,7 +3,7 @@
  * @description DTO quản lý bảng ký hiệu ngữ âm quốc tế IPA
  */
 
-import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsEmpty, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Min, ArrayUnique } from 'class-validator';
 
 export class UploadIpaAudioDto {
   @IsNotEmpty()
@@ -16,6 +16,12 @@ export class UploadIpaAudioDto {
 }
 
 export class UpdateIpaSymbolDto {
+  @IsEmpty({ message: 'Không được thay đổi ký hiệu IPA' })
+  symbol?: never;
+
+  @IsOptional() @IsIn(['VOWEL', 'CONSONANT', 'DIPHTHONG']) symbol_type?: string;
+  @IsOptional() @IsArray() @IsString({ each: true }) @ArrayUnique() related_symbols?: string[];
+  @IsOptional() @IsInt() @Min(0) expected_revision?: number;
   @IsOptional()
   @IsString()
   description_en?: string;
@@ -26,10 +32,12 @@ export class UpdateIpaSymbolDto {
 
   @IsOptional()
   @IsString()
+  @IsNotEmpty()
   example_word?: string;
 
   @IsOptional()
   @IsString()
+  @IsNotEmpty()
   example_word_ipa?: string;
 
   // Direct R2 path cho IPA symbol
@@ -59,11 +67,11 @@ export class UpdateIpaSymbolDto {
   example_audio_url_uk?: string;
 
   @IsOptional()
-  @IsString()
+  @IsIn(['A1', 'A2', 'B1', 'B2', 'C1', 'C2'])
   cefr_min_level?: string;
 
   @IsOptional()
-  @IsString()
+  @IsIn(['ACTIVE', 'INACTIVE'])
   status?: string;
 }
 
