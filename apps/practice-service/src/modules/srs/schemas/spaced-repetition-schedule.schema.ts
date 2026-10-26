@@ -28,6 +28,7 @@ export interface SrsClassificationSnapshot {
 
 @Schema({ collection: 'spaced_repetition_schedule', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class SpacedRepetitionSchedule {
+  @Prop({ type: Object, required: false }) writing?: Record<string, any>;
   @Prop({ required: true, index: true }) user_id: string;
   @Prop({ required: true, enum: SrsContentType, default: SrsContentType.VOCABULARY, index: true }) content_type: string;
   @Prop({ required: true, index: true }) content_id: string;
@@ -67,3 +68,6 @@ SpacedRepetitionScheduleSchema.index({ user_id: 1, grammar_knowledge_id: 1 });
 SpacedRepetitionScheduleSchema.index({ user_id: 1, phonetics_knowledge_id: 1 });
 SpacedRepetitionScheduleSchema.index({ user_id: 1, context_id: 1 });
 SpacedRepetitionScheduleSchema.index({ due_type: 1, status: 1 });
+
+// Only evidence-managed Writing items participate; legacy/manual schedules are untouched.
+SpacedRepetitionScheduleSchema.index({ user_id: 1, content_type: 1, content_id: 1 }, { unique: true, name: 'writing_target_unique', partialFilterExpression: { content_type: 'WRITING', writing: { $exists: true }, isDeleted: false } });

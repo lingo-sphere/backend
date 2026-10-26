@@ -1,15 +1,72 @@
+import { ipaMediaKey } from '@libs/common/src/utils/ipa-admin.util';
 // Service tạo âm thanh phát âm TTS và tải lên Cloudflare R2 cho nội dung luyện tập.
 
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
-import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { HeadObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import * as crypto from 'crypto';
 import { generateTTS } from '@libs/common/src/utils/audio.util';
+import { generateEdgeTTS } from '@libs/common/src/utils/tts.util';
+import { speakingTtsHash, speakingTtsKey, speakingTtsText } from '@libs/common/src/utils/speaking-tts.util';
+import { validatedInput } from '@libs/common/src/utils/ipa-admin.util';
+import { SpeakingTtsDto } from '../dto/speaking-tts.dto';
 import { MediaFile, MediaFileModel, MediaOwnerType, MediaContentType, MediaStatus } from '@apps/media-service/src/schemas/media-file.schema';
 
 @Injectable()
 export class PracticeAudioService {
+  private readonly pendingDialogue = new Map<string, Promise<object>>();
+
+  async generateSpeakingDialogue(input: SpeakingTtsDto): Promise<any> {
+    const dto = validatedInput(SpeakingTtsDto, input);
+    const text = speakingTtsText(dto.text);
+    if (!text) throw new BadRequestException('Lời thoại AI không được trống');
+    const key = speakingTtsKey(text, dto.voice);
+    const pending = this.pendingDialogue.get(key);
+    if (pending) return pending;
+    const promise = this.createDialogueAudio(text, dto.voice, key);
+    this.pendingDialogue.set(key, promise);
+    try { return await promise; } finally { this.pendingDialogue.delete(key); }
+  }
+
+  private async createDialogueAudio(text: string, voice: string, key: string) {
+    const hash = speakingTtsHash(text, voice);
+    const response = (media: MediaFile & { _id: unknown }, cached: boolean) => ({ media_id: String(media._id), storage_key: media.storage_key, tts_text_hash: hash, voice, duration_seconds: media.duration_seconds, cached });
+    const existing = await this.mediaFileModel.collection.findOne({ storage_key: key });
+    if (existing) {
+      if (existing.isDeleted || existing.is_active === false || existing.is_marked_for_deletion || existing.status !== MediaStatus.CONFIRMED || existing.tts_text_hash !== hash || existing.tts_voice !== voice) throw new ServiceUnavailableException('Audio TTS cũ không khả dụng; hãy kiểm tra kho media');
+      try {
+        await this.s3Client.send(new HeadObjectCommand({ Bucket: this.r2BucketName, Key: key }), { abortSignal: AbortSignal.timeout(10000) });
+        return response(existing as any, true);
+      } catch (error) {
+        if (error?.$metadata?.httpStatusCode !== 404 && error?.name !== 'NotFound' && error?.name !== 'NoSuchKey') throw new ServiceUnavailableException('Không kiểm tra được audio trên R2. Hãy thử lại.');
+        // Restore a missing object using the same text/voice; do not return a dangling cached reference.
+      }
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const result = await Promise.race([
+        generateEdgeTTS(text, voice),
+        new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('TTS timeout')), 45000); }),
+      ]);
+      if (!result?.audioBuffer?.length || !Number.isFinite(result.durationMs) || result.durationMs <= 0) throw new Error('TTS không trả audio hợp lệ');
+      if (!await this.uploadToR2(result.audioBuffer, key)) throw new Error('Upload R2 thất bại');
+      // No full URL is written to media_files or returned to the editor.
+      let media;
+      try {
+        media = await this.mediaFileModel.create({ filename: `${hash}.mp3`, storage_key: key, file_path: key, mime_type: 'audio/mpeg', file_size_bytes: result.audioBuffer.length, duration_seconds: result.durationMs / 1000, media_owner_type: MediaOwnerType.SYSTEM, content_type: MediaContentType.AUDIO, status: MediaStatus.CONFIRMED, source: 'SPEAKING_DIALOGUE_TTS', tts_text_hash: hash, tts_voice: voice, alt_text_en: text.slice(0, 200) });
+      } catch (error) {
+        // Another media-service instance may have generated the identical immutable asset.
+        if (error?.code !== 11000) throw error;
+        media = await this.mediaFileModel.findOne({ storage_key: key, status: MediaStatus.CONFIRMED, tts_text_hash: hash, tts_voice: voice, is_active: true, is_marked_for_deletion: false });
+        if (!media) throw error;
+      }
+      return response(media, false);
+    } catch (error) {
+      this.logger.warn(`Speaking dialogue TTS failed: ${error?.message || error}`);
+      throw new ServiceUnavailableException('Chưa tạo/lưu được audio TTS. Dữ liệu bài chưa thay đổi; hãy thử lại.');
+    } finally { if (timer) clearTimeout(timer); }
+  }
   private readonly logger = new Logger(PracticeAudioService.name);
   private readonly r2AccountId: string;
   private readonly r2AccessKeyId: string;
@@ -47,7 +104,10 @@ export class PracticeAudioService {
     return crypto.createHash('sha256').update(normalized).digest('hex').substring(0, 32);
   }
 
-  async generateAndUploadAudio(text: string): Promise<{
+  async generateAndUploadAudio(
+    text: string,
+    category: 'listening' | 'speaking' = 'listening',
+  ): Promise<{
     media_id: string;
     storage_key: string;
     url: string;
@@ -60,19 +120,25 @@ export class PracticeAudioService {
       }
 
       const textHash = this.hashPracticeText(text);
-      const storageKey = `practice/speaking/audio/${textHash}.mp3`;
+      const storageKey = `practice/${category}/audio/${textHash}.mp3`;
 
       // 1. CACHE-ASIDE LOOKUP: Kiểm tra xem đã có audio cho nội dung này chưa
       const existingMedia = await this.mediaFileModel.findOne({
-        $or: [{ storage_key: storageKey }, { file_path: storageKey }],
+        status: MediaStatus.CONFIRMED, isDeleted: { $ne: true }, is_active: { $ne: false }, is_marked_for_deletion: { $ne: true },
+        $or: [
+          { storage_key: storageKey },
+          { file_path: storageKey },
+          { storage_key: `practice/speaking/audio/${textHash}.mp3` },
+          { storage_key: `practice/listening/audio/${textHash}.mp3` },
+        ],
       }).exec();
 
       if (existingMedia) {
         this.logger.log(`[PracticeAudio] Cache Hit for text hash ${textHash} -> ${existingMedia.storage_key}`);
         return {
           media_id: existingMedia._id.toString(),
-          storage_key: existingMedia.storage_key,
-          url: `${this.r2PublicUrl}/${existingMedia.storage_key}`,
+          storage_key: ipaMediaKey(existingMedia.storage_key || existingMedia.file_path),
+          url: ipaMediaKey(existingMedia.storage_key || existingMedia.file_path),
           duration_seconds: existingMedia.duration_seconds || 0,
           cached: true,
         };
@@ -116,7 +182,7 @@ export class PracticeAudioService {
       return {
         media_id: mediaFile._id.toString(),
         storage_key: storageKey,
-        url: `${this.r2PublicUrl}/${storageKey}`,
+        url: storageKey,
         duration_seconds: durationSeconds,
         cached: false,
       };

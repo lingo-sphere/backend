@@ -16,6 +16,7 @@ import { CORRELATION_ID_HEADER } from '@libs/common/src/middlewares/correlation-
 import { BetterStackService } from '@libs/common/src/logger/better-stack.service';
 
 interface ExceptionResponseObject {
+  field_errors?: { path: (string | number)[]; messages: string[] }[];
   message?: string | string[];
   error?: string;
   statusCode?: number;
@@ -92,6 +93,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
     response.status(status).json({
       statusCode: status,
       message: userMessage,
+      ...(status === 400 && typeof exceptionResponse === 'object' && exceptionResponse !== null && Array.isArray((exceptionResponse as ExceptionResponseObject).field_errors)
+        ? { field_errors: (exceptionResponse as ExceptionResponseObject).field_errors } : {}),
       correlationId,
       timestamp: new Date().toISOString(),
       path: request.url,

@@ -34,8 +34,9 @@ export interface NotificationEventData {
   reading_scaled_score?: number;
   exam_title?: string;
   teacher_feedback?: string;
-  updated_by?: string;
   streak_days?: number;
+  is_new_record?: boolean;
+  streak_freezes_left?: number;
   due_count?: number;
   plan_slug?: string;
   plan_name?: string;
@@ -137,6 +138,10 @@ export class NotificationEventConsumer implements OnModuleInit {
 
           case 'STREAK_REMINDER':
             await this.handleStreakReminder(data);
+            break;
+
+          case 'STREAK_UPDATED':
+            await this.handleStreakUpdated(data);
             break;
 
           case 'SRS_DUE_REMINDER':
@@ -486,6 +491,33 @@ export class NotificationEventConsumer implements OnModuleInit {
       title_vi: 'Đừng để mất chuỗi Streak hôm nay! 🔥',
       content: `Bạn đang giữ chuỗi Streak ${days} ngày liên tiếp. Hãy học ngay 5 phút để giữ phong độ nhé!`,
       content_vi: `Bạn đang giữ chuỗi Streak ${days} ngày liên tiếp. Hãy học ngay 5 phút để giữ phong độ nhé!`,
+      source_service: 'USER',
+      priority: 'HIGH',
+    });
+  }
+
+  private async handleStreakUpdated(data: NotificationEventData) {
+    if (!data.user_id) return;
+    const days = data.streak_days !== undefined ? data.streak_days : 1;
+    const isNewRecord = !!data.is_new_record;
+
+    await this.inAppNotificationService.createNotification({
+      recipient_id: data.user_id,
+      notification_type: 'STREAK_UPDATED',
+      notification_category: NotificationCategory.GAMIFICATION,
+      title: isNewRecord ? `🏆 Phá kỷ lục Streak ${days} ngày! 🔥` : `🔥 Chuỗi học tập ${days} ngày liên tiếp!`,
+      title_vi: isNewRecord ? `🏆 Phá kỷ lục Streak ${days} ngày! 🔥` : `🔥 Chuỗi học tập ${days} ngày liên tiếp!`,
+      content: isNewRecord
+        ? `Chúc mừng bạn đã lập kỷ lục chuỗi học tập mới với ${days} ngày liên tiếp! Hãy tiếp tục duy trì phong độ đỉnh cao này nhé! 💪`
+        : `Tuyệt vời! Bạn vừa hoàn thành bài học và duy trì chuỗi Streak ${days} ngày liên tiếp. Cố gắng mỗi ngày nhé! 🚀`,
+      content_vi: isNewRecord
+        ? `Chúc mừng bạn đã lập kỷ lục chuỗi học tập mới với ${days} ngày liên tiếp! Hãy tiếp tục duy trì phong độ đỉnh cao này nhé! 💪`
+        : `Tuyệt vời! Bạn vừa hoàn thành bài học và duy trì chuỗi Streak ${days} ngày liên tiếp. Cố gắng mỗi ngày nhé! 🚀`,
+      data: {
+        current_streak: days,
+        is_new_record: isNewRecord,
+        streak_freezes_left: data.streak_freezes_left,
+      },
       source_service: 'USER',
       priority: 'HIGH',
     });

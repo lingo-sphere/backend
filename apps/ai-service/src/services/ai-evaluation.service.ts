@@ -1,3 +1,4 @@
+import { writingPrompts, validatedWritingResult, WritingTask, WRITING_GRADING_VERSION, WRITING_PROMPT_VERSION } from '@libs/common/src/utils/writing-grading.util';
 // Dịch vụ AI chấm điểm bài làm, giải thích câu sai và sinh đề luyện tập theo chủ điểm.
 
 import { Injectable } from '@nestjs/common';
@@ -8,10 +9,9 @@ import {
   AiEvaluationResultDocument,
   AiEvaluationStatus,
 } from '@apps/ai-service/src/schemas/ai-evaluation-result.schema';
-import { AiPrompt, AiPromptDocument } from '@apps/ai-service/src/schemas/ai-prompt.schema';
 import { AiUsageLog, AiUsageLogDocument } from '@apps/ai-service/src/schemas/ai-usage.schema';
-import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto, GenerateTopicQuestionsDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
-import { AiEngineService } from '@apps/ai-service/src/services/ai-engine.service';
+import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto, GenerateTopicQuestionsDto, DiagnoseWeaknessesDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
+import { AiEngineService, GeminiPart } from '@apps/ai-service/src/services/ai-engine.service';
 import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 import { AiCacheService } from '@apps/ai-service/src/services/ai-cache.service';
 import { AiCacheType } from '@apps/ai-service/src/schemas/ai-cache.schema';
@@ -21,7 +21,6 @@ import { v4 as uuidv4 } from 'uuid';
 export class AiEvaluationService {
   constructor(
     @InjectModel(AiEvaluationResult.name) private readonly evaluationModel: Model<AiEvaluationResultDocument>,
-    @InjectModel(AiPrompt.name) private readonly promptModel: Model<AiPromptDocument>,
     @InjectModel(AiUsageLog.name) private readonly usageLogModel: Model<AiUsageLogDocument>,
     private readonly aiEngineService: AiEngineService,
     private readonly aiQuotaService: AiQuotaService,
@@ -29,6 +28,8 @@ export class AiEvaluationService {
   ) { }
 
   async evaluateSubmission(dto: EvaluateSubmissionDto, userId: string) {
+    if (dto.evaluation_type === 'WRITING' && dto.source_service === 'PRACTICE') return this.evaluateWriting(dto, userId);
+    if (dto.evaluation_type === 'SPEAKING' && dto.source_service === 'PRACTICE') return this.evaluateSpeaking(dto, userId);
     const { source_service, source_type, source_id, evaluation_type, input_data } = dto;
     const { task_prompt, student_submission, target_band } = input_data;
 
@@ -62,7 +63,6 @@ export class AiEvaluationService {
       return doc;
     }
 
-    const isSpeaking = evaluation_type === 'SPEAKING' || evaluation_type === 'PRONUNCIATION';
     const systemPrompt = `Bạn là chuyên gia khảo thí Tiếng Anh TOEIC Speaking & Writing hàng đầu của LingoSphere Academy.
 Nhiệm vụ của bạn là SO SÁNH VÀ ĐỐI CHIẾU TRỰC TIẾP bài làm của học viên với ĐỀ BÀI YÊU CẦU để chấm điểm chính xác, khách quan theo tiêu chuẩn quốc tế ETS TOEIC, và trả về kết quả định dạng JSON thuần túy (không thêm văn bản ngoài markdown json block).
 
@@ -195,6 +195,326 @@ ${task_prompt}
     }
 
     return evalDoc;
+  }
+
+  private cleanBase64(data?: string): string {
+    if (!data) return '';
+    const commaIdx = data.indexOf(',');
+    if (commaIdx !== -1 && data.startsWith('data:')) {
+      return data.substring(commaIdx + 1).trim();
+    }
+    return data.trim();
+  }
+
+  private async evaluateSpeaking(dto: EvaluateSubmissionDto, userId: string) {
+    const { source_service, source_type, source_id, input_data } = dto;
+    const {
+      task_prompt = '',
+      student_submission = '',
+      audio_transcription = '',
+      exercise_type = 'READ_ALOUD',
+      cefr_level = 'B1',
+      difficulty_level = 'MEDIUM',
+      target_keywords = [],
+      target_grammar = [],
+      target_grammar_names = [],
+      expected_structure = [],
+      context_id = '',
+      context_name = '',
+      duration_seconds = 0,
+      words_per_minute = 0,
+      audio_data,
+      audio_mime_type = 'audio/webm',
+      dialogue_turns_audio = [],
+    } = input_data;
+
+    const quota = await this.aiQuotaService.checkAndDeductQuota(
+      userId,
+      'EVALUATION',
+      0.003,
+      source_service,
+      source_id,
+    );
+
+    const systemPrompt = `Bạn là Chuyên gia Khảo thí Tiếng Anh TOEIC Speaking & IELTS Phonics cấp cao của LingoSphere Academy.
+Nhiệm vụ của bạn là NGHE TRỰC TIẾP ÂM THANH THỰC TẾ của học viên (Acoustic Multimodal Waveforms), đối chiếu với đề bài, ngữ cảnh và các điểm ngữ pháp trọng tâm để chấm điểm toàn diện theo Thang Rubric 6 Tiêu Chí và trả về kết quả thuần JSON (không bọc markdown hoặc text ngoài JSON).
+
+QUY TẮC ĐÁNH GIÁ 6 TIÊU CHÍ (Thang điểm 0 - 100):
+1. PRONUNCIATION (Phát âm & Âm vị):
+   - Nghe kỹ sóng âm để phát hiện lỗi âm vị (phoneme_errors): âm bị thay thế (SUBSTITUTION), âm bị nuốt/bỏ sót (OMISSION), hoặc âm bị chèn sai (INSERTION). Chú ý đặc biệt âm đuôi (/s/, /z/, /t/, /d/, /θ/, /ð/, /ʃ/, /tʃ/) và nguyên âm ngắn/dài.
+   - Phát hiện lỗi trọng âm từ (stress_errors): chỉ ra các từ học viên đặt sai trọng âm.
+   - Danh sách mispronounced_words: các từ đọc sai rõ rệt.
+2. FLUENCY (Độ lưu loát & Nhịp điệu):
+   - Đánh giá tốc độ nói, khoảng ngắt nghỉ, phát hiện các từ ngập ngừng/ậm ừ (hesitation_filler_words: 'um', 'uh', 'er',...).
+3. GRAMMATICAL ACCURACY (Độ chuẩn xác ngữ pháp):
+   - Bắt các lỗi ngữ pháp thực tế trong câu nói: thì, chia động từ ngôi thứ 3, mạo từ, trật tự từ (grammar_errors).
+4. LEXICAL RESOURCE (Vốn từ vựng):
+   - Mức độ sử dụng đúng và tự nhiên các target_keywords của bài học, tính phong phú từ vựng theo CEFR.
+5. TASK ACHIEVEMENT / CONTENT (Hoàn thành đề bài):
+   - Mức độ trả lời đúng trọng tâm câu hỏi. Liệt kê covered_ideas và missing_ideas.
+6. COHERENCE & NATURALNESS (Độ tự nhiên & Mạch lạc):
+   - Ngữ điệu (Intonation) câu hỏi/câu khẳng định.
+   - Phát hiện các lỗi dịch từng từ từ tiếng Việt (vietnamese_english_translatisms) và gợi ý cách nói tự nhiên.
+
+ĐÁNH GIÁ NGỮ CẢNH (CONTEXT) & NGỮ PHÁP MỤC TIÊU (TARGET GRAMMAR):
+- context_evaluation: Đánh giá xem câu nói của học viên có phù hợp văn phong, nghi thức giao tiếp của ngữ cảnh [${context_name || 'Giao tiếp chung'}] không (appropriateness_score: 0-100, is_appropriate: boolean, feedback_vi: string).
+- grammar_target_evaluation: Đánh giá từng điểm ngữ pháp mục tiêu yêu cầu trong đề bài:
+  học viên có vận dụng (is_applied: boolean) không, vận dụng có đúng chuẩn (is_correct: boolean) không, trích dẫn câu minh chứng (evidence_sentence), chấm điểm (score: 0-100) và lời nhận xét (feedback_vi).
+
+CẤU TRÚC JSON BẮT BUỘC:
+{
+  "overall_score": 85,
+  "criteria_scores": {
+    "pronunciation": 82,
+    "fluency": 80,
+    "grammatical_accuracy": 88,
+    "lexical_resource": 85,
+    "task_achievement": 90,
+    "coherence": 84,
+    "naturalness": 84
+  },
+  "transcript": "Văn bản bóc băng chính xác nhất từ âm thanh nghe được",
+  "phoneme_errors": [
+    {
+      "expected_phoneme": "/θ/",
+      "actual_phoneme": "/s/",
+      "error_type": "SUBSTITUTION",
+      "word": "think",
+      "position_in_word": "INITIAL"
+    }
+  ],
+  "stress_errors": [
+    {
+      "word": "comfortable",
+      "expected_pattern": "1000",
+      "actual_pattern": "0100"
+    }
+  ],
+  "mispronounced_words": ["think"],
+  "hesitation_filler_words": ["um"],
+  "grammar_errors": [
+    {
+      "original": "he go to school",
+      "corrected": "he goes to school",
+      "category": "SUBJECT_VERB_AGREEMENT",
+      "explanation": "Chủ ngữ số ít he đi với động từ goes"
+    }
+  ],
+  "context_evaluation": {
+    "context_id": "${context_id}",
+    "context_name": "${context_name || 'Giao tiếp'}",
+    "appropriateness_score": 85,
+    "is_appropriate": true,
+    "feedback_vi": "Nhận xét ngữ cảnh..."
+  },
+  "grammar_target_evaluation": [
+    {
+      "grammar_id": "TENSE_PRESENT_PERFECT",
+      "grammar_name": "Hiện tại hoàn thành",
+      "is_applied": true,
+      "is_correct": true,
+      "evidence_sentence": "I have worked here for 2 years.",
+      "score": 90,
+      "feedback_vi": "Vận dụng chuẩn xác thì hiện tại hoàn thành."
+    }
+  ],
+  "turn_evaluations": [
+    {
+      "turn_number": 1,
+      "user_transcript": "...",
+      "pronunciation_score": 85,
+      "response_quality_score": 88,
+      "feedback": "Phát âm rõ ràng, phản xạ tốt."
+    }
+  ],
+  "covered_ideas": ["Ý đã hoàn thành"],
+  "missing_ideas": ["Ý chưa hoàn thành"],
+  "vietnamese_english_translatisms": [
+    {
+      "phrase": "open the light",
+      "natural_alternative": "turn on the light"
+    }
+  ],
+  "strengths": ["Điểm mạnh phát âm / ngữ điệu"],
+  "weaknesses": ["Điểm yếu cần ưu tiên cải thiện"],
+  "actionable_tips": ["Lời khuyên luyện tập tiếp theo"],
+  "detailed_feedback": "Lời nhận xét tổng thể sư phạm súc tích."
+}`;
+
+    const hasDialogueAudio = Array.isArray(dialogue_turns_audio) && dialogue_turns_audio.some((t) => t.audio_data);
+    const hasSingleAudio = !!(audio_data && audio_data.length > 50);
+
+    let completion: any = null;
+
+    if (hasDialogueAudio) {
+      const parts: GeminiPart[] = [
+        {
+          text: `ĐỀ BÀI BÀI TẬP HỘI THOẠI (SHORT DIALOGUE):
+- Tiêu đề / Tình huống: ${task_prompt}
+- Trình độ CEFR: ${cefr_level} | Mức độ chọn: ${difficulty_level}
+- Ngữ cảnh thực hành (Context): ${context_name || context_id || 'General'}
+- Điểm ngữ pháp mục tiêu: ${target_grammar_names.length ? target_grammar_names.join(', ') : target_grammar.join(', ') || 'Giao tiếp tự nhiên'}
+- Cấu trúc mong đợi: ${expected_structure.join(', ') || 'Không bắt buộc'}
+- Từ khóa mục tiêu: ${target_keywords.join(', ') || 'Không bắt buộc'}
+
+TIẾN TRÌNH HỘI THOẠI VÀ CÁC ĐOẠN GHI ÂM CỦA HỌC VIÊN DƯỚI ĐÂY:`
+        }
+      ];
+
+      for (const turn of dialogue_turns_audio) {
+        if (turn.speaker === 'AI' || turn.speaker === 'BOT') {
+          parts.push({
+            text: `\n[LƯỢT ${turn.turn_number} - BOT]: "${turn.text || ''}"`
+          });
+        } else {
+          parts.push({
+            text: `\n[LƯỢT ${turn.turn_number} - HỌC VIÊN NÓI]: Kỳ vọng mẫu: "${turn.text || ''}". Đoạn âm thanh thu âm thực tế của học viên:`
+          });
+          const b64 = this.cleanBase64(turn.audio_data);
+          if (b64 && b64.length > 50) {
+            parts.push({
+              inlineData: {
+                mimeType: turn.mime_type || 'audio/webm',
+                data: b64,
+              }
+            });
+          } else {
+            parts.push({
+              text: `(Lượt này học viên không có file ghi âm)`
+            });
+          }
+        }
+      }
+
+      parts.push({
+        text: `\nHãy lắng nghe toàn bộ các đoạn âm thanh của học viên, phân tích chi tiết âm học và trả về JSON theo đúng quy định.`
+      });
+
+      completion = await this.aiEngineService.generateMultimodalCompletion(parts, systemPrompt, {
+        temperature: 0.2,
+        max_tokens: 3000,
+      });
+    } else if (hasSingleAudio) {
+      const b64 = this.cleanBase64(audio_data);
+      const parts: GeminiPart[] = [
+        {
+          text: `ĐỀ BÀI BÀI TẬP NÓI:
+- Dạng bài: ${exercise_type}
+- Tiêu đề / Yêu cầu: ${task_prompt}
+- Trình độ CEFR: ${cefr_level} | Mức độ: ${difficulty_level}
+- Ngữ cảnh: ${context_name || context_id || 'General'}
+- Điểm ngữ pháp mục tiêu: ${target_grammar_names.length ? target_grammar_names.join(', ') : target_grammar.join(', ') || 'None'}
+- Cấu trúc mong đợi: ${expected_structure.join(', ') || 'None'}
+- Từ khóa mục tiêu: ${target_keywords.join(', ') || 'None'}
+- Thời gian ghi âm thực tế: ${duration_seconds} giây
+${audio_transcription ? `- Whisper STT sơ bộ: "${audio_transcription}"` : ''}
+
+Đoạn âm thanh thu âm thực tế của học viên dưới đây:`
+        },
+        {
+          inlineData: {
+            mimeType: audio_mime_type || 'audio/webm',
+            data: b64,
+          }
+        },
+        {
+          text: `Hãy nghe kỹ đoạn âm thanh trên, đối chiếu với đề bài và trả về kết quả phân tích theo đúng cấu trúc JSON.`
+        }
+      ];
+
+      completion = await this.aiEngineService.generateMultimodalCompletion(parts, systemPrompt, {
+        temperature: 0.2,
+        max_tokens: 3000,
+      });
+    }
+
+    // Fallback sang text prompt nếu không có audio hoặc multimodal gặp sự cố
+    if (!completion || !completion.success || !completion.json) {
+      const fallbackPrompt = `Đánh giá bài nói của học sinh đối chiếu với đề bài:
+- Thể loại: SPEAKING (${exercise_type})
+- Đề bài yêu cầu: ${task_prompt}
+- Trình độ CEFR: ${cefr_level} | Mức độ: ${difficulty_level}
+- Ngữ cảnh: ${context_name || context_id || 'Giao tiếp'}
+- Điểm ngữ pháp mục tiêu: ${target_grammar_names.length ? target_grammar_names.join(', ') : target_grammar.join(', ') || 'None'}
+- Văn bản bóc băng của học sinh: "${student_submission || audio_transcription || '[Không có lời]'}"
+- Từ khóa mong đợi: ${(target_keywords || []).join(', ')}`;
+
+      completion = await this.aiEngineService.generateCompletion(fallbackPrompt, systemPrompt, undefined, {
+        temperature: 0.3,
+        max_tokens: 2500,
+      });
+    }
+
+    const outputData = completion.json || {};
+
+    const evalDoc = await this.evaluationModel.create({
+      user_id: userId,
+      is_premium_at_time: quota.isPremium,
+      plan_type_at_time: quota.planType,
+      source_service,
+      source_type,
+      source_id,
+      evaluation_type: 'SPEAKING',
+      input_data,
+      output_data: outputData,
+      model_id: completion.model,
+      tokens_used: completion.tokens_used,
+      input_tokens: completion.input_tokens,
+      output_tokens: completion.output_tokens,
+      cost_usd: completion.cost_usd,
+      processing_time_ms: completion.processing_time_ms,
+      status: completion.success ? AiEvaluationStatus.COMPLETED : AiEvaluationStatus.FAILED,
+      error_message: completion.error,
+    });
+
+    await this.usageLogModel.create({
+      user_id: userId,
+      request_id: `eval_spk_${uuidv4()}`,
+      is_premium_at_time: quota.isPremium,
+      plan_type_at_time: quota.planType,
+      service_type: source_service,
+      model_id: completion.model,
+      request_prompt: `[Multimodal Speaking Evaluation] Exercise: ${exercise_type}, Context: ${context_name || context_id}`,
+      request_tokens: completion.input_tokens,
+      response_text: completion.text,
+      response_tokens: completion.output_tokens,
+      cost_usd: completion.cost_usd,
+      processing_time_ms: completion.processing_time_ms,
+      status: completion.success ? 'SUCCESS' : 'FAILED',
+      error_message: completion.error,
+    });
+
+    return evalDoc;
+  }
+
+  private async evaluateWriting(dto: EvaluateSubmissionDto, userId: string) {
+    const task = dto.input_data as WritingTask;
+    const prompts = writingPrompts(task);
+    const providers = await this.aiEngineService.getProviderConfig();
+    const cacheRequest = { type: 'WRITING', version: WRITING_GRADING_VERSION, prompt_version: WRITING_PROMPT_VERSION, providers: { primary: providers.primary_provider, gemini: providers.gemini_model, groq: providers.groq_model }, input: task };
+    const cached = await this.aiCacheService.getCachedResponse<{ output: unknown; model: string }>(AiCacheType.EVALUATION, cacheRequest);
+    let validCache: ReturnType<typeof validatedWritingResult> | null = null;
+    if (cached?.model) { try { validCache = validatedWritingResult(cached.output, task); } catch { /* Stale or malformed entries are never used as grades. */ } }
+    const quota = await this.aiQuotaService.checkAndDeductQuota(userId, 'EVALUATION', validCache ? 0 : 0.003, dto.source_service, dto.source_id);
+    if (validCache) return this.evaluationModel.create({ user_id: userId, is_premium_at_time: quota.isPremium, plan_type_at_time: quota.planType,
+      source_service: dto.source_service, source_type: dto.source_type, source_id: dto.source_id, evaluation_type: 'WRITING', input_data: task,
+      output_data: validCache, model_id: cached.model, is_cached: true, status: AiEvaluationStatus.COMPLETED });
+    const completion = await this.aiEngineService.generateCompletion(prompts.user, prompts.system, undefined, { temperature: 0.2, max_tokens: task.exercise_type === 'SENTENCE_COMPLETION' ? (task.learning_targets?.length ? 2400 : 1800) : (task.learning_targets?.length ? 3600 : 2800) });
+    let output: ReturnType<typeof validatedWritingResult> | null = null;
+    if (completion.success && completion.json) { try { output = validatedWritingResult(completion.json, task); } catch { /* The caller receives FAILED, never a fabricated zero score. */ } }
+    const error = output ? undefined : 'Chưa nhận được kết quả Writing hợp lệ; vui lòng thử lại. Bài chưa được tính điểm.';
+    const result = await this.evaluationModel.create({ user_id: userId, is_premium_at_time: quota.isPremium, plan_type_at_time: quota.planType,
+      source_service: dto.source_service, source_type: dto.source_type, source_id: dto.source_id, evaluation_type: 'WRITING', input_data: task,
+      output_data: output || {}, model_id: completion.model, tokens_used: completion.tokens_used, input_tokens: completion.input_tokens,
+      output_tokens: completion.output_tokens, cost_usd: completion.cost_usd, processing_time_ms: completion.processing_time_ms,
+      status: output ? AiEvaluationStatus.COMPLETED : AiEvaluationStatus.FAILED, error_message: error });
+    await this.usageLogModel.create({ user_id: userId, request_id: `eval_${uuidv4()}`, service_type: dto.source_service,
+      is_premium_at_time: quota.isPremium, plan_type_at_time: quota.planType, model_id: completion.model,
+      request_prompt: prompts.user, response_text: completion.text, request_tokens: completion.input_tokens,
+      response_tokens: completion.output_tokens, cost_usd: completion.cost_usd, cost_vnd: completion.cost_usd * 25400,
+      processing_time_ms: completion.processing_time_ms, status: output ? 'SUCCESS' : 'FAILED' });
+    if (output) await this.aiCacheService.setCachedResponse(AiCacheType.EVALUATION, cacheRequest, { output, model: completion.model }, 86400);
+    return result;
   }
 
   async getMyEvaluations(userId: string, limit: number = 10, page: number = 1) {
@@ -347,6 +667,102 @@ Trả về định dạng JSON thuần túy (không bọc trong markdown code bl
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
 
     return completion.json;
+  }
+
+  async diagnoseUserWeaknesses(dto: DiagnoseWeaknessesDto, userId: string) {
+    const { weaknesses, blind_spots_count = 0 } = dto;
+    if (!weaknesses || weaknesses.length === 0) {
+      return {
+        status_badge: '🟢 Kiểm soát tốt',
+        headline: 'Chưa phát hiện điểm yếu nghiêm trọng nào trong các lần làm bài gần đây.',
+        total_critical_count: 0,
+        other_mistakes_count: 0,
+        diagnosed_weaknesses: [],
+        next_morning_plan: [
+          {
+            step: 1,
+            duration: '5 phút',
+            title: 'Duy trì phản xạ từ vựng',
+            action_text: 'Vào ôn 10 thẻ từ vựng SRS',
+            action_url: '/vocabulary/notebook',
+          },
+          {
+            step: 2,
+            duration: '10 phút',
+            title: 'Luyện 1 bài đọc hoặc nghe mới',
+            action_text: 'Chọn bài đọc ngẫu nhiên',
+            action_url: '/reading',
+          },
+        ],
+      };
+    }
+
+    const systemPrompt = `Bạn là Chuyên gia Khảo thí và Cố vấn Sư phạm AI hàng đầu của nền tảng LingoSphere.
+Nhiệm vụ của bạn là CHẨN ĐOÁN CHUYÊN SÂU & CÁ NHÂN HÓA các điểm yếu cốt lõi của học viên dựa trên các câu hỏi và lỗi sai thực tế họ đã mắc phải qua các kỹ năng (Grammar, Listening, Reading, Writing, Speaking).
+
+Với MỖI ĐIỂM YẾU trong danh sách, bạn PHẢI phân tích kỹ mẫu câu sai thực tế (sample_mistakes) để suy luận:
+1. "root_cause": Nguyên nhân cốt lõi cá nhân hóa - học viên nhầm lẫn cấu trúc/thì nào, hiểu sai nghĩa từ vựng trong ngữ cảnh nào, hoặc bị phản xạ dịch word-by-word ra sao. Hãy viết súc tích, mang tính giáo dục cao (khoảng 1-2 câu).
+2. "exam_trap": Bẫy đề thi cần đề phòng trong các bài thi TOEIC/IELTS (ví dụ: bẫy từ hạn định, đảo ngữ, đại từ quan hệ rút gọn, các từ đồng âm/gần nghĩa, v.v.).
+3. "context_hint": Bối cảnh đề thi hoặc ngữ cảnh giao tiếp thực tế hay gặp điểm yếu này (ví dụ: "Part 5 (Thư tín thương mại)", "Part 7 (Email đàm phán)", "Part 3 (Hội thoại công sở)").
+4. "next_morning_step": Hành động cụ thể 3-5 phút học viên nên làm sáng mai để khắc phục dứt điểm.
+
+Đồng thời, bạn tổng hợp một "ai_daily_summary" gồm:
+- "status_badge": Nhãn trạng thái (ví dụ: "🔴 Cần can thiệp gấp", "🟡 Cần củng cố trọng tâm", "🟢 Tiến bộ đều").
+- "headline": Nhận định tổng quan sắc bén về tình trạng học tập hiện tại.
+- "next_morning_plan": Kế hoạch hành động 2-3 bước nhỏ (tổng thời gian 10-15 phút) vào sáng mai cho học viên. Mỗi bước gồm: step (số), duration (phút), title (tiêu đề ngắn), action_text (hành động cụ thể), action_url (đường dẫn tương ứng: /grammar, /reading, /listening, /vocabulary/notebook, /practice/mistakes).
+
+Định dạng trả về JSON THUẦN TÚY (không bọc trong markdown code block, không thêm văn bản ngoài JSON):
+{
+  "status_badge": "🔴 Cần củng cố trọng tâm",
+  "headline": "...",
+  "diagnosed_weaknesses": [
+    {
+      "topic_name": "Tên chủ đề",
+      "skill": "grammar | reading | listening | writing | speaking",
+      "root_cause": "...",
+      "exam_trap": "...",
+      "context_hint": "...",
+      "next_morning_step": "..."
+    }
+  ],
+  "next_morning_plan": [
+    {
+      "step": 1,
+      "duration": "4 phút",
+      "title": "...",
+      "action_text": "...",
+      "action_url": "/grammar"
+    }
+  ]
+}`;
+
+    const userPrompt = `Hãy chẩn đoán chi tiết các điểm yếu sau của học viên (User ID: ${userId}, Blind spots: ${blind_spots_count}):
+${JSON.stringify(weaknesses, null, 2)}`;
+
+    try {
+      const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
+      if (completion && completion.json) {
+        return completion.json;
+      }
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : String(err);
+      // Fallback nếu AI lỗi
+      return {
+        status_badge: '🟡 Cần củng cố',
+        headline: `Phát hiện ${weaknesses.length} điểm yếu cần ưu tiên cải thiện trong các bài làm gần đây.`,
+        error: errMsg,
+        diagnosed_weaknesses: [],
+        next_morning_plan: [
+          {
+            step: 1,
+            duration: '5 phút',
+            title: 'Ôn tập câu sai',
+            action_text: 'Vào sổ tay làm lại các câu chưa chính xác',
+            action_url: '/practice/mistakes',
+          },
+        ],
+      };
+    }
   }
 }
 

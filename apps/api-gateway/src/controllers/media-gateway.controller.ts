@@ -38,6 +38,12 @@ export class MediaGatewayController {
     this.r2Context = createR2Client(this.configService);
   }
 
+  @Roles(UserRole.ADMIN)
+  @Get('admin/library')
+  library(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('media', 'GET', `/media/admin/library?${new URLSearchParams(query)}`, undefined, headers);
+  }
+
   @Public()
   @Get('stream/*')
   async streamMedia(

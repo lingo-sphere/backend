@@ -30,6 +30,7 @@ import { GrammarKnowledge, GrammarKnowledgeSchema } from '../taxonomy/schemas/gr
 import { PracticeContext, PracticeContextSchema } from '../taxonomy/schemas/practice-context.schema';
 import { MistakeService } from './services/mistake.service';
 import { CoreModule } from '../core/core.module';
+import { OutboxModule } from '@libs/common/src';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { CoreModule } from '../core/core.module';
       { name: PracticeContext.name, schema: PracticeContextSchema },
     ]),
     forwardRef(() => CoreModule),
+    OutboxModule,
   ],
   providers: [MistakeService],
   exports: [MistakeService],

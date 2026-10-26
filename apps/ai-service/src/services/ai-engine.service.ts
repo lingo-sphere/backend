@@ -34,6 +34,14 @@ export interface ChatMessagePayload {
   content: string;
 }
 
+export interface GeminiPart {
+  text?: string;
+  inlineData?: {
+    mimeType: string;
+    data: string;
+  };
+}
+
 export interface GeminiCandidate {
   content?: {
     parts?: Array<{ text?: string }>;
@@ -282,6 +290,79 @@ export class AiEngineService implements OnModuleInit {
 
     const fallbackModel = currentProvider === 'groq' ? this.groqModel : this.geminiModel;
     return this.buildFailureResult(fallbackModel, inputTokens, startTime, 'Toàn bộ Cloud AI Chat Providers (Groq, Gemini) đều không phản hồi');
+  }
+
+  async generateMultimodalCompletion<T = Record<string, unknown>>(
+    parts: GeminiPart[],
+    systemPrompt?: string,
+    options?: AiExecutionOptions,
+  ): Promise<AiCompletionResult<T>> {
+    const startTime = Date.now();
+    let inputTokens = 0;
+    if (systemPrompt) inputTokens += this.estimateTokens(systemPrompt);
+    for (const part of parts) {
+      if (part.text) inputTokens += this.estimateTokens(part.text);
+      if (part.inlineData) {
+        inputTokens += Math.max(100, Math.round(part.inlineData.data.length / 100));
+      }
+    }
+
+    if (this.geminiApiKey) {
+      const geminiText = await this.executeGeminiMultimodal(parts, systemPrompt, options);
+      if (geminiText) {
+        return this.buildCompletionResult<T>(geminiText, `gemini-multimodal (${this.geminiModel})`, inputTokens, startTime);
+      }
+    }
+
+    return this.buildFailureResult<T>(
+      this.geminiModel,
+      inputTokens,
+      startTime,
+      'Gemini Multimodal API không phản hồi hoặc gặp lỗi xử lý âm thanh',
+    );
+  }
+
+  private async executeGeminiMultimodal(
+    parts: GeminiPart[],
+    systemPrompt?: string,
+    options?: AiExecutionOptions,
+  ): Promise<string | null> {
+    try {
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${this.geminiModel}:generateContent?key=${this.geminiApiKey}`;
+      const payload: Record<string, unknown> = {
+        contents: [{ parts }],
+        generationConfig: {
+          temperature: options?.temperature ?? 0.3,
+          maxOutputTokens: options?.max_tokens ?? 2500,
+          responseMimeType: 'application/json',
+        },
+      };
+
+      if (systemPrompt) {
+        payload.systemInstruction = {
+          parts: [{ text: systemPrompt }],
+        };
+      }
+
+      const response = await fetch(geminiUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      if (!response.ok) {
+        const errText = await response.text();
+        this.logger.warn(`Google Gemini Multimodal API returned status ${response.status}: ${errText}`);
+        return null;
+      }
+
+      const geminiData = (await response.json()) as GeminiGenerateResponse;
+      return geminiData.candidates?.[0]?.content?.parts?.[0]?.text ? geminiData.candidates[0].content.parts[0].text : null;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Unknown error';
+      this.logger.warn(`Google Gemini Multimodal API failed: ${msg}`);
+      return null;
+    }
   }
 
   private async executeGemini(fullPrompt: string, options?: AiExecutionOptions): Promise<string | null> {

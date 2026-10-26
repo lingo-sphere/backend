@@ -115,18 +115,37 @@ export class UserServiceService implements OnModuleInit {
         if (xp && xp > 0) {
           let sourceType = XpSourceType.PRACTICE_COMPLETE;
           if (event === 'LESSON_COMPLETED') sourceType = XpSourceType.LESSON_COMPLETE;
+          else if (event === 'MODULE_COMPLETED') sourceType = XpSourceType.MODULE_COMPLETE;
+          else if (event === 'COURSE_COMPLETED') sourceType = XpSourceType.COURSE_COMPLETE;
+          else if (event === 'CHALLENGE_TEST_PASSED' || event === 'POST_MINI_TEST_COMPLETED') sourceType = XpSourceType.CHALLENGE_PASSED;
           else if (event === 'TOEIC_ATTEMPT_SUBMITTED') sourceType = XpSourceType.EXAM_PASS;
 
           const sourceId = data.session_id ? data.session_id : (data.exercise_id ? data.exercise_id : (data.lesson_id ? data.lesson_id : ''));
           await this.gamificationService.addXp(userId, xp, sourceType, sourceId, `Hoàn thành ${event}`);
         }
 
-        await this.gamificationService.updateStreak(userId);
+        const streakResult = await this.gamificationService.updateStreak(userId);
+        if (streakResult && streakResult.streakUpdated) {
+          try {
+            await this.outboxService.createEvent('notification_queue', 'STREAK_UPDATED', {
+              event: 'STREAK_UPDATED',
+              user_id: userId,
+              streak_days: streakResult.current_streak,
+              is_new_record: streakResult.is_new_record,
+              streak_freezes_left: streakResult.gamification?.streak_freezes_left,
+              timestamp: new Date().toISOString(),
+            });
+            this.logger.log(`🔥 [Streak] Đã gửi thông báo cập nhật chuỗi Streak ${streakResult.current_streak} ngày cho User: ${userId}`);
+          } catch (notifErr: any) {
+            this.logger.warn(`Không thể gửi notification STREAK_UPDATED: ${notifErr?.message}`);
+          }
+        }
+
         const minutes = data.duration_seconds ? Math.max(1, Math.round(data.duration_seconds / 60)) : 1;
         await this.gamificationService.recordDailyActivity(userId, {
           xpEarned: xp,
           minutesSpent: minutes,
-          practicesCompleted: event.includes('PRACTICE') || event.includes('LISTENING') || event.includes('SPEAKING') || event.includes('WRITING') ? 1 : 0,
+          practicesCompleted: event.includes('PRACTICE') || event.includes('LISTENING') || event.includes('SPEAKING') || event.includes('WRITING') || event.includes('READING') || event.includes('GRAMMAR') || event.includes('PRONUNCIATION') || event.includes('SRS') ? 1 : 0,
           lessonsCompleted: event === 'LESSON_COMPLETED' ? 1 : 0,
           examsCompleted: event === 'TOEIC_ATTEMPT_SUBMITTED' ? 1 : 0,
           vocabReviewed: (data as any).vocab_reviewed || 0,

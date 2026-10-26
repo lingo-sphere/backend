@@ -82,7 +82,10 @@ export class PracticeSession {
   exercise_ids: string[]; // Danh sách exercise IDs (ListeningExercise, ReadingPassage, etc.)
 
   @Prop({ type: [String], default: [] })
-  question_ids: string[]; // Danh sách câu hỏi (PracticeItem IDs)
+  question_ids: string[];
+
+  @Prop({ type: Object, default: {} })
+  answers: Record<string, string>; // Danh sách câu hỏi (PracticeItem IDs)
 
   @Prop({ default: 0 })
   total_questions: number; // Tổng số câu hỏi

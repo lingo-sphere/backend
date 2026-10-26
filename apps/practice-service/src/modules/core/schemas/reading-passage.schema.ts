@@ -37,6 +37,8 @@ export type ReadingPassageModel = SoftDeleteModel<ReadingPassageDocument>;
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class ReadingPassage {
+  @Prop({ default: 0 })
+  revision: number;
   // ==========================================================================
   // EN: Basic info / VI: Thông tin cơ bản
   // ==========================================================================
@@ -46,7 +48,7 @@ export class ReadingPassage {
   @Prop({ required: false })
   title_vi?: string; // Tiêu đề tiếng Việt
 
-  @Prop({ required: true })
+  @Prop({ default: '' })
   content: string; // Nội dung bài đọc
 
   @Prop({ required: false })

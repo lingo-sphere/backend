@@ -1,7 +1,7 @@
 // Service quản lý bài tập luyện nói và chấm điểm AI.
 
 
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Inject, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
 import { OutboxService, ValidateObjectId, normalizeToRelativePath } from '@libs/common/src';
@@ -13,6 +13,9 @@ import { CreateSpeakingExerciseDto, SubmitSpeakingAttemptDto } from '../dto/spea
 import { UserPracticeProfileService } from './user-practice-profile.service';
 import { UserSpeakingProfileService } from './user-speaking-profile.service';
 import { v4 as uuidv4 } from 'uuid';
+import { SpeakingAdminService } from './speaking-admin.service';
+import { SaveSpeakingAdminDto } from '../dto/speaking-admin.dto';
+import { SrsService } from '../../srs/services/srs.service';
 
 @Injectable()
 export class SpeakingPracticeService {
@@ -27,34 +30,14 @@ export class SpeakingPracticeService {
     private readonly speakingProfileService: UserSpeakingProfileService,
     private readonly configService: ConfigService,
     private readonly discoveryClientService: DiscoveryClientService,
+    private readonly speakingAdminService: SpeakingAdminService,
+    @Inject(forwardRef(() => SrsService))
+    private readonly srsService: SrsService,
   ) { }
 
   async createSpeakingExercise(dto: CreateSpeakingExerciseDto, creatorId?: string) {
-    const { title, title_vi, description, description_vi, exercise_type, context_id, context_path,
-      prompt_text_en, prompt_text_vi, prompt_media_id, reference_media_id, source_text, source_text_vi,
-      dialogue_scenario, tiered_time_limits,
-      target_lexical_item_ids, target_phonetics_knowledge_ids, target_grammar_knowledge_ids,
-      expected_keywords, expected_structure, rubric, max_score, preparation_time_seconds,
-      response_time_seconds, difficulty_level, cefr_level, estimated_minutes } = dto;
-
-    return this.speakingModel.create({
-      title, title_vi, description, description_vi, exercise_type, context_id,
-      context_path: context_path || [], prompt_text_en, prompt_text_vi, prompt_media_id,
-      reference_media_id, source_text, source_text_vi,
-      dialogue_scenario: dialogue_scenario || null,
-      tiered_time_limits: tiered_time_limits || null,
-      target_lexical_item_ids: target_lexical_item_ids || [],
-      target_phonetics_knowledge_ids: target_phonetics_knowledge_ids || [],
-      target_grammar_knowledge_ids: target_grammar_knowledge_ids || [],
-      expected_keywords: expected_keywords || [], expected_structure: expected_structure || [],
-      rubric: rubric || {}, max_score: max_score || 5,
-      preparation_time_seconds: preparation_time_seconds || 30,
-      response_time_seconds: response_time_seconds || 45,
-      difficulty_level: difficulty_level || 'MEDIUM',
-      cefr_level: cefr_level || 'B1',
-      estimated_minutes,
-      creator_id: creatorId, status: 'PUBLISHED',
-    });
+    const { context_path: _path, creator_id: _creator, ...content } = dto;
+    return this.speakingAdminService.save(null, { ...content, status: 'PUBLISHED' } as SaveSpeakingAdminDto, creatorId);
   }
 
   async getAllSpeakingExercises(exerciseType?: string, contextId?: string, cefrLevel?: string, difficultyLevel?: string) {
@@ -68,7 +51,7 @@ export class SpeakingPracticeService {
 
   @ValidateObjectId()
   async getSpeakingExerciseById(id: string) {
-    const exercise = await this.speakingModel.findById(id).exec();
+    const exercise = await this.speakingModel.findOne({ _id: id, status: 'PUBLISHED' }).exec();
     if (!exercise) throw new NotFoundException(`Không tìm thấy bài nói ${id}`);
     return exercise;
   }
@@ -271,11 +254,16 @@ export class SpeakingPracticeService {
               task_prompt: exercise.prompt_text_en || exercise.source_text || exercise.title,
               student_submission: finalTranscript || '[Bản ghi âm không có lời]',
               audio_transcription: finalTranscript,
+              audio_data: audioBuffer ? audioBuffer.toString('base64') : (audio_data || undefined),
+              mime_type: (dto as any).mime_type || 'audio/wav',
+              dialogue_turns_audio: dialogue_turns_results || [],
               exercise_type: exercise.exercise_type,
               cefr_level: exercise.cefr_level || 'B1',
               difficulty_level: difficulty_chosen || exercise.difficulty_level || 'MEDIUM',
               target_keywords: exercise.expected_keywords || [],
               target_grammar: exercise.expected_structure || [],
+              expected_structure: exercise.expected_structure || [],
+              context_id: exercise.context_id,
               duration_seconds: duration,
               words_per_minute: calculatedWpm,
             },
@@ -336,10 +324,13 @@ export class SpeakingPracticeService {
         score: pronunciationScore,
         word_accuracy_rate: Math.min(100, Math.round(pronunciationScore * 1.05)),
         phoneme_accuracy_rate: pronunciationScore,
-        phoneme_errors: [], // Cắt bỏ hallucination: Không lưu lỗi âm vị từ text
-        stress_errors: [],
+        phoneme_errors: Array.isArray(aiOutput?.phoneme_errors) ? aiOutput.phoneme_errors : [],
+        stress_errors: Array.isArray(aiOutput?.stress_errors) ? aiOutput.stress_errors : [],
         mispronounced_words: Array.isArray(aiOutput?.mispronounced_words) ? aiOutput.mispronounced_words : [],
       },
+      context_evaluation: aiOutput?.context_evaluation || undefined,
+      grammar_target_evaluation: aiOutput?.grammar_target_evaluation || undefined,
+      turn_evaluations: Array.isArray(aiOutput?.turn_evaluations) ? aiOutput.turn_evaluations : [],
       fluency_analysis: {
         score: fluencyScore,
         words_per_minute: calculatedWpm || 110,
@@ -505,6 +496,26 @@ export class SpeakingPracticeService {
       overall_score: overallScore,
       duration_seconds: duration,
     });
+
+    
+    // 9.5 Lập lịch ôn tập ngắt quãng SRS SM-2 cho kỹ năng Luyện nói
+    try {
+      await this.srsService.recordSpeakingReview(
+        userId,
+        exercise._id.toString(),
+        overallScore,
+        exercise.context_id,
+        {
+          domain: 'SPEAKING',
+          content_type: 'SPEAKING',
+          context_id: exercise.context_id,
+          exercise_type: exercise.exercise_type,
+          cefr_level: exercise.cefr_level,
+        },
+      );
+    } catch (srsErr) {
+      this.logger.warn(`Failed to record speaking review in SRS: ${srsErr}`);
+    }
 
     // Tăng tổng số lượt làm bài
     await this.speakingModel.findByIdAndUpdate(exercise._id, { $inc: { total_attempts: 1 } });
@@ -911,4 +922,222 @@ export class SpeakingPracticeService {
 
     return { calibratedScore: Math.round(score), feedbackNotes: notes };
   }
+
+  /**
+   * Lấy danh sách bài nói cần ôn tập theo SRS SM-2 và tổng hợp kho lỗi sai phát âm, âm vị, ngữ pháp
+   */
+  async getSpeakingMistakesAndRemedials(userId: string) {
+    const now = new Date();
+
+    // 1. Lấy tất cả SRS items của kỹ năng Speaking
+    const srsItems = await this.srsService.getSpeakingSrsItems(userId);
+    const exerciseIds = srsItems.map((s) => s.content_id).filter(Boolean);
+
+    // Lấy thông tin bài tập nói liên quan
+    const exercises = exerciseIds.length > 0
+      ? await this.speakingModel.find({ _id: { $in: exerciseIds } }).lean()
+      : [];
+    const exerciseMap = new Map<string, SpeakingExercise>(exercises.map((e): [string, SpeakingExercise] => [e._id.toString(), e]));
+
+    // Lấy attempt mới nhất cho từng bài tập nói
+    const recentAttempts = await this.speakingAttemptModel
+      .find({ user_id: userId })
+      .sort({ completed_at: -1 })
+      .limit(50)
+      .lean();
+
+    const latestAttemptByExercise = new Map<string, any>();
+    for (const att of recentAttempts) {
+      if (!latestAttemptByExercise.has(att.exercise_id)) {
+        latestAttemptByExercise.set(att.exercise_id, att);
+      }
+    }
+
+    // Phân loại SRS: Đến hạn (due) và Đang theo dõi (all)
+    const dueExercises: any[] = [];
+    const allScheduledExercises: any[] = [];
+
+    for (const item of srsItems) {
+      const ex = exerciseMap.get(item.content_id);
+      if (!ex) continue;
+      const latestAttempt = latestAttemptByExercise.get(item.content_id);
+      const isDue = item.due_at && new Date(item.due_at) <= now && item.status === 'PENDING';
+
+      const enrichedItem = {
+        srs_id: item._id,
+        exercise_id: item.content_id,
+        title: ex.title,
+        exercise_type: ex.exercise_type,
+        difficulty_level: ex.difficulty_level || 'MEDIUM',
+        cefr_level: ex.cefr_level || 'B1',
+        prompt_text_en: ex.prompt_text_en || ex.source_text || '',
+        image_url: (ex as any)?.image_url,
+        due_at: item.due_at,
+        due_type: item.due_type,
+        interval_days: item.interval_days,
+        repetitions: item.repetitions,
+        last_score: latestAttempt?.overall_score ?? null,
+        last_pronunciation_score: latestAttempt?.pronunciation_score ?? null,
+        last_practiced_at: latestAttempt?.completed_at ?? item.completed_at ?? null,
+        is_due: isDue,
+      };
+
+      allScheduledExercises.push(enrichedItem);
+      if (isDue) {
+        dueExercises.push(enrichedItem);
+      }
+    }
+
+    // 2. Lấy danh sách phân tích AI gần nhất để trích xuất từ sai âm, lỗi ngữ pháp
+    const recentAnalyses = await this.speakingAnalysisModel
+      .find({ user_id: userId })
+      .sort({ created_at: -1 })
+      .limit(30)
+      .lean();
+
+    // 2a. Trích xuất Mispronounced Words (Tổng hợp tần suất và chi tiết)
+    const wordMap = new Map<string, {
+      word: string;
+      phonetic_expected?: string;
+      phonetic_actual?: string;
+      error_type?: string;
+      count: number;
+      last_exercise_id?: string;
+      last_exercise_title?: string;
+      last_occurred_at: Date;
+    }>();
+
+    for (const analysis of recentAnalyses) {
+      const words = analysis.pronunciation_analysis?.mispronounced_words || [];
+      const ex = exerciseMap.get(analysis.exercise_id);
+      for (const w of words) {
+        const rawWord = (typeof w === 'string' ? w : (w as any)?.word || '').trim().toLowerCase();
+        if (!rawWord || rawWord.length < 2) continue;
+        const existing = wordMap.get(rawWord);
+        const phoneticExpected = typeof w === 'object' ? (w as any).phonetic_expected || (w as any).ipa_standard || '' : '';
+        const phoneticActual = typeof w === 'object' ? (w as any).phonetic_actual || (w as any).ipa_user || '' : '';
+        const errorType = typeof w === 'object' ? (w as any).error_type || 'PRONUNCIATION' : 'PRONUNCIATION';
+
+        if (existing) {
+          existing.count += 1;
+          if (phoneticExpected && !existing.phonetic_expected) existing.phonetic_expected = phoneticExpected;
+          if (phoneticActual && !existing.phonetic_actual) existing.phonetic_actual = phoneticActual;
+        } else {
+          wordMap.set(rawWord, {
+            word: rawWord,
+            phonetic_expected: phoneticExpected,
+            phonetic_actual: phoneticActual,
+            error_type: errorType,
+            count: 1,
+            last_exercise_id: analysis.exercise_id,
+            last_exercise_title: ex?.title,
+            last_occurred_at: (analysis as any).created_at || now,
+          });
+        }
+      }
+    }
+
+    const mispronouncedWords = Array.from(wordMap.values()).sort((a, b) => b.count - a.count);
+
+    // 2b. Trích xuất Spoken Grammar Errors
+    const grammarErrors: any[] = [];
+    for (const analysis of recentAnalyses) {
+      const errors = analysis.grammar_analysis?.error_breakdown || [];
+      const ex = exerciseMap.get(analysis.exercise_id);
+      for (const ge of errors) {
+        if (!ge.original_phrase && !ge.corrected_phrase) continue;
+        grammarErrors.push({
+          error_category: ge.error_category || 'GRAMMAR',
+          original_phrase: ge.original_phrase,
+          corrected_phrase: ge.corrected_phrase,
+          rule_violated_vi: ge.rule_violated_vi || 'Cần điều chỉnh ngữ pháp phù hợp hơn trong văn cảnh',
+          exercise_id: analysis.exercise_id,
+          exercise_title: ex?.title,
+          occurred_at: (analysis as any).created_at || now,
+        });
+      }
+    }
+
+    // 3. Lấy hồ sơ UserSpeakingProfile để trích xuất điểm yếu âm vị và ngữ cảnh
+    let phonemeErrors: any[] = [];
+    let contextImprovements: any[] = [];
+    let overallSpeakingScore = 0;
+    let radarSkills: any = null;
+
+    try {
+      const profile = await this.speakingProfileService.getProfileByUserId(userId);
+      if (profile) {
+        overallSpeakingScore = profile.overall_speaking_score || 0;
+        radarSkills = profile.radar_skills;
+
+        // Trích xuất âm vị yếu từ phoneme_skills hoặc chronic_phonemes
+        const phonemeSkills = profile.phoneme_skills || {};
+        for (const [phoneme, skill] of Object.entries<any>(phonemeSkills)) {
+          if (skill.status === 'CRITICAL' || skill.status === 'WEAK' || (skill.mastery_score !== undefined && skill.mastery_score < 60) || skill.speaking_error_count > 0) {
+            phonemeErrors.push({
+              phoneme,
+              mastery_score: skill.mastery_score ?? 50,
+              status: skill.status || 'WEAK',
+              top_substitution: skill.top_substitution || '',
+              speaking_error_count: skill.speaking_error_count || 0,
+              last_practiced_at: skill.last_practiced_at,
+            });
+          }
+        }
+
+        // Bổ sung từ chronic_phonemes nếu có
+        const chronicPhonemes = (profile as any).chronic_phonemes || [];
+        for (const cp of chronicPhonemes) {
+          if (!phonemeErrors.some((pe) => pe.phoneme === cp.expected_phoneme)) {
+            phonemeErrors.push({
+              phoneme: cp.expected_phoneme,
+              mastery_score: 40,
+              status: 'CRITICAL',
+              top_substitution: cp.actual_phoneme,
+              speaking_error_count: cp.frequency || 1,
+              last_practiced_at: cp.last_occurred_at,
+            });
+          }
+        }
+
+        // Ngữ cảnh cần cải thiện (score < 75)
+        const contextStats = profile.context_stats || {};
+        for (const [ctxId, cStat] of Object.entries<any>(contextStats)) {
+          if (cStat.avg_score < 75) {
+            contextImprovements.push({
+              context_id: ctxId,
+              context_name: cStat.context_name || ctxId,
+              attempts: cStat.attempts,
+              avg_score: Math.round(cStat.avg_score),
+              last_practiced_at: cStat.last_practiced_at,
+            });
+          }
+        }
+      }
+    } catch (profErr) {
+      this.logger.warn(`Failed to read user speaking profile for mistakes: ${profErr}`);
+    }
+
+    // Sắp xếp phoneme errors theo điểm yếu nhất
+    phonemeErrors.sort((a, b) => a.mastery_score - b.mastery_score);
+
+    return {
+      summary: {
+        total_due_today: dueExercises.length,
+        total_scheduled: allScheduledExercises.length,
+        total_mispronounced_words: mispronouncedWords.length,
+        total_phoneme_errors: phonemeErrors.length,
+        total_grammar_errors: grammarErrors.length,
+        overall_speaking_score: Math.round(overallSpeakingScore),
+      },
+      due_exercises: dueExercises,
+      all_scheduled_exercises: allScheduledExercises,
+      mispronounced_words: mispronouncedWords,
+      phoneme_errors: phonemeErrors,
+      grammar_errors: grammarErrors.slice(0, 30),
+      context_improvements: contextImprovements,
+      radar_skills: radarSkills,
+    };
+  }
+
 }

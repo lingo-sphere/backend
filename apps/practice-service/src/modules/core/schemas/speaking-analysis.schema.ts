@@ -123,6 +123,32 @@ export interface NaturalnessDeepAnalysis {
 // ============================================================================
 // MAIN SCHEMA
 // ============================================================================
+export interface ContextEvaluationItem {
+  context_id?: string;
+  context_name?: string;
+  appropriateness_score: number;
+  is_appropriate: boolean;
+  feedback_vi: string;
+}
+
+export interface GrammarTargetEvaluationItem {
+  grammar_id?: string;
+  grammar_name?: string;
+  is_applied: boolean;
+  is_correct: boolean;
+  evidence_sentence?: string;
+  score: number;
+  feedback_vi?: string;
+}
+
+export interface TurnEvaluationItem {
+  turn_number: number;
+  user_transcript?: string;
+  pronunciation_score?: number;
+  response_quality_score?: number;
+  feedback?: string;
+}
+
 @Schema({
   collection: 'speaking_analyses',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -189,9 +215,15 @@ export class SpeakingAnalysis {
     actionable_tips: string[];
   };
 
-  // --------------------------------------------------------------------------
-  // AI Metadata (Truy vết model AI)
-  // --------------------------------------------------------------------------
+  @Prop({ type: Object, required: false })
+  context_evaluation?: ContextEvaluationItem;
+
+  @Prop({ type: Array, required: false, default: [] })
+  grammar_target_evaluation?: GrammarTargetEvaluationItem[];
+
+  @Prop({ type: Array, required: false, default: [] })
+  turn_evaluations?: TurnEvaluationItem[];
+
   @Prop({
     type: Object,
     default: {},

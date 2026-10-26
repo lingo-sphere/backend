@@ -10,7 +10,7 @@ import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learn
 import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 import { VocabularyGenerationService } from '@apps/ai-service/src/services/vocabulary-generation.service';
 import { GenerateAiDto } from '@apps/ai-service/src/dto/generate-ai.dto';
-import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto, GenerateTopicQuestionsDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
+import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto, GenerateTopicQuestionsDto, DiagnoseWeaknessesDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
 import { GenerateRecommendationDto, ActionRecommendationDto } from '@apps/ai-service/src/dto/ai-recommendation.dto';
 import { TranslateTextDto } from '@apps/ai-service/src/dto/ai-translation.dto';
 import { CreateChatSessionDto, SendChatMessageDto } from '@apps/ai-service/src/dto/ai-chat.dto';
@@ -91,6 +91,11 @@ export class AiServiceController {
   @Post('evaluations/explain-test-errors/:userId')
   async explainTestErrors(@Param('userId') userId: string, @Body() dto: ExplainTestErrorsDto) {
     return this.evaluationService.explainTestErrors(dto, userId);
+  }
+
+  @Post('evaluations/diagnose-weaknesses/:userId')
+  async diagnoseWeaknesses(@Param('userId') userId: string, @Body() dto: DiagnoseWeaknessesDto) {
+    return this.evaluationService.diagnoseUserWeaknesses(dto, userId);
   }
 
   @Get('writing/daily-prompt')

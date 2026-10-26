@@ -27,6 +27,18 @@ export interface GrammarExample {
   explanation?: string;
 }
 
+export interface GrammarFormulaDetail {
+  form_type: 'AFFIRMATIVE' | 'NEGATIVE' | 'INTERROGATIVE' | 'WH_QUESTION' | 'SPECIAL';
+  form_label: string;
+  pattern: string;
+  explanation?: string;
+  examples: Array<{
+    sentence_en: string;
+    sentence_vi: string;
+    highlight?: string;
+  }>;
+}
+
 @Schema({
   collection: 'grammar_points',
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
@@ -63,6 +75,12 @@ export class GrammarPoint {
   structure_form?: string;
 
   @Prop({ required: false })
+  image_url?: string;
+
+  @Prop({ type: [Object], default: [] })
+  formula_details: GrammarFormulaDetail[];
+
+  @Prop({ required: false })
   usage_notes?: string;
 
   @Prop({ required: false })
@@ -91,6 +109,12 @@ export class GrammarPoint {
 
   @Prop({ required: false })
   deletedAt?: Date;
+
+  @Prop({ required: false })
+  created_at?: Date;
+
+  @Prop({ required: false })
+  updated_at?: Date;
 }
 
 export const GrammarPointSchema = SchemaFactory.createForClass(GrammarPoint);

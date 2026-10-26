@@ -9,6 +9,8 @@ export enum SrsContentType {
   IPA = 'IPA',
   QUESTION = 'QUESTION',
   MISTAKE = 'MISTAKE',
+  SPEAKING = 'SPEAKING',
+  WRITING = 'WRITING',
 }
 
 export enum SrsDueType {

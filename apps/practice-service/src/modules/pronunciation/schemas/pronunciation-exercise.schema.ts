@@ -57,6 +57,8 @@ export interface PronunciationRubric {
 
 @Schema({ collection: 'pronunciation_exercises', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class PronunciationExercise {
+  @Prop({ default: 0 })
+  revision: number;
   // ==========================================================================
   // EN: Basic info / VI: Thông tin cơ bản
   // ==========================================================================

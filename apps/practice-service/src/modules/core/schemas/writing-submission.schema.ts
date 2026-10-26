@@ -26,6 +26,18 @@ export interface WritingClassificationSnapshot {
   timestamps: { createdAt: 'created_at', updatedAt: false },
 })
 export class WritingSubmission {
+  @Prop() review_session_id?: string;
+  @Prop() writing_srs_version?: number;
+  @Prop({ type: [Object], default: [] }) writing_srs_summary: Record<string, any>[];
+  @Prop({ type: Object }) writing_source?: Record<string, any>;
+  @Prop() request_id?: string;
+  @Prop({ enum: ['PRACTICAL', 'TOEIC'] }) grading_standard?: string;
+  @Prop() raw_score?: number;
+  @Prop() max_score?: number;
+  @Prop() grading_version?: string;
+  @Prop() evaluation_id?: string;
+  @Prop() grading_model?: string;
+
   // Core
   @Prop({ required: true, index: true })
   user_id: string;
@@ -137,3 +149,8 @@ WritingSubmissionSchema.index({ user_id: 1, exercise_id: 1 });
 WritingSubmissionSchema.index({ user_id: 1, context_id: 1 });
 WritingSubmissionSchema.index({ user_id: 1, exercise_type: 1 });
 WritingSubmissionSchema.index({ classification_snapshot: 1 });
+
+WritingSubmissionSchema.index({ user_id: 1, request_id: 1 }, { unique: true, partialFilterExpression: { request_id: { $type: 'string' } } });
+
+WritingSubmissionSchema.index({ user_id: 1, review_session_id: 1 }, { unique: true, partialFilterExpression: { review_session_id: { $type: 'string' } } });
+WritingSubmissionSchema.index({ user_id: 1, writing_srs_version: 1, created_at: 1 });

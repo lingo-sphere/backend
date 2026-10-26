@@ -1,3 +1,4 @@
+import { validationException } from '@libs/common/src/utils/validation-error.util';
 /**
  * @file main.ts
  * @description Điểm khởi động dịch vụ practice-service
@@ -21,6 +22,7 @@ async function bootstrap() {
   app.use(urlencoded({ limit: '50mb', extended: true }));
   app.useGlobalPipes(
     new ValidationPipe({
+      exceptionFactory: validationException,
       whitelist: true,
       transform: true,
       forbidNonWhitelisted: false,

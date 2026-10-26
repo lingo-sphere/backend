@@ -1,27 +1,20 @@
+import { WritingSrsService } from './writing-srs.service';
+import { WritingTask, validatedWritingResult, validateWritingTask } from '@libs/common/src/utils/writing-grading.util';
 /**
  * @file writing-practice.service.ts
  * @description Service quản lý bài tập luyện viết
  */
 
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { WritingAdminService } from './writing-admin.service';
+import { SaveWritingAdminDto } from '../dto/writing-admin.dto';
+import { Injectable, Logger, NotFoundException, ServiceUnavailableException, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService, ValidateObjectId } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { WritingExercise, WritingExerciseModel } from '../schemas/writing-exercise.schema';
 import { WritingSubmission, WritingSubmissionModel } from '../schemas/writing-submission.schema';
-import { WritingAiEvaluation, WritingAiEvaluationModel } from '../schemas/writing-ai-evaluation.schema';
 import { CreateWritingExerciseDto, SubmitWritingSubmissionDto } from '../dto/writing-exercise.dto';
 import { UserPracticeProfileService } from './user-practice-profile.service';
-
-export interface AiWritingEvaluationPayload {
-  overall_score?: number;
-  detailed_feedback?: string;
-  strengths?: string[];
-  weaknesses?: string[];
-  grammar_errors?: Array<{ type?: string; original?: string; correction?: string; explanation?: string }>;
-  vocabulary_suggestions?: string[];
-  improvement_tips?: string[];
-}
 
 @Injectable()
 export class WritingPracticeService {
@@ -30,29 +23,16 @@ export class WritingPracticeService {
   constructor(
     @InjectModel(WritingExercise.name) private readonly exerciseModel: WritingExerciseModel,
     @InjectModel(WritingSubmission.name) private readonly submissionModel: WritingSubmissionModel,
-    @InjectModel(WritingAiEvaluation.name) private readonly evaluationModel: WritingAiEvaluationModel,
     private readonly outboxService: OutboxService,
     private readonly discoveryClientService: DiscoveryClientService,
     private readonly profileService: UserPracticeProfileService,
+    private readonly adminService: WritingAdminService,
+    private readonly writingSrs: WritingSrsService,
   ) { }
 
   async createWritingExercise(dto: CreateWritingExerciseDto, creatorId?: string) {
-    const { title, title_vi, description, description_vi, exercise_type, context_id, context_path,
-      grammar_knowledge_id, instruction_en, instruction_vi, prompt_text, prompt_text_vi, prompt_image_id,
-      source_text, source_text_vi, word_pool, word_pool_instruction, reference_answer, alternative_answers,
-      keywords, target_grammar_structures, rubric, min_words, max_words, difficulty_level, cefr_level } = dto;
-
-    return this.exerciseModel.create({
-      title, title_vi, description, description_vi, exercise_type, context_id,
-      context_path: context_path || [], grammar_knowledge_id, instruction_en, instruction_vi,
-      prompt_text, prompt_text_vi, prompt_image_id, source_text, source_text_vi,
-      word_pool: word_pool || [], word_pool_instruction, reference_answer,
-      alternative_answers: alternative_answers || [], keywords: keywords || [],
-      target_grammar_structures: target_grammar_structures || [],
-      rubric: rubric || {}, min_words: min_words || 0, max_words: max_words || 0,
-      difficulty_level: difficulty_level || 'MEDIUM', cefr_level: cefr_level || 'B1',
-      creator_id: creatorId, status: 'PUBLISHED',
-    });
+    const { context_path, creator_id, ...payload } = dto;
+    return this.adminService.save(null, { ...payload, exercise_type: dto.exercise_type || 'SENTENCE_COMPLETION', status: 'DRAFT' } as SaveWritingAdminDto, creatorId);
   }
 
   async getAllWritingExercises(writingLevel?: string, exerciseType?: string, contextId?: string) {
@@ -65,87 +45,91 @@ export class WritingPracticeService {
 
   @ValidateObjectId()
   async getWritingExerciseById(id: string) {
-    const exercise = await this.exerciseModel.findById(id).exec();
+    const exercise = await this.exerciseModel.findOne({ _id: id, status: 'PUBLISHED' }).exec();
     if (!exercise) throw new NotFoundException(`Không tìm thấy bài viết ${id}`);
     return exercise;
   }
 
   async submitWritingSubmission(userId: string, dto: SubmitWritingSubmissionDto) {
     const { exercise_id, session_id, user_content, time_spent_seconds } = dto;
-    const exercise = await this.exerciseModel.findById(exercise_id);
+    if (dto.request_id) {
+      const previous = await this.submissionModel.findOne({ user_id: userId, request_id: dto.request_id });
+      if (previous) { if (String(previous.exercise_id) !== exercise_id || previous.content !== user_content || previous.review_session_id !== dto.review_session_id) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác'); await this.writingSrs.recordSafely(String(previous._id), userId); return this.submissionModel.findById(previous._id); }
+    }
+    for (const id of [exercise_id, dto.parent_submission_id, dto.review_session_id, session_id].filter(Boolean)) if (!/^[a-f\d]{24}$/i.test(id)) throw new BadRequestException('ID bài viết không hợp lệ');
+    const exercise = await this.exerciseModel.findOne({ _id: exercise_id, status: 'PUBLISHED' });
     if (!exercise) throw new NotFoundException('Không tìm thấy bài viết');
 
-    let evaluationResult: any = null;
-    try {
-      this.logger.log(`[WritingPractice] Initiating AI evaluation for exercise ${exercise_id}, user ${userId}`);
-      evaluationResult = await this.discoveryClientService.callService<any>(
-        'ai-service',
-        `/ai/evaluations/evaluate/${userId}`,
-        {
-          method: 'POST',
-          body: {
-            source_service: 'PRACTICE',
-            source_type: 'WRITING_SUBMISSION',  // ✅ Sửa từ WRITING_EXERCISE
-            source_id: exercise_id,
-            evaluation_type: 'WRITING',
-            input_data: {
-              student_submission: user_content,
-              task_prompt: exercise.prompt_text || exercise.title || 'Writing Task',
-              writing_level: exercise.cefr_level || 'B1',
-              exercise_type: exercise.exercise_type || 'TOPIC_WRITING',
-              rubric: exercise.rubric || {},
-            },
-          },
-          timeout: 45000,
-        },
-      );
-    } catch (error) {
-      this.logger.warn(`AI evaluation call failed: ${error}`);
-    }
+    const parent = dto.parent_submission_id ? await this.submissionModel.findOne({ _id: dto.parent_submission_id, user_id: userId, exercise_id, isDeleted: { $ne: true } }) : null;
+    if (dto.parent_submission_id && !parent) throw new BadRequestException('Bản viết gốc không thuộc tài khoản hoặc bài tập này');
+    const learning_targets = await this.writingSrs.learningTargets(userId, exercise, dto.review_session_id);
+    const task: WritingTask = {
+      learning_targets,
+      grading_standard: exercise.grading_standard || 'PRACTICAL', exercise_type: exercise.exercise_type,
+      student_submission: user_content, task_prompt: exercise.prompt_text || exercise.title,
+      writing_level: exercise.cefr_level || 'B1', rubric: exercise.rubric || {}, instruction: exercise.instruction_en || exercise.instruction_vi || '',
+      source_text: exercise.source_text || '', reference_answer: exercise.reference_answer || '', alternative_answers: exercise.alternative_answers || [],
+      keywords: exercise.keywords || [], target_grammar_structures: exercise.target_grammar_structures || [],
+      task_requirements: exercise.task_requirements || [], image_description: exercise.image_description || '',
+      min_words: exercise.min_words || 0, max_words: exercise.max_words || 0, exercise_revision: exercise.revision || 0,
+    };
+    validateWritingTask(task);
+    const evaluationResult = await this.discoveryClientService.callService<{ _id: string; status: string; model_id: string; output_data: unknown }>(
+      'ai-service', `/ai/evaluations/evaluate/${userId}`, { method: 'POST', timeout: 65000,
+        body: { source_service: 'PRACTICE', source_type: 'WRITING_SUBMISSION', source_id: exercise_id, evaluation_type: 'WRITING', input_data: task } }).catch(() => null);
+    if (!evaluationResult || evaluationResult.status !== 'COMPLETED') throw new ServiceUnavailableException('Chưa chấm được bài viết. Nội dung đang giữ trên màn hình; vui lòng thử lại. Bài chưa được tính điểm.');
+    let evalOutput: ReturnType<typeof validatedWritingResult>;
+    try { evalOutput = validatedWritingResult(evaluationResult.output_data, task); }
+    catch { throw new ServiceUnavailableException('Kết quả chấm chưa hợp lệ. Vui lòng thử lại; bài chưa được tính điểm.'); }
+    const overallScore = evalOutput.overall_score;
+    const criteriaScores = evalOutput.criteria_scores;
 
-    const evalOutput = evaluationResult?.output_data || evaluationResult || {};
-    const overallScore = evalOutput?.overall_score ?? 0;
-    const criteriaScores = evalOutput?.criteria_scores || {};
+    const versionNumber = parent ? parent.version_number + 1 : 1;
 
-    // overallScore already calculated from evalOutput
-    const versionNumber = dto.version_number || (dto.parent_submission_id ? 2 : 1);
-
-    const submission = await this.submissionModel.create({
+    let submission;
+    try { submission = await this.submissionModel.create({
+      request_id: dto.request_id,
+      review_session_id: dto.review_session_id,
+      writing_source: { title: exercise.title, cefr_level: exercise.cefr_level, grammar_knowledge_id: exercise.grammar_knowledge_id },
+      classification_snapshot: { exercise_type: exercise.exercise_type, writing_level: exercise.cefr_level, context_id: exercise.context_id, context_path: [], target_grammar_ids: exercise.grammar_knowledge_id ? [exercise.grammar_knowledge_id] : [], cefr_level: exercise.cefr_level },
       user_id: userId,
       exercise_id,
+      grading_standard: evalOutput.grading_standard, raw_score: evalOutput.raw_score, max_score: evalOutput.max_score,
+      grading_version: evalOutput.grading_version, evaluation_id: String(evaluationResult._id), grading_model: evaluationResult.model_id,
+      exercise_type: exercise.exercise_type, context_id: exercise.context_id,
       session_id,
       parent_submission_id: dto.parent_submission_id,
       version_number: versionNumber,
       scaffold_blocks: dto.scaffold_blocks || [],
       content: user_content,
-      ai_evaluation: evalOutput && Object.keys(evalOutput).length > 0 ? { ...evalOutput, evaluated_at: new Date() } : undefined,
+      ai_evaluation: { ...evalOutput, evaluated_at: new Date() },
       overall_score: overallScore,
-      task_achievement_score: criteriaScores?.task_achievement ?? overallScore,
-      grammatical_accuracy_score: criteriaScores?.grammatical_accuracy ?? overallScore,
-      lexical_resource_score: criteriaScores?.lexical_resource ?? overallScore,
-      coherence_score: criteriaScores?.coherence ?? overallScore,
-      naturalness_score: criteriaScores?.naturalness ?? overallScore,
-      register_score: criteriaScores?.register ?? overallScore,
-      time_spent_seconds: time_spent_seconds || 0,
+      task_achievement_score: criteriaScores.task_achievement ?? null,
+      grammatical_accuracy_score: criteriaScores.grammatical_accuracy ?? null,
+      lexical_resource_score: criteriaScores.lexical_resource ?? null,
+      coherence_score: criteriaScores.coherence ?? null,
+      naturalness_score: criteriaScores.naturalness ?? null,
+      register_score: criteriaScores.register ?? null,
+      writing_time_seconds: time_spent_seconds || 0,
       word_count: user_content.trim().split(/\s+/).filter(Boolean).length,
       status: 'COMPLETED',
-      completed_at: new Date(),
-    });
+    }); } catch (error) {
+      if (error?.code === 11000 && dto.review_session_id) { const existingReview = await this.submissionModel.findOne({ user_id: userId, review_session_id: dto.review_session_id }); if (existingReview) { if (existingReview.content !== user_content) throw new ConflictException('Lượt ôn đã nộp nội dung khác'); await this.writingSrs.recordSafely(String(existingReview._id), userId); return this.submissionModel.findById(existingReview._id); } }
+      if (error?.code !== 11000 || !dto.request_id) throw error;
+      const existing = await this.submissionModel.findOne({ user_id: userId, request_id: dto.request_id });
+      if (!existing || existing.content !== user_content || String(existing.exercise_id) !== exercise_id) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
+      await this.writingSrs.recordSafely(String(existing._id), userId);
+      return this.submissionModel.findById(existing._id);
+    }
 
-    try {
-      await this.profileService.updateWritingStats(userId, {
-        grammar_score: criteriaScores?.grammatical_accuracy ?? overallScore,
-        vocabulary_score: criteriaScores?.lexical_resource ?? overallScore,
-        coherence_score: criteriaScores?.coherence ?? overallScore,
-        naturalness_score: criteriaScores?.naturalness ?? overallScore,
-        register_score: criteriaScores?.register ?? overallScore,
-        task_achievement_score: criteriaScores?.task_achievement ?? overallScore,
-        lexical_resource_score: criteriaScores?.lexical_resource ?? overallScore,
-        grammatical_accuracy_score: criteriaScores?.grammatical_accuracy ?? overallScore,
-        overall_score: overallScore,
-      });
-    } catch (profileErr) {
-      this.logger.warn(`Failed to update practice profile writing stats: ${profileErr}`);
+    if (evalOutput.grading_standard === 'PRACTICAL' && Object.values(criteriaScores).every(value => value !== null)) {
+      try {
+        await this.profileService.updateWritingStats(userId, {
+          grammar_score: criteriaScores.grammatical_accuracy!, vocabulary_score: criteriaScores.lexical_resource!, coherence_score: criteriaScores.coherence!,
+          naturalness_score: criteriaScores.naturalness!, register_score: criteriaScores.register!, task_achievement_score: criteriaScores.task_achievement!,
+          lexical_resource_score: criteriaScores.lexical_resource!, grammatical_accuracy_score: criteriaScores.grammatical_accuracy!, overall_score: overallScore,
+        });
+      } catch (error) { this.logger.warn('Không cập nhật được thống kê Writing sau khi chấm'); }
     }
 
     await this.outboxService.createEvent('user_queue', 'WRITING_COMPLETED', {
@@ -153,11 +137,13 @@ export class WritingPracticeService {
       user_id: userId,
       exercise_id,
       domain: 'WRITING',
+      grading_standard: evalOutput.grading_standard, raw_score: evalOutput.raw_score, max_score: evalOutput.max_score,
       xp_earned: Math.round(overallScore),
       overall_score: overallScore,
     });
 
-    return submission;
+    await this.writingSrs.recordSafely(String(submission._id), userId);
+    return this.submissionModel.findById(submission._id);
   }
 
   async getMySubmissions(userId: string, limit = 20, page = 1) {
@@ -173,7 +159,13 @@ export class WritingPracticeService {
       this.submissionModel.countDocuments({ user_id: userId, isDeleted: { $ne: true } }).exec(),
     ]);
 
+    const score_groups = await this.submissionModel.collection.aggregate([
+      { $match: { user_id: userId, status: 'COMPLETED', isDeleted: { $ne: true } } },
+      { $group: { _id: { standard: { $ifNull: ['$grading_standard', 'PRACTICAL'] }, type: { $ifNull: ['$exercise_type', 'LEGACY'] }, version: { $ifNull: ['$grading_version', 'legacy'] }, max_score: { $ifNull: ['$max_score', 100] } }, count: { $sum: 1 }, average: { $avg: { $ifNull: ['$raw_score', '$overall_score'] } } } },
+      { $sort: { '_id.standard': 1, '_id.type': 1, '_id.version': 1 } },
+    ]).toArray();
     return {
+      score_groups,
       items,
       total,
       page,
@@ -206,7 +198,7 @@ export class WritingPracticeService {
       };
     }
 
-    const v1 = await this.submissionModel.findById(v2.parent_submission_id).exec();
+    const v1 = await this.submissionModel.findOne({ _id: v2.parent_submission_id, user_id: v2.user_id, exercise_id: v2.exercise_id, isDeleted: { $ne: true } }).exec();
     if (!v1) {
       return {
         has_comparison: false,
@@ -214,18 +206,20 @@ export class WritingPracticeService {
       };
     }
 
+    if ((v1.grading_standard || 'PRACTICAL') !== (v2.grading_standard || 'PRACTICAL') || v1.grading_version !== v2.grading_version) return { has_comparison: false, message: 'Hai bản dùng bộ chấm khác nhau; không so sánh chênh lệch điểm.' };
+    const difference = (key: string) => typeof v1[key] === 'number' && typeof v2[key] === 'number' ? Math.round((v2[key] - v1[key]) * 10) / 10 : null;
     return {
       has_comparison: true,
       v1,
       v2,
       delta: {
-        overall_score: Math.round(((v2.overall_score || 0) - (v1.overall_score || 0)) * 10) / 10,
-        task_achievement_score: Math.round(((v2.task_achievement_score || 0) - (v1.task_achievement_score || 0)) * 10) / 10,
-        grammatical_accuracy_score: Math.round(((v2.grammatical_accuracy_score || 0) - (v1.grammatical_accuracy_score || 0)) * 10) / 10,
-        lexical_resource_score: Math.round(((v2.lexical_resource_score || 0) - (v1.lexical_resource_score || 0)) * 10) / 10,
-        coherence_score: Math.round(((v2.coherence_score || 0) - (v1.coherence_score || 0)) * 10) / 10,
-        naturalness_score: Math.round(((v2.naturalness_score || 0) - (v1.naturalness_score || 0)) * 10) / 10,
-        register_score: Math.round(((v2.register_score || 0) - (v1.register_score || 0)) * 10) / 10,
+        overall_score: difference('overall_score'),
+        task_achievement_score: difference('task_achievement_score'),
+        grammatical_accuracy_score: difference('grammatical_accuracy_score'),
+        lexical_resource_score: difference('lexical_resource_score'),
+        coherence_score: difference('coherence_score'),
+        naturalness_score: difference('naturalness_score'),
+        register_score: difference('register_score'),
         word_count: (v2.word_count || 0) - (v1.word_count || 0),
       },
     };
@@ -314,6 +308,8 @@ export class WritingPracticeService {
       .find({
         user_id: userId,
         status: 'COMPLETED',
+        grading_standard: { $ne: 'TOEIC' },
+        coherence_score: { $type: 'number' }, register_score: { $type: 'number' },
         isDeleted: { $ne: true },
       })
       .sort({ created_at: -1 })
@@ -348,7 +344,7 @@ export class WritingPracticeService {
     const calculateAvg = (field: string): number => {
       const values = submissions
         .map((s: any) => s[field] ?? 0)
-        .filter((v: number) => v > 0);
+        .filter((v: number) => Number.isFinite(v) && v >= 0);
 
       if (values.length === 0) return 0;
       return values.reduce((a: number, b: number) => a + b, 0) / values.length;
@@ -439,8 +435,8 @@ export class WritingPracticeService {
     contextPerformance.sort((a, b) => a.avg_score - b.avg_score);
 
     // Get unique contexts and types practiced
-    const practicedContexts = [...new Set(submissions.map((s: any) => s.context_id).filter(Boolean))];
-    const practicedTypes = [...new Set(submissions.map((s: any) => s.exercise_type).filter(Boolean))];
+    const practicedContexts = [...new Set<string>(submissions.map((s: any) => s.context_id).filter(Boolean) as string[])];
+    const practicedTypes = [...new Set<string>(submissions.map((s: any) => s.exercise_type).filter(Boolean) as string[])];
 
     return {
       submissions,

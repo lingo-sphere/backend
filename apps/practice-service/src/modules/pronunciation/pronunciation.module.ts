@@ -13,9 +13,13 @@ import { PronunciationExercise, PronunciationExerciseSchema } from './schemas/pr
 import { PronunciationAttempt, PronunciationAttemptSchema } from './schemas/pronunciation-attempt.schema';
 
 import { PronunciationPracticeService } from './services/pronunciation-practice.service';
+import { IpaAdminService } from './services/ipa-admin.service';
+import { IpaAdminController } from './ipa-admin.controller';
+import { TaxonomyModule } from '../taxonomy/taxonomy.module';
 
 @Module({
   imports: [
+    TaxonomyModule,
     MongooseModule.forFeature([
       { name: PronunciationExercise.name, schema: PronunciationExerciseSchema },
       { name: PronunciationAttempt.name, schema: PronunciationAttemptSchema },
@@ -23,7 +27,8 @@ import { PronunciationPracticeService } from './services/pronunciation-practice.
     OutboxModule,
     forwardRef(() => CoreModule),
   ],
-  providers: [PronunciationPracticeService],
+  controllers: [IpaAdminController],
+  providers: [PronunciationPracticeService, IpaAdminService],
   exports: [PronunciationPracticeService],
 })
 export class PronunciationModule {}
