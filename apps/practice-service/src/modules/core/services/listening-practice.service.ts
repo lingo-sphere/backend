@@ -1,3 +1,4 @@
+import { practiceMediaPayload, generatedPracticeKey } from '@libs/common/src/utils/practice-media.util';
 /**
  * @file listening-practice.service.ts
  * =============================================================================
@@ -82,6 +83,8 @@ export class ListeningPracticeService {
     dto: CreateListeningExerciseDto,
     creatorId?: string,
   ) {
+    dto = practiceMediaPayload(dto);
+
     const {
       title,
       title_vi,
@@ -228,7 +231,7 @@ export class ListeningPracticeService {
 
   @ValidateObjectId()
   async getListeningExerciseById(id: string) {
-    const exercise = await this.exerciseModel.findById(id).exec();
+    const exercise = await this.exerciseModel.findOne({ _id: id, status: 'PUBLISHED' }).exec();
     if (!exercise)
       throw new NotFoundException(`Không tìm thấy bài nghe ${id}`);
     return exercise;
@@ -242,6 +245,7 @@ export class ListeningPracticeService {
    * Create transcript segment
    */
   async createTranscriptSegment(dto: CreateTranscriptSegmentDto) {
+    dto = practiceMediaPayload(dto);
     const {
       exercise_id,
       segment_index,

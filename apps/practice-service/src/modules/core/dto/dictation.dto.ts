@@ -7,6 +7,9 @@
 
 import {
   IsArray,
+  IsInt,
+  IsMongoId,
+  MaxLength,
   IsBoolean,
   IsEnum,
   IsIn,
@@ -229,7 +232,7 @@ export class ParseAudioDto {
  * Create Dictation Session DTO
  */
 export class CreateDictationSessionDto {
-  @IsString()
+  @IsMongoId()
   @IsNotEmpty()
   exercise_id: string;
 
@@ -306,14 +309,23 @@ export class UseHintDto {
 /**
  * Submit Dictation DTO
  */
+export class FinalDictationAnswerDto {
+  @IsInt() @Min(0) segment_index: number;
+  @IsInt() @Min(0) blank_index: number;
+  @IsString() @MaxLength(3000) answer: string;
+}
+
 export class SubmitDictationDto {
   @IsOptional()
+  @IsInt()
+  @Min(0)
+  expected_draft_revision?: number;
+
+  @IsOptional()
   @IsArray()
-  final_answers?: Array<{
-    segment_index: number;
-    blank_index: number;
-    answer: string;
-  }>;
+  @ValidateNested({ each: true })
+  @Type(() => FinalDictationAnswerDto)
+  final_answers?: FinalDictationAnswerDto[];
 
   @IsOptional()
   @IsNumber()
@@ -488,11 +500,13 @@ export class QueryDictationsDto {
   max_duration_seconds?: number;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   @Min(1)
   page?: number = 1;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   @Min(1)
   @Max(100)

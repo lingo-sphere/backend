@@ -1,3 +1,5 @@
+import { practiceMediaPayload, generatedPracticeKey } from '@libs/common/src/utils/practice-media.util';
+import { createDictationPractice, readDictationPractice, finishDictationPractice, ownedDictation, dictationPracticeAction } from './dictation-session.lifecycle';
 /**
  * @file listening-dictation.service.ts
  * =============================================================================
@@ -110,6 +112,8 @@ export class ListeningDictationService {
     dto: CreateDictationDto,
     creatorId?: string,
   ): Promise<{ id: string; total_segments: number }> {
+    dto = practiceMediaPayload(dto);
+
     // Count words from transcript
     const totalWords = dto.transcript
       ? dto.transcript.split(/\s+/).filter(Boolean).length
@@ -263,13 +267,13 @@ export class ListeningDictationService {
   async getAllDictations(
     query: QueryDictationsDto,
   ): Promise<{ items: any[]; pagination: any }> {
-    const filter: Record<string, any> = { status: 'PUBLISHED' };
+    const filter: Record<string, any> = { status: 'PUBLISHED', isDeleted: { $ne: true } };
 
     if (query.context_id) {
       const descendantIds =
         await this.contextService.getContextDescendantIds(query.context_id);
-      const contextIds = descendantIds.map((id) =>
-        Types.ObjectId.isValid(id) ? new Types.ObjectId(id) : id,
+      const contextIds = descendantIds.flatMap((id) =>
+        Types.ObjectId.isValid(id) ? [id, new Types.ObjectId(id)] : [id],
       );
       filter.context_id = { $in: contextIds };
     }
@@ -292,14 +296,13 @@ export class ListeningDictationService {
     const skip = (page - 1) * limit;
 
     const [items, total] = await Promise.all([
-      this.dictationModel
+      this.dictationModel.collection
         .find(filter)
         .sort({ created_at: -1 })
         .skip(skip)
         .limit(limit)
-        .lean()
-        .exec(),
-      this.dictationModel.countDocuments(filter).exec(),
+        .toArray(),
+      this.dictationModel.collection.countDocuments(filter),
     ]);
 
     return {
@@ -317,7 +320,7 @@ export class ListeningDictationService {
    * Get dictation by ID
    */
   async getDictationById(id: string): Promise<any> {
-    const dictation = await this.dictationModel.findById(id).lean().exec();
+    const dictation = await this.dictationModel.findOne({ _id: id, status: 'PUBLISHED' }).lean().exec();
     if (!dictation) {
       throw new NotFoundException(`Không tìm thấy bài dictation ${id}`);
     }
@@ -346,97 +349,7 @@ export class ListeningDictationService {
     userId: string,
     dto: CreateDictationSessionDto,
   ): Promise<DictationSessionResponseDto> {
-    const dictation = await this.dictationModel.findById(dto.exercise_id).lean().exec();
-    if (!dictation) {
-      throw new NotFoundException('Không tìm thấy bài dictation');
-    }
-
-    // Get segments
-    let segmentsQuery: any = { dictation_id: dto.exercise_id, status: 'PUBLISHED' };
-
-    // Filter specific segments if provided
-    if (dto.segment_indices && dto.segment_indices.length > 0) {
-      segmentsQuery.segment_index = { $in: dto.segment_indices };
-    }
-
-    const segments = await this.segmentModel
-      .find(segmentsQuery)
-      .sort({ segment_index: 1 })
-      .lean()
-      .exec();
-
-    if (segments.length === 0) {
-      throw new NotFoundException('Không có segment nào');
-    }
-
-    // Get difficulty config
-    const difficultyConfig = dictation.difficulty_settings?.[dto.difficulty];
-    const timePerSegment =
-      dto.time_per_segment ||
-      difficultyConfig?.time_per_segment ||
-      60;
-    const allowReplay = difficultyConfig?.allow_replay ?? true;
-    const replayLimit = difficultyConfig?.replay_limit ?? 2;
-
-    // Create attempt
-    const attempt = await this.attemptModel.create({
-      dictation_id: dto.exercise_id,
-      user_id: userId,
-      difficulty: dto.difficulty,
-      total_segments: segments.length,
-      completed_segments: 0,
-      total_blanks: segments.reduce((sum, s) => sum + s.total_blanks, 0),
-      correct_blanks: 0,
-      incorrect_blanks: 0,
-      skipped_blanks: 0,
-      score_percent: 0,
-      segment_attempts: [],
-      current_segment_index: 0,
-      hint_usage: [],
-      total_hints_used: 0,
-      total_time_seconds: 0,
-      started_at: new Date(),
-      status: 'IN_PROGRESS',
-      context_id: dictation.context_id,
-      cefr_level: dictation.cefr_level,
-    });
-
-    // Build first segment response
-    const firstSegment = segments[0];
-    const currentSegmentResponse = this.buildSegmentResponse(
-      firstSegment,
-      dto.difficulty,
-      dictation.difficulty_settings,
-      replayLimit,
-      dto.enable_hints ?? true,
-    );
-
-    // Build segments summary
-    const segmentsSummary = segments.map((s) => ({
-      segment_index: s.segment_index,
-      is_completed: false,
-    }));
-
-    return {
-      session_id: `dict_${attempt._id}`,
-      attempt_id: attempt._id.toString(),
-      dictation_id: dto.exercise_id,
-      title: dictation.title,
-      difficulty: dto.difficulty,
-      total_segments: segments.length,
-      completed_segments: 0,
-      total_blanks: attempt.total_blanks,
-      audio_url: dictation.audio_url || '',
-      playback_speed: dto.playback_speed || 1.0,
-      current_segment: currentSegmentResponse,
-      segments_summary: segmentsSummary,
-      status: 'IN_PROGRESS',
-      started_at: attempt.started_at,
-      settings: {
-        enable_hints: dto.enable_hints ?? true,
-        allow_replay: allowReplay,
-      },
-    };
+    return createDictationPractice(userId, dto, { source: this.dictationModel, segments: this.segmentModel, attempts: this.attemptModel });
   }
 
   /**
@@ -446,73 +359,7 @@ export class ListeningDictationService {
     sessionId: string,
     userId?: string,
   ): Promise<DictationSessionResponseDto> {
-    const attempt = await this.getAttemptBySessionId(sessionId, userId);
-    const dictation = await this.dictationModel
-      .findById(attempt.dictation_id)
-      .lean()
-      .exec();
-
-    if (!dictation) {
-      throw new NotFoundException('Không tìm thấy bài dictation');
-    }
-
-    // Get all segments
-    const segments = await this.segmentModel
-      .find({ dictation_id: attempt.dictation_id, status: 'PUBLISHED' })
-      .sort({ segment_index: 1 })
-      .lean()
-      .exec();
-
-    // Get current segment
-    const currentSegment = segments.find(
-      (s) => s.segment_index === attempt.current_segment_index,
-    );
-
-    const difficultyConfig = dictation.difficulty_settings?.[attempt.difficulty];
-    const replayLimit = difficultyConfig?.replay_limit ?? 2;
-
-    const segmentsSummary = segments.map((s) => {
-      const segAttempt = attempt.segment_attempts?.find(
-        (sa: any) => sa.segment_index === s.segment_index,
-      );
-      return {
-        segment_index: s.segment_index,
-        is_completed: !!segAttempt,
-        score: segAttempt?.score_percent,
-      };
-    });
-
-    const currentSegmentResponse = currentSegment
-      ? this.buildSegmentResponse(
-          currentSegment,
-          attempt.difficulty as DictationDifficulty,
-          dictation.difficulty_settings,
-          replayLimit,
-          true,
-          attempt,
-        )
-      : null;
-
-    return {
-      session_id: `dict_${attempt._id}`,
-      attempt_id: attempt._id.toString(),
-      dictation_id: attempt.dictation_id,
-      title: dictation.title,
-      difficulty: attempt.difficulty as DictationDifficulty,
-      total_segments: attempt.total_segments,
-      completed_segments: attempt.completed_segments,
-      total_blanks: attempt.total_blanks,
-      audio_url: dictation.audio_url || '',
-      playback_speed: 1.0,
-      current_segment: currentSegmentResponse,
-      segments_summary: segmentsSummary,
-      status: attempt.status,
-      started_at: attempt.started_at,
-      settings: {
-        enable_hints: true,
-        allow_replay: difficultyConfig?.allow_replay ?? true,
-      },
-    };
+    return readDictationPractice(sessionId, userId, { source: this.dictationModel, segments: this.segmentModel, attempts: this.attemptModel });
   }
 
   // ==========================================================================
@@ -535,123 +382,7 @@ export class ListeningDictationService {
     has_next: boolean;
     next_segment_index?: number;
   }> {
-    const attempt = await this.attemptModel.findById(attemptId).exec();
-    if (!attempt) {
-      throw new NotFoundException('Không tìm thấy phiên luyện tập');
-    }
-
-    if (attempt.status !== 'IN_PROGRESS') {
-      throw new BadRequestException('Phiên đã kết thúc');
-    }
-
-    // Get segment
-    const segment = await this.segmentModel
-      .findOne({
-        dictation_id: attempt.dictation_id,
-        segment_index: dto.segment_index,
-        status: 'PUBLISHED',
-      })
-      .lean()
-      .exec();
-
-    if (!segment) {
-      throw new NotFoundException('Không tìm thấy segment');
-    }
-
-    // Grade answers
-    const answerResults: BlankAnswerResultDto[] = [];
-    let correctCount = 0;
-
-    for (const blank of segment.blanks) {
-      const userAnswer = dto.answers.find(
-        (a) => a.blank_index === blank.blank_index,
-      );
-
-      const answerText = userAnswer?.answer?.trim() || '';
-      const isSkipped = !userAnswer || answerText === '';
-
-      const isCorrect = this.checkAnswer(answerText, blank);
-
-      if (!isSkipped && isCorrect) correctCount++;
-
-      answerResults.push({
-        blank_index: blank.blank_index,
-        user_answer: answerText,
-        correct_answer: blank.correct_answer,
-        is_correct: isCorrect,
-        edit_distance: isSkipped ? undefined : this.calculateEditDistance(answerText, blank.correct_answer),
-        partial_score: isSkipped ? 0 : this.calculatePartialScore(answerText, blank.correct_answer),
-      });
-    }
-
-    const segmentScore =
-      segment.total_blanks > 0
-        ? Math.round((correctCount / segment.total_blanks) * 100)
-        : 0;
-
-    // Update segment attempts
-    const existingIdx = attempt.segment_attempts.findIndex(
-      (sa) => sa.segment_index === dto.segment_index,
-    );
-
-    const segmentAttempt = {
-      segment_index: dto.segment_index,
-      total_blanks: segment.total_blanks,
-      correct_blanks: correctCount,
-      incorrect_blanks: segment.total_blanks - correctCount - (segment.total_blanks - dto.answers.filter((a) => a.answer?.trim()).length),
-      skipped_blanks: segment.total_blanks - dto.answers.filter((a) => a.answer?.trim()).length,
-      score_percent: segmentScore,
-      time_spent_seconds: dto.time_spent_seconds || 0,
-      replay_count: 0,
-      answers: answerResults.map((r) => ({
-        blank_index: r.blank_index,
-        segment_index: dto.segment_index,
-        user_answer: r.user_answer,
-        correct_answer: r.correct_answer,
-        is_correct: r.is_correct,
-        is_skipped: !r.user_answer,
-        time_spent_seconds: 0,
-      })),
-      started_at: new Date(),
-      completed_at: new Date(),
-    };
-
-    if (existingIdx >= 0) {
-      attempt.segment_attempts[existingIdx] = segmentAttempt;
-    } else {
-      attempt.segment_attempts.push(segmentAttempt as any);
-    }
-
-    // Update stats
-    attempt.correct_blanks = attempt.segment_attempts.reduce(
-      (sum: number, sa: any) => sum + sa.correct_blanks,
-      0,
-    );
-    attempt.incorrect_blanks = attempt.segment_attempts.reduce(
-      (sum: number, sa: any) => sum + sa.incorrect_blanks,
-      0,
-    );
-    attempt.skipped_blanks = attempt.segment_attempts.reduce(
-      (sum: number, sa: any) => sum + sa.skipped_blanks,
-      0,
-    );
-    attempt.completed_segments = attempt.segment_attempts.length;
-    attempt.current_segment_index = dto.segment_index + 1;
-
-    // Check if all segments completed
-    const allCompleted = attempt.completed_segments >= attempt.total_segments;
-
-    await attempt.save();
-
-    return {
-      success: true,
-      segment_index: dto.segment_index,
-      segment_score: segmentScore,
-      correct_count: correctCount,
-      total_blanks: segment.total_blanks,
-      has_next: !allCompleted,
-      next_segment_index: !allCompleted ? dto.segment_index + 1 : undefined,
-    };
+    return dictationPracticeAction('segment', attemptId, userId, dto, { source: this.dictationModel, segments: this.segmentModel, attempts: this.attemptModel, checkAnswer: (answer, blank) => this.checkAnswer(answer, blank), generateHint: (blank, level, difficulty) => this.generateHint(blank, level, difficulty) });
   }
 
   /**
@@ -662,42 +393,7 @@ export class ListeningDictationService {
     attemptId: string,
     dto: ReplaySegmentDto,
   ): Promise<{ audio_url: string; remaining: number }> {
-    const attempt = await this.attemptModel.findById(attemptId).exec();
-    if (!attempt) {
-      throw new NotFoundException('Không tìm thấy phiên luyện tập');
-    }
-
-    // Get dictation for audio URL
-    const dictation = await this.dictationModel
-      .findById(attempt.dictation_id)
-      .lean()
-      .exec();
-
-    if (!dictation) {
-      throw new NotFoundException('Không tìm thấy bài dictation');
-    }
-
-    // Check replay limit
-    const difficultyConfig = dictation.difficulty_settings?.[attempt.difficulty];
-    const maxReplays = difficultyConfig?.replay_limit ?? 2;
-
-    // Track replays in metadata or count attempts
-    const metadata = (attempt as any).replay_metadata || {};
-    const currentReplays = metadata[dto.segment_index.toString()] || 0;
-
-    if (currentReplays >= maxReplays) {
-      throw new BadRequestException('Đã hết lượt phát lại');
-    }
-
-    // Update replay count
-    metadata[dto.segment_index.toString()] = currentReplays + 1;
-    (attempt as any).replay_metadata = metadata;
-    await attempt.save();
-
-    return {
-      audio_url: dictation.audio_url || '',
-      remaining: maxReplays - currentReplays - 1,
-    };
+    return dictationPracticeAction('replay', attemptId, userId, dto, { source: this.dictationModel, segments: this.segmentModel, attempts: this.attemptModel, checkAnswer: (answer, blank) => this.checkAnswer(answer, blank), generateHint: (blank, level, difficulty) => this.generateHint(blank, level, difficulty) });
   }
 
   /**
@@ -708,61 +404,7 @@ export class ListeningDictationService {
     attemptId: string,
     dto: UseHintDto,
   ): Promise<{ hint: string; hints_remaining: number }> {
-    const attempt = await this.attemptModel.findById(attemptId).exec();
-    if (!attempt) {
-      throw new NotFoundException('Không tìm thấy phiên luyện tập');
-    }
-
-    // Get segment
-    const segment = await this.segmentModel
-      .findOne({
-        dictation_id: attempt.dictation_id,
-        segment_index: dto.segment_index,
-        status: 'PUBLISHED',
-      })
-      .lean()
-      .exec();
-
-    if (!segment) {
-      throw new NotFoundException('Không tìm thấy segment');
-    }
-
-    // Find blank
-    const blank = segment.blanks.find(
-      (b) => b.blank_index === dto.blank_index,
-    );
-    if (!blank) {
-      throw new NotFoundException('Không tìm thấy blank');
-    }
-
-    // Check hint usage
-    const hintsUsedForBlank = attempt.hint_usage.filter(
-      (h) =>
-        h.segment_index === dto.segment_index &&
-        h.blank_index === dto.blank_index,
-    ).length;
-
-    if (hintsUsedForBlank >= MAX_HINTS_PER_SEGMENT) {
-      throw new BadRequestException('Đã hết gợi ý cho từ này');
-    }
-
-    // Record hint usage
-    attempt.hint_usage.push({
-      segment_index: dto.segment_index,
-      blank_index: dto.blank_index,
-      hint_level: hintsUsedForBlank + 1,
-      used_at: new Date(),
-    });
-    attempt.total_hints_used++;
-    await attempt.save();
-
-    // Generate hint based on level
-    const hint = this.generateHint(blank, hintsUsedForBlank + 1, attempt.difficulty);
-
-    return {
-      hint,
-      hints_remaining: MAX_HINTS_PER_SEGMENT - hintsUsedForBlank - 1,
-    };
+    return dictationPracticeAction('hint', attemptId, userId, dto, { source: this.dictationModel, segments: this.segmentModel, attempts: this.attemptModel, checkAnswer: (answer, blank) => this.checkAnswer(answer, blank), generateHint: (blank, level, difficulty) => this.generateHint(blank, level, difficulty) });
   }
 
   /**
@@ -773,178 +415,7 @@ export class ListeningDictationService {
     attemptId: string,
     dto: SubmitDictationDto,
   ): Promise<DictationResultDto> {
-    let attempt = await this.attemptModel.findById(attemptId).exec();
-    if (!attempt) {
-      throw new NotFoundException('Không tìm thấy phiên luyện tập');
-    }
-
-    const dictation = await this.dictationModel
-      .findById(attempt.dictation_id)
-      .lean()
-      .exec();
-
-    if (!dictation) {
-      throw new NotFoundException('Không tìm thấy bài dictation');
-    }
-
-    // Get all segments
-    const segments = await this.segmentModel
-      .find({ dictation_id: attempt.dictation_id, status: 'PUBLISHED' })
-      .sort({ segment_index: 1 })
-      .lean()
-      .exec();
-
-    // Process final answers
-    if (dto.final_answers && dto.final_answers.length > 0) {
-      for (const answer of dto.final_answers) {
-        await this.submitSegmentAnswer(userId, attemptId, {
-          segment_index: answer.segment_index,
-          answers: [{ blank_index: answer.blank_index, answer: answer.answer }],
-        });
-      }
-    }
-
-    // Reload attempt after updates
-    const reloadedAttempt = await this.attemptModel.findById(attemptId).exec();
-    if (reloadedAttempt) {
-      attempt = reloadedAttempt;
-    }
-
-    // Build segment results
-    const segmentResults: SegmentResultDto[] = [];
-    let totalCorrect = 0;
-    let totalIncorrect = 0;
-
-    for (const segment of segments) {
-      const segAttempt = attempt.segment_attempts?.find(
-        (sa: any) => sa.segment_index === segment.segment_index,
-      );
-
-      if (segAttempt) {
-        const answers = segAttempt.answers || [];
-        const correct = answers.filter((a: any) => a.is_correct).length;
-        const incorrect = answers.filter((a: any) => !a.is_correct && !a.is_skipped).length;
-
-        totalCorrect += correct;
-        totalIncorrect += incorrect;
-
-        segmentResults.push({
-          segment_index: segment.segment_index,
-          text: segment.text,
-          total_blanks: segment.total_blanks,
-          correct_count: correct,
-          incorrect_count: incorrect,
-          score_percent: segAttempt.score_percent,
-          time_spent_seconds: segAttempt.time_spent_seconds,
-          answers: answers.map((a: any) => ({
-            blank_index: a.blank_index,
-            user_answer: a.user_answer,
-            correct_answer: a.correct_answer,
-            is_correct: a.is_correct,
-          })),
-          full_transcript: segment.text,
-        });
-      } else {
-        // Segment not attempted - mark all as skipped
-        segmentResults.push({
-          segment_index: segment.segment_index,
-          text: segment.text,
-          total_blanks: segment.total_blanks,
-          correct_count: 0,
-          incorrect_count: 0,
-          score_percent: 0,
-          time_spent_seconds: 0,
-          answers: [],
-          full_transcript: segment.text,
-        });
-      }
-    }
-
-    // Calculate final score
-    const finalScore =
-      attempt.total_blanks > 0
-        ? Math.round((attempt.correct_blanks / attempt.total_blanks) * 100)
-        : 0;
-
-    // Update attempt
-    attempt.score_percent = finalScore;
-    attempt.status = 'COMPLETED';
-    attempt.completed_at = new Date();
-    attempt.total_time_seconds = dto.total_time_seconds || attempt.total_time_seconds;
-
-    // Calculate weighted score (harder = more points)
-    const difficultyMultiplier: Record<string, number> = {
-      EASY: 1.0,
-      MEDIUM: 1.2,
-      HARD: 1.5,
-    };
-    attempt.weighted_score =
-      Math.round(finalScore * (difficultyMultiplier[attempt.difficulty] || 1.0));
-
-    await attempt.save();
-
-    // Send outbox event
-    if (userId) {
-      try {
-        await this.outboxService.createEvent('user_queue', 'PRACTICE_COMPLETED', {
-          event: 'PRACTICE_COMPLETED',
-          event_id: `DICTATION:${userId}:${attempt._id}`,
-          user_id: userId,
-          exercise_id: attempt.dictation_id,
-          domain: 'LISTENING',
-          exercise_type: 'DICTATION',
-          xp_earned: Math.round(finalScore / 10),
-          overall_score: finalScore,
-          duration_seconds: attempt.total_time_seconds,
-        });
-      } catch (err) {
-        this.logger.warn('Failed to send outbox event:', err);
-      }
-
-      // Update profile
-      try {
-        await this.profileService.updateListeningStats(userId, {
-          questionsAttempted: attempt.total_blanks,
-          questionsCorrect: attempt.correct_blanks,
-          scorePercent: finalScore,
-          timeSpentSeconds: attempt.total_time_seconds,
-          cefrLevel: attempt.cefr_level,
-          part: 'DICTATION',
-        });
-      } catch (err) {
-        this.logger.warn('Failed to update profile:', err);
-      }
-    }
-
-    return {
-      session_id: `dict_${attempt._id}`,
-      dictation_id: attempt.dictation_id,
-      title: dictation.title,
-      difficulty: attempt.difficulty,
-      total_segments: attempt.total_segments,
-      total_blanks: attempt.total_blanks,
-      correct_count: attempt.correct_blanks,
-      incorrect_count: attempt.incorrect_blanks,
-      skipped_count: attempt.skipped_blanks,
-      score_percent: finalScore,
-      weighted_score: attempt.weighted_score,
-      total_time_seconds: attempt.total_time_seconds,
-      total_hints_used: attempt.total_hints_used,
-      status: 'COMPLETED',
-      completed_at: attempt.completed_at,
-      full_transcript: dictation.transcript,
-      segment_results: segmentResults,
-      word_accuracy: {
-        correct: totalCorrect,
-        incorrect: totalIncorrect,
-        accuracy_percent:
-          totalCorrect + totalIncorrect > 0
-            ? Math.round(
-                (totalCorrect / (totalCorrect + totalIncorrect)) * 100,
-              )
-            : 0,
-      },
-    };
+    return finishDictationPractice(attemptId, userId, dto, { source: this.dictationModel, segments: this.segmentModel, attempts: this.attemptModel, checkAnswer: (answer, blank) => this.checkAnswer(answer, blank), profile: this.profileService, outbox: this.outboxService, logger: this.logger });
   }
 
   // ==========================================================================
@@ -981,7 +452,7 @@ export class ListeningDictationService {
     enableHints: boolean,
     attempt?: DictationAttemptDocument,
   ): SegmentResponseDto {
-    const config = difficultySettings?.[difficulty];
+    const config = difficultySettings?.[difficulty.toLowerCase()];
     const hideRatio = config?.hide_ratio || 0.5;
     const showFirstLetter = config?.show_first_letter || false;
     const showLength = config?.show_length || false;
@@ -1097,7 +568,8 @@ export class ListeningDictationService {
    * Check if answer is correct
    */
   private checkAnswer(userAnswer: string, blank: SegmentBlank): boolean {
-    const normalizedUser = userAnswer.toLowerCase().trim();
+    if (!userAnswer.trim()) return false;
+    const normalizedUser = userAnswer.normalize('NFC').toLowerCase().trim().replace(/\s+/g, ' ');
     const normalizedCorrect = blank.correct_answer.toLowerCase().trim();
 
     if (normalizedUser === normalizedCorrect) return true;

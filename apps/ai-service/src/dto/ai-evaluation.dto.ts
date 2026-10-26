@@ -1,3 +1,4 @@
+import { WritingTask } from '@libs/common/src/utils/writing-grading.util';
 // DTO định nghĩa dữ liệu cho đánh giá AI, giải thích câu sai và sinh câu hỏi trắc nghiệm.
 
 import { IsArray, IsEnum, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Max, Min } from 'class-validator';
@@ -26,7 +27,7 @@ export class EvaluateSubmissionDto {
 
   @IsNotEmpty({ message: 'input_data không được để trống' })
   @IsObject()
-  input_data: {
+  input_data: Partial<WritingTask> & {
     student_submission?: string;
     audio_transcription?: string;
     task_prompt?: string;
@@ -35,6 +36,26 @@ export class EvaluateSubmissionDto {
     rubric?: Record<string, unknown>;
     student_answers?: unknown[];
     writing_level?: string;
+    audio_data?: string;
+    audio_mime_type?: string;
+    dialogue_turns_audio?: Array<{
+      turn_number: number;
+      speaker: string;
+      text?: string;
+      audio_data: string;
+      mime_type?: string;
+    }>;
+    context_id?: string;
+    context_name?: string;
+    target_grammar?: string[];
+    target_grammar_names?: string[];
+    expected_structure?: string[];
+    expected_keywords?: string[];
+    target_keywords?: string[];
+    cefr_level?: string;
+    difficulty_level?: string;
+    duration_seconds?: number;
+    words_per_minute?: number;
     exercise_type?: string;
   };
 

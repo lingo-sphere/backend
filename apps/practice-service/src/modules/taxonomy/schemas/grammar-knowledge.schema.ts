@@ -47,6 +47,8 @@ export type GrammarKnowledgeModel = SoftDeleteModel<GrammarKnowledgeDocument>;
 
 @Schema({ collection: 'grammar_knowledge', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class GrammarKnowledge {
+  @Prop({ default: 0 })
+  revision: number;
   // ==========================================================================
   // EN: Identification / VI: Thông tin định danh
   // ==========================================================================

@@ -1,3 +1,4 @@
+import { MediaLibraryDto } from './dto/media-library.dto';
 // Controller tiếp nhận và xử lý các tuyến API HTTP quản lý media, upload và stream tệp tin.
 
 import {
@@ -22,6 +23,7 @@ import { PresignedUploadDto, UploadMediaDto } from '@apps/media-service/src/dto/
 import { CreateAudioPronunciationDto, GenerateTtsDto } from '@apps/media-service/src/dto/audio-pronunciation.dto';
 import { AddFilesToCollectionDto, CreateMediaCollectionDto } from '@apps/media-service/src/dto/media-collection.dto';
 import { VocabularyAudioService } from '@apps/media-service/src/services/vocabulary-audio.service';
+import { SpeakingTtsDto } from './dto/speaking-tts.dto';
 import {
   GenerateVocabularyAudioDto,
   BatchGenerateVocabularyAudioDto,
@@ -29,10 +31,15 @@ import {
 
 @Controller('media')
 export class MediaServiceController {
+  @Post('practice/speaking/dialogue-tts')
+  generateSpeakingDialogue(@Body() dto: SpeakingTtsDto) { return this.mediaServiceService.generateSpeakingDialogueAudio(dto); }
   constructor(
     private readonly mediaServiceService: MediaServiceService,
     private readonly vocabularyAudioService: VocabularyAudioService,
   ) { }
+
+  @Get('admin/library')
+  library(@Query() query: MediaLibraryDto) { return this.mediaServiceService.library(query); }
 
   @Get('hello')
   getHello(): string {
@@ -183,7 +190,7 @@ export class MediaServiceController {
   // ==================== PRACTICE AUDIO ====================
 
   @Post('practice/audio/generate')
-  async generatePracticeAudio(@Body() body: { text: string }) {
-    return this.mediaServiceService.generatePracticeAudio(body.text);
+  async generatePracticeAudio(@Body() body: { text: string; category?: 'listening' | 'speaking' }) {
+    return this.mediaServiceService.generatePracticeAudio(body.text, body.category || 'listening');
   }
 }

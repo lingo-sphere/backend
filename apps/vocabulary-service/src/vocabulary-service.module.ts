@@ -34,6 +34,7 @@ import { VocabularySearchHistory, VocabularySearchHistorySchema } from '@apps/vo
 import { UserLearningSetting, UserLearningSettingSchema } from '@apps/vocabulary-service/src/schemas/user-learning-setting.schema';
 import { UserVocabularyItem, UserVocabularyItemSchema } from '@apps/vocabulary-service/src/schemas/user-vocabulary-item.schema';
 import { UserWrongWord, UserWrongWordSchema } from '@apps/vocabulary-service/src/schemas/user-wrong-word.schema';
+import { ToeicTip, ToeicTipSchema } from '@apps/vocabulary-service/src/schemas/toeic-tip.schema';
 
 // Services
 import { UserVocabularyItemService } from '@apps/vocabulary-service/src/services/user-vocabulary-item.service';
@@ -46,6 +47,7 @@ import { ScaffoldingSelectorService } from '@apps/vocabulary-service/src/service
 import { UserWrongWordService } from '@apps/vocabulary-service/src/services/user-wrong-word.service';
 import { LearningEngineService } from '@apps/vocabulary-service/src/services/learning-engine.service';
 import { VocabularyDashboardService } from '@apps/vocabulary-service/src/services/vocabulary-dashboard.service';
+import { ToeicTipService } from '@apps/vocabulary-service/src/services/toeic-tip.service';
 
 @Module({
   imports: [
@@ -79,6 +81,7 @@ import { VocabularyDashboardService } from '@apps/vocabulary-service/src/service
       { name: UserLearningSetting.name, schema: UserLearningSettingSchema },
       { name: UserVocabularyItem.name, schema: UserVocabularyItemSchema },
       { name: UserWrongWord.name, schema: UserWrongWordSchema },
+      { name: ToeicTip.name, schema: ToeicTipSchema },
     ]),
     RedisModule,
     RabbitMQModule,
@@ -89,6 +92,7 @@ import { VocabularyDashboardService } from '@apps/vocabulary-service/src/service
     VocabularyServiceService,
     LexicalService,
     GrammarService,
+    ToeicTipService,
     FlashcardService,
     VocabStudyService,
     IpaService,
@@ -112,6 +116,7 @@ import { VocabularyDashboardService } from '@apps/vocabulary-service/src/service
     VocabularyServiceService,
     LexicalService,
     GrammarService,
+    ToeicTipService,
     FlashcardService,
     VocabStudyService,
     IpaService,

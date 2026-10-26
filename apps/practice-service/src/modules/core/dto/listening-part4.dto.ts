@@ -7,6 +7,11 @@
 
 import {
   IsArray,
+  IsInt,
+  ArrayMinSize,
+  ArrayMaxSize,
+  ArrayUnique,
+  IsMongoId,
   IsBoolean,
   IsEnum,
   IsIn,
@@ -189,6 +194,14 @@ export class TalkCreatedDto {
  */
 export class CreatePart4SessionDto {
   @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @ArrayUnique()
+  @IsMongoId({ each: true })
+  exercise_ids?: string[];
+
+  @IsOptional()
   @IsNumber()
   @Min(1)
   @Max(15)
@@ -257,6 +270,11 @@ export class SubmitPart4AnswerDto {
  * Submit Part 4 Session DTO
  */
 export class SubmitPart4SessionDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  expected_draft_revision?: number;
+
   @IsString()
   @IsNotEmpty()
   session_id: string;
@@ -267,7 +285,7 @@ export class SubmitPart4SessionDto {
 
   @IsOptional()
   @IsArray()
-  @IsNumber({}, { each: true })
+  @IsString({ each: true })
   skipped_indices?: string[]; // Format: "talkIdx_qIdx"
 
   @IsOptional()
@@ -314,6 +332,7 @@ export class Part4QuestionResponseDto {
  * Talk for client (without answers)
  */
 export class Part4TalkDto {
+  image_media_id?: string;
   talk_index: number;
   talk_id: string;
   title: string;
@@ -450,11 +469,13 @@ export class QueryTalksDto {
   context_id?: string;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   @Min(1)
   page?: number = 1;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   @Min(1)
   @Max(100)

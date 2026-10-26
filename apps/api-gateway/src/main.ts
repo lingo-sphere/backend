@@ -1,3 +1,4 @@
+import { validationException } from '@libs/common/src/utils/validation-error.util';
 // Điểm khởi động dịch vụ API Gateway.
 
 import { NestFactory, Reflector } from '@nestjs/core';
@@ -72,6 +73,7 @@ async function bootstrap() {
 
   app.useGlobalPipes(
     new ValidationPipe({
+      exceptionFactory: validationException,
       whitelist: true,
       transform: true,
       forbidNonWhitelisted: true,

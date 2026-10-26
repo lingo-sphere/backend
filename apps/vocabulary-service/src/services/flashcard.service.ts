@@ -191,6 +191,26 @@ export class FlashcardService {
   }
 
   @ValidateObjectId()
+  async removeCardFromDeck(deckId: string, cardId: string) {
+    const deck = await this.deckModel.findById(deckId).exec();
+    if (!deck) throw new NotFoundException(`Không tìm thấy bộ thẻ ${deckId}`);
+
+    const card = await this.flashcardModel.findOne({
+      _id: cardId,
+      deck_id: deckId,
+    }).exec();
+
+    if (!card) throw new NotFoundException(`Không tìm thấy thẻ ${cardId} trong bộ thẻ ${deckId}`);
+
+    await this.flashcardModel.deleteOne({ _id: cardId });
+    await this.deckModel.findByIdAndUpdate(deckId, {
+      $inc: { card_count: -1 },
+    });
+
+    return { success: true, message: 'Đã xóa thẻ khỏi bộ thẻ' };
+  }
+
+  @ValidateObjectId()
   async enrollDeck(userId: string, deckId: string) {
     const deck = await this.deckModel.findById(deckId);
     if (!deck) throw new NotFoundException('Không tìm thấy bộ thẻ');

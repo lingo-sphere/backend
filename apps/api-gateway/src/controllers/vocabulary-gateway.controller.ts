@@ -3,7 +3,21 @@
  * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ vocabulary-gateway
  */
 
-import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Query,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { Public, ResponseMessage, Roles, User, IUser, UserRole } from '@libs/common/src';
@@ -136,10 +150,21 @@ export class VocabularyGatewayController {
   }
 
   @Roles(UserRole.ADMIN)
-  @ResponseMessage('Tạo ký hiệu IPA thành công')
-  @Post('ipa-symbols')
-  async createIpaSymbol(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', '/vocabulary/ipa-symbols', body, headers);
+  @Get('admin/ipa-symbols')
+  listAdminIpa(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/admin/ipa-symbols?${new URLSearchParams(query)}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Get('admin/ipa-symbols/:id')
+  getAdminIpa(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/admin/ipa-symbols/${id}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Put('admin/ipa-symbols/:id')
+  updateAdminIpa(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'PUT', `/vocabulary/admin/ipa-symbols/${id}`, body, headers);
   }
 
   @Public()
@@ -202,6 +227,20 @@ export class VocabularyGatewayController {
   }
 
   @Roles(UserRole.ADMIN)
+  @ResponseMessage('Cập nhật chủ đề thành công')
+  @Put('topics/:id')
+  async updateTopic(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'PUT', `/vocabulary/topics/${id}`, body, headers);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @ResponseMessage('Xóa chủ đề thành công')
+  @Delete('topics/:id')
+  async deleteTopic(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'DELETE', `/vocabulary/topics/${id}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo chủ điểm ngữ pháp thành công')
   @Post('grammar-points')
   async createGrammarPoint(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -221,6 +260,21 @@ export class VocabularyGatewayController {
   @Get('grammar-points/:id')
   async getGrammarPointById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/grammar-points/${id}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách mẹo làm bài TOEIC thành công')
+  @Get('toeic-tips')
+  async getAllToeicTips(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/toeic-tips${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy chi tiết mẹo làm bài TOEIC thành công')
+  @Get('toeic-tips/:id')
+  async getToeicTipById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/toeic-tips/${id}`, undefined, headers);
   }
 
   @ResponseMessage('Tạo bộ thẻ Flashcard thành công')
@@ -276,6 +330,16 @@ export class VocabularyGatewayController {
   @Post('flashcards/decks/:deckId/cards')
   async addCardToDeck(@Param('deckId') deckId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/flashcards/decks/${deckId}/cards`, body, headers);
+  }
+
+  @ResponseMessage('Xóa thẻ khỏi bộ Flashcard thành công')
+  @Delete('flashcards/decks/:deckId/cards/:cardId')
+  async removeCardFromDeck(
+    @Param('deckId') deckId: string,
+    @Param('cardId') cardId: string,
+    @Headers() headers: IncomingHttpHeaders
+  ) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'DELETE', `/vocabulary/flashcards/decks/${deckId}/cards/${cardId}`, undefined, headers);
   }
 
   @ResponseMessage('Đánh giá sao cho bộ thẻ Flashcard thành công')
@@ -548,5 +612,119 @@ export class VocabularyGatewayController {
       body,
       headers,
     );
+  }
+
+  // ==================== ADMIN GRAMMAR POINTS ====================
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Lấy danh sách chủ điểm ngữ pháp quản trị thành công')
+  @Get('admin/grammar-points')
+  async getAdminGrammarPoints(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/admin/grammar-points${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Lấy chi tiết chủ điểm ngữ pháp quản trị thành công')
+  @Get('admin/grammar-points/:id')
+  async getAdminGrammarPointById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/admin/grammar-points/${id}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo chủ điểm ngữ pháp thành công')
+  @Post('admin/grammar-points')
+  async createAdminGrammarPoint(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', '/vocabulary/admin/grammar-points', body, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Cập nhật chủ điểm ngữ pháp thành công')
+  @Put('admin/grammar-points/:id')
+  async updateAdminGrammarPoint(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'PUT', `/vocabulary/admin/grammar-points/${id}`, body, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Cập nhật trạng thái xuất bản thành công')
+  @Patch('admin/grammar-points/:id/publish')
+  async togglePublishGrammarPoint(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'PATCH', `/vocabulary/admin/grammar-points/${id}/publish`, body, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Xóa chủ điểm ngữ pháp thành công')
+  @Delete('admin/grammar-points/:id')
+  async deleteAdminGrammarPoint(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'DELETE', `/vocabulary/admin/grammar-points/${id}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tải lên ảnh chủ điểm ngữ pháp thành công')
+  @Post('admin/grammar-points/:id/upload-image')
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadGrammarImage(
+    @Param('id') id: string,
+    @UploadedFile() file: any,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardUpload('vocabulary', `/vocabulary/admin/grammar-points/${id}/upload-image`, file, undefined, headers);
+  }
+
+  // ==================== ADMIN TOEIC TIPS ====================
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Lấy danh sách mẹo làm bài TOEIC quản trị thành công')
+  @Get('admin/toeic-tips')
+  async getAdminToeicTips(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/admin/toeic-tips${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Lấy chi tiết mẹo làm bài TOEIC quản trị thành công')
+  @Get('admin/toeic-tips/:id')
+  async getAdminToeicTipById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/admin/toeic-tips/${id}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tạo mẹo làm bài TOEIC thành công')
+  @Post('admin/toeic-tips')
+  async createAdminToeicTip(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', '/vocabulary/admin/toeic-tips', body, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Cập nhật mẹo làm bài TOEIC thành công')
+  @Put('admin/toeic-tips/:id')
+  async updateAdminToeicTip(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'PUT', `/vocabulary/admin/toeic-tips/${id}`, body, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Cập nhật trạng thái xuất bản mẹo TOEIC thành công')
+  @Patch('admin/toeic-tips/:id/publish')
+  async togglePublishToeicTip(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'PATCH', `/vocabulary/admin/toeic-tips/${id}/publish`, body, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Xóa mẹo làm bài TOEIC thành công')
+  @Delete('admin/toeic-tips/:id')
+  async deleteAdminToeicTip(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'DELETE', `/vocabulary/admin/toeic-tips/${id}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Tải lên ảnh mẹo làm bài TOEIC thành công')
+  @Post('admin/toeic-tips/:id/upload-image')
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadToeicTipImage(
+    @Param('id') id: string,
+    @UploadedFile() file: any,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardUpload('vocabulary', `/vocabulary/admin/toeic-tips/${id}/upload-image`, file, undefined, headers);
   }
 }

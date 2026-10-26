@@ -120,6 +120,9 @@ export interface HintUsage {
   timestamps: { createdAt: 'created_at', updatedAt: 'updatedAt' },
 })
 export class DictationAttempt {
+  @Prop({ type: Object, default: null })
+  practice_state?: any;
+
   // ==========================================================================
   // EN: References / VI: Liên kết
   // ==========================================================================

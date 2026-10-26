@@ -1,3 +1,10 @@
+import { WritingSrsController } from './writing-srs.controller';
+import { WritingSrsService } from './services/writing-srs.service';
+import { WritingLearningEvidence, WritingLearningEvidenceSchema, WritingReviewSession, WritingReviewSessionSchema } from './schemas/writing-learning.schema';
+import { SpacedRepetitionSchedule, SpacedRepetitionScheduleSchema } from '../srs/schemas/spaced-repetition-schedule.schema';
+import { SrsModule } from "../srs/srs.module";
+import { ListeningProgressController } from './listening-progress.controller';
+import { ListeningProgressService } from './services/listening-progress.service';
 /**
  * @file core.module.ts
  * =============================================================================
@@ -74,7 +81,6 @@ import { SpeakingPracticeService } from './services/speaking-practice.service';
 // Writing (Task - not Item)
 import { WritingExercise, WritingExerciseSchema } from './schemas/writing-exercise.schema';
 import { WritingSubmission, WritingSubmissionSchema } from './schemas/writing-submission.schema';
-import { WritingAiEvaluation, WritingAiEvaluationSchema } from './schemas/writing-ai-evaluation.schema';
 import { WritingPracticeService } from './services/writing-practice.service';
 
 // Pronunciation
@@ -95,6 +101,16 @@ import { DatabaseSyncService } from './services/database-sync.service';
 
 import { MistakesModule } from '../mistakes/mistakes.module';
 import { TaxonomyModule } from '../taxonomy/taxonomy.module';
+import { ListeningAdminController } from './listening-admin.controller';
+import { GrammarAdminController } from './grammar-admin.controller';
+import { GrammarAdminService } from './services/grammar-admin.service';
+import { ReadingAdminController } from './reading-admin.controller';
+import { ReadingAdminService } from './services/reading-admin.service';
+import { WritingAdminController } from './writing-admin.controller';
+import { WritingAdminService } from './services/writing-admin.service';
+import { SpeakingAdminController } from './speaking-admin.controller';
+import { SpeakingAdminService } from './services/speaking-admin.service';
+import { ListeningAdminService } from './services/listening-admin.service';
 
 @Module({
   imports: [
@@ -150,7 +166,9 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
       // ================================================================
       { name: WritingExercise.name, schema: WritingExerciseSchema },
       { name: WritingSubmission.name, schema: WritingSubmissionSchema },
-      { name: WritingAiEvaluation.name, schema: WritingAiEvaluationSchema },
+      { name: WritingLearningEvidence.name, schema: WritingLearningEvidenceSchema },
+      { name: WritingReviewSession.name, schema: WritingReviewSessionSchema },
+      { name: SpacedRepetitionSchedule.name, schema: SpacedRepetitionScheduleSchema },
 
       // ================================================================
       // PRONUNCIATION
@@ -174,8 +192,16 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
     }),
     TaxonomyModule,
     forwardRef(() => MistakesModule),
+    forwardRef(() => SrsModule),
   ],
+  controllers: [WritingSrsController, ListeningProgressController, ListeningAdminController, SpeakingAdminController, WritingAdminController, ReadingAdminController, GrammarAdminController],
   providers: [
+    ListeningProgressService,
+    ListeningAdminService,
+    SpeakingAdminService,
+    WritingAdminService,
+    ReadingAdminService,
+    GrammarAdminService,
     // Practice Services
     ReadingPracticeService,
     ListeningPracticeService,
@@ -188,6 +214,7 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
     GrammarPracticeService,
     SpeakingPracticeService,
     WritingPracticeService,
+    WritingSrsService,
     UserPracticeProfileService,
     UserSpeakingProfileService,
     UserSkillDailyService,
@@ -217,6 +244,7 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
     GrammarPracticeService,
     SpeakingPracticeService,
     WritingPracticeService,
+    WritingSrsService,
     UserPracticeProfileService,
     UserSpeakingProfileService,
     UserSkillDailyService,

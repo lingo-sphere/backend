@@ -394,10 +394,10 @@ export class UserPracticeProfileService {
     // 1. Update daily stats & AI averages in daily (handled atomically by updateAIAverages)
     await this.dailyService.updateAIAverages(userId, 'writing', {
       overallScore: scores.overall_score,
-      coherenceScore: scores.coherence_score || scores.overall_score,
-      taskAchievementScore: scores.task_achievement_score || scores.overall_score,
-      lexicalResourceScore: scores.lexical_resource_score || scores.overall_score,
-      grammaticalAccuracyScore: scores.grammatical_accuracy_score || scores.overall_score,
+      coherenceScore: scores.coherence_score ?? scores.overall_score,
+      taskAchievementScore: scores.task_achievement_score ?? scores.overall_score,
+      lexicalResourceScore: scores.lexical_resource_score ?? scores.overall_score,
+      grammaticalAccuracyScore: scores.grammatical_accuracy_score ?? scores.overall_score,
       naturalnessScore: scores.naturalness_score,
       registerScore: scores.register_score,
     });
@@ -692,32 +692,32 @@ export class UserPracticeProfileService {
             avg_task_achievement_score: weightedAvg(
               existing.avg_task_achievement_score || 0,
               existing.total_submissions || 0,
-              scores.task_achievement_score || scores.overall_score,
+              scores.task_achievement_score ?? scores.overall_score,
             ),
             avg_coherence_score: weightedAvg(
               existing.avg_coherence_score || 0,
               existing.total_submissions || 0,
-              scores.coherence_score || scores.overall_score,
+              scores.coherence_score ?? scores.overall_score,
             ),
             avg_lexical_resource_score: weightedAvg(
               existing.avg_lexical_resource_score || 0,
               existing.total_submissions || 0,
-              scores.lexical_resource_score || scores.overall_score,
+              scores.lexical_resource_score ?? scores.overall_score,
             ),
             avg_grammatical_accuracy_score: weightedAvg(
               existing.avg_grammatical_accuracy_score || 0,
               existing.total_submissions || 0,
-              scores.grammatical_accuracy_score || scores.overall_score,
+              scores.grammatical_accuracy_score ?? scores.overall_score,
             ),
             avg_naturalness_score: weightedAvg(
               existing.avg_naturalness_score || 0,
               existing.total_submissions || 0,
-              scores.naturalness_score || scores.overall_score,
+              scores.naturalness_score ?? scores.overall_score,
             ),
             avg_register_score: weightedAvg(
               existing.avg_register_score || 0,
               existing.total_submissions || 0,
-              scores.register_score || scores.overall_score,
+              scores.register_score ?? scores.overall_score,
             ),
             recent_overall_scores: {
               $each: [scores.overall_score],

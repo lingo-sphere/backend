@@ -38,6 +38,11 @@ export enum MediaStatus {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class MediaFile {
+  @Prop({ required: false })
+  tts_text_hash?: string;
+
+  @Prop({ required: false })
+  tts_voice?: string;
   @Prop({ required: true })
   filename: string;
 

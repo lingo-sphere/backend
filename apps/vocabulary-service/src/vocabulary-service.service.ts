@@ -1,6 +1,6 @@
 // Facade Service - điều phối vocabulary, grammar, flashcards và học tập
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { LexicalService } from '@apps/vocabulary-service/src/services/lexical.service';
@@ -9,6 +9,7 @@ import { FlashcardService } from '@apps/vocabulary-service/src/services/flashcar
 import { VocabStudyService } from '@apps/vocabulary-service/src/services/vocab-study.service';
 import { IpaService } from '@apps/vocabulary-service/src/services/ipa.service';
 import { Topic, TopicDocument } from '@apps/vocabulary-service/src/schemas/topic.schema';
+import { FlashcardDeck, FlashcardDeckDocument } from '@apps/vocabulary-service/src/schemas/flashcard-deck.schema';
 
 @Injectable()
 export class VocabularyServiceService {
@@ -19,6 +20,7 @@ export class VocabularyServiceService {
     private readonly vocabStudyService: VocabStudyService,
     private readonly ipaService: IpaService,
     @InjectModel(Topic.name) private readonly topicModel: Model<TopicDocument>,
+    @InjectModel(FlashcardDeck.name) private readonly deckModel: Model<FlashcardDeckDocument>,
   ) { }
 
   getHello(): string {
@@ -234,13 +236,17 @@ export class VocabularyServiceService {
     return this.flashcardService.addCardToDeck(deckId, dto);
   }
 
+  async removeCardFromDeck(deckId: string, cardId: string) {
+    return this.flashcardService.removeCardFromDeck(deckId, cardId);
+  }
+
   // ==================== TOPICS ====================
 
   async createTopic(dto: any) {
     const topic = await this.topicModel.create({
       name_en: dto.name_en,
       name_vi: dto.name_vi,
-      slug: dto.slug,
+      slug: dto.slug || (dto.name_en || dto.name_vi).toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''),
       description_en: dto.description_en,
       description_vi: dto.description_vi,
       cefr_level: dto.cefr_level || 'A1',
@@ -250,21 +256,68 @@ export class VocabularyServiceService {
       display_order: dto.display_order || 0,
       topic_type: dto.topic_type || 'VOCABULARY',
       parent_topic_id: dto.parent_topic_id,
+      status: 'ACTIVE',
+      isDeleted: false,
     });
 
     return topic;
   }
 
+  async updateTopic(id: string, dto: any) {
+    const updateData: any = {};
+    if (dto.name_en !== undefined) updateData.name_en = dto.name_en;
+    if (dto.name_vi !== undefined) updateData.name_vi = dto.name_vi;
+    if (dto.slug !== undefined) updateData.slug = dto.slug;
+    if (dto.description_en !== undefined) updateData.description_en = dto.description_en;
+    if (dto.description_vi !== undefined) updateData.description_vi = dto.description_vi;
+    if (dto.cefr_level !== undefined) updateData.cefr_level = dto.cefr_level;
+    if (dto.icon_url !== undefined) updateData.icon_url = dto.icon_url;
+    if (dto.cover_image_url !== undefined) updateData.cover_image_url = dto.cover_image_url;
+    if (dto.is_featured !== undefined) updateData.is_featured = dto.is_featured;
+    if (dto.display_order !== undefined) updateData.display_order = dto.display_order;
+    if (dto.status !== undefined) updateData.status = dto.status;
+
+    const topic = await this.topicModel.findByIdAndUpdate(id, updateData, { new: true }).exec();
+    if (!topic) {
+      throw new NotFoundException(`Không tìm thấy chủ đề ${id}`);
+    }
+    return topic;
+  }
+
+  async deleteTopic(id: string) {
+    const topic = await this.topicModel.findByIdAndUpdate(id, {
+      isDeleted: true,
+      deletedAt: new Date(),
+      status: 'INACTIVE',
+    }, { new: true }).exec();
+
+    if (!topic) {
+      throw new NotFoundException(`Không tìm thấy chủ đề ${id}`);
+    }
+    return { success: true, message: `Đã xóa chủ đề ${topic.name_vi || topic.name_en}` };
+  }
+
   async getAllTopics(cefrLevel?: string) {
-    const filter: any = { status: 'ACTIVE' };
+    const filter: any = { status: 'ACTIVE', isDeleted: { $ne: true } };
     if (cefrLevel) {
       filter.cefr_level = cefrLevel;
     }
 
-    const topics = await this.topicModel
-      .find(filter)
-      .sort({ display_order: 1, created_at: -1 })
-      .exec();
+    const [topics, deckCounts] = await Promise.all([
+      this.topicModel
+        .find(filter)
+        .sort({ display_order: 1, created_at: -1 })
+        .exec(),
+      this.deckModel.aggregate([
+        { $match: { isDeleted: { $ne: true } } },
+        { $group: { _id: '$topic_id', count: { $sum: 1 } } },
+      ]),
+    ]);
+
+    const deckCountMap = new Map<string, number>();
+    for (const dc of deckCounts) {
+      if (dc._id) deckCountMap.set(dc._id.toString(), dc.count);
+    }
 
     return topics.map(doc => ({
       _id: doc._id.toString(),
@@ -279,14 +332,20 @@ export class VocabularyServiceService {
       is_featured: doc.is_featured,
       display_order: doc.display_order,
       lexical_count: doc.lexical_count || 0,
+      deck_count: deckCountMap.get(doc._id.toString()) || 0,
     }));
   }
 
   async getTopicById(id: string) {
     const topic = await this.topicModel.findById(id).exec();
-    if (!topic) {
-      throw new Error('Topic not found');
+    if (!topic || topic.isDeleted) {
+      throw new NotFoundException(`Không tìm thấy chủ đề ${id}`);
     }
+
+    const deckCount = await this.deckModel.countDocuments({
+      topic_id: id,
+      isDeleted: { $ne: true },
+    });
 
     return {
       _id: topic._id.toString(),
@@ -301,6 +360,7 @@ export class VocabularyServiceService {
       is_featured: topic.is_featured,
       display_order: topic.display_order,
       lexical_count: topic.lexical_count || 0,
+      deck_count: deckCount,
     };
   }
 

@@ -72,6 +72,15 @@ export interface TalkQuestion {
 
   /** Explanation in Vietnamese */
   explanation_vi?: string;
+
+  /** Associated grammar knowledge ID for targeted remedial learning */
+  grammar_knowledge_id?: string;
+
+  /** English grammar point title */
+  grammar_point_title?: string;
+
+  /** Vietnamese grammar point title */
+  grammar_point_title_vi?: string;
 }
 
 /**
@@ -100,6 +109,8 @@ export interface Part4Settings {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class ListeningTalk {
+  @Prop({ default: 0 })
+  revision: number;
   // ==========================================================================
   // EN: Basic Info / VI: Thông tin cơ bản
   // ==========================================================================
@@ -178,6 +189,12 @@ export class ListeningTalk {
   // ==========================================================================
   @Prop({ type: [Object], required: true })
   questions: TalkQuestion[];
+
+  // ==========================================================================
+  // EN: Grammar Targets / VI: Mục tiêu ngữ pháp
+  // ==========================================================================
+  @Prop({ type: [String], default: [], index: true })
+  target_grammar_knowledge_ids: string[];
 
   // ==========================================================================
   // EN: Difficulty & Level / VI: Độ khó

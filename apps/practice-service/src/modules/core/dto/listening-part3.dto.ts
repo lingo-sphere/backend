@@ -7,6 +7,11 @@
 
 import {
   IsArray,
+  IsInt,
+  ArrayMinSize,
+  ArrayMaxSize,
+  ArrayUnique,
+  IsMongoId,
   IsBoolean,
   IsEnum,
   IsIn,
@@ -218,6 +223,14 @@ export class ConversationCreatedDto {
  */
 export class CreatePart3SessionDto {
   @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @ArrayUnique()
+  @IsMongoId({ each: true })
+  exercise_ids?: string[];
+
+  @IsOptional()
   @IsNumber()
   @Min(1)
   @Max(20)
@@ -286,6 +299,11 @@ export class SubmitPart3AnswerDto {
  * Submit Part 3 Session DTO
  */
 export class SubmitPart3SessionDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  expected_draft_revision?: number;
+
   @IsString()
   @IsNotEmpty()
   session_id: string;
@@ -296,7 +314,7 @@ export class SubmitPart3SessionDto {
 
   @IsOptional()
   @IsArray()
-  @IsNumber({}, { each: true })
+  @IsString({ each: true })
   skipped_indices?: string[]; // Format: "convIdx_qIdx"
 
   @IsOptional()
@@ -343,6 +361,7 @@ export class Part3QuestionResponseDto {
  * Conversation for client (without answers)
  */
 export class Part3ConversationDto {
+  image_media_id?: string;
   conversation_index: number;
   conversation_id: string;
   title: string;
@@ -480,11 +499,13 @@ export class QueryConversationsDto {
   context_id?: string;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   @Min(1)
   page?: number = 1;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   @Min(1)
   @Max(100)

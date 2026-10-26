@@ -1,3 +1,5 @@
+import { calculateSrsReview } from '@libs/common/src/utils/srs-scheduling.util';
+import { BadRequestException } from '@nestjs/common';
 /**
  * @file srs.service.ts
  * @description Service quản lý lịch ôn tập lặp lại ngắt quãng (Spaced Repetition)
@@ -6,7 +8,7 @@
 import { Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService } from '@libs/common/src';
-import { SpacedRepetitionSchedule, SpacedRepetitionScheduleModel } from '../schemas/spaced-repetition-schedule.schema';
+import { SpacedRepetitionSchedule, SpacedRepetitionScheduleModel, SrsContentType, SrsDueType } from '../schemas/spaced-repetition-schedule.schema';
 import { CreateSrsItemDto, SubmitSrsReviewDto } from '../dto/spaced-repetition.dto';
 
 @Injectable()
@@ -71,29 +73,8 @@ export class SrsService {
     const srsItem = await this.srsModel.findOne({ _id: srs_id, user_id: userId, isDeleted: false });
     if (!srsItem) throw new NotFoundException('Không tìm thấy mục ôn tập');
 
-    let { interval_days, repetitions, ease_factor, lapses, total_reviews, correct_reviews } = srsItem;
-    let due_type = srsItem.due_type;
-
-    if (grade >= 3) {
-      if (repetitions === 0) interval_days = 1;
-      else if (repetitions === 1) interval_days = 6;
-      else interval_days = Math.round(interval_days * ease_factor);
-      repetitions += 1; total_reviews += 1; correct_reviews += 1;
-      due_type = repetitions > 2 ? 'REVIEW' : 'LEARNING';
-    } else {
-      repetitions = 0; interval_days = 1; lapses += 1; total_reviews += 1;
-      due_type = lapses > 2 ? 'RELEARNING' : 'LEARNING';
-    }
-
-    ease_factor = Math.max(1.3, ease_factor + (0.1 - (5 - grade) * (0.08 + (5 - grade) * 0.02)));
-    const nextDueAt = new Date(Date.now() + interval_days * 24 * 60 * 60 * 1000);
-
-    const updated = await this.srsModel.findByIdAndUpdate(srs_id, {
-      $set: {
-        interval_days, repetitions, ease_factor: Number(ease_factor.toFixed(2)), lapses, due_at: nextDueAt,
-        due_type, total_reviews, correct_reviews, last_interval_days: interval_days, status: 'PENDING', completed_at: new Date()
-      },
-    }, { new: true });
+    if (srsItem.content_type === SrsContentType.WRITING && srsItem.writing) throw new BadRequestException('Mục Writing được cập nhật từ bài viết đã chấm, không tự đánh dấu đúng/sai');
+    const updated = await this.srsModel.findByIdAndUpdate(srs_id, { $set: calculateSrsReview(srsItem, grade) }, { new: true });
 
     // Phát sự kiện outbox sang user_queue để gamification cập nhật streak & XP
     try {
@@ -121,6 +102,63 @@ export class SrsService {
   async resetSrsItem(userId: string, srsId: string) {
     return this.srsModel.findOneAndUpdate({ _id: srsId, user_id: userId },
       { $set: { due_type: 'NEW', interval_days: 0, repetitions: 0, lapses: 0, due_at: new Date(), status: 'PENDING' } }, { new: true });
+  }
+
+  /**
+   * Ghi nhận và lập lịch lặp lại ngắt quãng SM-2 cho bài tập Luyện nói (Speaking)
+   */
+  async recordSpeakingReview(
+    userId: string,
+    exerciseId: string,
+    overallScore: number,
+    contextId?: string,
+    classificationSnapshot?: any,
+  ) {
+    let grade = 1;
+    if (overallScore >= 90) grade = 5;
+    else if (overallScore >= 75) grade = 4;
+    else if (overallScore >= 60) grade = 3;
+    else if (overallScore >= 40) grade = 2;
+    else grade = 1;
+
+    let srsItem = await this.srsModel.findOne({
+      user_id: userId,
+      content_type: SrsContentType.SPEAKING,
+      content_id: exerciseId,
+      isDeleted: false,
+    });
+
+    if (!srsItem) {
+      srsItem = await this.srsModel.create({
+        user_id: userId,
+        content_type: SrsContentType.SPEAKING,
+        content_id: exerciseId,
+        context_id: contextId,
+        due_at: new Date(),
+        due_type: SrsDueType.NEW,
+        interval_days: 1,
+        repetitions: 0,
+        ease_factor: 2.5,
+        lapses: 0,
+        total_reviews: 0,
+        correct_reviews: 0,
+        classification_snapshot: classificationSnapshot,
+        status: 'PENDING',
+      });
+    }
+
+    return this.submitSrsReview(userId, {
+      srs_id: srsItem._id.toString(),
+      grade,
+    });
+  }
+
+  async getSpeakingSrsItems(userId: string) {
+    return this.srsModel.find({
+      user_id: userId,
+      content_type: SrsContentType.SPEAKING,
+      isDeleted: false,
+    }).sort({ due_at: 1 }).lean();
   }
 
   // ============================================================================

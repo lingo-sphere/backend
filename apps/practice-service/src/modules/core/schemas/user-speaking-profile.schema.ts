@@ -50,6 +50,24 @@ export interface ChronicGrammarError {
 }
 
 // Thống kê theo dạng bài
+
+// Thống kê theo ngữ cảnh giao tiếp (Context Performance)
+export interface SpeakingContextPerformance {
+  context_id: string;
+  context_name?: string;
+  attempts: number;
+  avg_score: number;
+  last_practiced_at?: Date;
+}
+
+// Thống kê theo ngữ pháp mục tiêu (Target Grammar Performance)
+export interface SpeakingGrammarTargetPerformance {
+  grammar_id: string;
+  grammar_name?: string;
+  attempts: number;
+  avg_score: number;
+  last_practiced_at?: Date;
+}
 export interface ExerciseTypePerformance {
   attempts: number;
   avg_score: number;
@@ -120,6 +138,22 @@ export class UserSpeakingProfile {
     default: {},
   })
   exercise_type_stats: Record<string, ExerciseTypePerformance>;
+
+  // Thống kê theo ngữ cảnh
+  @Prop({
+    type: Object,
+    default: {},
+  })
+  context_stats: Record<string, SpeakingContextPerformance>;
+
+  // Thống kê theo ngữ pháp mục tiêu
+  @Prop({
+    type: Object,
+    default: {},
+  })
+  grammar_target_stats: Record<string, SpeakingGrammarTargetPerformance>;
+
+
 
   // Hồ sơ năng lực 44 âm vị IPA
   @Prop({

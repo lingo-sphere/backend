@@ -7,6 +7,11 @@
 
 import {
   IsArray,
+  IsInt,
+  ArrayMinSize,
+  ArrayMaxSize,
+  ArrayUnique,
+  IsMongoId,
   IsBoolean,
   IsEnum,
   IsIn,
@@ -160,6 +165,14 @@ export class QuestionResponseCreatedDto {
  */
 export class CreatePart2SessionDto {
   @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @ArrayUnique()
+  @IsMongoId({ each: true })
+  exercise_ids?: string[];
+
+  @IsOptional()
   @IsNumber()
   @Min(1)
   @Max(50)
@@ -223,6 +236,11 @@ export class SubmitPart2AnswerDto {
  * Submit Part 2 Session DTO
  */
 export class SubmitPart2SessionDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  expected_draft_revision?: number;
+
   @IsString()
   @IsNotEmpty()
   session_id: string;
@@ -359,11 +377,13 @@ export class QueryQuestionResponsesDto {
   context_id?: string;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   @Min(1)
   page?: number = 1;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   @Min(1)
   @Max(100)

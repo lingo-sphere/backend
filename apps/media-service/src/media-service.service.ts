@@ -1,3 +1,4 @@
+import { MediaLibraryDto } from './dto/media-library.dto';
 // Facade Service điều phối các hoạt động lưu trữ media, phát âm, bộ sưu tập và hạn mức dung lượng.
 
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
@@ -31,6 +32,8 @@ export class MediaServiceService implements OnApplicationBootstrap {
       this.logger.error(`[Media Cleanup Startup Error] Lỗi dọn dẹp lúc khởi động: ${msg}`);
     });
   }
+
+  library(query: MediaLibraryDto) { return this.mediaStorageService.library(query); }
 
   getHello(): string {
     return 'Media Service is running!';
@@ -108,7 +111,11 @@ export class MediaServiceService implements OnApplicationBootstrap {
   /**
    * Generate TTS audio for practice listening exercises
    */
-  async generatePracticeAudio(text: string) {
-    return this.practiceAudioService.generateAndUploadAudio(text);
+  async generatePracticeAudio(text: string, category: 'listening' | 'speaking' = 'listening') {
+    return this.practiceAudioService.generateAndUploadAudio(text, category);
+  }
+
+  async generateSpeakingDialogueAudio(dto: import('./dto/speaking-tts.dto').SpeakingTtsDto) {
+    return this.practiceAudioService.generateSpeakingDialogue(dto);
   }
 }

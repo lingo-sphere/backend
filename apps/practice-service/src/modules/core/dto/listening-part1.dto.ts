@@ -7,6 +7,7 @@
 
 import {
   IsArray,
+  IsInt,
   IsBoolean,
   IsEnum,
   IsIn,
@@ -15,6 +16,10 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  IsMongoId,
+  ArrayMinSize,
+  ArrayMaxSize,
+  ArrayUnique,
   Max,
   Min,
   ValidateNested,
@@ -50,6 +55,10 @@ export class Part1OptionDto {
  * Create Part 1 Picture Description DTO
  */
 export class CreatePart1Dto {
+  @IsOptional()
+  @IsMongoId()
+  audio_media_id?: string;
+
   @IsString()
   @IsNotEmpty()
   title: string;
@@ -137,6 +146,18 @@ export class Part1CreatedDto {
  */
 export class CreatePart1SessionDto {
   @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(20)
+  @ArrayUnique()
+  @IsMongoId({ each: true })
+  exercise_ids?: string[];
+
+  @IsOptional()
+  @IsEnum(Part1PictureType)
+  picture_type?: Part1PictureType;
+
+  @IsOptional()
   @IsNumber()
   @Min(1)
   @Max(20)
@@ -195,6 +216,11 @@ export class SubmitPart1AnswerDto {
  * Submit Part 1 Session DTO
  */
 export class SubmitPart1SessionDto {
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  expected_draft_revision?: number;
+
   @IsString()
   @IsNotEmpty()
   session_id: string;
@@ -222,6 +248,8 @@ export class SubmitPart1SessionDto {
  * Part 1 Question for client (without correct answer)
  */
 export class Part1QuestionDto {
+  audio_media_id?: string;
+  image_media_id?: string;
   question_index: number;
   question_id: string;
   image_url: string;
@@ -330,11 +358,13 @@ export class QueryPart1Dto {
   context_id?: string;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   @Min(1)
   page?: number = 1;
 
   @IsOptional()
+  @Type(() => Number)
   @IsNumber()
   @Min(1)
   @Max(100)

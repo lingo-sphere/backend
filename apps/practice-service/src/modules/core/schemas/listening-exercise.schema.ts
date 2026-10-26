@@ -87,6 +87,8 @@ export interface DictationSettings {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class ListeningExercise {
+  @Prop({ default: 0 })
+  revision: number;
   // ==========================================================================
   // EN: Basic Info / VI: Thông tin cơ bản
   // ==========================================================================

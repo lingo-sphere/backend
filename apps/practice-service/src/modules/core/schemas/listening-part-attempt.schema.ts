@@ -1,16 +1,16 @@
 /**
  * @file listening-part-attempt.schema.ts
  * =============================================================================
- * SCHEMA: LISTENING PART ATTEMPT (PART 2, 3, 4)
+ * SCHEMA: LISTENING PART ATTEMPT (PART 1, 2, 3, 4)
  * =============================================================================
  *
  * ENGLISH:
- *   Stores the result of a user's attempt on Part 2, 3, or 4.
+ *   Stores the result of a user's attempt on Part 1, 2, 3, or 4.
  *   This is a summary record that aggregates all answers for a specific part
  *   within a practice session.
  *
  * VIETNAMESE:
- *   Lưu trữ kết quả lần làm bài của người dùng trên Part 2, 3, hoặc 4.
+ *   Lưu trữ kết quả lần làm bài của người dùng trên Part 1, 2, 3, hoặc 4.
  *   Đây là record tổng hợp ghi nhận tất cả câu trả lời cho một phần
  *   cụ thể trong phiên luyện tập.
  *
@@ -42,9 +42,10 @@ export type ListeningPartAttemptModel = SoftDeleteModel<ListeningPartAttemptDocu
 // =============================================================================
 
 /**
- * Item types for Part 2, 3, 4
+ * Item types for Part 1, 2, 3, 4
  */
 export enum ListeningItemType {
+  PICTURE_DESCRIPTION = 'PICTURE_DESCRIPTION', // Part 1
   QUESTION_RESPONSE = 'QUESTION_RESPONSE', // Part 2
   CONVERSATION = 'CONVERSATION', // Part 3
   TALK = 'TALK', // Part 4
@@ -129,7 +130,7 @@ export class ListeningPartAttempt {
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'PracticeSession', index: true })
   session_id: string;
 
-  @Prop({ required: true, enum: [2, 3, 4] })
+  @Prop({ required: true, enum: [1, 2, 3, 4] })
   part_number: number;
 
   // ==========================================================================

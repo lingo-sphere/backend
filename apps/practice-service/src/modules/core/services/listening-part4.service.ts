@@ -1,3 +1,5 @@
+import { practiceMediaPayload, generatedPracticeKey } from '@libs/common/src/utils/practice-media.util';
+import { finishListeningPart, ownedPartSession } from './listening-part-submit';
 /**
  * @file listening-part4.service.ts
  * =============================================================================
@@ -146,6 +148,8 @@ export class ListeningPart4Service {
     dto: CreateTalkDto,
     creatorId?: string,
   ): Promise<{ id: string; audio_url?: string }> {
+    dto = practiceMediaPayload(dto);
+
     // Validate questions
     if (!dto.questions || dto.questions.length !== 3) {
       throw new BadRequestException('Phải có đúng 3 câu hỏi cho mỗi bài nói');
@@ -171,6 +175,8 @@ export class ListeningPart4Service {
         this.logger.warn('Failed to generate audio:', err);
       }
     }
+
+    if (!audioUrl) throw new BadRequestException('Chưa có audio hợp lệ; tạo TTS hoặc tải audio lên trước khi lưu');
 
     // Create Talk
     const talk = await this.talkModel.create({
@@ -271,21 +277,26 @@ export class ListeningPart4Service {
     if (query.talk_type) filter.talk_type = query.talk_type;
     if (query.difficulty) filter.difficulty_level = query.difficulty;
     if (query.cefr_level) filter.cefr_level = query.cefr_level;
-    if (query.context_id) filter.context_id = query.context_id;
+    if (query.context_id) {
+      const descendantIds = await this.contextService.getContextDescendantIds(query.context_id);
+      const contextIds = descendantIds.flatMap((id) =>
+        Types.ObjectId.isValid(id) ? [id, new Types.ObjectId(id)] : [id],
+      );
+      filter.context_id = { $in: contextIds };
+    }
 
+    filter.isDeleted = { $ne: true };
     const page = query.page || 1;
     const limit = query.limit || 10;
     const skip = (page - 1) * limit;
 
     const [items, total] = await Promise.all([
-      this.talkModel
-        .find(filter)
+      this.talkModel.collection.find(filter)
         .sort({ created_at: -1 })
         .skip(skip)
         .limit(limit)
-        .lean()
-        .exec(),
-      this.talkModel.countDocuments(filter).exec(),
+        .toArray(),
+      this.talkModel.collection.countDocuments(filter),
     ]);
 
     return {
@@ -303,7 +314,7 @@ export class ListeningPart4Service {
    * Get talk by ID
    */
   async getTalkById(id: string): Promise<any> {
-    const talk = await this.talkModel.findById(id).lean().exec();
+    const talk = await this.talkModel.findOne({ _id: id, status: 'PUBLISHED' }).lean().exec();
     if (!talk) {
       throw new NotFoundException(`Không tìm thấy bài nói ${id}`);
     }
@@ -340,6 +351,7 @@ export class ListeningPart4Service {
     // Build filter
     const filter: Record<string, any> = {
       status: 'PUBLISHED',
+      isDeleted: { $ne: true },
       toeic_part: 4,
     };
 
@@ -349,18 +361,22 @@ export class ListeningPart4Service {
     if (difficulty) filter.difficulty_level = difficulty;
     if (cefr_level) filter.cefr_level = cefr_level;
 
+    if (dto.exercise_ids?.length) filter._id = { $in: dto.exercise_ids.map(id => new Types.ObjectId(id)) };
+
     // Get context descendants
     if (context_id) {
       const descendantIds =
         await this.contextService.getContextDescendantIds(context_id);
-      const contextIds = descendantIds.map((id) =>
-        Types.ObjectId.isValid(id) ? new Types.ObjectId(id) : id,
+      const contextIds = descendantIds.flatMap((id) =>
+        Types.ObjectId.isValid(id) ? [id, new Types.ObjectId(id)] : [id],
       );
       filter.context_id = { $in: contextIds };
     }
 
     // Query talks
-    let talks = await this.talkModel.find(filter).lean().exec();
+    let talks: any[] = await this.talkModel.collection.find(filter).toArray();
+    if (dto.exercise_ids?.length && talks.length !== dto.exercise_ids.length) throw new NotFoundException('Bài đã chọn không còn khả dụng hoặc không khớp bộ lọc');
+    if (dto.exercise_ids?.length) talks.sort((a, b) => dto.exercise_ids!.indexOf(String(a._id)) - dto.exercise_ids!.indexOf(String(b._id)));
 
     if (talks.length === 0) {
       throw new NotFoundException('Không tìm thấy bài nói Part 4 nào phù hợp');
@@ -369,13 +385,15 @@ export class ListeningPart4Service {
     const actualLimit = Math.min(limit, talks.length);
 
     // Random selection
-    if (random && talks.length > actualLimit) {
+    if (!dto.exercise_ids?.length && random && talks.length > actualLimit) {
       talks = this.shuffleArray(talks).slice(0, actualLimit);
-    } else if (random) {
+    } else if (!dto.exercise_ids?.length && random) {
       talks = this.shuffleArray(talks).slice(0, actualLimit);
     } else {
       talks = talks.slice(0, actualLimit);
     }
+
+    if (talks.some(row => row.questions?.length !== 3 || [0,1,2].some(index => !row.questions.some(question => question.question_index === index)))) throw new BadRequestException('Bài phải có đủ ba câu hỏi');
 
     // Create session
     const session = await this.sessionModel.create({
@@ -396,6 +414,7 @@ export class ListeningPart4Service {
       time_spent_seconds: totalTimeSeconds,
       metadata: {
         toeic_part: 4,
+        total_time_seconds: totalTimeSeconds,
         exercise_type: 'SHORT_TALK',
         time_preset,
         talk_types,
@@ -414,6 +433,7 @@ export class ListeningPart4Service {
       speaker_name: t.speaker_name,
       speaker_role: t.speaker_role,
       image_url: t.image_url,
+          image_media_id: t.image_media_id,
       questions: t.questions.map((q) => ({
         question_index: q.question_index,
         question_id: `${t._id}_${q.question_index}`,
@@ -457,7 +477,7 @@ export class ListeningPart4Service {
     sessionId: string,
     userId?: string,
   ): Promise<Part4SessionResponseDto> {
-    const query: any = { _id: sessionId };
+    const query: any = ownedPartSession(sessionId, userId, 4);
     if (userId) query.user_id = userId;
 
     const session = await this.sessionModel.findOne(query).lean().exec();
@@ -467,10 +487,7 @@ export class ListeningPart4Service {
 
     // Get talks
     const talkIds = session.exercise_ids || [];
-    const talks = await this.talkModel
-      .find({ _id: { $in: talkIds } })
-      .lean()
-      .exec();
+    const talks = await this.talkModel.collection.find({ _id: { $in: talkIds.map(id => new Types.ObjectId(id)) } }).toArray();
 
     const talkMap = new Map<any, any>(talks.map((t) => [t._id.toString(), t]));
 
@@ -495,6 +512,7 @@ export class ListeningPart4Service {
           speaker_name: t.speaker_name,
           speaker_role: t.speaker_role,
           image_url: t.image_url,
+          image_media_id: t.image_media_id,
           questions: t.questions.map((q) => ({
             question_index: q.question_index,
             question_id: `${t._id}_${q.question_index}`,
@@ -542,7 +560,7 @@ export class ListeningPart4Service {
   ): Promise<Part4AnswerResultDto> {
     const { session_id, talk_index, question_index, answer } = dto;
 
-    const session = await this.sessionModel.findById(session_id).lean().exec();
+    const session = await this.sessionModel.findOne(ownedPartSession(session_id, userId, 4)).lean().exec();
     if (!session) {
       throw new NotFoundException('Không tìm thấy phiên luyện tập');
     }
@@ -601,10 +619,10 @@ export class ListeningPart4Service {
   /**
    * Replay talk
    */
-  async replayTalk(dto: ReplayTalkDto): Promise<Part4ReplayResultDto> {
+  async replayTalk(dto: ReplayTalkDto, userId?: string): Promise<Part4ReplayResultDto> {
     const { session_id, talk_index } = dto;
 
-    const session = await this.sessionModel.findById(session_id).lean().exec();
+    const session = await this.sessionModel.findOne(ownedPartSession(session_id, userId, 4)).lean().exec();
     if (!session) {
       throw new NotFoundException('Không tìm thấy phiên luyện tập');
     }
@@ -653,252 +671,7 @@ export class ListeningPart4Service {
     userId: string | undefined,
     dto: SubmitPart4SessionDto,
   ): Promise<Part4SessionResultDto> {
-    const { session_id, answers: providedAnswers, skipped_indices = [] } = dto;
-
-    const session = await this.sessionModel.findById(session_id).lean().exec();
-    if (!session) {
-      throw new NotFoundException('Không tìm thấy phiên luyện tập');
-    }
-
-    // Merge answers
-    const answers = {
-      ...((session as any).answers || {}),
-      ...(providedAnswers || {}),
-    };
-
-    // Mark skipped
-    for (const idx of skipped_indices) {
-      if (!answers[idx]) {
-        answers[idx] = '__SKIPPED__';
-      }
-    }
-
-    // Grade all questions
-    const details: any[] = [];
-    const questionTypeBreakdown: Record<string, any> = {};
-    const talkResults: any[] = [];
-    let correctCount = 0;
-    let incorrectCount = 0;
-    let skippedCount = 0;
-
-    for (let talkIdx = 0; talkIdx < session.exercise_ids.length; talkIdx++) {
-      const talkId = session.exercise_ids[talkIdx];
-      const talk = await this.talkModel.findById(talkId).lean().exec();
-      if (!talk) continue;
-
-      let talkCorrect = 0;
-
-      for (let qIdx = 0; qIdx < 3; qIdx++) {
-        const answer = answers[`${talkIdx}_${qIdx}`] || '__SKIPPED__';
-        const question = talk.questions.find((q) => q.question_index === qIdx);
-        if (!question) continue;
-
-        const userAnswer =
-          answer === '__SKIPPED__' ? '' : answer.toUpperCase().trim();
-        const correctAnswer = question.correct_answer.toUpperCase().trim();
-        const isCorrect =
-          answer !== '__SKIPPED__' && userAnswer === correctAnswer;
-        const isSkipped = answer === '__SKIPPED__';
-
-        if (isSkipped) skippedCount++;
-        else if (isCorrect) {
-          correctCount++;
-          talkCorrect++;
-        } else incorrectCount++;
-
-        // Breakdown by question type
-        const qt = question.question_type;
-        if (!questionTypeBreakdown[qt]) {
-          questionTypeBreakdown[qt] = { total: 0, correct: 0 };
-        }
-        questionTypeBreakdown[qt].total++;
-        if (isCorrect) questionTypeBreakdown[qt].correct++;
-
-        const correctOption = question.options.find(
-          (o) => o.key.toUpperCase() === correctAnswer,
-        );
-
-        details.push({
-          talk_index: talkIdx,
-          talk_id: talk._id.toString(),
-          question_index: qIdx,
-          question_text: question.question_text,
-          question_type: question.question_type,
-          user_answer: userAnswer,
-          correct_answer: correctOption?.text || correctAnswer,
-          is_correct: isCorrect,
-          explanation: question.explanation,
-          explanation_vi: question.explanation_vi,
-        });
-
-        // Record PracticeAttempt
-        await this.attemptModel.create({
-          user_id: userId || session.user_id,
-          session_id: session_id,
-          question_id: `${talk._id}_${qIdx}`,
-          exercise_id: talk._id.toString(),
-          user_answer: userAnswer,
-          correct_answer: correctAnswer,
-          is_correct: isCorrect,
-          was_skipped: isSkipped,
-          question_index: talkIdx * 3 + qIdx,
-          domain: 'LISTENING',
-          classification_snapshot: {
-            domain: 'LISTENING',
-            exercise_type: 'SHORT_TALK',
-            context_id: talk.context_id,
-            cefr_level: talk.cefr_level,
-          },
-        });
-
-        // Record mistake
-        if (!isCorrect && userId && !isSkipped) {
-          try {
-            await this.mistakeService.createMistake({
-              user_id: userId,
-              question_id: `${talk._id}_${qIdx}`,
-              source_type: 'LISTENING_PART4',
-              source_id: session_id,
-              source_title: `Part 4 - ${talk.title}`,
-              question_text: question.question_text,
-              question_text_vi: question.question_text_vi,
-              options: question.options.map((o) => ({
-                key: o.key,
-                text: o.text,
-              })),
-              user_answer: userAnswer,
-              correct_answer: correctAnswer,
-              explanation: question.explanation,
-              explanation_vi: question.explanation_vi,
-              classification_snapshot: {
-                domain: 'LISTENING',
-                exercise_type: 'SHORT_TALK',
-                context_id: talk.context_id,
-                cefr_level: talk.cefr_level,
-              },
-              topic_name_vi: `Part 4 - ${talk.talk_type}`,
-            });
-          } catch (err) {
-            this.logger.warn('Failed to record mistake:', err);
-          }
-        }
-      }
-
-      talkResults.push({
-        talk_index: talkIdx,
-        talk_id: talk._id.toString(),
-        title: talk.title,
-        talk_type: talk.talk_type,
-        correct_count: talkCorrect,
-        total_count: 3,
-        score_percent: Math.round((talkCorrect / 3) * 100),
-      });
-    }
-
-    const scorePercent =
-      session.total_questions > 0
-        ? Math.round((correctCount / session.total_questions) * 100)
-        : 0;
-
-    // Update session
-    await this.sessionModel.findByIdAndUpdate(session_id, {
-      status: 'COMPLETED',
-      completed_at: new Date(),
-      answers,
-      answered_questions: session.total_questions - skippedCount,
-      correct_answers: correctCount,
-      score_percent: scorePercent,
-    });
-
-    // Create ListeningPartAttempt
-    const partAttempt = await this.partAttemptModel.create({
-      user_id: userId || session.user_id,
-      session_id: session_id,
-      part_number: 4,
-      answers: details.map((d) => ({
-        question_index: d.question_index,
-        item_id: d.talk_id,
-        item_type: 'TALK',
-        question_id: d.question_id,
-        user_answer: d.user_answer,
-        correct_answer: d.correct_answer,
-        is_correct: d.is_correct,
-        was_skipped: d.user_answer === '',
-        time_spent_seconds: 0,
-        question_type: d.question_type,
-        context_id: session.context_id,
-      })),
-      total_questions: session.total_questions,
-      correct_count: correctCount,
-      incorrect_count: incorrectCount,
-      skipped_count: skippedCount,
-      score_percent: scorePercent,
-      question_type_breakdown: questionTypeBreakdown,
-      status: 'COMPLETED',
-    });
-
-    // Send outbox event
-    if (userId) {
-      try {
-        await this.outboxService.createEvent('user_queue', 'PRACTICE_COMPLETED', {
-          event: 'PRACTICE_COMPLETED',
-          event_id: `LISTENING_PART4:${userId}:${partAttempt._id}`,
-          user_id: userId,
-          exercise_id: partAttempt._id.toString(),
-          session_id,
-          domain: 'LISTENING',
-          toeic_part: 4,
-          context_id: session.context_id,
-          xp_earned: Math.round(scorePercent / 10),
-          overall_score: scorePercent,
-          duration_seconds: dto.total_time_seconds || 0,
-        });
-      } catch (err) {
-        this.logger.warn('Failed to send outbox event:', err);
-      }
-
-      // Update profile
-      try {
-        await this.profileService.updateListeningStats(userId, {
-          questionsAttempted: session.total_questions,
-          questionsCorrect: correctCount,
-          scorePercent,
-          timeSpentSeconds: dto.total_time_seconds || 0,
-          cefrLevel: session.cefr_level,
-          part: 'PART4',
-        });
-      } catch (err) {
-        this.logger.warn('Failed to update profile:', err);
-      }
-    }
-
-    // Format breakdown
-    const formattedBreakdown: Record<string, any> = {};
-    for (const [type, data] of Object.entries(questionTypeBreakdown)) {
-      const d = data as any;
-      formattedBreakdown[type] = {
-        total: d.total,
-        correct: d.correct,
-        percent: d.total > 0 ? Math.round((d.correct / d.total) * 100) : 0,
-      };
-    }
-
-    return {
-      session_id,
-      part_number: 4,
-      total_talks: session.exercise_ids.length,
-      total_questions: session.total_questions,
-      correct_count: correctCount,
-      incorrect_count: incorrectCount,
-      skipped_count: skippedCount,
-      score_percent: scorePercent,
-      total_time_seconds: dto.total_time_seconds || 0,
-      status: 'COMPLETED',
-      completed_at: new Date(),
-      question_type_breakdown: formattedBreakdown,
-      talk_results: talkResults,
-      details,
-    };
+    return finishListeningPart(4, userId, dto, { sessions: this.sessionModel, source: this.talkModel, items: this.practiceItemModel, attempts: this.attemptModel, partAttempts: this.partAttemptModel, mistakes: this.mistakeService, profile: this.profileService, outbox: this.outboxService, logger: this.logger });
   }
 
   // ==========================================================================
@@ -919,6 +692,7 @@ export class ListeningPart4Service {
   ): Promise<{ url: string } | null> {
     try {
       const result = await this.discoveryClient.callService<{
+        storage_key: string;
         url: string;
         duration_seconds: number;
       }>('media', '/media/practice/audio/generate', {
@@ -927,7 +701,7 @@ export class ListeningPart4Service {
       });
 
       if (result) {
-        return { url: result.url };
+        return { url: generatedPracticeKey(result) };
       }
     } catch (err) {
       this.logger.error('Failed to generate audio:', err);

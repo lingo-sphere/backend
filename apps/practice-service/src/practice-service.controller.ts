@@ -70,6 +70,7 @@ import {
   SubmitDictationDto,
   QueryDictationsDto,
 } from './modules/core/dto/dictation.dto';
+import { CreatePracticeContextDto, UpdatePracticeContextDto, ReorderContextsDto } from './modules/taxonomy/dto/context.dto';
 
 @Controller('practice')
 export class PracticeServiceController {
@@ -247,11 +248,23 @@ export class PracticeServiceController {
   // CONTEXT (Taxonomy)
   // ============================================================================
   @Get('contexts')
-  async getAllContexts(@Query('parent_id') parentId?: string, @Query('level') level?: string, @Query('is_selectable') is_selectable?: string) {
-    // Parse level only if provided and valid
+  async getAllContexts(
+    @Query('parent_id') parentId?: string,
+    @Query('level') level?: string,
+    @Query('is_selectable') is_selectable?: string,
+    @Query('include_disabled') include_disabled?: string,
+    @Query('status') status?: string,
+  ) {
     const levelNum = level !== undefined && level !== '' ? parseInt(level, 10) : undefined;
     const selectable = is_selectable === 'true' ? true : is_selectable === 'false' ? false : undefined;
-    return this.contextService.getAllContexts({ parent_id: parentId, level: levelNum, is_selectable: selectable });
+    const includeDisabled = include_disabled === 'true';
+    return this.contextService.getAllContexts({
+      parent_id: parentId,
+      level: levelNum,
+      is_selectable: selectable,
+      include_disabled: includeDisabled,
+      status,
+    });
   }
 
   @Get('contexts/tree')
@@ -259,29 +272,24 @@ export class PracticeServiceController {
     return this.contextService.getContextTree();
   }
 
-  @Get('contexts/:code')
-  async getContextByCode(@Param('code') code: string) {
-    return this.contextService.getContextByCode(code);
+  @Post('contexts')
+  async createContext(@Body() dto: CreatePracticeContextDto) {
+    return this.contextService.createContext(dto as any);
   }
 
-  @Get('contexts/:id')
-  async getContextById(@Param('id') id: string) {
-    return this.contextService.getContextById(id);
+  @Put('contexts/reorder')
+  async reorderContexts(@Body() dto: ReorderContextsDto) {
+    return this.contextService.reorderContexts(dto.items);
   }
 
-  @Get('contexts/:id/children')
-  async getContextChildren(@Param('id') id: string) {
-    return this.contextService.getContextChildren(id);
+  @Put('contexts/:id')
+  async updateContext(@Param('id') id: string, @Body() dto: UpdatePracticeContextDto) {
+    return this.contextService.updateContext(id, dto as any);
   }
 
-  @Get('contexts/:id/breadcrumb')
-  async getContextBreadcrumb(@Param('id') id: string) {
-    return this.contextService.getContextBreadcrumb(id);
-  }
-
-  @Get('contexts/selectable')
-  async getSelectableContexts() {
-    return this.contextService.getSelectableContexts();
+  @Delete('contexts/:id')
+  async deleteContext(@Param('id') id: string) {
+    return this.contextService.deleteContext(id);
   }
 
   @Get('contexts/search')
@@ -298,6 +306,26 @@ export class PracticeServiceController {
   @Get('contexts/listening-stats')
   async getListeningContextStats() {
     return this.contextService.getListeningContextStats();
+  }
+
+  @Get('contexts/selectable')
+  async getSelectableContexts() {
+    return this.contextService.getSelectableContexts();
+  }
+
+  @Get('contexts/:id/children')
+  async getContextChildren(@Param('id') id: string) {
+    return this.contextService.getContextChildren(id);
+  }
+
+  @Get('contexts/:id/breadcrumb')
+  async getContextBreadcrumb(@Param('id') id: string) {
+    return this.contextService.getContextBreadcrumb(id);
+  }
+
+  @Get('contexts/:id')
+  async getContextById(@Param('id') id: string) {
+    return this.contextService.getContextById(id);
   }
 
   // ============================================================================
@@ -743,8 +771,8 @@ export class PracticeServiceController {
   }
 
   @Post('listening/part3/sessions/replay')
-  async replayPart3Conversation(@Body() dto: any) {
-    return this.listeningPart3Service.replayConversation(dto);
+  async replayPart3Conversation(@Body() dto: any, @Query('userId') userId?: string) {
+    return this.listeningPart3Service.replayConversation(dto, userId);
   }
 
   @Post('listening/part3/sessions/submit')
@@ -786,8 +814,8 @@ export class PracticeServiceController {
   }
 
   @Post('listening/part4/sessions/replay')
-  async replayPart4Talk(@Body() dto: any) {
-    return this.listeningPart4Service.replayTalk(dto);
+  async replayPart4Talk(@Body() dto: any, @Query('userId') userId?: string) {
+    return this.listeningPart4Service.replayTalk(dto, userId);
   }
 
   @Post('listening/part4/sessions/submit')
@@ -920,6 +948,11 @@ export class PracticeServiceController {
   @Get('speaking/profile/:userId')
   async getUserSpeakingProfile(@Param('userId') userId: string) {
     return this.speakingService.getUserSpeakingProfile(userId);
+  }
+
+  @Get('speaking/mistakes/:userId')
+  async getSpeakingMistakesAndRemedials(@Param('userId') userId: string) {
+    return this.speakingService.getSpeakingMistakesAndRemedials(userId);
   }
 
   // ============================================================================

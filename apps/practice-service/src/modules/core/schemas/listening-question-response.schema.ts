@@ -106,6 +106,8 @@ export interface Part2Settings {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class ListeningQuestionResponse {
+  @Prop({ default: 0 })
+  revision: number;
   // ==========================================================================
   // EN: Basic Info / VI: Thông tin cơ bản
   // ==========================================================================
@@ -189,6 +191,18 @@ export class ListeningQuestionResponse {
 
   @Prop({ required: false })
   explanation_vi?: string;
+
+  // ==========================================================================
+  // EN: Grammar Targets / VI: Mục tiêu ngữ pháp
+  // ==========================================================================
+  @Prop({ type: [String], default: [], index: true })
+  target_grammar_knowledge_ids: string[];
+
+  @Prop({ required: false })
+  grammar_point_title?: string;
+
+  @Prop({ required: false })
+  grammar_point_title_vi?: string;
 
   // ==========================================================================
   // EN: Difficulty & Level / VI: Độ khó

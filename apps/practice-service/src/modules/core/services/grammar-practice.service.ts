@@ -1,4 +1,6 @@
+import { grammarAnswer } from '@libs/common/src/utils/grammar-answer.util';
 import { Injectable, NotFoundException, BadRequestException, Logger, Inject, forwardRef } from '@nestjs/common';
+import { Types } from 'mongoose';
 import { InjectModel } from '@nestjs/mongoose';
 import { PracticeItem, PracticeItemModel, TargetVocabularyRef } from '../schemas/practice-item.schema';
 import { PracticeSession, PracticeSessionModel } from '../schemas/practice-session.schema';
@@ -27,6 +29,7 @@ const CEFR_LEVEL_METADATA: Record<string, { display_name: string; meaning: strin
   B1: { display_name: 'Intermediate', meaning: 'Ngữ pháp giao tiếp độc lập' },
   B2: { display_name: 'Upper-Intermediate', meaning: 'Cấu trúc phức tạp, diễn đạt chính xác' },
   C1: { display_name: 'Advanced', meaning: 'Cấu trúc nâng cao, sắc thái và văn viết' },
+  C2: { display_name: 'Proficiency', meaning: 'Ngữ pháp thành thạo' },
 };
 
 @Injectable()
@@ -46,11 +49,27 @@ export class GrammarPracticeService {
     private readonly outboxService: OutboxService,
   ) {}
 
+  private async activeTopicIds(): Promise<string[]> {
+    const rows = await this.grammarModel.find({}).lean().exec();
+    return rows.filter(row => {
+      const seen = new Set<string>(); let current: any = row;
+      while (current) {
+        const id = String(current._id); if (seen.has(id) || current.status !== 'ACTIVE') return false; seen.add(id);
+        const parent = current.parent_id ? rows.find(item => String(item._id) === String(current.parent_id)) : current.parent_code ? rows.find(item => item.code === current.parent_code) : null;
+        if ((current.parent_id || current.parent_code) && !parent) return false; current = parent;
+      }
+      return true;
+    }).map(row => String(row._id));
+  }
+  // Session question_ids retain access to archived/soft-deleted content for grading/history.
+  private sessionQuestion(id: string) { return this.practiceItemModel.collection.findOne({ _id: new Types.ObjectId(id), domain: { $in: ['GRAMMAR', 'VOCABULARY'] } }); }
+
   /**
    * Lấy danh sách 5 cấp độ ngữ pháp cùng tiến độ của người dùng
    */
   async getGrammarLevels(userId?: string): Promise<GrammarLevelSummaryDto[]> {
-    const levels = ['A1', 'A2', 'B1', 'B2', 'C1'];
+    const levels = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+    const activeIds = await this.activeTopicIds();
 
     let userProfile: any = null;
     if (userId) {
@@ -63,7 +82,7 @@ export class GrammarPracticeService {
       const meta = CEFR_LEVEL_METADATA[lvl];
       const totalTopics = await this.grammarModel.countDocuments({
         cefr_level: lvl,
-        status: 'ACTIVE',
+        _id: { $in: activeIds }, status: 'ACTIVE',
       });
 
       const levelStats = userProfile?.grammar?.by_level?.[lvl] || { total: 0, correct: 0 };
@@ -76,7 +95,7 @@ export class GrammarPracticeService {
       let completedTopics = 0;
 
       if (Object.keys(userTopics).length > 0) {
-        const topicsInLevel = await this.grammarModel.find({ cefr_level: lvl, status: 'ACTIVE' }, { _id: 1 }).lean();
+        const topicsInLevel = await this.grammarModel.find({ cefr_level: lvl, status: 'ACTIVE', _id: { $in: activeIds } }, { _id: 1 }).lean();
         const levelTopicIds = new Set(topicsInLevel.map((t: any) => t._id.toString()));
         for (const topicId of Object.keys(userTopics)) {
           if (levelTopicIds.has(topicId) && userTopics[topicId].total > 0) {
@@ -113,7 +132,7 @@ export class GrammarPracticeService {
    * Lấy danh sách chủ đề theo CEFR level
    */
   async getGrammarTopics(level?: string, userId?: string): Promise<GrammarTopicItemDto[]> {
-    const filter: any = { status: 'ACTIVE' };
+    const filter: any = { status: 'ACTIVE', _id: { $in: await this.activeTopicIds() } };
     if (level) {
       filter.cefr_level = level.toUpperCase();
     }
@@ -131,7 +150,7 @@ export class GrammarPracticeService {
       const topicId = (t as any)._id.toString();
       const questionCount = await this.practiceItemModel.countDocuments({
         domain: { $in: ['GRAMMAR', 'VOCABULARY'] },
-        grammar_knowledge_id: topicId,
+        grammar_knowledge_id: topicId, status: 'PUBLISHED', question_type: { $in: ['MULTIPLE_CHOICE', 'FILL_BLANK', 'ORDERING'] },
       });
 
       const userTopicStats = userProfile?.grammar?.by_topic?.[topicId];
@@ -166,13 +185,15 @@ export class GrammarPracticeService {
   async createSession(userId: string | undefined, dto: CreateGrammarSessionDto): Promise<GrammarSessionResponseDto> {
     const { grammar_knowledge_id, cefr_level, question_count = 10 } = dto;
 
-    const query: any = { domain: { $in: ['GRAMMAR', 'VOCABULARY'] } };
+    const activeIds = await this.activeTopicIds();
+    const query: any = { domain: { $in: ['GRAMMAR', 'VOCABULARY'] }, status: 'PUBLISHED', question_type: { $in: ['MULTIPLE_CHOICE', 'FILL_BLANK', 'ORDERING'] }, grammar_knowledge_id: { $in: activeIds } };
 
     let topicNameEn = 'General Grammar Practice';
     let topicNameVi = 'Luyện tập Ngữ pháp';
     let sessionCefr = cefr_level || 'A1';
 
     if (grammar_knowledge_id) {
+      if (!activeIds.includes(grammar_knowledge_id)) throw new BadRequestException('Chủ điểm ngữ pháp không tồn tại hoặc không hoạt động');
       query.grammar_knowledge_id = grammar_knowledge_id;
       const grammar = await this.grammarModel.findById(grammar_knowledge_id).lean().exec();
       if (grammar) {
@@ -264,7 +285,7 @@ export class GrammarPracticeService {
       throw new BadRequestException('Chỉ số câu hỏi không hợp lệ');
     }
 
-    const practiceItem = await this.practiceItemModel.findById(practiceItemId).lean().exec();
+    const practiceItem = await this.sessionQuestion(practiceItemId);
     if (!practiceItem) {
       throw new NotFoundException('Không tìm thấy câu hỏi');
     }
@@ -280,7 +301,7 @@ export class GrammarPracticeService {
       const ans = answers[i.toString()];
       const itemId = session.question_ids?.[i];
       if (ans && itemId) {
-        const item = await this.practiceItemModel.findById(itemId).lean().exec();
+        const item = await this.sessionQuestion(itemId);
         if (item && this.checkIsCorrect(item, ans)) {
           newCorrectCount++;
         }
@@ -341,7 +362,7 @@ export class GrammarPracticeService {
       const practiceItemId = session.question_ids?.[i];
       if (!practiceItemId) continue;
 
-      const practiceItem = await this.practiceItemModel.findById(practiceItemId).lean().exec();
+      const practiceItem = await this.sessionQuestion(practiceItemId);
       if (!practiceItem) continue;
 
       const qData = practiceItem.question_data || {};
@@ -510,29 +531,29 @@ export class GrammarPracticeService {
   private checkIsCorrect(practiceItem: any, userAnswer: string): boolean {
     if (!userAnswer) return false;
     const qData = practiceItem.question_data || {};
-    const normUserAns = userAnswer.trim().toLowerCase();
+    const normUserAns = grammarAnswer(userAnswer);
 
     // Multiple Choice
     if (practiceItem.question_type === 'MULTIPLE_CHOICE') {
       const options = qData.options || [];
       const correctOpt = options.find((o: any) => o.is_correct);
       if (correctOpt) {
-        return normUserAns === correctOpt.key?.toLowerCase() || normUserAns === correctOpt.text?.toLowerCase();
+        return normUserAns === grammarAnswer(correctOpt.key) || normUserAns === grammarAnswer(correctOpt.text);
       }
     }
 
     // Fill in the Blank
     if (practiceItem.question_type === 'FILL_BLANK' || practiceItem.question_type === 'SHORT_ANSWER') {
-      const correct = (qData.correct_answer || '').trim().toLowerCase();
+      const correct = grammarAnswer(qData.correct_answer);
       if (normUserAns === correct) return true;
 
-      const alts = (qData.alternative_answers || []).map((a: string) => a.trim().toLowerCase());
+      const alts = (qData.alternative_answers || []).map((a: string) => grammarAnswer(a));
       return alts.includes(normUserAns);
     }
 
     // Ordering / Sentence Reordering
     if (practiceItem.question_type === 'ORDERING') {
-      const correct = (qData.correct_answer || '').trim().toLowerCase();
+      const correct = grammarAnswer(qData.correct_answer);
       if (normUserAns === correct) return true;
     }
 

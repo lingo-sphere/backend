@@ -57,12 +57,19 @@ export class ListeningSessionService {
     const totalTimeSeconds = dto.custom_time_seconds || TIME_PRESET_CONFIG[timePreset].seconds;
     const timePerQuestion = Math.ceil(totalTimeSeconds / (limit || 6));
 
-    // Build filter for PracticeItems (LISTENING domain, Part 1)
+    // Build filter for PracticeItems (LISTENING domain)
     const filter: Record<string, unknown> = {
       domain: 'LISTENING',
       status: 'PUBLISHED',
-      exercise_type: 'PICTURE_DESCRIPTION',
     };
+
+    if (dto.exercise_type) {
+      filter.exercise_type = dto.exercise_type;
+    } else {
+      filter.exercise_type = {
+        $in: ['PICTURE_DESCRIPTION', 'QUESTION_RESPONSE', 'CONVERSATION', 'SHORT_TALK'],
+      };
+    }
 
     // Get context IDs including descendants (Level 0, 1, 2)
     if (context_id) {
@@ -86,14 +93,19 @@ export class ListeningSessionService {
     // Query PracticeItems
     let practiceItems = await this.practiceItemModel.find(filter).lean().exec();
 
-    // Filter items that have listening_exercise_id with valid audio
+    // Filter items with valid media
     const validItems: typeof practiceItems = [];
     for (const item of practiceItems) {
-      if (item.listening_exercise_id) {
-        const exercise = await this.listeningModel.findById(item.listening_exercise_id).lean().exec();
-        if (exercise && exercise.media_id) {
-          validItems.push(item);
+      if (item.exercise_type === 'PICTURE_DESCRIPTION') {
+        if (item.listening_exercise_id) {
+          const exercise = await this.listeningModel.findById(item.listening_exercise_id).lean().exec();
+          if (exercise && (exercise.media_id || (exercise as any).audio_url)) {
+            validItems.push(item);
+          }
         }
+      } else {
+        // Part 2, Part 3, Part 4 or other practice items
+        validItems.push(item);
       }
     }
     practiceItems = validItems;

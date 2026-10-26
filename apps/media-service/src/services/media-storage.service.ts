@@ -1,3 +1,5 @@
+import { MediaLibraryDto } from '../dto/media-library.dto';
+import { validatedInput } from '@libs/common/src/utils/ipa-admin.util';
 // Service quản lý lưu trữ Cloudflare R2, upload file trực tiếp, presigned URL, stream và dọn dẹp file tạm.
 
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
@@ -22,6 +24,19 @@ export class MediaStorageService {
   private readonly s3Client: S3Client;
   private readonly bucketName: string;
   private readonly publicUrl: string;
+
+  async library(input: MediaLibraryDto) {
+    const query = validatedInput(MediaLibraryDto, input);
+    const filter: any = { isDeleted: { $ne: true }, is_active: { $ne: false }, is_marked_for_deletion: { $ne: true }, status: 'CONFIRMED', media_owner_type: { $in: ['SYSTEM', 'ADMIN', 'IPA_AUDIO', 'VOCABULARY_AUDIO', 'COURSE_VIDEO', 'COURSE_THUMBNAIL', 'EXAM_AUDIO', 'DOCUMENT_PDF'] } };
+    // Reuse only practice/IPA assets: other modules may physically purge their own files.
+    const clauses: any[] = [{ storage_key: { $type: 'string', $regex: /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))(?!.*\/\/)[^:?#\\\s%\x00-\x1f]{1,2048}$/ } }, { storage_key: { $regex: '^(practice|ipa)/' } }];
+    if (query.kind) clauses.push({ mime_type: { $regex: '^' + query.kind.toLowerCase() + '/' }, $or: [{ content_type: query.kind }, { content_type: { $exists: false } }, { content_type: null }] });
+    else clauses.push({ mime_type: { $regex: '^(image|audio|video)/' } });
+    if (query.search?.trim()) { const escaped = query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); clauses.push({ $or: [{ filename: { $regex: escaped, $options: 'i' } }, { alt_text_en: { $regex: escaped, $options: 'i' } }, { alt_text_vi: { $regex: escaped, $options: 'i' } }] }); }
+    if (clauses.length) filter.$and = clauses;
+    const [rows, total] = await Promise.all([this.mediaFileModel.collection.find(filter, { projection: { filename: 1, storage_key: 1, mime_type: 1, content_type: 1, file_size_bytes: 1, duration_seconds: 1, created_at: 1 } }).sort({ created_at: -1, _id: 1 }).skip((query.page - 1) * query.limit).limit(query.limit).toArray(), this.mediaFileModel.collection.countDocuments(filter)]);
+    return { items: rows.map(row => ({ ...row, content_type: row.mime_type.split('/')[0].toUpperCase() })), pagination: { page: query.page, limit: query.limit, total, totalPages: Math.ceil(total / query.limit) } };
+  }
 
   constructor(
     @InjectModel(MediaFile.name) private readonly mediaFileModel: MediaFileModel,
@@ -263,7 +278,7 @@ export class MediaStorageService {
         status: 'SUCCESS',
       });
 
-      await this.mediaFileModel
+      const presignedMedia = await this.mediaFileModel
         .findOneAndUpdate(
           { storage_key: storageKey },
           {
@@ -282,10 +297,11 @@ export class MediaStorageService {
           },
           { new: true, upsert: true },
         )
-        .catch(() => {});
+        .exec();
 
       return {
         upload_url: uploadUrl,
+        media_id: String(presignedMedia._id),
         public_url: storageKey,
         file_url: storageKey,
         url: storageKey,
@@ -352,6 +368,8 @@ export class MediaStorageService {
     const cleanUrls = fileUrls.filter(Boolean);
     const result = await this.mediaFileModel.updateMany(
       {
+        status: MediaStatus.TEMP,
+        isDeleted: { $ne: true }, is_marked_for_deletion: { $ne: true },
         $or: [
           { file_path: { $in: cleanUrls } },
           { storage_key: { $in: cleanUrls } },
@@ -401,6 +419,7 @@ export class MediaStorageService {
     const keysArray = Array.from(lookupKeys);
 
     const targetFiles = await this.mediaFileModel.find({
+      status: MediaStatus.TEMP,
       $or: [
         { file_path: { $in: keysArray } },
         { storage_key: { $in: keysArray } },
@@ -408,9 +427,7 @@ export class MediaStorageService {
     });
 
     let deletedCount = 0;
-    const processedKeys = new Set<string>();
     for (const file of targetFiles) {
-      processedKeys.add(file.storage_key);
       try {
         await this.s3Client.send(
           new DeleteObjectCommand({
@@ -429,20 +446,7 @@ export class MediaStorageService {
       }
     }
 
-    for (const key of keysArray) {
-      if (!key.startsWith('http://') && !key.startsWith('https://') && !processedKeys.has(key)) {
-        try {
-          await this.s3Client.send(
-            new DeleteObjectCommand({
-              Bucket: this.bucketName,
-              Key: key,
-            }),
-          );
-          processedKeys.add(key);
-          deletedCount++;
-        } catch {}
-      }
-    }
+    // Unknown keys and confirmed files are intentionally ignored; cleanup is not a purge API.
 
     this.logger.log(`[Cleanup Media] Đã xóa ngay lập tức ${deletedCount} file trên R2 và DB.`);
     return { deleted_count: deletedCount };

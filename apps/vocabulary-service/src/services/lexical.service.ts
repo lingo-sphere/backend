@@ -10,6 +10,8 @@ import { InjectModel } from '@nestjs/mongoose';
 import { ValidateObjectId } from '@libs/common/src';
 import { Vocabulary, VocabularyDocument, VocabularyModel } from '@apps/vocabulary-service/src/schemas/vocabulary.schema';
 import { VocabularySearchHistory, VocabularySearchHistoryDocument, VocabularySearchHistoryModel } from '@apps/vocabulary-service/src/schemas/vocabulary-search-history.schema';
+import { Topic, TopicDocument, TopicModel } from '@apps/vocabulary-service/src/schemas/topic.schema';
+import { LexicalItemTopic, LexicalItemTopicDocument, LexicalItemTopicModel } from '@apps/vocabulary-service/src/schemas/lexical-item-topic.schema';
 
 @Injectable()
 export class LexicalService {
@@ -18,76 +20,156 @@ export class LexicalService {
   constructor(
     @InjectModel(Vocabulary.name) private readonly vocabularyModel: VocabularyModel,
     @InjectModel(VocabularySearchHistory.name) private readonly searchHistoryModel: VocabularySearchHistoryModel,
+    @InjectModel(Topic.name) private readonly topicModel: TopicModel,
+    @InjectModel(LexicalItemTopic.name) private readonly itemTopicModel: LexicalItemTopicModel,
   ) { }
+
+  // ==================== TOPIC SYNC HELPER ====================
+
+  /**
+   * Đồng bộ danh sách chủ đề (topics) cho từ vựng trong bảng lexical_item_topics
+   */
+  async syncLexicalItemTopics(lexicalItemId: string, topicIds: string[]) {
+    try {
+      const { Types } = await import('mongoose');
+      const validTopicIds = (topicIds || []).filter((id) => Types.ObjectId.isValid(id));
+
+      const existingLinks = await this.itemTopicModel.find({
+        $or: [
+          { lexical_item_id: lexicalItemId },
+          ...(Types.ObjectId.isValid(lexicalItemId) ? [{ lexical_item_id: new Types.ObjectId(lexicalItemId) as any }] : []),
+        ],
+      }).exec();
+
+      const existingActiveLinks = existingLinks.filter((l) => !l.isDeleted);
+      const existingActiveTopicIds = existingActiveLinks.map((l) => l.topic_id.toString());
+
+      // Gỡ bỏ các chủ đề không còn nằm trong danh sách
+      const toRemove = existingActiveTopicIds.filter((tid) => !validTopicIds.includes(tid));
+      for (const tid of toRemove) {
+        await this.itemTopicModel.updateMany(
+          {
+            $or: [
+              { lexical_item_id: lexicalItemId },
+              ...(Types.ObjectId.isValid(lexicalItemId) ? [{ lexical_item_id: new Types.ObjectId(lexicalItemId) as any }] : []),
+            ],
+            topic_id: new Types.ObjectId(tid),
+            isDeleted: { $ne: true },
+          },
+          { $set: { isDeleted: true } },
+        );
+        await this.topicModel.updateOne(
+          { _id: new Types.ObjectId(tid), lexical_count: { $gt: 0 } },
+          { $inc: { lexical_count: -1 } },
+        );
+      }
+
+      // Thêm mới hoặc kích hoạt lại chủ đề
+      for (let i = 0; i < validTopicIds.length; i++) {
+        const tid = validTopicIds[i];
+        const isPrimary = i === 0;
+        const existing = existingLinks.find((l) => l.topic_id.toString() === tid);
+
+        if (existing) {
+          const wasDeleted = existing.isDeleted;
+          if (wasDeleted || existing.is_primary !== isPrimary) {
+            await this.itemTopicModel.updateOne(
+              { _id: existing._id },
+              { $set: { isDeleted: false, is_primary: isPrimary } },
+            );
+            if (wasDeleted) {
+              await this.topicModel.updateOne(
+                { _id: new Types.ObjectId(tid) },
+                { $inc: { lexical_count: 1 } },
+              );
+            }
+          }
+        } else {
+          await this.itemTopicModel.create({
+            lexical_item_id: lexicalItemId,
+            topic_id: new Types.ObjectId(tid),
+            is_primary: isPrimary,
+            relevance_score: 1.0,
+            isDeleted: false,
+          });
+          await this.topicModel.updateOne(
+            { _id: new Types.ObjectId(tid) },
+            { $inc: { lexical_count: 1 } },
+          );
+        }
+      }
+    } catch (err: any) {
+      this.logger.error(`[syncLexicalItemTopics] Lỗi khi đồng bộ topic cho từ ${lexicalItemId}: ${err?.message}`);
+    }
+  }
 
   // ==================== VOCABULARY CRUD ====================
 
   /**
    * Tạo vocabulary mới
    */
-  async create(dto: {
-    w: string;
-    p?: string;
-    l?: string;
-    us?: string;
-    uk?: string;
-    m?: Array<{
-      o?: number;
-      p?: string;
-      d: string;
-      sm?: string;
-      syn?: string[];
-      ant?: string[];
-      col?: string[];
-      pri?: boolean;
-      lvl?: string;
-      dom?: string;
-      ex?: Array<{ e: string; v: string }>;
-    }>;
-  }) {
-    const wordLowercase = dto.w.toLowerCase().trim();
+  async create(dto: any) {
+    const rawWord = dto.w || dto.word;
+    if (!rawWord || !rawWord.trim()) {
+      throw new BadRequestException('Vui lòng nhập từ vựng');
+    }
+
+    const wordLowercase = rawWord.toLowerCase().trim();
 
     // Kiểm tra từ đã tồn tại chưa
     const existing = await this.vocabularyModel.findOne({ wl: wordLowercase });
     if (existing) {
-      throw new BadRequestException(`Từ "${dto.w}" đã tồn tại trong hệ thống`);
+      throw new BadRequestException(`Từ "${rawWord}" đã tồn tại trong hệ thống`);
     }
 
     // Tạo slug
     const slug = wordLowercase.replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
 
+    const cefr = dto.l || dto.cefr_level || 'A1';
+    const lexicalType = dto.t || dto.lexical_type || 'word';
+    const pronunciation = dto.p !== undefined ? dto.p : dto.pronunciation;
+    const audioUs = dto.us !== undefined ? dto.us : dto.audio_url_us;
+    const audioUk = dto.uk !== undefined ? dto.uk : dto.audio_url_uk;
+
     // Sắp xếp meanings
-    const meanings = (dto.m || []).map((m, idx) => ({
-      o: m.o || idx + 1,
-      p: m.p || 'noun',
-      d: m.d,
-      sm: m.sm || m.d.substring(0, 80),
-      syn: m.syn || [],
-      ant: m.ant || [],
-      col: m.col || [],
-      pri: m.pri ?? (idx === 0),
-      lvl: m.lvl || dto.l || 'A1',
-      dom: m.dom,
-      ex: (m.ex || []).map(e => ({
-        e: e.e,
-        v: e.v,
-      })),
+    const rawMeanings = dto.m || dto.meanings || [];
+    const meanings = rawMeanings.map((m: any, idx: number) => ({
+      o: m.o || m.meaning_order || idx + 1,
+      p: (m.p || m.part_of_speech || 'noun').toLowerCase(),
+      d: m.d || m.definition_vi || m.definition_en || '',
+      sm: m.sm || m.short_meaning_vi || (m.d || m.definition_vi || '').substring(0, 80),
+      syn: m.syn || m.synonyms || [],
+      ant: m.ant || m.antonyms || [],
+      col: m.col || m.collocations || [],
+      pri: m.pri !== undefined ? m.pri : (m.is_primary !== undefined ? m.is_primary : idx === 0),
+      lvl: m.lvl || m.cefr_level || cefr,
+      dom: m.dom || m.domain,
+      ex: (m.ex || m.examples || []).map((e: any) =>
+        typeof e === 'string'
+          ? { e: e, v: '' }
+          : { e: e.e || e.sentence_en || '', v: e.v || e.sentence_vi || '' }
+      ),
     }));
 
     const vocabulary = await this.vocabularyModel.create({
-      w: dto.w.trim(),
+      w: rawWord.trim(),
       wl: wordLowercase,
       s: slug,
-      t: 'word',
-      p: dto.p,
-      l: dto.l || 'A1',
+      t: lexicalType,
+      p: pronunciation,
+      l: cefr,
       r: true,
       v: false,
       a: true,
-      us: dto.us,
-      uk: dto.uk,
+      us: audioUs,
+      uk: audioUk,
       m: meanings,
     });
+
+    const topicIds = dto.topic_ids || dto.topicIds;
+    if (Array.isArray(topicIds) && topicIds.length > 0) {
+      await this.syncLexicalItemTopics(vocabulary._id.toString(), topicIds);
+    }
 
     return this.findById(vocabulary._id.toString());
   }
@@ -102,7 +184,57 @@ export class LexicalService {
     if (!vocab || vocab.isDeleted) {
       throw new NotFoundException(`Không tìm thấy từ vựng ${id}`);
     }
-    return this.formatResponse(vocab);
+    const formatted: any = this.formatResponse(vocab);
+
+    // Lấy thông tin topics liên kết
+    try {
+      const { Types } = await import('mongoose');
+      const itemTopics: any[] = await this.itemTopicModel.find({
+        $or: [
+          { lexical_item_id: id },
+          ...(Types.ObjectId.isValid(id) ? [{ lexical_item_id: new Types.ObjectId(id) as any }] : [])
+        ],
+        isDeleted: { $ne: true },
+      }).lean().exec();
+
+      if (itemTopics.length > 0) {
+        const topicObjectIds = itemTopics
+          .map((it: any) => it.topic_id?.toString())
+          .filter(Boolean)
+          .map((tid: string) => new Types.ObjectId(tid));
+
+        const topics: any[] = await this.topicModel.find({
+          _id: { $in: topicObjectIds },
+          isDeleted: { $ne: true },
+        }).lean().exec();
+
+        const topicMap = new Map<string, any>(topics.map((t: any) => [t._id.toString(), t]));
+
+        formatted.topic_ids = itemTopics.map((it: any) => it.topic_id?.toString());
+        formatted.topics = itemTopics.map((it: any) => {
+          const tId = it.topic_id?.toString();
+          const t = topicMap.get(tId);
+          return {
+            _id: tId,
+            id: tId,
+            name_en: t?.name_en || '',
+            name_vi: t?.name_vi || '',
+            slug: t?.slug || '',
+            cefr_level: t?.cefr_level || '',
+            is_primary: Boolean(it.is_primary),
+          };
+        });
+      } else {
+        formatted.topic_ids = [];
+        formatted.topics = [];
+      }
+    } catch (err: any) {
+      this.logger.error(`Error loading topics for vocab ${id}: ${err.message}`);
+      formatted.topic_ids = [];
+      formatted.topics = [];
+    }
+
+    return formatted;
   }
 
   /**
@@ -148,17 +280,7 @@ export class LexicalService {
    * Cập nhật vocabulary
    */
   @ValidateObjectId()
-  async update(id: string, dto: {
-    w?: string;
-    t?: string;
-    p?: string;
-    l?: string;
-    v?: boolean;
-    a?: boolean;
-    us?: string;
-    uk?: string;
-    m?: Array<any>;
-  }) {
+  async update(id: string, dto: any) {
     const vocab = await this.findVocabByIdRaw(id);
     if (!vocab || vocab.isDeleted) {
       throw new NotFoundException(`Không tìm thấy từ vựng ${id}`);
@@ -166,21 +288,55 @@ export class LexicalService {
 
     const updateData: any = {};
 
-    if (dto.w !== undefined) {
-      updateData.w = dto.w.trim();
-      updateData.wl = dto.w.toLowerCase().trim();
-      updateData.s = dto.w.toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
+    const wordVal = dto.w !== undefined ? dto.w : dto.word;
+    if (wordVal !== undefined) {
+      updateData.w = wordVal.trim();
+      updateData.wl = wordVal.toLowerCase().trim();
+      updateData.s = wordVal.toLowerCase().trim().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '');
     }
-    if (dto.t !== undefined) updateData.t = dto.t;
-    if (dto.p !== undefined) updateData.p = dto.p;
-    if (dto.l !== undefined) updateData.l = dto.l;
+    const tVal = dto.t !== undefined ? dto.t : dto.lexical_type;
+    if (tVal !== undefined) updateData.t = tVal;
+    const pVal = dto.p !== undefined ? dto.p : dto.pronunciation;
+    if (pVal !== undefined) updateData.p = pVal;
+    const lVal = dto.l !== undefined ? dto.l : dto.cefr_level;
+    if (lVal !== undefined) updateData.l = lVal;
     if (dto.v !== undefined) updateData.v = dto.v;
     if (dto.a !== undefined) updateData.a = dto.a;
-    if (dto.us !== undefined) updateData.us = dto.us;
-    if (dto.uk !== undefined) updateData.uk = dto.uk;
-    if (dto.m !== undefined) updateData.m = dto.m;
+    const usVal = dto.us !== undefined ? dto.us : dto.audio_url_us;
+    if (usVal !== undefined) updateData.us = usVal;
+    const ukVal = dto.uk !== undefined ? dto.uk : dto.audio_url_uk;
+    if (ukVal !== undefined) updateData.uk = ukVal;
 
-    await this.vocabularyModel.findByIdAndUpdate(id, updateData);
+    const rawMeanings = dto.m !== undefined ? dto.m : dto.meanings;
+    if (rawMeanings !== undefined && Array.isArray(rawMeanings)) {
+      updateData.m = rawMeanings.map((m: any, idx: number) => ({
+        o: m.o || m.meaning_order || idx + 1,
+        p: (m.p || m.part_of_speech || 'noun').toLowerCase(),
+        d: m.d || m.definition_vi || m.definition_en || '',
+        sm: m.sm || m.short_meaning_vi || (m.d || m.definition_vi || '').substring(0, 80),
+        syn: m.syn || m.synonyms || [],
+        ant: m.ant || m.antonyms || [],
+        col: m.col || m.collocations || [],
+        pri: m.pri !== undefined ? m.pri : (m.is_primary !== undefined ? m.is_primary : idx === 0),
+        lvl: m.lvl || m.cefr_level || updateData.l || 'A1',
+        dom: m.dom || m.domain || null,
+        ex: (m.ex || m.examples || []).map((e: any) =>
+          typeof e === 'string'
+            ? { e: e, v: '' }
+            : { e: e.e || e.sentence_en || '', v: e.v || e.sentence_vi || '' }
+        ),
+      }));
+    }
+
+    if (Object.keys(updateData).length > 0) {
+      await this.vocabularyModel.findByIdAndUpdate(id, updateData);
+    }
+
+    const topicIds = dto.topic_ids !== undefined ? dto.topic_ids : dto.topicIds;
+    if (topicIds !== undefined && Array.isArray(topicIds)) {
+      await this.syncLexicalItemTopics(id, topicIds);
+    }
+
     return this.findById(id);
   }
 
