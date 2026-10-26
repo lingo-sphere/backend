@@ -89,8 +89,8 @@ export class NotificationServiceService {
     return this.triggerDailyReminders();
   }
 
-  async triggerDailyReminders(userIds?: string[]) {
-    return this.campaignService.triggerDailyReminders(userIds);
+  async triggerDailyReminders(userIds?: string[], title?: string, content?: string) {
+    return this.campaignService.triggerDailyReminders(userIds, title, content);
   }
 
   async getLearnerReminderTimeline(userId: string, courseId?: string) {

@@ -8,6 +8,7 @@ import { NotificationDeliveryLog, NotificationDeliveryLogModel } from '@apps/not
 import { CreateNotificationDto } from '@apps/notification-service/src/dto/notification.dto';
 import { UpdateUserPreferenceDto } from '@apps/notification-service/src/dto/user-preference.dto';
 import { RegisterDeviceDto } from '@apps/notification-service/src/dto/device-registration.dto';
+import { ExpoPushService } from '@apps/notification-service/src/services/expo-push.service';
 
 @Injectable()
 export class InAppNotificationService {
@@ -16,6 +17,7 @@ export class InAppNotificationService {
     @InjectModel(UserNotificationPreference.name) private readonly preferenceModel: UserNotificationPreferenceModel,
     @InjectModel(DeviceRegistration.name) private readonly deviceModel: DeviceRegistrationModel,
     @InjectModel(NotificationDeliveryLog.name) private readonly deliveryLogModel: NotificationDeliveryLogModel,
+    private readonly expoPushService: ExpoPushService,
   ) {}
 
   async createNotification(dto: CreateNotificationDto) {
@@ -67,6 +69,59 @@ export class InAppNotificationService {
       channel: 'IN_APP',
       status: 'DELIVERED',
     });
+
+    const pushTitle = title_vi ? title_vi : title;
+    const pushBody = content_vi ? content_vi : content;
+    const deviceFilter: Record<string, unknown> = {
+      is_active: true,
+      is_token_active: true,
+      notifications_enabled: { $ne: false },
+    };
+    if (!isBroadcast) {
+      deviceFilter.user_id = targetRecipient;
+    }
+
+    try {
+      const devices = await this.deviceModel.find(deviceFilter).lean().exec();
+      if (devices.length > 0) {
+        const messages = devices.map((dev) => ({
+          to: dev.push_token,
+          title: pushTitle,
+          body: pushBody,
+          data: {
+            notification_id: String(notif._id),
+            action_url,
+            action_type: action_type || 'NAVIGATE',
+            source_service,
+            source_id,
+            recipient_id: dev.user_id,
+            ...(data || {}),
+          },
+          sound: 'default',
+          channelId: 'default',
+          priority: (priority === 'URGENT' || priority === 'HIGH' ? 'high' : 'default') as 'default' | 'normal' | 'high',
+        }));
+
+        const pushResult = await this.expoPushService.sendPushNotifications(messages);
+
+        if (pushResult.unregisteredTokens.length > 0) {
+          await this.deviceModel.updateMany(
+            { push_token: { $in: pushResult.unregisteredTokens } },
+            { $set: { is_token_active: false, is_active: false } },
+          );
+        }
+
+        await this.deliveryLogModel.create({
+          notification_id: notif._id,
+          user_id: targetRecipient,
+          channel: 'PUSH',
+          status: pushResult.successfulTokens.length > 0 ? 'DELIVERED' : 'FAILED',
+          sent_at: new Date(),
+          title: pushTitle,
+          content: pushBody,
+        });
+      }
+    } catch {}
 
     return notif;
   }
@@ -204,6 +259,7 @@ export class InAppNotificationService {
           device_model,
           app_version,
           is_active: true,
+          is_token_active: true,
           last_active_at: new Date(),
         },
       },
@@ -214,7 +270,7 @@ export class InAppNotificationService {
   async unregisterDevice(userId: string, deviceId: string) {
     await this.deviceModel.findOneAndUpdate(
       { device_id: deviceId, user_id: userId },
-      { $set: { is_active: false } },
+      { $set: { is_active: false, is_token_active: false } },
     );
     return { message: 'Đã hủy đăng ký thiết bị thành công', device_id: deviceId };
   }

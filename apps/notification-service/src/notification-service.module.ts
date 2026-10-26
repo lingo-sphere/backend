@@ -9,6 +9,7 @@ import { NotificationServiceService } from '@apps/notification-service/src/notif
 import { InAppNotificationService } from '@apps/notification-service/src/services/in-app-notification.service';
 import { NotificationCampaignService } from '@apps/notification-service/src/services/notification-campaign.service';
 import { NotificationEventConsumer } from '@apps/notification-service/src/services/notification-event.consumer';
+import { ExpoPushService } from '@apps/notification-service/src/services/expo-push.service';
 import { configOptions } from '@libs/config/configuration';
 import { NOTIFICATION_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -72,6 +73,7 @@ import { NotificationQueue, NotificationQueueSchema } from '@apps/notification-s
   providers: [
     NotificationServiceService,
     InAppNotificationService,
+    ExpoPushService,
     NotificationCampaignService,
     NotificationEventConsumer,
     EmailService,
@@ -84,6 +86,7 @@ import { NotificationQueue, NotificationQueueSchema } from '@apps/notification-s
   exports: [
     NotificationServiceService,
     InAppNotificationService,
+    ExpoPushService,
     NotificationCampaignService,
     NotificationEventConsumer,
     EmailService,
