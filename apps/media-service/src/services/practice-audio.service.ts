@@ -38,7 +38,7 @@ export class PracticeAudioService {
       try {
         await this.s3Client.send(new HeadObjectCommand({ Bucket: this.r2BucketName, Key: key }), { abortSignal: AbortSignal.timeout(10000) });
         return response(existing as any, true);
-      } catch (error) {
+      } catch (error: any) {
         if (error?.$metadata?.httpStatusCode !== 404 && error?.name !== 'NotFound' && error?.name !== 'NoSuchKey') throw new ServiceUnavailableException('Không kiểm tra được audio trên R2. Hãy thử lại.');
         // Restore a missing object using the same text/voice; do not return a dangling cached reference.
       }
@@ -55,14 +55,14 @@ export class PracticeAudioService {
       let media;
       try {
         media = await this.mediaFileModel.create({ filename: `${hash}.mp3`, storage_key: key, file_path: key, mime_type: 'audio/mpeg', file_size_bytes: result.audioBuffer.length, duration_seconds: result.durationMs / 1000, media_owner_type: MediaOwnerType.SYSTEM, content_type: MediaContentType.AUDIO, status: MediaStatus.CONFIRMED, source: 'SPEAKING_DIALOGUE_TTS', tts_text_hash: hash, tts_voice: voice, alt_text_en: text.slice(0, 200) });
-      } catch (error) {
+      } catch (error: any) {
         // Another media-service instance may have generated the identical immutable asset.
         if (error?.code !== 11000) throw error;
         media = await this.mediaFileModel.findOne({ storage_key: key, status: MediaStatus.CONFIRMED, tts_text_hash: hash, tts_voice: voice, is_active: true, is_marked_for_deletion: false });
         if (!media) throw error;
       }
       return response(media, false);
-    } catch (error) {
+    } catch (error: any) {
       this.logger.warn(`Speaking dialogue TTS failed: ${error?.message || error}`);
       throw new ServiceUnavailableException('Chưa tạo/lưu được audio TTS. Dữ liệu bài chưa thay đổi; hãy thử lại.');
     } finally { if (timer) clearTimeout(timer); }
@@ -186,7 +186,7 @@ export class PracticeAudioService {
         duration_seconds: durationSeconds,
         cached: false,
       };
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error(`[PracticeAudio] Error: ${error}`);
       return null;
     }
@@ -205,7 +205,7 @@ export class PracticeAudioService {
       );
 
       return { url: `${this.r2PublicUrl}/${storageKey}` };
-    } catch (error) {
+    } catch (error: any) {
       this.logger.error(`[PracticeAudio] R2 upload error: ${error}`);
       return null;
     }

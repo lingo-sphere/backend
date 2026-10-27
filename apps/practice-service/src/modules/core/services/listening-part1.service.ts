@@ -888,7 +888,7 @@ export class ListeningPart1Service {
           cefr: session.cefr_level,
         };
       });
-    } catch (error) {
+    } catch (error: any) {
       if (
         error?.code === 20 ||
         /Transaction numbers are only allowed/.test(error?.message || '')
@@ -931,7 +931,7 @@ export class ListeningPart1Service {
             },
             topic_name_vi: 'Part 1 - Picture Description',
           });
-        } catch (error) {
+        } catch (error: any) {
           this.logger.warn('Failed to record mistake:', error);
         }
       }
@@ -953,7 +953,7 @@ export class ListeningPart1Service {
             duration_seconds: result!.total_time_seconds,
           },
         );
-      } catch (error) {
+      } catch (error: any) {
         this.logger.warn('Failed to send outbox event:', error);
       }
       try {
@@ -965,7 +965,7 @@ export class ListeningPart1Service {
           cefrLevel: effects.cefr,
           part: 'PART1',
         });
-      } catch (error) {
+      } catch (error: any) {
         this.logger.warn('Failed to update profile:', error);
       }
     }

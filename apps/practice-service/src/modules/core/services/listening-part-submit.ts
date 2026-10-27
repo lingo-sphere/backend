@@ -389,7 +389,7 @@ export async function finishListeningPart(
       );
       effects = { id: String(partAttempt._id), session, mistakes };
     });
-  } catch (error) {
+  } catch (error: any) {
     if (
       error?.code === 20 ||
       /Transaction numbers are only allowed/.test(error?.message || '')
@@ -405,7 +405,7 @@ export async function finishListeningPart(
     for (const mistake of effects.mistakes)
       try {
         await deps.mistakes.createMistake(mistake);
-      } catch (error) {
+      } catch (error: any) {
         deps.logger.warn('Failed to record mistake', error);
       }
     try {
@@ -422,7 +422,7 @@ export async function finishListeningPart(
         overall_score: result.score_percent,
         duration_seconds: result.total_time_seconds,
       });
-    } catch (error) {
+    } catch (error: any) {
       deps.logger.warn('Failed to send outbox event', error);
     }
     try {
@@ -434,7 +434,7 @@ export async function finishListeningPart(
         cefrLevel: effects.session.cefr_level,
         part: `PART${part}`,
       });
-    } catch (error) {
+    } catch (error: any) {
       deps.logger.warn('Failed to update profile', error);
     }
   }

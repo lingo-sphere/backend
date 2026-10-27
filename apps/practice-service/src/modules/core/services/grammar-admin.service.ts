@@ -49,10 +49,10 @@ export class GrammarAdminService {
   }
   private async atomic<T>(work: (session: ClientSession) => Promise<T>) {
     const locks = this.connection.collection('practice_admin_locks');
-    try { await locks.updateOne({ _id: 'grammar-taxonomy' } as any, { $setOnInsert: { version: 0 } }, { upsert: true }); } catch (error) { if (error?.code !== 11000) throw error; }
+    try { await locks.updateOne({ _id: 'grammar-taxonomy' } as any, { $setOnInsert: { version: 0 } }, { upsert: true }); } catch (error: any) { if (error?.code !== 11000) throw error; }
     const session = await this.connection.startSession(); let result: T;
     try { await session.withTransaction(async () => { await locks.updateOne({ _id: 'grammar-taxonomy' } as any, { $inc: { version: 1 } }, { session }); result = await work(session); }); return result!; }
-    catch (error) { if (error?.code === 20 || /Transaction numbers are only allowed/.test(error?.message || '')) throw new ServiceUnavailableException('Quản lý Grammar cần MongoDB replica set/Atlas để giữ cây và liên kết nhất quán. Chưa có dữ liệu học liệu nào được ghi.'); if (error?.code === 11000) throw new ConflictException('Mã chủ điểm đã tồn tại, kể cả trong thùng rác'); throw error; }
+    catch (error: any) { if (error?.code === 20 || /Transaction numbers are only allowed/.test(error?.message || '')) throw new ServiceUnavailableException('Quản lý Grammar cần MongoDB replica set/Atlas để giữ cây và liên kết nhất quán. Chưa có dữ liệu học liệu nào được ghi.'); if (error?.code === 11000) throw new ConflictException('Mã chủ điểm đã tồn tại, kể cả trong thùng rác'); throw error; }
     finally { await session.endSession(); }
   }
   private async references(id: string, session: ClientSession, publishedOnly = false) {
