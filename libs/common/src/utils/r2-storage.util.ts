@@ -1,10 +1,9 @@
-/**
- * @file r2-storage.util.ts
- * @description Hàm tiện ích dùng chung cho toàn bộ backend microservices
- */
+// Tiện ích quản lý lưu trữ và kết nối Cloudflare R2 / S3 cho microservices.
 
 import { ConfigService } from '@nestjs/config';
 import { DeleteObjectsCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
+import { NodeHttpHandler } from '@smithy/node-http-handler';
+import { Agent as HttpsAgent } from 'https';
 import { Logger } from '@nestjs/common';
 
 export interface R2ClientContext {
@@ -22,6 +21,18 @@ export function createR2Client(configService: ConfigService): R2ClientContext {
     return { s3Client: null, bucketName: bucketName || '' };
   }
 
+  const requestHandler = new NodeHttpHandler({
+    httpsAgent: new HttpsAgent({
+      keepAlive: true,
+      maxSockets: 300,
+      maxFreeSockets: 60,
+      timeout: 60000,
+    }),
+    connectionTimeout: 15000,
+    requestTimeout: 30000,
+    socketAcquisitionWarningTimeout: 30000,
+  });
+
   const s3Client = new S3Client({
     region: 'auto',
     endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
@@ -29,6 +40,7 @@ export function createR2Client(configService: ConfigService): R2ClientContext {
       accessKeyId,
       secretAccessKey,
     },
+    requestHandler,
   });
 
   return { s3Client, bucketName };
