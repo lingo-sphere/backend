@@ -1,3 +1,4 @@
+import { WritingGradingRequestSchema } from '../schemas/writing-grading-request.schema';
 import 'reflect-metadata';
 import { ConfigService } from '@nestjs/config';
 import { Connection, createConnection, Model, Types } from 'mongoose';
@@ -192,6 +193,7 @@ describe('Writing grading: practice -> AI engine -> isolated service databases',
       profile as any,
       {} as any,
       { learningTargets: jest.fn().mockResolvedValue([]), recordSafely: jest.fn().mockResolvedValue(true) } as any,
+      submissions.db.model('WritingGradingRequest', WritingGradingRequestSchema) as any,
     );
     fetchSpy = jest
       .spyOn(global, 'fetch')
@@ -277,7 +279,25 @@ describe('Writing grading: practice -> AI engine -> isolated service databases',
     expect(await submissions.countDocuments({})).toBe(1);
     expect(outbox.createEvent).toHaveBeenCalledTimes(1);
   });
-  it('keeps existing Speaking and exam callers on their compatible evaluator', async () => {
+  it('retains a failed input and grades its original task snapshot after the exercise changes', async () => {
+    const row = await exercise({ prompt_text: 'The original frozen writing task.' });
+    const request_id = '918c77c8-438b-4395-a80a-5722f81a9889';
+    mode = 'unavailable';
+    await expect(submit(row, 'My frozen answer.', { request_id })).rejects.toMatchObject({ status: 503 });
+    const requests = submissions.db.model('WritingGradingRequest');
+    const failed: any = await requests.findOne({ request_id }).lean();
+    expect(failed.status).toBe('FAILED');
+    expect(failed.input.user_content).toBe('My frozen answer.');
+    expect(await submissions.countDocuments()).toBe(0);
+    expect(outbox.createEvent).not.toHaveBeenCalled();
+    await exercises.updateOne({ _id: row._id }, { $set: { prompt_text: 'A changed task.', revision: 5 } });
+    mode = 'valid';
+    const saved = await submit(row, 'My frozen answer.', { request_id });
+    expect((saved as any).get('task_snapshot').task_prompt).toBe('The original frozen writing task.');
+    expect((await requests.findOne({ request_id })).status).toBe('COMPLETED');
+    expect(outbox.createEvent).toHaveBeenCalledTimes(1);
+  });
+  it('rejects transcript-only Practice Speaking while keeping exam Writing compatible', async () => {
     const completion = jest
       .spyOn(engine, 'generateCompletion')
       .mockResolvedValue({
@@ -312,8 +332,13 @@ describe('Writing grading: practice -> AI engine -> isolated service databases',
           },
           user,
         );
-        expect(saved.status).toBe('COMPLETED');
-        expect(saved.output_data.overall_score).toBe(70);
+        if (evaluation_type === 'SPEAKING') {
+          expect(saved.status).toBe('FAILED');
+          expect(saved.output_data.overall_score).toBeUndefined();
+        } else {
+          expect(saved.status).toBe('COMPLETED');
+          expect(saved.output_data.overall_score).toBe(70);
+        }
       }
     } finally {
       completion.mockRestore();

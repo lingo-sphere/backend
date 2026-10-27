@@ -10,6 +10,10 @@ export interface SubmittedFinalTestAnswerItem {
 }
 
 export class SubmitFinalTestDto {
+  @IsOptional()
+  @IsString()
+  session_id?: string;
+
   @IsString({ message: 'ID lượt làm bài thi Final test phải là chuỗi' })
   @IsOptional()
   final_test_attempt_id?: string;

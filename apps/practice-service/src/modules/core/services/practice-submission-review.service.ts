@@ -1,0 +1,581 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { ClientSession, Model } from 'mongoose';
+import { IUser, OutboxService } from '@libs/common/src';
+import { SpeakingAttempt } from '../schemas/speaking-attempt.schema';
+import { WritingSubmission } from '../schemas/writing-submission.schema';
+import { SpeakingExercise } from '../schemas/speaking-exercise.schema';
+import { WritingExercise } from '../schemas/writing-exercise.schema';
+import { SpeakingGradingRequest } from '../schemas/speaking-grading-request.schema';
+import { WritingGradingRequest } from '../schemas/writing-grading-request.schema';
+import { UserPracticeProfile } from '../schemas/user-practice-profile.schema';
+import { UserSkillDaily } from '../schemas/user-skill-daily.schema';
+import { UserSpeakingProfile } from '../schemas/user-speaking-profile.schema';
+import {
+  DecidePracticeReviewDto,
+  PracticeReviewQueryDto,
+} from '../dto/practice-review.dto';
+import { SpeakingPracticeService } from './speaking-practice.service';
+import { WritingPracticeService } from './writing-practice.service';
+
+@Injectable()
+export class PracticeSubmissionReviewService {
+  constructor(
+    @InjectModel(SpeakingAttempt.name) private readonly speaking: Model<any>,
+    @InjectModel(WritingSubmission.name) private readonly writing: Model<any>,
+    @InjectModel(SpeakingExercise.name)
+    private readonly speakingExercises: Model<any>,
+    @InjectModel(WritingExercise.name)
+    private readonly writingExercises: Model<any>,
+    @InjectModel(SpeakingGradingRequest.name)
+    private readonly speakingRequests: Model<any>,
+    @InjectModel(WritingGradingRequest.name)
+    private readonly writingRequests: Model<any>,
+    @InjectModel(UserPracticeProfile.name)
+    private readonly profiles: Model<any>,
+    @InjectModel(UserSkillDaily.name) private readonly daily: Model<any>,
+    @InjectModel(UserSpeakingProfile.name)
+    private readonly speakingProfiles: Model<any>,
+    private readonly outbox: OutboxService,
+    private readonly speaker: SpeakingPracticeService,
+    private readonly writer: WritingPracticeService,
+  ) {}
+
+  private model(skill: string) {
+    if (!['SPEAKING', 'WRITING'].includes(skill))
+      throw new BadRequestException('Kỹ năng luyện tập không hợp lệ');
+    return skill === 'SPEAKING' ? this.speaking : this.writing;
+  }
+  private id(id: string) {
+    if (!/^[a-f\d]{24}$/i.test(id || ''))
+      throw new BadRequestException('ID bài nộp không hợp lệ');
+    return id;
+  }
+  private async scope(skill: string, actor: IUser) {
+    if (actor?.role === 'ADMIN') return {};
+    if (actor?.role !== 'INSTRUCTOR')
+      throw new ForbiddenException('Cần quyền giáo viên hoặc quản trị viên');
+    const exercises =
+      skill === 'SPEAKING' ? this.speakingExercises : this.writingExercises;
+    const authored = await exercises
+      .find({ creator_id: actor.user_id })
+      .distinct('_id');
+    // A learner's appeal explicitly opens that result to qualified reviewers.
+    return {
+      $or: [
+        { 'practice_review.status': 'REQUESTED' },
+        { 'practice_review.reviewer_id': actor.user_id },
+        { exercise_id: { $in: authored } },
+      ],
+    };
+  }
+  private summary(row: any, skill: string) {
+    const ai =
+      row.original_ai_score ??
+      row.ai_evaluation?.overall_score ??
+      row.overall_score;
+    return {
+      id: String(row._id),
+      skill,
+      overall_score: row.overall_score,
+      ai_score: ai,
+      raw_score: row.raw_score ?? null,
+      max_score: row.max_score ?? 100,
+      original_ai_raw_score:
+        row.original_ai_raw_score ?? row.ai_evaluation?.raw_score ?? null,
+      grading_standard: row.grading_standard || 'PRACTICAL',
+      grading_version: row.grading_version || 'legacy',
+      review: row.practice_review || null,
+      revision: row.review_revision || 0,
+      review_history: row.review_history || [],
+      can_request:
+        row.status === 'COMPLETED' &&
+        Number.isFinite(row.overall_score) &&
+        !row.practice_review?.requested_at,
+    };
+  }
+  async ownerResult(skill: string, id: string, userId: string) {
+    const row = await this.model(skill)
+      .findOne({ _id: this.id(id), user_id: userId, isDeleted: { $ne: true } })
+      .lean();
+    if (!row)
+      throw new NotFoundException('Không tìm thấy bài luyện tập của bạn');
+    return this.summary(row, skill);
+  }
+  async ownerSubmission(skill: string, id: string, userId: string) {
+    const row: any = await this.model(skill)
+      .findOne({ _id: this.id(id), user_id: userId, isDeleted: { $ne: true } })
+      .lean();
+    if (!row)
+      throw new NotFoundException('Không tìm thấy bài luyện tập của bạn');
+    const exercises =
+      skill === 'SPEAKING' ? this.speakingExercises : this.writingExercises;
+    const exercise =
+      row.task_snapshot || (await exercises.findById(row.exercise_id).lean());
+    return {
+      ...row,
+      id: String(row._id),
+      exercise: exercise
+        ? {
+            ...exercise,
+            id: String(row.exercise_id),
+            _id: String(row.exercise_id),
+          }
+        : null,
+      snapshot_available: !!row.task_snapshot,
+    };
+  }
+  async requestReview(
+    skill: string,
+    id: string,
+    userId: string,
+    reason: string,
+  ) {
+    reason = reason?.trim();
+    if (!reason || reason.length < 10 || reason.length > 2000)
+      throw new BadRequestException('Lý do phúc khảo cần từ 10 đến 2000 ký tự');
+    const model = this.model(skill);
+    const row: any = await model
+      .findOne({ _id: this.id(id), user_id: userId, isDeleted: { $ne: true } })
+      .lean();
+    if (!row)
+      throw new NotFoundException('Không tìm thấy bài luyện tập của bạn');
+    if (row.status !== 'COMPLETED' || !Number.isFinite(row.overall_score))
+      throw new BadRequestException('Bài chưa có điểm hợp lệ để phúc khảo');
+    if (row.practice_review?.requested_at) return this.summary(row, skill);
+    const updated = await model
+      .findOneAndUpdate(
+        {
+          _id: row._id,
+          'practice_review.requested_at': { $exists: false },
+          $or: [
+            { review_revision: row.review_revision || 0 },
+            ...(row.review_revision
+              ? []
+              : [{ review_revision: { $exists: false } }]),
+          ],
+        },
+        {
+          $set: {
+            practice_review: {
+              status: 'REQUESTED',
+              reason,
+              requested_at: new Date(),
+            },
+            review_priority: 1,
+            ...(skill === 'SPEAKING' ? { audio_retention_until: null } : {}),
+          },
+          $inc: { review_revision: 1 },
+        },
+        { new: true },
+      )
+      .lean();
+    if (!updated) {
+      const latest: any = await model.findById(row._id).lean();
+      if (latest?.practice_review?.requested_at)
+        return this.summary(latest, skill);
+      throw new ConflictException(
+        'Bài vừa được cập nhật. Vui lòng tải lại kết quả',
+      );
+    }
+    return this.summary(updated, skill);
+  }
+  async list(skill: string, actor: IUser, query: PracticeReviewQueryDto) {
+    const model = this.model(skill);
+    const scope = await this.scope(skill, actor);
+    const filter: any = {
+      ...scope,
+      isDeleted: { $ne: true },
+      status: 'COMPLETED',
+    };
+    if (query.exercise_type) filter.exercise_type = query.exercise_type;
+    if (query.standard === 'TOEIC') filter.grading_standard = 'TOEIC';
+    if (query.standard === 'PRACTICAL')
+      filter.grading_standard = { $in: ['PRACTICAL', null] };
+    if (query.search?.trim()) {
+      const escaped = query.search
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.$and = [
+        {
+          $or: [
+            { user_id: { $regex: escaped, $options: 'i' } },
+            { 'task_snapshot.title': { $regex: escaped, $options: 'i' } },
+          ],
+        },
+      ];
+    }
+    const totals = { ...filter };
+    if (query.status === 'REQUESTED' || query.status === 'RESOLVED')
+      filter['practice_review.status'] = query.status;
+    if (query.status === 'NONE')
+      filter['practice_review.status'] = { $exists: false };
+    const page = query.page || 1,
+      limit = query.limit || 20;
+    if (query.status === 'FAILED')
+      return this.failedList(skill, actor, page, limit);
+    const [rows, total, pending] = await Promise.all([
+      model
+        .find(filter)
+        .select(
+          '_id user_id exercise_id exercise_type overall_score original_ai_score original_ai_raw_score raw_score max_score grading_standard grading_version review_revision practice_review review_priority created_at task_snapshot.title writing_source.title',
+        )
+        .sort({
+          review_priority: -1,
+          'practice_review.requested_at': 1,
+          created_at: -1,
+          _id: -1,
+        })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      model.countDocuments(filter),
+      model.countDocuments({
+        ...totals,
+        'practice_review.status': 'REQUESTED',
+      }),
+    ]);
+    return {
+      items: rows.map((row: any) => ({
+        ...this.summary(row, skill),
+        user_id: row.user_id,
+        exercise_id: row.exercise_id,
+        exercise_type: row.exercise_type,
+        title:
+          row.task_snapshot?.title ||
+          row.writing_source?.title ||
+          'Bài luyện tập',
+        submitted_at: row.created_at,
+        record_type: 'RESULT',
+      })),
+      total,
+      pending,
+      page,
+      limit,
+    };
+  }
+  private async failedList(
+    skill: string,
+    actor: IUser,
+    page: number,
+    limit: number,
+  ) {
+    if (actor.role !== 'ADMIN')
+      throw new ForbiddenException(
+        'Bài chấm lỗi do quản trị viên hỗ trợ xử lý',
+      );
+    const requests =
+      skill === 'SPEAKING' ? this.speakingRequests : this.writingRequests;
+    const filter = { status: { $in: ['FAILED', 'PENDING', 'PROCESSING'] } };
+    const [rows, total] = await Promise.all([
+      requests
+        .find(filter)
+        .select('-input -context -exercise_snapshot')
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      requests.countDocuments(filter),
+    ]);
+    return {
+      items: rows.map((row: any) => ({
+        id: String(row._id),
+        skill,
+        user_id: row.user_id,
+        exercise_id: row.exercise_id,
+        title: 'Bài chưa chấm xong',
+        overall_score: null,
+        ai_score: null,
+        revision: 0,
+        review: null,
+        status: row.status,
+        error: row.error,
+        record_type: 'GRADING_REQUEST',
+      })),
+      total,
+      pending: 0,
+      page,
+      limit,
+    };
+  }
+  async detail(skill: string, id: string, actor: IUser) {
+    const model = this.model(skill);
+    const scope = await this.scope(skill, actor);
+    const row: any = await model
+      .findOne({ _id: this.id(id), ...scope, isDeleted: { $ne: true } })
+      .lean();
+    if (!row)
+      throw new NotFoundException(
+        'Không tìm thấy bài hoặc bạn không có quyền xem',
+      );
+    return {
+      ...row,
+      ...this.summary(row, skill),
+      snapshot_available: !!row.task_snapshot,
+      evidence_policy:
+        'Phúc khảo điểm tổng; giữ nguyên chẩn đoán AI và bằng chứng ôn tập. Không tạo lượt ôn mới.',
+    };
+  }
+  async retry(skill: string, id: string, actor: IUser) {
+    this.model(skill);
+    if (actor.role !== 'ADMIN')
+      throw new ForbiddenException(
+        'Cần quyền quản trị viên để chấm lại bài lỗi',
+      );
+    const model =
+      skill === 'SPEAKING' ? this.speakingRequests : this.writingRequests;
+    const request: any = await model.findById(this.id(id)).lean();
+    if (!request?.input || request.status === 'COMPLETED')
+      throw new BadRequestException('Không có nội dung chờ chấm lại');
+    return skill === 'SPEAKING'
+      ? this.speaker.submitSpeakingAttempt(request.user_id, request.input)
+      : this.writer.submitWritingSubmission(request.user_id, request.input);
+  }
+  async decide(
+    skill: string,
+    id: string,
+    actor: IUser,
+    dto: DecidePracticeReviewDto,
+  ) {
+    const model = this.model(skill);
+    const scope = await this.scope(skill, actor);
+    if (!dto.feedback?.trim() || dto.feedback.trim().length < 10)
+      throw new BadRequestException('Cần nhận xét giải thích quyết định');
+    if (
+      !Number.isInteger(dto.expected_revision) ||
+      dto.expected_revision < 0 ||
+      !['KEEP', 'ADJUST'].includes(dto.decision)
+    )
+      throw new BadRequestException('Quyết định không hợp lệ');
+    let result: any;
+    await model.db.transaction(async (session) => {
+      const row: any = await model
+        .findOne({ _id: this.id(id), ...scope, isDeleted: { $ne: true } })
+        .session(session)
+        .lean();
+      if (!row)
+        throw new NotFoundException(
+          'Không tìm thấy bài hoặc bạn không được phân công',
+        );
+      if (row.status !== 'COMPLETED' || !Number.isFinite(row.overall_score))
+        throw new BadRequestException('Bài chưa có kết quả hợp lệ');
+      if (
+        skill === 'SPEAKING' &&
+        dto.decision === 'ADJUST' &&
+        !row.audio_url &&
+        !(row.dialogue_turns_results || []).some(
+          (turn: any) =>
+            turn.audio_url || turn.recording_media_id || turn.audio_data,
+        )
+      )
+        throw new BadRequestException(
+          'Thiếu audio gốc để đánh giá lại bài nói',
+        );
+      const toeic = row.grading_standard === 'TOEIC';
+      const previous = toeic ? row.raw_score : row.overall_score;
+      const raw = dto.decision === 'KEEP' ? previous : dto.score;
+      const max = toeic ? row.max_score : 100;
+      if (
+        !Number.isFinite(raw) ||
+        raw < 0 ||
+        raw > max ||
+        (toeic && !Number.isInteger(raw))
+      )
+        throw new BadRequestException(
+          `Điểm phải trong thang 0–${max}${toeic ? ' và là số nguyên' : ''}`,
+        );
+      const score = toeic ? Math.round((raw / max) * 100) : raw;
+      const review = {
+        ...row.practice_review,
+        status: 'RESOLVED',
+        reviewer_id: actor.user_id,
+        reviewer_name: actor.name || actor.email || actor.user_id,
+        reviewed_at: new Date(),
+        decision: dto.decision,
+        feedback: dto.feedback.trim(),
+        score,
+        raw_score: toeic ? raw : null,
+      };
+      result = await model
+        .findOneAndUpdate(
+          {
+            _id: row._id,
+            $or: [
+              { review_revision: dto.expected_revision },
+              ...(dto.expected_revision === 0
+                ? [{ review_revision: { $exists: false } }]
+                : []),
+            ],
+          },
+          {
+            $set: {
+              original_ai_score:
+                row.original_ai_score ??
+                row.ai_evaluation?.overall_score ??
+                row.overall_score,
+              original_ai_raw_score:
+                row.original_ai_raw_score ??
+                row.ai_evaluation?.raw_score ??
+                row.raw_score ??
+                null,
+              final_score: score,
+              overall_score: score,
+              raw_score: raw,
+              practice_review: review,
+              review_priority: 0,
+            },
+            $inc: { review_revision: 1 },
+            $push: {
+              review_history: {
+                ...review,
+                previous_score: row.overall_score,
+                previous_raw_score: row.raw_score ?? null,
+                revision: dto.expected_revision + 1,
+                evidence_policy: 'SCORE_ONLY_EVIDENCE_UNCHANGED',
+              },
+            },
+          },
+          { new: true, session },
+        )
+        .lean();
+      if (!result)
+        throw new ConflictException(
+          'Bài đã được người khác cập nhật. Hãy tải lại trước khi chấm',
+        );
+      await this.refreshScores(skill, result, session);
+      await this.outbox.createEvent(
+        'notification_queue',
+        'PRACTICE_REVIEW_RESOLVED',
+        {
+          event: 'PRACTICE_REVIEW_RESOLVED',
+          event_id: `practice-review:${skill}:${id}:${result.review_revision}`,
+          user_id: row.user_id,
+          skill,
+          submission_id: id,
+          score,
+          feedback: review.feedback,
+          action_url:
+            skill === 'SPEAKING'
+              ? `/speaking/result/${id}`
+              : `/writing/result/${id}`,
+        },
+        session,
+      );
+    });
+    return this.summary(result, skill);
+  }
+  private async refreshScores(skill: string, row: any, session: ClientSession) {
+    // Unknown legacy rubrics must not replace the v2 learning projections.
+    if (!row.grading_version) return;
+    const model = this.model(skill),
+      domain = skill.toLowerCase();
+    // Rebuild score projections without incrementing attempts, XP, streak or SRS.
+    const version = row.grading_version || { $exists: false };
+    const filter: any = {
+      user_id: row.user_id,
+      status: 'COMPLETED',
+      isDeleted: { $ne: true },
+      grading_version: version,
+    };
+    if (skill === 'WRITING') filter.grading_standard = 'PRACTICAL';
+    const all: any[] = await model
+      .find(filter)
+      .select('overall_score created_at')
+      .sort({ created_at: -1 })
+      .session(session)
+      .lean();
+    if (all.length)
+      await this.profiles.updateOne(
+        { user_id: row.user_id },
+        {
+          $set: {
+            [`skills.${domain}.avg_overall_score`]:
+              all.reduce((n, a) => n + a.overall_score, 0) / all.length,
+            [`skills.${domain}.recent_overall_scores`]: all
+              .slice(0, 10)
+              .reverse()
+              .map((a) => a.overall_score),
+          },
+        },
+        { session },
+      );
+    const date = new Date(row.created_at || row.submitted_at)
+      .toISOString()
+      .slice(0, 10);
+    const start = new Date(`${date}T00:00:00Z`),
+      end = new Date(start.getTime() + 86400000);
+    const day: any[] = await model
+      .find({ ...filter, created_at: { $gte: start, $lt: end } })
+      .select('overall_score')
+      .session(session)
+      .lean();
+    if (day.length)
+      await this.daily.updateOne(
+        { user_id: row.user_id, skill: domain, date },
+        {
+          $set: {
+            avg_overall_score:
+              day.reduce((n, a) => n + a.overall_score, 0) / day.length,
+          },
+        },
+        { session },
+      );
+    if (skill === 'SPEAKING') {
+      const comparable = {
+        user_id: row.user_id,
+        exercise_id: row.exercise_id,
+        grading_version: version,
+        isDeleted: { $ne: true },
+        status: 'COMPLETED',
+      };
+      const best: any = await model
+        .findOne(comparable)
+        .sort({ overall_score: -1, created_at: 1, _id: 1 })
+        .session(session)
+        .lean();
+      await model.updateMany(
+        comparable,
+        { $set: { is_best_attempt: false } },
+        { session },
+      );
+      if (best)
+        await model.updateOne(
+          { _id: best._id },
+          { $set: { is_best_attempt: true, audio_retention_until: null } },
+          { session },
+        );
+      if (String(best?._id) !== String(row._id) && row.attempt_number !== 1)
+        await model.updateOne(
+          { _id: row._id },
+          {
+            $set: {
+              audio_retention_until: new Date(Date.now() + 30 * 86400000),
+            },
+          },
+          { session },
+        );
+      const sample: any = await model
+        .findOne({ ...filter, audio_url: { $exists: true, $ne: '' } })
+        .sort({ overall_score: -1, created_at: -1 })
+        .session(session)
+        .lean();
+      if (sample)
+        await this.speakingProfiles.updateOne(
+          { user_id: row.user_id },
+          {
+            $set: {
+              best_sample_audio_url: sample.audio_url,
+              best_sample_score: sample.overall_score,
+            },
+          },
+          { session },
+        );
+    }
+  }
+}

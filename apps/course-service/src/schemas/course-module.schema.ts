@@ -47,6 +47,9 @@ export const ModuleTestQuestionSchema = SchemaFactory.createForClass(ModuleTestQ
   timestamps: { createdAt: 'created_at', updatedAt: false },
 })
 export class CourseModule {
+  @Prop({ type: Object })
+  assessment_config?: Record<string, any>;
+
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'Course', index: true })
   course_id: string;
 

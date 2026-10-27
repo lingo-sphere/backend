@@ -9,6 +9,17 @@ import { ResponseMessage, Roles, User, IUser, UserRole } from '@libs/common/src'
 export class ProgressGatewayController {
   constructor(private readonly apiGatewayService: ApiGatewayService) {}
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @Get('measurement-profiles')
+  listMeasurementProfiles(@Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('progress', 'GET', '/progress/measurement-profiles', undefined, headers);
+  }
+  @Roles(UserRole.ADMIN)
+  @Post('measurement-profiles')
+  publishMeasurementProfile(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('progress', 'POST', '/progress/measurement-profiles', body, headers);
+  }
+
   @ResponseMessage('Đăng ký khóa học thành công')
   @Post('enroll')
   async enrollCourse(

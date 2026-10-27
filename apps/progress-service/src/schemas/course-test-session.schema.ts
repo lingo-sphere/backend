@@ -11,13 +11,24 @@ export enum CourseSessionStatus {
   IN_PROGRESS = 'IN_PROGRESS',
   SUBMITTED = 'SUBMITTED',
   EXPIRED = 'EXPIRED',
+  AWAITING_GRADING = 'AWAITING_GRADING',
+  FINALIZING = 'FINALIZING',
 }
 
 @Schema({
   collection: 'course_test_sessions',
+  minimize: false,
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class CourseTestSession {
+  @Prop()
+  finalizing_at?: Date;
+  @Prop({ type: Object })
+  assessment_snapshot?: Record<string, any>;
+
+  @Prop({ type: Object })
+  result?: Record<string, any>;
+
   @Prop({ required: true, index: true })
   user_id: string;
 
@@ -63,14 +74,15 @@ export class CourseTestSession {
   @Prop({ required: false })
   submitted_at?: Date;
 
-  @Prop({ default: 0 })
-  score?: number;
+  @Prop({ default: null })
+  score?: number | null;
 
-  @Prop({ default: false })
-  is_passed?: boolean;
+  @Prop({ default: null })
+  is_passed?: boolean | null;
 }
 
 export const CourseTestSessionSchema = SchemaFactory.createForClass(CourseTestSession);
 CourseTestSessionSchema.plugin(softDeletePlugin);
 CourseTestSessionSchema.index({ user_id: 1, course_id: 1, module_id: 1, test_type: 1, status: 1 });
 CourseTestSessionSchema.index({ expires_at: 1, status: 1 });
+CourseTestSessionSchema.index({ user_id: 1, course_id: 1, status: 1, submitted_at: 1 });

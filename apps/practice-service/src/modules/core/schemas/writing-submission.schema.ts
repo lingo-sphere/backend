@@ -1,3 +1,4 @@
+import { addPracticeReviewFields } from './practice-review.fields';
 /**
  * @file writing-submission.schema.ts
  * @description Schema Mongoose định nghĩa kết quả bài viết
@@ -142,6 +143,7 @@ export class WritingSubmission {
 }
 
 export const WritingSubmissionSchema = SchemaFactory.createForClass(WritingSubmission);
+addPracticeReviewFields(WritingSubmissionSchema);
 WritingSubmissionSchema.plugin(softDeletePlugin);
 
 // Indexes

@@ -6,6 +6,14 @@
 import { IsNotEmpty, IsOptional, IsString, IsNumber, Min, Max } from 'class-validator';
 
 export class SubmitSpeakingDto {
+  @IsOptional()
+  @IsString()
+  session_id?: string;
+
+  @IsOptional()
+  @IsString()
+  audio_mime_type?: string;
+
   @IsNotEmpty()
   @IsString()
   audio_url: string;
@@ -32,6 +40,10 @@ export class SubmitSpeakingDto {
 }
 
 export class SubmitWritingDto {
+  @IsOptional()
+  @IsString()
+  session_id?: string;
+
   @IsNotEmpty()
   @IsString()
   essay_text: string;
