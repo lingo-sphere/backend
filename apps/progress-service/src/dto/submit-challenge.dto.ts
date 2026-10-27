@@ -10,6 +10,10 @@ export interface SubmittedAnswerItem {
 }
 
 export class SubmitChallengeDto {
+  @IsOptional()
+  @IsString()
+  session_id?: string;
+
   @IsString({ message: 'ID lượt làm bài thi Challenge phải là chuỗi' })
   @IsOptional()
   challenge_attempt_id?: string;

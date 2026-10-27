@@ -97,7 +97,7 @@ export class ListeningAdminService {
     try {
       await session.withTransaction(async () => { result = await work(session); });
       return result!;
-    } catch (error) {
+    } catch (error: any) {
       if (error?.code === 20 || /Transaction numbers are only allowed/.test(error?.message || '')) throw new ServiceUnavailableException('Lưu Listening cần MongoDB replica set/Atlas để lưu bài và câu hỏi nhất quán. Chưa có dữ liệu nào được ghi.');
       throw error;
     } finally { await session.endSession(); }

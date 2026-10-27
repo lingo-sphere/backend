@@ -1,3 +1,4 @@
+import { WritingGradingRequestSchema } from '../schemas/writing-grading-request.schema';
 import 'reflect-metadata';
 import {
   INestApplication,
@@ -244,6 +245,7 @@ describe('Writing SRS: evidence, transactions, scheduling and authenticated gate
       profile as any,
       {} as any,
       srs,
+      submissions.db.model('WritingGradingRequest', WritingGradingRequestSchema) as any,
     );
     const module = await Test.createTestingModule({
       controllers: [WritingSrsController],

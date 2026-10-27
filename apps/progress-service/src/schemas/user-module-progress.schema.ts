@@ -81,6 +81,12 @@ export class TestAttemptRecord {
 
   @Prop({ type: [Object], required: false, default: [] })
   graded_questions?: GradedQuestionRecord[];
+
+  @Prop({ type: Object })
+  skill_scores?: Record<string, number>;
+
+  @Prop()
+  grading_version?: string;
 }
 
 @Schema({

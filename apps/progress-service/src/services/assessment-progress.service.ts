@@ -1,3 +1,6 @@
+import { CourseMeasurementService } from './course-measurement.service';
+import { CourseAssessmentService } from './course-assessment.service';
+import { courseAssessmentSnapshot } from './course-assessment.util';
 // Service quản lý kết quả bài thi thử thách, kiểm tra chương, thi tốt nghiệp và phân tích câu sai.
 
 import { Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
@@ -26,6 +29,8 @@ export class AssessmentProgressService {
     private readonly courseProgressService: CourseProgressService,
     private readonly discoveryClientService: DiscoveryClientService,
     private readonly outboxService: OutboxService,
+    private readonly assessmentService: CourseAssessmentService,
+    private readonly measurements: CourseMeasurementService,
   ) {}
 
   private async ensureUserEnrolled(userId: string, courseId: string) {
@@ -178,6 +183,20 @@ export class AssessmentProgressService {
   }
 
   async submitModuleChallenge(userId: string, courseId: string, moduleId: string, dto: SubmitChallengeDto) {
+    const targetId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
+    await this.ensureUserEnrolled(userId, targetId);
+    if (!dto.session_id) {
+      const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetId, false);
+      const snapshot = courseAssessmentSnapshot(curriculum as any, moduleId, 'challenge');
+      if (snapshot.required.length === 4) throw new ForbiddenException('Bài thi 4 kỹ năng cần phiên thi hợp lệ. Vui lòng mở lại bài kiểm tra.');
+      return this.submitModuleChallengeInternal(userId, targetId, moduleId, dto);
+    }
+    return this.assessmentService.finalize(userId, targetId, moduleId, 'challenge', dto,
+      (questions, answers) => this.gradeTestQuestions(questions, answers),
+      data => this.submitModuleChallengeInternal(userId, targetId, moduleId, data));
+  }
+
+  private async submitModuleChallengeInternal(userId: string, courseId: string, moduleId: string, dto: SubmitChallengeDto & { assessment?: any }) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
     await this.ensureUserEnrolled(userId, targetCourseId);
     const { passing_score, challenge_attempt_id, order_index } = dto;
@@ -189,7 +208,7 @@ export class AssessmentProgressService {
     const targetMod = allModules.find(
       (m) => String(m._id) === String(moduleId) || Number(m.order_index) === orderIdx
     );
-    const rawQuestions = (targetMod?.challenge_questions || []) as Array<Record<string, unknown>>;
+    const rawQuestions = (dto.assessment?.snapshot.questions || targetMod?.challenge_questions || []) as Array<Record<string, unknown>>;
     const submittedAnswers = Array.isArray(dto.answers) ? dto.answers : [];
 
     let score = typeof dto.score === 'number' ? dto.score : 0;
@@ -208,13 +227,15 @@ export class AssessmentProgressService {
     }> = [];
 
     if (rawQuestions.length > 0) {
-      const grading = this.gradeTestQuestions(rawQuestions, submittedAnswers, (targetMod?.title as string) || 'Thử thách');
+      const grading = dto.assessment?.grading || this.gradeTestQuestions(rawQuestions, submittedAnswers, (targetMod?.title as string) || 'Thử thách');
       score = grading.calculatedScore;
       correctCount = grading.correctCount;
       totalQuestions = grading.totalQuestions;
       wrongsList = grading.wrongs;
       gradedQuestionsList = grading.gradedQuestions;
     }
+
+    if (dto.assessment) score = dto.assessment.score;
 
     let moduleProgress = await this.moduleProgressModel.findOne({
       user_id: userId,
@@ -238,14 +259,15 @@ export class AssessmentProgressService {
       moduleProgress.order_index = orderIdx;
     }
 
+    const alreadyRecorded = (moduleProgress.attempts || []).some(item => item.attempt_id === attemptId);
     const wasAlreadyPassed = Boolean(
       moduleProgress.is_passed_by_challenge ||
       moduleProgress.status === ModuleProgressStatus.COMPLETED ||
       moduleProgress.status === ModuleProgressStatus.SKIPPED_BY_CHALLENGE
     );
 
-    const minPassingScore = passing_score !== undefined ? passing_score : 80;
-    const isPassed = score >= minPassingScore;
+    const minPassingScore = dto.assessment?.snapshot.passing_score ?? Number(targetMod?.challenge_passing_score ?? 80);
+    const isPassed = dto.assessment?.is_passed ?? (score >= minPassingScore);
 
     moduleProgress.challenge_attempt_id = attemptId;
     moduleProgress.challenge_score = Math.max(moduleProgress.challenge_score || 0, score);
@@ -264,8 +286,10 @@ export class AssessmentProgressService {
       submitted_at: new Date(),
       answers: submittedAnswers,
       graded_questions: gradedQuestionsList,
+      skill_scores: dto.assessment?.skill_scores,
+      grading_version: dto.assessment?.snapshot.version,
     };
-    moduleProgress.attempts = [...(moduleProgress.attempts || []), challengeAttempt];
+    moduleProgress.attempts = [...(moduleProgress.attempts || []).filter(item => item.attempt_id !== attemptId), challengeAttempt];
 
     if (isPassed) {
       moduleProgress.status = ModuleProgressStatus.COMPLETED;
@@ -316,7 +340,7 @@ export class AssessmentProgressService {
         await courseProgress.save();
       }
 
-      await this.outboxService.createEvent('user_queue', 'CHALLENGE_TEST_PASSED', {
+      if (!alreadyRecorded) await this.outboxService.createEvent('user_queue', 'CHALLENGE_TEST_PASSED', {
         event: 'CHALLENGE_TEST_PASSED',
         user_id: userId,
         course_id: targetCourseId,
@@ -395,6 +419,20 @@ export class AssessmentProgressService {
   }
 
   async submitModulePostMini(userId: string, courseId: string, moduleId: string, dto: SubmitPostMiniDto) {
+    const targetId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
+    await this.ensureUserEnrolled(userId, targetId);
+    if (!dto.session_id) {
+      const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetId, false);
+      const snapshot = courseAssessmentSnapshot(curriculum as any, moduleId, 'post-mini');
+      if (snapshot.required.length === 4) throw new ForbiddenException('Bài thi 4 kỹ năng cần phiên thi hợp lệ. Vui lòng mở lại bài kiểm tra.');
+      return this.submitModulePostMiniInternal(userId, targetId, moduleId, dto);
+    }
+    return this.assessmentService.finalize(userId, targetId, moduleId, 'post-mini', dto,
+      (questions, answers) => this.gradeTestQuestions(questions, answers),
+      data => this.submitModulePostMiniInternal(userId, targetId, moduleId, data));
+  }
+
+  private async submitModulePostMiniInternal(userId: string, courseId: string, moduleId: string, dto: SubmitPostMiniDto & { assessment?: any }) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
     await this.ensureUserEnrolled(userId, targetCourseId);
     const { post_mini_attempt_id, order_index } = dto;
@@ -406,7 +444,7 @@ export class AssessmentProgressService {
     const targetMod = allModules.find(
       (m) => String(m._id) === String(moduleId) || Number(m.order_index) === orderIdx
     );
-    const rawQuestions = (targetMod?.post_mini_questions || []) as Array<Record<string, unknown>>;
+    const rawQuestions = (dto.assessment?.snapshot.questions || targetMod?.post_mini_questions || []) as Array<Record<string, unknown>>;
     const submittedAnswers = Array.isArray(dto.answers) ? dto.answers : [];
 
     let score = typeof dto.score === 'number' ? dto.score : 0;
@@ -425,13 +463,15 @@ export class AssessmentProgressService {
     }> = [];
 
     if (rawQuestions.length > 0) {
-      const grading = this.gradeTestQuestions(rawQuestions, submittedAnswers, (targetMod?.title as string) || 'Kiểm tra cuối chương');
+      const grading = dto.assessment?.grading || this.gradeTestQuestions(rawQuestions, submittedAnswers, (targetMod?.title as string) || 'Kiểm tra cuối chương');
       score = grading.calculatedScore;
       correctCount = grading.correctCount;
       totalQuestions = grading.totalQuestions;
       wrongsList = grading.wrongs;
       gradedQuestionsList = grading.gradedQuestions;
     }
+
+    if (dto.assessment) score = dto.assessment.score;
 
     let moduleProgress = await this.moduleProgressModel.findOne({
       user_id: userId,
@@ -455,7 +495,8 @@ export class AssessmentProgressService {
       moduleProgress.order_index = orderIdx;
     }
 
-    const isPassed = score >= 80;
+    const alreadyRecorded = (moduleProgress.attempts || []).some(item => item.attempt_id === attemptId);
+    const isPassed = dto.assessment?.is_passed ?? (score >= Number(targetMod?.post_mini_passing_score ?? 60));
     const previousBest = moduleProgress.post_mini_score || 0;
     const effectiveScore = Math.max(previousBest, score);
 
@@ -476,56 +517,24 @@ export class AssessmentProgressService {
       submitted_at: new Date(),
       answers: submittedAnswers,
       graded_questions: gradedQuestionsList,
+      skill_scores: dto.assessment?.skill_scores,
+      grading_version: dto.assessment?.snapshot.version,
     };
-    moduleProgress.attempts = [...(moduleProgress.attempts || []), postMiniAttempt];
+    moduleProgress.attempts = [...(moduleProgress.attempts || []).filter(item => item.attempt_id !== attemptId), postMiniAttempt];
 
     const courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
 
-    let previousStage = 'Chưa có mốc tham chiếu';
-    let previousScore = 0;
-    let comparisonNote = 'Hoàn thành bài kiểm tra chương đầu tiên';
-
-    if (moduleProgress.order_index === 1) {
-      if (courseProgress && courseProgress.is_baseline_established && courseProgress.baseline_score > 0) {
-        previousStage = 'Baseline';
-        previousScore = courseProgress.baseline_score;
-        const diff = score - previousScore;
-        const percent = previousScore > 0 ? Math.round((diff / previousScore) * 100) : 0;
-        comparisonNote = diff >= 0 ? `Tiến bộ +${diff} điểm (${percent}%) so với Baseline ban đầu` : `Giảm ${Math.abs(diff)} điểm so với Baseline`;
-      } else {
-        if (courseProgress) {
-          courseProgress.baseline_source = BaselineSource.POST_MINI_CH1;
-          courseProgress.baseline_score = score;
-          courseProgress.is_baseline_established = true;
-        }
-        comparisonNote = 'Chưa có dữ liệu tham chiếu trước đó. Kết quả này được lưu làm mốc Baseline ban đầu.';
-      }
-    } else {
-      const prevModule = await this.moduleProgressModel.findOne({
-        user_id: userId,
-        course_id: targetCourseId,
-        order_index: moduleProgress.order_index - 1,
-      });
-
-      if (prevModule && (prevModule.post_mini_score > 0 || prevModule.challenge_score > 0)) {
-        previousStage = `Chương ${moduleProgress.order_index - 1}`;
-        previousScore = prevModule.post_mini_score > 0 ? prevModule.post_mini_score : prevModule.challenge_score;
-        const diff = score - previousScore;
-        const percent = previousScore > 0 ? Math.round((diff / previousScore) * 100) : 0;
-        comparisonNote = diff >= 0 ? `Tiến bộ +${diff} điểm (+${percent}%) so với ${previousStage}` : `Giảm ${Math.abs(diff)} điểm so với ${previousStage}`;
-      }
+    if (moduleProgress.order_index === 1 && courseProgress && !courseProgress.is_baseline_established) {
+      courseProgress.baseline_source = BaselineSource.POST_MINI_CH1;
+      courseProgress.baseline_score = score;
+      courseProgress.is_baseline_established = true;
+      courseProgress.baseline_evidence = { kind: 'FIRST_CHECKPOINT', scale: 'COURSE_INTERNAL_100',
+        score, attempt_id: attemptId, recorded_at: new Date() };
     }
-
-    const scoreDiff = previousScore > 0 ? score - previousScore : 0;
-    const percentageImprovement = previousScore > 0 ? Math.round((scoreDiff / previousScore) * 100) : 0;
-
     moduleProgress.progression_comparison = {
-      previous_stage: previousStage,
-      previous_score: previousScore,
-      current_score: score,
-      score_diff: scoreDiff,
-      percentage_improvement: percentageImprovement,
-      comparison_note: comparisonNote,
+      previous_stage: 'Xem báo cáo đo tiến bộ', previous_score: 0, current_score: score,
+      score_diff: 0, percentage_improvement: 0,
+      comparison_note: 'Điểm nội bộ của chặng này. Chỉ so sánh tiến bộ khi hai bài có cùng nhóm tương đương; không quy đổi trực tiếp thành điểm TOEIC.',
     };
 
     await moduleProgress.save();
@@ -584,7 +593,7 @@ export class AssessmentProgressService {
       await courseProgress.save();
     }
 
-    await this.outboxService.createEvent('user_queue', 'POST_MINI_TEST_COMPLETED', {
+    if (!alreadyRecorded) await this.outboxService.createEvent('user_queue', 'POST_MINI_TEST_COMPLETED', {
       event: 'POST_MINI_TEST_COMPLETED',
       user_id: userId,
       course_id: targetCourseId,
@@ -612,16 +621,30 @@ export class AssessmentProgressService {
   }
 
   async submitCourseFinalTest(userId: string, courseId: string, dto: SubmitFinalTestDto) {
+    const targetId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
+    await this.ensureUserEnrolled(userId, targetId);
+    if (!dto.session_id) {
+      const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetId, false);
+      const snapshot = courseAssessmentSnapshot(curriculum as any, 'final', 'final-test');
+      if (snapshot.required.length === 4) throw new ForbiddenException('Bài thi 4 kỹ năng cần phiên thi hợp lệ. Vui lòng mở lại bài kiểm tra.');
+      return this.submitCourseFinalTestInternal(userId, targetId, dto);
+    }
+    return this.assessmentService.finalize(userId, targetId, 'final', 'final-test', dto,
+      (questions, answers) => this.gradeTestQuestions(questions, answers),
+      data => this.submitCourseFinalTestInternal(userId, targetId, data));
+  }
+
+  private async submitCourseFinalTestInternal(userId: string, courseId: string, dto: SubmitFinalTestDto & { assessment?: any }) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
     await this.ensureUserEnrolled(userId, targetCourseId);
     const { final_test_attempt_id } = dto;
     const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId, false);
-    const rawQuestions = ((curriculum as Record<string, unknown>)?.final_test_questions ||
+    const rawQuestions = (dto.assessment?.snapshot.questions || (curriculum as Record<string, unknown>)?.final_test_questions ||
       ((curriculum as Record<string, unknown>)?.course as Record<string, unknown>)?.final_test_questions ||
       []) as Array<Record<string, unknown>>;
     const submittedAnswers = Array.isArray(dto.answers) ? dto.answers : [];
 
-    const passingScoreRaw = (curriculum as Record<string, unknown>)?.final_test_passing_score ??
+    const passingScoreRaw = dto.assessment?.snapshot.passing_score ?? (curriculum as Record<string, unknown>)?.final_test_passing_score ??
       ((curriculum as Record<string, unknown>)?.course as Record<string, unknown>)?.final_test_passing_score;
     const passingScore = typeof passingScoreRaw === 'number' ? passingScoreRaw : 70;
 
@@ -641,7 +664,7 @@ export class AssessmentProgressService {
     }> = [];
 
     if (rawQuestions.length > 0) {
-      const grading = this.gradeTestQuestions(rawQuestions, submittedAnswers, 'Bài thi tốt nghiệp khóa học (Final Test)');
+      const grading = dto.assessment?.grading || this.gradeTestQuestions(rawQuestions, submittedAnswers, 'Bài thi tốt nghiệp khóa học (Final Test)');
       score = grading.calculatedScore;
       correctCount = grading.correctCount;
       totalQuestions = grading.totalQuestions;
@@ -649,7 +672,8 @@ export class AssessmentProgressService {
       gradedQuestionsList = grading.gradedQuestions;
     }
 
-    const isPassed = score >= passingScore;
+    if (dto.assessment) score = dto.assessment.score;
+    const isPassed = dto.assessment?.is_passed ?? (score >= passingScore);
 
     let courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
     if (!courseProgress) {
@@ -671,6 +695,7 @@ export class AssessmentProgressService {
       }
     }
 
+    const alreadyRecorded = (courseProgress.final_test_attempts || []).some(item => item.attempt_id === final_test_attempt_id);
     const prevBestFinal = courseProgress.final_test_score || 0;
     const effectiveFinalScore = Math.max(prevBestFinal, score);
 
@@ -683,15 +708,9 @@ export class AssessmentProgressService {
       courseProgress.progress_percentage = 100;
     }
 
-    if (courseProgress.is_baseline_established && courseProgress.baseline_score > 0) {
-      courseProgress.total_score_growth = effectiveFinalScore - courseProgress.baseline_score;
-      courseProgress.total_growth_percentage = Math.round(
-        (courseProgress.total_score_growth / courseProgress.baseline_score) * 100,
-      );
-    } else {
-      courseProgress.total_score_growth = 0;
-      courseProgress.total_growth_percentage = 0;
-    }
+    // Cross-scale arithmetic is replaced by the typed measurement report.
+    courseProgress.total_score_growth = null;
+    courseProgress.total_growth_percentage = null;
 
     const finalChartPoint = {
       stage: 'Final Test',
@@ -712,16 +731,18 @@ export class AssessmentProgressService {
       submitted_at: new Date(),
       answers: submittedAnswers,
       graded_questions: gradedQuestionsList,
+      skill_scores: dto.assessment?.skill_scores,
+      grading_version: dto.assessment?.snapshot.version,
     };
     courseProgress.final_test_attempts = [
-      ...(courseProgress.final_test_attempts || []),
+      ...(courseProgress.final_test_attempts || []).filter(item => item.attempt_id !== courseProgress.final_test_attempt_id),
       finalAttempt,
     ];
 
     await courseProgress.save();
 
     if (isPassed) {
-      await this.outboxService.createEvent('user_queue', 'COURSE_COMPLETED', {
+      if (!alreadyRecorded) await this.outboxService.createEvent('user_queue', 'COURSE_COMPLETED', {
         event: 'COURSE_COMPLETED',
         user_id: userId,
         course_id: targetCourseId,
@@ -910,6 +931,9 @@ export class AssessmentProgressService {
     const savedGraded = Array.isArray(attemptRecord.graded_questions)
       ? attemptRecord.graded_questions
       : [];
+    const frozenSession = /^[a-f\d]{24}$/i.test(attemptId) ? await this.sessionModel.findOne({ _id: attemptId, user_id: userId }) : null;
+    if (frozenSession?.assessment_snapshot?.questions) rawQuestions = frozenSession.assessment_snapshot.questions;
+
     const savedAnswers = Array.isArray(attemptRecord.answers)
       ? attemptRecord.answers
       : [];
@@ -987,6 +1011,9 @@ export class AssessmentProgressService {
       course_id: targetCourseId,
       module_id: targetModuleId,
       score: attemptRecord.score,
+      skill_scores: attemptRecord.skill_scores,
+      grading_version: attemptRecord.grading_version || 'legacy',
+      skill_submissions: /^[a-f\d]{24}$/i.test(attemptId) ? await this.assessmentService.savedSkills(userId, attemptId) : [],
       correct_count: attemptRecord.correct_count,
       total_questions: attemptRecord.total_questions,
       is_passed: attemptRecord.is_passed,
@@ -1003,20 +1030,18 @@ export class AssessmentProgressService {
   ) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
     await this.ensureUserEnrolled(userId, targetCourseId);
-    const { test_type, duration_minutes, passing_score, order_index, raw_questions, retry } = dto;
-    const durMin = typeof duration_minutes === 'number' && duration_minutes > 0 ? duration_minutes : 15;
-    const passScore = typeof passing_score === 'number' && passing_score > 0 ? passing_score : 80;
+    const { test_type, retry } = dto;
 
     let existing = await this.sessionModel.findOne({
       user_id: userId,
       course_id: targetCourseId,
       module_id: moduleId || '',
       test_type,
-      status: CourseSessionStatus.IN_PROGRESS,
+      status: { $in: [CourseSessionStatus.IN_PROGRESS, CourseSessionStatus.AWAITING_GRADING, CourseSessionStatus.FINALIZING] },
     });
 
     if (existing) {
-      if (retry || (existing.expires_at && existing.expires_at.getTime() <= Date.now())) {
+      if (retry || !existing.assessment_snapshot) {
         existing.status = CourseSessionStatus.EXPIRED;
         existing.submitted_at = new Date();
         await existing.save();
@@ -1025,28 +1050,32 @@ export class AssessmentProgressService {
     }
 
     if (!existing) {
+      const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId, false);
+      const snapshot = await this.measurements.freeze(courseAssessmentSnapshot(curriculum as any, moduleId, test_type));
       const startedAt = new Date();
-      const expiresAt = new Date(startedAt.getTime() + durMin * 60 * 1000);
+      const expiresAt = new Date(startedAt.getTime() + snapshot.duration_minutes * 60 * 1000);
       existing = await this.sessionModel.create({
         user_id: userId,
-        course_id: courseId,
+        course_id: targetCourseId,
         module_id: moduleId || '',
         test_type,
         started_at: startedAt,
         expires_at: expiresAt,
-        duration_minutes: durMin,
-        passing_score: passScore,
-        order_index: typeof order_index === 'number' ? order_index : 1,
+        duration_minutes: snapshot.duration_minutes,
+        passing_score: snapshot.passing_score,
+        assessment_snapshot: snapshot,
+        order_index: snapshot.order_index,
         status: CourseSessionStatus.IN_PROGRESS,
         interim_answers: [],
-        raw_questions: Array.isArray(raw_questions)
-          ? normalizeQuestionsArray(raw_questions as Array<Record<string, unknown>>)
-          : [],
+        raw_questions: snapshot.questions,
       });
     }
 
     return {
       session_id: existing._id,
+      skill_submissions: await this.assessmentService.savedSkills(userId, String(existing._id)),
+      skill_profiles: { speaking: { task_prompt: existing.assessment_snapshot?.speaking?.task_prompt, exercise_type: existing.assessment_snapshot?.speaking?.exercise_type }, writing: { task_prompt: existing.assessment_snapshot?.writing?.task_prompt, exercise_type: existing.assessment_snapshot?.writing?.exercise_type } },
+      questions: (existing.assessment_snapshot?.questions || []).map(({ correct_answer, explanation, ...question }) => question),
       started_at: existing.started_at,
       expires_at: existing.expires_at,
       duration_minutes: existing.duration_minutes,
@@ -1114,7 +1143,7 @@ export class AssessmentProgressService {
     const filter: Record<string, unknown> = {
       user_id: userId,
       course_id: courseId,
-      status: CourseSessionStatus.IN_PROGRESS,
+      status: { $in: [CourseSessionStatus.IN_PROGRESS, CourseSessionStatus.AWAITING_GRADING, CourseSessionStatus.FINALIZING] },
     };
     if (moduleId) filter.module_id = moduleId;
     if (testType) filter.test_type = testType;
@@ -1122,7 +1151,7 @@ export class AssessmentProgressService {
     const session = await this.sessionModel.findOne(filter);
     if (!session) return null;
 
-    if (session.expires_at && session.expires_at.getTime() <= Date.now()) {
+    if (session.status === 'IN_PROGRESS' && session.expires_at && session.expires_at.getTime() <= Date.now()) {
       return {
         is_expired: true,
         session_id: session._id,
@@ -1167,6 +1196,7 @@ export class AssessmentProgressService {
 
         if (session.test_type === 'challenge' && session.module_id) {
           await this.submitModuleChallenge(session.user_id, session.course_id, session.module_id, {
+            session_id: String(session._id),
             score,
             correct_count: correctCount,
             total_questions: rawQuestions.length,
@@ -1176,6 +1206,7 @@ export class AssessmentProgressService {
           });
         } else if (session.test_type === 'post-mini' && session.module_id) {
           await this.submitModulePostMini(session.user_id, session.course_id, session.module_id, {
+            session_id: String(session._id),
             score,
             correct_count: correctCount,
             total_questions: rawQuestions.length,
@@ -1184,6 +1215,7 @@ export class AssessmentProgressService {
           });
         } else if (session.test_type === 'final-test') {
           await this.submitCourseFinalTest(session.user_id, session.course_id, {
+            session_id: String(session._id),
             score,
             correct_count: correctCount,
             total_questions: rawQuestions.length,
@@ -1191,16 +1223,11 @@ export class AssessmentProgressService {
           });
         }
 
-        session.status = CourseSessionStatus.EXPIRED;
-        session.submitted_at = new Date();
-        session.score = score;
-        session.is_passed = score >= session.passing_score;
-        await session.save();
       } catch (error) {
         this.logger.error(`Lỗi khi auto-submit session ${session._id}:`, error);
         await this.sessionModel.updateOne(
           { _id: session._id },
-          { status: CourseSessionStatus.EXPIRED, submitted_at: new Date() },
+          { status: CourseSessionStatus.AWAITING_GRADING, submitted_at: new Date() },
         );
       }
     }

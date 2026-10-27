@@ -3,9 +3,13 @@
  * @description DTO xác thực dữ liệu khi tạo mới chương học trong khóa học
  */
 
-import { IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
+import { IsObject, IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 
 export class CreateModuleDto {
+  @IsOptional()
+  @IsObject()
+  assessment_config?: Record<string, any>;
+
   @IsString({ message: 'Tiêu đề chương học phải là chuỗi ký tự' })
   @IsNotEmpty({ message: 'Tiêu đề chương học không được để trống' })
   title: string;

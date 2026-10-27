@@ -1,3 +1,8 @@
+import { PracticeSubmissionReviewController } from './practice-submission-review.controller';
+import { PracticeSubmissionReviewService } from './services/practice-submission-review.service';
+import { WritingGradingRequest, WritingGradingRequestSchema } from './schemas/writing-grading-request.schema';
+import { JwtStrategy } from '@libs/common/src/strategies/jwt.strategy';
+import { SpeakingGradingRequest, SpeakingGradingRequestSchema } from './schemas/speaking-grading-request.schema';
 import { WritingSrsController } from './writing-srs.controller';
 import { WritingSrsService } from './services/writing-srs.service';
 import { WritingLearningEvidence, WritingLearningEvidenceSchema, WritingReviewSession, WritingReviewSessionSchema } from './schemas/writing-learning.schema';
@@ -158,6 +163,7 @@ import { ListeningAdminService } from './services/listening-admin.service';
       // ================================================================
       { name: SpeakingExercise.name, schema: SpeakingExerciseSchema },
       { name: SpeakingAttempt.name, schema: SpeakingAttemptSchema },
+      { name: SpeakingGradingRequest.name, schema: SpeakingGradingRequestSchema },
       { name: SpeakingAnalysis.name, schema: SpeakingAnalysisSchema },
       { name: UserSpeakingProfile.name, schema: UserSpeakingProfileSchema },
 
@@ -166,6 +172,7 @@ import { ListeningAdminService } from './services/listening-admin.service';
       // ================================================================
       { name: WritingExercise.name, schema: WritingExerciseSchema },
       { name: WritingSubmission.name, schema: WritingSubmissionSchema },
+      { name: WritingGradingRequest.name, schema: WritingGradingRequestSchema },
       { name: WritingLearningEvidence.name, schema: WritingLearningEvidenceSchema },
       { name: WritingReviewSession.name, schema: WritingReviewSessionSchema },
       { name: SpacedRepetitionSchedule.name, schema: SpacedRepetitionScheduleSchema },
@@ -194,8 +201,8 @@ import { ListeningAdminService } from './services/listening-admin.service';
     forwardRef(() => MistakesModule),
     forwardRef(() => SrsModule),
   ],
-  controllers: [WritingSrsController, ListeningProgressController, ListeningAdminController, SpeakingAdminController, WritingAdminController, ReadingAdminController, GrammarAdminController],
-  providers: [
+  controllers: [PracticeSubmissionReviewController,WritingSrsController, ListeningProgressController, ListeningAdminController, SpeakingAdminController, WritingAdminController, ReadingAdminController, GrammarAdminController],
+  providers: [JwtStrategy, PracticeSubmissionReviewService,
     ListeningProgressService,
     ListeningAdminService,
     SpeakingAdminService,

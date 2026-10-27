@@ -1,7 +1,10 @@
+import { createHash } from 'crypto';
+import { SpeakingGradingRequest, SpeakingGradingRequestModel } from '../schemas/speaking-grading-request.schema';
+import { validatedSpeakingResult, SPEAKING_UNAVAILABLE_MESSAGE } from '@libs/common/src/utils/speaking-grading.util';
 // Service quản lý bài tập luyện nói và chấm điểm AI.
 
 
-import { Injectable, Logger, NotFoundException, Inject, forwardRef } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Inject, forwardRef, ServiceUnavailableException, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
 import { OutboxService, ValidateObjectId, normalizeToRelativePath } from '@libs/common/src';
@@ -33,6 +36,7 @@ export class SpeakingPracticeService {
     private readonly speakingAdminService: SpeakingAdminService,
     @Inject(forwardRef(() => SrsService))
     private readonly srsService: SrsService,
+    @InjectModel(SpeakingGradingRequest.name) private readonly gradingRequests: SpeakingGradingRequestModel,
   ) { }
 
   async createSpeakingExercise(dto: CreateSpeakingExerciseDto, creatorId?: string) {
@@ -110,14 +114,16 @@ export class SpeakingPracticeService {
     exerciseId: string,
     attemptNumber: number,
     audioBuffer: Buffer,
+    mimeType = 'audio/webm',
   ): Promise<{ media_id: string; storage_key: string; url: string } | null> {
     try {
       const timestamp = Date.now();
       const folder = `users/${userId}/speaking/recordings/${exerciseId}`;
-      const filename = `attempt_${attemptNumber}_${timestamp}.webm`;
+      const extension = mimeType.includes('wav') ? 'wav' : mimeType.includes('mpeg') ? 'mp3' : mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm';
+      const filename = `attempt_${attemptNumber}_${timestamp}.${extension}`;
 
       const formData = new FormData();
-      const blob = new Blob([new Uint8Array(audioBuffer)], { type: 'audio/webm' });
+      const blob = new Blob([new Uint8Array(audioBuffer)], { type: mimeType });
       formData.append('file', blob, filename);
       formData.append('media_owner_type', 'USER');
       formData.append('content_type', 'AUDIO');
@@ -161,13 +167,58 @@ export class SpeakingPracticeService {
    * Pipeline Nộp bài & Đánh giá bài nói toàn diện
    */
   async submitSpeakingAttempt(userId: string, dto: SubmitSpeakingAttemptDto, fileBuffer?: Buffer) {
+    const requestId = dto.request_id || uuidv4();
+    if (!/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) throw new BadRequestException('Mã nộp bài không hợp lệ');
+    const filter = { user_id: userId, request_id: requestId };
+    const contentHash = createHash('sha256').update(JSON.stringify({ exercise_id: dto.exercise_id, audio: fileBuffer ? fileBuffer.toString('base64') : dto.audio_data, turns: dto.dialogue_turns_results || [] })).digest('hex');
+    let request = await this.gradingRequests.findOne(filter);
+    if (request && request.exercise_id !== dto.exercise_id) throw new ConflictException('Mã nộp bài đã dùng cho bài tập khác');
+    if (request?.content_hash && request.content_hash !== contentHash) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
+    if (!request) {
+      const exercise = await this.speakingModel.findOne({ _id: dto.exercise_id, status: 'PUBLISHED' }).lean();
+      if (!exercise) throw new NotFoundException('Không tìm thấy bài luyện nói đã xuất bản');
+      const input = { ...dto, request_id: requestId, audio_data: fileBuffer ? fileBuffer.toString('base64') : dto.audio_data };
+      if (JSON.stringify(input).length > 11 * 1024 * 1024) throw new BadRequestException('Bản ghi âm quá lớn. Vui lòng dùng audio tối đa 8MB.');
+      try { request = await this.gradingRequests.create({ ...filter, exercise_id: dto.exercise_id, input, exercise_snapshot: exercise, content_hash: contentHash }); }
+      catch (error) {
+        if (
+          typeof error !== 'object' ||
+          error === null ||
+          !('code' in error) ||
+          error.code !== 11000
+        ) throw error;
+        request = await this.gradingRequests.findOne(filter);
+      }
+    }
+    const savedAttempt = await this.speakingAttemptModel.findOne(filter);
+    if (savedAttempt) {
+      await this.gradingRequests.updateOne(filter, { $set: { status: 'COMPLETED', attempt_id: String(savedAttempt._id) }, $unset: { input: 1, error: 1 } });
+      return { attempt: savedAttempt, analysis: await this.speakingAnalysisModel.findById(savedAttempt.analysis_id) };
+    }
+    if (request?.content_hash && request.content_hash !== contentHash) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
+    const token = uuidv4();
+    const locked = await this.gradingRequests.findOneAndUpdate({ ...filter, $or: [{ status: { $in: ['PENDING', 'FAILED'] } }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 180000) } }] }, { $set: { status: 'PROCESSING', started_at: new Date(), processing_token: token } }, { new: true });
+    if (!locked) throw new ConflictException('Bài đang được chấm. Vui lòng thử lại sau.');
+    try {
+      const result = await this.gradeSpeakingAttempt(userId, locked.input as SubmitSpeakingAttemptDto, undefined, locked.exercise_snapshot, async () => {
+        if (!await this.gradingRequests.exists({ ...filter, processing_token: token, status: 'PROCESSING' })) throw new ConflictException('Lượt chấm đã được thay thế');
+      });
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', attempt_id: String(result.attempt._id) }, $unset: { input: 1, error: 1 } });
+      return result;
+    } catch (error) {
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { status: 'FAILED', error: SPEAKING_UNAVAILABLE_MESSAGE } });
+      throw error;
+    }
+  }
+
+  private async gradeSpeakingAttempt(userId: string, dto: SubmitSpeakingAttemptDto, fileBuffer?: Buffer, exerciseSnapshot?: any, assertLease?: () => Promise<void>) {
     const {
       exercise_id, session_id, recording_media_id, audio_data,
       recording_duration_seconds = 0, preparation_time_seconds = 0,
       difficulty_chosen, dialogue_turns_results,
     } = dto;
 
-    const exercise = await this.speakingModel.findById(exercise_id);
+    const exercise = exerciseSnapshot || await this.speakingModel.findById(exercise_id);
     if (!exercise) throw new NotFoundException('Không tìm thấy bài luyện nói');
 
     // 1. Giải mã Audio Buffer nếu có
@@ -202,13 +253,13 @@ export class SpeakingPracticeService {
       }
     }
 
-    const duration = recording_duration_seconds || (wordCount > 0 ? Math.round(wordCount * 0.5) : 15);
+    const duration = recording_duration_seconds || 0;
     const calculatedWpm = duration > 0 ? Math.round((wordCount / duration) * 60) : 0;
 
     // 3. Xử lý Retry Policy & Attempt Number trước khi upload để gán đúng tên file R2
     const previousAttempts = await this.speakingAttemptModel
       .find({ user_id: userId, exercise_id: exercise._id.toString() })
-      .select('overall_score is_best_attempt')
+      .select('overall_score is_best_attempt grading_version')
       .lean();
 
     const attemptNumber = previousAttempts.length + 1;
@@ -217,24 +268,6 @@ export class SpeakingPracticeService {
     let uploadedMediaId = recording_media_id || '';
     let uploadedAudioUrl: string | undefined = undefined;
     let uploadedStorageKey: string | undefined = undefined;
-
-    if (audioBuffer && audioBuffer.length > 100) {
-      const uploadRes = await this.uploadUserRecordingToR2(
-        userId,
-        exercise._id.toString(),
-        attemptNumber,
-        audioBuffer,
-      );
-      if (uploadRes) {
-        uploadedMediaId = uploadRes.media_id;
-        uploadedAudioUrl = uploadRes.url;
-        uploadedStorageKey = uploadRes.storage_key;
-      }
-    }
-
-    if (!uploadedMediaId) {
-      uploadedMediaId = `rec_spk_${exercise_id}_${uuidv4().substring(0, 8)}`;
-    }
 
     // 3. Gọi AI Service để chấm điểm sâu 6 khía cạnh ngôn ngữ
     let aiOutput: any = null;
@@ -248,15 +281,17 @@ export class SpeakingPracticeService {
           body: {
             source_service: 'PRACTICE',
             source_type: 'SPEAKING_ATTEMPT',
-            source_id: exercise_id,
+            source_id: dto.request_id || exercise_id,
             evaluation_type: 'SPEAKING',
             input_data: {
-              task_prompt: exercise.prompt_text_en || exercise.source_text || exercise.title,
+              task_prompt: [exercise.prompt_text_en || exercise.title, exercise.source_text ? `Reference text: ${exercise.source_text}` : ''].filter(Boolean).join('\n'),
               student_submission: finalTranscript || '[Bản ghi âm không có lời]',
               audio_transcription: finalTranscript,
               audio_data: audioBuffer ? audioBuffer.toString('base64') : (audio_data || undefined),
-              mime_type: (dto as any).mime_type || 'audio/wav',
-              dialogue_turns_audio: dialogue_turns_results || [],
+              audio_mime_type: (dto as any).mime_type || audio_data?.match(/^data:([^;]+);/)?.[1] || 'audio/webm',
+              dialogue_turns_audio: exercise.exercise_type === 'SHORT_DIALOGUE'
+                ? (exercise.dialogue_scenario?.turns || []).map((turn: any) => ({ turn_number: turn.turn_number, speaker: turn.speaker, text: turn.text_en, audio_data: (dialogue_turns_results || []).find((item: any) => item.turn_number === turn.turn_number)?.audio_data || '', mime_type: (dialogue_turns_results || []).find((item: any) => item.turn_number === turn.turn_number)?.mime_type || (dialogue_turns_results || []).find((item: any) => item.turn_number === turn.turn_number)?.audio_data?.match(/^data:([^;]+);/)?.[1] || 'audio/webm' }))
+                : [],
               exercise_type: exercise.exercise_type,
               cefr_level: exercise.cefr_level || 'B1',
               difficulty_level: difficulty_chosen || exercise.difficulty_level || 'MEDIUM',
@@ -268,47 +303,51 @@ export class SpeakingPracticeService {
               words_per_minute: calculatedWpm,
             },
           },
-          timeout: 45000,
+          timeout: 65000,
         },
       );
       const evalDoc = aiResponse?.data || aiResponse;
-      if (evalDoc?.output_data) {
-        aiOutput = evalDoc.output_data;
-      } else if (evalDoc?.criteria_scores || evalDoc?.overall_score) {
-        aiOutput = evalDoc;
-      }
+      if (evalDoc?.status !== 'COMPLETED') throw new Error('AI did not complete');
+      aiOutput = validatedSpeakingResult(evalDoc.output_data, exercise.exercise_type);
     } catch (aiErr) {
-      this.logger.warn(`AI Service call failed for speaking: ${aiErr}`);
+      this.logger.warn('Speaking grading unavailable; no score recorded');
+      throw new ServiceUnavailableException(SPEAKING_UNAVAILABLE_MESSAGE);
     }
 
-    // 4. Trích xuất điểm số và chuẩn hóa theo Rubric từng loại bài tập
-    const crit = aiOutput?.criteria_scores || {};
-    const pronunciationScore = crit.pronunciation ?? dto.pronunciation_score ?? 70;
-    const rawFluencyScore = crit.fluency ?? dto.fluency_score ?? 70;
-    const fluencyCalib = this.calibrateFluencyByCefr(rawFluencyScore, calculatedWpm, exercise.cefr_level);
-    const fluencyScore = fluencyCalib.calibratedScore;
-    const grammarScore = crit.grammatical_accuracy ?? dto.grammar_score ?? 70;
-    const vocabularyScore = crit.lexical_resource ?? dto.vocabulary_score ?? 70;
-    const contentScore = crit.task_achievement ?? dto.content_score ?? 70;
-    const naturalnessScore = crit.naturalness ?? crit.coherence ?? dto.coherence_score ?? 70;
+    await assertLease?.();
+    finalTranscript = aiOutput.transcript;
+    const crit = aiOutput.criteria_scores;
+    const pronunciationScore = crit.pronunciation;
+    const fluencyScore = crit.fluency;
+    const grammarScore = crit.grammatical_accuracy;
+    const vocabularyScore = crit.lexical_resource;
+    const contentScore = crit.task_achievement;
+    const naturalnessScore = crit.naturalness;
+    const overallScore = aiOutput.overall_score;
 
-    const rubricCalc = this.calculateSpeakingRubricScore(
-      exercise.exercise_type,
-      {
-        pronunciation: pronunciationScore,
-        fluency: fluencyScore,
-        grammar: grammarScore,
-        vocabulary: vocabularyScore,
-        content: contentScore,
-        coherence: naturalnessScore,
-      },
-      {
-        finalTranscript,
-        referenceTranscript: exercise.source_text || exercise.prompt_text_en,
-        difficultyChosen: difficulty_chosen || exercise.difficulty_level || 'MEDIUM',
-      },
-    );
-    const overallScore = aiOutput?.overall_score ?? dto.overall_score ?? rubricCalc.overallScore;
+    if (audioBuffer && audioBuffer.length > 100) {
+      const uploadRes = await this.uploadUserRecordingToR2(
+        userId,
+        exercise._id.toString(),
+        attemptNumber,
+        audioBuffer,
+        dto.mime_type || audio_data?.match(/^data:([^;]+);/)?.[1] || 'audio/webm',
+      );
+      if (uploadRes) {
+        uploadedMediaId = uploadRes.media_id;
+        uploadedAudioUrl = uploadRes.url;
+        uploadedStorageKey = uploadRes.storage_key;
+      }
+    }
+
+    if (!uploadedMediaId) {
+      uploadedMediaId = `rec_spk_${exercise_id}_${uuidv4().substring(0, 8)}`;
+    }
+
+    if (!uploadedAudioUrl && audioBuffer) {
+      const mime = dto.mime_type || audio_data?.match(/^data:([^;]+);/)?.[1] || 'audio/webm';
+      uploadedAudioUrl = `data:${mime};base64,${audioBuffer.toString('base64')}`;
+    }
 
     // 5. Lưu kết quả chi tiết vào SpeakingAnalysis (Phát âm không chứa dữ liệu hallucinate)
     const analysisDoc = await this.speakingAnalysisModel.create({
@@ -322,8 +361,8 @@ export class SpeakingPracticeService {
       transcript_raw: finalTranscript,
       pronunciation_analysis: {
         score: pronunciationScore,
-        word_accuracy_rate: Math.min(100, Math.round(pronunciationScore * 1.05)),
-        phoneme_accuracy_rate: pronunciationScore,
+        word_accuracy_rate: null,
+        phoneme_accuracy_rate: null,
         phoneme_errors: Array.isArray(aiOutput?.phoneme_errors) ? aiOutput.phoneme_errors : [],
         stress_errors: Array.isArray(aiOutput?.stress_errors) ? aiOutput.stress_errors : [],
         mispronounced_words: Array.isArray(aiOutput?.mispronounced_words) ? aiOutput.mispronounced_words : [],
@@ -333,13 +372,13 @@ export class SpeakingPracticeService {
       turn_evaluations: Array.isArray(aiOutput?.turn_evaluations) ? aiOutput.turn_evaluations : [],
       fluency_analysis: {
         score: fluencyScore,
-        words_per_minute: calculatedWpm || 110,
-        total_pauses_count: Math.max(0, Math.round(duration / 10)),
-        long_pauses_count: 0,
-        average_pause_duration_ms: 800,
+        words_per_minute: duration > 0 ? Math.round(finalTranscript.trim().split(/\s+/).filter(Boolean).length / duration * 60) : null,
+        total_pauses_count: null,
+        long_pauses_count: null,
+        average_pause_duration_ms: null,
         hesitation_filler_words: Array.isArray(aiOutput?.hesitation_filler_words) ? aiOutput.hesitation_filler_words : [],
         hesitation_count: Array.isArray(aiOutput?.hesitation_filler_words) ? aiOutput.hesitation_filler_words.length : 0,
-        repetition_count: 0,
+        repetition_count: null,
       },
       grammar_analysis: {
         score: grammarScore,
@@ -353,16 +392,16 @@ export class SpeakingPracticeService {
       },
       vocabulary_analysis: {
         score: vocabularyScore,
-        type_token_ratio: 0.65,
-        cefr_distribution: aiOutput?.cefr_distribution || { A1_A2_percent: 60, B1_B2_percent: 30, C1_C2_percent: 10 },
-        target_keywords_used: exercise.expected_keywords || [],
+        type_token_ratio: null,
+        cefr_distribution: aiOutput?.cefr_distribution || null,
+        target_keywords_used: (exercise.expected_keywords || []).filter((keyword: string) => finalTranscript.toLowerCase().includes(keyword.toLowerCase())),
         advanced_words_used: [],
       },
       task_achievement_analysis: {
         score: contentScore,
         completion_ratio: contentScore / 100,
-        required_ideas_total: (aiOutput?.covered_ideas?.length || 0) + (aiOutput?.missing_ideas?.length || 0) || 3,
-        covered_ideas: Array.isArray(aiOutput?.covered_ideas) ? aiOutput.covered_ideas : ['Hoàn thành nội dung bài nói'],
+        required_ideas_total: (aiOutput?.covered_ideas?.length || 0) + (aiOutput?.missing_ideas?.length || 0) || 0,
+        covered_ideas: Array.isArray(aiOutput?.covered_ideas) ? aiOutput.covered_ideas : [],
         missing_ideas: Array.isArray(aiOutput?.missing_ideas) ? aiOutput.missing_ideas : [],
       },
       naturalness_analysis: {
@@ -373,21 +412,22 @@ export class SpeakingPracticeService {
         coherence_connectors_used: [],
       },
       pedagogical_feedback: {
-        strengths: Array.isArray(aiOutput?.strengths) ? aiOutput.strengths : ['Phát âm cơ bản rõ ràng, bám sát đề bài'],
-        priority_improvements: Array.isArray(aiOutput?.weaknesses) ? aiOutput.weaknesses : ['Chú ý phát âm rõ âm đuôi và nối âm'],
-        actionable_tips: Array.isArray(aiOutput?.actionable_tips) ? aiOutput.actionable_tips : ['Luyện tập đọc to đoạn văn mỗi ngày 15 phút'],
+        strengths: Array.isArray(aiOutput?.strengths) ? aiOutput.strengths : [],
+        priority_improvements: Array.isArray(aiOutput?.weaknesses) ? aiOutput.weaknesses : [],
+        actionable_tips: Array.isArray(aiOutput?.actionable_tips) ? aiOutput.actionable_tips : [],
       },
       ai_metadata: {
-        stt_engine: 'whisper.cpp-base.en',
-        evaluation_engine: 'gemini-1.5-flash',
-        processing_time_ms: 1200,
+        stt_engine: 'ai-acoustic',
+        evaluation_engine: 'ai-service',
+        processing_time_ms: null,
       },
       raw_model_response: aiOutput || {},
     });
 
     // 6. Xử lý Best Attempt & Tạo SpeakingAttempt
-    const highestPreviousScore = previousAttempts.reduce((max, a) => Math.max(max, a.overall_score || 0), 0);
-    const isBestAttempt = attemptNumber === 1 || overallScore >= highestPreviousScore;
+    const comparableAttempts = previousAttempts.filter(item => item.grading_version === aiOutput.grading_version);
+    const highestPreviousScore = comparableAttempts.reduce((max, a) => Math.max(max, a.overall_score || 0), 0);
+    const isBestAttempt = comparableAttempts.length === 0 || overallScore >= highestPreviousScore;
 
     // Nếu bài nộp mới là điểm cao nhất, cập nhật các attempt cũ:
     // - Attempt cũ != 1: chuyển is_best_attempt: false và đặt retention 7 ngày để dọn dẹp
@@ -398,6 +438,7 @@ export class SpeakingPracticeService {
           user_id: userId,
           exercise_id: exercise._id.toString(),
           is_best_attempt: true,
+          grading_version: aiOutput.grading_version,
           attempt_number: { $ne: 1 },
         },
         {
@@ -412,6 +453,7 @@ export class SpeakingPracticeService {
           user_id: userId,
           exercise_id: exercise._id.toString(),
           attempt_number: 1,
+          grading_version: aiOutput.grading_version,
         },
         { $set: { is_best_attempt: false } },
       );
@@ -428,6 +470,10 @@ export class SpeakingPracticeService {
 
     const attempt = await this.speakingAttemptModel.create({
       user_id: userId,
+      request_id: dto.request_id,
+      task_snapshot: exercise.toObject ? exercise.toObject() : exercise,
+      original_ai_score: overallScore,
+      grading_version: aiOutput.grading_version,
       exercise_id: exercise._id.toString(),
       session_id,
       recording_media_id: uploadedMediaId,
@@ -492,12 +538,13 @@ export class SpeakingPracticeService {
       user_id: userId,
       exercise_id,
       domain: 'SPEAKING',
+      grading_version: aiOutput.grading_version,
       xp_earned: Math.round(overallScore * 10),
       overall_score: overallScore,
       duration_seconds: duration,
     });
 
-    
+
     // 9.5 Lập lịch ôn tập ngắt quãng SRS SM-2 cho kỹ năng Luyện nói
     try {
       await this.srsService.recordSpeakingReview(
@@ -561,6 +608,7 @@ export class SpeakingPracticeService {
     return list.map((a: any) => ({
       ...a,
       id: a._id?.toString() || a.id,
+      grading_version: a.grading_version || 'legacy',
     }));
   }
 
@@ -574,8 +622,8 @@ export class SpeakingPracticeService {
 
     // 1. Tính toán Practice Efficiency & Score Gain (Runtime Aggregation từ attempts)
     const attempts = await this.speakingAttemptModel
-      .find({ user_id: userId, status: 'COMPLETED' })
-      .select('exercise_id attempt_number is_best_attempt overall_score recording_duration_seconds created_at exercise_type')
+      .find({ user_id: userId, status: 'COMPLETED', grading_version: 'speaking-v2' })
+      .select('exercise_id attempt_number is_best_attempt overall_score pronunciation_score fluency_score grammar_score vocabulary_score content_score coherence_score recording_duration_seconds created_at exercise_type context_id')
       .sort({ created_at: -1 })
       .lean();
 
@@ -589,15 +637,10 @@ export class SpeakingPracticeService {
       }
       const item = exerciseAttemptsMap.get(exId)!;
       item.totalTakes += 1;
-      if (att.attempt_number === 1) {
-        item.firstScore = att.overall_score || 0;
-      }
-      if (att.is_best_attempt) {
-        item.bestScore = att.overall_score || 0;
-      }
-      if (att.attempt_number > 1) {
-        totalRetries += 1;
-      }
+      // Iteration is newest first, so the last value is the first take of this rubric version.
+      item.firstScore = att.overall_score;
+      item.bestScore = Math.max(item.bestScore ?? 0, att.overall_score);
+      if (item.totalTakes > 1) totalRetries += 1;
     }
 
     let sumFirst = 0;
@@ -621,7 +664,11 @@ export class SpeakingPracticeService {
     const scoreGainAvg = Math.max(0, bestTakeAvg - firstTakeAvg);
 
     // 2. Lăng kính Controlled vs Spontaneous Speaking (Performance Lens)
-    const exStats = profileData.exercise_type_stats || {};
+    const exStats: Record<string, { attempts: number; avg_score: number }> = {};
+    for (const attempt of attempts) {
+      const current = exStats[attempt.exercise_type] || { attempts: 0, avg_score: 0 };
+      exStats[attempt.exercise_type] = { attempts: current.attempts + 1, avg_score: (current.avg_score * current.attempts + attempt.overall_score) / (current.attempts + 1) };
+    }
     const controlledTypes = ['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'];
     const spontaneousTypes = ['DESCRIBE_PICTURE', 'ANSWER_QUESTION', 'OPINION_RESPONSE', 'SHORT_DIALOGUE'];
 
@@ -661,7 +708,7 @@ export class SpeakingPracticeService {
 
     // 3. Fluency & Hesitation Time-Series Trend (10 bài gần nhất)
     const recentAnalyses = await this.speakingAnalysisModel
-      .find({ user_id: userId })
+      .find({ user_id: userId, 'raw_model_response.grading_version': 'speaking-v2' })
       .select('fluency_analysis exercise_type created_at')
       .sort({ created_at: -1 })
       .limit(10)
@@ -671,9 +718,9 @@ export class SpeakingPracticeService {
       .map((a: any) => ({
         date: a.created_at,
         exercise_type: a.exercise_type,
-        wpm: a.fluency_analysis?.words_per_minute || 0,
-        pause_count: a.fluency_analysis?.total_pauses_count || 0,
-        long_pauses: a.fluency_analysis?.long_pauses_count || 0,
+        wpm: a.fluency_analysis?.words_per_minute ?? null,
+        pause_count: a.fluency_analysis?.total_pauses_count ?? null,
+        long_pauses: a.fluency_analysis?.long_pauses_count ?? null,
       }))
       .reverse();
 
@@ -724,12 +771,15 @@ export class SpeakingPracticeService {
     }
 
     // 5. Fallback Best Sample Showcase nếu profile chưa có best_sample_audio_url
-    if (!profileData.best_sample_audio_url) {
+    profileData.best_sample_audio_url = '';
+    profileData.best_sample_score = null;
+    {
       const bestAudioAttempt = await this.speakingAttemptModel
         .findOne({
           user_id: userId,
           audio_url: { $exists: true, $ne: '' },
           status: 'COMPLETED',
+          grading_version: 'speaking-v2',
         })
         .sort({ overall_score: -1, created_at: -1 })
         .lean();
@@ -745,12 +795,26 @@ export class SpeakingPracticeService {
           profileData.best_sample_audio_url,
           profileData.best_sample_score,
           profileData.best_sample_exercise_title,
-        ).catch(() => {});
+        ).catch(() => { });
       }
     }
 
+    const mean = (field: string) => {
+      const values = attempts.map(item => item[field]).filter(value => typeof value === 'number' && Number.isFinite(value));
+      return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length * 10) / 10 : 0;
+    };
+    const radar = { pronunciation: mean('pronunciation_score'), fluency: mean('fluency_score'), grammar: mean('grammar_score'), vocabulary: mean('vocabulary_score'), task_achievement: mean('content_score'), naturalness: mean('coherence_score') };
     return {
       ...profileData,
+      grading_version: 'speaking-v2',
+      total_practice_sessions: attempts.length,
+      total_attempts: attempts.length,
+      total_speaking_duration_seconds: attempts.reduce((sum, item) => sum + (item.recording_duration_seconds || 0), 0),
+      overall_speaking_score: mean('overall_score'),
+      overall_proficiency_score: mean('overall_score'),
+      radar_skills: radar,
+      radar_scores: radar,
+      exercise_type_stats: exStats,
       practice_efficiency: {
         first_take_avg_score: firstTakeAvg,
         best_take_avg_score: bestTakeAvg,
@@ -770,162 +834,6 @@ export class SpeakingPracticeService {
     };
   }
 
-  /**
-   * Tính toán điểm Overall theo Rubric chuẩn hóa từng loại bài tập (Pearson PTE / ETS tiêu chuẩn)
-   */
-  private calculateSpeakingRubricScore(
-    exerciseType?: string,
-    subscores: {
-      pronunciation: number;
-      fluency: number;
-      grammar: number;
-      vocabulary: number;
-      content: number;
-      coherence: number;
-    } = { pronunciation: 70, fluency: 70, grammar: 70, vocabulary: 70, content: 70, coherence: 70 },
-    context: {
-      finalTranscript: string;
-      referenceTranscript?: string;
-      difficultyChosen?: string;
-    } = { finalTranscript: '' },
-  ): { overallScore: number; validationApplied?: string } {
-    const exType = (exerciseType || 'READ_ALOUD').toUpperCase();
-    let overall = 0;
-    let validationNote: string | undefined;
-
-    if (['READ_ALOUD', 'REPEAT_AFTER_AUDIO'].includes(exType)) {
-      // 60% Pronunciation + 40% Fluency (Chuẩn PTE Read Aloud)
-      overall = Math.round(0.6 * subscores.pronunciation + 0.4 * subscores.fluency);
-
-      // Validation guardrail (PTE: Content match ratio đối chiếu văn bản mẫu)
-      if (context.referenceTranscript && context.referenceTranscript.trim().length > 0) {
-        const refWords = context.referenceTranscript.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
-        const userWords = context.finalTranscript.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
-        if (refWords.length > 0) {
-          const matchedWords = userWords.filter((w) => refWords.includes(w)).length;
-          const matchRatio = matchedWords / refWords.length;
-          if (matchRatio < 0.3) {
-            overall = Math.min(overall, Math.round(matchRatio * 100));
-            validationNote = 'TEXT_MATCH_TOO_LOW';
-          }
-        }
-      }
-    } else if (exType === 'SHADOW_SPEAKING') {
-      // 40% Pronunciation + 60% Fluency & Rhythm
-      overall = Math.round(0.4 * subscores.pronunciation + 0.6 * subscores.fluency);
-    } else if (exType === 'SHORT_DIALOGUE') {
-      const tier = (context.difficultyChosen || 'MEDIUM').toUpperCase();
-      if (tier === 'EASY') {
-        // Mức DỄ (Assisted Read-Along): 40% Pronunciation + 30% Fluency + 15% Content/Goal + 15% Grammar
-        overall = Math.round(
-          0.40 * subscores.pronunciation +
-          0.30 * subscores.fluency +
-          0.15 * subscores.content +
-          0.15 * subscores.grammar,
-        );
-      } else if (tier === 'HARD') {
-        // Mức KHÓ (Independent Role-play): 30% Content/Goal + 20% Grammar + 20% Vocab + 15% Fluency + 15% Appropriacy/Coherence
-        overall = Math.round(
-          0.30 * subscores.content +
-          0.20 * subscores.grammar +
-          0.20 * subscores.vocabulary +
-          0.15 * subscores.fluency +
-          0.15 * subscores.coherence,
-        );
-      } else {
-        // Mức TRUNG BÌNH (Guided Speaking): 25% Content/Goal + 20% Grammar + 20% Vocab + 20% Fluency + 15% Pronunciation
-        overall = Math.round(
-          0.25 * subscores.content +
-          0.20 * subscores.grammar +
-          0.20 * subscores.vocabulary +
-          0.20 * subscores.fluency +
-          0.15 * subscores.pronunciation,
-        );
-      }
-      if (subscores.content < 20) {
-        overall = Math.min(overall, 40);
-        validationNote = 'CONTENT_OFF_TOPIC';
-      }
-    } else if (['DESCRIBE_PICTURE', 'ANSWER_QUESTION'].includes(exType)) {
-      // Guided Speaking: 25% Content/Task + 20% Grammar + 15% Vocab + 20% Fluency + 20% Pronunciation
-      overall = Math.round(
-        0.25 * subscores.content +
-        0.20 * subscores.grammar +
-        0.15 * subscores.vocabulary +
-        0.20 * subscores.fluency +
-        0.20 * subscores.pronunciation,
-      );
-      if (subscores.content < 20) {
-        overall = Math.min(overall, 40);
-        validationNote = 'CONTENT_OFF_TOPIC';
-      }
-    } else {
-      // Free / Interactive Speaking (OPINION_RESPONSE):
-      // 20% Content + 20% Grammar + 20% Vocab + 15% Fluency + 15% Coherence + 10% Pronunciation
-      overall = Math.round(
-        0.20 * subscores.content +
-        0.20 * subscores.grammar +
-        0.20 * subscores.vocabulary +
-        0.15 * subscores.fluency +
-        0.15 * subscores.coherence +
-        0.10 * subscores.pronunciation,
-      );
-      if (subscores.content < 20) {
-        overall = Math.min(overall, 40);
-        validationNote = 'CONTENT_OFF_TOPIC';
-      }
-    }
-
-    return { overallScore: Math.max(0, Math.min(100, overall)), validationApplied: validationNote };
-  }
-
-  /**
-   * Hiệu chỉnh điểm Fluency theo chuẩn tốc độ nói WPM và mức độ CEFR (ETS SpeechRater benchmark)
-   */
-  private calibrateFluencyByCefr(
-    rawFluencyScore: number,
-    wpm: number,
-    cefrLevel?: string,
-  ): { calibratedScore: number; feedbackNotes: string[] } {
-    const level = (cefrLevel || 'B1').toUpperCase();
-    let targetMin = 110;
-    let targetMax = 150;
-
-    if (['A1', 'A2'].includes(level)) {
-      targetMin = 70;
-      targetMax = 110;
-    } else if (['B1', 'B2'].includes(level)) {
-      targetMin = 110;
-      targetMax = 150;
-    } else if (['C1', 'C2'].includes(level)) {
-      targetMin = 140;
-      targetMax = 180;
-    }
-
-    let score = rawFluencyScore;
-    const notes: string[] = [];
-
-    if (wpm > 0) {
-      if (wpm < targetMin - 30) {
-        // Quá chậm so với trình độ yêu cầu
-        score = Math.max(35, score - 15);
-        notes.push(`Tốc độ nói (${wpm} WPM) còn ngập ngừng so với chuẩn ${level} (${targetMin}-${targetMax} WPM).`);
-      } else if (wpm > 210) {
-        // Nói quá nhanh, vội vã, mất tính tự nhiên (Chuẩn ETS penalty)
-        score = Math.max(45, score - 10);
-        notes.push(`Tốc độ nói (${wpm} WPM) hơi vội vã, nên ngắt nghỉ theo cụm ý.`);
-      } else if (wpm >= targetMin && wpm <= targetMax) {
-        // Nằm trong sweet spot tự nhiên -> đảm bảo điểm lưu loát phản ánh chuẩn
-        score = Math.min(100, Math.max(score, 75));
-      }
-    }
-
-    return { calibratedScore: Math.round(score), feedbackNotes: notes };
-  }
-
-  /**
-   * Lấy danh sách bài nói cần ôn tập theo SRS SM-2 và tổng hợp kho lỗi sai phát âm, âm vị, ngữ pháp
-   */
   async getSpeakingMistakesAndRemedials(userId: string) {
     const now = new Date();
 

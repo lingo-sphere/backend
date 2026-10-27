@@ -1,3 +1,8 @@
+import { CourseMeasurementProfile, CourseMeasurementProfileSchema } from './schemas/course-measurement-profile.schema';
+import { CourseMeasurementService } from './services/course-measurement.service';
+import { CourseMeasurementController } from './course-measurement.controller';
+import { JwtStrategy } from '@libs/common/src/strategies/jwt.strategy';
+import { CourseAssessmentService } from './services/course-assessment.service';
 // Module cấu hình các thành phần controllers, schemas và domain services cho progress-service.
 
 import { Module } from '@nestjs/common';
@@ -46,6 +51,7 @@ import { ProgressAutoSubmitCron } from '@apps/progress-service/src/services/prog
       inject: [ConfigService],
     }),
     MongooseModule.forFeature([
+      { name: CourseMeasurementProfile.name, schema: CourseMeasurementProfileSchema },
       { name: UserCourseProgress.name, schema: UserCourseProgressSchema },
       { name: UserModuleProgress.name, schema: UserModuleProgressSchema },
       { name: UserLessonRecord.name, schema: UserLessonRecordSchema },
@@ -57,13 +63,14 @@ import { ProgressAutoSubmitCron } from '@apps/progress-service/src/services/prog
     OutboxModule,
     IdempotencyModule,
   ],
-  controllers: [ProgressServiceController],
-  providers: [
+  controllers: [ProgressServiceController, CourseMeasurementController],
+  providers: [JwtStrategy, CourseMeasurementService,
     ProgressServiceService,
     CourseProgressService,
     CourseScheduleService,
     StudyReminderScheduler,
     AssessmentProgressService,
+    CourseAssessmentService,
     SkillSubmissionService,
     ProgressAnalyticsService,
     ProgressEventConsumer,
@@ -79,6 +86,7 @@ import { ProgressAutoSubmitCron } from '@apps/progress-service/src/services/prog
     CourseProgressService,
     CourseScheduleService,
     AssessmentProgressService,
+    CourseAssessmentService,
     SkillSubmissionService,
     ProgressAnalyticsService,
   ],

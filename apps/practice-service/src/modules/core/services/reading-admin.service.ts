@@ -43,7 +43,7 @@ export class ReadingAdminService {
   private async atomic<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
     const session = await this.connection.startSession(); let result: T;
     try { await session.withTransaction(async () => { result = await work(session); }); return result!; }
-    catch (error) { if (error?.code === 20 || /Transaction numbers are only allowed/.test(error?.message || '')) throw new ServiceUnavailableException('Lưu Reading cần MongoDB replica set/Atlas để lưu đoạn đọc và câu hỏi nhất quán. Chưa có dữ liệu nào được ghi.'); throw error; }
+    catch (error: any) { if (error?.code === 20 || /Transaction numbers are only allowed/.test(error?.message || '')) throw new ServiceUnavailableException('Lưu Reading cần MongoDB replica set/Atlas để lưu đoạn đọc và câu hỏi nhất quán. Chưa có dữ liệu nào được ghi.'); throw error; }
     finally { await session.endSession(); }
   }
   private async validate(input: SaveReadingAdminDto) {

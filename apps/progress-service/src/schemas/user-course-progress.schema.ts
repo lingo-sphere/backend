@@ -59,6 +59,12 @@ export class FinalTestAttemptRecord {
 
   @Prop({ type: [Object], required: false, default: [] })
   graded_questions?: GradedQuestionRecord[];
+
+  @Prop({ type: Object })
+  skill_scores?: Record<string, number>;
+
+  @Prop()
+  grading_version?: string;
 }
 
 @Schema({ _id: false })
@@ -144,6 +150,9 @@ export class UserCourseProgress {
   @Prop({ type: Object, default: {} })
   baseline_skills?: Record<string, number>;
 
+  @Prop({ type: Object, default: null })
+  baseline_evidence?: Record<string, any>;
+
   @Prop({ default: false })
   is_baseline_established: boolean;
 
@@ -174,11 +183,11 @@ export class UserCourseProgress {
   @Prop({ type: [FinalTestAttemptRecord], default: [] })
   final_test_attempts?: FinalTestAttemptRecord[];
 
-  @Prop({ default: 0 })
-  total_score_growth: number;
+  @Prop({ type: Number, default: null })
+  total_score_growth: number | null;
 
-  @Prop({ default: 0 })
-  total_growth_percentage: number;
+  @Prop({ type: Number, default: null })
+  total_growth_percentage: number | null;
 
   @Prop({ type: [GrowthChartPoint], default: [] })
   growth_chart_data: GrowthChartPoint[];

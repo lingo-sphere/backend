@@ -1,3 +1,4 @@
+import { PracticeReviewGatewayController } from './controllers/practice-review-gateway.controller';
 // Module cấu hình các thành phần controllers, providers, guards và middleware cho api-gateway.
 
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
@@ -64,7 +65,7 @@ import {
     RabbitMQModule,
     BetterStackModule,
   ],
-  controllers: [
+  controllers: [PracticeReviewGatewayController,
     GatewayRootController,
     AuthGatewayController,
     UserGatewayController,

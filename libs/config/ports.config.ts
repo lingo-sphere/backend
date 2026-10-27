@@ -123,6 +123,9 @@ export const COURSE_SERVICE_CONFIG = () => ({
 });
 
 export const PRACTICE_SERVICE_CONFIG = () => ({
+  jwt: {
+    accessSecret: process.env.JWT_ACCESS_SECRET,
+  },
   practice: {
     name: 'practice-service',
     port: parseInt(process.env.PRACTICE_SERVICE_PORT, 10),
@@ -196,6 +199,9 @@ export const EXAM_SERVICE_CONFIG = () => ({
 });
 
 export const PROGRESS_SERVICE_CONFIG = () => ({
+  jwt: {
+    accessSecret: process.env.JWT_ACCESS_SECRET,
+  },
   frontendUrl: process.env.FRONTEND_URL,
   course: {
     host: process.env.COURSE_SERVICE_HOST,

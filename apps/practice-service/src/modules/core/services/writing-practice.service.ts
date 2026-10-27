@@ -1,3 +1,5 @@
+import { randomUUID } from 'crypto';
+import { WritingGradingRequest, WritingGradingRequestModel } from '../schemas/writing-grading-request.schema';
 import { WritingSrsService } from './writing-srs.service';
 import { WritingTask, validatedWritingResult, validateWritingTask } from '@libs/common/src/utils/writing-grading.util';
 /**
@@ -28,6 +30,7 @@ export class WritingPracticeService {
     private readonly profileService: UserPracticeProfileService,
     private readonly adminService: WritingAdminService,
     private readonly writingSrs: WritingSrsService,
+    @InjectModel(WritingGradingRequest.name) private readonly gradingRequests: WritingGradingRequestModel,
   ) { }
 
   async createWritingExercise(dto: CreateWritingExerciseDto, creatorId?: string) {
@@ -50,17 +53,13 @@ export class WritingPracticeService {
     return exercise;
   }
 
-  async submitWritingSubmission(userId: string, dto: SubmitWritingSubmissionDto) {
-    const { exercise_id, session_id, user_content, time_spent_seconds } = dto;
-    if (dto.request_id) {
-      const previous = await this.submissionModel.findOne({ user_id: userId, request_id: dto.request_id });
-      if (previous) { if (String(previous.exercise_id) !== exercise_id || previous.content !== user_content || previous.review_session_id !== dto.review_session_id) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác'); await this.writingSrs.recordSafely(String(previous._id), userId); return this.submissionModel.findById(previous._id); }
-    }
-    for (const id of [exercise_id, dto.parent_submission_id, dto.review_session_id, session_id].filter(Boolean)) if (!/^[a-f\d]{24}$/i.test(id)) throw new BadRequestException('ID bài viết không hợp lệ');
-    const exercise = await this.exerciseModel.findOne({ _id: exercise_id, status: 'PUBLISHED' });
+  private async prepareWriting(userId: string, dto: SubmitWritingSubmissionDto) {
+    const { exercise_id, user_content } = dto;
+    for (const id of [exercise_id, dto.parent_submission_id, dto.review_session_id, dto.session_id].filter(Boolean))
+      if (!/^[a-f\d]{24}$/i.test(id)) throw new BadRequestException('ID bài viết không hợp lệ');
+    const exercise = await this.exerciseModel.findOne({ _id: exercise_id, status: 'PUBLISHED' }).lean();
     if (!exercise) throw new NotFoundException('Không tìm thấy bài viết');
-
-    const parent = dto.parent_submission_id ? await this.submissionModel.findOne({ _id: dto.parent_submission_id, user_id: userId, exercise_id, isDeleted: { $ne: true } }) : null;
+    const parent = dto.parent_submission_id ? await this.submissionModel.findOne({ _id: dto.parent_submission_id, user_id: userId, exercise_id, isDeleted: { $ne: true } }).lean() : null;
     if (dto.parent_submission_id && !parent) throw new BadRequestException('Bản viết gốc không thuộc tài khoản hoặc bài tập này');
     const learning_targets = await this.writingSrs.learningTargets(userId, exercise, dto.review_session_id);
     const task: WritingTask = {
@@ -74,13 +73,76 @@ export class WritingPracticeService {
       min_words: exercise.min_words || 0, max_words: exercise.max_words || 0, exercise_revision: exercise.revision || 0,
     };
     validateWritingTask(task);
+    return { exercise, parent, task };
+  }
+
+  async submitWritingSubmission(userId: string, dto: SubmitWritingSubmissionDto) {
+    const requestId = dto.request_id || randomUUID();
+    const filter = { user_id: userId, request_id: requestId };
+    let request = await this.gradingRequests.findOne(filter);
+    if (request && (request.exercise_id !== dto.exercise_id || request.input.user_content !== dto.user_content || request.input.parent_submission_id !== dto.parent_submission_id || request.input.review_session_id !== dto.review_session_id))
+      throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
+    // Existing successful results are returned without calling AI or replaying completion events.
+    const previous = await this.submissionModel.findOne(filter);
+    if (previous) {
+      if (String(previous.exercise_id) !== dto.exercise_id || previous.content !== dto.user_content) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
+      await this.writingSrs.recordSafely(String(previous._id), userId);
+      await this.gradingRequests.updateOne(filter, { $set: { status: 'COMPLETED', submission_id: String(previous._id) }, $unset: { error: 1 } });
+      return previous;
+    }
+    if (!request) {
+      const context = await this.prepareWriting(userId, dto);
+      try { request = await this.gradingRequests.create({ ...filter, exercise_id: dto.exercise_id, input: { ...dto, request_id: requestId }, context }); }
+      catch (error) {
+        if (typeof error !== 'object' || error === null || !('code' in error) || error.code !== 11000) throw error;
+        request = await this.gradingRequests.findOne(filter);
+      }
+    }
+    if (request.input.user_content !== dto.user_content || request.input.parent_submission_id !== dto.parent_submission_id || request.input.review_session_id !== dto.review_session_id)
+      throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
+    const token = randomUUID();
+    const locked = await this.gradingRequests.findOneAndUpdate({ ...filter, $or: [
+      { status: { $in: ['PENDING', 'FAILED'] } }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 180000) } },
+    ] }, { $set: { status: 'PROCESSING', started_at: new Date(), processing_token: token } }, { new: true });
+    if (!locked) {
+      for (let wait = 0; wait < 40; wait++) {
+        const completed = await this.submissionModel.findOne(filter);
+        if (completed) return completed;
+        const pending = await this.gradingRequests.findOne(filter).select('status').lean();
+        if (pending?.status === 'FAILED') break;
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      throw new ConflictException('Bài đang được chấm. Vui lòng thử lại sau');
+    }
+    const assertLease = async () => {
+      if (!await this.gradingRequests.exists({ ...filter, processing_token: token, status: 'PROCESSING' })) throw new ConflictException('Lượt chấm đã được thay thế');
+    };
+    try {
+      const result = await this.gradeWritingSubmission(userId, locked.input as SubmitWritingSubmissionDto, locked.context, assertLease);
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', submission_id: String(result._id) }, $unset: { error: 1 } });
+      return result;
+    } catch (error) {
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { status: 'FAILED', error: 'Chưa chấm được bài viết. Nội dung đã lưu để thử lại; chưa ghi nhận điểm.' } });
+      throw error;
+    }
+  }
+
+  private async gradeWritingSubmission(userId: string, dto: SubmitWritingSubmissionDto, frozen: any, assertLease: () => Promise<void>) {
+    const { exercise_id, session_id, user_content, time_spent_seconds } = dto;
+    if (dto.request_id) {
+      const previous = await this.submissionModel.findOne({ user_id: userId, request_id: dto.request_id });
+      if (previous) { if (String(previous.exercise_id) !== exercise_id || previous.content !== user_content || previous.review_session_id !== dto.review_session_id) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác'); await this.writingSrs.recordSafely(String(previous._id), userId); return this.submissionModel.findById(previous._id); }
+    }
+    const { exercise, parent, task } = frozen;
+    validateWritingTask(task);
     const evaluationResult = await this.discoveryClientService.callService<{ _id: string; status: string; model_id: string; output_data: unknown }>(
       'ai-service', `/ai/evaluations/evaluate/${userId}`, { method: 'POST', timeout: 65000,
-        body: { source_service: 'PRACTICE', source_type: 'WRITING_SUBMISSION', source_id: exercise_id, evaluation_type: 'WRITING', input_data: task } }).catch(() => null);
-    if (!evaluationResult || evaluationResult.status !== 'COMPLETED') throw new ServiceUnavailableException('Chưa chấm được bài viết. Nội dung đang giữ trên màn hình; vui lòng thử lại. Bài chưa được tính điểm.');
+        body: { source_service: 'PRACTICE', source_type: 'WRITING_SUBMISSION', source_id: dto.request_id || exercise_id, evaluation_type: 'WRITING', input_data: task } }).catch(() => null);
+    if (!evaluationResult || evaluationResult.status !== 'COMPLETED') throw new ServiceUnavailableException('Chưa chấm được bài viết. Nội dung đã được lưu để thử lại; bài chưa được tính điểm.');
     let evalOutput: ReturnType<typeof validatedWritingResult>;
     try { evalOutput = validatedWritingResult(evaluationResult.output_data, task); }
     catch { throw new ServiceUnavailableException('Kết quả chấm chưa hợp lệ. Vui lòng thử lại; bài chưa được tính điểm.'); }
+    await assertLease();
     const overallScore = evalOutput.overall_score;
     const criteriaScores = evalOutput.criteria_scores;
 
@@ -89,6 +151,8 @@ export class WritingPracticeService {
     let submission;
     try { submission = await this.submissionModel.create({
       request_id: dto.request_id,
+      task_snapshot: { ...task, title: exercise.title, prompt_image_id: exercise.prompt_image_id },
+      original_ai_score: overallScore, original_ai_raw_score: evalOutput.raw_score,
       review_session_id: dto.review_session_id,
       writing_source: { title: exercise.title, cefr_level: exercise.cefr_level, grammar_knowledge_id: exercise.grammar_knowledge_id },
       classification_snapshot: { exercise_type: exercise.exercise_type, writing_level: exercise.cefr_level, context_id: exercise.context_id, context_path: [], target_grammar_ids: exercise.grammar_knowledge_id ? [exercise.grammar_knowledge_id] : [], cefr_level: exercise.cefr_level },
@@ -114,8 +178,8 @@ export class WritingPracticeService {
       word_count: user_content.trim().split(/\s+/).filter(Boolean).length,
       status: 'COMPLETED',
     }); } catch (error) {
-      if (error?.code === 11000 && dto.review_session_id) { const existingReview = await this.submissionModel.findOne({ user_id: userId, review_session_id: dto.review_session_id }); if (existingReview) { if (existingReview.content !== user_content) throw new ConflictException('Lượt ôn đã nộp nội dung khác'); await this.writingSrs.recordSafely(String(existingReview._id), userId); return this.submissionModel.findById(existingReview._id); } }
-      if (error?.code !== 11000 || !dto.request_id) throw error;
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000 && dto.review_session_id) { const existingReview = await this.submissionModel.findOne({ user_id: userId, review_session_id: dto.review_session_id }); if (existingReview) { if (existingReview.content !== user_content) throw new ConflictException('Lượt ôn đã nộp nội dung khác'); await this.writingSrs.recordSafely(String(existingReview._id), userId); return this.submissionModel.findById(existingReview._id); } }
+      if (typeof error !== 'object' || error === null || !('code' in error) || error.code !== 11000 || !dto.request_id) throw error;
       const existing = await this.submissionModel.findOne({ user_id: userId, request_id: dto.request_id });
       if (!existing || existing.content !== user_content || String(existing.exercise_id) !== exercise_id) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
       await this.writingSrs.recordSafely(String(existing._id), userId);
