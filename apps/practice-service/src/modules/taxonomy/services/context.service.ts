@@ -126,6 +126,14 @@ export class ContextService {
       throw new NotFoundException(`Không tìm thấy ngữ cảnh với ID ${id}`);
     }
 
+    if (!context.name_en) {
+      context.name_en = (context as any).name || context.code || 'Context';
+    }
+    if (!context.path_string) {
+      context.path = Array.isArray(context.path) && context.path.length ? context.path : [context.name_en];
+      context.path_string = context.path.join(' > ');
+    }
+
     const {
       name_en,
       name_vi,

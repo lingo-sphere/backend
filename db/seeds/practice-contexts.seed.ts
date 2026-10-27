@@ -22,6 +22,7 @@ import mongoose from 'mongoose';
 
 export interface ContextSeed {
   name: string;
+  name_en: string;
   name_vi: string;
   code: string;
   description?: string;
@@ -32,6 +33,8 @@ export interface ContextSeed {
   status: string;
   domains?: string[];
   parent_id?: string;
+  path?: string[];
+  path_string?: string;
 }
 
 const ALL_PRACTICE_DOMAINS = ['READING', 'LISTENING', 'SPEAKING', 'WRITING', 'GRAMMAR'];
@@ -1294,9 +1297,10 @@ export function expandContextTaxonomy(): ContextSeed[] {
   let sortOrder = 1;
 
   for (const level0 of CONTEXT_TAXONOMY) {
-    // Level 0
+    const p0 = [level0.name];
     contexts.push({
       name: level0.name,
+      name_en: level0.name,
       name_vi: level0.name_vi,
       code: level0.code,
       description: level0.description,
@@ -1307,13 +1311,15 @@ export function expandContextTaxonomy(): ContextSeed[] {
       status: 'ACTIVE',
       domains: ALL_PRACTICE_DOMAINS,
       parent_id: undefined,
+      path: p0,
+      path_string: p0.join(' > '),
     });
 
     for (const level1 of level0.children) {
-      // Level 1
-      const level1Id = new mongoose.Types.ObjectId().toString();
+      const p1 = [...p0, level1.name];
       contexts.push({
         name: level1.name,
+        name_en: level1.name,
         name_vi: level1.name_vi,
         code: level1.code,
         level: 1,
@@ -1321,13 +1327,16 @@ export function expandContextTaxonomy(): ContextSeed[] {
         is_selectable: true,
         status: 'ACTIVE',
         domains: ALL_PRACTICE_DOMAINS,
-        parent_id: undefined, // Sẽ update sau khi insert
+        parent_id: undefined,
+        path: p1,
+        path_string: p1.join(' > '),
       });
 
       for (const level2 of level1.children) {
-        // Level 2
+        const p2 = [...p1, level2.name];
         contexts.push({
           name: level2.name,
+          name_en: level2.name,
           name_vi: level2.name_vi,
           code: level2.code,
           level: 2,
@@ -1335,7 +1344,9 @@ export function expandContextTaxonomy(): ContextSeed[] {
           is_selectable: true,
           status: 'ACTIVE',
           domains: ALL_PRACTICE_DOMAINS,
-          parent_id: undefined, // Sẽ update sau khi insert
+          parent_id: undefined,
+          path: p2,
+          path_string: p2.join(' > '),
         });
       }
     }

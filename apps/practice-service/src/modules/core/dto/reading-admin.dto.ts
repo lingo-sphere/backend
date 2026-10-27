@@ -61,9 +61,9 @@ export class SaveReadingAdminDto {
   @IsString() @MaxLength(100000) content = '';
   @IsString() @MaxLength(10000) content_summary = '';
   @IsString() @MaxLength(1000) source = '';
-  @ValidateIf((_o, value) => value !== '') @IsUrl({ protocols: ['http', 'https'], require_protocol: true }) @MaxLength(2000) source_url = '';
+  @ValidateIf((_o, value) => Boolean(value)) @IsUrl({ protocols: ['http', 'https'], require_protocol: true }) @MaxLength(2000) source_url = '';
   @IsString() @MaxLength(300) author = '';
-  @ValidateIf((_o, value) => value !== '') @IsDateString() published_date = '';
+  @ValidateIf((_o, value) => Boolean(value)) @IsDateString() published_date = '';
   @IsString() context_id = '';
   @IsIn(['DRAFT', 'PUBLISHED', 'ARCHIVED']) status = 'DRAFT';
   @IsIn(IPA_LEVELS) cefr_level = 'B1';

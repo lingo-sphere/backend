@@ -116,13 +116,19 @@ export class ListeningAdminService {
       if (!context) throw new BadRequestException('Chủ đề không tồn tại');
       contextPath = context.path || [];
     }
-    for (const field of ['audio_url', 'image_url']) dto[field] = ipaMediaKey(dto[field]);
+    const sanitizeMedia = (val: string) => {
+      const trimmed = (val || '').trim();
+      if (!trimmed || /^https?:\/\//i.test(trimmed)) return trimmed;
+      return ipaMediaKey(trimmed);
+    };
+    dto.audio_url = sanitizeMedia(dto.audio_url);
+    dto.image_url = sanitizeMedia(dto.image_url);
     for (const field of ['media_id', 'audio_media_id', 'image_media_id']) if (dto[field]) this.id(dto[field]);
-    dto.options = dto.options.map(option => ({ ...option, audio_url: ipaMediaKey(option.audio_url || ''), is_correct: option.key === dto.correct_answer }));
+    dto.options = dto.options.map(option => ({ ...option, audio_url: sanitizeMedia(option.audio_url || ''), is_correct: option.key === dto.correct_answer }));
     dto.questions = dto.questions.map((question, index) => {
       if (question.question_index !== index) throw new BadRequestException('Thứ tự câu hỏi phải liên tục từ 0');
       if (!(type === 'part3' ? Object.values(Part3QuestionType) : Object.values(Part4QuestionType)).includes(question.question_type as never)) throw new BadRequestException('Loại câu hỏi không phù hợp với Part');
-      return { ...question, options: question.options.map(option => ({ ...option, audio_url: ipaMediaKey(option.audio_url || ''), is_correct: option.key === question.correct_answer })) };
+      return { ...question, options: question.options.map(option => ({ ...option, audio_url: sanitizeMedia(option.audio_url || ''), is_correct: option.key === question.correct_answer })) };
     });
     const published = dto.status === 'PUBLISHED';
     if (published) {
