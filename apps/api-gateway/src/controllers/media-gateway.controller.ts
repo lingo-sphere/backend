@@ -120,6 +120,7 @@ export class MediaGatewayController {
         if (s3Res.LastModified) {
           res.setHeader('Last-Modified', s3Res.LastModified.toUTCString());
         }
+        res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
 
         const statusCode = s3Res.$metadata.httpStatusCode || (rangeHeader ? 206 : 200);
         res.status(statusCode);

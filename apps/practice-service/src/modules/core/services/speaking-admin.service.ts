@@ -28,7 +28,8 @@ export class SpeakingAdminService {
   async targetOptions(kind: string, input: SpeakingTargetQueryDto) {
     const collection = this.targetCollection(kind), dto = validatedInput(SpeakingTargetQueryDto, input);
     const ids = [...new Set((dto.ids || '').split(',').filter(Boolean))];
-    if (ids.length > 100) throw new BadRequestException('Tối đa 100 mục tiêu'); ids.forEach(id => this.id(id));
+    if (ids.length > 100) throw new BadRequestException('Tối đa 100 mục tiêu');
+    ids.forEach(id => { if (/^[a-f\d]{24}$/i.test(id)) this.id(id); });
     const search = dto.search?.trim() || '';
     if (!collection) {
       const found = search.length >= 2 ? await this.discovery.callService<Row>('vocabulary', `/vocabulary/lookup?q=${encodeURIComponent(search)}&limit=30`, { timeout: 10000 }) : { results: [] };
@@ -38,16 +39,23 @@ export class SpeakingAdminService {
     }
     const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const active = { isDeleted: { $ne: true }, status: 'ACTIVE' };
-    const matches = await collection.find({ ...active, ...(search ? { $or: ['code', 'name_en', 'name_vi'].map(field => ({ [field]: { $regex: escaped, $options: 'i' } })) } : {}) }, { projection: { name_en: 1, name_vi: 1, code: 1 } }).sort({ name_en: 1, _id: 1 }).limit(30).toArray();
-    const selected = ids.length ? await collection.find({ ...active, _id: { $in: ids.map(id => this.id(id)) } }, { projection: { name_en: 1, name_vi: 1, code: 1 } }).toArray() : [];
-    const options = new Map([...matches, ...selected].map(row => [String(row._id), { value: String(row._id), label_en: row.name_en || row.code, label_vi: row.name_vi || row.name_en || row.code, unavailable: false }]));
+    const matches = await collection.find({ ...active, ...(search ? { $or: ['code', 'name_en', 'name_vi'].map(field => ({ [field]: { $regex: escaped, $options: 'i' } })) } : {}) }, { projection: { name_en: 1, name_vi: 1, code: 1, ipa_symbol: 1 } }).sort({ name_en: 1, _id: 1 }).limit(30).toArray();
+    const validHexIds = ids.filter(id => /^[a-f\d]{24}$/i.test(id)).map(id => this.id(id));
+    const selected = ids.length ? await collection.find({ ...active, $or: [{ _id: { $in: validHexIds } }, { ipa_symbol: { $in: ids } }, { code: { $in: ids } }] }, { projection: { name_en: 1, name_vi: 1, code: 1, ipa_symbol: 1 } }).toArray() : [];
+    const options = new Map<string, any>();
+    for (const row of [...matches, ...selected]) {
+      const opt = { value: String(row._id), label_en: row.name_en || row.code || row.ipa_symbol, label_vi: row.name_vi || row.name_en || row.code || row.ipa_symbol, unavailable: false };
+      options.set(String(row._id), opt);
+      if (row.code) options.set(row.code, { ...opt, value: row.code });
+      if (row.ipa_symbol) options.set(row.ipa_symbol, { ...opt, value: row.ipa_symbol });
+    }
     return { items: [...options.values(), ...ids.filter(id => !options.has(id)).map(value => ({ value, unavailable: true }))] };
   }
   private async validateTargets(dto: SaveSpeakingAdminDto, previous: Row | null) {
     for (const [kind, field] of [['lexical', 'target_lexical_item_ids'], ['phonetics', 'target_phonetics_knowledge_ids'], ['grammar', 'target_grammar_knowledge_ids']]) {
       const values = dto[field] as string[];
       if (!Array.isArray(values)) throw new BadRequestException('Mục tiêu phải là danh sách');
-      values.forEach(id => this.id(id));
+      values.forEach(id => { if (/^[a-f\d]{24}$/i.test(id)) this.id(id); });
       if (new Set(values).size !== values.length) throw new BadRequestException('Mục tiêu bị trùng');
       const added = values.filter(id => !previous?.[field]?.includes(id));
       if (!added.length) continue;

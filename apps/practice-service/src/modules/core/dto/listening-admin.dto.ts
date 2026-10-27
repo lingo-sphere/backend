@@ -1,3 +1,4 @@
+// DTO định nghĩa dữ liệu đầu vào cho quản trị bài tập luyện nghe TOEIC và chính tả.
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDefined, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { IPA_LEVELS } from '@libs/common/src/utils/ipa-admin.util';
@@ -90,6 +91,7 @@ export class SaveListeningAdminDto {
   @IsOptional() @IsString() image_url = '';
   @IsOptional() @IsString() image_media_id = '';
   @IsNumber() @Min(0) @Max(14400) duration_seconds = 0;
+  @IsOptional() @IsNumber() @Min(0) @Max(14400) audio_duration_seconds?: number;
   @IsOptional() @IsString() @MaxLength(100000) transcript = '';
   @IsOptional() @IsString() @MaxLength(100000) transcript_vi = '';
   @IsOptional() @IsIn(Object.values(Part1PictureType)) picture_type?: string;

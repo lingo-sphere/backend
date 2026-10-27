@@ -95,18 +95,19 @@ export class NotificationCampaignService {
     });
   }
 
-  async triggerDailyReminders(targetUserIds?: string[]) {
+  async triggerDailyReminders(targetUserIds?: string[], customTitle?: string, customContent?: string) {
     this.logger.log('Đang gửi thông báo nhắc nhở giữ chuỗi Streak và ôn tập Spaced Repetition...');
 
     let learners: RemoteLearnerUser[] = [];
 
     try {
+      const limitParam = targetUserIds && targetUserIds.length > 0 ? 500 : 200;
       const res = await this.discoveryClientService.callService<{ result: RemoteLearnerUser[] }>(
         'user-service',
-        '/users/admin/users?limit=100',
+        `/users/admin/users?limit=${limitParam}`,
         { timeout: 4000 },
       );
-      if (res) {
+      if (res && Array.isArray(res.result)) {
         learners = res.result;
       }
     } catch (err: unknown) {
@@ -117,6 +118,17 @@ export class NotificationCampaignService {
     if (targetUserIds && targetUserIds.length > 0) {
       const targetSet = new Set(targetUserIds);
       learners = learners.filter((l) => targetSet.has(l.user_id));
+      for (const targetId of targetUserIds) {
+        if (!learners.some((l) => l.user_id === targetId)) {
+          learners.push({
+            user_id: targetId,
+            full_name: 'Học viên',
+            learning_goal_minutes_per_day: 15,
+            current_streak: 1,
+            status: 'ACTIVE',
+          });
+        }
+      }
     } else {
       learners = learners.filter((l) => l.status !== 'BLOCKED');
     }
@@ -133,14 +145,17 @@ export class NotificationCampaignService {
       const duration = learner.learning_goal_minutes_per_day || 15;
       const fullName = learner.full_name || 'Học viên LingoSphere';
 
+      const reminderTitle = customTitle && customTitle.trim() ? customTitle.trim() : 'Mục tiêu học tiếng Anh hôm nay đang chờ bạn! 🎯';
+      const reminderContent = customContent && customContent.trim() ? customContent.trim() : `Dành ra ${duration} phút luyện tập hôm nay để giữ vững phong độ và bảo vệ chuỗi ${streak} ngày Streak nhé!`;
+
       await this.inAppNotificationService.createNotification({
         recipient_id: learner.user_id,
         notification_type: 'DAILY_STUDY_REMINDER',
         notification_category: NotificationCategory.SYSTEM,
-        title: 'Mục tiêu học tiếng Anh hôm nay đang chờ bạn! 🎯',
-        title_vi: 'Mục tiêu học tiếng Anh hôm nay đang chờ bạn! 🎯',
-        content: `Dành ra ${duration} phút luyện tập hôm nay để giữ vững phong độ và bảo vệ chuỗi ${streak} ngày Streak nhé!`,
-        content_vi: `Dành ra ${duration} phút luyện tập hôm nay để giữ vững phong độ và bảo vệ chuỗi ${streak} ngày Streak nhé!`,
+        title: reminderTitle,
+        title_vi: reminderTitle,
+        content: reminderContent,
+        content_vi: reminderContent,
         source_service: 'SYSTEM',
         action_type: 'NAVIGATE',
         action_url: '/courses',
@@ -168,14 +183,17 @@ export class NotificationCampaignService {
       if (processedUserIds.has(devUserId)) continue;
       if (targetUserIds && targetUserIds.length > 0 && !targetUserIds.includes(devUserId)) continue;
 
+      const reminderTitle = customTitle && customTitle.trim() ? customTitle.trim() : 'Mục tiêu học tiếng Anh hôm nay đang chờ bạn! 🎯';
+      const reminderContent = customContent && customContent.trim() ? customContent.trim() : 'Dành ra 15 phút luyện tập hôm nay để giữ vững phong độ và không bị gián đoạn chuỗi Streak nhé!';
+
       await this.inAppNotificationService.createNotification({
         recipient_id: devUserId,
         notification_type: 'DAILY_STUDY_REMINDER',
         notification_category: NotificationCategory.SYSTEM,
-        title: 'Mục tiêu học tiếng Anh hôm nay đang chờ bạn! 🎯',
-        title_vi: 'Mục tiêu học tiếng Anh hôm nay đang chờ bạn! 🎯',
-        content: 'Dành ra 15 phút luyện tập hôm nay để giữ vững phong độ và không bị gián đoạn chuỗi Streak nhé!',
-        content_vi: 'Dành ra 15 phút luyện tập hôm nay để giữ vững phong độ và không bị gián đoạn chuỗi Streak nhé!',
+        title: reminderTitle,
+        title_vi: reminderTitle,
+        content: reminderContent,
+        content_vi: reminderContent,
         source_service: 'SYSTEM',
         action_type: 'NAVIGATE',
         action_url: '/courses',

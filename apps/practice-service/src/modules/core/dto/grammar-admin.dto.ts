@@ -47,8 +47,8 @@ export class SaveGrammarQuestionDto {
   @IsString() @MaxLength(100) exercise_type = '';
   @IsString() @MaxLength(10000) question_text_en = '';
   @IsString() @MaxLength(10000) question_text_vi = '';
-  @IsString() @MaxLength(10000) instruction_en = '';
-  @IsString() @MaxLength(10000) instruction_vi = '';
+  @IsOptional() @IsString() @MaxLength(10000) instruction_en = '';
+  @IsOptional() @IsString() @MaxLength(10000) instruction_vi = '';
   @IsString() grammar_knowledge_id = '';
   @IsString() context_id = '';
   @IsIn(IPA_LEVELS) cefr_level = 'B1';

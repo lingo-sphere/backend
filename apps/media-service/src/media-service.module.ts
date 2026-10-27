@@ -42,6 +42,10 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({
         uri: configService.getOrThrow<string>('mongo.uri'),
+        maxPoolSize: 10,
+        minPoolSize: 1,
+        maxIdleTimeMS: 30000,
+        serverSelectionTimeoutMS: 5000,
       }),
       inject: [ConfigService],
     }),

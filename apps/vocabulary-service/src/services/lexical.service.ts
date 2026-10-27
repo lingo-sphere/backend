@@ -434,9 +434,13 @@ export class LexicalService {
    */
   async list(dto: {
     q?: string;
+    search?: string;
     l?: string;
+    cefr_level?: string;
     t?: string;
+    lexical_type?: string;
     p?: string;
+    part_of_speech?: string;
     page?: number;
     limit?: number;
     sort_by?: string;
@@ -444,30 +448,26 @@ export class LexicalService {
     view?: 'full' | 'summary' | 'minimal';
     cursor?: string;
   }) {
-    const {
-      q,
-      l,
-      t,
-      page = 1,
-      limit = 20,
-      sort_order = 'asc',
-      view = 'full',
-      cursor,
-    } = dto;
+    const rawSearch = dto.q || dto.search;
+    const effectiveLevel = dto.l || dto.cefr_level;
+    const effectiveType = dto.t || dto.lexical_type;
+    const page = Math.max(1, Number(dto.page) || 1);
+    const limit = Math.max(1, Number(dto.limit) || 20);
+    const sort_order = dto.sort_order || 'asc';
+    const view = dto.view || 'full';
+    const cursor = dto.cursor;
 
     const filter: any = { isDeleted: { $ne: true }, a: true };
 
-    if (q && q.trim()) {
-      // Ưu tiên exact match trước, rồi prefix, rồi contains
-      const searchTerm = q.trim().toLowerCase()
-      // Tìm exact match hoặc bắt đầu bằng từ đó
-      filter.wl = { $regex: `^${searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, $options: 'i' }
+    if (rawSearch && rawSearch.trim()) {
+      const searchTerm = rawSearch.trim().toLowerCase();
+      filter.wl = { $regex: `^${searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, $options: 'i' };
     }
-    if (l && l !== 'ALL') {
-      filter.l = l.toUpperCase();
+    if (effectiveLevel && effectiveLevel !== 'ALL') {
+      filter.l = effectiveLevel.toUpperCase();
     }
-    if (t) {
-      filter.t = t;
+    if (effectiveType) {
+      filter.t = effectiveType;
     }
 
     // Projection - chỉ lấy fields cần thiết
@@ -493,8 +493,18 @@ export class LexicalService {
       filter._id = { $gt: cursor };
     }
 
-    // Sort theo bảng chữ cái (wl = word_lowercase)
-    const sortOptions: any = { wl: sort_order === 'desc' ? -1 : 1 };
+    const sortDirection = sort_order === 'desc' ? -1 : 1;
+    let sortField = 'wl';
+    if (dto.sort_by === 'cefr' || dto.sort_by === 'cefr_level' || dto.sort_by === 'l') {
+      sortField = 'l';
+    } else if (dto.sort_by === 'lexical_type' || dto.sort_by === 't') {
+      sortField = 't';
+    } else if (dto.sort_by === 'created_at' || dto.sort_by === 'createdAt') {
+      sortField = 'created_at';
+    } else {
+      sortField = 'wl';
+    }
+    const sortOptions: any = { [sortField]: sortDirection };
 
     const query = this.vocabularyModel
       .find(filter, projection)

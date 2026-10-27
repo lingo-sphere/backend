@@ -235,16 +235,18 @@ export class GrammarService {
 
   @ValidateObjectId()
   async togglePublishGrammarPoint(id: string, is_published: boolean) {
-    const point = await this.grammarModel.findById(id).exec();
-    if (!point || point.isDeleted) {
+    const updated = await this.grammarModel
+      .findByIdAndUpdate(
+        id,
+        { $set: { is_published, updated_at: new Date() } },
+        { new: true, runValidators: true },
+      )
+      .exec();
+    if (!updated || updated.isDeleted) {
       throw new NotFoundException(`Không tìm thấy chủ điểm ngữ pháp ID ${id}`);
     }
 
-    point.is_published = is_published;
-    point.updated_at = new Date();
-    await point.save();
-
-    return point;
+    return updated;
   }
 
   @ValidateObjectId()

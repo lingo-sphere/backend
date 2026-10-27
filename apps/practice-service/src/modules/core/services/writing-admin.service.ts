@@ -1,3 +1,4 @@
+// Service quản lý bài luyện viết dành cho admin.
 import { writingProfile } from '@libs/common/src/utils/writing-grading.util';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -27,7 +28,12 @@ export class WritingAdminService {
   async detail(id: string, trash = false): Promise<Row> {
     const row = await this.model.collection.findOne({ _id: this.id(id), isDeleted: trash, exercise_type: { $in: WRITING_ADMIN_TYPES } });
     if (!row) throw new NotFoundException('Không tìm thấy bài Writing');
-    return { ...row, revision: row.revision || 0 };
+    const rubric = row.rubric ? {
+      ...row.rubric,
+      vocabulary: row.rubric.vocabulary ?? row.rubric.lexical_resource ?? 0,
+      grammar: row.rubric.grammar ?? row.rubric.grammatical_accuracy ?? 0,
+    } : row.rubric;
+    return { ...row, rubric, revision: row.revision || 0 };
   }
   private async media(reference: string, kind: 'AUDIO' | 'IMAGE') {
     this.id(reference);
@@ -54,6 +60,9 @@ export class WritingAdminService {
     const sum = Object.values(dto.rubric).reduce((total, value) => total + value, 0);
     if (sum !== 0 && Math.abs(sum - 100) > 0.0001) throw new BadRequestException('Tổng trọng số rubric phải bằng 100 hoặc toàn bộ bằng 0');
     if (dto.prompt_image_id) await this.media(dto.prompt_image_id, 'IMAGE');
+    if (dto.exercise_type === 'DESCRIBE_PICTURE' && !dto.image_description?.trim()) {
+      dto.image_description = (dto.reference_answer || dto.prompt_text || dto.description || dto.title || '').trim();
+    }
     if (dto.status === 'PUBLISHED') {
       if (dto.exercise_type === 'DESCRIBE_PICTURE' && !dto.image_description.trim()) throw new BadRequestException('Cần mô tả dữ kiện ảnh đã kiểm tra để chấm nội dung chính xác');
       if (profile.standard === 'TOEIC' && dto.exercise_type === 'DESCRIBE_PICTURE' && dto.keywords.length !== 2) throw new BadRequestException('Bài TOEIC theo ảnh cần đúng hai từ/cụm từ bắt buộc');
