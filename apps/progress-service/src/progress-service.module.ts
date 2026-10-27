@@ -38,6 +38,10 @@ import { ProgressAutoSubmitCron } from '@apps/progress-service/src/services/prog
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({
         uri: configService.getOrThrow<string>('mongo.uri'),
+        maxPoolSize: 10,
+        minPoolSize: 1,
+        maxIdleTimeMS: 30000,
+        serverSelectionTimeoutMS: 5000,
       }),
       inject: [ConfigService],
     }),

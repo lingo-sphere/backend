@@ -87,6 +87,10 @@ import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/voca
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({
         uri: configService.getOrThrow<string>('mongo.uri'),
+        maxPoolSize: 10,
+        minPoolSize: 1,
+        maxIdleTimeMS: 30000,
+        serverSelectionTimeoutMS: 5000,
       }),
       inject: [ConfigService],
     }),

@@ -493,8 +493,18 @@ export class LexicalService {
       filter._id = { $gt: cursor };
     }
 
-    // Sort theo bảng chữ cái (wl = word_lowercase)
-    const sortOptions: any = { wl: sort_order === 'desc' ? -1 : 1 };
+    const sortDirection = sort_order === 'desc' ? -1 : 1;
+    let sortField = 'wl';
+    if (dto.sort_by === 'cefr' || dto.sort_by === 'cefr_level' || dto.sort_by === 'l') {
+      sortField = 'l';
+    } else if (dto.sort_by === 'lexical_type' || dto.sort_by === 't') {
+      sortField = 't';
+    } else if (dto.sort_by === 'created_at' || dto.sort_by === 'createdAt') {
+      sortField = 'created_at';
+    } else {
+      sortField = 'wl';
+    }
+    const sortOptions: any = { [sortField]: sortDirection };
 
     const query = this.vocabularyModel
       .find(filter, projection)
