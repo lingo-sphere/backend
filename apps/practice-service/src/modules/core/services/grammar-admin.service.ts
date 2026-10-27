@@ -118,7 +118,7 @@ export class GrammarAdminService {
       if (published && !data.correct_answer.trim()) throw new BadRequestException('Cần đáp án đúng trước khi xuất bản');
       if (dto.question_type === 'FILL_BLANK') { data.ordering_items = []; data.correct_order = []; }
       else {
-        if (data.ordering_items.some(token => !token.trim() || /\s/.test(token))) throw new BadRequestException('Mỗi mục sắp xếp là một từ/ký hiệu không chứa khoảng trắng');
+        if (data.ordering_items.some(token => !token.trim())) throw new BadRequestException('Mỗi mục sắp xếp không được để trống');
         let order = grammarOrder(data.ordering_items, data.correct_answer);
         if (published && (data.ordering_items.length < 2 || !order)) throw new BadRequestException('Đáp án sắp xếp phải dùng mỗi từ đúng một lần, kể cả từ lặp');
         if (data.correct_order.length) {

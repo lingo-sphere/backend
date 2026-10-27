@@ -21,6 +21,7 @@ function getContextTaxonomy(): any[] {
 
 interface ContextSeed {
   name: string;
+  name_en: string;
   name_vi: string;
   code: string;
   description?: string;
@@ -31,6 +32,8 @@ interface ContextSeed {
   status: string;
   domains?: string[];
   parent_id?: string;
+  path?: string[];
+  path_string?: string;
 }
 
 const ALL_PRACTICE_DOMAINS = ['READING', 'LISTENING', 'SPEAKING', 'WRITING', 'GRAMMAR'];
@@ -50,14 +53,12 @@ export class ContextSeederService implements OnModuleInit {
 
     const collection = this.connection.collection('practice_contexts');
 
-    // Kiểm tra đã có contexts Level 2 chưa (nếu có Level 2 = đã seed đầy đủ)
     const level2Count = await collection.countDocuments({ level: 2 });
     if (level2Count > 0) {
       this.logger.log(`⏭️ [ContextSeeder] Đã có ${level2Count} contexts cấp 2, bỏ qua seed.`);
       return;
     }
 
-    // Kiểm tra Level 0
     const level0Count = await collection.countDocuments({ level: 0 });
     if (level0Count > 0) {
       this.logger.log(`⚠️ [ContextSeeder] Có ${level0Count} contexts cấp 0 nhưng chưa có Level 2, đang seed thêm...`);
@@ -65,24 +66,27 @@ export class ContextSeederService implements OnModuleInit {
       this.logger.log('📝 [ContextSeeder] Chưa có contexts, bắt đầu tạo mới...');
     }
 
-    // Build code -> id map từ existing contexts
     const existingContexts = await collection.find({}).toArray();
     const codeToId = new Map<string, string>();
+    const codeToPath = new Map<string, string[]>();
     const existingCodes = new Set<string>();
 
     for (const ctx of existingContexts) {
       codeToId.set(ctx.code, ctx._id.toString());
       existingCodes.add(ctx.code);
+      const name = ctx.name_en || ctx.name || ctx.code;
+      codeToPath.set(ctx.code, Array.isArray(ctx.path) && ctx.path.length ? ctx.path : [name]);
     }
 
-    // Prepare all contexts
     const allLevel0: ContextSeed[] = [];
     const allLevel1: ContextSeed[] = [];
     const allLevel2: ContextSeed[] = [];
 
     for (const level0 of getContextTaxonomy()) {
+      const p0 = [level0.name];
       allLevel0.push({
         name: level0.name,
+        name_en: level0.name,
         name_vi: level0.name_vi,
         code: level0.code,
         description: level0.description,
@@ -92,11 +96,16 @@ export class ContextSeederService implements OnModuleInit {
         is_selectable: false,
         status: 'ACTIVE',
         domains: ALL_PRACTICE_DOMAINS,
+        path: p0,
+        path_string: p0.join(' > '),
       });
+      codeToPath.set(level0.code, p0);
 
       for (const level1 of level0.children) {
+        const p1 = [...p0, level1.name];
         allLevel1.push({
           name: level1.name,
+          name_en: level1.name,
           name_vi: level1.name_vi,
           code: level1.code,
           level: 1,
@@ -104,11 +113,16 @@ export class ContextSeederService implements OnModuleInit {
           is_selectable: true,
           status: 'ACTIVE',
           domains: ALL_PRACTICE_DOMAINS,
+          path: p1,
+          path_string: p1.join(' > '),
         });
+        codeToPath.set(level1.code, p1);
 
         for (const level2 of level1.children) {
+          const p2 = [...p1, level2.name];
           allLevel2.push({
             name: level2.name,
+            name_en: level2.name,
             name_vi: level2.name_vi,
             code: level2.code,
             level: 2,
@@ -116,12 +130,13 @@ export class ContextSeederService implements OnModuleInit {
             is_selectable: true,
             status: 'ACTIVE',
             domains: ALL_PRACTICE_DOMAINS,
+            path: p2,
+            path_string: p2.join(' > '),
           });
         }
       }
     }
 
-    // Insert missing Level 0
     const missingLevel0 = allLevel0.filter(c => !existingCodes.has(c.code));
     if (missingLevel0.length > 0) {
       const result = await collection.insertMany(missingLevel0);
@@ -131,7 +146,6 @@ export class ContextSeederService implements OnModuleInit {
       this.logger.log(`   + Inserted ${missingLevel0.length} Level 0`);
     }
 
-    // Insert missing Level 1
     const missingLevel1 = allLevel1.filter(c => !existingCodes.has(c.code));
     for (const ctx of missingLevel1) {
       const parentCode = this.findParentCode(ctx.code);
@@ -147,7 +161,6 @@ export class ContextSeederService implements OnModuleInit {
       this.logger.log(`   + Inserted ${missingLevel1.length} Level 1`);
     }
 
-    // Insert missing Level 2
     const missingLevel2 = allLevel2.filter(c => !existingCodes.has(c.code));
     for (const ctx of missingLevel2) {
       const parentCode = this.findParentCode(ctx.code);
@@ -160,7 +173,6 @@ export class ContextSeederService implements OnModuleInit {
       this.logger.log(`   + Inserted ${missingLevel2.length} Level 2`);
     }
 
-    // Summary
     const totalCount = await collection.countDocuments({});
     this.logger.log(`✅ [ContextSeeder] Hoàn thành! Tổng: ${totalCount} contexts`);
   }

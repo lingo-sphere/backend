@@ -27,7 +27,12 @@ export class WritingAdminService {
   async detail(id: string, trash = false): Promise<Row> {
     const row = await this.model.collection.findOne({ _id: this.id(id), isDeleted: trash, exercise_type: { $in: WRITING_ADMIN_TYPES } });
     if (!row) throw new NotFoundException('Không tìm thấy bài Writing');
-    return { ...row, revision: row.revision || 0 };
+    const rubric = row.rubric ? {
+      ...row.rubric,
+      vocabulary: row.rubric.vocabulary ?? row.rubric.lexical_resource ?? 0,
+      grammar: row.rubric.grammar ?? row.rubric.grammatical_accuracy ?? 0,
+    } : row.rubric;
+    return { ...row, rubric, revision: row.revision || 0 };
   }
   private async media(reference: string, kind: 'AUDIO' | 'IMAGE') {
     this.id(reference);
