@@ -3,9 +3,13 @@
  * @description DTO xác thực dữ liệu khi cập nhật chương học
  */
 
-import { IsBoolean, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsObject, IsBoolean, IsInt, IsOptional, IsString, Min } from 'class-validator';
 
 export class UpdateModuleDto {
+  @IsOptional()
+  @IsObject()
+  assessment_config?: Record<string, any>;
+
   @IsString({ message: 'Tiêu đề chương học phải là chuỗi ký tự' })
   @IsOptional()
   title?: string;

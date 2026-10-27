@@ -10,6 +10,10 @@ export interface SubmittedPostMiniAnswerItem {
 }
 
 export class SubmitPostMiniDto {
+  @IsOptional()
+  @IsString()
+  session_id?: string;
+
   @IsString({ message: 'ID lượt làm bài Post-mini test phải là chuỗi' })
   @IsOptional()
   post_mini_attempt_id?: string;

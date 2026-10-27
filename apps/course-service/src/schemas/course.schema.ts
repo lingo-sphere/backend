@@ -28,6 +28,9 @@ export enum SkillType {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class Course {
+  @Prop({ type: Object })
+  assessment_config?: Record<string, any>;
+
   @Prop({ required: true })
   title: string;
 

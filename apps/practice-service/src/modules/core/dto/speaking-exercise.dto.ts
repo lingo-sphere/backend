@@ -37,6 +37,8 @@ export class CreateSpeakingExerciseDto {
 }
 
 export class SubmitSpeakingAttemptDto {
+  @IsOptional() @IsString() request_id?: string;
+  @IsOptional() @IsString() mime_type?: string;
   @IsNotEmpty() @IsString() exercise_id: string;
   @IsOptional() @IsString() session_id?: string;
   @IsOptional() @IsString() recording_media_id?: string;

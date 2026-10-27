@@ -1,0 +1,143 @@
+import { BadRequestException } from '@nestjs/common';
+
+export const SPEAKING_GRADING_VERSION = 'speaking-v2';
+export const SPEAKING_CRITERIA = [
+  'pronunciation',
+  'fluency',
+  'grammatical_accuracy',
+  'lexical_resource',
+  'task_achievement',
+  'naturalness',
+] as const;
+export const SPEAKING_TYPES = [
+  'READ_ALOUD',
+  'REPEAT_AFTER_AUDIO',
+  'SHADOW_SPEAKING',
+  'SHORT_DIALOGUE',
+  'DESCRIBE_PICTURE',
+  'ANSWER_QUESTION',
+  'RESPOND_USING_INFORMATION',
+  'OPINION_RESPONSE',
+] as const;
+
+export function speakingProfile(type: string, standard = 'PRACTICAL') {
+  if (
+    !SPEAKING_TYPES.includes(type as any) ||
+    !['PRACTICAL', 'TOEIC'].includes(standard)
+  )
+    throw new BadRequestException(
+      'Dạng bài hoặc chuẩn chấm Speaking không hợp lệ',
+    );
+  if (
+    standard === 'TOEIC' &&
+    ['REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING', 'SHORT_DIALOGUE'].includes(type)
+  )
+    throw new BadRequestException(
+      'Dạng bài này dùng chuẩn luyện tập Practical',
+    );
+  return {
+    type,
+    standard,
+    max_score:
+      standard === 'TOEIC' ? (type === 'OPINION_RESPONSE' ? 5 : 3) : 100,
+    version: SPEAKING_GRADING_VERSION,
+  };
+}
+
+/** Only validated acoustic AI results may become grades. Never fills in missing scores. */
+export function validatedSpeakingResult(
+  value: unknown,
+  type: string,
+  standard = 'PRACTICAL',
+) {
+  const profile = speakingProfile(type, standard);
+  const row = value as Record<string, any>;
+  const invalid = () => {
+    throw new Error('Kết quả chấm Speaking không hợp lệ');
+  };
+  if (!row || typeof row !== 'object' || row.audio_evaluated !== true)
+    return invalid();
+  const score = standard === 'TOEIC' ? row.raw_score : row.overall_score;
+  if (
+    typeof score !== 'number' ||
+    !Number.isFinite(score) ||
+    score < 0 ||
+    score > profile.max_score ||
+    (standard === 'TOEIC' && !Number.isInteger(score))
+  )
+    return invalid();
+  if (
+    typeof row.detailed_feedback !== 'string' ||
+    !row.detailed_feedback.trim() ||
+    typeof row.transcript !== 'string'
+  )
+    return invalid();
+  const criteria = row.criteria_scores;
+  const controlled = [
+    'READ_ALOUD',
+    'REPEAT_AFTER_AUDIO',
+    'SHADOW_SPEAKING',
+  ].includes(type);
+  if (
+    !criteria ||
+    SPEAKING_CRITERIA.some((key) => {
+      if (
+        controlled &&
+        ['grammatical_accuracy', 'lexical_resource'].includes(key) &&
+        criteria[key] === null
+      )
+        return false;
+      return (
+        typeof criteria[key] !== 'number' ||
+        !Number.isFinite(criteria[key]) ||
+        criteria[key] < 0 ||
+        criteria[key] > 100
+      );
+    })
+  )
+    return invalid();
+  if (row.criteria_feedback !== undefined) {
+    if (
+      !row.criteria_feedback ||
+      typeof row.criteria_feedback !== 'object' ||
+      SPEAKING_CRITERIA.some((key) => {
+        const detail = row.criteria_feedback[key];
+        return (
+          !detail ||
+          typeof detail.comment !== 'string' ||
+          !Array.isArray(detail.evidence) ||
+          detail.evidence.some((item: unknown) => typeof item !== 'string')
+        );
+      })
+    )
+      return invalid();
+  }
+  for (const key of ['strengths', 'weaknesses', 'actionable_tips']) {
+    if (
+      !Array.isArray(row[key]) ||
+      row[key].some((item: unknown) => typeof item !== 'string')
+    )
+      return invalid();
+  }
+  return {
+    ...row,
+    grading_version: profile.version,
+    grading_standard: standard,
+    exercise_type: type,
+    raw_score: score,
+    max_score: profile.max_score,
+    // A display percentage of a valid band is not an estimated TOEIC scaled score.
+    overall_score:
+      standard === 'TOEIC'
+        ? Math.round((score / profile.max_score) * 100)
+        : score,
+    criteria_scores: Object.fromEntries(
+      SPEAKING_CRITERIA.map((key) => [key, criteria[key]]),
+    ) as Record<(typeof SPEAKING_CRITERIA)[number], number | null>,
+    detailed_feedback: row.detailed_feedback as string,
+    transcript: row.transcript as string,
+  };
+}
+
+export const SPEAKING_UNAVAILABLE_MESSAGE =
+  'Chưa chấm được bài nói. Bản ghi âm vẫn được giữ để thử lại; bài chưa được ghi nhận điểm.';

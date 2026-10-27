@@ -29,6 +29,8 @@
     "start:prod": "node dist/apps/backend/main",
     "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
     "test": "jest",
+    "test:course-measurement": "jest --runInBand --runTestsByPath apps/progress-service/src/services/course-measurement.integration.spec.ts apps/progress-service/src/services/course-measurement.spec.ts apps/progress-service/src/services/skill-grading.integration.spec.ts apps/progress-service/src/services/course-assessment.spec.ts",
+    "test:shared-assessment": "jest --runInBand --runTestsByPath libs/common/src/utils/speaking-grading.spec.ts libs/common/src/utils/writing-grading.spec.ts apps/progress-service/src/services/course-assessment.spec.ts apps/progress-service/src/services/skill-grading.integration.spec.ts apps/practice-service/src/modules/core/services/writing-grading.integration.spec.ts",
     "test:ipa-admin": "jest --runInBand --runTestsByPath apps/practice-service/src/modules/pronunciation/ipa-admin.integration.spec.ts",
     "test:listening-lifecycle": "jest --runInBand --runTestsByPath apps/practice-service/src/modules/core/services/listening-lifecycle.integration.spec.ts",
     "test:listening-catalog": "jest --runInBand --runTestsByPath apps/practice-service/src/modules/core/services/listening-catalog.integration.spec.ts",
@@ -42,7 +44,8 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./apps/backend/test/jest-e2e.json"
+    "test:e2e": "jest --config ./apps/backend/test/jest-e2e.json",
+    "test:practice-reviews": "jest --runInBand --runTestsByPath apps/practice-service/src/modules/core/services/practice-submission-review.integration.spec.ts apps/practice-service/src/modules/core/services/writing-grading.integration.spec.ts apps/practice-service/src/modules/core/services/writing-srs.integration.spec.ts apps/progress-service/src/services/skill-grading.integration.spec.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1115.0",

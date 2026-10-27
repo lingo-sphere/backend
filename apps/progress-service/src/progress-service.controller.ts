@@ -1,6 +1,7 @@
 // Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ progress-service.
 
-import { BadRequestException, Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { IUser, JwtAuthGuard, User } from '@libs/common/src';
 import { ProgressServiceService } from '@apps/progress-service/src/progress-service.service';
 import { EnrollCourseDto } from '@apps/progress-service/src/dto/enroll-course.dto';
 import { CompleteLessonDto } from '@apps/progress-service/src/dto/complete-lesson.dto';
@@ -49,11 +50,14 @@ export class ProgressServiceController {
   }
 
   @Post('courses/:courseId/baseline/:userId')
+  @UseGuards(JwtAuthGuard)
   async establishBaseline(
     @Param('courseId') courseId: string,
     @Param('userId') userId: string,
     @Body() dto: EstablishBaselineDto,
+    @User() actor: IUser,
   ) {
+    if (actor.user_id !== userId) throw new ForbiddenException('Chỉ được thiết lập mốc của chính bạn');
     return this.progressServiceService.establishBaseline(userId, courseId, dto);
   }
 
@@ -66,10 +70,13 @@ export class ProgressServiceController {
   }
 
   @Get('courses/:courseId/growth-chart/:userId')
+  @UseGuards(JwtAuthGuard)
   async getGrowthChart(
     @Param('courseId') courseId: string,
     @Param('userId') userId: string,
+    @User() actor: IUser,
   ) {
+    if (actor.user_id !== userId && actor.role !== 'ADMIN') throw new ForbiddenException('Không có quyền xem báo cáo của học viên này');
     return this.progressServiceService.getGrowthChart(userId, courseId);
   }
 

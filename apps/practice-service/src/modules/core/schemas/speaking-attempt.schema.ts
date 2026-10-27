@@ -1,3 +1,4 @@
+import { addPracticeReviewFields } from './practice-review.fields';
 /**
  * @file speaking-attempt.schema.ts
  * @description Schema Mongoose định nghĩa kết quả bài tập nói
@@ -44,6 +45,11 @@ export interface DialogueTurnAttemptResult {
   timestamps: { createdAt: 'created_at', updatedAt: false },
 })
 export class SpeakingAttempt {
+  @Prop()
+  request_id?: string;
+
+  @Prop()
+  grading_version?: string;
   // Core
   @Prop({ required: true, index: true })
   user_id: string;
@@ -151,6 +157,7 @@ export class SpeakingAttempt {
 }
 
 export const SpeakingAttemptSchema = SchemaFactory.createForClass(SpeakingAttempt);
+addPracticeReviewFields(SpeakingAttemptSchema);
 SpeakingAttemptSchema.plugin(softDeletePlugin);
 
 // Indexes
@@ -158,3 +165,4 @@ SpeakingAttemptSchema.index({ user_id: 1, exercise_id: 1 });
 SpeakingAttemptSchema.index({ user_id: 1, context_id: 1 });
 SpeakingAttemptSchema.index({ user_id: 1, exercise_type: 1 });
 SpeakingAttemptSchema.index({ classification_snapshot: 1 });
+SpeakingAttemptSchema.index({ user_id: 1, request_id: 1 }, { unique: true, partialFilterExpression: { request_id: { $type: 'string' } } });

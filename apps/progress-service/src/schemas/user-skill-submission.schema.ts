@@ -19,16 +19,19 @@ export enum SkillSubmissionType {
 
 export enum SubmissionStatus {
   AI_GRADED = 'AI_GRADED',
+  PENDING = 'PENDING',
+  PROCESSING = 'PROCESSING',
+  GRADING_FAILED = 'GRADING_FAILED',
   TEACHER_REVIEWED = 'TEACHER_REVIEWED',
 }
 
 @Schema({ _id: false })
 export class SkillAiFeedback {
-  @Prop({ default: 0 })
-  pronunciation_score: number;
+  @Prop({ default: null })
+  pronunciation_score: number | null;
 
-  @Prop({ default: 0 })
-  fluency_score: number;
+  @Prop({ default: null })
+  fluency_score: number | null;
 
   @Prop({ default: 0 })
   grammar_score: number;
@@ -48,6 +51,33 @@ export class SkillAiFeedback {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class UserSkillSubmission {
+  @Prop({ index: true })
+  session_id?: string;
+
+  @Prop({ type: Object })
+  task_snapshot?: Record<string, any>;
+
+  @Prop({ type: Object })
+  ai_evaluation?: Record<string, any>;
+
+  @Prop()
+  grading_version?: string;
+
+  @Prop()
+  evaluation_id?: string;
+
+  @Prop()
+  grading_model?: string;
+
+  @Prop()
+  grading_error?: string;
+
+  @Prop()
+  grading_started_at?: Date;
+
+  @Prop({ type: [Object], default: [] })
+  review_history?: Array<Record<string, any>>;
+
   @Prop({ required: true, index: true })
   user_id: string;
 
@@ -78,8 +108,8 @@ export class UserSkillSubmission {
   @Prop({ required: false })
   whisper_transcript?: string;
 
-  @Prop({ required: true, default: 0 })
-  ai_score: number;
+  @Prop({ default: null })
+  ai_score: number | null;
 
   @Prop({ type: SkillAiFeedback, required: false })
   ai_feedback?: SkillAiFeedback;
@@ -99,10 +129,10 @@ export class UserSkillSubmission {
   @Prop({ default: false, index: true })
   is_teacher_reviewed: boolean;
 
-  @Prop({ required: true, default: 0 })
-  final_score: number;
+  @Prop({ default: null })
+  final_score: number | null;
 
-  @Prop({ required: true, enum: SubmissionStatus, default: SubmissionStatus.AI_GRADED, index: true })
+  @Prop({ required: true, enum: SubmissionStatus, default: SubmissionStatus.PENDING, index: true })
   status: string;
 
   @Prop({ required: false })
@@ -118,4 +148,5 @@ export class UserSkillSubmission {
 export const UserSkillSubmissionSchema = SchemaFactory.createForClass(UserSkillSubmission);
 UserSkillSubmissionSchema.index({ user_id: 1, course_id: 1, skill: 1 });
 UserSkillSubmissionSchema.index({ course_id: 1, is_teacher_reviewed: 1 });
+UserSkillSubmissionSchema.index({ user_id: 1, session_id: 1, skill: 1 }, { unique: true, partialFilterExpression: { session_id: { $type: 'string' } } });
 UserSkillSubmissionSchema.plugin(softDeletePlugin);

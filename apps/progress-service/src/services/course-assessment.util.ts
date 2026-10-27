@@ -1,0 +1,170 @@
+import { BadRequestException } from '@nestjs/common';
+import { speakingProfile } from '@libs/common/src/utils/speaking-grading.util';
+import {
+  writingProfile,
+  WritingTask,
+} from '@libs/common/src/utils/writing-grading.util';
+
+export type CourseSkill = 'LISTENING' | 'READING' | 'SPEAKING' | 'WRITING';
+export interface CourseAssessmentSnapshot {
+  version: string;
+  required: CourseSkill[];
+  questions: Array<Record<string, any>>;
+  speaking: Record<string, any>;
+  writing: Record<string, any>;
+  passing_score: number;
+  minimum_scores: Partial<Record<CourseSkill, number>>;
+  weights: Partial<Record<CourseSkill, number>>;
+  duration_minutes: number;
+  order_index: number;
+  comparison_group?: string;
+  measurement_profile_id?: string;
+  measurement_profile?: any;
+  measurement_warning?: string;
+}
+
+/** Authoritative task data is resolved once and frozen for the whole attempt. */
+export function courseAssessmentSnapshot(
+  curriculum: Record<string, any>,
+  moduleId: string,
+  testType: string,
+): CourseAssessmentSnapshot {
+  const course = curriculum.course || curriculum;
+  const final = testType === 'final-test';
+  const module = (curriculum.curriculum || curriculum.modules || []).find(
+    (m: any) => String(m._id) === moduleId,
+  );
+  if (!final && !module)
+    throw new BadRequestException('Không tìm thấy chương học');
+  const source = final ? course : module;
+  const config = source.assessment_config || {};
+  const prefix = final ? 'final_test_' : '';
+  const speaking = {
+    exercise_type: 'OPINION_RESPONSE',
+    grading_standard: 'PRACTICAL',
+    cefr_level: 'B1',
+    ...config.speaking,
+    task_prompt: source[`${prefix}speaking_prompt`] || '',
+  };
+  const writing = {
+    exercise_type: 'EXPRESS_OPINION',
+    grading_standard: 'PRACTICAL',
+    writing_level: 'B1',
+    ...config.writing,
+    task_prompt: source[`${prefix}writing_prompt`] || '',
+  };
+  const four =
+    course.category === 'TOEIC_4_SKILLS' ||
+    (course.skills || []).includes('SPEAKING') ||
+    (course.skills || []).includes('WRITING') ||
+    !!speaking.task_prompt ||
+    !!writing.task_prompt;
+  const required: CourseSkill[] = four
+    ? ['LISTENING', 'READING', 'SPEAKING', 'WRITING']
+    : ['LISTENING', 'READING'];
+  const questions = (
+    source[
+      final
+        ? 'final_test_questions'
+        : testType === 'challenge'
+        ? 'challenge_questions'
+        : 'post_mini_questions'
+    ] || []
+  ).map((q: any) => ({
+    ...q,
+    skill_type:
+      q.skill_type ||
+      (/\.(mp3|wav|ogg|m4a|aac|webm)(\?.*)?$/i.test(q.media_url || '')
+        ? 'LISTENING'
+        : 'READING'),
+  }));
+  if (four) {
+    if (!speaking.task_prompt.trim() || !writing.task_prompt.trim())
+      throw new BadRequestException(
+        'Bài kiểm tra 4 kỹ năng thiếu đề Nói hoặc Viết. Vui lòng liên hệ giáo viên.',
+      );
+    speakingProfile(speaking.exercise_type, speaking.grading_standard);
+    writingProfile(writing as WritingTask);
+    for (const skill of ['LISTENING', 'READING'])
+      if (!questions.some((q: any) => q.skill_type === skill))
+        throw new BadRequestException(
+          `Bài kiểm tra thiếu câu hỏi được phân loại ${skill}. Vui lòng liên hệ giáo viên.`,
+        );
+  }
+  if (!questions.length)
+    throw new BadRequestException(
+      'Bài kiểm tra chưa có câu hỏi. Vui lòng liên hệ giáo viên.',
+    );
+  const passing = final
+    ? source.final_test_passing_score ?? 70
+    : testType === 'challenge'
+    ? source.challenge_passing_score ?? 80
+    : source.post_mini_passing_score ?? 60;
+  const weights = Object.fromEntries(
+    required.map((skill) => [skill, config.weights?.[skill] ?? 1]),
+  );
+  const minimum_scores = config.minimum_scores || {};
+  if (
+    !Number.isFinite(passing) ||
+    passing < 0 ||
+    passing > 100 ||
+    Object.values(weights).some((n: any) => !Number.isFinite(n) || n <= 0) ||
+    Object.values(minimum_scores).some(
+      (n: any) => !Number.isFinite(n) || n < 0 || n > 100,
+    )
+  )
+    throw new BadRequestException('Cấu hình điểm đạt không hợp lệ');
+  const duration =
+    config.duration_minutes ??
+    (final ? 60 : source.challenge_duration_minutes ?? 15);
+  if (!Number.isFinite(duration) || duration < 1 || duration > 240)
+    throw new BadRequestException('Thời gian kiểm tra không hợp lệ');
+  return {
+    comparison_group: typeof config.comparison_group === 'string' ? config.comparison_group.trim() : '',
+    measurement_profile_id: typeof config.measurement_profile_id === 'string' ? config.measurement_profile_id : undefined,
+    version: 'course-assessment-v2',
+    required,
+    questions,
+    speaking,
+    writing,
+    weights,
+    minimum_scores,
+    passing_score: passing,
+    duration_minutes: duration,
+    order_index: final ? 0 : Number(source.order_index || 1),
+  };
+}
+
+export function aggregateCourseScores(
+  snapshot: CourseAssessmentSnapshot,
+  scores: Partial<Record<CourseSkill, number>>,
+) {
+  const missing = snapshot.required.filter(
+    (skill) =>
+      typeof scores[skill] !== 'number' ||
+      !Number.isFinite(scores[skill]) ||
+      scores[skill] < 0 ||
+      scores[skill] > 100,
+  );
+  if (missing.length)
+    return { score: null, is_passed: null, missing_skills: missing };
+  const sum = snapshot.required.reduce(
+    (n, skill) => n + snapshot.weights[skill],
+    0,
+  );
+  const score = Math.round(
+    snapshot.required.reduce(
+      (n, skill) => n + scores[skill] * snapshot.weights[skill],
+      0,
+    ) / sum,
+  );
+  return {
+    score,
+    is_passed:
+      score >= snapshot.passing_score &&
+      snapshot.required.every(
+        (skill) => scores[skill] >= (snapshot.minimum_scores?.[skill] ?? 0),
+      ),
+    missing_skills: [],
+  };
+}

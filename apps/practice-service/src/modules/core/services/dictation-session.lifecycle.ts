@@ -423,7 +423,7 @@ export async function finishDictationPractice(
       );
       effects = { attempt, source };
     });
-  } catch (error) {
+  } catch (error: any) {
     if (
       error?.code === 20 ||
       /Transaction numbers are only allowed/.test(error?.message || '')
@@ -448,7 +448,7 @@ export async function finishDictationPractice(
         overall_score: result.score_percent,
         duration_seconds: result.total_time_seconds,
       });
-    } catch (error) {
+    } catch (error: any) {
       deps.logger.warn('Failed to send outbox event', error);
     }
     try {
@@ -460,7 +460,7 @@ export async function finishDictationPractice(
         cefrLevel: effects.attempt.cefr_level,
         part: 'DICTATION',
       });
-    } catch (error) {
+    } catch (error: any) {
       deps.logger.warn('Failed to update profile', error);
     }
   }
@@ -646,7 +646,7 @@ export async function dictationPracticeAction(
         session: transaction,
       });
     });
-  } catch (error) {
+  } catch (error: any) {
     if (
       error?.code === 20 ||
       /Transaction numbers are only allowed/.test(error?.message || '')

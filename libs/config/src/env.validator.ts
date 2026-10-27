@@ -101,6 +101,7 @@ export const COURSE_SERVICE_ENV: ServiceEnvConfig = {
 export const PRACTICE_SERVICE_ENV: ServiceEnvConfig = {
   serviceName: 'practice-service',
   variables: [
+    { name: 'JWT_ACCESS_SECRET', required: true, description: 'JWT access token verification secret' },
     { name: 'PRACTICE_SERVICE_PORT', required: true, description: 'Service port' },
     { name: 'PRACTICE_SERVICE_HOST', required: true, description: 'Service host' },
     { name: 'MONGODB_URI_PRACTICE', required: true, description: 'MongoDB connection URI' },
@@ -127,6 +128,7 @@ export const EXAM_SERVICE_ENV: ServiceEnvConfig = {
 export const PROGRESS_SERVICE_ENV: ServiceEnvConfig = {
   serviceName: 'progress-service',
   variables: [
+    { name: 'JWT_ACCESS_SECRET', required: true, description: 'JWT access token verification secret' },
     { name: 'COURSE_SERVICE_HOST', required: true, description: 'Course service host' },
     { name: 'COURSE_SERVICE_PORT', required: true, description: 'Course service port' },
     { name: 'USER_SERVICE_HOST', required: true, description: 'User service host' },

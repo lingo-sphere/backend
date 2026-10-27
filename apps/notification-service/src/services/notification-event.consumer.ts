@@ -34,6 +34,10 @@ export interface NotificationEventData {
   reading_scaled_score?: number;
   exam_title?: string;
   teacher_feedback?: string;
+  skill?: string;
+  submission_id?: string;
+  feedback?: string;
+  action_url?: string;
   streak_days?: number;
   is_new_record?: boolean;
   streak_freezes_left?: number;
@@ -87,6 +91,18 @@ export class NotificationEventConsumer implements OnModuleInit {
 
       try {
         switch (data.event) {
+          case 'PRACTICE_REVIEW_RESOLVED':
+            if (data.user_id) await this.inAppNotificationService.createNotification({
+              recipient_id: data.user_id,
+              notification_type: 'PRACTICE_REVIEW_RESOLVED',
+              notification_category: NotificationCategory.PRACTICE,
+              title: `Bài luyện tập ${data.skill || ''} đã được kiểm tra`,
+              content: `Giáo viên đã đánh giá lại bài của bạn. ${data.feedback || ''}`,
+              source_service: 'PRACTICE', source_id: data.submission_id,
+              action_type: 'NAVIGATE', action_url: data.action_url, priority: 'HIGH',
+              data: { skill: data.skill, submission_id: data.submission_id, score: data.score },
+            });
+            break;
           case 'WELCOME_EMAIL':
             await this.handleWelcomeEmail(data);
             break;

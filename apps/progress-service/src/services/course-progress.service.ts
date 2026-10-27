@@ -1,3 +1,4 @@
+import { CourseMeasurementService } from './course-measurement.service';
 // Service quản lý tiến độ học tập khóa học, baseline, biểu đồ tăng trưởng và bài học.
 
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
@@ -38,6 +39,7 @@ export class CourseProgressService {
     @InjectModel(UserSkillSubmission.name) private readonly skillSubmissionModel: UserSkillSubmissionModel,
     private readonly outboxService: OutboxService,
     private readonly discoveryClientService: DiscoveryClientService,
+    private readonly measurements: CourseMeasurementService,
   ) {}
 
   async resolveCourseIdForUser(_userId: string, courseId: string): Promise<string> {
@@ -138,29 +140,38 @@ export class CourseProgressService {
       throw new NotFoundException('Học viên chưa ghi danh khóa học này');
     }
 
-    progress.baseline_source = baseline_source;
-    progress.baseline_score = baseline_score;
-    progress.baseline_skills = baseline_skills ? baseline_skills : {};
-    progress.is_baseline_established = true;
-
-    const existingChart = progress.growth_chart_data;
-    const filteredChart = existingChart.filter(p => p.stage !== 'Baseline');
-    progress.growth_chart_data = [
-      { stage: 'Baseline', score: baseline_score, timestamp: new Date() },
-      ...filteredChart,
-    ];
-
-    await progress.save();
-    this.logger.log(`Đã thiết lập Baseline cho User [${userId}], Course [${courseId}]: ${baseline_score} điểm (${baseline_source})`);
-
-    return {
-      message: 'Thiết lập mốc năng lực ban đầu thành công',
-      baseline: {
-        score: baseline_score,
-        source: baseline_source,
-        skills: baseline_skills,
-      },
-    };
+    if (progress.is_baseline_established || progress.completed_lessons_count > 0 || await this.measurements.hasAssessments(userId, targetCourseId))
+      throw new BadRequestException('Mốc đầu vào chỉ được ghi một lần trước khi bắt đầu học hoặc làm bài đánh giá');
+    let score: number;
+    let evidence: Record<string, any>;
+    if (baseline_source === BaselineSource.SELF_DECLARED) {
+      if (!Number.isInteger(baseline_score) || baseline_score < 10 || baseline_score > 990) throw new BadRequestException('Điểm TOEIC L&R tự khai cần trong thang 10–990');
+      score = baseline_score;
+      evidence = { kind: 'SELF_REPORTED', scale: 'TOEIC_LR_990', score, recorded_at: new Date(), verified: false };
+    } else if (baseline_source === BaselineSource.PRE_TEST_2K && dto.attempt_id) {
+      const data: any = await this.discoveryClientService.callService('exam-service', `/exams/attempts/${dto.attempt_id}/result/${encodeURIComponent(userId)}`, { timeout: 8000 });
+      const attempt = data?.attempt;
+      const parts = data?.part_analysis || [];
+      const counts = (min: number, max: number) => parts.filter((part: any) => part.part_number >= min && part.part_number <= max).reduce((sum: number, part: any) => sum + part.total_questions, 0);
+      if (!attempt || attempt.user_id !== userId || attempt.status !== 'SUBMITTED' || attempt.attempt_type !== 'FULL_TEST' || attempt.total_questions !== 200 || counts(1, 4) !== 100 || counts(5, 7) !== 100)
+        throw new BadRequestException('Cần bài TOEIC L&R đầy đủ 200 câu đã nộp của chính bạn; bài luyện ngắn không dùng làm mốc TOEIC');
+      const submitted = new Date(attempt.submitted_at).getTime(), enrolled = new Date(progress.enrolled_at).getTime();
+      if (!Number.isFinite(submitted) || submitted > Date.now() || submitted < enrolled - 90 * 86400000) throw new BadRequestException('Mốc đầu vào cần được đo trong 90 ngày trước khi ghi danh hoặc trước khi bắt đầu học');
+      const listening = attempt.listening_scaled_score, reading = attempt.reading_scaled_score;
+      if (![listening, reading].every(value => Number.isFinite(value) && value >= 5 && value <= 495) || attempt.total_scaled_score !== listening + reading)
+        throw new BadRequestException('Kết quả thi thử chưa có thang điểm nhất quán');
+      score = listening + reading;
+      evidence = { kind: 'EXAM_ATTEMPT', scale: 'TOEIC_LR_990', score, attempt_id: String(attempt._id),
+        skills: { LISTENING: listening, READING: reading }, measured_at: attempt.submitted_at,
+        recorded_at: new Date(), method: `APP_MOCK_LR:${attempt.scoring_version || 'legacy'}`, verified: true };
+    } else throw new BadRequestException('Mốc đầu vào cần bài thi thử có ID hợp lệ hoặc điểm tự khai có nhãn. Bài cuối chương do hệ thống ghi nhận riêng');
+    // Atomic once-only assignment prevents two different baseline requests racing each other.
+    const saved = await this.courseProgressModel.findOneAndUpdate({ _id: progress._id, is_baseline_established: false }, { $set: {
+      baseline_source, baseline_score: score, baseline_skills: evidence.skills || {}, baseline_evidence: evidence,
+      is_baseline_established: true, total_score_growth: null, total_growth_percentage: null,
+    } }, { new: true });
+    if (!saved) throw new BadRequestException('Mốc đầu vào đã được ghi nhận');
+    return { message: 'Đã lưu mốc đầu vào cùng nguồn và thang điểm', baseline: evidence };
   }
 
   async getCourseProgress(userId: string, courseId: string) {
@@ -211,16 +222,19 @@ export class CourseProgressService {
         courseProgress.completed_lessons_count = actualCompleted;
       }
       const totalL = courseProgress.total_lessons_count > 0 ? courseProgress.total_lessons_count : 1;
-      courseProgress.progress_percentage = Math.min(100, Math.round((actualCompleted / totalL) * 100));
-      if (actualCompleted >= courseProgress.total_lessons_count && courseProgress.total_lessons_count > 0) {
-        courseProgress.status = ProgressStatus.COMPLETED;
-        courseProgress.completed_at = courseProgress.completed_at || new Date();
+      const finalRecords = courseProgress.final_test_attempts || [];
+      const passedFinal = finalRecords.some(attempt => attempt.is_passed);
+      courseProgress.progress_percentage = passedFinal ? 100 : Math.min(99, Math.round((actualCompleted / totalL) * 100));
+      if (finalRecords.length) {
+        courseProgress.status = passedFinal ? ProgressStatus.COMPLETED : ProgressStatus.IN_PROGRESS;
+        courseProgress.completed_at = passedFinal ? courseProgress.completed_at || new Date() : null;
       }
       await courseProgress.save();
     }
 
+    const measurementReport = courseProgress ? await this.measurements.report(courseProgress) : null;
     return {
-      course_progress: courseProgress,
+      course_progress: courseProgress ? { ...courseProgress.toObject(), total_score_growth: null, total_growth_percentage: null, measurement_report: measurementReport, measurement_summary: { internal_delta: measurementReport.internal.delta, comparable: measurementReport.internal.comparable, baseline_internal: measurementReport.internal.baseline?.score ?? null, latest_internal: measurementReport.internal.latest?.score ?? null } } : null,
       modules_progress: moduleProgresses,
       completed_lesson_ids: lessonRecords.map((r) => r.lesson_id),
     };
@@ -233,15 +247,10 @@ export class CourseProgressService {
       throw new NotFoundException('Không tìm thấy tiến độ của khóa học này');
     }
 
-    return {
-      course_id: targetCourseId,
-      baseline_source: progress.baseline_source,
-      baseline_score: progress.baseline_score,
-      is_baseline_established: progress.is_baseline_established,
-      total_score_growth: progress.total_score_growth,
-      total_growth_percentage: progress.total_growth_percentage,
-      growth_chart_data: progress.growth_chart_data,
-    };
+    return { course_id: targetCourseId, measurement_report: await this.measurements.report(progress),
+      baseline_source: progress.baseline_source, baseline_score: progress.baseline_score,
+      baseline_evidence: progress.baseline_evidence, is_baseline_established: progress.is_baseline_established,
+      total_score_growth: null, total_growth_percentage: null, growth_chart_data: [] };
   }
 
   async completeLesson(userId: string, dto: CompleteLessonDto) {
@@ -448,6 +457,8 @@ export class CourseProgressService {
       this.lessonRecordModel.find(courseFilter).exec().catch(() => []),
     ]);
 
+    const measurementSummaries = await this.measurements.summaries(courseProgresses);
+
     const userIdsSet = new Set<string>([
       ...courseProgresses.map((c) => c.user_id),
       ...moduleProgresses.map((m) => m.user_id),
@@ -576,8 +587,11 @@ export class CourseProgressService {
           total_lessons: totalLessonsCount,
           baseline_score: cp?.baseline_score || 0,
           baseline_source: cp?.baseline_source || 'NONE',
-          final_test_score: cp?.final_test_score,
-          total_score_growth: cp?.total_score_growth,
+          final_test_score: cp?.final_test_attempt_id ? cp.final_test_score : undefined,
+          final_test_passed: (cp?.final_test_attempts || []).some(attempt => attempt.is_passed),
+          total_score_growth: measurementSummaries.get(`${cp?.course_id}:${uid}`)?.internal_delta ?? null,
+          measurement_summary: measurementSummaries.get(`${cp?.course_id}:${uid}`) || null,
+          baseline_scale: cp?.baseline_evidence?.scale || 'LEGACY_UNKNOWN',
           modules_progress: userMods.map((m) => {
             const modInfo = realCurriculumModules.find(
               (cm) => cm._id?.toString() === m.module_id || cm.order_index === m.order_index

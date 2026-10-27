@@ -3,10 +3,14 @@
  * @description DTO xác thực dữ liệu khi cập nhật thông tin khóa học
  */
 
-import { IsArray, IsEnum, IsInt, IsOptional, IsString } from 'class-validator';
+import { IsObject, IsArray, IsEnum, IsInt, IsOptional, IsString } from 'class-validator';
 import { CourseCategory, SkillType } from '@apps/course-service/src/schemas/course.schema';
 
 export class UpdateCourseDto {
+  @IsOptional()
+  @IsObject()
+  assessment_config?: Record<string, any>;
+
   @IsString({ message: 'Tên khóa học phải là chuỗi ký tự' })
   @IsOptional()
   title?: string;
