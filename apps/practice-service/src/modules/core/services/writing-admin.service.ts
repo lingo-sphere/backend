@@ -1,3 +1,4 @@
+// Service quản lý bài luyện viết dành cho admin.
 import { writingProfile } from '@libs/common/src/utils/writing-grading.util';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -59,6 +60,9 @@ export class WritingAdminService {
     const sum = Object.values(dto.rubric).reduce((total, value) => total + value, 0);
     if (sum !== 0 && Math.abs(sum - 100) > 0.0001) throw new BadRequestException('Tổng trọng số rubric phải bằng 100 hoặc toàn bộ bằng 0');
     if (dto.prompt_image_id) await this.media(dto.prompt_image_id, 'IMAGE');
+    if (dto.exercise_type === 'DESCRIBE_PICTURE' && !dto.image_description?.trim()) {
+      dto.image_description = (dto.reference_answer || dto.prompt_text || dto.description || dto.title || '').trim();
+    }
     if (dto.status === 'PUBLISHED') {
       if (dto.exercise_type === 'DESCRIBE_PICTURE' && !dto.image_description.trim()) throw new BadRequestException('Cần mô tả dữ kiện ảnh đã kiểm tra để chấm nội dung chính xác');
       if (profile.standard === 'TOEIC' && dto.exercise_type === 'DESCRIBE_PICTURE' && dto.keywords.length !== 2) throw new BadRequestException('Bài TOEIC theo ảnh cần đúng hai từ/cụm từ bắt buộc');

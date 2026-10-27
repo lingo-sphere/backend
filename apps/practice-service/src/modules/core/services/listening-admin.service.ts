@@ -1,3 +1,4 @@
+// Service quản lý bài luyện nghe TOEIC và chính tả dành cho admin.
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
@@ -130,6 +131,16 @@ export class ListeningAdminService {
       if (!(type === 'part3' ? Object.values(Part3QuestionType) : Object.values(Part4QuestionType)).includes(question.question_type as never)) throw new BadRequestException('Loại câu hỏi không phù hợp với Part');
       return { ...question, options: question.options.map(option => ({ ...option, audio_url: sanitizeMedia(option.audio_url || ''), is_correct: option.key === question.correct_answer })) };
     });
+    if (!dto.duration_seconds && dto.audio_duration_seconds) {
+      dto.duration_seconds = dto.audio_duration_seconds;
+    }
+    if (!dto.transcript?.trim()) {
+      if (dto.options?.length && dto.options.some(option => option.text?.trim())) {
+        dto.transcript = dto.options.filter(option => option.text?.trim()).map(option => `(${option.key}) ${option.text.trim()}`).join('\n');
+      } else if (dto.segments?.length && dto.segments.some(segment => segment.text?.trim())) {
+        dto.transcript = dto.segments.map(segment => segment.text?.trim()).filter(Boolean).join('\n');
+      }
+    }
     const published = dto.status === 'PUBLISHED';
     if (published) {
       if (!dto.audio_url && !(type === 'part1' ? dto.media_id : type === 'dictation' ? dto.audio_media_id : '')) throw new BadRequestException('Cần audio trước khi xuất bản');
