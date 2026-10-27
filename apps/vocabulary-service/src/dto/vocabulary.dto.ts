@@ -67,21 +67,104 @@ export class VocabularyMeaningDto {
   ex?: VocabularyExampleDto[];
 }
 
-// Main DTOs
 export class CreateVocabularyDto {
-  w: string;   // word (required)
-  wl?: string; // word_lowercase (auto-generated)
-  s?: string;   // slug (auto-generated)
-  t?: string;   // lexical_type
-  p?: string;   // pronunciation
-  l?: string;   // cefr_level
-  r?: boolean;  // is_root_word
-  v?: boolean;  // is_verified
-  a?: boolean;  // is_active
-  src?: string; // source
-  us?: string;  // audio_us_path (relative)
-  uk?: string;  // audio_uk_path (relative)
-  m?: VocabularyMeaningDto[]; // meanings
+  @IsOptional()
+  @IsString()
+  w?: string;
+
+  @IsOptional()
+  @IsString()
+  word?: string;
+
+  @IsOptional()
+  @IsString()
+  wl?: string;
+
+  @IsOptional()
+  @IsString()
+  s?: string;
+
+  @IsOptional()
+  @IsString()
+  t?: string;
+
+  @IsOptional()
+  @IsString()
+  lexical_type?: string;
+
+  @IsOptional()
+  @IsString()
+  p?: string;
+
+  @IsOptional()
+  @IsString()
+  pronunciation?: string;
+
+  @IsOptional()
+  @IsString()
+  l?: string;
+
+  @IsOptional()
+  @IsString()
+  cefr_level?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  r?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  is_root_word?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  v?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  is_verified?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  a?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  is_active?: boolean;
+
+  @IsOptional()
+  @IsString()
+  src?: string;
+
+  @IsOptional()
+  @IsString()
+  source?: string;
+
+  @IsOptional()
+  @IsString()
+  us?: string;
+
+  @IsOptional()
+  @IsString()
+  audio_url_us?: string;
+
+  @IsOptional()
+  @IsString()
+  uk?: string;
+
+  @IsOptional()
+  @IsString()
+  audio_url_uk?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => VocabularyMeaningDto)
+  m?: VocabularyMeaningDto[];
+
+  @IsOptional()
+  @IsArray()
+  meanings?: any[];
 
   @IsOptional()
   @IsArray()
@@ -265,19 +348,82 @@ export class UpdateExampleDto {
   difficulty_level?: string;
 }
 
-// Query DTOs
 export class SearchVocabularyDto {
+  @IsOptional()
+  @IsString()
   q?: string;
-  l?: string;  // cefr_level
-  t?: string;  // lexical_type
-  p?: string;  // part_of_speech
+
+  @IsOptional()
+  @IsString()
+  search?: string;
+
+  @IsOptional()
+  @IsString()
+  l?: string;
+
+  @IsOptional()
+  @IsString()
+  cefr_level?: string;
+
+  @IsOptional()
+  @IsString()
+  t?: string;
+
+  @IsOptional()
+  @IsString()
+  lexical_type?: string;
+
+  @IsOptional()
+  @IsString()
+  p?: string;
+
+  @IsOptional()
+  @IsString()
+  part_of_speech?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
   page?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
   limit?: number;
+
+  @IsOptional()
+  @IsString()
+  sort_by?: string;
+
+  @IsOptional()
+  @IsString()
+  sort_order?: 'asc' | 'desc';
+
+  @IsOptional()
+  @IsString()
+  view?: 'full' | 'summary' | 'minimal';
+
+  @IsOptional()
+  @IsString()
+  cursor?: string;
 }
 
 export class GetByLevelDto {
-  l: string;  // cefr_level
+  @IsString()
+  l: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
   page?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
   limit?: number;
 }
 
