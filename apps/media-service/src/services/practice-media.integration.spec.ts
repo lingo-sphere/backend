@@ -76,6 +76,12 @@ describe('Practice media: key boundaries, shared library and reference reuse', (
     await storage.confirmMedia([(await model.collection.findOne({ _id: deleted.insertedId })).storage_key], 'exercise-B');
     expect((await model.collection.findOne({ _id: deleted.insertedId })).status).toBe('TEMP');
   });
+  it('confirms course assets when the stored key is supplied as a gateway URL', async () => {
+    const file = await model.create(row({ storage_key: 'courses/test/part1_airport.jpg', file_path: 'courses/test/part1_airport.jpg', status: 'TEMP' }));
+    const result = await storage.confirmMedia(['http://localhost:8080/api/media/stream/courses/test/part1_airport.jpg'], 'course-A');
+    expect(result.modifiedCount).toBe(1);
+    expect(await model.collection.findOne({ _id: file._id })).toMatchObject({ status: 'CONFIRMED', content_id: 'course-A' });
+  });
   it('temporary cleanup deletes only known temporary uploads and preserves confirmed shared assets', async () => {
     const confirmed = await model.create(row()); const pending = await model.create(row({ status: 'TEMP' }));
     const send = jest.spyOn((storage as any).s3Client, 'send').mockResolvedValue({});

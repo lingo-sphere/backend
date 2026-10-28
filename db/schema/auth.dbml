@@ -1,18 +1,61 @@
+// LINGOSPHERE - AUTH SERVICE
+// Phục vụ: Quản lý tài khoản người dùng, xác thực đăng nhập (Local, Google OAuth, Facebook),
+//          quản lý phiên JWT (Refresh Token), phân quyền dựa trên vai trò (RBAC - Roles & Permissions),
+//          và ghi nhật ký kiểm toán bảo mật (Audit Logs).
+
 Project Auth_Service_DB {
   database_type: 'MongoDB'
+  Note: 'Database xác thực, phân quyền RBAC và ghi vết bảo mật tài khoản người dùng'
 }
 
+// ============================================================
+// ENUMS
+// ============================================================
+
+Enum auth_provider {
+  LOCAL
+  GOOGLE
+  FACEBOOK
+}
+
+Enum user_role_legacy {
+  STUDENT
+  INSTRUCTOR
+  ADMIN
+}
+
+Enum account_status {
+  ACTIVE
+  BLOCKED
+}
+
+Enum auth_audit_action {
+  REGISTER
+  LOGIN_SUCCESS
+  LOGIN_FAILED
+  PASSWORD_CHANGE
+  FORGOT_PASSWORD_REQUEST
+  PASSWORD_RESET_SUCCESS
+  LOGOUT
+}
+
+// ============================================================
+// COLLECTIONS / TABLES
+// ============================================================
+
 Table auth_accounts {
-  id varchar [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, unique, note: 'ID liên kết User Service']
-  email varchar [not null]
-  password_hash varchar
-  provider varchar [not null, default: 'LOCAL', note: 'LOCAL, GOOGLE, FACEBOOK']
-  provider_id varchar
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, unique, note: 'ID liên kết User Profile trong User Service']
+  email varchar [not null, note: 'Email tài khoản, lowercase']
+  full_name varchar [note: 'Họ và tên người dùng']
+  password_hash varchar [note: 'Mật khẩu đã băm (Bcrypt)']
+  provider auth_provider [not null, default: 'LOCAL', note: 'Nhà cung cấp xác thực']
+  provider_id varchar [note: 'ID định danh từ OAuth provider (Google sub, FB id)']
   role varchar [not null, default: 'STUDENT', note: 'STUDENT, INSTRUCTOR, ADMIN']
-  status varchar [not null, default: 'ACTIVE', note: 'ACTIVE, BLOCKED']
+  role_id varchar [note: 'ID vai trò liên kết từ bảng roles, ref: > roles._id']
+  status account_status [not null, default: 'ACTIVE']
   is_two_factor_enabled boolean [default: false]
-  two_factor_secret varchar
+  two_factor_secret varchar [note: 'Khóa bí mật 2FA TOTP']
   last_login_at timestamp
   last_login_ip varchar
   created_at timestamp [default: `now()`]
@@ -20,19 +63,56 @@ Table auth_accounts {
 
   Indexes {
     (email, provider) [unique]
-    user_id
+    user_id [unique]
+    role
+    role_id
     provider_id
   }
 }
 
+Table roles {
+  _id objectId [pk, note: 'BSON ObjectId']
+  name varchar [not null, unique, note: 'Tên vai trò (ADMIN, STUDENT, INSTRUCTOR, CONTENT_CREATOR...)']
+  description text [note: 'Mô tả vai trò']
+  is_active boolean [default: true, note: 'Trạng thái hoạt động của vai trò']
+  permissions "objectId[]" [note: 'Danh sách ID quyền hạn thuộc vai trò, ref: permissions._id']
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    name [unique]
+    is_active
+  }
+}
+
+Table permissions {
+  _id objectId [pk, note: 'BSON ObjectId']
+  name varchar [not null, note: 'Tên quyền hạn (vd: Tạo khóa học, Xóa người dùng)']
+  api_path varchar [not null, note: 'Đường dẫn endpoint API']
+  method varchar [not null, note: 'Phương thức HTTP: GET, POST, PUT, DELETE, PATCH']
+  module varchar [not null, note: 'Tên module nghiệp vụ: COURSES, EXAMS, USERS, PRACTICE...']
+  description text [note: 'Mô tả chi tiết quyền hạn']
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    (api_path, method) [unique]
+    module
+  }
+}
+
 Table auth_refresh_tokens {
-  id varchar [pk, note: 'BSON ObjectId']
-  account_id varchar [not null, ref: > auth_accounts.id]
-  token_hash varchar [not null]
-  device_info varchar
-  ip_address varchar
-  is_revoked boolean [default: false]
-  expires_at timestamp [not null]
+  _id objectId [pk, note: 'BSON ObjectId']
+  account_id objectId [not null, ref: > auth_accounts._id, note: 'ID tài khoản sở hữu token']
+  token_hash varchar [not null, note: 'Chuỗi refresh token hoặc hash bảo mật']
+  device_info varchar [note: 'Thông tin thiết bị, user-agent']
+  ip_address varchar [note: 'Địa chỉ IP cấp phát token']
+  is_revoked boolean [default: false, note: 'Token đã bị thu hồi chưa']
+  expires_at timestamp [not null, note: 'Thời điểm token hết hạn']
   created_at timestamp [default: `now()`]
 
   Indexes {
@@ -43,11 +123,11 @@ Table auth_refresh_tokens {
 }
 
 Table auth_audit_logs {
-  id varchar [pk, note: 'BSON ObjectId']
-  account_id varchar [not null, ref: > auth_accounts.id]
-  action varchar [not null, note: 'LOGIN_SUCCESS, LOGIN_FAILED, PASSWORD_CHANGE']
-  ip_address varchar
-  user_agent varchar
+  _id objectId [pk, note: 'BSON ObjectId']
+  account_id objectId [not null, ref: > auth_accounts._id, note: 'ID tài khoản liên quan']
+  action auth_audit_action [not null, note: 'Hành động đăng nhập/đăng xuất/đổi mật khẩu']
+  ip_address varchar [note: 'IP thực hiện hành động']
+  user_agent varchar [note: 'Trình duyệt/thiết bị']
   created_at timestamp [default: `now()`]
 
   Indexes {
@@ -55,3 +135,11 @@ Table auth_audit_logs {
     created_at
   }
 }
+
+// ============================================================
+// RELATIONSHIPS & REFS
+// ============================================================
+
+Ref: roles._id < auth_accounts.role_id
+Ref: auth_accounts._id < auth_refresh_tokens.account_id
+Ref: auth_accounts._id < auth_audit_logs.account_id

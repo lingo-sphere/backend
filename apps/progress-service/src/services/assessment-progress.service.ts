@@ -33,6 +33,20 @@ export class AssessmentProgressService {
     private readonly measurements: CourseMeasurementService,
   ) {}
 
+  async getCourseTestSessions(courseId: string) {
+    return this.sessionModel.find({ course_id: courseId })
+      .select('-raw_questions -interim_answers -assessment_snapshot -result')
+      .sort({ started_at: -1 }).lean().exec();
+  }
+
+  async getCourseTestSession(courseId: string, sessionId: string) {
+    if (!/^[a-f\d]{24}$/i.test(sessionId)) throw new NotFoundException('Không tìm thấy phiên kiểm tra khóa học.');
+    const session = await this.sessionModel.findOne({ _id: sessionId, course_id: courseId })
+      .select('-assessment_snapshot').lean().exec();
+    if (!session) throw new NotFoundException('Không tìm thấy phiên kiểm tra khóa học.');
+    return session;
+  }
+
   private async ensureUserEnrolled(userId: string, courseId: string) {
     if (!userId || userId === 'guest_user') {
       throw new ForbiddenException('Vui lòng đăng nhập để thực hiện bài thi.');

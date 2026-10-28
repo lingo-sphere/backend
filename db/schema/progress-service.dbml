@@ -1,9 +1,37 @@
 // LINGOSPHERE - PROGRESS SERVICE
 // Phục vụ: Theo dõi tiến độ học tập, ghi danh khóa học, quản lý Baseline, Challenge Test vượt chương,
-//          Post-mini Test so sánh cuốn chiếu từng giai đoạn, Final Test và vẽ biểu đồ phát triển năng lực toàn diện.
+//          Post-mini Test so sánh cuốn chiếu từng giai đoạn, Final Test, đo lường năng lực chuẩn hóa
+//          và phiên làm bài thi khóa học (Course Test Sessions).
 
 Project Progress_Service_DB {
   database_type: 'MongoDB'
+  Note: 'Database quản lý tiến độ học tập, bài thi định kỳ trong khóa học và đo lường năng lực học viên'
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+Enum progress_status {
+  IN_PROGRESS
+  COMPLETED
+  ARCHIVED
+}
+
+Enum baseline_source {
+  PRE_TEST_4K
+  PRE_TEST_2K
+  SELF_DECLARED
+  POST_MINI_CH1
+  NONE
+}
+
+Enum course_session_status {
+  IN_PROGRESS
+  SUBMITTED
+  EXPIRED
+  AWAITING_GRADING
+  FINALIZING
 }
 
 // ============================================================
@@ -11,42 +39,43 @@ Project Progress_Service_DB {
 // ============================================================
 
 Table user_course_progress {
-  id varchar [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ID người dùng từ User Service']
-  course_id varchar [not null, note: 'ID khóa học từ Course Service']
-  enrolled_at timestamp [default: `now()`]
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, note: 'ID người dùng từ User Service, ref: > user_profiles.user_id']
+  course_id varchar [not null, note: 'ID khóa học từ Course Service, ref: > courses._id']
+  enrolled_at timestamp [default: `now()`, note: 'Thời điểm ghi danh vào khóa học']
 
-  // Baseline Assessment (Mốc ban đầu)
-  baseline_source varchar [default: 'NONE', note: 'PRE_TEST_4K, PRE_TEST_2K, SELF_DECLARED, POST_MINI_CH1, NONE']
-  baseline_score int [default: 0]
+  // Baseline Assessment (Mốc đánh giá ban đầu)
+  baseline_source baseline_source [not null, default: 'NONE', note: 'Nguồn điểm đầu vào']
+  baseline_score int [default: 0, note: 'Điểm tổng khởi điểm']
   baseline_skills json [note: '{ listening: 400, reading: 450, speaking: 380, writing: 420 }']
-  is_baseline_established boolean [default: false]
+  baseline_evidence json [note: 'Bằng chứng/dữ liệu chi tiết xác thực baseline']
+  is_baseline_established boolean [default: false, note: 'Đã xác lập điểm nền tảng ban đầu chưa']
 
   // Course Level Stats
   completed_lessons_count int [default: 0]
   total_lessons_count int [not null]
   completed_modules_count int [default: 0]
   total_modules_count int [default: 0]
-  progress_percentage int [default: 0]
-  status varchar [default: 'IN_PROGRESS', note: 'IN_PROGRESS, COMPLETED, ARCHIVED']
+  progress_percentage int [default: 0, note: 'Tỷ lệ % hoàn thành toàn bộ khóa học']
+  status progress_status [not null, default: 'IN_PROGRESS']
 
   // Final Test
-  final_test_attempt_id varchar
+  final_test_attempt_id varchar [note: 'ID phiên kiểm tra cuối khóa']
   final_test_score int [default: 0]
-  final_test_attempts json [note: 'Array of { attempt_id, score, correct_count, total_questions, is_passed, submitted_at }']
+  final_test_attempts json [note: 'Array of { attempt_id, score, correct_count, total_questions, is_passed, submitted_at, answers, graded_questions, skill_scores, grading_version }']
 
-  // Growth Tracking
-  total_score_growth int [default: 0]
-  total_growth_percentage decimal [default: 0]
+  // Growth Tracking (Biểu đồ tăng trưởng năng lực)
+  total_score_growth int [default: 0, note: 'Điểm số gia tăng so với ban đầu']
+  total_growth_percentage float [default: 0, note: '% tăng trưởng']
   growth_chart_data json [note: 'Array of { stage, score, timestamp }']
 
-  // Study Schedule
-  study_schedule json [note: '{ is_reminder_enabled, reminder_time, reminder_days, study_duration_minutes, is_email_notification_enabled }']
+  // Study Schedule & Reminder
+  study_schedule json [note: '{ is_reminder_enabled, reminder_time, reminder_days, study_duration_minutes, is_email_notification_enabled, last_step1_sent_date, last_step2_sent_date }']
 
-  // Chapter Lock State (for sequential progression)
-  chapter_lock json [note: '{ violation_count, is_locked, current_chapter_order, locked_chapter_order, retest_passing_score }']
+  // Chapter Lock State (Khóa chương / học tuần tự)
+  chapter_lock json [note: '{ violation_count, is_locked, current_chapter_order, locked_chapter_order, locked_module_id, retest_required_module_id, retest_module_id, retest_passing_score, locked_at, unlocked_at, reason }']
 
-  // Video Tracking
+  // Activity Tracking
   last_video_watched_at timestamp
   last_accessed_at timestamp [default: `now()`]
   completed_at timestamp
@@ -60,11 +89,12 @@ Table user_course_progress {
     user_id
     course_id
     status
+    baseline_source
   }
 }
 
 Table user_module_progress {
-  id varchar [pk, note: 'BSON ObjectId']
+  _id objectId [pk, note: 'BSON ObjectId']
   user_id varchar [not null]
   course_id varchar [not null]
   module_id varchar [not null]
@@ -106,7 +136,7 @@ Table user_module_progress {
 }
 
 Table user_lesson_records {
-  id varchar [pk, note: 'BSON ObjectId']
+  _id objectId [pk, note: 'BSON ObjectId']
   user_id varchar [not null]
   course_id varchar [not null]
   lesson_id varchar [not null]
@@ -126,47 +156,74 @@ Table user_lesson_records {
 }
 
 // ============================================================
-// ROADMAP PROGRESS (NEW)
-// Theo dõi tiến độ theo Lộ trình học tập
+// COURSE TEST SESSIONS (NEW)
+// Quản lý phiên làm bài thi kiểm tra trong khóa học (Challenge, Post-mini, Final Test)
 // ============================================================
 
-Table user_roadmap_progress {
-  id varchar [pk, note: 'BSON ObjectId']
-  user_id varchar [not null]
-  roadmap_id varchar [not null]
-  roadmap_title varchar
-  status varchar [default: 'IN_PROGRESS', note: 'IN_PROGRESS, COMPLETED']
-  current_stage_order int [default: 1]
-
-  // Scores
-  baseline_score json [note: 'Điểm từ Placement Test: { toeic_score, ... }']
-  current_estimated_score json [note: 'Điểm hiện tại ước tính']
-
-  // Stage Milestones
-  stage_milestones json [note: 'Array of { stage_order, course_id, pre_stage_score, checkpoint_score, score_growth, skills_improvement, is_completed, completed_at }']
-
-  // Growth Chart
-  growth_chart_data json [note: 'Array of { label, score, date, is_target }']
-
-  enrolled_at timestamp [default: `now()`]
-  last_activity_at timestamp [default: `now()`]
+Table course_test_sessions {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, note: 'ID người làm bài']
+  course_id varchar [not null, note: 'ID khóa học']
+  module_id varchar [default: '', note: 'ID module (nếu là Challenge/Post-mini)']
+  test_type varchar [not null, default: 'challenge', note: 'challenge, post_mini, final']
+  started_at timestamp [default: `now()`]
+  expires_at timestamp [not null, note: 'Thời hạn hoàn thành bài thi']
+  duration_minutes int [default: 15, note: 'Thời lượng làm bài']
+  passing_score int [default: 80, note: 'Điểm sàn qua bài']
+  order_index int [default: 1]
+  status course_session_status [not null, default: 'IN_PROGRESS']
+  interim_answers json [note: 'Array of { question_index, question_id, selected_index, selected_option, updated_at }']
+  raw_questions json [note: 'Snapshot danh sách câu hỏi đề thi']
+  submitted_at timestamp
+  score int [note: 'Điểm thi đạt được']
+  is_passed boolean [note: 'Đã vượt qua bài thi chưa']
+  assessment_snapshot json [note: 'Ảnh chụp kết quả đánh giá phân tích']
+  result json [note: 'Chi tiết phân tích câu đúng/sai và điểm kỹ năng']
+  finalizing_at timestamp [note: 'Thời điểm bắt đầu hoàn tất tính điểm']
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
   isDeleted boolean [default: false]
   deletedAt timestamp
 
   Indexes {
-    (user_id, roadmap_id) [unique]
+    (user_id, course_id, module_id, test_type, status)
+    (expires_at, status)
+    (user_id, course_id, status, submitted_at)
     user_id
-    roadmap_id
+    course_id
   }
 }
 
 // ============================================================
-// SKILL SUBMISSIONS (NEW)
+// COURSE MEASUREMENT PROFILES (NEW)
+// Hồ sơ khung đo lường & chuẩn hóa đánh giá chất lượng khóa học
+// ============================================================
+
+Table course_measurement_profiles {
+  _id objectId [pk, note: 'BSON ObjectId']
+  name varchar [not null, note: 'Tên cấu hình đo lường']
+  version varchar [not null, note: 'Phiên bản (vd: v1.0.0, 2026.Q1)']
+  comparison_group varchar [not null, note: 'Nhóm đối chuẩn so sánh']
+  blueprint json [not null, note: 'Ma trận kỹ năng và tỷ trọng phân bổ']
+  validation json [not null, note: 'Tiêu chuẩn kiểm định độ tin cậy']
+  curves json [not null, note: 'Đường cong phân phối điểm chuẩn hóa (Percentile curves)']
+  approved_by varchar [not null, note: 'Người phê duyệt hồ sơ đo lường']
+  approved_at timestamp [not null]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    (name, version) [unique]
+  }
+}
+
+// ============================================================
+// SKILL SUBMISSIONS
 // Bài nộp kỹ năng Speaking, Writing, Listening, Reading
 // ============================================================
 
 Table user_skill_submissions {
-  id varchar [pk, note: 'BSON ObjectId']
+  _id objectId [pk, note: 'BSON ObjectId']
   user_id varchar [not null]
   user_name varchar [default: 'Học viên']
   user_email varchar
@@ -218,31 +275,24 @@ Table user_skill_submissions {
 
 Ref: user_course_progress.user_id < user_module_progress.user_id
 Ref: user_course_progress.user_id < user_lesson_records.user_id
-Ref: user_course_progress.user_id < user_roadmap_progress.user_id
 Ref: user_course_progress.user_id < user_skill_submissions.user_id
+Ref: user_course_progress.user_id < course_test_sessions.user_id
 
 // ============================================================
-// CROSS-SERVICE REFERENCES
+// CROSS-SERVICE REFERENCES (Documentation)
 // ============================================================
 
 // -> User Service:
-//    - Lấy thông tin tự khai báo (target_toeic_score, current_estimated_score)
-//    - Phát event RabbitMQ sang user_queue khi hoàn thành bài học / pass chương / hoàn thành khóa học để cộng XP & Streak
+//    user_course_progress.user_id -> user_profiles.user_id
 //
 // -> Course Service:
-//    user_course_progress.course_id -> courses.id
-//    user_module_progress.module_id -> course_modules.id
-//    user_lesson_records.lesson_id -> course_lessons.id
-//    user_roadmap_progress.roadmap_id -> roadmaps.id
-//
-// -> Exam Service:
-//    - Pre-test attempt, Challenge attempt, Post-mini attempt, Final-test attempt
+//    user_course_progress.course_id -> courses._id
+//    user_module_progress.module_id -> course_modules._id
+//    user_lesson_records.lesson_id -> course_lessons._id
 //
 // -> Practice Service:
-//    user_skill_submissions.audio_url -> media_files.id (link tới Media Service)
-//    speaking/writing submissions được chấm bởi AI Service
+//    user_skill_submissions.audio_url -> media_files._id
 //
 // -> AI Service:
-//    - Gọi endpoint chẩn đoán /ai/evaluations/diagnostic khi hoàn thành Post-mini Test hoặc Final Test
 //    - AI chấm Speaking (Whisper STT + pronunciation scoring)
 //    - AI chấm Writing (grammar, vocabulary, coherence analysis)
