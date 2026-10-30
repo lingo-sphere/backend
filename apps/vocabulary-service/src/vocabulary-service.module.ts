@@ -13,7 +13,7 @@ import { IpaService } from '@apps/vocabulary-service/src/services/ipa.service';
 import { configOptions } from '@libs/config/configuration';
 import { VOCABULARY_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
+import { OutboxModule, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
 
 // Schemas
 import { Vocabulary, VocabularySchema } from '@apps/vocabulary-service/src/schemas/vocabulary.schema';
@@ -51,6 +51,7 @@ import { ToeicTipService } from '@apps/vocabulary-service/src/services/toeic-tip
 
 @Module({
   imports: [
+    BetterStackModule,
     ConfigModule.forRoot({
       ...configOptions,
       load: [VOCABULARY_SERVICE_CONFIG],

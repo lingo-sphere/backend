@@ -18,7 +18,7 @@ import { CourseEventConsumer } from '@apps/course-service/src/services/course-ev
 import { configOptions } from '@libs/config/configuration';
 import { COURSE_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { IdempotencyModule, OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
+import { IdempotencyModule, OutboxModule, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
 
 import { Course, CourseSchema } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleSchema } from '@apps/course-service/src/schemas/course-module.schema';
@@ -33,6 +33,7 @@ import { CourseEnrollment, CourseEnrollmentSchema } from '@apps/course-service/s
 
 @Module({
   imports: [
+    BetterStackModule,
     ConfigModule.forRoot({
       ...configOptions,
       load: [COURSE_SERVICE_CONFIG],

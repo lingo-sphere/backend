@@ -1,16 +1,12 @@
-/**
- * @file main.ts
- * @description Điểm khởi động dịch vụ auth-service
- */
+// Điểm khởi động dịch vụ auth-service.
 
 import { NestFactory } from '@nestjs/core';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AuthServiceModule } from '@apps/auth-service/src/auth-service.module';
 import { AUTH_SERVICE_ENV, validateEnv } from '@libs/config/src/env.validator';
-import { AllExceptionsFilter, fixDnsForAtlas } from '@libs/common/src';
+import { AllExceptionsFilter, BetterStackService, fixDnsForAtlas } from '@libs/common/src';
 
-// Fix DNS for MongoDB Atlas SRV connections
 fixDnsForAtlas();
 
 async function bootstrap() {
@@ -24,7 +20,8 @@ async function bootstrap() {
       forbidNonWhitelisted: false,
     }),
   );
-  app.useGlobalFilters(new AllExceptionsFilter());
+  const betterStack = app.get(BetterStackService);
+  app.useGlobalFilters(new AllExceptionsFilter(betterStack));
 
   const config = app.get(ConfigService);
   const port = config.getOrThrow<number>('auth.port');

@@ -9,7 +9,7 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { VocabularyServiceModule } from '@apps/vocabulary-service/src/vocabulary-service.module';
 import { VOCABULARY_SERVICE_ENV, validateEnv } from '@libs/config/src/env.validator';
-import { AllExceptionsFilter, fixDnsForAtlas } from '@libs/common/src';
+import { AllExceptionsFilter, fixDnsForAtlas, BetterStackService } from '@libs/common/src';
 
 // Fix DNS for MongoDB Atlas SRV connections
 fixDnsForAtlas();
@@ -26,7 +26,8 @@ async function bootstrap() {
       forbidNonWhitelisted: false,
     }),
   );
-  app.useGlobalFilters(new AllExceptionsFilter());
+  const betterStack = app.get(BetterStackService);
+  app.useGlobalFilters(new AllExceptionsFilter(betterStack));
 
   const config = app.get(ConfigService);
   const port = config.getOrThrow<number>('vocabulary.port');

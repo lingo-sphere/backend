@@ -10,7 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { json, urlencoded } from 'express';
 import { PracticeServiceModule } from './practice-service.module';
 import { PRACTICE_SERVICE_ENV, validateEnv } from '@libs/config/src/env.validator';
-import { AllExceptionsFilter, fixDnsForAtlas } from '@libs/common/src';
+import { AllExceptionsFilter, fixDnsForAtlas, BetterStackService } from '@libs/common/src';
 
 fixDnsForAtlas();
 
@@ -28,7 +28,8 @@ async function bootstrap() {
       forbidNonWhitelisted: false,
     }),
   );
-  app.useGlobalFilters(new AllExceptionsFilter());
+  const betterStack = app.get(BetterStackService);
+  app.useGlobalFilters(new AllExceptionsFilter(betterStack));
 
   const config = app.get(ConfigService);
   const port = config.getOrThrow<number>('practice.port');

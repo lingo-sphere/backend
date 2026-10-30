@@ -14,10 +14,11 @@ import { CommunityChatGateway } from '@apps/community-service/src/gateways/commu
 import { configOptions } from '@libs/config/configuration';
 import { COMMUNITY_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { RedisModule } from '@libs/common/src';
+import { RedisModule, BetterStackModule } from '@libs/common/src';
 
 @Module({
   imports: [
+    BetterStackModule,
     ConfigModule.forRoot({
       ...configOptions,
       load: [COMMUNITY_SERVICE_CONFIG],

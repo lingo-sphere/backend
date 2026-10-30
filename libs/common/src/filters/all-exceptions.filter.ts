@@ -10,6 +10,7 @@ import {
   HttpException,
   HttpStatus,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { CORRELATION_ID_HEADER } from '@libs/common/src/middlewares/correlation-id.middleware';
@@ -26,7 +27,7 @@ interface ExceptionResponseObject {
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name);
 
-  constructor(private readonly betterStack?: BetterStackService) {}
+  constructor(@Optional() private readonly betterStack?: BetterStackService) {}
 
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
@@ -58,18 +59,23 @@ export class AllExceptionsFilter implements ExceptionFilter {
       (request as Request & { correlationId?: string }).correlationId ||
       'N/A';
 
+    const sanitizedUrl = (request.url || '').replace(
+      /([?&](token|code|secret|password|access_token|refresh_token)=)[^&]+/gi,
+      '$1***',
+    );
+
     this.logger.error(
-      `[Trace: ${correlationId}] [${request.method}] ${request.url} - Status: ${status} - Error: ${JSON.stringify(message)}`,
+      `[Trace: ${correlationId}] [${request.method}] ${sanitizedUrl} - Status: ${status} - Error: ${JSON.stringify(message)}`,
     );
 
     this.betterStack?.sendLog({
       level: status >= 500 ? 'error' : 'warn',
-      message: `[${request.method}] ${request.url} ➔ Status ${status}: ${typeof message === 'object' ? JSON.stringify(message) : message}`,
+      message: `[${request.method}] ${sanitizedUrl} ➔ Status ${status}: ${typeof message === 'object' ? JSON.stringify(message) : message}`,
       correlationId: correlationId !== 'N/A' ? correlationId : undefined,
       context: {
         status,
         method: request.method,
-        url: request.url,
+        url: sanitizedUrl,
         ip: request.ip,
         userAgent: request.headers['user-agent'],
         errorMessage: message,
