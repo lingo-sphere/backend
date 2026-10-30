@@ -9,6 +9,7 @@ import { SubmitPostMiniDto } from '@apps/progress-service/src/dto/submit-post-mi
 import { SubmitFinalTestDto } from '@apps/progress-service/src/dto/submit-final-test.dto';
 import { ExplainTestMistakesDto } from '@apps/progress-service/src/dto/explain-mistakes.dto';
 import { StartCourseTestSessionDto } from '@apps/progress-service/src/dto/start-course-test-session.dto';
+import { ReviewCourseTestSessionDto } from '@apps/progress-service/src/dto/review-course-test-session.dto';
 import { SyncCourseTestAnswersDto } from '@apps/progress-service/src/dto/sync-course-test-answers.dto';
 import { SubmitSpeakingDto, SubmitWritingDto, TeacherReviewSubmissionDto } from '@apps/progress-service/src/dto/skill-submission.dto';
 import { CourseProgressService } from '@apps/progress-service/src/services/course-progress.service';
@@ -34,6 +35,16 @@ export class ProgressServiceService {
 
   getCourseTestSession(courseId: string, sessionId: string) {
     return this.assessmentProgressService.getCourseTestSession(courseId, sessionId);
+  }
+
+  reviewCourseTestSession(
+    courseId: string,
+    sessionId: string,
+    teacherId: string,
+    teacherName: string,
+    dto: ReviewCourseTestSessionDto,
+  ) {
+    return this.assessmentProgressService.reviewCourseTestSession(courseId, sessionId, teacherId, teacherName, dto);
   }
 
   async getCourseSchedule(userId: string, courseId: string) {

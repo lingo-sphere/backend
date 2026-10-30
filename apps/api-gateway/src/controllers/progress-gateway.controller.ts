@@ -349,6 +349,30 @@ export class ProgressGatewayController {
   }
 
   @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
+  @ResponseMessage('Cập nhật điểm và nhận xét bài kiểm tra khóa học thành công')
+  @Post('teacher/courses/:courseId/test-sessions/:sessionId/review')
+  async reviewCourseTestSession(
+    @Param('courseId') courseId: string,
+    @Param('sessionId') sessionId: string,
+    @User() user: IUser,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const payload = {
+      ...body,
+      teacher_id: user.user_id,
+      teacher_name: user.email ? user.email.split('@')[0] : user.user_id,
+    };
+    return this.apiGatewayService.forwardRequest(
+      'progress',
+      'POST',
+      `/progress/teacher/courses/${encodeURIComponent(courseId)}/test-sessions/${encodeURIComponent(sessionId)}/review`,
+      payload,
+      headers,
+    );
+  }
+
+  @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
   @ResponseMessage('Giáo viên duyệt và sửa điểm bài làm thành công')
   @Post('teacher/submissions/:submissionId/review')
   async teacherReviewSubmission(

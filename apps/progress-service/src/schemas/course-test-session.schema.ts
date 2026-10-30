@@ -79,6 +79,29 @@ export class CourseTestSession {
 
   @Prop({ default: null })
   is_passed?: boolean | null;
+
+  @Prop({ default: null })
+  teacher_score?: number | null;
+
+  @Prop({ default: '' })
+  teacher_feedback?: string;
+
+  @Prop({ default: null })
+  teacher_id?: string;
+
+  @Prop({ default: null })
+  teacher_name?: string;
+
+  @Prop({ default: null })
+  reviewed_at?: Date;
+
+  @Prop({ type: [Object], default: [] })
+  question_reviews?: Array<{
+    question_index: number;
+    is_correct?: boolean;
+    score?: number;
+    feedback?: string;
+  }>;
 }
 
 export const CourseTestSessionSchema = SchemaFactory.createForClass(CourseTestSession);

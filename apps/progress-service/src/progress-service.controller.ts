@@ -11,6 +11,7 @@ import { SubmitPostMiniDto } from '@apps/progress-service/src/dto/submit-post-mi
 import { SubmitFinalTestDto } from '@apps/progress-service/src/dto/submit-final-test.dto';
 import { ExplainTestMistakesDto } from '@apps/progress-service/src/dto/explain-mistakes.dto';
 import { StartCourseTestSessionDto } from '@apps/progress-service/src/dto/start-course-test-session.dto';
+import { ReviewCourseTestSessionDto } from '@apps/progress-service/src/dto/review-course-test-session.dto';
 import { SyncCourseTestAnswersDto } from '@apps/progress-service/src/dto/sync-course-test-answers.dto';
 import { SubmitSpeakingDto, SubmitWritingDto, TeacherReviewSubmissionDto } from '@apps/progress-service/src/dto/skill-submission.dto';
 import { UpdateCourseScheduleDto } from '@apps/progress-service/src/dto/course-schedule.dto';
@@ -27,6 +28,17 @@ export class ProgressServiceController {
   @Get('teacher/courses/:courseId/test-sessions/:sessionId')
   getCourseTestSession(@Param('courseId') courseId: string, @Param('sessionId') sessionId: string) {
     return this.progressServiceService.getCourseTestSession(courseId, sessionId);
+  }
+
+  @Post('teacher/courses/:courseId/test-sessions/:sessionId/review')
+  reviewCourseTestSession(
+    @Param('courseId') courseId: string,
+    @Param('sessionId') sessionId: string,
+    @Body() dto: ReviewCourseTestSessionDto & { teacher_id?: string; teacher_name?: string },
+  ) {
+    const teacherId = dto.teacher_id || 'admin';
+    const teacherName = dto.teacher_name || 'Quản trị viên';
+    return this.progressServiceService.reviewCourseTestSession(courseId, sessionId, teacherId, teacherName, dto);
   }
 
   @Get('courses/:courseId/schedule/:userId')
