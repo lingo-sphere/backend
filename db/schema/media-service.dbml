@@ -345,29 +345,7 @@ Table media_retention_schedule {
 // BILLING ALERTS (CHUYỂN SANG USER SERVICE)
 // ============================================================
 
-Table billing_alerts {
-  id varchar [pk]
-  user_id varchar [not null]
-  subscription_id varchar
-  alert_type varchar [not null, note: 'EXPIRY_WARNING, PAYMENT_FAILED, QUOTA_WARNING']
-  severity varchar [not null]
-  days_until_expiry int
-  amount_due float
-  quota_percent_used float
-  message text
-  status varchar [not null, note: 'SENT, ACKNOWLEDGED, RESOLVED']
-  notification_sent_at timestamp
-  notification_channel varchar
-  notification_delivered boolean [default: false]
-  resolved_at timestamp
-  resolution_notes text
-  created_at timestamp
 
-  Indexes {
-    user_id
-    status
-  }
-}
 
 // ============================================================
 // ĐÃ CHUYỂN SANG USER SERVICE (Subscription)

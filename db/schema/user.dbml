@@ -16,15 +16,32 @@ Table user_profiles {
   date_of_birth date
   target_toeic_score int [default: 650, note: 'Mục tiêu: 450, 650, 750, 990']
   current_estimated_score int [default: 0]
+
+  // Placement Test Scores (Đánh giá năng lực đầu vào)
+  placement_test_score int [default: 0]
+  placement_listening_score int [default: 0]
+  placement_reading_score int [default: 0]
+  placement_speaking_score int [default: 0]
+  placement_writing_score int [default: 0]
+  placement_skills_type varchar [default: '2SKILLS', note: '2SKILLS, 4SKILLS']
+  placement_tested_at timestamp
+  is_score_manually_edited boolean [default: false]
+  estimated_level varchar [default: 'BEGINNER', note: 'BEGINNER, INTERMEDIATE, ADVANCED']
+
   learning_goal_minutes_per_day int [default: 20]
   bio text
-  status varchar [default: 'ACTIVE']
+  status varchar [default: 'ACTIVE', note: 'ACTIVE, INACTIVE, BLOCKED']
+  role varchar [default: 'STUDENT', note: 'STUDENT, INSTRUCTOR, ADMIN']
 
   // Subscription shortcuts (denormalized for quick access)
   is_premium boolean [default: false]
   current_subscription_id varchar
-  current_plan_slug varchar [note: 'Sync với AI Service - ví dụ: free, premium, premium_plus']
+  current_plan_slug varchar [default: 'free', note: 'Sync với AI Service - ví dụ: free, premium, premium_plus']
+  subscription_expires_at timestamp
+  subscription_plan varchar
 
+  isDeleted boolean [default: false]
+  deletedAt timestamp
   created_at timestamp [default: `now()`]
   updated_at timestamp [default: `now()`]
 }
@@ -456,6 +473,75 @@ Table user_notes {
 }
 
 // ============================================================
+
+// ============================================================
+// PAYMENT ORDERS (SEPAY PAYMENT GATEWAY)
+// ============================================================
+
+Enum payment_order_status {
+  PENDING
+  PAID
+  UNDERPAID
+  EXPIRED
+  CANCELLED
+}
+
+Table payment_orders {
+  _id objectId [pk, note: 'BSON ObjectId']
+  order_code varchar [not null, unique, note: 'Mã đơn hàng SePay tạo tự động']
+  user_id varchar [not null, ref: > user_profiles.user_id, note: 'ID người thanh toán']
+  plan_slug varchar [not null, default: 'premium', note: 'Gói đăng ký hoặc định danh dịch vụ']
+  billing_cycle varchar [not null, default: 'YEARLY', note: 'MONTHLY, QUARTERLY, YEARLY']
+  order_type varchar [not null, default: 'SUBSCRIPTION', note: 'SUBSCRIPTION hoặc COURSE']
+  course_ids "varchar[]" [note: 'Mảng ID khóa học nếu mua khóa học lẻ']
+  amount float [not null, note: 'Số tiền thanh toán dự kiến (VND)']
+  received_amount float [default: 0, note: 'Số tiền thực tế nhận được qua webhook']
+  remaining_amount float [note: 'Số tiền còn thiếu nếu underpaid']
+  status payment_order_status [not null, default: 'PENDING']
+  qr_url text [not null, note: 'URL hình ảnh mã QR VietQR / SePay']
+  bank_info json [not null, note: '{ bank_name, bank_code, account_number, account_name }']
+  transaction_id varchar [note: 'Mã giao dịch từ ngân hàng hoặc SePay']
+  paid_at timestamp [note: 'Thời điểm thanh toán thành công']
+  expires_at timestamp [not null, note: 'Thời điểm hết hạn hiệu lực mã QR']
+  raw_payload json [note: 'Payload chi tiết từ SePay webhook']
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    order_code [unique]
+    user_id
+    status
+    expires_at
+  }
+}
+
+// ============================================================
+// USER BEHAVIOR TRACKING (ANALYTICS & AUDIT)
+// ============================================================
+
+Table user_behavior_tracking {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, ref: > user_profiles.user_id, note: 'ID người dùng']
+  event_type varchar [not null, note: 'Tên loại sự kiện (PAGE_VIEW, BUTTON_CLICK, LESSON_PAUSE, etc.)']
+  event_data json [note: 'Dữ liệu ngữ cảnh đi kèm (URL, feature, action details)']
+  session_duration_seconds int [default: 0, note: 'Thời gian tương tác của phiên (giây)']
+  platform varchar [default: 'WEB', note: 'Nền tảng: WEB, MOBILE, TABLET']
+  device_type varchar [note: 'Loại thiết bị: iOS, Android, MacOS, Windows']
+  ip_address varchar [note: 'Địa chỉ IP']
+  user_agent varchar [note: 'Chuỗi thông tin trình duyệt']
+  isDeleted boolean [default: false]
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id
+    event_type
+    (user_id, event_type)
+    (user_id, created_at)
+  }
+}
+
 // INTERNAL REFERENCES
 // ============================================================
 

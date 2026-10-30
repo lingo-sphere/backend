@@ -418,6 +418,57 @@ Table user_learning_settings {
 }
 
 // ============================================================
+
+// ============================================================
+// TOEIC TIPS & WRONG WORDS (NEW)
+// ============================================================
+
+Table toeic_tips {
+  _id objectId [pk, note: 'BSON ObjectId']
+  title varchar [not null, note: 'Tiêu đề mẹo làm bài']
+  skill varchar [not null, note: 'LISTENING, READING, SPEAKING, WRITING']
+  part varchar [note: 'PART_1, PART_2, PART_3, PART_4, PART_5, PART_6, PART_7']
+  summary text [not null, note: 'Tóm tắt mẹo ngắn gọn']
+  content_markdown text [not null, note: 'Nội dung phân tích chi tiết, ví dụ và cách áp dụng']
+  traps "text[]" [note: 'Các bẫy đề thi hay gài học viên']
+  key_takeaways "text[]" [note: 'Các điểm mấu chốt cần ghi nhớ']
+  examples json [note: 'Array of ToeicTipExample: { question, options, correct_answer, explanation }']
+  image_url varchar
+  order int [not null, default: 1]
+  is_published boolean [default: true]
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    skill
+    part
+    order
+  }
+}
+
+Table user_wrong_words {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, note: 'ID người học, ref: > user_profiles.user_id']
+  lexical_item_id varchar [not null, note: 'ID từ vựng làm sai, ref: > vocabularies.id']
+  wrong_count int [not null, default: 1, note: 'Số lần chọn sai hoặc gõ sai']
+  consecutive_correct int [not null, default: 0, note: 'Số lần trả lời đúng liên tiếp để xét master']
+  last_mode varchar [note: 'Chế độ luyện tập: FLASHCARD, QUIZ, DICTATION']
+  last_mistake_type varchar
+  status varchar [not null, default: 'LEARNING', note: 'LEARNING, MASTERED']
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    (user_id, lexical_item_id) [unique]
+    user_id
+    status
+  }
+}
+
 // CROSS-SERVICE REFERENCES
 // ============================================================
 
@@ -449,3 +500,5 @@ Ref: grammar_points.id < grammar_examples.grammar_point_id
 
 Ref: flashcard_decks.id < flashcards.deck_id
 Ref: flashcard_decks.id < flashcard_deck_enrollments.deck_id
+
+Ref: vocabularies.id < user_wrong_words.lexical_item_id

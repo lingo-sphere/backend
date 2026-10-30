@@ -1,0 +1,114 @@
+// LINGOSPHERE - COMMUNITY SERVICE
+// Phục vụ: Kênh thảo luận cộng đồng, phòng chat chung (general lounge),
+//          tin nhắn thời gian thực, quản lý thành viên, danh hiệu & quyền kiểm duyệt (moderator).
+
+Project Community_Service_DB {
+  database_type: 'MongoDB'
+  Note: 'Database quản lý phòng chat cộng đồng và thành viên trong hệ thống LingoSphere'
+}
+
+// ============================================================
+// ENUMS
+// ============================================================
+
+Enum chat_member_role {
+  ADMIN
+  MODERATOR
+  MEMBER
+}
+
+Enum chat_member_badge {
+  ADMIN
+  MODERATOR
+  PRO
+  LEARNER
+}
+
+// ============================================================
+// COLLECTIONS / TABLES
+// ============================================================
+
+Table chat_rooms {
+  _id objectId [pk, note: 'BSON ObjectId']
+  room_code varchar [not null, unique, default: 'general-lounge', note: 'Mã định danh phòng chat']
+  title varchar [not null, default: 'Kênh thảo luận chung LingoSphere', note: 'Tiêu đề phòng chat']
+  is_chat_enabled boolean [default: true, note: 'Trạng thái cho phép chat trong phòng']
+  slow_mode_seconds int [default: 0, note: 'Thời gian chờ giữa các tin nhắn (giây)']
+  pinned_message_ids "objectId[]" [note: 'Danh sách ID tin nhắn được ghim, ref: chat_messages._id']
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+
+  Indexes {
+    room_code [unique]
+  }
+}
+
+Table chat_messages {
+  _id objectId [pk, note: 'BSON ObjectId']
+  room_code varchar [not null, default: 'general-lounge', note: 'Mã phòng chat liên kết']
+  sender_id varchar [not null, note: 'ID người gửi, ref: user_profiles.user_id']
+  sender_name varchar [not null, note: 'Tên hiển thị người gửi']
+  sender_avatar varchar [note: 'URL ảnh đại diện']
+  sender_role chat_member_role [not null, default: 'MEMBER']
+  sender_badge chat_member_badge [not null, default: 'LEARNER']
+  sender_level int [default: 1, note: 'Cấp độ học viên']
+  content text [default: '', note: 'Nội dung tin nhắn']
+  attachments "varchar[]" [note: 'Mảng URL tệp đính kèm']
+  reply_to json [note: '{ message_id: string, sender_name: string, content: string }']
+  is_pinned boolean [default: false, note: 'Tin nhắn có đang được ghim không']
+  reactions json [note: 'Array of { emoji, count, user_ids: string[], users: [{ user_id, user_name, user_avatar, count }] }']
+  is_deleted boolean [default: false, note: 'Đánh dấu tin nhắn đã bị thu hồi/xóa']
+  deleted_by varchar [note: 'ID người xóa (người gửi hoặc moderator)']
+  deleted_at timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+
+  Indexes {
+    room_code
+    sender_id
+    is_deleted
+    (room_code, created_at)
+  }
+}
+
+Table community_members {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, unique, note: 'ID người dùng từ User Service, ref: user_profiles.user_id']
+  user_name varchar [not null, note: 'Tên người dùng']
+  user_avatar varchar [note: 'URL avatar người dùng']
+  role varchar [not null, default: 'MEMBER', note: 'MEMBER, MODERATOR, ADMIN']
+  badge varchar [not null, default: 'LEARNER', note: 'LEARNER, PRO, MODERATOR, ADMIN']
+  level int [not null, default: 1, note: 'Cấp độ học viên']
+  moderator_permissions json [note: '{ can_delete_messages: bool, can_mute_members: bool, can_kick_members: bool, can_ban_members: bool, can_toggle_room_chat: bool, can_pin_messages: bool }']
+  is_banned boolean [default: false, note: 'Có bị cấm vĩnh viễn khỏi phòng chat không']
+  banned_reason text [note: 'Lý do bị ban']
+  banned_at timestamp
+  banned_by varchar [note: 'ID người thực hiện ban']
+  muted_until timestamp [note: 'Thời điểm hết hạn cấm chat tạm thời']
+  kicked_cooldown_until timestamp [note: 'Thời điểm hết hạn cấm vào lại sau khi bị kick']
+  qualification_type varchar [note: 'Bằng cấp/chứng chỉ xác thực nếu là trợ giảng/moderator']
+  joined_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+
+  Indexes {
+    user_id [unique]
+    role
+    is_banned
+    muted_until
+    kicked_cooldown_until
+  }
+}
+
+// ============================================================
+// RELATIONSHIPS & REFS
+// ============================================================
+
+Ref: chat_rooms.room_code < chat_messages.room_code
+Ref: community_members.user_id < chat_messages.sender_id
+

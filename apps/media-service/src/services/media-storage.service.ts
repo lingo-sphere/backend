@@ -365,7 +365,10 @@ export class MediaStorageService {
     if (!fileUrls || fileUrls.length === 0) {
       return { modifiedCount: 0 };
     }
-    const cleanUrls = fileUrls.filter(Boolean);
+    const cleanUrls = [...new Set(fileUrls.filter(Boolean).flatMap(url => {
+      const key = extractR2StorageKey(url);
+      return key ? [url, key] : [url];
+    }))];
     const result = await this.mediaFileModel.updateMany(
       {
         status: MediaStatus.TEMP,

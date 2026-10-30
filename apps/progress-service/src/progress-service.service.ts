@@ -28,6 +28,14 @@ export class ProgressServiceService {
     private readonly courseScheduleService: CourseScheduleService,
   ) {}
 
+  getCourseTestSessions(courseId: string) {
+    return this.assessmentProgressService.getCourseTestSessions(courseId);
+  }
+
+  getCourseTestSession(courseId: string, sessionId: string) {
+    return this.assessmentProgressService.getCourseTestSession(courseId, sessionId);
+  }
+
   async getCourseSchedule(userId: string, courseId: string) {
     return this.courseScheduleService.getCourseSchedule(userId, courseId);
   }

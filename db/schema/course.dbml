@@ -1,66 +1,180 @@
+// LINGOSPHERE - COURSE SERVICE
+// Phục vụ: Quản lý Khóa học, Module, Bài học, Câu hỏi luyện tập trong bài;
+//          Thương mại khóa học: Giỏ hàng (Carts), Yêu thích (Wishlists), Ghi danh (Course Enrollments);
+//          Tương tác học viên: Đánh giá (Course Reviews), Ghi chú video (Course Notes), Diễn đàn hỏi đáp (Course QnA).
+
 Project Course_Service_DB {
   database_type: 'MongoDB'
+  Note: 'Database quản lý khóa học E-Learning, bài học đa phương tiện và tương tác học tập'
 }
 
 // ============================================================
-// CORE COURSE TABLES
+// ENUMS
+// ============================================================
+
+Enum course_category {
+  TOEIC_LISTENING
+  TOEIC_READING
+  GRAMMAR
+  VOCABULARY
+  TOEIC_2_SKILLS
+  TOEIC_4_SKILLS
+  GENERAL
+}
+
+Enum course_approval_status {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+}
+
+Enum course_lesson_type {
+  VIDEO
+  READING
+  FLASHCARD
+  PRACTICE_QUIZ
+  EXAM_TEST
+  DOCUMENT
+}
+
+Enum course_enrollment_status {
+  ACTIVE
+  COMPLETED
+  EXPIRED
+  REFUNDED
+}
+
+Enum lesson_question_type {
+  MULTIPLE_CHOICE
+  FILL_IN_BLANK
+  AUDIO_LISTENING
+  TRUE_FALSE
+}
+
+// ============================================================
+// CORE COURSE STRUCTURE
 // ============================================================
 
 Table courses {
-  id varchar [pk, note: 'BSON ObjectId']
+  _id objectId [pk, note: 'BSON ObjectId']
   title varchar [not null]
   slug varchar [not null, unique]
   description text
   thumbnail_url varchar
+  document_url varchar [note: 'Tài liệu giáo trình đi kèm khóa học']
+  document_name varchar
   target_score int [note: '300, 500, 750, 900+']
-  category varchar [not null, note: 'TOEIC_LISTENING, TOEIC_READING, GRAMMAR, VOCABULARY, TOEIC_2_SKILLS, TOEIC_4_SKILLS']
+  category varchar [not null, default: 'TOEIC_4_SKILLS']
+  skills "varchar[]" [note: 'Các kỹ năng: LISTENING, READING, SPEAKING, WRITING']
   total_modules int [default: 0]
   total_lessons int [default: 0]
-  price decimal [default: 0]
+  price float [default: 0]
+  discount_price float
+  rating float [default: 5]
+  rating_count int [default: 0]
+  students_count int [default: 0]
+  is_bestseller boolean [default: false]
+
+  // Giảng viên / Tác giả
+  author_id varchar [note: 'ID Giảng viên, ref: > user_profiles.user_id']
+  author_name varchar
+  author_email varchar
+  author_avatar varchar
+  author_title varchar
+  author_bio text
+
+  // Xuất bản & Phê duyệt
   is_published boolean [default: false]
-  author_id varchar [note: 'ID của Instructor/User Service']
-  pre_test_exam_id varchar [note: 'ID bài thi Pre-test đầu vào từ Exam Service (2K hoặc 4K)']
-  final_test_exam_id varchar [note: 'ID bài thi Final-test cuối khóa từ Exam Service']
+  approval_status course_approval_status [not null, default: 'DRAFT']
+  rejection_reason text
+
+  // Bài kiểm tra đầu vào & cuối khóa
+  pre_test_exam_id varchar [note: 'ID đề thi Pre-test đầu vào từ Exam Service']
+  final_test_exam_id varchar [note: 'ID đề thi Final-test từ Exam Service']
+  final_test_passing_score float [default: 70]
+  final_test_questions json [note: 'Array of ModuleTestQuestion']
+  final_test_audio_url varchar
+  final_test_speaking_prompt text
+  final_test_speaking_file_url varchar
+  final_test_writing_prompt text
+  final_test_writing_file_url varchar
+  assessment_config json [note: 'Cấu hình khung đánh giá năng lực']
+
+  isDeleted boolean [default: false]
+  deletedAt timestamp
   created_at timestamp [default: `now()`]
   updated_at timestamp [default: `now()`]
 
   Indexes {
-    slug
+    slug [unique]
     category
     target_score
     author_id
+    is_published
+    approval_status
   }
 }
 
 Table course_modules {
-  id varchar [pk, note: 'BSON ObjectId']
-  course_id varchar [not null, ref: > courses.id]
+  _id objectId [pk, note: 'BSON ObjectId']
+  course_id objectId [not null, ref: > courses._id]
   title varchar [not null]
   description text
-  order_index int [not null]
+  order_index int [not null, default: 1]
   is_free_preview boolean [default: false]
-  challenge_test_exam_id varchar [note: 'ID đề thi Challenge Test đầu chương từ Exam Service']
-  challenge_passing_score int [default: 80, note: 'Ngưỡng điểm để pass cả chương (thang 100 hoặc theo điểm TOEIC)']
-  post_mini_test_exam_id varchar [note: 'ID đề thi Post-mini Test cuối chương từ Exam Service']
-  post_mini_passing_score int [default: 60, note: 'Ngưỡng điểm tối thiểu hoàn thành Post-mini test']
+  theory_file_url varchar [note: 'Tài liệu lý thuyết đính kèm chương']
+  theory_file_name varchar
+
+  // Challenge Test (Vượt cấp đầu chương)
+  challenge_test_exam_id varchar [note: 'ID đề thi Challenge từ Exam Service']
+  challenge_passing_score int [default: 80]
+  challenge_duration_minutes int [default: 15]
+  challenge_questions json [note: 'Array of ModuleTestQuestion']
+  challenge_audio_url varchar
+
+  // Post-mini Test (Kiểm tra cuối chương)
+  post_mini_test_exam_id varchar [note: 'ID đề thi Post-mini từ Exam Service']
+  post_mini_passing_score int [default: 60]
+  post_mini_questions json [note: 'Array of ModuleTestQuestion']
+  test_audio_url varchar
+
+  // Kỹ năng Speaking & Writing kiểm tra theo module
+  audio_url varchar
+  speaking_prompt text
+  speaking_file_url varchar
+  writing_prompt text
+  writing_file_url varchar
+
+  isDeleted boolean [default: false]
+  deletedAt timestamp
   created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   Indexes {
     (course_id, order_index)
+    course_id
   }
 }
 
 Table course_lessons {
-  id varchar [pk, note: 'BSON ObjectId']
-  module_id varchar [not null, ref: > course_modules.id]
-  course_id varchar [not null, ref: > courses.id]
+  _id objectId [pk, note: 'BSON ObjectId']
+  module_id objectId [not null, ref: > course_modules._id]
+  course_id objectId [not null, ref: > courses._id]
   title varchar [not null]
-  lesson_type varchar [not null, note: 'VIDEO, READING, FLASHCARD, PRACTICE_QUIZ, EXAM_TEST']
+  lesson_type course_lesson_type [not null, default: 'VIDEO']
   content_html text
   video_url varchar
+  theory_file_url varchar
+  theory_file_name varchar
+  exam_id varchar [note: 'ID bài thi/quiz nếu lesson_type = EXAM_TEST']
   duration_seconds int [default: 0]
-  order_index int [not null]
+  is_free_preview boolean [default: false]
+  order_index int [not null, default: 1]
+  isDeleted boolean [default: false]
+  deletedAt timestamp
   created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   Indexes {
     (module_id, order_index)
@@ -69,49 +183,162 @@ Table course_lessons {
 }
 
 Table lesson_questions {
-  id varchar [pk, note: 'BSON ObjectId']
-  lesson_id varchar [not null, ref: > course_lessons.id]
-  question_type varchar [not null, note: 'MULTIPLE_CHOICE, FILL_IN_BLANK, AUDIO_LISTENING']
+  _id objectId [pk, note: 'BSON ObjectId']
+  lesson_id objectId [not null, ref: > course_lessons._id]
+  key varchar [not null, note: 'Mã định danh câu hỏi trong bài']
+  text varchar [not null, note: 'Nội dung câu hỏi ngắn']
+  question_type lesson_question_type [not null, default: 'MULTIPLE_CHOICE']
   audio_url varchar
   image_url varchar
   prompt text [not null]
   options json [not null, note: 'Array: [{ key: "A", text: "..." }]']
   correct_option varchar [not null, note: 'A, B, C, D']
   explanation text
-  order_index int [default: 1]
+  domain varchar [note: 'Lĩnh vực kiến thức: GRAMMAR, VOCABULARY, LISTENING...']
+  context_id varchar [note: 'ID liên kết taxonomy context']
+  order_index int [not null, default: 1]
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   Indexes {
     (lesson_id, order_index)
+    lesson_id
   }
 }
 
 // ============================================================
-// INTERNAL REFERENCES
+// E-COMMERCE & ENROLLMENT TABLES
 // ============================================================
 
-Ref: course_modules.course_id > courses.id
-Ref: course_lessons.module_id > course_modules.id
-Ref: course_lessons.course_id > courses.id
-Ref: lesson_questions.lesson_id > course_lessons.id
+Table carts {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, unique, note: 'ID người dùng sở hữu giỏ hàng']
+  items json [not null, default: '[]', note: 'Array of { course_id, title, thumbnail_url, instructor_name, price, discount_price, category, added_at }']
+  total_amount float [not null, default: 0]
+  total_items int [not null, default: 0]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id [unique]
+  }
+}
+
+Table wishlists {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, unique, note: 'ID người dùng']
+  items json [not null, default: '[]', note: 'Array of { course_id, title, thumbnail_url, instructor_name, price, discount_price, category, added_at }']
+  total_items int [not null, default: 0]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id [unique]
+  }
+}
+
+Table course_enrollments {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, note: 'ID học viên ghi danh']
+  course_id objectId [not null, ref: > courses._id, note: 'ID khóa học']
+  status course_enrollment_status [not null, default: 'ACTIVE']
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    (user_id, course_id) [unique]
+    user_id
+    course_id
+    status
+  }
+}
 
 // ============================================================
-// CROSS-SERVICE REFERENCES (documentation only)
+// USER LEARNING INTERACTION TABLES
 // ============================================================
 
-// -> Exam Service:
-//    courses.pre_test_exam_id -> toeic_exams.id / toeic_skills_exams.id
-//    courses.final_test_exam_id -> toeic_exams.id / toeic_skills_exams.id
-//    course_modules.challenge_test_exam_id -> toeic_exams.id
-//    course_modules.post_mini_test_exam_id -> toeic_exams.id
-//
-// -> Media Service:
-//    courses.thumbnail_url -> media_files.id
-//    course_lessons.video_url -> media_files.id
-//    lesson_questions.audio_url -> media_files.id
-//
-// -> Progress Service:
-//    Tiến độ học tập và ghi nhận bài học được quản lý độc lập bởi:
-//    - progress-service.dbml (user_course_progress, user_module_progress, user_lesson_records)
-//
-// -> User Service:
-//    courses.author_id -> user_profiles.user_id
+Table course_reviews {
+  _id objectId [pk, note: 'BSON ObjectId']
+  course_id objectId [not null, ref: > courses._id]
+  user_id varchar [not null, note: 'ID học viên đánh giá']
+  user_name varchar [not null]
+  user_avatar varchar
+  rating int [not null, note: 'Thang điểm từ 1 đến 5 sao']
+  content text [not null, note: 'Nội dung nhận xét/bình luận']
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    (course_id, user_id)
+    course_id
+    rating
+  }
+}
+
+Table course_notes {
+  _id objectId [pk, note: 'BSON ObjectId']
+  course_id objectId [not null, ref: > courses._id]
+  lesson_id objectId [not null, ref: > course_lessons._id]
+  user_id varchar [not null, note: 'ID học viên ghi chú']
+  lesson_title varchar [not null]
+  timestamp int [not null, note: 'Mốc thời gian video ghi chú (giây)']
+  formatted_time varchar [not null, note: 'Định dạng mm:ss']
+  content text [not null]
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    (user_id, lesson_id)
+    (user_id, course_id)
+    user_id
+  }
+}
+
+Table course_qna {
+  _id objectId [pk, note: 'BSON ObjectId']
+  course_id objectId [not null, ref: > courses._id]
+  lesson_id objectId [ref: > course_lessons._id]
+  user_id varchar [not null, note: 'ID học viên đặt câu hỏi']
+  lesson_title varchar
+  author_name varchar [not null]
+  author_avatar varchar
+  is_anonymous boolean [default: false]
+  title varchar [not null, note: 'Tiêu đề câu hỏi']
+  body text [not null, note: 'Chi tiết câu hỏi thắc mắc']
+  upvotes int [default: 0]
+  upvoted_user_ids "varchar[]" [note: 'Mảng ID người đã upvote']
+  is_answered boolean [default: false]
+  answers json [default: '[]', note: 'Array of QnAAnswer { id, user_id, author, author_role, author_avatar, body, upvotes, created_at }']
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    (course_id, lesson_id)
+    course_id
+    user_id
+    is_answered
+  }
+}
+
+// ============================================================
+// RELATIONSHIPS & REFS
+// ============================================================
+
+Ref: courses._id < course_modules.course_id
+Ref: courses._id < course_lessons.course_id
+Ref: course_modules._id < course_lessons.module_id
+Ref: course_lessons._id < lesson_questions.lesson_id
+Ref: courses._id < course_enrollments.course_id
+Ref: courses._id < course_reviews.course_id
+Ref: courses._id < course_notes.course_id
+Ref: course_lessons._id < course_notes.lesson_id
+Ref: courses._id < course_qna.course_id
+Ref: course_lessons._id < course_qna.lesson_id

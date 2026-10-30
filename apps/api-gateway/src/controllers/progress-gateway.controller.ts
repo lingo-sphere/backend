@@ -328,6 +328,27 @@ export class ProgressGatewayController {
   }
 
   @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
+  @Get('teacher/courses/:courseId/test-sessions')
+  getCourseTestSessions(
+    @Param('courseId') courseId: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('progress', 'GET',
+      `/progress/teacher/courses/${encodeURIComponent(courseId)}/test-sessions`, undefined, headers);
+  }
+
+  @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
+  @Get('teacher/courses/:courseId/test-sessions/:sessionId')
+  getCourseTestSession(
+    @Param('courseId') courseId: string,
+    @Param('sessionId') sessionId: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('progress', 'GET',
+      `/progress/teacher/courses/${encodeURIComponent(courseId)}/test-sessions/${encodeURIComponent(sessionId)}`, undefined, headers);
+  }
+
+  @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
   @ResponseMessage('Giáo viên duyệt và sửa điểm bài làm thành công')
   @Post('teacher/submissions/:submissionId/review')
   async teacherReviewSubmission(

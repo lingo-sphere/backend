@@ -19,6 +19,16 @@ import { UpdateCourseScheduleDto } from '@apps/progress-service/src/dto/course-s
 export class ProgressServiceController {
   constructor(private readonly progressServiceService: ProgressServiceService) {}
 
+  @Get('teacher/courses/:courseId/test-sessions')
+  getCourseTestSessions(@Param('courseId') courseId: string) {
+    return this.progressServiceService.getCourseTestSessions(courseId);
+  }
+
+  @Get('teacher/courses/:courseId/test-sessions/:sessionId')
+  getCourseTestSession(@Param('courseId') courseId: string, @Param('sessionId') sessionId: string) {
+    return this.progressServiceService.getCourseTestSession(courseId, sessionId);
+  }
+
   @Get('courses/:courseId/schedule/:userId')
   async getCourseSchedule(
     @Param('courseId') courseId: string,
