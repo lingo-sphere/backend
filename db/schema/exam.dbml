@@ -1,1109 +1,371 @@
+// LINGOSPHERE - EXAM SERVICE
+// Phục vụ: Ngân hàng đề thi TOEIC chuẩn hóa (Full Test 200 câu Listening & Reading),
+//          Đề thi TOEIC kỹ năng (Speaking & Writing), Chấm điểm & Phân tích kết quả thi,
+//          Hồ sơ năng lực TOEIC (Learning Profile), Lịch sử phiên bản & Import đề hàng loạt.
+
 Project Exam_Service_DB {
   database_type: 'MongoDB'
+  Note: 'Database quản lý đề thi và phiên thi thử TOEIC chuẩn quốc tế'
 }
 
 // ============================================================
-// ISSUE 6: TOEIC - SINGLE SOURCE OF TRUTH
-// Exam Service là service DUY NHẤT sở hữu toàn bộ dữ liệu TOEIC
-// Practice Service KHÔNG có toeic_tests, toeic_test_questions, toeic_attempts
+// ENUMS
 // ============================================================
 
+Enum toeic_exam_type {
+  FULL_TEST
+  MINI_TEST
+  PART_PRACTICE
+  SKILLS_SPEAKING_WRITING
+}
+
+Enum toeic_part_enum {
+  PART_1
+  PART_2
+  PART_3
+  PART_4
+  PART_5
+  PART_6
+  PART_7
+}
+
+Enum exam_attempt_status {
+  IN_PROGRESS
+  SUBMITTED
+  EVALUATED
+  EXPIRED
+  CANCELLED
+}
+
 // ============================================================
-// TOEIC PARTS (Part 1 - Part 7)
-// Định nghĩa metadata của từng Part
+// 1. QUESTION BANK & STRUCTURE
 // ============================================================
 
 Table toeic_parts {
-  id varchar [pk]
-  part_number int [not null, unique, note: '1-7 cho 2 kỹ năng, 101-107 cho Speaking, 201-204 cho Writing']
-  section varchar [not null, note: 'LISTENING, READING, SPEAKING, WRITING']
-  skill_type varchar [note: 'LISTENING, READING, SPEAKING, WRITING - để phân biệt rõ']
-  name_en varchar [not null]
-  name_vi varchar [not null]
-  description_en text
-  description_vi text
-  question_type varchar [not null, note: 'PHOTOGRAPHS, QUESTION_RESPONSE, CONVERSATIONS, TALKS, INCOMPLETE_SENTENCES, TEXT_COMPLETION, READING_COMPREHENSION, READ_ALOUD, RESPOND_QUESTION, RESPOND_SITUATION, RESPOND_EMAIL, WRITE_ESSAY']
-  standard_question_count int [note: 'Số câu tiêu chuẩn trong bài thi thật']
-  has_audio boolean [default: false]
-  has_image boolean [default: false]
-  has_passage boolean [default: false]
-  has_recording boolean [default: false, note: 'Cần user ghi âm (Speaking)']
-  has_writing boolean [default: false, note: 'Cần user viết (Writing)']
-  passage_type varchar [note: 'CONVERSATION, TALK, SINGLE_PASSAGE, DOUBLE_PASSAGE, TRIPLE_PASSAGE']
-  listening_duration_seconds int [note: 'Thời gian nghe cho part này']
-  speaking_duration_seconds int [note: 'Thời gian cho Speaking']
-  writing_duration_seconds int [note: 'Thời gian cho Writing']
-  display_order int
-  is_active boolean [default: true]
-  created_at timestamp
-  updated_at timestamp
+  _id objectId [pk, note: 'BSON ObjectId']
+  part_number int [not null, unique, note: '1, 2, 3, 4, 5, 6, 7']
+  name varchar [not null, note: 'Tên part, vd: Photographs, Question-Response...']
+  skill varchar [not null, note: 'LISTENING, READING']
+  total_questions int [not null, default: 30]
+  time_limit_minutes int
+  description text
+  instruction text
+  created_at timestamp [default: `now()`]
 
   Indexes {
     part_number [unique]
-    section
-    skill_type
-    display_order
+    skill
   }
 }
-
-// ============================================================
-// TOEIC QUESTION BANK (ISSUE 6.2)
-// Nguồn câu hỏi trung tâm - KHÔNG bị gắn cứng vào một đề thi
-// ============================================================
-
-Table toeic_questions {
-  id varchar [pk]
-  part_id varchar [not null, ref: > toeic_parts.id]
-  question_type varchar [not null, note: 'MULTIPLE_CHOICE, TRUE_FALSE, FILL_BLANK']
-  question_text_en text
-  question_text_vi text
-  instruction_en text
-  instruction_vi text
-  options json [note: 'Array: [{ key: "A", text_en: "...", text_vi: "..." }]']
-  correct_option varchar [not null, note: 'A, B, C, D']
-  explanation_en text
-  explanation_vi text
-  difficulty_level varchar [note: 'EASY, MEDIUM, HARD']
-  skill_type varchar [note: 'VOCABULARY, GRAMMAR, LISTENING, READING']
-  topic_id varchar [note: 'Liên kết tới Vocabulary Service topics']
-  subtopic varchar
-  grammar_point_id varchar [note: 'Liên kết tới Vocabulary Service grammar_points']
-  lexical_item_ids array [note: 'Array of lexical_items.id']
-  audio_media_id varchar [note: 'Cho Part 1, 2']
-  image_media_id varchar [note: 'Cho Part 1']
-  passage_id varchar [note: 'Cho Part 3, 4, 6, 7 - tham chiếu tới toeic_passages']
-  source_info varchar
-  source_url varchar
-  status varchar [not null, default: 'DRAFT', note: 'DRAFT, PENDING_REVIEW, APPROVED, PUBLISHED, ARCHIVED']
-  reviewed_by varchar
-  reviewed_at timestamp
-  approved_by varchar
-  approved_at timestamp
-  creator_id varchar
-  editor_id varchar
-  version int [default: 1]
-  total_attempts int [default: 0]
-  correct_count int [default: 0]
-  accuracy_rate float
-  avg_time_seconds float
-  created_at timestamp
-  updated_at timestamp
-
-  Indexes {
-    part_id
-    status
-    difficulty_level
-    (part_id, status)
-    (part_id, difficulty_level)
-  }
-}
-
-// ============================================================
-// TOEIC PASSAGES (ISSUE 6.4)
-// Lưu nội dung dùng chung cho nhóm câu hỏi Part 3, 4, 6, 7
-// ============================================================
 
 Table toeic_passages {
-  id varchar [pk]
-  part_id varchar [not null, ref: > toeic_parts.id]
-  passage_type varchar [not null, note: 'CONVERSATION, TALK, SINGLE_PASSAGE, DOUBLE_PASSAGE, TRIPLE_PASSAGE']
+  _id objectId [pk, note: 'BSON ObjectId']
+  passage_code varchar [unique]
+  part_number int [not null, note: 'Thường là Part 3, 4, 6, 7']
   title varchar
-  content_en text [not null]
+  content text [note: 'Đoạn văn đọc hiểu hoặc transcript audio']
   content_vi text
-  transcript_en text [note: 'Cho Part 3, 4']
-  transcript_vi text
-  audio_media_id varchar
-  image_media_id varchar
-  question_count int [default: 0]
-  difficulty_level varchar
-  metadata json [note: 'Extra info như speaker_count, gender, setting']
-  status varchar [not null, default: 'DRAFT']
-  source_info varchar
-  creator_id varchar
-  reviewed_by varchar
-  reviewed_at timestamp
-  created_at timestamp
-  updated_at timestamp
+  audio_url varchar [note: 'File audio đối với Part 3, 4']
+  image_url varchar [note: 'Hình ảnh đối với Part 1 hoặc tài liệu đọc']
+  word_count int
+  question_ids "varchar[]" [note: 'Danh sách ID câu hỏi thuộc đoạn']
+  created_at timestamp [default: `now()`]
 
   Indexes {
-    part_id
-    passage_type
-    status
+    part_number
   }
 }
 
+Table toeic_questions {
+  _id objectId [pk, note: 'BSON ObjectId']
+  question_code varchar [unique]
+  part_number int [not null]
+  passage_id objectId [ref: > toeic_passages._id]
+  prompt text [not null, note: 'Nội dung câu hỏi']
+  audio_url varchar
+  image_url varchar
+  options json [not null, note: 'Array: [{ key: "A", text: "..." }]']
+  correct_answer varchar [not null, note: 'A, B, C, D']
+  explanation text
+  explanation_vi text
+  difficulty_level varchar [default: 'MEDIUM']
+  tags "varchar[]"
+  is_active boolean [default: true]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    part_number
+    passage_id
+  }
+}
+
+Table exam_questions {
+  _id objectId [pk, note: 'BSON ObjectId']
+  title varchar [not null]
+  question_type varchar [not null, default: 'MULTIPLE_CHOICE']
+  options json [not null, note: 'Array of OptionItem']
+  correct_option varchar [not null]
+  explanation text
+  created_at timestamp [default: `now()`]
+}
+
 // ============================================================
-// TOEIC EXAMS (ISSUE 6.6)
-// Metadata của từng đề thi
-// Hỗ trợ cả 2 kỹ năng (Listening, Reading) và 4 kỹ năng (Speaking, Writing)
+// 2. EXAM DEFINITION
 // ============================================================
 
 Table toeic_exams {
-  id varchar [pk]
+  _id objectId [pk, note: 'BSON ObjectId']
   title varchar [not null]
-  code varchar [not null, unique]
+  slug varchar [not null, unique]
+  exam_type toeic_exam_type [not null, default: 'FULL_TEST']
   description text
-  exam_type varchar [not null, note: 'FULL_TEST, PRACTICE_TEST, MOCK_TEST, DIAGNOSTIC_TEST, FULL_SKILLS, SPEAKING_TEST, WRITING_TEST']
-  skills_enabled varchar [not null, note: 'LR (2 skills), LRSW (4 skills)']
-
-  // Năm phát hành & loại đề
-  release_year int [note: 'Năm phát hành đề thi (VD: 2024, 2023)']
-  exam_series varchar [note: 'Hãng phát hành: ETS, LANGMASTER, IDP, HACKER, MEGA, MOCK_TEST...']
-  exam_variant varchar [note: 'Biến thể: OFFICIAL, HACKER, ETS_SWB, ETS_LC, ETS_CAMBRIDGE...']
-  is_official boolean [default: false, note: 'True = đề ETS chính thức, False = đề ôn luyện']
-  official_code varchar [note: 'Mã đề chính thức (VD: TOEIC2024, LC500... )']
-
-  // Listening
-  listening_question_count int [default: 0]
-  listening_duration_minutes int [default: 45]
-  listening_time_buffer_seconds int [default: 0]
-
-  // Reading
-  reading_question_count int [default: 0]
-  reading_duration_minutes int [default: 75]
-  reading_time_buffer_seconds int [default: 0]
-
-  // Speaking (4 skills)
-  speaking_question_count int [default: 0]
-  speaking_duration_minutes int [default: 0]
-  speaking_prompt_type varchar [note: 'READ_ALOUD, RESPOND_QUESTION, RESPOND_SITUATION, GIVE_OPINION']
-
-  // Writing (4 skills)
-  writing_question_count int [default: 0]
-  writing_duration_minutes int [default: 0]
-  writing_prompt_type varchar [note: 'SENTENCE_COMPLETION, ERROR_IDENTIFICATION, RESPOND_EMAIL, WRITE_ESSAY']
-
-  // Tổng hợp
-  total_questions int [default: 0]
-  difficulty_level varchar
-  target_score int
-
-  // Scoring
-  scoring_version varchar [note: 'ETS_2024, ETS_2018, CUSTOM']
-  passing_score int [default: 600]
-  speaking_passing_score int [note: 'Điểm đạt Speaking']
-  writing_passing_score int [note: 'Điểm đạt Writing']
-
-  // Cấu hình
-  is_shuffled boolean [default: false]
-  show_result_immediately boolean [default: true]
-  allow_review boolean [default: true]
-  allow_retry boolean [default: true]
-  max_attempts int [default: 0, note: '0 = unlimited']
-
-  // Metadata nguồn gốc
-  source_info varchar
-  source_url varchar
   thumbnail_url varchar
-  copyright_note varchar [note: 'Ghi chú bản quyền nếu có']
-
-  // Status & Audit
-  status varchar [not null, default: 'DRAFT', note: 'DRAFT, PENDING_REVIEW, APPROVED, PUBLISHED, ARCHIVED']
-  published_at timestamp
-  published_by varchar
-  reviewed_by varchar
-  reviewed_at timestamp
-  creator_id varchar
+  total_questions int [not null, default: 200]
+  time_limit_minutes int [not null, default: 120]
+  audio_url varchar [note: 'Audio tổng bài thi Listening (Part 1 - 4)']
   total_attempts int [default: 0]
-  avg_score float
-  avg_time_minutes float
-  created_at timestamp
-  updated_at timestamp
+  avg_score float [default: 0]
+  is_published boolean [default: true]
+  is_premium boolean [default: false]
+  creator_id varchar
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   Indexes {
-    code [unique]
+    slug [unique]
     exam_type
-    skills_enabled
-    status
-    (exam_type, status)
-    (skills_enabled, status)
-    release_year
-    exam_series
-    is_official
-    (exam_series, is_official)
+    is_published
   }
 }
 
-// ============================================================
-// TOEIC EXAM QUESTIONS (ISSUE 6.3)
-// Trung gian: Xác định câu hỏi nào thuộc đề nào
-// Một question có thể thuộc nhiều đề
-// ============================================================
-
 Table toeic_exam_questions {
-  id varchar [pk]
-  exam_id varchar [not null, ref: > toeic_exams.id]
-  question_id varchar [not null, ref: > toeic_questions.id]
-  order_index int [not null, note: 'Thứ tự câu trong đề']
-  question_number int [note: 'Số câu trong đề (1-200)']
-  part_number int [not null, note: 'Part 1-7']
-  group_index int [note: 'Thứ tự nhóm (cho Part 3,4,6,7)']
-  audio_sequence int [note: 'Thứ tự audio trong phần Listening']
-  audio_start_time float [note: 'Thời điểm bắt đầu phát audio (giây)']
-  is_required boolean [default: true, note: 'Câu bắt buộc hay optional']
-  point_value int [default: 5]
-  created_at timestamp
+  _id objectId [pk, note: 'BSON ObjectId']
+  exam_id objectId [not null, ref: > toeic_exams._id]
+  question_id objectId [not null, ref: > toeic_questions._id]
+  part_number int [not null]
+  question_order int [not null, note: 'Số thứ tự từ 1 đến 200']
+  passage_id objectId [ref: > toeic_passages._id]
 
   Indexes {
-    (exam_id, order_index) [unique]
-    (exam_id, question_number) [unique]
-    (exam_id, part_number)
+    (exam_id, question_order) [unique]
     exam_id
     question_id
   }
 }
 
 // ============================================================
-// TOEIC EXAM ATTEMPTS (ISSUE 6.8)
-// Lưu chi tiết từng lần làm bài
+// 3. ATTEMPTS & ANSWERS
 // ============================================================
 
 Table toeic_exam_attempts {
-  id varchar [pk]
-  user_id varchar [not null]
-  exam_id varchar [not null, ref: > toeic_exams.id]
-  attempt_type varchar [not null, note: 'FULL_TEST, PART_PRACTICE, SECTION_PRACTICE']
-  target_part int [note: 'Nếu chỉ làm một Part cụ thể']
-  target_parts array [note: 'Nếu làm nhiều Parts (Listening/Reading)']
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
+  exam_id objectId [not null, ref: > toeic_exams._id]
+  exam_type toeic_exam_type [not null, default: 'FULL_TEST']
+  total_score int [default: 0, note: 'Tổng điểm quy đổi TOEIC (10 - 990)']
+  listening_score int [default: 0, note: 'Điểm Nghe (5 - 495)']
+  reading_score int [default: 0, note: 'Điểm Đọc (5 - 495)']
+  speaking_score int [note: 'Điểm Nói (0 - 200)']
+  writing_score int [note: 'Điểm Viết (0 - 200)']
+  total_correct int [default: 0]
+  listening_correct int [default: 0]
+  reading_correct int [default: 0]
+  time_spent_seconds int [default: 0]
+  status exam_attempt_status [not null, default: 'IN_PROGRESS']
   started_at timestamp [default: `now()`]
   submitted_at timestamp
-  expired_at timestamp
-  total_time_seconds int [default: 0]
-  total_questions int [default: 0]
-  answered_questions int [default: 0]
-  skipped_questions int [default: 0]
-  correct_questions int [default: 0]
-  incorrect_questions int [default: 0]
-  listening_raw_score int [default: 0, note: 'Số câu đúng Listening']
-  reading_raw_score int [default: 0, note: 'Số câu đúng Reading']
-  listening_scaled_score int [note: '5 - 495']
-  reading_scaled_score int [note: '5 - 495']
-  total_scaled_score int [note: '10 - 990']
-  scoring_version varchar [note: 'Phiên bản bảng quy đổi được sử dụng']
-  status varchar [not null, default: 'IN_PROGRESS', note: 'IN_PROGRESS, SUBMITTED, EXPIRED, CANCELLED']
-  is_best_attempt boolean [default: false, note: 'Đánh dấu lần thi tốt nhất']
-  improvement_vs_previous float [note: 'So với lần thi trước']
-  previous_attempt_id varchar
-  device_type varchar
-  platform varchar
-  created_at timestamp
-  updated_at timestamp
+  created_at timestamp [default: `now()`]
 
   Indexes {
-    user_id
-    exam_id
     (user_id, exam_id)
-    (user_id, status)
-    (user_id, is_best_attempt)
+    user_id
     status
+    created_at
   }
 }
 
-// ============================================================
-// TOEIC EXAM ANSWERS (ISSUE 6.9)
-// Lưu từng câu trả lời của user
-// ============================================================
-
 Table toeic_exam_answers {
-  id varchar [pk]
-  attempt_id varchar [not null, ref: > toeic_exam_attempts.id]
-  question_id varchar [not null, ref: > toeic_questions.id]
-  exam_question_id varchar [note: 'Tham chiếu tới toeic_exam_questions.id']
+  _id objectId [pk, note: 'BSON ObjectId']
+  attempt_id objectId [not null, ref: > toeic_exam_attempts._id]
+  question_id objectId [not null, ref: > toeic_questions._id]
+  question_order int [not null]
   part_number int [not null]
-  question_number int [not null]
-  group_index int [note: 'Thứ tự nhóm trong đề']
-  selected_option varchar [note: 'A, B, C, D hoặc NULL nếu bỏ trống']
-  correct_option varchar [not null]
-  is_correct boolean [default: false]
-  is_skipped boolean [default: false]
-  confidence_level int [note: '1-5, mức độ chắc chắn']
-  answer_time_seconds int [default: 0]
-  flagged_for_review boolean [default: false]
-  created_at timestamp
-  updated_at timestamp
+  user_answer varchar [note: 'A, B, C, D']
+  correct_answer varchar [not null]
+  is_correct boolean [not null]
+  time_spent_seconds int [default: 0]
 
   Indexes {
     (attempt_id, question_id) [unique]
-    (attempt_id, question_number) [unique]
     attempt_id
-    question_id
-    part_number
+    is_correct
   }
 }
 
 // ============================================================
-// TOEIC PART ANALYSIS (ISSUE 6.12)
-// Phân tích kết quả theo từng Part
+// 4. ANALYTICS & LEARNING PROFILE
 // ============================================================
 
 Table toeic_part_analysis {
-  id varchar [pk]
-  attempt_id varchar [not null, ref: > toeic_exam_attempts.id]
-  user_id varchar [not null]
-  part_id varchar [not null, ref: > toeic_parts.id]
+  _id objectId [pk, note: 'BSON ObjectId']
+  attempt_id objectId [not null, ref: > toeic_exam_attempts._id]
   part_number int [not null]
-  section varchar [not null, note: 'LISTENING, READING']
-  total_questions int [default: 0]
-  correct_count int [default: 0]
-  incorrect_count int [default: 0]
-  skipped_count int [default: 0]
-  raw_score int [default: 0]
-  scaled_score int [note: 'Điểm scaled theo Part']
-  accuracy_percent float
-  avg_answer_time_seconds float
-  skipped_rate_percent float
-  error_types array [note: 'Danh sách loại lỗi']
-  weak_topics array
-  weak_subtopics array
-  weak_grammar array
-  weak_vocabulary array
-  weak_question_types array
-  created_at timestamp
+  total_questions int [not null]
+  correct_count int [not null]
+  accuracy_rate float [not null]
+  avg_time_per_question float
 
   Indexes {
+    (attempt_id, part_number) [unique]
     attempt_id
-    user_id
-    part_number
-    (user_id, part_number)
   }
 }
-
-// ============================================================
-// TOEIC ANSWER ANALYSES (ISSUE 6.11)
-// AI phân tích cho từng câu trả lời SAI
-// ============================================================
 
 Table toeic_answer_analyses {
-  id varchar [pk]
-  attempt_id varchar [not null, ref: > toeic_exam_attempts.id]
-  question_id varchar [not null, ref: > toeic_questions.id]
-  answer_id varchar [ref: > toeic_exam_answers.id]
-  user_id varchar [not null]
-  part_number int [not null]
-  analysis_type varchar [not null, note: 'WHY_CORRECT, WHY_WRONG, ERROR_CLASSIFICATION, KNOWLEDGE_LINK']
-  explanation_en text
-  explanation_vi text
-  why_correct text [note: 'Giải thích tại sao đáp án đúng là đúng']
-  why_user_wrong text [note: 'Giải thích tại sao đáp án user chọn sai']
-  mistake_type varchar [note: 'GRAMMAR, VOCABULARY, LISTENING, READING, INFERENCE, DETAIL']
-  mistake_subtype varchar
-  related_grammar_id varchar
-  related_grammar_name varchar
-  related_lexical_ids array
-  related_topics array
-  suggested_practice text [note: 'Gợi ý luyện tập']
-  ai_confidence float
-  model_name varchar
-  prompt_version varchar
-  tokens_used int
-  processing_time_ms int
-  cost_usd float
-  status varchar [default: 'COMPLETED']
-  error_message text
-  created_at timestamp
+  _id objectId [pk, note: 'BSON ObjectId']
+  question_id objectId [not null, ref: > toeic_questions._id]
+  total_attempts int [default: 0]
+  correct_rate float [default: 0]
+  option_selection_distribution json [note: '{ A: 10, B: 75, C: 5, D: 10 }']
+  common_misconception text
+  trap_explanation text
+  updated_at timestamp [default: `now()`]
 
   Indexes {
-    attempt_id
-    question_id
-    user_id
-    part_number
-    (user_id, part_number)
-    mistake_type
+    question_id [unique]
   }
 }
 
-// ============================================================
-// TOEIC LEARNING PROFILE (ISSUE 6.13)
-// Hồ sơ năng lực TOEIC tổng hợp của user
-// ============================================================
-
 Table toeic_learning_profile {
-  id varchar [pk]
-  user_id varchar [not null, unique]
-  total_tests_taken int [default: 0]
-  best_score int [default: 0]
-  best_listening_score int [default: 0]
-  best_reading_score int [default: 0]
-  avg_score float [default: 0]
-  avg_listening_score float [default: 0]
-  avg_reading_score float [default: 0]
-  recent_trend varchar [note: 'IMPROVING, STABLE, DECLINING']
-  last_test_date date
-  last_updated timestamp
-  created_at timestamp
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, unique, note: 'ref: > user_profiles.user_id']
+  estimated_toeic_score int [default: 0]
+  estimated_listening_score int [default: 0]
+  estimated_reading_score int [default: 0]
+  estimated_speaking_score int [default: 0]
+  estimated_writing_score int [default: 0]
+  total_exams_taken int [default: 0]
+  parts_performance json [note: 'Hiệu suất từng Part 1 - 7']
+  weak_parts "int[]" [note: 'Các Part làm sai nhiều nhất']
+  last_exam_date timestamp
+  updated_at timestamp [default: `now()`]
 
   Indexes {
     user_id [unique]
   }
 }
 
-Table toeic_profile_parts {
-  id varchar [pk]
-  profile_id varchar [not null, ref: > toeic_learning_profile.id]
-  user_id varchar [not null]
-  part_id varchar [not null, ref: > toeic_parts.id]
-  part_number int [not null]
-  total_attempts int [default: 0]
-  best_score int [default: 0]
-  avg_accuracy_percent float [default: 0]
-  avg_time_seconds float [default: 0]
-  accuracy_trend varchar
-  weak_areas array [note: 'Các điểm yếu đã xác định']
-  strong_areas array [note: 'Các điểm mạnh']
-  improvement_percent float
-  last_attempt_date date
-  updated_at timestamp
+Table toeic_recommendations {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
+  weak_part int [not null]
+  recommended_action varchar [not null, note: 'PRACTICE_PART, REVIEW_GRAMMAR, FLASHCARD_TOPIC']
+  target_id varchar
+  title varchar [not null]
+  reason text [not null]
+  is_completed boolean [default: false]
+  created_at timestamp [default: `now()`]
 
   Indexes {
-    (profile_id, part_id) [unique]
-    (user_id, part_number) [unique]
-  }
-}
-
-Table toeic_profile_skills {
-  id varchar [pk]
-  profile_id varchar [not null, ref: > toeic_learning_profile.id]
-  user_id varchar [not null]
-  skill_type varchar [not null, note: 'VOCABULARY, GRAMMAR, LISTENING, READING, DETAIL, INFERENCE, INFERRED_MEANING']
-  accuracy_percent float [default: 0]
-  attempts_count int [default: 0]
-  correct_count int [default: 0]
-  avg_time_seconds float
-  weak_keywords array [note: 'Từ vựng/th grammar thường sai']
-  updated_at timestamp
-
-  Indexes {
-    (profile_id, skill_type) [unique]
-    (user_id, skill_type)
+    user_id
+    is_completed
   }
 }
 
 // ============================================================
-// TOEIC IMPORT BATCHES (ISSUE 6.15, 6.16, 6.17)
-// Quản lý quá trình import đề từ file
+// 5. TOEIC SKILLS (SPEAKING & WRITING)
+// ============================================================
+
+Table toeic_skills_exams {
+  _id objectId [pk, note: 'BSON ObjectId']
+  title varchar [not null]
+  skills "varchar[]" [not null, note: 'SPEAKING, WRITING']
+  description text
+  total_questions int [not null, default: 19]
+  time_limit_minutes int [default: 80]
+  is_published boolean [default: true]
+  questions json [note: 'Array of embedded questions']
+  created_at timestamp [default: `now()`]
+}
+
+Table toeic_speaking_questions {
+  _id objectId [pk, note: 'BSON ObjectId']
+  question_number int [not null, note: 'Câu 1 đến 11']
+  question_type varchar [not null, note: 'READ_ALOUD, DESCRIBE_PICTURE, RESPOND_QUESTIONS, PROPOSE_SOLUTION, EXPRESS_OPINION']
+  prompt text [not null]
+  image_url varchar
+  preparation_time_seconds int [default: 45]
+  response_time_seconds int [default: 60]
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    question_number
+  }
+}
+
+Table toeic_writing_questions {
+  _id objectId [pk, note: 'BSON ObjectId']
+  question_number int [not null, note: 'Câu 1 đến 8']
+  question_type varchar [not null, note: 'WRITE_SENTENCE_FROM_PICTURE, RESPOND_WRITTEN_REQUEST, WRITE_OPINION_ESSAY']
+  prompt text [not null]
+  image_url varchar
+  words_limit int
+  time_limit_minutes int [default: 30]
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    question_number
+  }
+}
+
+// ============================================================
+// 6. AUDIT & IMPORT BATCH
 // ============================================================
 
 Table toeic_import_batches {
-  id varchar [pk]
-  name varchar [not null]
-  source_type varchar [not null, note: 'IMAGE, PDF, DOCX, EXCEL, MANUAL']
-  source_file_id varchar
-  source_file_name varchar
-  source_url varchar
-  extraction_method varchar [note: 'OCR, AI, MANUAL']
-  ocr_engine varchar
-  ai_model varchar
-  status varchar [not null, default: 'PENDING', note: 'PENDING, EXTRACTING, EXTRACTED, REVIEWING, APPROVED, REJECTED, CANCELLED']
-  total_pages int [default: 0]
-  total_passages int [default: 0]
-  total_questions int [default: 0]
-  extracted_passages int [default: 0]
-  extracted_questions int [default: 0]
-  failed_extractions int [default: 0]
-  pending_review_count int [default: 0]
-  approved_count int [default: 0]
-  rejected_count int [default: 0]
-  raw_ocr_data json [note: 'Lưu raw OCR để đối chiếu']
-  extracted_data json [note: 'Dữ liệu đã structurize']
-  error_log text
-  imported_by varchar
-  reviewed_by varchar
-  review_notes text
-  created_at timestamp
-  completed_at timestamp
-  updated_at timestamp
+  _id objectId [pk, note: 'BSON ObjectId']
+  file_name varchar [not null]
+  imported_by varchar [not null]
+  total_rows int [not null, default: 0]
+  success_count int [not null, default: 0]
+  error_count int [not null, default: 0]
+  status varchar [not null, default: 'PROCESSING', note: 'PROCESSING, COMPLETED, FAILED']
+  errors json [note: 'Array of { row, error_message }']
+  created_at timestamp [default: `now()`]
 
   Indexes {
     status
-    imported_by
     created_at
   }
 }
 
-Table toeic_import_questions {
-  id varchar [pk]
-  batch_id varchar [not null, ref: > toeic_import_batches.id]
-  original_index int [note: 'Thứ tự trong file gốc']
-  part_number int
-  group_index int
-  passage_index int
-  question_text_en text
-  question_text_vi text
-  options_json json
-  correct_option varchar
-  explanation_en text
-  passage_text text
-  audio_reference varchar
-  image_reference varchar
-  difficulty_estimate varchar
-  confidence_score float
-  extraction_status varchar [note: 'SUCCESS, FAILED, NEEDS_REVIEW']
-  extraction_error text
-  original_image_path varchar
-  mapped_question_id varchar [note: 'Sau khi được review, map tới toeic_questions.id']
-  reviewed_by varchar
-  reviewed_at timestamp
-  review_notes text
-  created_at timestamp
-
-  Indexes {
-    batch_id
-    extraction_status
-  }
-}
-
-// ============================================================
-// TOEIC RECOMMENDATIONS (ISSUE 6.14)
-// Gợi ý luyện tập sau khi phân tích
-// ============================================================
-
-Table toeic_recommendations {
-  id varchar [pk]
-  user_id varchar [not null]
-  attempt_id varchar [ref: > toeic_exam_attempts.id]
-  recommendation_type varchar [not null, note: 'PART_PRACTICE, GRAMMAR_FOCUS, VOCABULARY_FOCUS, SKILL_PRACTICE']
-  priority int [default: 5, note: '1-10']
-  title varchar [not null]
-  title_vi varchar
-  content text
-  content_vi text
-  target_part int
-  target_skill varchar
-  target_grammar_id varchar
-  target_topic_id varchar
-  estimated_minutes int
-  practice_type varchar [note: 'VOCABULARY, GRAMMAR, LISTENING, READING, SPEAKING, WRITING']
-  practice_set_id varchar [note: 'Link tới Practice Service practice_sets']
-  reason_code varchar
-  reason_detail text
-  ai_confidence float
-  status varchar [default: 'PENDING', note: 'PENDING, SHOWN, COMPLETED, DISMISSED']
-  shown_at timestamp
-  completed_at timestamp
-  user_feedback varchar
-  expires_at timestamp
-  created_at timestamp
-
-  Indexes {
-    user_id
-    status
-    priority
-    (user_id, status)
-  }
-}
-
-// ============================================================
-// ADMIN/TEACHER MANAGEMENT
-// ============================================================
-
 Table toeic_question_versions {
-  id varchar [pk]
-  question_id varchar [not null, ref: > toeic_questions.id]
-  version int [not null]
-  change_type varchar [not null, note: 'CREATED, UPDATED, CORRECTED']
-  changes_summary text
-  changes_before json
-  changes_after json
-  editor_id varchar
-  reviewer_id varchar
-  review_notes text
-  created_at timestamp
-}
-
-Table toeic_exam_versions {
-  id varchar [pk]
-  exam_id varchar [not null, ref: > toeic_exams.id]
-  version int [not null]
-  change_type varchar [not null]
-  changes_summary text
-  changes_before json
-  changes_after json
-  editor_id varchar
-  reviewer_id varchar
-  review_notes text
-  created_at timestamp
-}
-
-// ============================================================
-// AUDIT LOG
-// ============================================================
-
-Table toeic_admin_audit_log {
-  id varchar [pk]
-  admin_id varchar [not null]
-  admin_role varchar [not null]
-  action_type varchar [not null, note: 'CREATE, UPDATE, DELETE, PUBLISH, APPROVE, REJECT, IMPORT']
-  target_type varchar [not null, note: 'QUESTION, PASSAGE, EXAM, IMPORT_BATCH']
-  target_id varchar [not null]
-  target_name varchar
-  changes_summary text
-  changes_before json
-  changes_after json
+  _id objectId [pk, note: 'BSON ObjectId']
+  question_id objectId [not null, ref: > toeic_questions._id]
+  version int [not null, default: 1]
+  changes json [not null, note: 'Snapshot các thay đổi']
+  modified_by varchar [not null]
   reason text
-  ip_address varchar
-  created_at timestamp
-}
-
-// ============================================================
-// TOEIC 4 SKILLS - EXTENSION (For future)
-// ============================================================
-// Bổ sung cho TOEIC Speaking, Writing, Reading (Part 5, 6, 7)
-// Lưu ý: Phần này sẽ được implement sau khi đã có data
-
-// ============================================================
-// TOEIC SPEAKING (Part 5 trong format mới)
-// ============================================================
-
-Table toeic_speaking_questions {
-  id varchar [pk]
-  part_id varchar [ref: > toeic_parts.id]
-  question_type varchar [not null, note: 'READ_ALOUD, REPEAT_SENTENCE, RESPOND_QUESTION, RESPOND_SITUATION, GIVE_OPINION']
-  prompt_text_en text
-  prompt_text_vi text
-  reference_text text [note: 'Cho Read Aloud']
-  reference_audio_id varchar [note: 'Audio mẫu - tham chiếu tới Media Service']
-  expected_keywords array [note: 'Từ khóa cần có trong câu trả lời']
-  rubric json [note: 'Rubric chấm điểm cho AI đánh giá']
-  max_score float
-  time_limit_seconds int [note: 'Thời gian chuẩn bị hoặc trả lời']
-  preparation_time_seconds int
-  response_time_seconds int
-  difficulty_level varchar
-  topic_id varchar [note: 'Liên kết tới Vocabulary Service topics']
-  lexical_item_ids array
-  grammar_point_ids array
-  target_cefr varchar [note: 'A1, A2, B1, B2, C1, C2']
-  status varchar [default: 'DRAFT', note: 'DRAFT, PENDING_REVIEW, APPROVED, PUBLISHED, ARCHIVED']
-  source_info varchar
-  creator_id varchar
-  reviewed_by varchar
-  reviewed_at timestamp
-  total_attempts int [default: 0]
-  avg_score float
-  created_at timestamp
-  updated_at timestamp
+  created_at timestamp [default: `now()`]
 
   Indexes {
-    part_id
-    question_type
-    status
-    difficulty_level
-  }
-}
-
-Table toeic_speaking_answers {
-  id varchar [pk]
-  attempt_id varchar [not null, ref: > toeic_exam_attempts.id]
-  question_id varchar [not null, ref: > toeic_speaking_questions.id]
-  user_id varchar [not null]
-
-  // Recording
-  recording_media_id varchar [note: 'Tham chiếu tới Media Service - recording của user']
-  recording_duration_seconds float
-
-  // Transcription (STT)
-  transcription text
-  transcription_confidence float
-
-  // AI Evaluation (sẽ được tạo bởi AI Service)
-  ai_evaluation_id varchar [note: 'Tham chiếu tới AI Service ai_evaluation_results.id']
-  overall_score float
-  pronunciation_score float
-  fluency_score float
-  grammar_score float
-  vocabulary_score float
-  coherence_score float
-  content_score float
-
-  // Timing
-  preparation_time_used_seconds int
-  response_time_used_seconds int
-
-  // Status
-  status varchar [default: 'PENDING', note: 'PENDING, PROCESSING, COMPLETED, FAILED']
-  evaluated_at timestamp
-  created_at timestamp
-
-  Indexes {
-    attempt_id
-    question_id
-    user_id
-    status
+    (question_id, version)
   }
 }
 
 // ============================================================
-// TOEIC WRITING (Part 6 trong format mới)
+// RELATIONSHIPS & REFS
 // ============================================================
 
-Table toeic_writing_questions {
-  id varchar [pk]
-  part_id varchar [ref: > toeic_parts.id]
-  question_type varchar [not null, note: 'SENTENCE_COMPLETION, ERROR_IDENTIFICATION, PARAGRAPH_COMPLETION, RESPOND_EMAIL, WRITE_ESSAY']
-  prompt_en text
-  prompt_vi text
-  instructions_en text
-  instructions_vi text
-  reference_image_id varchar [note: 'Hình ảnh đi kèm - tham chiếu tới Media Service']
-
-  // Cho sentence completion / error identification
-  sentence_text text
-  options json [note: 'Các lựa chọn đáp án']
-
-  // Cho essay / email response
-  min_words int
-  max_words int
-  expected_keywords array
-  rubric json [note: 'Rubric đánh giá cho AI']
-
-  // Links
-  topic_id varchar
-  lexical_item_ids array
-  grammar_point_ids array
-  difficulty_level varchar
-  target_cefr varchar
-
-  status varchar [default: 'DRAFT']
-  source_info varchar
-  creator_id varchar
-  reviewed_by varchar
-  reviewed_at timestamp
-  total_attempts int [default: 0]
-  avg_score float
-  created_at timestamp
-  updated_at timestamp
-
-  Indexes {
-    part_id
-    question_type
-    status
-  }
-}
-
-Table toeic_writing_answers {
-  id varchar [pk]
-  attempt_id varchar [not null, ref: > toeic_exam_attempts.id]
-  question_id varchar [not null, ref: > toeic_writing_questions.id]
-  user_id varchar [not null]
-
-  // Content
-  content text [not null]
-  word_count int
-
-  // Versioning - hỗ trợ rewrite
-  version_number int [default: 1]
-  is_final boolean [default: true]
-
-  // AI Evaluation
-  ai_evaluation_id varchar
-  overall_score float
-  task_achievement_score float
-  coherence_score float
-  lexical_resource_score float
-  grammatical_accuracy_score float
-
-  // Keyword analysis
-  keywords_included array
-  keywords_missing array
-  keyword_score float
-
-  // Self-check cho các loại có đáp án
-  is_correct boolean
-  correct_answer text
-
-  // Timing
-  writing_time_seconds int
-
-  status varchar [default: 'PENDING']
-  evaluated_at timestamp
-  created_at timestamp
-
-  Indexes {
-    attempt_id
-    question_id
-    user_id
-  }
-}
-
-// ============================================================
-// TOEIC READING (Part 5, 6, 7 - mở rộng)
-// ============================================================
-// Phần này bổ sung cho reading comprehension
-// với AI-assisted vocabulary và grammar analysis
-
-Table toeic_reading_analyses {
-  id varchar [pk]
-  answer_id varchar [not null, ref: > toeic_exam_answers.id]
-  user_id varchar [not null]
-
-  // Vocabulary analysis
-  unknown_lexical_items array [note: 'Các từ vựng user không biết']
-  vocabulary_confidence float [note: 'Điểm tự tin về từ vựng']
-
-  // Grammar analysis
-  grammar_issues array [note: 'Các lỗi ngữ pháp']
-  grammar_confidence float
-
-  // Reading comprehension
-  comprehension_level varchar [note: 'HIGH, MEDIUM, LOW']
-  passage_difficulty_actual varchar [note: 'Mức độ khó thực tế user cảm nhận']
-
-  // AI suggestions
-  ai_suggestions json [note: 'Gợi ý cải thiện từ AI']
-  recommended_vocabulary_ids array [note: 'Từ vựng nên học thêm']
-  recommended_grammar_ids array [note: 'Ngữ pháp nên ôn tập']
-
-  // Learning signals - gửi sang Vocabulary Service
-  needs_vocabulary_review boolean [default: false]
-  vocabulary_results json [note: 'Kết quả học từ vựng từ bài này']
-  needs_grammar_review boolean [default: false]
-  grammar_results json [note: 'Kết quả học ngữ pháp từ bài này']
-
-  created_at timestamp
-
-  Indexes {
-    answer_id
-    user_id
-    needs_vocabulary_review
-    needs_grammar_review
-  }
-}
-
-// ============================================================
-// TOEIC FULL SKILLS EXAM (Tích hợp 4 kỹ năng)
-// ============================================================
-
-Table toeic_skills_exams {
-  id varchar [pk]
-  title varchar [not null]
-  code varchar [not null, unique]
-  description text
-  exam_type varchar [not null, note: 'FULL_SKILLS, SPEAKING_ONLY, WRITING_ONLY, READING_ONLY']
-
-  // Cấu hình từng phần
-  speaking_enabled boolean [default: false]
-  speaking_question_count int [default: 0]
-  speaking_duration_minutes int [default: 0]
-
-  writing_enabled boolean [default: false]
-  writing_question_count int [default: 0]
-  writing_duration_minutes int [default: 0]
-
-  reading_enabled boolean [default: false]
-  reading_question_count int [default: 0]
-  reading_duration_minutes int [default: 0]
-
-  // Scoring
-  scoring_version varchar
-  passing_score int
-
-  // Cấu hình
-  allow_retry boolean [default: true]
-  max_attempts int [default: 0]
-  show_result_immediately boolean [default: true]
-
-  status varchar [default: 'DRAFT']
-  creator_id varchar
-  published_at timestamp
-  published_by varchar
-  created_at timestamp
-  updated_at timestamp
-
-  Indexes {
-    code [unique]
-    exam_type
-    status
-  }
-}
-
-Table toeic_skills_exam_questions {
-  id varchar [pk]
-  exam_id varchar [not null, ref: > toeic_skills_exams.id]
-  skill_type varchar [not null, note: 'SPEAKING, WRITING, READING']
-
-  // Reference tới question bank
-  speaking_question_id varchar [ref: > toeic_speaking_questions.id]
-  writing_question_id varchar [ref: > toeic_writing_questions.id]
-  reading_question_id varchar [ref: > toeic_questions.id]
-
-  order_index int
-  is_required boolean [default: true]
-  point_value int [default: 5]
-  created_at timestamp
-
-  Indexes {
-    exam_id
-    skill_type
-  }
-}
-
-Table toeic_skills_attempts {
-  id varchar [pk]
-  user_id varchar [not null]
-  exam_id varchar [not null, ref: > toeic_skills_exams.id]
-
-  // Overall scores
-  overall_score float
-  speaking_score float
-  writing_score float
-  reading_score float
-
-  // Speaking answers
-  speaking_answers_count int [default: 0]
-  speaking_correct_count int [default: 0]
-
-  // Writing answers
-  writing_answers_count int [default: 0]
-  writing_avg_score float
-
-  // Reading answers
-  reading_answers_count int [default: 0]
-  reading_correct_count int [default: 0]
-
-  // Timing
-  total_time_seconds int
-  speaking_time_seconds int
-  writing_time_seconds int
-  reading_time_seconds int
-
-  // Status
-  status varchar [default: 'IN_PROGRESS', note: 'IN_PROGRESS, COMPLETED, EXPIRED']
-  started_at timestamp
-  completed_at timestamp
-  created_at timestamp
-
-  Indexes {
-    user_id
-    exam_id
-    status
-    (user_id, exam_id)
-  }
-}
-
-// ============================================================
-// CROSS-SERVICE REFERENCES - MỞ RỘNG
-// ============================================================
-// NOTE: Các reference sau chỉ là documentation
-// Khi implement thực sự, cần tạo các bảng tương ứng trong service khác
-
-// -> Vocabulary Service (external reference):
-//    toeic_speaking_questions.topic_id -> topics.id
-//    toeic_speaking_questions.lexical_item_ids -> lexical_items.id
-//    toeic_speaking_questions.grammar_point_ids -> grammar_points.id
-//    toeic_writing_questions.topic_id -> topics.id
-//    toeic_writing_questions.lexical_item_ids -> lexical_items.id
-//    toeic_writing_questions.grammar_point_ids -> grammar_points.id
-//    toeic_reading_analyses.recommended_vocabulary_ids -> lexical_items.id
-//    toeic_reading_analyses.recommended_grammar_ids -> grammar_points.id
-
-// -> Media Service (external reference):
-//    toeic_speaking_questions.reference_audio_id -> media_files.id
-//    toeic_speaking_answers.recording_media_id -> media_files.id
-//    toeic_writing_questions.reference_image_id -> media_files.id
-
-// -> AI Service (external reference):
-//    toeic_speaking_answers.ai_evaluation_id -> ai_evaluation_results.id
-//    toeic_writing_answers.ai_evaluation_id -> ai_evaluation_results.id
-
-// -> Practice Service (external reference):
-//    toeic_recommendations.practice_set_id -> practice_sets.id
-
-// Khi user làm TOEIC Speaking/Writing xong, có thể gợi ý:
-// - toeic_speaking_questions -> speaking_exercises (chuyển thành bài luyện)
-// - toeic_writing_questions -> writing_exercises
-
-// ============================================================
-// LUỒNG TOEIC 4 KỸ NĂNG (FUTURE)
-// ============================================================
-
-// Admin tạo Question Bank
-//       |
-//       v
-// toeic_speaking_questions / toeic_writing_questions / toeic_questions (Reading)
-//       |
-//       v
-// toeic_skills_exams (Full Skills Test - 4 kỹ năng)
-//       |
-//       v
-// User chọn làm TOEIC 4 kỹ năng
-//       |
-//       v
-// toeic_skills_attempts (Lưu kết quả tổng hợp)
-//       |
-//       v
-// +------------------+------------------+------------------+
-// |                  |                  |                  |
-// v                  v                  v                  v
-// Listening          Reading           Speaking          Writing
-// (toeic_answers)   (toeic_answers)  (toeic_speaking_  (toeic_writing_
-//                                     answers)          answers)
-//                                                        |
-//                                                        v
-//                                                 AI Evaluation
-//                                                 (pronunciation,
-//                                                  fluency, grammar,
-//                                                  coherence...)
-//       |
-//       v
-// toeic_reading_analyses (Vocabulary + Grammar analysis)
-//       |
-//       v
-// Gửi learning signals sang Vocabulary Service (SRS)
-//       |
-//       v
-// toeic_learning_profile (Cập nhật hồ sơ năng lực)
-//       |
-//       v
-// toeic_recommendations (Gợi ý luyện tập tiếp)
-//       |
-//       v
-// User làm TOEIC Test lại → So sánh tiến bộ
-
-// -> Vocabulary Service:
-//    toeic_questions.topic_id -> topics.id
-//    toeic_questions.grammar_point_id -> grammar_points.id
-//    toeic_questions.lexical_item_ids -> lexical_items.id
-//    toeic_answer_analyses.related_grammar_id -> grammar_points.id
-//    toeic_answer_analyses.related_lexical_ids -> lexical_items.id
-//
-// -> Media Service:
-//    toeic_questions.audio_media_id -> media_files.id
-//    toeic_questions.image_media_id -> media_files.id
-//    toeic_passages.audio_media_id -> media_files.id
-//    toeic_passages.image_media_id -> media_files.id
-//
-// -> Practice Service:
-//    toeic_recommendations.practice_set_id -> practice_sets.id (tham chiếu)
-//    Sau khi Exam Service phân tích xong, gửi kết quả cho Practice Service:
-//      - weak_parts, weak_skills, weak_grammar, weak_vocabulary
-//      - Practice Service tạo learning plan từ đó
-//
-// -> AI Service:
-//    toeic_answer_analyses được tạo bởi AI Service
-//    toeic_questions.explanation_* có thể được generate bởi AI
-//
-// -> User Service:
-//    All user_id columns -> user_profiles.user_id
-//
-// -> Auth Service:
-//    admin_id, creator_id, editor_id, reviewer_id -> auth_accounts.user_id
-//
-// -> Notification Service:
-//    Khi có các sự kiện sau, gửi notification:
-//      - TOEIC_TEST_SCHEDULED: Có bài TOEIC được lên lịch
-//      - TOEIC_TEST_REMINDER: Nhắc nhở làm bài TOEIC
-//      - TOEIC_RESULT_READY: Kết quả TOEIC đã có
-//      - TOEIC_SCORE_IMPROVED: Điểm TOEIC cải thiện
-//      - TOEIC_SCORE_DROPPED: Điểm TOEIC giảm
-//      - TOEIC_PART_WEAK: Yếu ở một Part cụ thể
-//      - TOEIC_RECOMMENDATION: Gợi ý luyện tập TOEIC
-//      - TOEIC_NEW_QUESTIONS: Câu hỏi TOEIC mới được thêm
-//      - TOEIC_EXAM_EXPIRED: Đề TOEIC đã hết hạn
-//      - EXAM_INVITATION: Lời mời làm bài thi
-//      - EXAM_REMINDER: Nhắc nhở làm bài thi
-//
-//    Notification types:
-//      notification_category = EXAM
-//      source_service = EXAM
-//      source_id = toeic_exam_attempt_id, toeic_exam_id
-
+Ref: toeic_passages._id < toeic_questions.passage_id
+Ref: toeic_exams._id < toeic_exam_questions.exam_id
+Ref: toeic_questions._id < toeic_exam_questions.question_id
+Ref: toeic_exams._id < toeic_exam_attempts.exam_id
+Ref: toeic_exam_attempts._id < toeic_exam_answers.attempt_id
+Ref: toeic_questions._id < toeic_exam_answers.question_id
+Ref: toeic_exam_attempts._id < toeic_part_analysis.attempt_id
+Ref: toeic_questions._id < toeic_answer_analyses.question_id
+Ref: toeic_questions._id < toeic_question_versions.question_id

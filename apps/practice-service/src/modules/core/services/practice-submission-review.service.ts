@@ -4,10 +4,12 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model } from 'mongoose';
 import { IUser, OutboxService } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 import { SpeakingAttempt } from '../schemas/speaking-attempt.schema';
 import { WritingSubmission } from '../schemas/writing-submission.schema';
 import { SpeakingExercise } from '../schemas/speaking-exercise.schema';
@@ -45,7 +47,35 @@ export class PracticeSubmissionReviewService {
     private readonly outbox: OutboxService,
     private readonly speaker: SpeakingPracticeService,
     private readonly writer: WritingPracticeService,
+    @Optional() private readonly discovery?: DiscoveryClientService,
   ) {}
+
+  private async accountEmails(userIds: string[]) {
+    return new Map(await Promise.all([...new Set(userIds)].map(async id => {
+      const response: any = await this.discovery?.callService('user-service',
+        `/users/profile/${encodeURIComponent(id)}`, { timeout: 3000 }).catch(() => null);
+      return [id, response?.profile?.email || response?.email || null] as const;
+    })));
+  }
+
+  private async metadata(rows: any[], skill: string) {
+    const exercises = skill === 'SPEAKING' ? this.speakingExercises : this.writingExercises;
+    const ids = [...new Set(rows.map(row => String(row.exercise_id)))].filter(id => /^[a-f\d]{24}$/i.test(id));
+    const [emails, exerciseRows] = await Promise.all([
+      this.accountEmails(rows.map(row => row.user_id)),
+      exercises.find({ _id: { $in: ids } }).select('_id title title_vi exercise_type').lean(),
+    ]);
+    const byId = new Map(exerciseRows.map((exercise: any) => [String(exercise._id), exercise]));
+    return rows.map(row => {
+      const exercise: any = byId.get(String(row.exercise_id));
+      return {
+        user_email: emails.get(row.user_id) || row.user_email || null,
+        title: row.task_snapshot?.title || row.writing_source?.title || row.exercise_snapshot?.title ||
+          row.context?.exercise?.title || exercise?.title || exercise?.title_vi || 'Bài luyện tập',
+        exercise_type: row.exercise_type || row.task_snapshot?.exercise_type || row.exercise_snapshot?.exercise_type || exercise?.exercise_type,
+      };
+    });
+  }
 
   private model(skill: string) {
     if (!['SPEAKING', 'WRITING'].includes(skill))
@@ -83,6 +113,15 @@ export class PracticeSubmissionReviewService {
     return {
       id: String(row._id),
       skill,
+      submitted_at: row.submitted_at || row.completed_at || row.created_at || row.createdAt || null,
+      completed_at: row.completed_at || null,
+      created_at: row.created_at || row.createdAt || null,
+      status: row.status,
+      attempt_number: row.attempt_number,
+      version_number: row.version_number,
+      word_count: row.word_count,
+      recording_duration_seconds: row.recording_duration_seconds,
+      writing_time_seconds: row.writing_time_seconds,
       overall_score: row.overall_score,
       ai_score: ai,
       raw_score: row.raw_score ?? null,
@@ -202,11 +241,24 @@ export class PracticeSubmissionReviewService {
       const escaped = query.search
         .trim()
         .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const exercises = skill === 'SPEAKING' ? this.speakingExercises : this.writingExercises;
+      const matchingExercises = await exercises.find({ $or: [
+        { title: { $regex: escaped, $options: 'i' } },
+        { title_vi: { $regex: escaped, $options: 'i' } },
+      ] }).distinct('_id');
+      let matchingUsers: string[] = [];
+      if (query.search.includes('@')) {
+        const emails = await this.accountEmails(await model.find(filter).distinct('user_id'));
+        matchingUsers = [...emails].filter(([, email]) => email?.toLowerCase().includes(query.search.trim().toLowerCase())).map(([id]) => id);
+      }
       filter.$and = [
         {
           $or: [
             { user_id: { $regex: escaped, $options: 'i' } },
             { 'task_snapshot.title': { $regex: escaped, $options: 'i' } },
+            { 'writing_source.title': { $regex: escaped, $options: 'i' } },
+            { exercise_id: { $in: matchingExercises } },
+            { user_id: { $in: matchingUsers } },
           ],
         },
       ];
@@ -219,12 +271,12 @@ export class PracticeSubmissionReviewService {
     const page = query.page || 1,
       limit = query.limit || 20;
     if (query.status === 'FAILED')
-      return this.failedList(skill, actor, page, limit);
-    const [rows, total, pending] = await Promise.all([
+      return this.failedList(skill, actor, page, limit, query);
+    const [rows, total, pending, reviewed] = await Promise.all([
       model
         .find(filter)
         .select(
-          '_id user_id exercise_id exercise_type overall_score original_ai_score original_ai_raw_score raw_score max_score grading_standard grading_version review_revision practice_review review_priority created_at task_snapshot.title writing_source.title',
+          '_id user_id exercise_id exercise_type overall_score original_ai_score original_ai_raw_score raw_score max_score grading_standard grading_version review_revision practice_review review_priority created_at submitted_at completed_at status task_snapshot.title task_snapshot.exercise_type writing_source.title ai_evaluation.overall_score ai_evaluation.raw_score attempt_number version_number word_count recording_duration_seconds writing_time_seconds',
         )
         .sort({
           review_priority: -1,
@@ -240,22 +292,20 @@ export class PracticeSubmissionReviewService {
         ...totals,
         'practice_review.status': 'REQUESTED',
       }),
+      model.countDocuments({ ...totals, 'practice_review.status': 'RESOLVED' }),
     ]);
+    const metadata = await this.metadata(rows, skill);
     return {
-      items: rows.map((row: any) => ({
+      items: rows.map((row: any, index: number) => ({
         ...this.summary(row, skill),
+        ...metadata[index],
         user_id: row.user_id,
         exercise_id: row.exercise_id,
-        exercise_type: row.exercise_type,
-        title:
-          row.task_snapshot?.title ||
-          row.writing_source?.title ||
-          'Bài luyện tập',
-        submitted_at: row.created_at,
         record_type: 'RESULT',
       })),
       total,
       pending,
+      reviewed,
       page,
       limit,
     };
@@ -265,6 +315,7 @@ export class PracticeSubmissionReviewService {
     actor: IUser,
     page: number,
     limit: number,
+    query: PracticeReviewQueryDto,
   ) {
     if (actor.role !== 'ADMIN')
       throw new ForbiddenException(
@@ -272,24 +323,44 @@ export class PracticeSubmissionReviewService {
       );
     const requests =
       skill === 'SPEAKING' ? this.speakingRequests : this.writingRequests;
-    const filter = { status: { $in: ['FAILED', 'PENDING', 'PROCESSING'] } };
+    const filter: any = { status: { $in: ['FAILED', 'PENDING', 'PROCESSING'] } };
+    if (query.search?.trim()) {
+      const escaped = query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const exercises = skill === 'SPEAKING' ? this.speakingExercises : this.writingExercises;
+      const exerciseIds = await exercises.find({ $or: [
+        { title: { $regex: escaped, $options: 'i' } }, { title_vi: { $regex: escaped, $options: 'i' } },
+      ] }).distinct('_id');
+      let userIds: string[] = [];
+      if (query.search.includes('@')) {
+        const emails = await this.accountEmails(await requests.find(filter).distinct('user_id'));
+        userIds = [...emails].filter(([, email]) => email?.toLowerCase().includes(query.search.trim().toLowerCase())).map(([id]) => id);
+      }
+      filter.$or = [{ user_id: { $regex: escaped, $options: 'i' } },
+        { 'exercise_snapshot.title': { $regex: escaped, $options: 'i' } },
+        { 'context.exercise.title': { $regex: escaped, $options: 'i' } },
+        { exercise_id: { $in: exerciseIds.map(String) } }, { user_id: { $in: userIds } }];
+    }
     const [rows, total] = await Promise.all([
       requests
         .find(filter)
-        .select('-input -context -exercise_snapshot')
+        .select('-input')
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
         .lean(),
       requests.countDocuments(filter),
     ]);
+    const metadata = await this.metadata(rows, skill);
     return {
-      items: rows.map((row: any) => ({
+      items: rows.map((row: any, index: number) => ({
         id: String(row._id),
         skill,
         user_id: row.user_id,
+        ...metadata[index],
         exercise_id: row.exercise_id,
-        title: 'Bài chưa chấm xong',
+        submitted_at: row.createdAt || null,
+        created_at: row.createdAt || null,
+        completed_at: null,
         overall_score: null,
         ai_score: null,
         revision: 0,
@@ -300,6 +371,7 @@ export class PracticeSubmissionReviewService {
       })),
       total,
       pending: 0,
+      reviewed: 0,
       page,
       limit,
     };
@@ -314,9 +386,11 @@ export class PracticeSubmissionReviewService {
       throw new NotFoundException(
         'Không tìm thấy bài hoặc bạn không có quyền xem',
       );
+    const [metadata] = await this.metadata([row], skill);
     return {
       ...row,
       ...this.summary(row, skill),
+      ...metadata,
       snapshot_available: !!row.task_snapshot,
       evidence_policy:
         'Phúc khảo điểm tổng; giữ nguyên chẩn đoán AI và bằng chứng ôn tập. Không tạo lượt ôn mới.',

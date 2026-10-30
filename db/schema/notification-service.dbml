@@ -374,43 +374,7 @@ Table reminder_rules {
   }
 }
 
-Table reminder_instances {
-  id varchar [pk]
-  rule_id varchar [not null, ref: > reminder_rules.id]
-  reminder_type varchar [not null]
-  user_id varchar [not null]
 
-  // Notification reference
-  notification_id varchar
-
-  // Trigger info
-  trigger_reason varchar
-  trigger_at timestamp [not null]
-
-  // Delivery
-  sent_at timestamp
-  delivered_at timestamp
-
-  // User response
-  status varchar [not null, note: 'PENDING, SENT, DELIVERED, ACKNOWLEDGED, DISMISSED, EXPIRED']
-  responded_at timestamp
-  response_action varchar [note: 'COMPLETED, SKIPPED, SNOOZED']
-  snoozed_until timestamp
-
-  // Escalation
-  escalation_level int [default: 0]
-  next_escalation_at timestamp
-
-  created_at timestamp
-
-  Indexes {
-    user_id
-    rule_id
-    status
-    trigger_at
-    (user_id, status)
-  }
-}
 
 // ============================================================
 // ADMIN NOTIFICATIONS - Thong bao cho Admin
@@ -619,31 +583,7 @@ Table email_subscriptions {
 // PUSH TOKEN AUDIT - Log thay doi push tokens
 // ============================================================
 
-Table push_token_audit {
-  id varchar [pk]
-  user_id varchar [not null]
-  device_id varchar [not null]
 
-  // Token changes
-  old_token varchar
-  new_token varchar
-
-  // Action
-  action_type varchar [not null, note: 'REGISTER, UPDATE, RENEW, REVOKE, EXPIRE']
-  reason varchar [note: 'App update, Token refresh, User logout']
-
-  // Provider
-  provider varchar
-
-  created_at timestamp
-
-  Indexes {
-    user_id
-    device_id
-    action_type
-    created_at
-  }
-}
 
 // ============================================================
 // IN-APP SETTINGS - Cai dat hien thi trong app
@@ -679,41 +619,7 @@ Table in_app_settings {
 // NOTIFICATION ERRORS - Log loi thong bao
 // ============================================================
 
-Table notification_errors {
-  id varchar [pk]
-  notification_id varchar [not null]
-  user_id varchar
 
-  // Error details
-  channel varchar [not null, note: 'PUSH, EMAIL, SMS']
-  error_code varchar [not null]
-  error_message text
-  error_category varchar [note: 'PROVIDER, VALIDATION, RATE_LIMIT, DEVICE, UNSUBSCRIBED']
-
-  // Retry
-  retry_count int [default: 0]
-  max_retries int [default: 5]
-  next_retry_at timestamp
-
-  // Resolution
-  resolved boolean [default: false]
-  resolved_at timestamp
-  resolution_notes text
-
-  // Alert
-  alert_sent boolean [default: false]
-  alert_threshold_reached boolean [default: false]
-
-  created_at timestamp
-
-  Indexes {
-    notification_id
-    channel
-    error_code
-    resolved
-    created_at
-  }
-}
 
 // ============================================================
 // NOTIFICATION QUEUE - Hang doi thong bao

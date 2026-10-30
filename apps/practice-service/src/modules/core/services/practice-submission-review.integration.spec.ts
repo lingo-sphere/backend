@@ -47,6 +47,9 @@ describe('Practice appeals remain separate from course assessment', () => {
   const speaker = { submitSpeakingAttempt: jest.fn() },
     writer = { submitWritingSubmission: jest.fn() };
   const outbox = { createEvent: jest.fn() };
+  const discovery = { callService: jest.fn(async (_service: string, path: string) => ({
+    profile: { email: path.includes('learner') ? 'learner@example.test' : 'other@example.test', full_name: 'Do not display this name' },
+  })) };
   const exerciseId = new Types.ObjectId();
   beforeAll(async () => {
     mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
@@ -86,6 +89,7 @@ describe('Practice appeals remain separate from course assessment', () => {
       outbox as any,
       speaker as any,
       writer as any,
+      discovery as any,
     );
     await Promise.all(Object.values(db.models).map((model) => model.init()));
     const module = await Test.createTestingModule({
@@ -273,6 +277,31 @@ describe('Practice appeals remain separate from course assessment', () => {
       String(ordinary._id),
     ]);
     expect(list.pending).toBe(2);
+  });
+  it('loads account email, actual submission times and legacy exercise labels for list and detail', async () => {
+    await db.models.WritingExercise.collection.insertOne({ _id: exerciseId, title: 'Legacy writing task', exercise_type: 'EXPRESS_OPINION' });
+    const submitted = new Date('2026-10-01T04:00:00Z');
+    const row = await result('WRITING', { submitted_at: submitted });
+    const list = await service.list('WRITING', admin, new PracticeReviewQueryDto());
+    expect(list.items[0]).toMatchObject({ user_email: 'learner@example.test', title: 'Legacy writing task', submitted_at: submitted });
+    expect(list.items[0]).not.toHaveProperty('full_name');
+    const detail = await service.detail('WRITING', String(row._id), admin);
+    expect(detail).toMatchObject({ user_email: 'learner@example.test', title: 'Legacy writing task', submitted_at: submitted });
+    expect(detail.task_snapshot).toBeUndefined();
+    expect(list.reviewed).toBe(0);
+  });
+  it('uses speaking completion time and searches account email before pagination', async () => {
+    const completed = new Date('2026-10-01T04:05:00Z');
+    await result('SPEAKING', { completed_at: completed });
+    const list = await service.list('SPEAKING', admin, { ...new PracticeReviewQueryDto(), search: 'learner@example.test', limit: 1 });
+    expect(list.total).toBe(1);
+    expect(list.items[0]).toMatchObject({ user_email: 'learner@example.test', submitted_at: completed, completed_at: completed });
+  });
+  it('includes account and submission time for failed grading requests', async () => {
+    const pending = await writingRequests.create({ user_id: 'learner', exercise_id: String(exerciseId), request_id: 'failed-test', input: {}, context: { exercise: { title: 'Unfinished task' } }, status: 'FAILED', error: 'Provider unavailable' });
+    const list = await service.list('WRITING', admin, { ...new PracticeReviewQueryDto(), status: 'FAILED', search: 'learner@example.test' });
+    expect(list.items[0]).toMatchObject({ user_email: 'learner@example.test', submitted_at: pending.createdAt, record_type: 'GRADING_REQUEST', title: 'Unfinished task' });
+    expect(list.total).toBe(1);
   });
   it('limits instructors to requested results, their decisions or exercises they authored', async () => {
     const row = await result();

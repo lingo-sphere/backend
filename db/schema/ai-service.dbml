@@ -1,1185 +1,363 @@
 // LINGOSPHERE - AI SERVICE
-// ARCHITECTURE:
-//   - AI = AI Models & Prompts
-//   - AI = AI Evaluation (Speaking, Writing, Listening analysis)
-//   - AI = AI Recommendations (SINGLE SOURCE OF TRUTH)
-//   - AI = AI Response Feedback
-//   - AI = Translation & Context
-//   - AI = RAG & Embeddings
-//   - AI = AI Chat
-//   - AI = Learning Profile (AI-generated analytical profile)
-//
-// OWNERSHIP PRINCIPLE:
-//   AI Service is AI engine + intelligence layer, NOT business-data service.
-//   AI Service processes, evaluates, analyzes, recommend, and provides context.
-//   Service sở hữu nghiệp vụ mới là nơi lưu dữ liệu nghiệp vụ chính thức.
-//
-// TOEIC data: Exam Service = SINGLE SOURCE OF TRUTH
-// Vocabulary data: Vocabulary Service = SINGLE SOURCE OF TRUTH
-// Practice data: Practice Service = SINGLE SOURCE OF TRUTH
+// Phục vụ: Cung cấp trợ lý học tập AI thông minh, đánh giá năng lực tự động (Speaking/Writing),
+//          Trợ giảng AI Chatbot, Dịch thuật thông minh, Gợi ý học tập cá nhân hóa,
+//          Quản lý hạn ngạch (AI Quotas), Bộ nhớ đệm (AI Cache) và Cấu hình mô hình LLM.
+
+Project AI_Service_DB {
+  database_type: 'MongoDB'
+  Note: 'Database quản lý dịch vụ Trí tuệ nhân tạo (Gemini, Groq, Whisper, Piper TTS)'
+}
 
 // ============================================================
-// AI MODELS & PROMPTS
+// ENUMS
+// ============================================================
+
+Enum ai_model_type {
+  LLM
+  SPEECH_TO_TEXT
+  TEXT_TO_SPEECH
+  EMBEDDING
+  MODERATION
+}
+
+Enum ai_provider_name {
+  GEMINI
+  GROQ
+  OPENAI
+  WHISPER_LOCAL
+  PIPER_LOCAL
+}
+
+Enum ai_evaluation_type {
+  SPEAKING_PRONUNCIATION
+  SPEAKING_FLUENCY
+  WRITING_ESSAY
+  DIAGNOSTIC_ASSESSMENT
+  CHAT_TUTOR
+}
+
+// ============================================================
+// 1. AI MODELS & PROMPTS
 // ============================================================
 
 Table ai_models {
-  id varchar [pk]
-  model_name varchar [not null]
-  provider varchar [not null]
-  capabilities array [not null, note: 'TEXT, SPEECH, VISION, EMBEDDING, MULTIMODAL']
-  pricing json
-  default_settings json
-  rate_limit_per_minute int
-  max_batch_size int
+  _id objectId [pk, note: 'BSON ObjectId']
+  name varchar [not null, unique, note: 'Tên model, vd: gemini-1.5-pro, groq-llama-3']
+  provider ai_provider_name [not null]
+  model_type ai_model_type [not null, default: 'LLM']
+  version varchar
+  context_window int [default: 8192]
+  max_output_tokens int [default: 2048]
+  input_token_cost_per_million float [default: 0]
+  output_token_cost_per_million float [default: 0]
   is_active boolean [default: true]
-  is_primary boolean [default: false]
-  fallback_model_id varchar
-  created_at timestamp
-  updated_at timestamp
-}
-
-Table ai_prompts {
-  id varchar [pk]
-  name varchar [not null]
-  prompt_code varchar [not null]
-  category varchar [not null, note: 'EVALUATION, RECOMMENDATION, TRANSLATION, ANALYSIS, CHAT, TUTOR']
-  system_prompt text
-  user_template text
-  example_input text
-  example_output text
-  variables array
-  model_id varchar
-  settings_override json
-  version int [default: 1]
-  is_active boolean [default: true]
-  created_at timestamp
-  updated_at timestamp
-}
-
-// ============================================================
-// AI EVALUATION RESULTS (UPDATED)
-// AI đánh giá Speaking, Writing, Listening, Vocabulary
-// AI Service chỉ lưu execution/result, KHÔNG sở hữu business data
-// ============================================================
-
-Table ai_evaluation_results {
-  id varchar [pk]
-  user_id varchar [not null]
-
-  // Premium tracking (snapshot at creation time)
-  is_premium_at_time boolean [default: false, note: 'Snapshot is_premium tại thời điểm tạo']
-  plan_type_at_time varchar [note: 'FREE, BASIC, PREMIUM, PREMIUM_PLUS - snapshot tại thời điểm tạo']
-  subscription_plan_id_at_time varchar
-
-  // Source identification - Generic reference
-  source_service varchar [not null, note: 'PRACTICE, EXAM, VOCABULARY, COURSE']
-  source_type varchar [not null, note: 'SPEAKING_ATTEMPT, WRITING_SUBMISSION, LISTENING_ATTEMPT, LISTENING_BLANK_ATTEMPT, VOCABULARY_ATTEMPT, TOEIC_ATTEMPT, GRAMMAR_ATTEMPT']
-  source_id varchar [not null, note: 'ID của record nghiệp vụ bên service sở hữu']
-
-  // Evaluation details
-  evaluation_type varchar [not null, note: 'SPEAKING, PRONUNCIATION, WRITING, LISTENING, VOCABULARY, GRAMMAR, TOEIC_ANALYSIS']
-
-  // Input/Output data - JSON có cấu trúc rõ ràng
-  input_data json [not null, note: 'Dữ liệu đầu vào: audio_transcription, text, response, etc.']
-  output_data json [not null, note: 'Kết quả đánh giá từ AI - cấu trúc theo evaluation_type']
-
-  // Model & Prompt
-  model_id varchar
-  prompt_id varchar
-
-  // Tokens & Cost
-  tokens_used int
-  input_tokens int
-  output_tokens int
-  cost_usd float
-
-  // Performance
-  processing_time_ms int
-  latency_ms int
-
-  // Cache
-  is_cached boolean [default: false]
-  cache_key varchar
-  cached_at timestamp
-
-  // Status
-  status varchar [not null, note: 'PENDING, PROCESSING, COMPLETED, FAILED']
-  error_message text
-
-  created_at timestamp
+  is_default boolean [default: false]
+  parameters json [note: '{ temperature: 0.7, top_p: 0.9, top_k: 40 }']
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   Indexes {
-    user_id
-    is_premium_at_time
-    plan_type_at_time
-    source_service
-    source_type
-    source_id
-    evaluation_type
-    status
-    (user_id, source_service, source_type)
-    (user_id, is_premium_at_time)
-  }
-}
-
-// ============================================================
-// AI RESPONSE FEEDBACK (UPDATED)
-// Hỗ trợ feedback cho nhiều loại: Chat, Evaluation, Translation
-// Generic reference thay vì chỉ message_id và response_id
-// ============================================================
-
-Table ai_response_feedback {
-  id varchar [pk]
-  user_id varchar [not null]
-
-  // Premium tracking
-  is_premium_at_time boolean [default: false]
-  plan_type_at_time varchar
-
-  // Generic source reference
-  source_service varchar [note: 'AI, PRACTICE, EXAM, VOCABULARY']
-  source_type varchar [note: 'CHAT_MESSAGE, EVALUATION, TRANSLATION, EXPLANATION']
-  source_id varchar [note: 'ID của message/response/evaluation cần feedback']
-
-  // Feedback content
-  feedback_type varchar [not null, note: 'HELPFUL, NOT_HELPFUL']
-  rating int [note: '1-5 stars, optional']
-  comment text
-  improvement_suggestion text
-
-  // Admin review
-  admin_status varchar [default: 'PENDING', note: 'PENDING, REVIEWED, RESOLVED']
-  admin_note text
-  reviewed_by varchar
-  reviewed_at timestamp
-
-  // Quality tracking
-  response_quality_tags array [note: 'ACCURATE, HELPFUL, INCOMPLETE, WRONG, OFF_TOPIC, etc.']
-
-  created_at timestamp
-  updated_at timestamp
-
-  Indexes {
-    user_id
-    is_premium_at_time
-    source_service
-    source_type
-    source_id
-    admin_status
-    feedback_type
-    created_at
-  }
-}
-
-// ============================================================
-// AI RECOMMENDATIONS - SINGLE SOURCE OF TRUTH (UPDATED)
-// Tổng hợp dữ liệu từ Vocabulary + Practice + Course + Exam
-// KHÔNG tạo ai_recommendations ở service khác
-// ============================================================
-
-Table ai_recommendations {
-  id varchar [pk]
-  user_id varchar [not null]
-
-  // Premium tracking
-  is_premium_at_time boolean [default: false]
-  plan_type_at_time varchar
-
-  recommendation_type varchar [not null, note: 'VOCABULARY, GRAMMAR, PRACTICE, COURSE, TOEIC, GENERAL, SPEAKING, WRITING, LISTENING']
-
-  // Content
-  title varchar [not null]
-  title_vi varchar
-  content text
-  content_vi text
-
-  // Target reference - Generic
-  target_content_type varchar [note: 'lexical_item, grammar_point, practice_set, course, exercise, topic, toeic_part']
-  target_content_id varchar
-
-  // Reason
-  reason_code varchar [note: 'WEAK_AREA, STRENGTH, PROGRESS, BASED_ON, TOEIC_RESULT, PRACTICE_MISSED, STREAK']
-  reason_detail text
-
-  // Priority & effort
-  priority int [default: 5, note: '1-10, cao hơn = ưu tiên hơn']
-  estimated_minutes int
-
-  // AI metadata
-  ai_confidence float
-  source_data json [note: 'Snapshot/context cần thiết - KHÔNG phải bản sao database']
-
-  // Status
-  status varchar [default: 'PENDING', note: 'PENDING, SHOWN, COMPLETED, DISMISSED, EXPIRED']
-  shown_at timestamp
-  completed_at timestamp
-  user_feedback varchar [note: 'ACCEPTED, DISMISSED, COMPLETED']
-  expires_at timestamp
-
-  created_at timestamp
-
-  Indexes {
-    user_id
-    is_premium_at_time
-    status
-    priority
-    recommendation_type
-    target_content_type
-    (user_id, status)
-    (user_id, recommendation_type)
-  }
-}
-
-// ============================================================
-// AI TRANSLATION
-// ============================================================
-
-Table ai_translation_sessions {
-  id varchar [pk]
-  user_id varchar [not null]
-
-  // Premium tracking
-  is_premium_at_time boolean [default: false]
-  plan_type_at_time varchar
-
-  source_text text [not null]
-  source_language varchar [not null]
-  target_language varchar [not null]
-  translated_text text
-  context_explanation text
-  requested_tone varchar
-  word_count int
-  character_count int
-  model_id varchar
-  tokens_used int
-  cost_usd float
-  status varchar [not null, note: 'PENDING, PROCESSING, COMPLETED, FAILED']
-  error_message text
-  created_at timestamp
-
-  Indexes {
-    user_id
-    is_premium_at_time
-    status
-    created_at
-  }
-}
-
-Table ai_translation_memory {
-  id varchar [pk]
-  user_id varchar
-  source_text text [not null]
-  source_language varchar [not null]
-  translated_text text [not null]
-  target_language varchar [not null]
-  context_category varchar
-  is_verified boolean [default: false]
-  verification_status varchar
-  usage_count int [default: 0]
-  last_used_at timestamp
-  model_id varchar
-  quality_score float
-  vector_id varchar
-  is_shared boolean [default: false]
-  is_public boolean [default: false]
-  created_at timestamp
-  updated_at timestamp
-
-  Indexes {
-    source_language
-    target_language
-    is_verified
-    is_shared
-  }
-}
-
-// ============================================================
-// AI CHAT
-// ============================================================
-
-Table ai_chat_sessions {
-  id varchar [pk]
-  user_id varchar [not null]
-
-  // Premium tracking
-  is_premium_at_time boolean [default: false]
-  plan_type_at_time varchar
-
-  title varchar
-  session_type varchar [not null, note: 'TUTOR, GRAMMAR, VOCABULARY, TOEIC, GENERAL']
-
-  // Context
-  context json
-
-  // Stats
-  total_messages int [default: 0]
-  total_tokens int
-  total_cost_usd float
-
-  // Status
-  status varchar [not null, note: 'ACTIVE, ENDED']
-  started_at timestamp
-  ended_at timestamp
-  last_message_at timestamp
-
-  created_at timestamp
-
-  Indexes {
-    user_id
-    is_premium_at_time
-    session_type
-    status
-  }
-}
-
-Table ai_chat_messages {
-  id varchar [pk]
-  session_id varchar [not null]
-  user_id varchar
-
-  // Premium tracking
-  is_premium_at_time boolean [default: false]
-  plan_type_at_time varchar
-
-  sender_type varchar [not null, note: 'USER, AI']
-  message text [not null]
-  message_type varchar [not null, note: 'TEXT, IMAGE, AUDIO']
-
-  // AI metadata - Lưu prompt, token, RAG sources, confidence
-  ai_metadata json [note: 'model, prompt, tokens, rag_sources, confidence, processing_info']
-
-  // Translation if requested
-  translation_data json
-
-  // User feedback
-  user_rating int
-  user_feedback text
-
-  created_at timestamp
-
-  Indexes {
-    session_id
-    sender_type
-    is_premium_at_time
-    created_at
-  }
-}
-
-// ============================================================
-// USER LEARNING PROFILE (UPDATED)
-// AI-generated analytical profile
-// Tổng hợp từ dữ liệu các service khác - KHÔNG lưu toàn bộ progress
-// ============================================================
-
-Table user_learning_profile {
-  id varchar [pk]
-  user_id varchar [not null, unique]
-
-  // Level assessment
-  estimated_level varchar [note: 'A1, A2, B1, B2, C1, C2 - AI estimated']
-  vocabulary_range varchar [note: 'estimated vocab size/range']
-
-  // Strengths & Weaknesses
-  strong_topics array [note: 'Topics user performs well']
-  weak_topics array [note: 'Topics user needs improvement']
-
-  // Preferences
-  preferred_learning_style varchar
-  communication_preferences json
-  goals json
-  interests array
-  difficulty_preferences json
-
-  // Feedback patterns
-  feedback_patterns json [note: 'Patterns from user feedback on AI responses']
-
-  // Last update
-  last_profile_update timestamp
-  created_at timestamp
-  updated_at timestamp
-
-  Indexes {
-    user_id [unique]
-  }
-}
-
-// ============================================================
-// USER CONVERSATION CONTEXT
-// Session-level context for AI Chat/Tutor
-// ============================================================
-
-Table user_conversation_context {
-  id varchar [pk]
-  user_id varchar [not null]
-  session_id varchar [not null]
-  conversation_type varchar [not null]
-
-  // Context chunks
-  topic_context json
-  vocabulary_context json
-  grammar_context json
-  practice_context json
-
-  // Current focus
-  current_topic_id varchar
-  current_lexical_ids array
-
-  // Conversation history (lightweight)
-  recent_messages array
-  user_questions array
-  ai_responses array
-  unresolved_questions array
-
-  // Summary
-  context_summary text
-  last_updated timestamp
-  expires_at timestamp
-
-  Indexes {
-    user_id
-    session_id
-  }
-}
-
-// ============================================================
-// RAG - RETRIEVAL AUGMENTED GENERATION
-// Chỉ lưu metadata/reference, không copy business data
-// ============================================================
-
-Table qdrant_collections {
-  id varchar [pk]
-  collection_name varchar [not null]
-  description text
-  vector_size int [not null]
-  distance_metric varchar [not null, note: 'COSINE, EUCLIDEAN']
-  purpose varchar [not null, note: 'VOCABULARY, GRAMMAR, TOEIC, CONTEXT, CUSTOM']
-  payload_schema json
-  status varchar [not null, note: 'CREATING, READY, ERROR']
-  total_points int
-  total_vectors_size_bytes bigint
-  last_synced_at timestamp
-  hnsw_params json
-  created_at timestamp
-  updated_at timestamp
-}
-
-Table qdrant_sync_status {
-  id varchar [pk]
-  collection_name varchar [not null]
-  sync_type varchar [not null, note: 'INITIAL, INCREMENTAL, FULL']
-  status varchar [not null, note: 'PENDING, RUNNING, COMPLETED, FAILED']
-  total_records int
-  processed_records int
-  failed_records int
-  started_at timestamp
-  completed_at timestamp
-  duration_seconds int
-  last_synced_id varchar
-  last_synced_at timestamp
-  error_samples array
-  created_at timestamp
-
-  Indexes {
-    collection_name
-    status
-  }
-}
-
-Table vocabulary_embeddings {
-  id varchar [pk]
-  lexical_item_id varchar [not null, note: 'Reference tới Vocabulary Service - KHÔNG unique vì 1 từ có thể có nhiều chunk']
-  embedding_vector_id varchar [not null]
-  chunk_text text
-  chunk_index int [note: 'Index của chunk trong lexical item - cho phép 1 từ có nhiều embedding']
-  cefr_level varchar
-  topic_id varchar
-  source_type varchar [note: 'definition, example, ipa, etc.']
-  qdrant_collection varchar
-  qdrant_point_id varchar
-  is_active boolean [default: true]
-  created_at timestamp
-
-  Indexes {
-    lexical_item_id
-    chunk_index
-    qdrant_point_id
-    (lexical_item_id, chunk_index) [unique]
-  }
-}
-
-Table grammar_embeddings {
-  id varchar [pk]
-  grammar_point_id varchar [not null]
-  embedding_vector_id varchar [not null]
-  chunk_text text
-  chunk_index int
-  cefr_level varchar
-  topic_id varchar
-  source_type varchar [note: 'rule, example, explanation']
-  qdrant_collection varchar
-  qdrant_point_id varchar
-  is_active boolean [default: true]
-  created_at timestamp
-
-  Indexes {
-    grammar_point_id
-    chunk_index
-    qdrant_point_id
-    (grammar_point_id, chunk_index) [unique]
-  }
-}
-
-Table toeic_embeddings {
-  id varchar [pk]
-  toeic_content_id varchar [not null]
-  toeic_content_type varchar [not null, note: 'QUESTION, PASSAGE, VOCABULARY, GRAMMAR']
-  embedding_vector_id varchar [not null]
-  chunk_text text
-  chunk_index int
-  toeic_part int
-  cefr_level varchar
-  qdrant_collection varchar
-  qdrant_point_id varchar
-  is_active boolean [default: true]
-  created_at timestamp
-
-  Indexes {
-    toeic_content_id
-    toeic_content_type
-    toeic_part
-    qdrant_point_id
-  }
-}
-
-Table ai_context_corpus {
-  id varchar [pk]
-  title varchar [not null]
-  description text
-  source_type varchar [not null, note: 'GRAMMAR, VOCABULARY, TOEIC, CUSTOM']
-  source_url varchar
-  source_author varchar
-  content_type varchar [not null, note: 'RULE, EXAMPLE, EXPLANATION, PASSAGE']
-  content text [not null]
-  source_language varchar [not null]
-  target_language varchar [not null]
-  metadata json
-  quality_score float
-  is_verified boolean [default: false]
-  verification_status varchar
-  vector_id varchar
-  embedding_status varchar
-  embedded_at timestamp
-  is_active boolean [default: true]
-  is_featured boolean [default: false]
-  usage_count int [default: 0]
-  created_at timestamp
-  updated_at timestamp
-
-  Indexes {
-    source_type
-    content_type
+    name [unique]
+    provider
     is_active
   }
 }
 
-Table ai_training_batches {
-  id varchar [pk]
-  name varchar [not null]
+Table ai_prompts {
+  _id objectId [pk, note: 'BSON ObjectId']
+  prompt_key varchar [not null, unique, note: 'Khóa định danh prompt, vd: SPEAKING_EVALUATION, WRITING_CORRECTION']
+  title varchar [not null]
   description text
-  created_by varchar [not null]
-  creator_type varchar [not null, note: 'SYSTEM, ADMIN']
-  source_type varchar [not null]
-  file_path varchar
-  total_items int
-  items_processed int
-  items_success int
-  items_failed int
-  embedding_model_id varchar
-  chunk_size int
-  overlap int
-  status varchar [not null, note: 'PENDING, PROCESSING, COMPLETED, FAILED']
-  started_at timestamp
-  completed_at timestamp
-  duration_seconds int
-  error_samples array
-  qdrant_collection varchar
-  qdrant_points_added int
-  created_at timestamp
-  updated_at timestamp
-}
-
-// ============================================================
-// AI CACHE
-// Consolidate cache tables - check for duplication
-// ============================================================
-
-Table ai_cache {
-  id varchar [pk]
-  cache_key varchar [not null, unique]
-  cache_type varchar [not null, note: 'TRANSLATION, EVALUATION, EXPLANATION, CONTEXT, RECOMMENDATION']
-  request_hash varchar [not null]
-  request_data json
-  response_data json
-  ttl_seconds int [not null]
-  expires_at timestamp
-  hit_count int [default: 0]
-  last_hit_at timestamp
+  system_instruction text [not null, note: 'System prompt chỉ thị vai trò cho AI']
+  template text [not null, note: 'Nội dung prompt kèm placeholder {{variable}}']
+  variables "varchar[]" [note: 'Danh sách biến truyền vào prompt']
+  category varchar [not null, default: 'EVALUATION']
   is_active boolean [default: true]
-  created_at timestamp
-  updated_at timestamp
+  version int [default: 1]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   Indexes {
-    cache_type
-    expires_at
-    cache_key [unique]
+    prompt_key [unique]
+    category
+  }
+}
+
+Table ai_settings {
+  _id objectId [pk, note: 'BSON ObjectId']
+  key varchar [not null, unique, note: 'Khóa cấu hình: DEFAULT_MODEL, RATE_LIMIT, FALLBACK_PROVIDER']
+  value varchar [not null, note: 'Giá trị cấu hình']
+  description text
+  updated_by varchar
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    key [unique]
   }
 }
 
 // ============================================================
-// AI USAGE & ANALYTICS
+// 2. EVALUATION & RECOMMENDATIONS
 // ============================================================
 
-Table ai_usage_logs {
-  id varchar [pk]
-  user_id varchar [not null]
-  request_id varchar [not null]
-
-  // Premium tracking
-  is_premium_at_time boolean [default: false]
-  plan_type_at_time varchar
-
-  service_type varchar [not null, note: 'PRACTICE, EXAM, VOCABULARY, CHAT, TRANSLATION, TUTOR']
-  model_id varchar
-  provider varchar
-  request_prompt text
-  request_tokens int
-  response_text text
-  response_tokens int
-  cost_usd float
-  cost_vnd float
-  processing_time_ms int
-  queue_time_ms int
-  cache_hit boolean [default: false]
-  status varchar [not null, note: 'SUCCESS, FAILED']
-  error_code varchar
-  error_message text
-  context_data json
-  created_at timestamp
+Table ai_evaluation_results {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, note: 'ID người học, ref: > user_profiles.user_id']
+  evaluation_type ai_evaluation_type [not null]
+  submission_id varchar [note: 'ID bài nộp bên Practice hoặc Progress service']
+  overall_score float [not null, default: 0]
+  skill_breakdown json [note: '{ pronunciation: 80, fluency: 75, grammar: 85, vocabulary: 90 }']
+  detailed_feedback text [not null]
+  improvement_suggestions "text[]"
+  raw_response json [note: 'Phản hồi gốc từ LLM']
+  tokens_used int [default: 0]
+  processing_time_ms int [default: 0]
+  created_at timestamp [default: `now()`]
 
   Indexes {
+    (user_id, evaluation_type)
     user_id
-    is_premium_at_time
-    service_type
     created_at
   }
 }
 
-Table ai_usage_summary {
-  id varchar [pk]
-  date date [not null]
-  period_type varchar [not null, note: 'DAILY, HOURLY']
-  by_service json [note: 'Usage by service type']
-  by_model json [note: 'Usage by AI model']
-  by_provider json [note: 'Usage by provider']
-  total_users int
-  active_users int
-  new_users int
-  premium_users int [note: 'Số user premium']
-  free_users int [note: 'Số user free']
-  total_input_tokens int
-  total_output_tokens int
-  total_cost_usd float
-  premium_cost_usd float [note: 'Chi phí từ user premium']
-  free_cost_usd float [note: 'Chi phí từ user free']
-  success_rate float
-  avg_latency_ms int
-  created_at timestamp
-
-  Indexes {
-    date
-    period_type
-  }
-}
-
-// ============================================================
-// AI USER QUOTAS (UPDATED - MỞ RỘNG)
-// Single source of truth cho AI usage quotas
-// Sync từ User Service subscription_plans
-// ============================================================
-
-Table ai_user_quotas {
-  id varchar [pk]
-  user_id varchar [not null, unique]
-
-  // Subscription snapshot (sync từ User Service)
-  subscription_plan_id varchar
-  subscription_plan_slug varchar
-  plan_name varchar
-  is_premium boolean [default: false]
-  plan_type varchar [note: 'FREE, BASIC, PREMIUM, PREMIUM_PLUS, ENTERPRISE']
-
-  // Feature flags (snapshot từ subscription_plans)
-  has_ai_evaluation boolean [default: false]
-  has_ai_translation boolean [default: false]
-  has_ai_chat boolean [default: false]
-  has_ai_tutor boolean [default: false]
-  has_ai_learning_tracking boolean [default: false]
-  has_full_access boolean [default: false]
-
-  // ========== EVALUATION QUOTAS ==========
-  evaluation_quota_monthly int [default: 0, note: 'Số lượt AI đánh giá Speaking/Writing mỗi tháng']
-  evaluation_quota_total int [default: 0, note: 'Lifetime AI evaluation quota (0 = unlimited)']
-  evaluation_used_monthly int [default: 0]
-  evaluation_used_total int [default: 0]
-  evaluation_unlimited boolean [default: false, note: 'True = không giới hạn evaluation']
-
-  // ========== TRANSLATION QUOTAS ==========
-  translation_quota_monthly int [default: 0, note: 'Số lượt dịch thuật mỗi tháng']
-  translation_quota_total int [default: 0, note: '0 = unlimited']
-  translation_used_monthly int [default: 0]
-  translation_used_total int [default: 0]
-  translation_unlimited boolean [default: false]
-
-  // ========== CHAT/TUTOR QUOTAS ==========
-  chat_quota_monthly int [default: 0, note: 'Số messages chat/tutor mỗi tháng']
-  chat_messages_limit int [default: 50, note: 'Giới hạn messages trong 1 session']
-  chat_used_monthly int [default: 0]
-  chat_unlimited boolean [default: false]
-
-  // ========== COST TRACKING ==========
-  monthly_cost_limit_usd float [default: 0, note: 'Giới hạn chi phí USD/tháng']
-  monthly_cost_used float [default: 0]
-  allow_overage boolean [default: false]
-  overage_rate_usd_per_token float [default: 0]
-
-  // ========== RAG QUOTAS ==========
-  rag_quota_monthly int [default: 0]
-  rag_used_monthly int [default: 0]
-  rag_unlimited boolean [default: false]
-
-  // ========== STATUS & LIMITS ==========
-  is_limited boolean [default: false]
-  limit_reason varchar [note: 'QUOTA_EXCEEDED, PLAN_EXPIRED, BILLING_FAILED, NOT_PREMIUM']
-  is_suspended boolean [default: false]
-
-  // ========== RESET TRACKING ==========
-  last_reset_at timestamp
-  next_reset_at timestamp
-  reset_period varchar [note: 'MONTHLY, WEEKLY, LIFETIME']
-  quota_period_start timestamp
-  quota_period_end timestamp
-
-  // ========== SYNC METADATA ==========
-  last_synced_at timestamp
-  sync_source varchar [note: 'USER_SERVICE, WEBHOOK, POLLING, API']
-  sync_status varchar [note: 'SYNCED, PENDING, FAILED']
-  sync_error varchar
-  subscription_expires_at timestamp [note: 'Sync từ user_subscriptions.expires_at']
-
-  created_at timestamp
-  updated_at timestamp
-
-  Indexes {
-    user_id [unique]
-    is_premium
-    plan_type
-    is_limited
-    (user_id, plan_type)
-  }
-}
-
-// ============================================================
-// AI USER INTERACTIONS
-// Track user interactions with AI for quality improvement
-// ============================================================
-
-Table user_ai_interactions {
-  id varchar [pk]
+Table ai_response_feedback {
+  _id objectId [pk, note: 'BSON ObjectId']
   user_id varchar [not null]
-
-  // Premium tracking
-  is_premium_at_time boolean [default: false]
-  plan_type_at_time varchar
-
-  interaction_type varchar [not null, note: 'CHAT, EVALUATION, TRANSLATION, EXPLANATION']
-  source_content_type varchar
-  source_content_id varchar
-  user_query text
-  ai_response text
-  context_used json
-  knowledge_sources array
-  tokens_used int
-  response_time_ms int
-  satisfaction_score int
-  follow_up_count int
-  created_at timestamp
+  evaluation_id objectId [ref: > ai_evaluation_results._id]
+  rating int [not null, note: '1 đến 5 sao']
+  is_helpful boolean [default: true]
+  comment text
+  created_at timestamp [default: `now()`]
 
   Indexes {
     user_id
-    is_premium_at_time
-    interaction_type
+    evaluation_id
+  }
+}
+
+Table ai_recommendations {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
+  recommendation_type varchar [not null, note: 'NEXT_LESSON, WEAKNESS_PRACTICE, VOCABULARY_DECK, EXAM_RETAKE']
+  title varchar [not null]
+  reason text [not null, note: 'Lý do AI đề xuất']
+  action_target_type varchar [note: 'COURSE, LESSON, PRACTICE_CONTEXT, EXAM']
+  action_target_id varchar
+  confidence_score float [default: 0.9]
+  is_applied boolean [default: false]
+  expires_at timestamp
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    (user_id, is_applied)
+    user_id
+  }
+}
+
+// ============================================================
+// 3. AI TRANSLATION & CHATBOT
+// ============================================================
+
+Table ai_translation_sessions {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null]
+  source_language varchar [not null, default: 'en']
+  target_language varchar [not null, default: 'vi']
+  source_text text [not null]
+  translated_text text [not null]
+  grammar_analysis text
+  vocabulary_breakdown json [note: 'Array of { word, part_of_speech, meaning }']
+  tokens_used int [default: 0]
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id
     created_at
   }
 }
 
-// ============================================================
-// CONTENT MODERATION
-// AI flagging result - KHÔNG phải content moderation business data
-// ============================================================
-
-Table ai_content_flags {
-  id varchar [pk]
-  flag_type varchar [not null, note: 'SAFETY, ACCURACY, APPROPRIATENESS, POLICY']
-  content_type varchar [not null, note: 'AI_RESPONSE, USER_INPUT, PRACTICE_CONTENT, SUBMISSION, CHAT_MESSAGE']
-  content_id varchar [not null]
-  content_preview text
-  flagged_by varchar [not null, note: 'SYSTEM, ADMIN, USER']
-  flag_reason text
-  ai_confidence float
-  ai_labels array
-  reviewed_by varchar
-  reviewed_at timestamp
-  review_status varchar [not null, note: 'PENDING, REVIEWED, RESOLVED']
-  review_notes text
-  action_taken varchar
-  created_at timestamp
-  updated_at timestamp
+Table ai_chat_conversations {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
+  title varchar [not null, default: 'Cuộc trò chuyện mới']
+  session_type varchar [not null, default: 'TUTOR', note: 'TUTOR, FREE_CHAT, ROLEPLAY, EXAM_ASSISTANT']
+  context json [note: 'Ngữ cảnh bài học hoặc khóa học liên quan']
+  total_messages int [default: 0]
+  total_tokens int [default: 0]
+  status varchar [default: 'ACTIVE', note: 'ACTIVE, ARCHIVED, DELETED']
+  isDeleted boolean [default: false]
+  deletedAt timestamp
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
 
   Indexes {
-    flag_type
-    content_type
-    review_status
-    flagged_by
-  }
-}
-
-// ============================================================
-// ERROR TRACKING
-// ============================================================
-
-Table ai_errors {
-  id varchar [pk]
-  request_id varchar
-  user_id varchar
-  error_type varchar [not null, note: 'RATE_LIMIT, TIMEOUT, MODEL_ERROR, PARSING, VALIDATION']
-  error_code varchar
-  error_message text [not null]
-  error_details json
-  service_type varchar
-  model_id varchar
-  request_data json
-  response_data json
-  status varchar [not null, note: 'NEW, INVESTIGATING, RESOLVED']
-  resolved_by varchar
-  resolved_at timestamp
-  resolution_notes text
-  alert_sent boolean [default: false]
-  alert_threshold_reached boolean [default: false]
-  created_at timestamp
-  updated_at timestamp
-
-  Indexes {
-    error_type
+    user_id
     status
-    created_at
-  }
-}
-
-// ============================================================
-// ADMIN & AUDIT
-// Chỉ dùng cho AI configuration - KHÔNG thay thế audit của service khác
-// ============================================================
-
-Table admin_ai_audit {
-  id varchar [pk]
-  admin_id varchar [not null]
-  admin_role varchar [not null]
-  action_type varchar [not null, note: 'CREATE, UPDATE, DELETE, ACTIVATE, DEACTIVATE, TEST']
-  target_type varchar [not null, note: 'MODEL, PROMPT, CONTEXT_CORPUS, COLLECTION, SETTINGS, QUOTA']
-  target_id varchar [not null]
-  target_name varchar
-  changes_before json
-  changes_after json
-  changes_summary text
-  reason text
-  ip_address varchar
-  created_at timestamp
-
-  Indexes {
-    admin_id
-    target_type
-    action_type
-    created_at
-  }
-}
-
-// ============================================================
-// PREMIUM FEATURE ACCESS LOG
-// Track premium feature usage for auditing
-// ============================================================
-
-Table ai_premium_access_logs {
-  id varchar [pk]
-  user_id varchar [not null]
-
-  // Premium snapshot
-  is_premium boolean [not null]
-  plan_type varchar [not null]
-  subscription_plan_id varchar
-
-  // Feature access
-  feature_type varchar [not null, note: 'EVALUATION, TRANSLATION, CHAT, TUTOR, RAG']
-  feature_name varchar [not null]
-
-  // Access result
-  access_granted boolean [not null]
-  denial_reason varchar [note: 'NOT_PREMIUM, QUOTA_EXCEEDED, FEATURE_DISABLED']
-  quota_remaining int [note: 'Quota còn lại sau access check']
-  quota_used int [note: 'Quota đã sử dụng sau access check']
-
-  // Request details
-  source_service varchar [note: 'PRACTICE, EXAM, VOCABULARY, COURSE, DIRECT']
-  source_id varchar [note: 'ID của request nếu có']
-
-  // Cost tracking
-  estimated_cost_usd float
-
-  created_at timestamp
-
-  Indexes {
-    user_id
-    is_premium
-    feature_type
-    access_granted
-    created_at
     (user_id, created_at)
   }
 }
 
-// ============================================================
-// QUOTA ALERTS
-// Cảnh báo khi user gần hết quota
-// ============================================================
-
-Table ai_quota_alerts {
-  id varchar [pk]
+Table ai_chat_sessions {
+  _id objectId [pk, note: 'BSON ObjectId']
+  conversation_id objectId [ref: > ai_chat_conversations._id]
   user_id varchar [not null]
-  plan_type varchar [not null]
-
-  // Alert details
-  feature_type varchar [not null, note: 'EVALUATION, TRANSLATION, CHAT']
-  alert_type varchar [not null, note: 'QUOTA_WARNING, QUOTA_CRITICAL, QUOTA_EXCEEDED']
-  threshold_percent int [note: 'Phần trăm quota đã sử dụng']
-  quota_limit int
-  quota_used int
-  quota_remaining int
-
-  // Notification
-  notification_sent boolean [default: false]
-  notification_sent_at timestamp
-  notification_channel varchar [note: 'EMAIL, PUSH, IN_APP']
-
-  // User action
-  user_action varchar [note: 'UPGRADED, IGNORED, PURCHASED_ADDON']
-  user_action_at timestamp
-
-  created_at timestamp
+  scenario_id varchar [note: 'Kịch bản luyện nói/chat nếu có']
+  topic varchar
+  started_at timestamp [default: `now()`]
+  ended_at timestamp
+  duration_seconds int [default: 0]
+  message_count int [default: 0]
+  created_at timestamp [default: `now()`]
 
   Indexes {
+    conversation_id
     user_id
-    feature_type
-    alert_type
-    notification_sent
-    created_at
+  }
+}
+
+Table ai_chat_messages {
+  _id objectId [pk, note: 'BSON ObjectId']
+  conversation_id objectId [not null, ref: > ai_chat_conversations._id]
+  session_id objectId [ref: > ai_chat_sessions._id]
+  role varchar [not null, note: 'user, model, system']
+  content text [not null]
+  audio_url varchar [note: 'TTS audio file nếu có']
+  grammar_corrections json [note: 'Sửa lỗi ngữ pháp ngay trong câu nói']
+  tokens_used int [default: 0]
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    conversation_id
+    (conversation_id, created_at)
+  }
+}
+
+Table user_conversation_contexts {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, unique, note: 'ref: > user_profiles.user_id']
+  long_term_memory json [note: 'Bộ nhớ dài hạn: sở thích, mục tiêu TOEIC, điểm yếu']
+  recent_topics "varchar[]"
+  last_interaction_at timestamp
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id [unique]
+  }
+}
+
+Table user_learning_profiles {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, unique, note: 'ref: > user_profiles.user_id']
+  learning_style varchar [default: 'VISUAL', note: 'VISUAL, AUDITORY, READING, KINESTHETIC']
+  proficiency_level varchar [default: 'INTERMEDIATE']
+  strengths "varchar[]"
+  growth_areas "varchar[]"
+  optimal_practice_duration_minutes int [default: 20]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id [unique]
   }
 }
 
 // ============================================================
-// INTERNAL REFERENCES
+// 4. INFRASTRUCTURE, CACHE, RAG & QUOTA
 // ============================================================
 
-Ref: ai_models.id > ai_prompts.model_id
-Ref: ai_models.id > ai_evaluation_results.model_id
-Ref: ai_prompts.id > ai_evaluation_results.prompt_id
-Ref: ai_chat_sessions.id < ai_chat_messages.session_id
-Ref: ai_chat_messages.id > ai_response_feedback.source_id
+Table qdrant_collections {
+  _id objectId [pk, note: 'BSON ObjectId']
+  collection_name varchar [not null, unique, note: 'Tên collection vector Qdrant']
+  vector_size int [not null, default: 768]
+  distance_metric varchar [not null, default: 'Cosine']
+  total_vectors int [default: 0]
+  last_indexed_at timestamp
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    collection_name [unique]
+  }
+}
+
+Table ai_cache {
+  _id objectId [pk, note: 'BSON ObjectId']
+  cache_key varchar [not null, unique, note: 'MD5 / SHA256 hash của prompt + model parameters']
+  prompt_preview varchar
+  response_text text [not null]
+  response_metadata json
+  model_name varchar [not null]
+  hit_count int [default: 1]
+  expires_at timestamp [not null]
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    cache_key [unique]
+    expires_at
+  }
+}
+
+Table ai_usage_logs {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, note: 'ID người học']
+  feature_name varchar [not null, note: 'SPEAKING_EVAL, WRITING_EVAL, CHAT_TUTOR, TRANSLATION']
+  model_name varchar [not null]
+  prompt_tokens int [not null, default: 0]
+  completion_tokens int [not null, default: 0]
+  total_tokens int [not null, default: 0]
+  latency_ms int [default: 0]
+  cost_usd float [default: 0]
+  is_success boolean [default: true]
+  error_message text
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    (user_id, feature_name)
+    user_id
+    created_at
+  }
+}
+
+Table ai_user_quotas {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null, unique, note: 'ref: > user_profiles.user_id']
+  plan_type varchar [not null, default: 'FREE', note: 'FREE, PRO, VIP']
+  daily_chat_limit int [default: 10]
+  daily_chats_used int [default: 0]
+  monthly_eval_limit int [default: 5]
+  monthly_evals_used int [default: 0]
+  reset_date date [not null]
+  created_at timestamp [default: `now()`]
+  updated_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id [unique]
+    reset_date
+  }
+}
+
+Table user_ai_interactions {
+  _id objectId [pk, note: 'BSON ObjectId']
+  user_id varchar [not null]
+  interaction_type varchar [not null]
+  user_input text [not null]
+  ai_output text [not null]
+  is_flagged boolean [default: false, note: 'Vi phạm kiểm duyệt an toàn nội dung']
+  flag_reason varchar
+  created_at timestamp [default: `now()`]
+
+  Indexes {
+    user_id
+    is_flagged
+  }
+}
 
 // ============================================================
-// CROSS-SERVICE REFERENCES (documentation only)
+// RELATIONSHIPS & REFS
 // ============================================================
 
-// -> Vocabulary Service (SINGLE SOURCE OF TRUTH):
-//    vocabulary_embeddings.lexical_item_id -> lexical_items.id
-//    grammar_embeddings.grammar_point_id -> grammar_points.id
-//    ai_recommendations.target_content_id -> lexical_items.id, grammar_points.id
-//    user_learning_profile - tổng hợp từ vocabulary progress
-//
-//    AI Service KHÔNG copy vocabulary data:
-//      - Word, meaning, IPA, definition vẫn thuộc Vocabulary Service
-//      - AI chỉ tạo embedding và lưu reference
-//
-// -> Practice Service (SINGLE SOURCE OF TRUTH):
-//    ai_evaluation_results.source_id -> speaking_attempts.id, writing_submissions.id, listening_attempts.id, practice_attempts.id
-//    ai_recommendations.target_content_id -> practice_sets.id, exercises.id
-//    user_learning_profile - tổng hợp từ practice results
-//
-//    AI Service thực hiện:
-//      - Speaking evaluation (pronunciation, fluency, grammar, vocabulary)
-//      - Writing evaluation (task achievement, coherence, lexical, grammar)
-//      - Listening analysis
-//    Kết quả được lưu trong ai_evaluation_results và trả về Practice
-//
-// -> Exam Service (SINGLE SOURCE OF TRUTH):
-//    ai_evaluation_results.source_id -> toeic_attempts.id, toeic_answers.id
-//    ai_recommendations.target_content_id -> toeic_parts.id, toeic_topics.id
-//    user_learning_profile - tổng hợp từ TOEIC results
-//
-//    AI Service chỉ xử lý khi Exam Service gửi request:
-//      - TOEIC answer analysis
-//      - TOEIC overall analysis
-//    Exam Service chịu trách nhiệm lưu kết quả cuối cùng
-//
-// -> Course Service (SINGLE SOURCE OF TRUTH):
-//    ai_recommendations.target_content_id -> courses.id, lessons.id
-//    user_learning_profile - tổng hợp từ course progress
-//
-// -> Media Service (SINGLE SOURCE OF TRUTH):
-//    AI Service có thể xử lý audio/video:
-//      - Speech-to-text
-//      - TTS generation
-//    Audio/video file vẫn thuộc Media Service
-//
-// -> User Service (external):
-//    All user_id columns -> user_profiles.user_id
-//    admin_ai_audit.admin_id -> user_profiles.user_id
-//    All reviewed_by columns -> user_profiles.user_id
-//    ai_user_quotas - SYNC từ user_subscriptions (không có FK)
-//
-//    Sync mechanism:
-//      - Event: subscription_changed, subscription_created, subscription_cancelled
-//      - AI Service nhận event và cập nhật ai_user_quotas
-//      - Subscription data được denormalize vào ai_user_quotas
-//
-//    Reference format: users.id (unified user identifier)
-//
-// -> Notification Service:
-//    Khi có các sự kiện sau, gửi notification:
-//      - AI_QUOTA_WARNING: Sắp hết quota AI (80% used)
-//      - AI_QUOTA_EXCEEDED: Đã vượt quá quota AI
-//      - AI_RECOMMENDATION_AVAILABLE: Có gợi ý học tập mới từ AI
-//      - AI_LEARNING_PROFILE_UPDATED: Hồ sơ học tập AI được cập nhật
-//      - AI_CHAT_SESSION_ENDED: Phiên Chat AI đã kết thúc
-//      - AI_TRANSLATION_COMPLETE: Dịch thuật hoàn thành
-//      - AI_EVALUATION_COMPLETE: Đánh giá AI hoàn thành
-//      - AI_ANALYSIS_READY: Phân tích AI đã sẵn sàng
-//
-//    Notification types:
-//      notification_category = AI
-//      source_service = AI
-//      source_id = ai_evaluation_results.id, ai_chat_sessions.id, ai_user_quotas.id
-//
-//    Ai_quota_alerts đã được tích hợp sẵn để gửi notification qua Notification Service
-//
-// ============================================================
-// ARCHITECTURE SUMMARY
-// ============================================================
-/*
-                    ┌───────────────┐
-                    │ Vocabulary    │
-                    │   Service     │
-                    └───────┬───────┘
-                            │
-                    ┌───────▼───────┐
-                    │  Practice     │
-                    │   Service     │
-                    └───────┬───────┘
-                            │
-                    ┌───────▼───────┐
-                    │    Exam       │
-                    │   Service     │
-                    └───────┬───────┘
-                            │
-                    ┌───────▼───────┐
-                    │   Course      │
-                    │   Service     │
-                    └───────┬───────┘
-                            │
-                            ▼
-                    ┌───────────────┐
-                    │   AI Service  │
-                    │               │
-                    │ • Models      │
-                    │ • Prompts     │
-                    │ • Evaluation  │
-                    │ • RAG         │
-                    │ • Chat        │
-                    │ • Translation │
-                    │ • Cache       │
-                    │ • Usage       │
-                    │ • Quotas      │ ◄─── Single source of truth for AI quotas
-                    │   (NEW)       │
-                    └───────┬───────┘
-                            │
-            ┌───────────────┼───────────────┐
-            ▼               ▼               ▼
-         Practice        Exam           Learning
-         Result         Result         Analysis
-*/
-
-// ============================================================
-// ĐÃ XÓA:
-// ============================================================
-/*
-- vocabulary_question_cache: Đã gộp vào ai_cache
-- grammar_explanation_cache: Đã gộp vào ai_cache
-- context_cache: Đã gộp vào ai_cache
-
-LÝ DO:
-- ai_cache có cache_type đủ để phân biệt các loại cache
-- Không cần bảng riêng cho từng loại cache chuyên biệt
-- Tránh duplication giữa các cache tables
-*/
-
-// ============================================================
-// ĐÃ CẬP NHẬT:
-// ============================================================
-/*
-1. ai_evaluation_results:
-   - Thêm is_premium_at_time, plan_type_at_time, subscription_plan_id_at_time
-   - Thêm indexes cho premium tracking
-
-2. ai_response_feedback:
-   - Thêm is_premium_at_time, plan_type_at_time
-
-3. ai_recommendations:
-   - Thêm is_premium_at_time, plan_type_at_time
-
-4. ai_translation_sessions:
-   - Thêm is_premium_at_time, plan_type_at_time
-
-5. ai_chat_sessions:
-   - Thêm is_premium_at_time, plan_type_at_time
-
-6. ai_chat_messages:
-   - Thêm is_premium_at_time, plan_type_at_time
-
-7. ai_usage_logs:
-   - Thêm is_premium_at_time, plan_type_at_time
-
-8. user_ai_interactions:
-   - Thêm is_premium_at_time, plan_type_at_time
-
-9. ai_usage_summary:
-   - Thêm premium_users, free_users, premium_cost_usd, free_cost_usd
-
-10. THAY THẾ ai_user_usage_quotas BẰNG ai_user_quotas (MỚI):
-    - Thêm đầy đủ quota fields cho tất cả AI features
-    - Thêm feature flags (has_ai_evaluation, has_ai_translation, etc.)
-    - Thêm sync metadata
-    - Thêm quota alerts
-    - Thêm premium access logs
-
-11. THÊM MỚI:
-    - ai_premium_access_logs: Log premium feature access
-    - ai_quota_alerts: Cảnh báo quota
-*/
+Ref: ai_chat_conversations._id < ai_chat_sessions.conversation_id
+Ref: ai_chat_conversations._id < ai_chat_messages.conversation_id
+Ref: ai_evaluation_results._id < ai_response_feedback.evaluation_id
