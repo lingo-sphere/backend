@@ -5,6 +5,7 @@ export * from '@libs/common/src/decorators/validate-object-id.decorator';
 export * from '@libs/common/src/guards/jwt-auth.guard';
 export * from '@libs/common/src/guards/local-auth.guard';
 export * from '@libs/common/src/guards/roles.guard';
+export * from '@libs/common/src/guards/internal-secret.guard';
 export * from '@libs/common/src/strategies/jwt.strategy';
 export * from '@libs/common/src/interceptors/transform.interceptor';
 export * from '@libs/common/src/pipes/parse-object-id.pipe';
@@ -30,4 +31,3 @@ export * from '@libs/common/src/idempotency/idempotency.module';
 export * from '@libs/common/src/decorators/rate-limit.decorator';
 export * from '@libs/common/src/guards/rate-limit.guard';
 export * from '@libs/common/src/utils/file-path.util';
-

@@ -1,6 +1,7 @@
 // Module cấu hình các thành phần controllers, providers và consumers cho user-service.
 
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { UserServiceController } from '@apps/user-service/src/user-service.controller';
@@ -15,7 +16,7 @@ import { UserNoteService } from '@apps/user-service/src/services/user-note.servi
 import { configOptions } from '@libs/config/configuration';
 import { USER_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { IdempotencyModule, OutboxModule, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
+import { IdempotencyModule, InternalSecretGuard, OutboxModule, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
 
 import { UserProfile, UserProfileSchema } from '@apps/user-service/src/schemas/user-profile.schema';
 import { UserGamification, UserGamificationSchema } from '@apps/user-service/src/schemas/user-gamification.schema';
@@ -85,6 +86,10 @@ import { PaymentOrder, PaymentOrderSchema } from '@apps/user-service/src/schemas
     UserSubscriptionService,
     UserNoteService,
     UserServiceService,
+    {
+      provide: APP_GUARD,
+      useClass: InternalSecretGuard,
+    },
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'user'),

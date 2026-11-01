@@ -1,7 +1,4 @@
-/**
- * @file correlation-id.middleware.ts
- * @description Mã nguồn thành phần correlation-id.middleware.ts
- */
+// Middleware tạo correlation ID cho mỗi yêu cầu và gỡ bỏ secret nội bộ từ client bên ngoài.
 
 import { Injectable, NestMiddleware } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
@@ -16,6 +13,7 @@ export interface RequestWithCorrelationId extends Request {
 @Injectable()
 export class CorrelationIdMiddleware implements NestMiddleware {
   use(req: RequestWithCorrelationId, res: Response, next: NextFunction) {
+    delete req.headers['x-internal-secret'];
     const correlationId = (req.headers[CORRELATION_ID_HEADER] as string) || `trace_${uuidv4()}`;
     req.correlationId = correlationId;
     req.headers[CORRELATION_ID_HEADER] = correlationId;

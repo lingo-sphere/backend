@@ -1,6 +1,7 @@
 // Module cấu hình các thành phần controllers, providers và consumer xử lý sự kiện cho notification-service.
 
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ScheduleModule } from '@nestjs/schedule';
@@ -13,7 +14,7 @@ import { ExpoPushService } from '@apps/notification-service/src/services/expo-pu
 import { configOptions } from '@libs/config/configuration';
 import { NOTIFICATION_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { IdempotencyModule, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
+import { IdempotencyModule, InternalSecretGuard, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
 import { EmailService } from '@apps/notification-service/src/email/email.service';
 
 import { Notification, NotificationSchema } from '@apps/notification-service/src/schemas/notification.schema';
@@ -82,6 +83,10 @@ import { NotificationQueue, NotificationQueueSchema } from '@apps/notification-s
     NotificationCampaignService,
     NotificationEventConsumer,
     EmailService,
+    {
+      provide: APP_GUARD,
+      useClass: InternalSecretGuard,
+    },
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'notification'),

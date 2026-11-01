@@ -14,6 +14,7 @@ export interface CallServiceOptions {
   body?: unknown;
   headers?: Record<string, string>;
   timeout?: number;
+  user?: { user_id?: string; email?: string; role?: string };
 }
 
 interface CacheEntry {
@@ -218,7 +219,17 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
     }
 
     const url = `http://${host}:${port}${path}`;
-    const requestHeaders: Record<string, string> = {};
+    const internalSecret = this.configService.getOrThrow<string>('INTERNAL_GATEWAY_SECRET');
+    const requestHeaders: Record<string, string> = {
+      'x-internal-secret': internalSecret,
+      authorization: `Bearer internal_${internalSecret}`,
+    };
+
+    if (options && options.user) {
+      if (options.user.user_id) requestHeaders['x-user-id'] = options.user.user_id;
+      if (options.user.email) requestHeaders['x-user-email'] = options.user.email;
+      if (options.user.role) requestHeaders['x-user-role'] = options.user.role;
+    }
 
     const isFormData =
       (typeof FormData !== 'undefined' && options?.body instanceof FormData) ||

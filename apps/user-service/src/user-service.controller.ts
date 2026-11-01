@@ -38,6 +38,11 @@ export class UserServiceController {
     return this.userServiceService.updateProfile(userId, dto);
   }
 
+  @Patch(['profile/:userId/placement-score', 'profile/:userId'])
+  async patchProfilePlacementScore(@Param('userId') userId: string, @Body() dto: UpdateUserProfileDto) {
+    return this.userServiceService.updateProfile(userId, dto);
+  }
+
   @Get('settings/:userId')
   async getSettings(@Param('userId') userId: string) {
     return this.userServiceService.getSettings(userId);

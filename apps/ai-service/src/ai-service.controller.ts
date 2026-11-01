@@ -88,8 +88,8 @@ export class AiServiceController {
     return this.evaluationService.evaluateSubmission(dto, userId);
   }
 
-  @Post('evaluations/explain-test-errors/:userId')
-  async explainTestErrors(@Param('userId') userId: string, @Body() dto: ExplainTestErrorsDto) {
+  @Post(['evaluations/explain-test-errors/:userId', 'evaluations/explain-test-errors'])
+  async explainTestErrors(@Param('userId') userId: string | undefined, @Body() dto: ExplainTestErrorsDto) {
     return this.evaluationService.explainTestErrors(dto, userId);
   }
 

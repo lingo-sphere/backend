@@ -1,11 +1,12 @@
 // Module chính của practice-service kết nối cơ sở dữ liệu, message bus và các feature module.
 
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { configOptions } from '@libs/config/configuration';
 import { PRACTICE_SERVICE_CONFIG } from '@libs/config/ports.config';
-import { RedisModule, RabbitMQModule, BetterStackModule } from '@libs/common/src';
+import { InternalSecretGuard, RedisModule, RabbitMQModule, BetterStackModule } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 
 import { PracticeServiceController } from './practice-service.controller';
@@ -48,11 +49,15 @@ import { RemedialModule } from './modules/remedial/remedial.module';
     MistakesModule,
     SrsModule,
     CoreModule,
-    RemedialModule,  // Remedial Practice
+    RemedialModule,
   ],
   controllers: [PracticeServiceController],
   providers: [
     PracticeServiceService,
+    {
+      provide: APP_GUARD,
+      useClass: InternalSecretGuard,
+    },
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'practice'),

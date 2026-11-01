@@ -1,6 +1,7 @@
 // Module cấu hình các thành phần controllers, providers và schemas cho course-service.
 
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { CourseServiceController } from '@apps/course-service/src/course-service.controller';
@@ -18,7 +19,7 @@ import { CourseEventConsumer } from '@apps/course-service/src/services/course-ev
 import { configOptions } from '@libs/config/configuration';
 import { COURSE_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { IdempotencyModule, OutboxModule, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
+import { IdempotencyModule, InternalSecretGuard, OutboxModule, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
 
 import { Course, CourseSchema } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleSchema } from '@apps/course-service/src/schemas/course-module.schema';
@@ -79,6 +80,10 @@ import { CourseEnrollment, CourseEnrollmentSchema } from '@apps/course-service/s
     CourseQnAService,
     CourseServiceService,
     CourseEventConsumer,
+    {
+      provide: APP_GUARD,
+      useClass: InternalSecretGuard,
+    },
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'course'),

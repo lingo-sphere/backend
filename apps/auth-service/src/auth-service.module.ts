@@ -17,7 +17,7 @@ import { AuditService } from '@apps/auth-service/src/services/audit.service';
 import { configOptions } from '@libs/config/configuration';
 import { AUTH_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { BetterStackModule, JwtAuthGuard, JwtStrategy, LocalAuthGuard, RabbitMQModule, OutboxModule, RedisModule } from '@libs/common/src';
+import { BetterStackModule, InternalSecretGuard, JwtAuthGuard, JwtStrategy, LocalAuthGuard, RabbitMQModule, OutboxModule, RedisModule } from '@libs/common/src';
 import { LocalStrategy } from '@apps/auth-service/src/strategies/local.strategy';
 
 import { AuthAccount, AuthAccountSchema } from '@apps/auth-service/src/schemas/auth-account.schema';
@@ -78,6 +78,10 @@ import { Permission, PermissionSchema } from '@apps/auth-service/src/schemas/per
     LocalStrategy,
     JwtStrategy,
     LocalAuthGuard,
+    {
+      provide: APP_GUARD,
+      useClass: InternalSecretGuard,
+    },
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
