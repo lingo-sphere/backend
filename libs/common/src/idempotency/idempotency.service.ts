@@ -12,7 +12,8 @@ export class IdempotencyService {
   async checkAndLock(key: string, ttlSeconds: number = 86400): Promise<boolean> {
     if (!key) return true;
     const redisKey = `idempotency:${key}`;
-    const acquired = await this.redisService.setNx(redisKey, 'PROCESSING', ttlSeconds);
+    const safeTtl = Math.max(86400, ttlSeconds);
+    const acquired = await this.redisService.setNx(redisKey, 'PROCESSING', safeTtl);
     if (!acquired) {
       this.logger.warn(`[Idempotency] Phát hiện sự kiện trùng lặp đã hoặc đang được xử lý: [${key}]`);
       return false;
@@ -23,7 +24,8 @@ export class IdempotencyService {
   async markSuccess(key: string, ttlSeconds: number = 86400): Promise<void> {
     if (!key) return;
     const redisKey = `idempotency:${key}`;
-    await this.redisService.set(redisKey, 'PROCESSED', ttlSeconds);
+    const safeTtl = Math.max(86400, ttlSeconds);
+    await this.redisService.set(redisKey, 'PROCESSED', safeTtl);
   }
 
   async unlock(key: string): Promise<void> {
