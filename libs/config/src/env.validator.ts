@@ -1,7 +1,4 @@
-/**
- * @file env.validator.ts
- * @description Cấu hình cổng dịch vụ và môi trường cho các microservices
- */
+// Cấu hình kiểm tra tính hợp lệ của các biến môi trường cho các microservices.
 
 export interface EnvVar {
   name: string;
@@ -63,6 +60,7 @@ export const AUTH_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'JWT_ACCESS_EXPIRES_IN', required: false, description: 'Access token expiry' },
     { name: 'JWT_REFRESH_EXPIRES_IN', required: false, description: 'Refresh token expiry' },
     { name: 'FRONTEND_URL', required: false, description: 'Frontend web application URL' },
+    { name: 'INTERNAL_GATEWAY_SECRET', required: true, description: 'Internal secret for microservices communication' },
   ],
 };
 
@@ -82,6 +80,7 @@ export const USER_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'SEPAY_ACCOUNT_NAME', required: true, description: 'SePay bank account holder name' },
     { name: 'SEPAY_BANK_CODE', required: true, description: 'SePay bank code' },
     { name: 'SEPAY_BANK_NAME', required: true, description: 'SePay bank name' },
+    { name: 'INTERNAL_GATEWAY_SECRET', required: true, description: 'Internal secret for microservices communication' },
   ],
 };
 
@@ -95,6 +94,7 @@ export const COURSE_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
     { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
+    { name: 'INTERNAL_GATEWAY_SECRET', required: true, description: 'Internal secret for microservices communication' },
   ],
 };
 
@@ -109,6 +109,7 @@ export const PRACTICE_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
     { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
+    { name: 'INTERNAL_GATEWAY_SECRET', required: true, description: 'Internal secret for microservices communication' },
   ],
 };
 
@@ -122,6 +123,7 @@ export const EXAM_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
     { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
+    { name: 'INTERNAL_GATEWAY_SECRET', required: true, description: 'Internal secret for microservices communication' },
   ],
 };
 
@@ -144,6 +146,7 @@ export const PROGRESS_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
     { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
+    { name: 'INTERNAL_GATEWAY_SECRET', required: true, description: 'Internal secret for microservices communication' },
   ],
 };
 
@@ -163,6 +166,7 @@ export const NOTIFICATION_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'MAIL_PASS', required: false, description: 'SMTP password' },
     { name: 'MAIL_FROM', required: false, description: 'Default sender address' },
     { name: 'FRONTEND_URL', required: false, description: 'Frontend web application URL' },
+    { name: 'INTERNAL_GATEWAY_SECRET', required: true, description: 'Internal secret for microservices communication' },
   ],
 };
 
@@ -179,6 +183,7 @@ export const AI_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'GROQ_API_KEY', required: false, description: 'Groq Cloud API Key' },
     { name: 'GROQ_MODEL', required: false, description: 'Groq Model' },
     { name: 'GEMINI_API_KEY', required: false, description: 'Gemini Cloud API Key' },
+    { name: 'INTERNAL_GATEWAY_SECRET', required: true, description: 'Internal secret for microservices communication' },
   ],
 };
 
@@ -192,6 +197,7 @@ export const VOCABULARY_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
     { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
+    { name: 'INTERNAL_GATEWAY_SECRET', required: true, description: 'Internal secret for microservices communication' },
   ],
 };
 
@@ -211,6 +217,7 @@ export const MEDIA_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
     { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
+    { name: 'INTERNAL_GATEWAY_SECRET', required: true, description: 'Internal secret for microservices communication' },
   ],
 };
 
@@ -224,6 +231,7 @@ export const COMMUNITY_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'RABBITMQ_URL', required: true, description: 'RabbitMQ connection URL' },
     { name: 'DISCOVERY_URL', required: true, description: 'Discovery server URL' },
     { name: 'DISCOVERY_TTL', required: false, description: 'Discovery TTL' },
+    { name: 'INTERNAL_GATEWAY_SECRET', required: true, description: 'Internal secret for microservices communication' },
   ],
 };
 
@@ -241,6 +249,7 @@ export const API_GATEWAY_ENV: ServiceEnvConfig = {
     { name: 'CORS_ORIGINS', required: false, description: 'Allowed CORS origins' },
     { name: 'API_GATEWAY_URL', required: false, description: 'API Gateway public URL' },
     { name: 'R2_PUBLIC_URL', required: true, description: 'Cloudflare R2 Public URL' },
+    { name: 'INTERNAL_GATEWAY_SECRET', required: true, description: 'Internal secret for microservices communication' },
   ],
 };
 

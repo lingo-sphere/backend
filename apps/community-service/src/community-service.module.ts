@@ -1,5 +1,6 @@
 // Module cấu hình các thành phần schemas, services, websocket gateway cho community-service.
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { JwtModule } from '@nestjs/jwt';
@@ -14,7 +15,7 @@ import { CommunityChatGateway } from '@apps/community-service/src/gateways/commu
 import { configOptions } from '@libs/config/configuration';
 import { COMMUNITY_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { RedisModule, BetterStackModule } from '@libs/common/src';
+import { InternalSecretGuard, RedisModule, BetterStackModule } from '@libs/common/src';
 
 @Module({
   imports: [
@@ -54,6 +55,10 @@ import { RedisModule, BetterStackModule } from '@libs/common/src';
     ChatMessageService,
     CommunityMemberService,
     CommunityChatGateway,
+    {
+      provide: APP_GUARD,
+      useClass: InternalSecretGuard,
+    },
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'community'),

@@ -1,6 +1,7 @@
 // Module cấu hình các thành phần controllers, providers và schemas cho exam-service.
 
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -16,7 +17,7 @@ import { ToeicAiImporterService } from '@apps/exam-service/src/services/toeic-ai
 import { configOptions } from '@libs/config/configuration';
 import { EXAM_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { OutboxModule, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
+import { InternalSecretGuard, OutboxModule, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
 
 import { ToeicExam, ToeicExamSchema } from '@apps/exam-service/src/schemas/toeic-exam.schema';
 import { ToeicPart, ToeicPartSchema } from '@apps/exam-service/src/schemas/toeic-part.schema';
@@ -131,6 +132,10 @@ import {
     ExamServiceService,
     ToeicAiImporterService,
     ExamAutoSubmitCron,
+    {
+      provide: APP_GUARD,
+      useClass: InternalSecretGuard,
+    },
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'exam'),

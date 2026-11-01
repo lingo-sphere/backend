@@ -298,7 +298,7 @@ export class ExamService {
     const cleanUrls = Array.from(mediaUrls).filter((u): u is string => Boolean(u && typeof u === 'string'));
     if (cleanUrls.length > 0) {
       try {
-        await this.discoveryClientService.callService('media', '/cleanup-temp', {
+        await this.discoveryClientService.callService('media', '/media/cleanup-temp', {
           method: 'POST',
           body: { file_urls: cleanUrls },
         });

@@ -22,6 +22,7 @@
 import { ReadingAdminService } from './reading-admin.service';
 import { SaveReadingAdminDto } from '../dto/reading-admin.dto';
 import { Injectable, BadRequestException, NotFoundException, Inject, forwardRef, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { HttpService } from '@nestjs/axios';
 import { Model } from 'mongoose';
@@ -65,11 +66,12 @@ export class ReadingPracticeService {
     private readonly contextService: ContextService,
     private readonly httpService: HttpService,
     private readonly adminService: ReadingAdminService,
+    private readonly configService: ConfigService,
   ) {
-    // AI Service URL - ghép từ AI_SERVICE_HOST và AI_SERVICE_PORT có sẵn
-    const host = process.env.AI_SERVICE_HOST || '127.0.0.1';
-    const port = process.env.AI_SERVICE_PORT || '3007';
-    this.aiServiceUrl = process.env.AI_SERVICE_URL || `http://${host}:${port}`;
+    const host = this.configService.getOrThrow<string>('ai.host');
+    const port = this.configService.getOrThrow<number>('ai.port');
+    const resolvedHost = host === '0.0.0.0' ? '127.0.0.1' : host;
+    this.aiServiceUrl = `http://${resolvedHost}:${port}`;
   }
 
   // ============================================================================
@@ -818,14 +820,16 @@ export class ReadingPracticeService {
           wrong_questions: data.wrong_questions.map((q) => ({
             question_number: q.question_number,
             question_text: q.question_text,
-            user_selected_answer: q.user_selected, // Map to AI service field name
+            user_selected_answer: q.user_selected,
             correct_answer: q.correct_answer,
           })),
         },
         {
-          timeout: 60000, // 60 second timeout
+          timeout: 60000,
           headers: {
             'Content-Type': 'application/json',
+            'x-internal-secret': this.configService.getOrThrow<string>('INTERNAL_GATEWAY_SECRET'),
+            authorization: `Bearer internal_${this.configService.getOrThrow<string>('INTERNAL_GATEWAY_SECRET')}`,
           },
         },
       );

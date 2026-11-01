@@ -6,6 +6,7 @@ import { CourseAssessmentService } from './services/course-assessment.service';
 // Module cấu hình các thành phần controllers, schemas và domain services cho progress-service.
 
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { HttpModule } from '@nestjs/axios';
@@ -22,7 +23,7 @@ import { ProgressEventConsumer } from '@apps/progress-service/src/services/progr
 import { configOptions } from '@libs/config/configuration';
 import { PROGRESS_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { IdempotencyModule, OutboxModule, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
+import { IdempotencyModule, InternalSecretGuard, OutboxModule, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
 
 import { UserCourseProgress, UserCourseProgressSchema } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserModuleProgress, UserModuleProgressSchema } from '@apps/progress-service/src/schemas/user-module-progress.schema';
@@ -76,6 +77,10 @@ import { ProgressAutoSubmitCron } from '@apps/progress-service/src/services/prog
     ProgressAnalyticsService,
     ProgressEventConsumer,
     ProgressAutoSubmitCron,
+    {
+      provide: APP_GUARD,
+      useClass: InternalSecretGuard,
+    },
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'progress'),

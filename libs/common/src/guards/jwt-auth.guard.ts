@@ -1,7 +1,4 @@
-/**
- * @file jwt-auth.guard.ts
- * @description Guard bảo vệ định tuyến và kiểm tra quyền truy cập API
- */
+// Guard bảo vệ định tuyến và kiểm tra quyền truy cập API kết hợp xác thực nội bộ.
 
 import {
   ExecutionContext,
@@ -28,6 +25,36 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     const hasAuthHeader = Boolean(request.headers?.authorization);
 
     if (isPublic && !hasAuthHeader) {
+      return true;
+    }
+
+    const expectedSecret = process.env.INTERNAL_GATEWAY_SECRET;
+    const rawIncomingSecret = request.headers?.['x-internal-secret'];
+    const incomingSecret = Array.isArray(rawIncomingSecret)
+      ? rawIncomingSecret[0]
+      : rawIncomingSecret;
+    const authHeader = request.headers?.authorization as string | undefined;
+
+    if (
+      expectedSecret &&
+      (incomingSecret === expectedSecret ||
+        (authHeader && authHeader === `Bearer internal_${expectedSecret}`))
+    ) {
+      if (request.headers?.['x-user-id']) {
+        request.user = {
+          _id: String(request.headers['x-user-id']),
+          user_id: String(request.headers['x-user-id']),
+          email: String(request.headers['x-user-email'] || ''),
+          role: String(request.headers['x-user-role'] || 'STUDENT'),
+        };
+      } else {
+        request.user = {
+          _id: 'internal_service',
+          user_id: 'internal_service',
+          email: 'system@internal',
+          role: 'ADMIN',
+        };
+      }
       return true;
     }
 

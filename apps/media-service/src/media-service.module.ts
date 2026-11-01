@@ -1,6 +1,7 @@
 // Module cấu hình các thành phần controllers, schemas và domain services cho media-service.
 
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ScheduleModule } from '@nestjs/schedule';
@@ -13,7 +14,7 @@ import { MediaCollectionService } from '@apps/media-service/src/services/media-c
 import { configOptions } from '@libs/config/configuration';
 import { MEDIA_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { RedisModule, RabbitMQModule, BetterStackModule } from '@libs/common/src';
+import { InternalSecretGuard, RedisModule, RabbitMQModule, BetterStackModule } from '@libs/common/src';
 import { VocabularyAudioService } from '@apps/media-service/src/services/vocabulary-audio.service';
 import { VocabularyAudioConsumer } from '@apps/media-service/src/services/vocabulary-audio.consumer';
 import { PracticeAudioService } from '@apps/media-service/src/services/practice-audio.service';
@@ -80,6 +81,10 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
     VocabularyAudioConsumer,
     PracticeAudioService,
     {
+      provide: APP_GUARD,
+      useClass: InternalSecretGuard,
+    },
+    {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'media'),
       inject: [ConfigService],
@@ -93,6 +98,10 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
     MediaCollectionService,
     VocabularyAudioService,
     PracticeAudioService,
+    {
+      provide: APP_GUARD,
+      useClass: InternalSecretGuard,
+    },
   ],
 })
 export class MediaServiceModule {}

@@ -1,7 +1,4 @@
-/**
- * @file customize.decorator.ts
- * @description Decorator tùy biến hỗ trợ trích xuất dữ liệu yêu cầu hoặc metadata
- */
+// Decorator tùy biến hỗ trợ trích xuất dữ liệu yêu cầu hoặc metadata.
 
 import { createParamDecorator, ExecutionContext, SetMetadata } from '@nestjs/common';
 
@@ -21,6 +18,9 @@ export interface IUser {
 
 export const IS_PUBLIC_KEY = 'isPublic';
 export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
+
+export const SKIP_INTERNAL_SECRET_GUARD_KEY = 'skipInternalSecretGuard';
+export const SkipInternalSecretGuard = () => SetMetadata(SKIP_INTERNAL_SECRET_GUARD_KEY, true);
 
 export const RESPONSE_MESSAGE_KEY = 'responseMessage';
 export const ResponseMessage = (message: string) => SetMetadata(RESPONSE_MESSAGE_KEY, message);

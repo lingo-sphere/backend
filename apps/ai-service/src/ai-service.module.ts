@@ -1,13 +1,14 @@
 // Module cấu hình các thành phần controllers, providers và consumers cho dịch vụ ai-service.
 
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { MongooseModule } from '@nestjs/mongoose';
 import { configOptions } from '@libs/config/configuration';
 import { AI_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { IdempotencyModule, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
+import { IdempotencyModule, InternalSecretGuard, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
 import { AiQuotaConsumer } from '@apps/ai-service/src/services/ai-quota.consumer';
 
 import { AiSetting, AiSettingSchema } from '@apps/ai-service/src/schemas/ai-setting.schema';
@@ -144,6 +145,10 @@ import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/voca
     AiLearningProfileService,
     VocabularyGenerationService,
     VocabularyGenerationConsumer,
+    {
+      provide: APP_GUARD,
+      useClass: InternalSecretGuard,
+    },
     {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'ai'),

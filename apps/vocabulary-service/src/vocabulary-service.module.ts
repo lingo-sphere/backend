@@ -1,6 +1,7 @@
 // Module cấu hình các thành phần controllers, schemas và domain services cho vocabulary-service.
 
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { VocabularyServiceController } from '@apps/vocabulary-service/src/vocabulary-service.controller';
@@ -13,7 +14,7 @@ import { IpaService } from '@apps/vocabulary-service/src/services/ipa.service';
 import { configOptions } from '@libs/config/configuration';
 import { VOCABULARY_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { OutboxModule, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
+import { InternalSecretGuard, OutboxModule, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
 
 // Schemas
 import { Vocabulary, VocabularySchema } from '@apps/vocabulary-service/src/schemas/vocabulary.schema';
@@ -112,6 +113,10 @@ import { ToeicTipService } from '@apps/vocabulary-service/src/services/toeic-tip
     LearningEngineService,
     VocabularyDashboardService,
     {
+      provide: APP_GUARD,
+      useClass: InternalSecretGuard,
+    },
+    {
       provide: DiscoveryClientService,
       useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'vocabulary'),
       inject: [ConfigService],
@@ -129,6 +134,10 @@ import { ToeicTipService } from '@apps/vocabulary-service/src/services/toeic-tip
     UserWrongWordService,
     LearningEngineService,
     VocabularyDashboardService,
+    {
+      provide: APP_GUARD,
+      useClass: InternalSecretGuard,
+    },
   ],
 })
 export class VocabularyServiceModule {}

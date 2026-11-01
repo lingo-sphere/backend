@@ -220,12 +220,13 @@ export class CourseServiceController {
     return this.courseServiceService.getMyEnrolledCourses(user.user_id);
   }
 
-  @Get(':courseId/enrollment-status')
-  async getEnrollmentStatus(@Param('courseId') courseId: string, @User() user: IUser) {
-    if (!user?.user_id) {
+  @Get([':courseId/enrollment-status', ':courseId/enrollment-status/:userId'])
+  async getEnrollmentStatus(@Param('courseId') courseId: string, @User() user: IUser, @Param('userId') paramUserId?: string) {
+    const targetUserId = paramUserId || user?.user_id;
+    if (!targetUserId) {
       return { is_enrolled: false };
     }
-    return this.courseServiceService.getEnrollmentStatus(user.user_id, courseId, user?.role as string);
+    return this.courseServiceService.getEnrollmentStatus(targetUserId, courseId, user?.role as string);
   }
 
   @Get('bestsellers')
