@@ -33,3 +33,4 @@ export class AuthRefreshToken {
 }
 
 export const AuthRefreshTokenSchema = SchemaFactory.createForClass(AuthRefreshToken);
+AuthRefreshTokenSchema.index({ expires_at: 1 }, { expireAfterSeconds: 86400 });

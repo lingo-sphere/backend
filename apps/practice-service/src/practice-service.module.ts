@@ -5,7 +5,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { configOptions } from '@libs/config/configuration';
 import { PRACTICE_SERVICE_CONFIG } from '@libs/config/ports.config';
-import { RedisModule, RabbitMQModule } from '@libs/common/src';
+import { RedisModule, RabbitMQModule, BetterStackModule } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 
 import { PracticeServiceController } from './practice-service.controller';
@@ -23,6 +23,7 @@ import { RemedialModule } from './modules/remedial/remedial.module';
 
 @Module({
   imports: [
+    BetterStackModule,
     ConfigModule.forRoot({
       ...configOptions,
       load: [PRACTICE_SERVICE_CONFIG],

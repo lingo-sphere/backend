@@ -13,7 +13,7 @@ import { MediaCollectionService } from '@apps/media-service/src/services/media-c
 import { configOptions } from '@libs/config/configuration';
 import { MEDIA_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { RedisModule, RabbitMQModule } from '@libs/common/src';
+import { RedisModule, RabbitMQModule, BetterStackModule } from '@libs/common/src';
 import { VocabularyAudioService } from '@apps/media-service/src/services/vocabulary-audio.service';
 import { VocabularyAudioConsumer } from '@apps/media-service/src/services/vocabulary-audio.consumer';
 import { PracticeAudioService } from '@apps/media-service/src/services/practice-audio.service';
@@ -34,6 +34,7 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
 
 @Module({
   imports: [
+    BetterStackModule,
     ConfigModule.forRoot({
       ...configOptions,
       load: [MEDIA_SERVICE_CONFIG],

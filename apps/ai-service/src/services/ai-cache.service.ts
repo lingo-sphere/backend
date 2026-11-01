@@ -49,11 +49,12 @@ export class AiCacheService {
     cacheType: AiCacheType,
     requestPayload: any,
     responseData: any,
-    ttlSeconds: number = 86400, // 24h default
+    ttlSeconds: number = 86400,
   ): Promise<void> {
     const requestHash = this.generateHash(requestPayload);
     const cacheKey = `${cacheType.toLowerCase()}:${requestHash}`;
-    const expiresAt = new Date(Date.now() + ttlSeconds * 1000);
+    const safeTtlSeconds = Math.max(86400, ttlSeconds);
+    const expiresAt = new Date(Date.now() + safeTtlSeconds * 1000);
 
     try {
       await this.aiCacheModel.findOneAndUpdate(

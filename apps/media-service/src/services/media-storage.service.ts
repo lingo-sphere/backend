@@ -101,8 +101,13 @@ export class MediaStorageService {
     const folder = dto?.folder ? dto.folder.replace(/^\/+|\/+$/g, '') : `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}`;
     const isDirectConfirm =
       source_context === 'COMMUNITY_CHAT' ||
+      source_context === 'BASELINE_SAMPLE' ||
+      source_context === 'PRACTICE_SAMPLE' ||
+      user_content_type === 'SPEAKING_RECORDING' ||
       dto?.folder === 'comuniti' ||
-      folder.startsWith('comuniti');
+      folder.startsWith('comuniti') ||
+      folder.includes('/speaking/recordings') ||
+      folder.startsWith('users/');
     const initialStatus = isDirectConfirm ? MediaStatus.CONFIRMED : MediaStatus.TEMP;
 
     const extMatch = sanitizedFilename.match(/(\.[^.]+)$/);
@@ -251,8 +256,13 @@ export class MediaStorageService {
     const folder = dto?.folder ? dto.folder.replace(/^\/+|\/+$/g, '') : `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}`;
     const isDirectConfirm =
       dto?.source_context === 'COMMUNITY_CHAT' ||
+      dto?.source_context === 'BASELINE_SAMPLE' ||
+      dto?.source_context === 'PRACTICE_SAMPLE' ||
+      dto?.user_content_type === 'SPEAKING_RECORDING' ||
       dto?.folder === 'comuniti' ||
-      folder.startsWith('comuniti');
+      folder.startsWith('comuniti') ||
+      folder.includes('/speaking/recordings') ||
+      folder.startsWith('users/');
     const initialStatus = isDirectConfirm ? MediaStatus.CONFIRMED : MediaStatus.TEMP;
     const storageKey = `${folder}/${uniqueFilename}`;
 
@@ -460,7 +470,8 @@ export class MediaStorageService {
       const cutoffTime = new Date(Date.now() - 24 * 60 * 60 * 1000);
       const orphanedFiles = await this.mediaFileModel.find({
         status: MediaStatus.TEMP,
-        storage_key: { $not: /^comuniti\// },
+        storage_key: { $not: /^(comuniti|users)\// },
+        user_content_type: { $ne: 'SPEAKING_RECORDING' },
         created_at: { $lt: cutoffTime },
       });
 

@@ -404,12 +404,9 @@ export class UserSkillDailyService {
     return result[0] || null;
   }
 
-  /**
-   * Cleanup old daily stats (older than specified days)
-   * Can be called by a scheduled cron job
-   */
   async cleanupOldStats(daysToKeep: number = 90): Promise<number> {
-    const cutoffDate = subDays(new Date(), daysToKeep).toISOString().split('T')[0];
+    const safeDaysToKeep = Math.max(1, daysToKeep);
+    const cutoffDate = subDays(new Date(), safeDaysToKeep).toISOString().split('T')[0];
 
     const result = await this.dailyModel.deleteMany({
       date: { $lt: cutoffDate },

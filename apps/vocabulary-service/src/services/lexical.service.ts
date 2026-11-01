@@ -973,13 +973,9 @@ export class LexicalService {
     return { success: true, id: newHistory._id?.toString() };
   }
 
-  /**
-   * Xóa các records cũ, chỉ giữ 10 records gần nhất
-   */
   private async pruneSearchHistory(userId: string, keepCount: number = 10) {
     const count = await this.searchHistoryModel.countDocuments({ user_id: userId });
     if (count > keepCount) {
-      // Lấy 10 records gần nhất
       const recentRecords = await this.searchHistoryModel
         .find({ user_id: userId })
         .sort({ created_at: -1 })
@@ -987,12 +983,13 @@ export class LexicalService {
         .select('_id')
         .lean();
 
-      const recentIds = recentRecords.map(r => r._id);
+      const recentIds = recentRecords.map((r) => r._id);
+      const cutoffTime = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-      // Xóa các records không trong top 10
       await this.searchHistoryModel.deleteMany({
         user_id: userId,
         _id: { $nin: recentIds },
+        created_at: { $lt: cutoffTime },
       });
     }
   }

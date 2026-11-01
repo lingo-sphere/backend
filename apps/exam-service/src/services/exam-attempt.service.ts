@@ -766,7 +766,7 @@ export class ExamAttemptService {
       lowest_score: statsRaw?.lowest_score ?? 0,
     };
 
-    const userIds = Array.from(new Set(attempts.map((a) => a.user_id).filter(Boolean)));
+    const userIds: string[] = Array.from(new Set(attempts.map((a) => a.user_id).filter((id): id is string => Boolean(id))));
     const userProfilesMap = new Map<string, { full_name?: string; email?: string; avatar_url?: string; target_toeic_score?: number }>();
 
     await Promise.all(
@@ -952,7 +952,7 @@ export class ExamAttemptService {
       lowest_score: statsRaw?.lowest_score ?? 0,
     };
 
-    const userIds = Array.from(new Set(attempts.map((a) => a.user_id).filter(Boolean)));
+    const userIds: string[] = Array.from(new Set(attempts.map((a) => a.user_id).filter((id): id is string => Boolean(id))));
     const examIds = Array.from(new Set(attempts.map((a) => a.exam_id).filter(Boolean)));
     const userProfilesMap = new Map<string, { full_name?: string; email?: string; avatar_url?: string; target_toeic_score?: number }>();
     const examsMap = new Map<string, { title?: string; code?: string; skills_enabled?: string }>();

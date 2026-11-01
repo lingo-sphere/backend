@@ -16,7 +16,7 @@ import { ToeicAiImporterService } from '@apps/exam-service/src/services/toeic-ai
 import { configOptions } from '@libs/config/configuration';
 import { EXAM_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { OutboxModule, RabbitMQModule, RedisModule } from '@libs/common/src';
+import { OutboxModule, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
 
 import { ToeicExam, ToeicExamSchema } from '@apps/exam-service/src/schemas/toeic-exam.schema';
 import { ToeicPart, ToeicPartSchema } from '@apps/exam-service/src/schemas/toeic-part.schema';
@@ -73,6 +73,7 @@ import {
 
 @Module({
   imports: [
+    BetterStackModule,
     ConfigModule.forRoot({
       ...configOptions,
       load: [EXAM_SERVICE_CONFIG],

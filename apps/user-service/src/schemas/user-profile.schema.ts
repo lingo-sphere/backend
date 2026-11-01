@@ -99,6 +99,12 @@ export class UserProfile {
   @Prop({ required: false })
   subscription_plan?: string;
 
+  @Prop({ required: false })
+  created_at?: Date;
+
+  @Prop({ required: false })
+  updated_at?: Date;
+
   @Prop({ default: false })
   isDeleted?: boolean;
 

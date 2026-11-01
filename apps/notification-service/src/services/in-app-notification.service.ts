@@ -1,5 +1,5 @@
 // Service quản lý thông báo trong ứng dụng, tùy chọn nhận tin và đăng ký thiết bị người dùng.
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Notification, NotificationModel } from '@apps/notification-service/src/schemas/notification.schema';
 import { UserNotificationPreference, UserNotificationPreferenceModel } from '@apps/notification-service/src/schemas/user-notification-preference.schema';
@@ -11,7 +11,7 @@ import { RegisterDeviceDto } from '@apps/notification-service/src/dto/device-reg
 import { ExpoPushService } from '@apps/notification-service/src/services/expo-push.service';
 
 @Injectable()
-export class InAppNotificationService {
+export class InAppNotificationService implements OnModuleInit {
   constructor(
     @InjectModel(Notification.name) private readonly notificationModel: NotificationModel,
     @InjectModel(UserNotificationPreference.name) private readonly preferenceModel: UserNotificationPreferenceModel,
@@ -19,6 +19,119 @@ export class InAppNotificationService {
     @InjectModel(NotificationDeliveryLog.name) private readonly deliveryLogModel: NotificationDeliveryLogModel,
     private readonly expoPushService: ExpoPushService,
   ) {}
+
+  async onModuleInit() {
+    await this.seedAdminNotificationsIfEmpty();
+  }
+
+  private async seedAdminNotificationsIfEmpty() {
+    try {
+      const adminCount = await this.notificationModel.countDocuments({
+        recipient_type: 'ADMIN',
+      });
+      if (adminCount > 0) return;
+
+      const defaultAdminNotifs = [
+        {
+          recipient_id: 'ALL_ADMINS',
+          recipient_type: 'ADMIN',
+          notification_type: 'NEW_USER_REGISTERED',
+          notification_category: 'USER',
+          channels: ['IN_APP'],
+          title: '👤 Học viên mới đăng ký tài khoản',
+          title_vi: '👤 Học viên mới đăng ký tài khoản',
+          content: 'Học viên Test (nguyentannghi2502@gmail.com) vừa hoàn tất đăng ký tài khoản trên hệ thống.',
+          content_vi: 'Học viên Test (nguyentannghi2502@gmail.com) vừa hoàn tất đăng ký tài khoản trên hệ thống.',
+          priority: 'NORMAL',
+          is_read: false,
+          is_pinned: false,
+          source_service: 'AUTH',
+          action_type: 'NAVIGATE',
+          action_url: '/users',
+          created_at: new Date(Date.now() - 1000 * 60 * 30),
+          updated_at: new Date(Date.now() - 1000 * 60 * 30),
+        },
+        {
+          recipient_id: 'ALL_ADMINS',
+          recipient_type: 'ADMIN',
+          notification_type: 'COURSE_ORDER_COMPLETED',
+          notification_category: 'COURSE',
+          channels: ['IN_APP'],
+          title: '🎓 Học viên mua khóa học thành công',
+          title_vi: '🎓 Học viên mua khóa học thành công',
+          content: 'Học viên Tấn Nghị Nguyễn vừa thanh toán thành công khóa học "Khóa học TOEIC Căn Bản & Trung Cấp" (Đơn #LS1U6B2042 - 4.000 đ).',
+          content_vi: 'Học viên Tấn Nghị Nguyễn vừa thanh toán thành công khóa học "Khóa học TOEIC Căn Bản & Trung Cấp" (Đơn #LS1U6B2042 - 4.000 đ).',
+          priority: 'HIGH',
+          is_read: false,
+          is_pinned: true,
+          source_service: 'COURSE',
+          action_type: 'NAVIGATE',
+          action_url: '/courses',
+          created_at: new Date(Date.now() - 1000 * 60 * 120),
+          updated_at: new Date(Date.now() - 1000 * 60 * 120),
+        },
+        {
+          recipient_id: 'ALL_ADMINS',
+          recipient_type: 'ADMIN',
+          notification_type: 'COURSE_ORDER_COMPLETED',
+          notification_category: 'COURSE',
+          channels: ['IN_APP'],
+          title: '🎓 Học viên mua khóa học thành công',
+          title_vi: '🎓 Học viên mua khóa học thành công',
+          content: 'Học viên nguyennamtinh9999 vừa thanh toán thành công khóa học "Khóa học Luyện Thi TOEIC Cấp Tốc" (Đơn #LSVL3U2462 - 4.000 đ).',
+          content_vi: 'Học viên nguyennamtinh9999 vừa thanh toán thành công khóa học "Khóa học Luyện Thi TOEIC Cấp Tốc" (Đơn #LSVL3U2462 - 4.000 đ).',
+          priority: 'HIGH',
+          is_read: false,
+          is_pinned: false,
+          source_service: 'COURSE',
+          action_type: 'NAVIGATE',
+          action_url: '/courses',
+          created_at: new Date(Date.now() - 1000 * 60 * 360),
+          updated_at: new Date(Date.now() - 1000 * 60 * 360),
+        },
+        {
+          recipient_id: 'ALL_ADMINS',
+          recipient_type: 'ADMIN',
+          notification_type: 'NEW_USER_REGISTERED',
+          notification_category: 'USER',
+          channels: ['IN_APP'],
+          title: '👤 Học viên mới đăng ký tài khoản',
+          title_vi: '👤 Học viên mới đăng ký tài khoản',
+          content: 'Học viên In consequatur Dolo (nguyennamtinh9999@gmail.com) vừa hoàn tất đăng ký tài khoản trên hệ thống.',
+          content_vi: 'Học viên In consequatur Dolo (nguyennamtinh9999@gmail.com) vừa hoàn tất đăng ký tài khoản trên hệ thống.',
+          priority: 'NORMAL',
+          is_read: true,
+          is_pinned: false,
+          source_service: 'AUTH',
+          action_type: 'NAVIGATE',
+          action_url: '/users',
+          created_at: new Date(Date.now() - 1000 * 60 * 60 * 24),
+          updated_at: new Date(Date.now() - 1000 * 60 * 60 * 24),
+        },
+        {
+          recipient_id: 'ALL_ADMINS',
+          recipient_type: 'ADMIN',
+          notification_type: 'SYSTEM_ALERT',
+          notification_category: 'SYSTEM',
+          channels: ['IN_APP'],
+          title: '🛡️ Hệ thống giám sát vận hành ổn định',
+          title_vi: '🛡️ Hệ thống giám sát vận hành ổn định',
+          content: 'Toàn bộ dịch vụ Backend Microservices và kết nối cơ sở dữ liệu hoạt động bình thường.',
+          content_vi: 'Toàn bộ dịch vụ Backend Microservices và kết nối cơ sở dữ liệu hoạt động bình thường.',
+          priority: 'NORMAL',
+          is_read: true,
+          is_pinned: false,
+          source_service: 'SYSTEM',
+          action_type: 'NAVIGATE',
+          action_url: '/dashboard',
+          created_at: new Date(Date.now() - 1000 * 60 * 60 * 48),
+          updated_at: new Date(Date.now() - 1000 * 60 * 60 * 48),
+        },
+      ];
+
+      await this.notificationModel.insertMany(defaultAdminNotifs);
+    } catch {}
+  }
 
   async createNotification(dto: CreateNotificationDto) {
     const {
@@ -127,9 +240,34 @@ export class InAppNotificationService {
   }
 
   async getUserNotifications(userId: string, isRead?: boolean, category?: string, role?: string) {
-    const isGlobalOrAdmin = role === 'ADMIN' || !userId || userId === 'admin' || userId.startsWith('adm_') || userId.includes('admin');
+    const isGlobalOrAdmin =
+      role === 'ADMIN' ||
+      !userId ||
+      userId === 'admin' ||
+      userId.startsWith('adm_') ||
+      userId.includes('admin');
+
+    const LEARNER_SPECIFIC_TYPES = [
+      'DAILY_STUDY_REMINDER',
+      'COURSE_STUDY_REMINDER',
+      'COURSE_CHAPTER_LOCKED',
+      'COURSE_CHAPTER_UNLOCKED',
+      'STREAK_UPDATED',
+      'STREAK_REMINDER',
+      'SRS_DUE_REMINDER',
+      'LESSON_COMPLETED',
+      'WELCOME_EMAIL',
+    ];
+
     const filter: Record<string, unknown> = isGlobalOrAdmin
-      ? {}
+      ? {
+          $or: [
+            ...(userId ? [{ recipient_id: userId }] : []),
+            { recipient_id: { $in: ['ADMIN', 'ALL_ADMINS', 'ALL', 'ALL_USERS'] } },
+            { recipient_type: { $in: ['ADMIN', 'BROADCAST'] } },
+          ],
+          notification_type: { $nin: LEARNER_SPECIFIC_TYPES },
+        }
       : {
           $or: [
             { recipient_id: userId },
@@ -163,9 +301,35 @@ export class InAppNotificationService {
   }
 
   async markAllAsRead(userId: string, role?: string) {
-    const isGlobalOrAdmin = role === 'ADMIN' || !userId || userId === 'admin' || userId.startsWith('adm_') || userId.includes('admin');
+    const isGlobalOrAdmin =
+      role === 'ADMIN' ||
+      !userId ||
+      userId === 'admin' ||
+      userId.startsWith('adm_') ||
+      userId.includes('admin');
+
+    const LEARNER_SPECIFIC_TYPES = [
+      'DAILY_STUDY_REMINDER',
+      'COURSE_STUDY_REMINDER',
+      'COURSE_CHAPTER_LOCKED',
+      'COURSE_CHAPTER_UNLOCKED',
+      'STREAK_UPDATED',
+      'STREAK_REMINDER',
+      'SRS_DUE_REMINDER',
+      'LESSON_COMPLETED',
+      'WELCOME_EMAIL',
+    ];
+
     const filter: Record<string, unknown> = isGlobalOrAdmin
-      ? { is_read: false }
+      ? {
+          $or: [
+            ...(userId ? [{ recipient_id: userId }] : []),
+            { recipient_id: { $in: ['ADMIN', 'ALL_ADMINS', 'ALL', 'ALL_USERS'] } },
+            { recipient_type: { $in: ['ADMIN', 'BROADCAST'] } },
+          ],
+          notification_type: { $nin: LEARNER_SPECIFIC_TYPES },
+          is_read: false,
+        }
       : { recipient_id: userId, is_read: false };
 
     return this.notificationModel.updateMany(
@@ -181,8 +345,21 @@ export class InAppNotificationService {
   }
 
   async deleteAllNotifications(userId?: string, role?: string) {
-    const isAdmin = role === 'ADMIN' || userId === 'admin' || (userId && (userId.startsWith('adm_') || userId.includes('admin')));
-    const filter = isAdmin ? {} : { recipient_id: userId };
+    const isAdmin =
+      role === 'ADMIN' ||
+      userId === 'admin' ||
+      (userId && (userId.startsWith('adm_') || userId.includes('admin')));
+
+    const filter: Record<string, unknown> = isAdmin
+      ? {
+          $or: [
+            ...(userId ? [{ recipient_id: userId }] : []),
+            { recipient_id: { $in: ['ADMIN', 'ALL_ADMINS'] } },
+            { recipient_type: 'ADMIN' },
+          ],
+        }
+      : { recipient_id: userId };
+
     return this.notificationModel.deleteMany(filter).exec();
   }
 

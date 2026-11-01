@@ -212,11 +212,13 @@ export class UserProfileService {
     const expiresAt = profile?.subscription_expires_at || subscription?.expires_at;
     const plan = profile?.subscription_plan || subscription?.billing_cycle;
 
-    const profileObj = profile ? (typeof (profile as any).toObject === 'function' ? (profile as any).toObject() : profile) : {};
+    const profileObj = profile.toObject();
+    const createdAt = profileObj.created_at || (profile._id instanceof Types.ObjectId ? profile._id.getTimestamp() : new Date());
 
     return {
       profile: {
         ...profileObj,
+        created_at: createdAt,
         is_premium: isPremium,
         subscription_expires_at: expiresAt,
         subscription_plan: plan,
@@ -380,13 +382,13 @@ export class UserProfileService {
 
     const gamification = gamificationStats[0];
 
-    const userIds = recentBehaviors.map((b: any) => b.user_id).filter(Boolean);
+    const userIds: string[] = recentBehaviors.map((b) => b.user_id).filter((id): id is string => Boolean(id));
     const profiles = await this.userProfileModel.find({ user_id: { $in: userIds } }).lean();
-    const profileMap = new Map(profiles.map((p: any) => [p.user_id, p]));
+    const profileMap = new Map<string, UserProfile>(profiles.map((p) => [p.user_id, p]));
 
-    const mappedActivities = recentBehaviors.map((b: any) => {
+    const mappedActivities = recentBehaviors.map((b) => {
       const p = profileMap.get(b.user_id);
-      const eventData = b.event_data;
+      const eventData = (b.event_data && typeof b.event_data === 'object' ? b.event_data : {}) as Record<string, unknown>;
       return {
         id: b._id.toString(),
         userId: b.user_id,
@@ -394,12 +396,12 @@ export class UserProfileService {
         userEmail: p?.email,
         userAvatar: p?.avatar_url,
         actionType: b.event_type,
-        actionNameVi: eventData?.title_vi,
-        actionNameEn: eventData?.title_en,
-        detail: eventData?.detail,
+        actionNameVi: typeof eventData.title_vi === 'string' ? eventData.title_vi : undefined,
+        actionNameEn: typeof eventData.title_en === 'string' ? eventData.title_en : undefined,
+        detail: typeof eventData.detail === 'string' ? eventData.detail : undefined,
         platform: b.platform,
-        timestamp: b.created_at,
-        scoreOrXP: eventData?.xp,
+        timestamp: (b as { created_at?: Date }).created_at,
+        scoreOrXP: typeof eventData.xp === 'number' ? eventData.xp : undefined,
       };
     });
 
@@ -472,7 +474,7 @@ export class UserProfileService {
 
     const userIds = profiles.map((p) => p.user_id);
     const gamifications = await this.userGamificationModel.find({ user_id: { $in: userIds } }).exec();
-    const gamificationMap = new Map(gamifications.map((g) => [g.user_id, g]));
+    const gamificationMap = new Map<string, UserGamification>(gamifications.map((g) => [g.user_id, g]));
 
     const items = profiles.map((p) => {
       const g = gamificationMap.get(p.user_id);

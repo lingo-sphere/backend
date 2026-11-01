@@ -1,13 +1,10 @@
-/**
- * @file user-achievement.service.ts
- * @description Service xử lý thông tin tài khoản, thống kê học tập, thành tích và gói cước
- */
+// Service xử lý danh hiệu, thành tích và tiến độ mở khóa phần thưởng của người học.
 
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ValidateObjectId } from '@libs/common/src';
 import { Achievement, AchievementModel } from '@apps/user-service/src/schemas/achievement.schema';
-import { UserAchievement, UserAchievementModel } from '@apps/user-service/src/schemas/user-achievement.schema';
+import { UserAchievement, UserAchievementDocument, UserAchievementModel } from '@apps/user-service/src/schemas/user-achievement.schema';
 import { XpSourceType } from '@apps/user-service/src/schemas/user-xp-log.schema';
 import { CreateAchievementDto } from '@apps/user-service/src/dto/create-achievement.dto';
 import { UserGamificationService } from '@apps/user-service/src/services/user-gamification.service';
@@ -47,7 +44,7 @@ export class UserAchievementService {
     if (!userId) return all;
 
     const userAchievements = await this.userAchievementModel.find({ user_id: userId }).exec();
-    const userMap = new Map(userAchievements.map((ua) => [ua.achievement_id.toString(), ua]));
+    const userMap = new Map<string, UserAchievementDocument>(userAchievements.map((ua) => [ua.achievement_id.toString(), ua]));
 
     return all.map((ach) => {
       const userAch = userMap.get(ach._id.toString());

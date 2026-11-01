@@ -14,7 +14,8 @@ import { SubmitPostMiniDto } from '@apps/progress-service/src/dto/submit-post-mi
 import { SubmitFinalTestDto } from '@apps/progress-service/src/dto/submit-final-test.dto';
 import { ExplainTestMistakesDto, WrongQuestionItemDto, AiExplanationResponse } from '@apps/progress-service/src/dto/explain-mistakes.dto';
 import { CourseProgressService } from '@apps/progress-service/src/services/course-progress.service';
-import { CourseTestSession, CourseTestSessionModel, CourseSessionStatus } from '@apps/progress-service/src/schemas/course-test-session.schema';
+import { CourseTestSession, CourseTestSessionModel, CourseTestSessionDocument, CourseSessionStatus } from '@apps/progress-service/src/schemas/course-test-session.schema';
+import { ReviewCourseTestSessionDto } from '@apps/progress-service/src/dto/review-course-test-session.dto';
 import { StartCourseTestSessionDto } from '@apps/progress-service/src/dto/start-course-test-session.dto';
 import { SyncCourseTestAnswersDto } from '@apps/progress-service/src/dto/sync-course-test-answers.dto';
 
@@ -45,6 +46,136 @@ export class AssessmentProgressService {
       .select('-assessment_snapshot').lean().exec();
     if (!session) throw new NotFoundException('Không tìm thấy phiên kiểm tra khóa học.');
     return session;
+  }
+
+  async reviewCourseTestSession(
+    courseId: string,
+    sessionId: string,
+    teacherId: string,
+    teacherName: string,
+    dto: ReviewCourseTestSessionDto,
+  ) {
+    if (!/^[a-f\d]{24}$/i.test(sessionId)) throw new NotFoundException('Không tìm thấy phiên kiểm tra khóa học.');
+    const session = await this.sessionModel.findOne({ _id: sessionId, course_id: courseId });
+    if (!session) throw new NotFoundException('Không tìm thấy phiên kiểm tra khóa học.');
+
+    session.teacher_id = teacherId;
+    session.teacher_name = teacherName;
+    session.reviewed_at = new Date();
+
+    if (dto.teacher_feedback !== undefined) {
+      session.teacher_feedback = dto.teacher_feedback;
+    }
+
+    if (Array.isArray(dto.question_reviews)) {
+      const existingReviews = session.question_reviews || [];
+      const reviewMap = new Map<number, any>();
+      for (const r of existingReviews) {
+        reviewMap.set(r.question_index, r);
+      }
+      for (const nr of dto.question_reviews) {
+        const prev = reviewMap.get(nr.question_index) || { question_index: nr.question_index };
+        reviewMap.set(nr.question_index, {
+          ...prev,
+          ...nr,
+        });
+      }
+      session.question_reviews = Array.from(reviewMap.values()).sort((a, b) => a.question_index - b.question_index);
+    }
+
+    if (typeof dto.score === 'number') {
+      session.score = dto.score;
+      session.teacher_score = dto.score;
+    }
+    const passingScore = session.passing_score ?? 80;
+    session.is_passed = (session.score ?? 0) >= passingScore;
+
+    await session.save();
+
+    await this.syncSessionReviewWithProgress(session);
+
+    return session.toObject();
+  }
+
+  private async syncSessionReviewWithProgress(session: CourseTestSessionDocument) {
+    const { user_id, course_id, module_id, test_type, score, is_passed } = session;
+    const finalScore = score ?? 0;
+
+    if (test_type === 'final-test') {
+      const courseProgress = await this.courseProgressModel.findOne({ user_id, course_id });
+      if (courseProgress) {
+        let matched = false;
+        if (Array.isArray(courseProgress.final_test_attempts)) {
+          for (const attempt of courseProgress.final_test_attempts) {
+            if (attempt.attempt_id === String(session._id) || attempt.attempt_id === courseProgress.final_test_attempt_id) {
+              attempt.score = finalScore;
+              attempt.is_passed = is_passed ?? false;
+              matched = true;
+            }
+          }
+        }
+        if (!matched && Array.isArray(courseProgress.final_test_attempts) && courseProgress.final_test_attempts.length > 0) {
+          const lastAttempt = courseProgress.final_test_attempts[courseProgress.final_test_attempts.length - 1];
+          lastAttempt.score = finalScore;
+          lastAttempt.is_passed = is_passed ?? false;
+        }
+
+        courseProgress.final_test_score = Math.max(
+          0,
+          ...(courseProgress.final_test_attempts || []).map((a) => a.score ?? 0),
+        );
+        const hasPassed = (courseProgress.final_test_attempts || []).some((a) => a.is_passed);
+        if (hasPassed) {
+          courseProgress.status = ProgressStatus.COMPLETED;
+          courseProgress.completed_at = courseProgress.completed_at || new Date();
+          courseProgress.progress_percentage = 100;
+        }
+        courseProgress.growth_chart_data = (courseProgress.growth_chart_data || []).map((point) =>
+          point.stage === 'Final Test'
+            ? { stage: point.stage, score: finalScore, timestamp: point.timestamp || new Date() }
+            : point
+        );
+        await courseProgress.save();
+      }
+    } else if (module_id) {
+      const moduleProgress = await this.moduleProgressModel.findOne({ user_id, course_id, module_id });
+      if (moduleProgress) {
+        if (Array.isArray(moduleProgress.attempts)) {
+          for (const attempt of moduleProgress.attempts) {
+            if (attempt.attempt_id === String(session._id) || attempt.test_type === test_type) {
+              attempt.score = finalScore;
+              attempt.is_passed = is_passed ?? false;
+            }
+          }
+        }
+        const challengeAttempts = (moduleProgress.attempts || []).filter((a) => a.test_type === 'challenge');
+        const postMiniAttempts = (moduleProgress.attempts || []).filter((a) => a.test_type === 'post-mini');
+        if (test_type === 'challenge') {
+          moduleProgress.challenge_score = Math.max(0, ...challengeAttempts.map((a) => a.score ?? 0));
+          if (is_passed) {
+            moduleProgress.is_passed_by_challenge = true;
+          }
+        } else if (test_type === 'post-mini') {
+          moduleProgress.post_mini_score = Math.max(0, ...postMiniAttempts.map((a) => a.score ?? 0));
+        }
+
+        const passedAny = (moduleProgress.attempts || []).some((a) => a.is_passed);
+        if (passedAny) {
+          moduleProgress.status = ModuleProgressStatus.COMPLETED;
+          moduleProgress.completed_at = moduleProgress.completed_at || new Date();
+          await this.moduleProgressModel.updateOne(
+            {
+              user_id,
+              course_id,
+              order_index: moduleProgress.order_index + 1,
+              status: ModuleProgressStatus.LOCKED,
+            },
+            { $set: { status: ModuleProgressStatus.IN_PROGRESS } },
+          );
+        }
+        await moduleProgress.save();
+      }
+    }
   }
 
   private async ensureUserEnrolled(userId: string, courseId: string) {

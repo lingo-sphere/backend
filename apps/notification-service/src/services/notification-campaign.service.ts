@@ -16,6 +16,7 @@ interface RemoteLearnerUser {
   user_id: string;
   email?: string;
   full_name?: string;
+  role?: string;
   current_streak?: number;
   learning_goal_minutes_per_day?: number;
   status?: string;
@@ -115,11 +116,23 @@ export class NotificationCampaignService {
       this.logger.warn(`Không thể kết nối tới user-service để lấy danh sách học viên: ${msg}`);
     }
 
+    const isExcludedStaff = (user: { user_id: string; role?: string }) => {
+      const r = (user.role || '').toUpperCase();
+      return (
+        r === 'ADMIN' ||
+        r === 'INSTRUCTOR' ||
+        r === 'TEACHER' ||
+        user.user_id.startsWith('adm_') ||
+        user.user_id === 'usr_admin_001' ||
+        user.user_id === 'usr_teacher_001'
+      );
+    };
+
     if (targetUserIds && targetUserIds.length > 0) {
       const targetSet = new Set(targetUserIds);
-      learners = learners.filter((l) => targetSet.has(l.user_id));
+      learners = learners.filter((l) => targetSet.has(l.user_id) && !isExcludedStaff(l));
       for (const targetId of targetUserIds) {
-        if (!learners.some((l) => l.user_id === targetId)) {
+        if (!isExcludedStaff({ user_id: targetId }) && !learners.some((l) => l.user_id === targetId)) {
           learners.push({
             user_id: targetId,
             full_name: 'Học viên',
@@ -130,7 +143,7 @@ export class NotificationCampaignService {
         }
       }
     } else {
-      learners = learners.filter((l) => l.status !== 'BLOCKED');
+      learners = learners.filter((l) => l.status !== 'BLOCKED' && !isExcludedStaff(l));
     }
 
     const processedUserIds = new Set<string>();
@@ -181,6 +194,7 @@ export class NotificationCampaignService {
     const activeDevices = await this.deviceModel.find({ is_active: true }).distinct('user_id').exec();
     for (const devUserId of activeDevices) {
       if (processedUserIds.has(devUserId)) continue;
+      if (isExcludedStaff({ user_id: devUserId })) continue;
       if (targetUserIds && targetUserIds.length > 0 && !targetUserIds.includes(devUserId)) continue;
 
       const reminderTitle = customTitle && customTitle.trim() ? customTitle.trim() : 'Mục tiêu học tiếng Anh hôm nay đang chờ bạn! 🎯';

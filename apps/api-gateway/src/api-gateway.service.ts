@@ -122,14 +122,17 @@ export class ApiGatewayService {
     const rawTraceId = headers?.['x-correlation-id'];
     const correlationId = (typeof rawTraceId === 'string' ? rawTraceId : Array.isArray(rawTraceId) ? rawTraceId[0] : undefined) || `trace_${uuidv4()}`;
 
-    this.logger.log(`[Trace: ${correlationId}] 🔀 Chuyển tiếp [${method}] ${path} ➔ [${serviceName}-service] (${baseUrl})`);
+    const sanitizedPath = path.replace(/([?&](token|code|secret|password|access_token|refresh_token)=)[^&]+/gi, '$1***');
+    const sanitizedTargetUrl = targetUrl.replace(/([?&](token|code|secret|password|access_token|refresh_token)=)[^&]+/gi, '$1***');
+
+    this.logger.log(`[Trace: ${correlationId}] 🔀 Chuyển tiếp [${method}] ${sanitizedPath} ➔ [${serviceName}-service] (${baseUrl})`);
 
     this.betterStackService.sendLog({
       level: 'info',
-      message: `🔀 [Gateway ➔ ${serviceName}] ${method} ${path}`,
+      message: `🔀 [Gateway ➔ ${serviceName}] ${method} ${sanitizedPath}`,
       service: 'api-gateway',
       correlationId,
-      context: { method, path, targetService: serviceName, targetUrl },
+      context: { method, path: sanitizedPath, targetService: serviceName, targetUrl: sanitizedTargetUrl },
     });
 
     const config: AxiosRequestConfig = {
@@ -195,6 +198,19 @@ export class ApiGatewayService {
     const targetUrl = `${baseUrl}${path}`;
     const rawTraceId = headers?.['x-correlation-id'];
     const correlationId = (typeof rawTraceId === 'string' ? rawTraceId : Array.isArray(rawTraceId) ? rawTraceId[0] : undefined) || `trace_${uuidv4()}`;
+
+    const sanitizedPath = path.replace(/([?&](token|code|secret|password|access_token|refresh_token)=)[^&]+/gi, '$1***');
+    const sanitizedTargetUrl = targetUrl.replace(/([?&](token|code|secret|password|access_token|refresh_token)=)[^&]+/gi, '$1***');
+
+    this.logger.log(`[Trace: ${correlationId}] 📤 Chuyển tiếp upload [POST] ${sanitizedPath} ➔ [${serviceName}-service] (${baseUrl})`);
+
+    this.betterStackService.sendLog({
+      level: 'info',
+      message: `📤 [Gateway ➔ ${serviceName}] Upload ${sanitizedPath}`,
+      service: 'api-gateway',
+      correlationId,
+      context: { method: 'POST', path: sanitizedPath, targetService: serviceName, targetUrl: sanitizedTargetUrl },
+    });
 
     const formData = new FormData();
     const blob = new Blob([new Uint8Array(file.buffer)], { type: file.mimetype });
