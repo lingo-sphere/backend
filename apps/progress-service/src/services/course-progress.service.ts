@@ -520,7 +520,8 @@ export class CourseProgressService {
       );
       profilesRes.forEach((p, idx) => {
         if (p) {
-          userProfilesMap.set(allUserIds[idx], p.profile);
+          const prof = (p && typeof p === "object" && "profile" in p) ? (p as any).profile : p;
+          userProfilesMap.set(allUserIds[idx], prof);
         }
       });
     } catch {}

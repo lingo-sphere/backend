@@ -50,26 +50,39 @@ export class PracticeSubmissionReviewService {
     @Optional() private readonly discovery?: DiscoveryClientService,
   ) {}
 
-  private async accountEmails(userIds: string[]) {
+  private async accountProfiles(userIds: string[]) {
     return new Map(await Promise.all([...new Set(userIds)].map(async id => {
       const response: any = await this.discovery?.callService('user-service',
         `/users/profile/${encodeURIComponent(id)}`, { timeout: 3000 }).catch(() => null);
-      return [id, response?.profile?.email || response?.email || null] as const;
+      const profile = response?.profile || response;
+      return [id, {
+        email: profile?.email || null,
+        full_name: profile?.full_name || null,
+        avatar_url: profile?.avatar_url || null,
+      }] as const;
     })));
+  }
+
+  private async accountEmails(userIds: string[]) {
+    const profiles = await this.accountProfiles(userIds);
+    return new Map([...profiles].map(([id, p]) => [id, p.email]));
   }
 
   private async metadata(rows: any[], skill: string) {
     const exercises = skill === 'SPEAKING' ? this.speakingExercises : this.writingExercises;
     const ids = [...new Set(rows.map(row => String(row.exercise_id)))].filter(id => /^[a-f\d]{24}$/i.test(id));
-    const [emails, exerciseRows] = await Promise.all([
-      this.accountEmails(rows.map(row => row.user_id)),
+    const [profiles, exerciseRows] = await Promise.all([
+      this.accountProfiles(rows.map(row => row.user_id)),
       exercises.find({ _id: { $in: ids } }).select('_id title title_vi exercise_type').lean(),
     ]);
     const byId = new Map(exerciseRows.map((exercise: any) => [String(exercise._id), exercise]));
     return rows.map(row => {
       const exercise: any = byId.get(String(row.exercise_id));
+      const u = profiles.get(row.user_id);
       return {
-        user_email: emails.get(row.user_id) || row.user_email || null,
+        user_full_name: u?.full_name || row.user_full_name || null,
+        user_email: u?.email || row.user_email || null,
+        user_avatar: u?.avatar_url || row.user_avatar || null,
         title: row.task_snapshot?.title || row.writing_source?.title || row.exercise_snapshot?.title ||
           row.context?.exercise?.title || exercise?.title || exercise?.title_vi || 'Bài luyện tập',
         exercise_type: row.exercise_type || row.task_snapshot?.exercise_type || row.exercise_snapshot?.exercise_type || exercise?.exercise_type,
