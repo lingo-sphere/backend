@@ -200,6 +200,23 @@ export class NotificationEventConsumer implements OnModuleInit {
         source_service: 'AUTH',
       });
     }
+
+    await this.inAppNotificationService.createNotification({
+      recipient_id: 'ALL_ADMINS',
+      recipient_type: 'ADMIN',
+      notification_type: 'NEW_USER_REGISTERED',
+      notification_category: NotificationCategory.USER,
+      title: '👤 Học viên mới đăng ký tài khoản',
+      title_vi: '👤 Học viên mới đăng ký tài khoản',
+      content: `Học viên ${data.full_name || data.email || 'mới'} vừa hoàn tất đăng ký tài khoản trên hệ thống.`,
+      content_vi: `Học viên ${data.full_name || data.email || 'mới'} vừa hoàn tất đăng ký tài khoản trên hệ thống.`,
+      priority: 'NORMAL',
+      source_service: 'AUTH',
+      source_id: data.user_id,
+      action_type: 'NAVIGATE',
+      action_url: '/users',
+      data: { user_id: data.user_id, email: data.email, full_name: data.full_name },
+    });
   }
 
   private async handleOtpVerification(data: NotificationEventData) {
@@ -552,12 +569,12 @@ export class NotificationEventConsumer implements OnModuleInit {
       );
     }
 
-    if (data.user_id) {
-      const cycleName = data.billing_cycle === 'MONTHLY' ? '1 tháng'
-        : data.billing_cycle === 'QUARTERLY' ? '3 tháng'
-        : data.billing_cycle === 'YEARLY' ? '1 năm'
-        : 'Trọn đời';
+    const cycleName = data.billing_cycle === 'MONTHLY' ? '1 tháng'
+      : data.billing_cycle === 'QUARTERLY' ? '3 tháng'
+      : data.billing_cycle === 'YEARLY' ? '1 năm'
+      : 'Trọn đời';
 
+    if (data.user_id) {
       await this.inAppNotificationService.createNotification({
         recipient_id: data.user_id,
         notification_type: 'PAYMENT_SUCCESS',
@@ -576,6 +593,29 @@ export class NotificationEventConsumer implements OnModuleInit {
         source_service: 'USER',
       });
     }
+
+    await this.inAppNotificationService.createNotification({
+      recipient_id: 'ALL_ADMINS',
+      recipient_type: 'ADMIN',
+      notification_type: 'SUBSCRIPTION_PURCHASED',
+      notification_category: NotificationCategory.SUBSCRIPTION,
+      title: '👑 Học viên đăng ký gói Premium',
+      title_vi: '👑 Học viên đăng ký gói Premium',
+      content: `Học viên ${data.full_name || data.email || 'Học viên'} vừa đăng ký gói ${data.plan_name || 'Premium'} (${cycleName} - ${Number(data.amount || 0).toLocaleString('vi-VN')} đ).`,
+      content_vi: `Học viên ${data.full_name || data.email || 'Học viên'} vừa đăng ký gói ${data.plan_name || 'Premium'} (${cycleName} - ${Number(data.amount || 0).toLocaleString('vi-VN')} đ).`,
+      priority: 'HIGH',
+      source_service: 'USER',
+      action_type: 'NAVIGATE',
+      action_url: '/users',
+      data: {
+        plan_slug: data.plan_slug,
+        billing_cycle: data.billing_cycle,
+        amount: data.amount,
+        user_id: data.user_id,
+        email: data.email,
+        full_name: data.full_name,
+      },
+    });
   }
 
   private async handleCoursePurchaseSuccess(data: NotificationEventData) {
@@ -613,6 +653,30 @@ export class NotificationEventConsumer implements OnModuleInit {
         action_url: '/courses',
       });
     }
+
+    await this.inAppNotificationService.createNotification({
+      recipient_id: 'ALL_ADMINS',
+      recipient_type: 'ADMIN',
+      notification_type: 'COURSE_ORDER_COMPLETED',
+      notification_category: NotificationCategory.COURSE,
+      title: '🎓 Học viên mua khóa học thành công',
+      title_vi: '🎓 Học viên mua khóa học thành công',
+      content: `Học viên ${data.full_name || data.email || 'Học viên'} vừa thanh toán thành công khóa học "${courseNames}" (Đơn #${data.order_code || ''} - ${formattedAmount} đ).`,
+      content_vi: `Học viên ${data.full_name || data.email || 'Học viên'} vừa thanh toán thành công khóa học "${courseNames}" (Đơn #${data.order_code || ''} - ${formattedAmount} đ).`,
+      priority: 'HIGH',
+      source_service: 'COURSE',
+      source_id: data.order_code,
+      action_type: 'NAVIGATE',
+      action_url: '/courses',
+      data: {
+        order_code: data.order_code,
+        course_names: courseNames,
+        amount: data.amount,
+        user_id: data.user_id,
+        email: data.email,
+        full_name: data.full_name,
+      },
+    });
   }
 
   private async handleCourseEnrolled(data: NotificationEventData) {
