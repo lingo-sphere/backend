@@ -98,10 +98,6 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
     MediaCollectionService,
     VocabularyAudioService,
     PracticeAudioService,
-    {
-      provide: APP_GUARD,
-      useClass: InternalSecretGuard,
-    },
   ],
 })
 export class MediaServiceModule {}

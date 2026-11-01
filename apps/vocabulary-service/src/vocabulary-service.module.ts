@@ -134,10 +134,6 @@ import { ToeicTipService } from '@apps/vocabulary-service/src/services/toeic-tip
     UserWrongWordService,
     LearningEngineService,
     VocabularyDashboardService,
-    {
-      provide: APP_GUARD,
-      useClass: InternalSecretGuard,
-    },
   ],
 })
 export class VocabularyServiceModule {}
