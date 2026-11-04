@@ -1,7 +1,8 @@
 // Module lõi chứa các schemas, controllers và services quản lý bài tập luyện tập của practice-service.
 
 import { Module, forwardRef } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { DiscoveryClientService } from '@libs/config/src';
 import { MongooseModule } from '@nestjs/mongoose';
 import { HttpModule } from '@nestjs/axios';
 import { OutboxModule, RedisModule } from '@libs/common/src';
@@ -176,6 +177,11 @@ import { ListeningAdminService } from '@apps/practice-service/src/modules/core/s
     JwtStrategy,
     WritingSrsService,
     ListeningProgressService,
+    {
+      provide: DiscoveryClientService,
+      useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'practice'),
+      inject: [ConfigService],
+    },
   ],
   exports: [
     MongooseModule,
@@ -205,6 +211,7 @@ import { ListeningAdminService } from '@apps/practice-service/src/modules/core/s
     PracticeSubmissionReviewService,
     WritingSrsService,
     ListeningProgressService,
+    DiscoveryClientService,
   ],
 })
 export class CoreModule {}
