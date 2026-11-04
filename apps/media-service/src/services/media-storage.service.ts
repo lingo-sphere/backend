@@ -115,7 +115,7 @@ export class MediaStorageService {
     const uniqueFilename = `${nameWithoutExt}-${Date.now()}_${uuidv4().substring(0, 6)}${ext}`;
     let storageKey = `${folder}/${uniqueFilename}`;
 
-    this.configService.getOrThrow<string>('gatewayUrl');
+    const gatewayBaseUrl = this.configService.getOrThrow<string>('gatewayUrl');
 
     const uploadBuffer = file.buffer;
 

@@ -588,12 +588,6 @@ export class ListeningPart2Service {
     });
 
     // Find distractor reason if wrong
-    if (!isCorrect) {
-      const distractor = question.distractors?.find(
-        (d) => d.option_key.toUpperCase() === userAnswer,
-      );
-      distractorReason = distractor?.reason;
-    }
 
     return {
       success: true,
