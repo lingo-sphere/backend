@@ -31,7 +31,6 @@ import { OutboxService } from '@libs/common/src';
 
 import {
   ListeningTalk,
-  ListeningTalkDocument,
   ListeningTalkModel,
 } from '../schemas/listening-talk.schema';
 import {
@@ -70,7 +69,6 @@ import {
   Part4ReplayResultDto,
 } from '../dto/listening-part4.dto';
 
-import { TalkType } from '../enums/listening.enums';
 
 // =============================================================================
 // TIME PRESET CONFIG

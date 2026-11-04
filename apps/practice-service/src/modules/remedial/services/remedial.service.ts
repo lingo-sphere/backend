@@ -36,10 +36,9 @@ import { subDays } from 'date-fns';
 import { PracticeItem, PracticeItemModel } from '../../core/schemas/practice-item.schema';
 import { PracticeSession, PracticeSessionModel } from '../../core/schemas/practice-session.schema';
 import { PracticeAttempt, PracticeAttemptModel } from '../../core/schemas/practice-attempt.schema';
-import { UserMistake, UserMistakeModel } from '../../mistakes/schemas/user-mistake.schema';
+import { UserMistake, UserMistakeModel, MistakeStatus } from '../../mistakes/schemas/user-mistake.schema';
 import { SpacedRepetitionSchedule, SpacedRepetitionScheduleModel } from '../../srs/schemas/spaced-repetition-schedule.schema';
 import { PracticeMode, SessionStatus } from '../../common/enums';
-import { MistakeStatus } from '../../mistakes/schemas/user-mistake.schema';
 import { UserPracticeProfileService } from '../../core/services/user-practice-profile.service';
 import { OutboxService } from '@libs/common/src';
 

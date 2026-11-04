@@ -8,7 +8,6 @@ import { InjectModel } from '@nestjs/mongoose';
 import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Request, Response } from 'express';
-import { Readable } from 'stream';
 import { extractR2StorageKey } from '@libs/common/src/utils/r2-storage.util';
 import { v4 as uuidv4 } from 'uuid';
 import { ValidateObjectId } from '@libs/common/src';
@@ -116,9 +115,7 @@ export class MediaStorageService {
     const uniqueFilename = `${nameWithoutExt}-${Date.now()}_${uuidv4().substring(0, 6)}${ext}`;
     let storageKey = `${folder}/${uniqueFilename}`;
 
-    const isVideo = file.mimetype.startsWith('video/') || sanitizedFilename.toLowerCase().endsWith('.mp4');
-    const gatewayBaseUrl = this.configService.getOrThrow<string>('gatewayUrl');
-    const fileUrl = `${gatewayBaseUrl}/media/stream/${storageKey}`;
+    this.configService.getOrThrow<string>('gatewayUrl');
 
     const uploadBuffer = file.buffer;
 

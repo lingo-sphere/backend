@@ -7,7 +7,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
-import { resolve } from 'path';
 import {
   generateTTSUS,
   generateTTSUK,

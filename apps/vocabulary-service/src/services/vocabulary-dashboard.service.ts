@@ -3,7 +3,7 @@
  * @description Service tổng hợp dữ liệu phân tích học tập (Learning Analytics) cho Vocabulary Dashboard
  */
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { UserVocabularyProgress, UserVocabularyProgressModel } from '../schemas/user-vocabulary-progress.schema';
 import { ReviewSession, ReviewSessionModel } from '../schemas/review-session.schema';
@@ -48,7 +48,6 @@ export interface DashboardOverviewResponse {
 
 @Injectable()
 export class VocabularyDashboardService {
-  private readonly logger = new Logger(VocabularyDashboardService.name);
 
   constructor(
     @InjectModel(UserVocabularyProgress.name)
@@ -103,7 +102,6 @@ export class VocabularyDashboardService {
       const status = item.status;
       const isMastered = status === 'MASTERED' || interval >= 21;
       const isLearning = status === 'LEARNING' || (interval > 0 && !isMastered);
-      const isNew = status === 'NEW' || (reps === 0 && interval === 0);
 
       if (isMastered) masteredCount++;
       else if (isLearning) learningCount++;

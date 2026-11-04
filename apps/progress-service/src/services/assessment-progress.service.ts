@@ -5,10 +5,10 @@ import { courseAssessmentSnapshot } from './course-assessment.util';
 
 import { Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { OutboxService, normalizeQuestionsArray } from '@libs/common/src';
+import { OutboxService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource, FinalTestAttemptRecord } from '@apps/progress-service/src/schemas/user-course-progress.schema';
-import { UserModuleProgress, UserModuleProgressModel, UserModuleProgressDocument, ModuleProgressStatus, TestAttemptRecord, AttemptAnswerRecord, GradedQuestionRecord } from '@apps/progress-service/src/schemas/user-module-progress.schema';
+import { UserModuleProgress, UserModuleProgressModel, UserModuleProgressDocument, ModuleProgressStatus, TestAttemptRecord } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { SubmitChallengeDto } from '@apps/progress-service/src/dto/submit-challenge.dto';
 import { SubmitPostMiniDto } from '@apps/progress-service/src/dto/submit-post-mini.dto';
 import { SubmitFinalTestDto } from '@apps/progress-service/src/dto/submit-final-test.dto';
@@ -344,7 +344,7 @@ export class AssessmentProgressService {
   private async submitModuleChallengeInternal(userId: string, courseId: string, moduleId: string, dto: SubmitChallengeDto & { assessment?: any }) {
     const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
     await this.ensureUserEnrolled(userId, targetCourseId);
-    const { passing_score, challenge_attempt_id, order_index } = dto;
+    const { challenge_attempt_id, order_index } = dto;
     const attemptId = challenge_attempt_id || `att_ch_${Date.now()}`;
     const orderIdx = order_index && order_index > 0 ? Number(order_index) : 1;
 

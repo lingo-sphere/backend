@@ -16,7 +16,7 @@
  * =============================================================================
  */
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { differenceInDays } from 'date-fns';
 import { UserWeakness, UserWeaknessModel, WeaknessType } from '../schemas/user-weakness.schema';
@@ -38,7 +38,6 @@ export interface GetWeaknessesResult {
 
 @Injectable()
 export class UserWeaknessService {
-  private readonly logger = new Logger(UserWeaknessService.name);
 
   constructor(
     @InjectModel(UserWeakness.name)

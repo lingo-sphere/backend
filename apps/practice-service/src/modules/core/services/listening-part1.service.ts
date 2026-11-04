@@ -32,7 +32,6 @@ import { OutboxService } from '@libs/common/src';
 
 import {
   ListeningExercise,
-  ListeningExerciseDocument,
   ListeningExerciseModel,
 } from '../schemas/listening-exercise.schema';
 import {
@@ -69,7 +68,6 @@ import {
   QueryPart1Dto,
 } from '../dto/listening-part1.dto';
 
-import { Part1PictureType } from '../enums/listening.enums';
 
 // =============================================================================
 // TIME PRESET CONFIG
@@ -558,7 +556,6 @@ export class ListeningPart1Service {
       exercises.map((e) => [e._id.toString(), e]),
     );
 
-    const timeConfig = PART1_TIME_PRESETS.standard;
     const totalTimeSeconds = session.time_spent_seconds || 48;
     const timePerQuestion = Math.ceil(
       totalTimeSeconds / session.total_questions,

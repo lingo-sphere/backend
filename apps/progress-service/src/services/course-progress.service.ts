@@ -134,7 +134,7 @@ export class CourseProgressService {
 
   async establishBaseline(userId: string, courseId: string, dto: EstablishBaselineDto) {
     const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
-    const { baseline_source, baseline_score, baseline_skills } = dto;
+    const { baseline_source, baseline_score } = dto;
     const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
     if (!progress) {
       throw new NotFoundException('Học viên chưa ghi danh khóa học này');

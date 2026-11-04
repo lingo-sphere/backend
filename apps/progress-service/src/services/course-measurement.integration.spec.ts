@@ -3,10 +3,9 @@ import { Connection, createConnection, Model, Types } from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { CourseMeasurementProfileSchema } from '../schemas/course-measurement-profile.schema';
 import { CourseTestSessionSchema } from '../schemas/course-test-session.schema';
-import { UserCourseProgressSchema } from '../schemas/user-course-progress.schema';
+import { UserCourseProgressSchema, BaselineSource } from '../schemas/user-course-progress.schema';
 import { CourseMeasurementService } from './course-measurement.service';
 import { CourseProgressService } from './course-progress.service';
-import { BaselineSource } from '../schemas/user-course-progress.schema';
 import { measurementBlueprint } from './course-measurement.util';
 
 jest.setTimeout(120000);

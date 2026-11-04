@@ -26,12 +26,10 @@ import { subDays, startOfWeek, endOfWeek } from 'date-fns';
 import {
   UserPracticeProfile,
   UserPracticeProfileModel,
-  GrammarSkillSummary,
   ReadingSkillSummary,
   ListeningSkillSummary,
   SpeakingSkillSummary,
   WritingSkillSummary,
-  VocabularySkillSummary,
 } from '../schemas/user-practice-profile.schema';
 import { PracticeAttempt, PracticeAttemptModel } from '../schemas/practice-attempt.schema';
 import { PracticeItem, PracticeItemModel } from '../schemas/practice-item.schema';
@@ -1083,7 +1081,6 @@ export class UserPracticeProfileService {
     }
 
     // 1. Compute rolling performance (last 20 attempts)
-    const db = this.attemptModel.db;
 
     // Expand reading attempts to individual question attempts for sparkline
     const expandedReadingQuestions: Array<{

@@ -1,5 +1,5 @@
-import { practiceMediaPayload, generatedPracticeKey } from '@libs/common/src/utils/practice-media.util';
-import { createDictationPractice, readDictationPractice, finishDictationPractice, ownedDictation, dictationPracticeAction } from './dictation-session.lifecycle';
+import { practiceMediaPayload } from '@libs/common/src/utils/practice-media.util';
+import { createDictationPractice, readDictationPractice, finishDictationPractice, dictationPracticeAction } from './dictation-session.lifecycle';
 /**
  * @file listening-dictation.service.ts
  * =============================================================================
@@ -31,13 +31,11 @@ import { OutboxService } from '@libs/common/src';
 
 import {
   ListeningDictation,
-  ListeningDictationDocument,
   ListeningDictationModel,
   DEFAULT_DICTATION_DIFFICULTY,
 } from '../schemas/dictation.schema';
 import {
   DictationSegment,
-  DictationSegmentDocument,
   DictationSegmentModel,
   SegmentBlank,
 } from '../schemas/dictation-segment.schema';
@@ -66,8 +64,6 @@ import {
   DictationResultDto,
   SegmentResponseDto,
   BlankPreviewDto,
-  BlankAnswerResultDto,
-  SegmentResultDto,
 } from '../dto/dictation.dto';
 
 // =============================================================================

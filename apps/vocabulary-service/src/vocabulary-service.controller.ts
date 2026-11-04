@@ -43,7 +43,6 @@ import {
   CreateVocabularyDto,
   UpdateVocabularyDto,
   SearchVocabularyDto,
-  GetByLevelDto,
   CreateMeaningDto,
   UpdateMeaningDto,
   ReorderMeaningsDto,
@@ -51,7 +50,6 @@ import {
   UpdateExampleDto,
   LookupQueryDto,
   SaveSearchHistoryDto,
-  SearchHistoryQueryDto,
 } from '@apps/vocabulary-service/src/dto/vocabulary.dto';
 import { UpdateIpaSymbolDto } from '@apps/vocabulary-service/src/dto/ipa-symbol.dto';
 import { IpaService } from './services/ipa.service';
@@ -245,7 +243,7 @@ export class VocabularyServiceController {
   async autoGenerateAudio(
     @Body() body: { lexical_item_id?: string; word: string; accent?: 'us' | 'uk' | 'au'; cefr_level?: string },
   ) {
-    const { lexical_item_id, word, accent = 'us', cefr_level = 'B1' } = body;
+    const { lexical_item_id, word, accent = 'us' } = body;
     if (!word) {
       return { success: false, message: 'Word is required' };
     }
