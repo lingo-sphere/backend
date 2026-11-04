@@ -152,9 +152,12 @@ export class ApiGatewayService {
       },
     };
 
-    const maxRetries = 3;
+    const isDev = process.env.NODE_ENV !== 'production';
+    const maxRetries = isDev ? 10 : 3;
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
+        const currentBaseUrl = attempt > 1 ? await this.getServiceUrl(serviceName) : baseUrl;
+        config.url = `${currentBaseUrl}${path}`;
         const response = await firstValueFrom(this.httpService.request(config));
         return response.data === '' ? null : response.data;
       } catch (error: unknown) {
@@ -172,14 +175,15 @@ export class ApiGatewayService {
           (typeof axiosError.message === 'string' && axiosError.message.includes('ECONNREFUSED'));
 
         if (isConnectionError && attempt < maxRetries) {
+          const delayMs = isDev ? Math.min(1000 + (attempt - 1) * 200, 2000) : attempt * 800;
           this.logger.warn(
-            `[Trace: ${correlationId}] [${serviceName}-service] chưa sẵn sàng (${axiosError.code || axiosError.message}). Đang thử lại lần ${attempt}/${maxRetries} sau ${attempt * 800}ms...`,
+            `[Trace: ${correlationId}] [${serviceName}-service] chưa sẵn sàng (${axiosError.code || axiosError.message}). Đang thử lại lần ${attempt}/${maxRetries} sau ${delayMs}ms...`,
           );
-          await new Promise((resolve) => setTimeout(resolve, attempt * 800));
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
           continue;
         }
 
-        this.logger.error(`Forward failed [${method}] ${targetUrl}: ${axiosError.message}`, axiosError.stack);
+        this.logger.error(`Forward failed [${method}] ${config.url}: ${axiosError.message}`, axiosError.stack);
         throw new HttpException(
           `Service ${serviceName} is unavailable: ${axiosError.message}`,
           HttpStatus.SERVICE_UNAVAILABLE,
@@ -225,29 +229,47 @@ export class ApiGatewayService {
       }
     }
 
-    try {
-      const response = await firstValueFrom(
-        this.httpService.post(targetUrl, formData, {
-          headers: {
-            'x-correlation-id': correlationId,
-            'x-internal-secret': this.configService.getOrThrow<string>('INTERNAL_GATEWAY_SECRET'),
-            ...(headers?.authorization ? { authorization: String(headers.authorization) } : {}),
-            ...(headers?.['x-user-id'] ? { 'x-user-id': String(headers['x-user-id']) } : {}),
-            ...(headers?.['x-user-email'] ? { 'x-user-email': String(headers['x-user-email']) } : {}),
-            ...(headers?.['x-user-role'] ? { 'x-user-role': String(headers['x-user-role']) } : {}),
-          },
-        }),
-      );
-      return response.data;
-    } catch (error: unknown) {
-      const axiosError = error as AxiosError;
-      if (axiosError.response) {
-        throw new HttpException(axiosError.response.data as Record<string, unknown>, axiosError.response.status);
+    const isDev = process.env.NODE_ENV !== 'production';
+    const maxRetries = isDev ? 8 : 2;
+    for (let attempt = 1; attempt <= maxRetries; attempt++) {
+      try {
+        const currentBaseUrl = attempt > 1 ? await this.getServiceUrl(serviceName) : baseUrl;
+        const currentTargetUrl = `${currentBaseUrl}${path}`;
+        const response = await firstValueFrom(
+          this.httpService.post(currentTargetUrl, formData, {
+            headers: {
+              'x-correlation-id': correlationId,
+              'x-internal-secret': this.configService.getOrThrow<string>('INTERNAL_GATEWAY_SECRET'),
+              ...(headers?.authorization ? { authorization: String(headers.authorization) } : {}),
+              ...(headers?.['x-user-id'] ? { 'x-user-id': String(headers['x-user-id']) } : {}),
+              ...(headers?.['x-user-email'] ? { 'x-user-email': String(headers['x-user-email']) } : {}),
+              ...(headers?.['x-user-role'] ? { 'x-user-role': String(headers['x-user-role']) } : {}),
+            },
+          }),
+        );
+        return response.data;
+      } catch (error: unknown) {
+        const axiosError = error as AxiosError;
+        if (axiosError.response) {
+          throw new HttpException(axiosError.response.data as Record<string, unknown>, axiosError.response.status);
+        }
+        const isConnectionError =
+          axiosError.code === 'ECONNREFUSED' ||
+          axiosError.code === 'ETIMEDOUT' ||
+          axiosError.code === 'ECONNRESET' ||
+          (typeof axiosError.message === 'string' && axiosError.message.includes('ECONNREFUSED'));
+
+        if (isConnectionError && attempt < maxRetries) {
+          const delayMs = isDev ? 1200 : 800;
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          continue;
+        }
+
+        throw new HttpException(
+          `Service ${serviceName} is unavailable`,
+          HttpStatus.SERVICE_UNAVAILABLE,
+        );
       }
-      throw new HttpException(
-        `Service ${serviceName} is unavailable`,
-        HttpStatus.SERVICE_UNAVAILABLE,
-      );
     }
   }
 
