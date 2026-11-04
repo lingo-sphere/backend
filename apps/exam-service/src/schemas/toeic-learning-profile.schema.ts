@@ -1,7 +1,4 @@
-/**
- * @file toeic-learning-profile.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể toeic-learning-profile
- */
+// Định nghĩa schema lưu trữ hồ sơ năng lực học tập và thống kê theo Part TOEIC của học viên.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Schema as MongooseSchema } from 'mongoose';
@@ -11,8 +8,6 @@ export type ToeicLearningProfileDocument = ToeicLearningProfile & Document;
 export type ToeicLearningProfileModel = SoftDeleteModel<ToeicLearningProfileDocument>;
 export type ToeicProfilePartDocument = ToeicProfilePart & Document;
 export type ToeicProfilePartModel = SoftDeleteModel<ToeicProfilePartDocument>;
-export type ToeicProfileSkillDocument = ToeicProfileSkill & Document;
-export type ToeicProfileSkillModel = SoftDeleteModel<ToeicProfileSkillDocument>;
 
 @Schema({
   collection: 'toeic_learning_profile',
@@ -96,39 +91,3 @@ export class ToeicProfilePart {
 export const ToeicProfilePartSchema = SchemaFactory.createForClass(ToeicProfilePart);
 ToeicProfilePartSchema.plugin(softDeletePlugin);
 ToeicProfilePartSchema.index({ user_id: 1, part_number: 1 }, { unique: true });
-
-@Schema({
-  collection: 'toeic_profile_skills',
-  timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
-})
-export class ToeicProfileSkill {
-  @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'ToeicLearningProfile', index: true })
-  profile_id: string;
-
-  @Prop({ required: true, index: true })
-  user_id: string;
-
-  @Prop({ required: true, index: true })
-  skill_type: string;
-
-  @Prop({ default: 0 })
-  accuracy_percent: number;
-
-  @Prop({ default: 0 })
-  attempts_count: number;
-
-  @Prop({ default: 0 })
-  correct_count: number;
-
-  @Prop({ type: [String], default: [] })
-  weak_keywords: string[];
-
-  @Prop({ default: false })
-  isDeleted?: boolean;
-
-  @Prop({ required: false })
-  deletedAt?: Date;
-}
-export const ToeicProfileSkillSchema = SchemaFactory.createForClass(ToeicProfileSkill);
-ToeicProfileSkillSchema.plugin(softDeletePlugin);
-ToeicProfileSkillSchema.index({ user_id: 1, skill_type: 1 }, { unique: true });
