@@ -241,6 +241,19 @@ export class UserPracticeProfileService {
   ) { }
 
   // ==========================================================================
+  // CACHE MANAGEMENT
+  // ==========================================================================
+
+  async invalidateDashboardCache(userId: string): Promise<void> {
+    try {
+      await this.redisService.delByPattern(`practice:dashboard:${userId}:*`);
+      await this.redisService.delByPattern(`practice:analytics:${userId}:*`);
+    } catch (err: any) {
+      this.logger.warn(`Could not invalidate dashboard cache for user ${userId}: ${err.message}`);
+    }
+  }
+
+  // ==========================================================================
   // MAIN ENTRY POINTS
   // ==========================================================================
 
@@ -317,6 +330,8 @@ export class UserPracticeProfileService {
     // 4. Check weekly comparison
     await this.checkAndUpdateWeeklyComparison(userId);
 
+    await this.invalidateDashboardCache(userId);
+
     result.updated = true;
     return result;
   }
@@ -385,6 +400,8 @@ export class UserPracticeProfileService {
 
     // 4. Check weekly comparison
     await this.checkAndUpdateWeeklyComparison(userId);
+
+    await this.invalidateDashboardCache(userId);
   }
 
   /**
@@ -413,6 +430,8 @@ export class UserPracticeProfileService {
       },
       { upsert: true },
     );
+
+    await this.invalidateDashboardCache(userId);
   }
 
   /**
@@ -442,6 +461,8 @@ export class UserPracticeProfileService {
       },
       { upsert: true },
     );
+
+    await this.invalidateDashboardCache(userId);
   }
 
   /**
@@ -528,6 +549,8 @@ export class UserPracticeProfileService {
       },
       { upsert: true },
     );
+
+    await this.invalidateDashboardCache(userId);
   }
 
   /**
@@ -590,6 +613,8 @@ export class UserPracticeProfileService {
 
     // 3. Cập nhật so sánh tuần (Weekly Comparison)
     await this.checkAndUpdateWeeklyComparison(userId);
+
+    await this.invalidateDashboardCache(userId);
   }
 
   /**
@@ -627,6 +652,8 @@ export class UserPracticeProfileService {
       },
       { upsert: true },
     );
+
+    await this.invalidateDashboardCache(userId);
   }
 
   /**
@@ -665,6 +692,8 @@ export class UserPracticeProfileService {
       },
       { upsert: true },
     );
+
+    await this.invalidateDashboardCache(userId);
   }
 
   // ==========================================================================
@@ -1022,34 +1051,39 @@ export class UserPracticeProfileService {
    * Lấy dashboard data cho user kèm phân tích tăng trưởng toàn diện (growth_analytics & advanced insights)
    */
   async getDashboard(userId: string, period = '7d') {
-    const profile = await this.profileModel.findOne({ user_id: userId }).lean();
+    const cacheKey = `practice:dashboard:${userId}:${period}`;
+    try {
+      const cached = await this.redisService.get(cacheKey);
+      if (cached) {
+        return cached;
+      }
+    } catch {}
 
-    // Get today's stats from daily collection
-    const todayStats = await this.dailyService.getUserDailyStats(userId, 1);
+    const windowDays = period === '30d' ? 30 : period === '90d' ? 90 : period === 'all' ? 365 : 7;
+
+    const [
+      profile,
+      todayStats,
+      topWeaknesses,
+      recentAttempts,
+      recentReadingAttempts,
+      dailyStatsData,
+    ] = await Promise.all([
+      this.profileModel.findOne({ user_id: userId }).lean(),
+      this.dailyService.getUserDailyStats(userId, 1),
+      this.weaknessService.getTopWeaknesses(userId, 10),
+      this.attemptModel.find({ user_id: userId }).sort({ created_at: -1 }).limit(20).lean(),
+      this.readingAttemptModel.find({ user_id: userId, status: 'COMPLETED' }).sort({ completed_at: -1 }).limit(10).lean(),
+      this.dailyService.getUserDailyStats(userId, Math.min(windowDays * 2, 365)),
+    ]);
+
     const todayBySkill: Record<string, any> = {};
     for (const stat of todayStats) {
       todayBySkill[stat.skill] = stat;
     }
 
-    // Get top weaknesses
-    const topWeaknesses = await this.weaknessService.getTopWeaknesses(userId, 10);
-
     // 1. Compute rolling performance (last 20 attempts)
     const db = this.attemptModel.db;
-
-    // Query practice_attempts (Grammar, Listening, Vocabulary)
-    const recentAttempts = await this.attemptModel
-      .find({ user_id: userId })
-      .sort({ created_at: -1 })
-      .limit(20)
-      .lean();
-
-    // Query reading_attempts (Reading - separate collection)
-    const recentReadingAttempts = await this.readingAttemptModel
-      .find({ user_id: userId, status: 'COMPLETED' })
-      .sort({ completed_at: -1 })
-      .limit(10) // Reading attempts = passage attempts, expand to individual questions
-      .lean();
 
     // Expand reading attempts to individual question attempts for sparkline
     const expandedReadingQuestions: Array<{
@@ -1242,7 +1276,6 @@ export class UserPracticeProfileService {
     };
 
     // 2. Compute time growth & velocity (based on windowDays)
-    const windowDays = period === '30d' ? 30 : period === '90d' ? 90 : period === 'all' ? 365 : 7;
     const periodLabel =
       period === '30d'
         ? '30 ngày qua so với 30 ngày trước'
@@ -1251,8 +1284,6 @@ export class UserPracticeProfileService {
         : period === 'all'
         ? 'Toàn bộ thời gian'
         : '7 ngày qua so với 7 ngày trước';
-
-    const dailyStatsData = await this.dailyService.getUserDailyStats(userId, Math.min(windowDays * 2, 365));
     const dayNames = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
     const fullDayNames = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
 
@@ -2385,7 +2416,7 @@ export class UserPracticeProfileService {
       confidenceBreakdown.blind_spots_count,
     );
 
-    return {
+    const dashboardResult = {
       skills: enrichedSkills,
       weekly_comparison: weeklyComparison,
       top_weaknesses: enrichedWeaknesses,
@@ -2395,6 +2426,12 @@ export class UserPracticeProfileService {
       recent_history: recentHistory.slice(0, 10),
       period: period,
     };
+
+    try {
+      await this.redisService.set(cacheKey, dashboardResult, 300);
+    } catch {}
+
+    return dashboardResult;
   }
 
   /**
