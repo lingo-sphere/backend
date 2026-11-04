@@ -8,7 +8,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { PracticeContext, PracticeContextDocument, PracticeContextModel } from '../schemas/practice-context.schema';
 import { GrammarKnowledge, GrammarKnowledgeDocument, GrammarKnowledgeModel } from '../schemas/grammar-knowledge.schema';
-import { PhoneticsKnowledge, PhoneticsKnowledgeDocument, PhoneticsKnowledgeModel } from '../schemas/phonetics-knowledge.schema';
+import { PhoneticsKnowledge, PhoneticsKnowledgeModel } from '../schemas/phonetics-knowledge.schema';
 
 @Injectable()
 export class ContextService {

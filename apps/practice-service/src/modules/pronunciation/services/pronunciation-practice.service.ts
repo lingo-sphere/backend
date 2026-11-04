@@ -5,7 +5,6 @@
 
 import { Injectable, Logger, NotFoundException, Inject, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Types } from 'mongoose';
 import { OutboxService, ValidateObjectId } from '@libs/common/src';
 import { PronunciationExercise, PronunciationExerciseModel } from '../schemas/pronunciation-exercise.schema';
 import { PronunciationAttempt, PronunciationAttemptModel } from '../schemas/pronunciation-attempt.schema';

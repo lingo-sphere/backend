@@ -9,7 +9,7 @@ import { OutboxService, RedisService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { ReviewSession, ReviewSessionModel, VocabSessionType } from '../schemas/review-session.schema';
 import { ReviewSessionItem, ReviewSessionItemModel, LearningAnswerResult } from '../schemas/review-session-item.schema';
-import { UserVocabularyProgress, UserVocabularyProgressModel, VocabDueType, VocabProgressStatus } from '../schemas/user-vocabulary-progress.schema';
+import { UserVocabularyProgress, UserVocabularyProgressModel } from '../schemas/user-vocabulary-progress.schema';
 import { Vocabulary, VocabularyModel } from '../schemas/vocabulary.schema';
 import { Flashcard, FlashcardModel } from '../schemas/flashcard.schema';
 import { FlashcardDeck, FlashcardDeckModel } from '../schemas/flashcard-deck.schema';

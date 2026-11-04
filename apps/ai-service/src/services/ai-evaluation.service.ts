@@ -211,7 +211,6 @@ ${task_prompt}
     const { source_service, source_type, source_id, input_data } = dto;
     const {
       task_prompt = '',
-      student_submission = '',
       audio_transcription = '',
       exercise_type = 'READ_ALOUD',
       cefr_level = 'B1',
@@ -223,7 +222,6 @@ ${task_prompt}
       context_id = '',
       context_name = '',
       duration_seconds = 0,
-      words_per_minute = 0,
       audio_data,
       audio_mime_type = 'audio/webm',
       dialogue_turns_audio = [],

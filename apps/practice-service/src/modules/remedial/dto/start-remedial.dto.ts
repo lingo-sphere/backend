@@ -13,7 +13,7 @@
  * =============================================================================
  */
 
-import { IsArray, IsNotEmpty, IsNumber, IsOptional, IsString, Min, Max, IsEnum } from 'class-validator';
+import { IsArray, IsNotEmpty, IsNumber, IsOptional, IsString, Min, Max } from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class StartRemedialDto {

@@ -21,20 +21,8 @@ import { Notification, NotificationSchema } from '@apps/notification-service/src
 import { NotificationTemplate, NotificationTemplateSchema } from '@apps/notification-service/src/schemas/notification-template.schema';
 import { UserNotificationPreference, UserNotificationPreferenceSchema } from '@apps/notification-service/src/schemas/user-notification-preference.schema';
 import { DeviceRegistration, DeviceRegistrationSchema } from '@apps/notification-service/src/schemas/device-registration.schema';
-import { NotificationSchedule, NotificationScheduleSchema } from '@apps/notification-service/src/schemas/notification-schedule.schema';
 import { NotificationCampaign, NotificationCampaignSchema } from '@apps/notification-service/src/schemas/notification-campaign.schema';
-import {
-  ReminderInstance,
-  ReminderInstanceSchema,
-  ReminderRule,
-  ReminderRuleSchema,
-} from '@apps/notification-service/src/schemas/reminder-rule.schema';
-import { AdminNotification, AdminNotificationSchema } from '@apps/notification-service/src/schemas/admin-notification.schema';
 import { NotificationDeliveryLog, NotificationDeliveryLogSchema } from '@apps/notification-service/src/schemas/notification-delivery-log.schema';
-import { NotificationAnalytics, NotificationAnalyticsSchema } from '@apps/notification-service/src/schemas/notification-analytics.schema';
-import { EmailSubscription, EmailSubscriptionSchema } from '@apps/notification-service/src/schemas/email-subscription.schema';
-import { InAppSetting, InAppSettingSchema } from '@apps/notification-service/src/schemas/in-app-setting.schema';
-import { NotificationQueue, NotificationQueueSchema } from '@apps/notification-service/src/schemas/notification-queue.schema';
 
 @Module({
   imports: [
@@ -60,16 +48,8 @@ import { NotificationQueue, NotificationQueueSchema } from '@apps/notification-s
       { name: NotificationTemplate.name, schema: NotificationTemplateSchema },
       { name: UserNotificationPreference.name, schema: UserNotificationPreferenceSchema },
       { name: DeviceRegistration.name, schema: DeviceRegistrationSchema },
-      { name: NotificationSchedule.name, schema: NotificationScheduleSchema },
       { name: NotificationCampaign.name, schema: NotificationCampaignSchema },
-      { name: ReminderRule.name, schema: ReminderRuleSchema },
-      { name: ReminderInstance.name, schema: ReminderInstanceSchema },
-      { name: AdminNotification.name, schema: AdminNotificationSchema },
       { name: NotificationDeliveryLog.name, schema: NotificationDeliveryLogSchema },
-      { name: NotificationAnalytics.name, schema: NotificationAnalyticsSchema },
-      { name: EmailSubscription.name, schema: EmailSubscriptionSchema },
-      { name: InAppSetting.name, schema: InAppSettingSchema },
-      { name: NotificationQueue.name, schema: NotificationQueueSchema },
     ]),
     RedisModule,
     RabbitMQModule,

@@ -108,7 +108,7 @@ export class AuthServiceService {
   }
 
   private async completeRegistration(data: PendingRegistrationData, ipAddress?: string, userAgent?: string) {
-    const { email, full_name, password_hash, role } = data;
+    const { email, full_name, password_hash } = data;
     const existing = await this.authAccountModel.findOne({ email });
 
     if (existing) {

@@ -1,11 +1,10 @@
-import { calculateSrsReview } from '@libs/common/src/utils/srs-scheduling.util';
-import { BadRequestException } from '@nestjs/common';
 /**
  * @file srs.service.ts
  * @description Service quản lý lịch ôn tập lặp lại ngắt quãng (Spaced Repetition)
  */
 
-import { Injectable, NotFoundException, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Logger } from '@nestjs/common';
+import { calculateSrsReview } from '@libs/common/src/utils/srs-scheduling.util';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService } from '@libs/common/src';
 import { SpacedRepetitionSchedule, SpacedRepetitionScheduleModel, SrsContentType, SrsDueType } from '../schemas/spaced-repetition-schedule.schema';

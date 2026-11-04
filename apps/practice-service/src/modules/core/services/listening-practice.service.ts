@@ -1,4 +1,4 @@
-import { practiceMediaPayload, generatedPracticeKey } from '@libs/common/src/utils/practice-media.util';
+import { practiceMediaPayload } from '@libs/common/src/utils/practice-media.util';
 /**
  * @file listening-practice.service.ts
  * =============================================================================

@@ -31,7 +31,6 @@ import { OutboxService } from '@libs/common/src';
 
 import {
   ListeningQuestionResponse,
-  ListeningQuestionResponseDocument,
   ListeningQuestionResponseModel,
 } from '../schemas/listening-question-response.schema';
 import {
@@ -68,11 +67,7 @@ import {
   Part2AnswerResultDto,
 } from '../dto/listening-part2.dto';
 
-import {
-  Part2QuestionType,
-  Part2AudioMode,
-  DistractorType,
-} from '../enums/listening.enums';
+import { Part2AudioMode } from '../enums/listening.enums';
 
 // =============================================================================
 // TIME PRESET CONFIG
@@ -499,7 +494,6 @@ export class ListeningPart2Service {
       questions.map((q) => [q._id.toString(), q]),
     );
 
-    const timeConfig = PART2_TIME_PRESETS.standard;
     const totalTimeSeconds = session.time_spent_seconds || 250;
     const timePerQuestion = Math.ceil(totalTimeSeconds / session.total_questions);
 
@@ -594,13 +588,6 @@ export class ListeningPart2Service {
     });
 
     // Find distractor reason if wrong
-    let distractorReason: string | undefined;
-    if (!isCorrect) {
-      const distractor = question.distractors?.find(
-        (d) => d.option_key.toUpperCase() === userAnswer,
-      );
-      distractorReason = distractor?.reason;
-    }
 
     return {
       success: true,

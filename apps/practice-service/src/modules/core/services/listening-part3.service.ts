@@ -31,7 +31,6 @@ import { OutboxService } from '@libs/common/src';
 
 import {
   ListeningConversation,
-  ListeningConversationDocument,
   ListeningConversationModel,
 } from '../schemas/listening-conversation.schema';
 import {
@@ -70,7 +69,6 @@ import {
   ReplayResultDto,
 } from '../dto/listening-part3.dto';
 
-import { ConversationType } from '../enums/listening.enums';
 
 // =============================================================================
 // TIME PRESET CONFIG

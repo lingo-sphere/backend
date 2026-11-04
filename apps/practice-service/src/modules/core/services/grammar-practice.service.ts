@@ -2,7 +2,7 @@ import { grammarAnswer } from '@libs/common/src/utils/grammar-answer.util';
 import { Injectable, NotFoundException, BadRequestException, Logger, Inject, forwardRef } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { InjectModel } from '@nestjs/mongoose';
-import { PracticeItem, PracticeItemModel, TargetVocabularyRef } from '../schemas/practice-item.schema';
+import { PracticeItem, PracticeItemModel } from '../schemas/practice-item.schema';
 import { PracticeSession, PracticeSessionModel } from '../schemas/practice-session.schema';
 import { PracticeAttempt, PracticeAttemptModel } from '../schemas/practice-attempt.schema';
 import { GrammarKnowledge, GrammarKnowledgeModel } from '../../taxonomy/schemas/grammar-knowledge.schema';

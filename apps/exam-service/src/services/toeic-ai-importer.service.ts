@@ -46,7 +46,6 @@ export class ToeicAiImporterService {
   private readonly logger = new Logger(ToeicAiImporterService.name);
   private readonly s3Client: S3Client;
   private readonly bucketName: string;
-  private readonly publicUrl: string;
   private readonly geminiApiKey: string;
   private readonly geminiModel: string;
 
@@ -59,7 +58,7 @@ export class ToeicAiImporterService {
     const accessKeyId = this.configService.getOrThrow<string>('r2.accessKeyId');
     const secretAccessKey = this.configService.getOrThrow<string>('r2.secretAccessKey');
     this.bucketName = this.configService.getOrThrow<string>('r2.bucketName');
-    this.publicUrl = this.configService.getOrThrow<string>('r2.publicUrl').replace(/\/$/, '');
+    this.configService.getOrThrow<string>('r2.publicUrl');
     this.geminiApiKey = this.configService.getOrThrow<string>('gemini.apiKey');
     this.geminiModel = this.configService.getOrThrow<string>('gemini.model');
 

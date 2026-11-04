@@ -27,11 +27,6 @@ import { AudioGeneration, AudioGenerationSchema } from '@apps/media-service/src/
 import { MediaUploadLog, MediaUploadLogSchema } from '@apps/media-service/src/schemas/media-upload-log.schema';
 import { MediaUsageLog, MediaUsageLogSchema } from '@apps/media-service/src/schemas/media-usage-log.schema';
 import { StorageQuota, StorageQuotaSchema } from '@apps/media-service/src/schemas/storage-quota.schema';
-import { StorageStatistic, StorageStatisticSchema } from '@apps/media-service/src/schemas/storage-statistic.schema';
-import { StorageAlert, StorageAlertSchema } from '@apps/media-service/src/schemas/storage-alert.schema';
-import { MediaAudit, MediaAuditSchema } from '@apps/media-service/src/schemas/media-audit.schema';
-import { CdnCacheStatus, CdnCacheStatusSchema } from '@apps/media-service/src/schemas/cdn-cache-status.schema';
-import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/media-service/src/schemas/media-retention-schedule.schema';
 
 @Module({
   imports: [
@@ -60,11 +55,6 @@ import { MediaRetentionSchedule, MediaRetentionScheduleSchema } from '@apps/medi
       { name: MediaUploadLog.name, schema: MediaUploadLogSchema },
       { name: MediaUsageLog.name, schema: MediaUsageLogSchema },
       { name: StorageQuota.name, schema: StorageQuotaSchema },
-      { name: StorageStatistic.name, schema: StorageStatisticSchema },
-      { name: StorageAlert.name, schema: StorageAlertSchema },
-      { name: MediaAudit.name, schema: MediaAuditSchema },
-      { name: CdnCacheStatus.name, schema: CdnCacheStatusSchema },
-      { name: MediaRetentionSchedule.name, schema: MediaRetentionScheduleSchema },
     ]),
     ScheduleModule.forRoot(),
     RedisModule,

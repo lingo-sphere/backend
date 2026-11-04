@@ -8,10 +8,10 @@
 import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ValidateObjectId } from '@libs/common/src';
-import { Vocabulary, VocabularyDocument, VocabularyModel } from '@apps/vocabulary-service/src/schemas/vocabulary.schema';
+import { Vocabulary, VocabularyModel } from '@apps/vocabulary-service/src/schemas/vocabulary.schema';
 import { VocabularySearchHistory, VocabularySearchHistoryDocument, VocabularySearchHistoryModel } from '@apps/vocabulary-service/src/schemas/vocabulary-search-history.schema';
-import { Topic, TopicDocument, TopicModel } from '@apps/vocabulary-service/src/schemas/topic.schema';
-import { LexicalItemTopic, LexicalItemTopicDocument, LexicalItemTopicModel } from '@apps/vocabulary-service/src/schemas/lexical-item-topic.schema';
+import { Topic, TopicModel } from '@apps/vocabulary-service/src/schemas/topic.schema';
+import { LexicalItemTopic, LexicalItemTopicModel } from '@apps/vocabulary-service/src/schemas/lexical-item-topic.schema';
 
 @Injectable()
 export class LexicalService {
