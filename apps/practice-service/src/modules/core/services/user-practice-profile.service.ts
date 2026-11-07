@@ -3104,7 +3104,6 @@ export class UserPracticeProfileService {
         }),
       );
 
-      // 2. Gọi sang ai-service thông qua DiscoveryClient
       const aiResponse = await this.discoveryClient.callService<any>(
         'ai',
         `/ai/evaluations/diagnose-weaknesses/${userId}`,
@@ -3114,14 +3113,13 @@ export class UserPracticeProfileService {
             weaknesses: weaknessesPayload,
             blind_spots_count: blindSpotsCount,
           },
-          timeout: 10000,
+          timeout: 30000,
         },
       );
 
       if (aiResponse && aiResponse.diagnosed_weaknesses && Array.isArray(aiResponse.diagnosed_weaknesses)) {
         this.logger.log(`🤖 [AI Diagnosis] Đã nhận phân tích AI chẩn đoán điểm yếu cá nhân hóa cho user: ${userId}`);
 
-        // Lưu Redis cache 24h (86400s)
         await this.redisService.set(cacheKey, aiResponse, 86400).catch(() => {});
 
         const diagMap = new Map<string, any>(
