@@ -1,5 +1,4 @@
 // Service xử lý kết nối SMTP Nodemailer, biên dịch EJS template và gửi thư điện tử.
-
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as nodemailer from 'nodemailer';
@@ -33,6 +32,7 @@ export class EmailService {
         port,
         secure: port === 465,
         auth: { user, pass },
+        tls: { rejectUnauthorized: false },
       });
       this.logger.log(`📧 Mailer đã sẵn sàng gửi email qua SMTP: [${host}:${port}] (Tài khoản: ${user})`);
     } else {
@@ -40,12 +40,15 @@ export class EmailService {
     }
   }
 
-  private resolveTemplatePath(templateName: string): string {
+  private resolveTemplatePath(templateName: string): string | null {
     const candidates = [
       path.join(__dirname, '..', 'templates', `${templateName}.ejs`),
       path.join(__dirname, 'templates', `${templateName}.ejs`),
       path.join(process.cwd(), 'apps', 'notification-service', 'src', 'templates', `${templateName}.ejs`),
       path.join(process.cwd(), 'dist', 'apps', 'notification-service', 'templates', `${templateName}.ejs`),
+      path.join(process.cwd(), 'dist', 'apps', 'notification-service', 'apps', 'notification-service', 'src', 'templates', `${templateName}.ejs`),
+      path.join(process.cwd(), 'templates', `${templateName}.ejs`),
+      path.join(__dirname, '..', '..', '..', 'apps', 'notification-service', 'src', 'templates', `${templateName}.ejs`),
     ];
 
     for (const p of candidates) {
@@ -54,16 +57,130 @@ export class EmailService {
       }
     }
 
-    throw new Error(`Không tìm thấy file EJS template [${templateName}.ejs] tại các đường dẫn: ${candidates.join(', ')}`);
+    return null;
+  }
+
+  private generateFallbackHtml(templateName: string, context: Record<string, unknown>): string {
+    const fullName = String(context.full_name || 'Quý học viên');
+    const otp = String(context.otp || '');
+    const verificationUrl = context.verification_url ? String(context.verification_url) : '';
+    const expireMinutes = context.expire_minutes || 15;
+    const appUrl = context.app_url ? String(context.app_url) : 'https://lingosphere.online';
+
+    if (templateName === 'otp-verification') {
+      return `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>Mã Xác Thực Tài Khoản - LingoSphere</title>
+</head>
+<body style="margin:0;padding:30px;background-color:#f3f4f6;font-family:'Segoe UI',sans-serif;color:#1f2937;">
+  <div style="max-width:540px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 12px rgba(0,0,0,0.06);">
+    <div style="background:linear-gradient(135deg,#0284c7 0%,#2563eb 100%);padding:28px 24px;text-align:center;color:#fff;">
+      <h1 style="margin:0;font-size:22px;font-weight:800;">Kích Hoạt Tài Khoản LingoSphere</h1>
+    </div>
+    <div style="padding:28px 24px;text-align:center;">
+      <p style="font-size:15px;color:#111827;font-weight:600;margin-top:0;">Xin chào ${fullName},</p>
+      <p style="font-size:14px;color:#4b5563;line-height:1.6;">Cảm ơn bạn đã đăng ký tham gia <strong>LingoSphere Academy</strong>. Sử dụng mã OTP sau để kích hoạt tài khoản:</p>
+      <div style="background:#f8fafc;border:2px dashed #cbd5e1;border-radius:12px;padding:16px;margin:20px auto;display:inline-block;min-width:220px;">
+        <span style="font-family:'Courier New',monospace;font-size:32px;font-weight:800;letter-spacing:6px;color:#1d4ed8;">${otp}</span>
+      </div>
+      ${verificationUrl ? `
+      <div style="margin:20px 0;">
+        <a href="${verificationUrl}" target="_blank" style="display:inline-block;background:#2563eb;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;">Kích Hoạt Tài Khoản Ngay</a>
+      </div>
+      <div style="font-size:12px;color:#6b7280;margin-bottom:20px;word-break:break-all;line-height:1.5;background:#f8fafc;padding:10px 14px;border-radius:8px;border:1px solid #e2e8f0;">
+        Nếu không bấm được nút trên, hãy sao chép liên kết này:<br/>
+        <a href="${verificationUrl}" target="_blank" style="color:#2563eb;text-decoration:underline;">${verificationUrl}</a>
+      </div>
+      ` : ''}
+      <p style="font-size:12px;color:#dc2626;background:#fef2f2;display:inline-block;padding:6px 14px;border-radius:16px;font-weight:600;">⏱️ Mã này có hiệu lực trong vòng ${expireMinutes} phút</p>
+    </div>
+    <div style="background:#f9fafb;border-top:1px solid #e5e7eb;padding:16px;text-align:center;font-size:11px;color:#9ca3af;">
+      <p style="margin:0;">© LingoSphere Academy. All rights reserved.</p>
+    </div>
+  </div>
+</body>
+</html>`;
+    }
+
+    if (templateName === 'welcome-email') {
+      return `<!DOCTYPE html>
+<html lang="vi">
+<head><meta charset="UTF-8"><title>Chào mừng bạn đến với LingoSphere</title></head>
+<body style="margin:0;padding:30px;background-color:#f3f4f6;font-family:'Segoe UI',sans-serif;color:#1f2937;">
+  <div style="max-width:540px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 12px rgba(0,0,0,0.06);">
+    <div style="background:linear-gradient(135deg,#10b981 0%,#059669 100%);padding:28px 24px;text-align:center;color:#fff;">
+      <h1 style="margin:0;font-size:22px;font-weight:800;">Chào mừng bạn đến với LingoSphere!</h1>
+    </div>
+    <div style="padding:28px 24px;text-align:center;">
+      <p style="font-size:15px;color:#111827;font-weight:600;margin-top:0;">Xin chào ${fullName},</p>
+      <p style="font-size:14px;color:#4b5563;line-height:1.6;">Tài khoản của bạn đã được kích hoạt thành công. Hãy bắt đầu hành trình chinh phục tiếng Anh cùng LingoSphere ngay hôm nay!</p>
+      <div style="margin:20px 0;">
+        <a href="${appUrl}" target="_blank" style="display:inline-block;background:#059669;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;">Bắt Đầu Học Ngay</a>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+    }
+
+    if (templateName === 'forgot-password') {
+      const resetUrl = context.reset_url ? String(context.reset_url) : '';
+      return `<!DOCTYPE html>
+<html lang="vi">
+<head><meta charset="UTF-8"><title>Đặt Lại Mật Khẩu - LingoSphere</title></head>
+<body style="margin:0;padding:30px;background-color:#f3f4f6;font-family:'Segoe UI',sans-serif;color:#1f2937;">
+  <div style="max-width:540px;margin:0 auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 12px rgba(0,0,0,0.06);">
+    <div style="background:linear-gradient(135deg,#f59e0b 0%,#d97706 100%);padding:28px 24px;text-align:center;color:#fff;">
+      <h1 style="margin:0;font-size:22px;font-weight:800;">Yêu Cầu Đặt Lại Mật Khẩu</h1>
+    </div>
+    <div style="padding:28px 24px;text-align:center;">
+      <p style="font-size:15px;color:#111827;font-weight:600;margin-top:0;">Xin chào ${fullName},</p>
+      <p style="font-size:14px;color:#4b5563;line-height:1.6;">Mã OTP đặt lại mật khẩu của bạn là:</p>
+      <div style="background:#f8fafc;border:2px dashed #cbd5e1;border-radius:12px;padding:16px;margin:20px auto;display:inline-block;min-width:220px;">
+        <span style="font-family:'Courier New',monospace;font-size:32px;font-weight:800;letter-spacing:6px;color:#d97706;">${otp}</span>
+      </div>
+      ${resetUrl ? `
+      <div style="margin:20px 0;">
+        <a href="${resetUrl}" target="_blank" style="display:inline-block;background:#d97706;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;">Đặt Lại Mật Khẩu</a>
+      </div>
+      ` : ''}
+      <p style="font-size:12px;color:#dc2626;background:#fef2f2;display:inline-block;padding:6px 14px;border-radius:16px;font-weight:600;">⏱️ Mã này có hiệu lực trong vòng ${expireMinutes} phút</p>
+    </div>
+  </div>
+</body>
+</html>`;
+    }
+
+    return `<!DOCTYPE html>
+<html><body style="font-family:sans-serif;padding:24px;color:#333;">
+  <h2>Thông báo từ LingoSphere</h2>
+  <p>Xin chào ${fullName},</p>
+  <p>Bạn nhận được thông báo này từ hệ thống LingoSphere Academy.</p>
+</body></html>`;
   }
 
   async sendMail(options: SendMailOptions): Promise<boolean> {
     try {
       const templatePath = this.resolveTemplatePath(options.templateName);
-      const html = await ejs.renderFile(templatePath, options.context, { async: true });
+      let html = '';
+
+      if (templatePath) {
+        try {
+          html = await ejs.renderFile(templatePath, options.context, { async: true });
+        } catch (ejsErr: unknown) {
+          const ejsMsg = ejsErr instanceof Error ? ejsErr.message : String(ejsErr);
+          this.logger.warn(`Lỗi render file EJS [${templatePath}], chuyển sang fallback template: ${ejsMsg}`);
+          html = this.generateFallbackHtml(options.templateName, options.context);
+        }
+      } else {
+        this.logger.warn(`Không tìm thấy file template [${options.templateName}.ejs], sử dụng fallback template.`);
+        html = this.generateFallbackHtml(options.templateName, options.context);
+      }
 
       if (!this.transporter) {
-        this.logger.warn(`[Mock Email] ➔ [${options.to}] Tiêu đề: "${options.subject}" (Không có SMTP credentials)`);
+        this.logger.warn(`[Mock Email] -> [${options.to}] Tiêu đề: "${options.subject}" (Không có SMTP credentials)`);
         return true;
       }
 
@@ -74,11 +191,11 @@ export class EmailService {
         html,
       });
 
-      this.logger.log(`✉️ [Email Sent] ✅ Đã gửi thành công tới [${options.to}] - MessageId: ${info.messageId}`);
+      this.logger.log(`[Email Sent] Đã gửi thành công tới [${options.to}] - MessageId: ${info.messageId}`);
       return true;
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Lỗi không xác định';
-      this.logger.error(`❌ [Email Error] Gửi mail thất bại tới [${options.to}]: ${msg}`);
+      this.logger.error(`[Email Error] Gửi mail thất bại tới [${options.to}]: ${msg}`);
       throw new Error(`Gửi email tới [${options.to}] thất bại: ${msg}`);
     }
   }
@@ -216,7 +333,7 @@ export class EmailService {
   }): Promise<boolean> {
     return this.sendMail({
       to: params.email,
-      subject: `📊 [LingoSphere] Điểm bài thi TOEIC của bạn đã được cập nhật bởi Giảng viên`,
+      subject: '📊 [LingoSphere] Điểm bài thi TOEIC của bạn đã được cập nhật bởi Giảng viên',
       templateName: 'exam-score-updated',
       context: {
         email: params.email,

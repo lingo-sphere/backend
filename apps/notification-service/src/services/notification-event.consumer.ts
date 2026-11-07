@@ -77,9 +77,12 @@ export class NotificationEventConsumer implements OnModuleInit {
     await this.rabbitMQService.consume<NotificationEventData>('notification_queue', async (data) => {
       if (!data || !data.event) return;
 
-      const deduplicationKey = data.event_id || data.idempotency_key || (data.user_id ? `${data.event}:${data.user_id}:${data.reminder_type || data.plan_slug || data.course_id || data.lesson_id || 'single'}` : (data.email ? `${data.event}:${data.email}` : undefined));
+      const isAuthEvent = data.event === 'OTP_VERIFICATION' || data.event === 'FORGOT_PASSWORD';
+      const deduplicationKey = data.event_id || data.idempotency_key || (isAuthEvent ? `${data.event}:${data.email}:${data.otp || Date.now()}` : (data.user_id ? `${data.event}:${data.user_id}:${data.reminder_type || data.plan_slug || data.course_id || data.lesson_id || 'single'}` : (data.email ? `${data.event}:${data.email}` : undefined)));
+      const lockTtl = isAuthEvent ? 300 : 86400;
+
       if (deduplicationKey) {
-        const isAllowed = await this.idempotencyService.checkAndLock(`notification:${deduplicationKey}`);
+        const isAllowed = await this.idempotencyService.checkAndLock(`notification:${deduplicationKey}`, lockTtl);
         if (!isAllowed) {
           this.logger.warn(`[Notification Queue] Bỏ qua sự kiện trùng lặp: [${deduplicationKey}]`);
           return;

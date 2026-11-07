@@ -24,6 +24,8 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/ecosystem.config.js ./ecosystem.config.js
 COPY --from=builder /app/apps/api-gateway/views ./apps/api-gateway/views
+COPY --from=builder /app/apps/notification-service/src/templates ./apps/notification-service/src/templates
+COPY --from=builder /app/apps/notification-service/src/templates ./dist/apps/notification-service/templates
 
 EXPOSE 8080
 

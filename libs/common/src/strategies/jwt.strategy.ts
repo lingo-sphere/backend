@@ -1,8 +1,4 @@
-/**
- * @file jwt.strategy.ts
- * @description Passport strategy xử lý xác thực phiên đăng nhập người dùng
- */
-
+// Passport strategy xử lý xác thực phiên đăng nhập người dùng.
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PassportStrategy } from '@nestjs/passport';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
@@ -35,7 +31,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     const { sub, user_id, email, role, role_id, session_id } = payload;
 
     if (session_id && user_id) {
-      const activeSession = await this.redisService.get<string>(`active_session:${user_id}`);
+      const isStaff = role === 'ADMIN' || role === 'INSTRUCTOR';
+      const sessionKey = isStaff ? `active_session:${user_id}:admin` : `active_session:${user_id}:client`;
+      let activeSession = await this.redisService.get<string>(sessionKey);
+      if (!activeSession) {
+        activeSession = await this.redisService.get<string>(`active_session:${user_id}`);
+      }
       if (activeSession && activeSession !== session_id) {
         throw new UnauthorizedException('Tài khoản của bạn vừa được đăng nhập trên một thiết bị khác. Bạn đã bị đăng xuất.');
       }
