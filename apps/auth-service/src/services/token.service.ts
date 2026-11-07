@@ -82,7 +82,12 @@ export class TokenService {
       }),
     ]);
 
-    await this.redisService.set(`active_session:${userId}`, sessionId, 7 * 24 * 3600);
+    const isStaff = role === 'ADMIN' || role === 'INSTRUCTOR';
+    const sessionKey = isStaff ? `active_session:${userId}:admin` : `active_session:${userId}:client`;
+    await Promise.all([
+      this.redisService.set(sessionKey, sessionId, 7 * 24 * 3600),
+      this.redisService.set(`active_session:${userId}`, sessionId, 7 * 24 * 3600),
+    ]);
 
     return {
       access_token: accessToken,
@@ -127,7 +132,12 @@ export class TokenService {
     }
 
     if (payload.session_id && payload.user_id) {
-      const activeSession = await this.redisService.get<string>(`active_session:${payload.user_id}`);
+      const isStaff = payload.role === 'ADMIN' || payload.role === 'INSTRUCTOR';
+      const sessionKey = isStaff ? `active_session:${payload.user_id}:admin` : `active_session:${payload.user_id}:client`;
+      let activeSession = await this.redisService.get<string>(sessionKey);
+      if (!activeSession) {
+        activeSession = await this.redisService.get<string>(`active_session:${payload.user_id}`);
+      }
       if (activeSession && activeSession !== payload.session_id) {
         throw new UnauthorizedException('Tài khoản của bạn vừa được đăng nhập trên một thiết bị khác. Bạn đã bị đăng xuất.');
       }
@@ -199,7 +209,12 @@ export class TokenService {
             { account_id: payload.sub, is_revoked: false },
             { $set: { is_revoked: true } },
           ),
-          payload.user_id ? this.redisService.del(`active_session:${payload.user_id}`) : Promise.resolve(),
+          payload.user_id
+            ? Promise.all([
+                this.redisService.del(payload.role === 'ADMIN' || payload.role === 'INSTRUCTOR' ? `active_session:${payload.user_id}:admin` : `active_session:${payload.user_id}:client`),
+                this.redisService.del(`active_session:${payload.user_id}`),
+              ])
+            : Promise.resolve(),
           this.auditService.logAudit(payload.sub, AuthAuditAction.LOGOUT, ipAddress, userAgent),
         ]);
       }
