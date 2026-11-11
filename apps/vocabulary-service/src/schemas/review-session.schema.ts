@@ -41,6 +41,8 @@ export class SessionQueueItem {
   timestamps: { createdAt: 'created_at', updatedAt: false },
 })
 export class ReviewSession {
+  @Prop({ type: Object }) learning_state?: Record<string, any>;
+  @Prop() session_key?: string;
   @Prop({ required: true, index: true })
   user_id: string;
 

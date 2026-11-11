@@ -40,6 +40,7 @@ export type UserPracticeProfileModel = SoftDeleteModel<UserPracticeProfileDocume
  */
 @Schema({ _id: false })
 export class GrammarSkillSummary {
+  @Prop({ type: [String], default: ['A1'] }) unlocked_levels?: string[];
   @Prop({ default: 0 }) total_attempts: number;
   @Prop({ default: 0 }) total_correct: number;
   @Prop({ default: 0 }) accuracy_rate: number;
@@ -194,6 +195,9 @@ export class WritingSkillSummary {
  */
 @Schema({ _id: false })
 export class VocabularySkillSummary {
+  @Prop({ default: 0 }) total_quiz_attempts: number;
+  @Prop({ default: 0 }) total_quiz_correct: number;
+  @Prop({ default: 0 }) total_self_ratings: number;
   @Prop({ default: 0 }) total_reviewed: number;
   @Prop({ default: 0 }) total_mastered: number;
   @Prop({ default: 0 }) accuracy_rate: number;

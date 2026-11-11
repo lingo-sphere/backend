@@ -60,7 +60,16 @@ export class ToeicTipService {
 
   @ValidateObjectId()
   async getTipById(id: string) {
-    const tip = await this.toeicTipModel.findById(id).exec();
+    return this.readTip(id, true);
+  }
+
+  @ValidateObjectId()
+  async getAdminTipById(id: string) {
+    return this.readTip(id, false);
+  }
+
+  private async readTip(id: string, publishedOnly: boolean) {
+    const tip = await this.toeicTipModel.findOne({ _id: id, ...(publishedOnly ? { is_published: true } : {}), isDeleted: { $ne: true } }).exec();
     if (!tip || tip.isDeleted) {
       throw new NotFoundException(`Không tìm thấy mẹo làm bài TOEIC với ID ${id}`);
     }

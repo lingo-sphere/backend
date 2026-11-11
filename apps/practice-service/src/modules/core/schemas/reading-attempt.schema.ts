@@ -70,6 +70,8 @@ export interface ReadingClassificationSnapshot {
   timestamps: { createdAt: 'created_at', updatedAt: false },
 })
 export class ReadingAttempt {
+  @Prop() reading_session_id?: string;
+  @Prop({ type: Object }) passage_snapshot?: Record<string, any>;
   // ==========================================================================
   // EN: Core references / VI: Liên kết cơ bản
   // ==========================================================================

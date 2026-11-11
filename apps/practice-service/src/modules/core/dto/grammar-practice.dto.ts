@@ -1,4 +1,4 @@
-import { IsString, IsOptional, IsNumber, IsArray, IsObject, Min, Max } from 'class-validator';
+import { IsString, IsOptional, IsNumber, IsArray, IsObject, IsInt, Matches, Min, Max } from 'class-validator';
 import { TargetVocabularyRef } from '../schemas/practice-item.schema';
 
 export class GetGrammarTopicsQueryDto {
@@ -8,6 +8,7 @@ export class GetGrammarTopicsQueryDto {
 }
 
 export class CreateGrammarSessionDto {
+  @IsOptional() @Matches(/^[a-zA-Z0-9_-]{8,100}$/) session_key?: string;
   @IsOptional()
   @IsString()
   grammar_knowledge_id?: string;
@@ -17,7 +18,7 @@ export class CreateGrammarSessionDto {
   cefr_level?: string;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   @Min(4)
   @Max(30)
   question_count?: number;
@@ -27,7 +28,7 @@ export class SubmitGrammarAnswerDto {
   @IsString()
   session_id: string;
 
-  @IsNumber()
+  @IsInt() @Min(0)
   question_index: number;
 
   @IsString()
@@ -43,12 +44,19 @@ export class SubmitGrammarSessionDto {
   answers?: Record<string, string>;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt() @Min(0) @Max(604800)
   total_time_seconds?: number;
 
   @IsOptional()
   @IsArray()
   skipped_indices?: number[];
+}
+
+export class SaveGrammarDraftDto {
+  @IsInt() @Min(0) expected_revision: number;
+  @IsObject() answers: Record<string, string>;
+  @IsInt() @Min(0) current_index: number;
+  @IsInt() @Min(0) @Max(604800) time_spent_seconds: number;
 }
 
 export interface GrammarTopicItemDto {

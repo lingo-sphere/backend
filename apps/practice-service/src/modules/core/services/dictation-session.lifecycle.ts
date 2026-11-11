@@ -19,14 +19,17 @@ export function ownedDictation(id: string, userId?: string) {
 function configuration(source: any, difficulty: string) {
   return source.difficulty_settings?.[difficulty.toLowerCase()] || {};
 }
-function hiddenBlanks(segment: any, ratio: number): number[] {
-  return [...segment.blanks]
+function hiddenBlanks(segment: any, ratio: number, types?: string[]): number[] {
+  const eligible = segment.blanks.filter(
+    (blank) => !types || types.includes(blank.blank_type || 'WORD'),
+  );
+  return [...eligible]
     .sort(
       (a, b) =>
         (b.difficulty_weight || 0) - (a.difficulty_weight || 0) ||
         a.blank_index - b.blank_index,
     )
-    .slice(0, Math.ceil(segment.blanks.length * ratio))
+    .slice(0, Math.ceil(eligible.length * ratio))
     .map((blank) => blank.blank_index);
 }
 export async function dictationMaterial(
@@ -55,9 +58,19 @@ export async function dictationMaterial(
     .sort({ segment_index: 1 })
     .toArray();
   return {
-    source,
-    segments,
-    config: configuration(source, attempt.difficulty),
+    source: {
+      ...source,
+      ...(attempt.practice_state?.source_media || {}),
+      settings:
+        attempt.practice_state?.exercise_settings || source.settings || {},
+    },
+    segments: segments.map((segment) => ({
+      ...segment,
+      ...(attempt.practice_state?.segment_media?.[String(segment._id)] || {}),
+    })),
+    config:
+      attempt.practice_state?.configuration ||
+      configuration(source, attempt.difficulty),
   };
 }
 export async function createDictationPractice(
@@ -104,6 +117,7 @@ export async function createDictationPractice(
     hidden[String(segment.segment_index)] = hiddenBlanks(
       segment,
       config.hide_ratio ?? 0.5,
+      config.blank_types,
     );
   const total = Object.values(hidden).reduce(
     (sum, indices) => sum + indices.length,
@@ -124,9 +138,25 @@ export async function createDictationPractice(
     practice_state: {
       segment_ids: segments.map((segment) => String(segment._id)),
       hidden,
+      configuration: config,
+      exercise_settings: source.settings || {},
+      source_media: {
+        audio_url: source.audio_url || '',
+        audio_media_id: source.audio_media_id || '',
+      },
+      segment_media: Object.fromEntries(
+        segments.map((segment) => [
+          String(segment._id),
+          {
+            audio_segment_url: segment.audio_segment_url || '',
+            audio_segment_media_id: segment.audio_segment_media_id || '',
+          },
+        ]),
+      ),
       playback_speed: dto.playback_speed || 1,
-      enable_hints: dto.enable_hints ?? true,
-      time_per_segment: dto.time_per_segment || config.time_per_segment || 60,
+      enable_hints:
+        source.settings?.enable_hints !== false && dto.enable_hints !== false,
+      time_per_segment: config.time_per_segment || 60,
     },
   });
   return readDictationPractice(`dict_${attempt._id}`, userId, deps);
@@ -144,7 +174,7 @@ export async function readDictationPractice(
   const previews = segments.map((segment) => {
     const hidden =
       attempt.practice_state?.hidden?.[String(segment.segment_index)] ||
-      hiddenBlanks(segment, config.hide_ratio ?? 0.5);
+      hiddenBlanks(segment, config.hide_ratio ?? 0.5, config.blank_types);
     let preview = segment.text;
     for (const blank of [...segment.blanks].sort(
       (a, b) => b.start_char - a.start_char,
@@ -177,16 +207,26 @@ export async function readDictationPractice(
             : undefined,
         length: config.show_length ? blank.correct_answer.length : undefined,
         hints_available:
-          attempt.practice_state?.enable_hints === false
+          (attempt.segment_attempts || []).some(
+            (row) => row.segment_index === segment.segment_index,
+          ) ||
+          attempt.practice_state?.enable_hints === false ||
+          source.settings?.enable_hints === false
             ? 0
             : Math.max(
                 0,
-                3 -
-                  (attempt.hint_usage || []).filter(
-                    (row) =>
-                      row.segment_index === segment.segment_index &&
-                      row.blank_index === blank.blank_index,
-                  ).length,
+                Math.min(
+                  3 -
+                    (attempt.hint_usage || []).filter(
+                      (row) =>
+                        row.segment_index === segment.segment_index &&
+                        row.blank_index === blank.blank_index,
+                    ).length,
+                  (source.settings?.max_hints_per_segment ?? 3) -
+                    (attempt.hint_usage || []).filter(
+                      (row) => row.segment_index === segment.segment_index,
+                    ).length,
+                ),
               ),
         last_hint:
           attempt.practice_state?.hints?.[
@@ -197,7 +237,47 @@ export async function readDictationPractice(
         attempt.practice_state?.time_per_segment ||
         config.time_per_segment ||
         60,
-      replay_remaining: config.replay_limit ?? 2,
+      replay_remaining:
+        config.allow_replay === false
+          ? 0
+          : Math.max(
+              0,
+              (config.replay_limit ?? 2) -
+                Math.max(
+                  attempt.practice_state?.replays?.[
+                    String(segment.segment_index)
+                  ] || 0,
+                  Math.max(
+                    0,
+                    (attempt.practice_state?.media_state?.[
+                      String(segment.segment_index)
+                    ]?.starts || 1) - 1,
+                  ),
+                ),
+            ),
+      play_count:
+        attempt.practice_state?.media_state?.[String(segment.segment_index)]
+          ?.starts || 0,
+      has_listened: Boolean(
+        attempt.practice_state?.media_state?.[String(segment.segment_index)]
+          ?.completed ||
+          attempt.practice_state?.media_state?.[String(segment.segment_index)]
+            ?.starts > 1,
+      ),
+      playback_completed: Boolean(
+        attempt.practice_state?.media_state?.[String(segment.segment_index)]
+          ?.completed,
+      ),
+      settings: {
+        allow_replay: config.allow_replay ?? true,
+        replay_limit: config.replay_limit ?? 2,
+      },
+      checked_result:
+        source.settings?.show_answers_immediately === true
+          ? attempt.practice_state?.checked_results?.[
+              String(segment.segment_index)
+            ]
+          : undefined,
       is_completed:
         attempt.segment_attempts?.some(
           (row) => row.segment_index === segment.segment_index,
@@ -232,7 +312,10 @@ export async function readDictationPractice(
       0,
     ),
     settings: {
-      enable_hints: attempt.practice_state?.enable_hints ?? true,
+      ...source.settings,
+      enable_hints:
+        source.settings?.enable_hints !== false &&
+        (attempt.practice_state?.enable_hints ?? true),
       allow_replay: config.allow_replay ?? true,
     },
   };
@@ -259,7 +342,14 @@ export async function finishDictationPractice(
         result = attempt.practice_state.result;
         return;
       }
-      if (dto.expected_draft_revision !== undefined && (attempt.practice_state?.draft?.revision || 0) !== dto.expected_draft_revision) throw new ConflictException('Tiến độ đã thay đổi trước khi nộp. Hãy tải bản đã lưu.');
+      if (
+        dto.expected_draft_revision !== undefined &&
+        (attempt.practice_state?.draft?.revision || 0) !==
+          dto.expected_draft_revision
+      )
+        throw new ConflictException(
+          'Tiến độ đã thay đổi trước khi nộp. Hãy tải bản đã lưu.',
+        );
       if (attempt.status !== 'IN_PROGRESS')
         throw new BadRequestException('Phiên đã kết thúc');
       if (attempt.practice_state == null)
@@ -278,7 +368,16 @@ export async function finishDictationPractice(
         for (const blank of segment.answers || [])
           answers[`${segment.segment_index}_${blank.blank_index}`] =
             blank.user_answer || '';
-      Object.assign(answers, attempt.practice_state?.draft?.answers || {});
+      for (const [key, value] of Object.entries(
+        attempt.practice_state?.draft?.answers || {},
+      )) {
+        if (
+          !(attempt.segment_attempts || []).some((row) =>
+            key.startsWith(row.segment_index + '_'),
+          )
+        )
+          answers[key] = value as string;
+      }
       const keys = new Set<string>();
       for (const segment of segments)
         for (const blank of segment.blanks)
@@ -296,7 +395,23 @@ export async function finishDictationPractice(
             'Ô trống/đáp án bị trùng hoặc không hợp lệ',
           );
         submitted.add(key);
-        answers[key] = answer.answer;
+        const groupIndex = segments.findIndex(
+          (row) => row.segment_index === answer.segment_index,
+        );
+        if (
+          (attempt.practice_state?.draft?.group_elapsed?.[groupIndex] || 0) >=
+            (config.time_per_segment || 60) &&
+          answer.answer !== (answers[key] || '')
+        )
+          throw new ConflictException(
+            'Đoạn đã hết thời gian, không thể đổi đáp án',
+          );
+        if (
+          !(attempt.segment_attempts || []).some(
+            (row) => row.segment_index === answer.segment_index,
+          )
+        )
+          answers[key] = answer.answer;
       }
       await deps.attempts.collection.updateOne(
         where,
@@ -312,7 +427,7 @@ export async function finishDictationPractice(
       for (const segment of segments) {
         const hidden =
           attempt.practice_state?.hidden?.[String(segment.segment_index)] ||
-          hiddenBlanks(segment, config.hide_ratio ?? 0.5);
+          hiddenBlanks(segment, config.hide_ratio ?? 0.5, config.blank_types);
         const graded = segment.blanks
           .filter((blank) => hidden.includes(blank.blank_index))
           .map((blank) => {
@@ -341,8 +456,14 @@ export async function finishDictationPractice(
           : 0;
         results.push({
           segment_index: segment.segment_index,
-          text: segment.text,
-          full_transcript: segment.text,
+          text:
+            source.settings?.show_transcript_after === false
+              ? undefined
+              : segment.text,
+          full_transcript:
+            source.settings?.show_transcript_after === false
+              ? undefined
+              : segment.text,
           total_blanks: graded.length,
           correct_count: good,
           incorrect_count: bad,
@@ -389,7 +510,10 @@ export async function finishDictationPractice(
         total_hints_used: attempt.total_hints_used,
         status: 'COMPLETED',
         completed_at: new Date(),
-        full_transcript: source.transcript,
+        full_transcript:
+          source.settings?.show_transcript_after === false
+            ? undefined
+            : source.transcript,
         segment_results: results,
         word_accuracy: {
           correct,
@@ -503,17 +627,42 @@ export async function dictationPracticeAction(
       if (!segment) throw new NotFoundException('Đoạn không thuộc phiên này');
       const hidden =
         attempt.practice_state?.hidden?.[String(segment.segment_index)] ||
-        hiddenBlanks(segment, config.hide_ratio ?? 0.5);
+        hiddenBlanks(segment, config.hide_ratio ?? 0.5, config.blank_types);
+      const completed = (attempt.segment_attempts || []).some(
+        (row) => row.segment_index === dto.segment_index,
+      );
+      if (completed && action !== 'replay')
+        throw new ConflictException(
+          'Đoạn đã kiểm tra, không thể thay đổi đáp án hoặc dùng gợi ý',
+        );
+      const groupIndex = segments.findIndex(
+        (row) => row.segment_index === dto.segment_index,
+      );
+      const spent =
+        attempt.practice_state?.draft?.group_elapsed?.[String(groupIndex)] || 0;
+      if (action === 'hint' && spent >= (config.time_per_segment || 60))
+        throw new BadRequestException('Đoạn đã hết thời gian');
       const update: any = {};
       if (action === 'replay') {
-        const used =
+        const used = Math.max(
             attempt.practice_state?.replays?.[String(segment.segment_index)] ||
-            0,
+              0,
+            Math.max(
+              0,
+              (attempt.practice_state?.media_state?.[
+                String(segment.segment_index)
+              ]?.starts || 1) - 1,
+            ),
+          ),
           limit = config.replay_limit ?? 2;
         if (config.allow_replay === false || used >= limit)
           throw new BadRequestException('Đã hết lượt phát lại');
         update.$set = {
           [`practice_state.replays.${segment.segment_index}`]: used + 1,
+          [`practice_state.media_state.${segment.segment_index}`]: {
+            starts: used + 2,
+            completed: false,
+          },
         };
         result = {
           audio_url: segment.audio_segment_url || source.audio_url || '',
@@ -524,7 +673,10 @@ export async function dictationPracticeAction(
           remaining: limit - used - 1,
         };
       } else if (action === 'hint') {
-        if (attempt.practice_state?.enable_hints === false)
+        if (
+          source.settings?.enable_hints === false ||
+          attempt.practice_state?.enable_hints === false
+        )
           throw new BadRequestException('Phiên không bật gợi ý');
         const blank = segment.blanks.find(
           (row) =>
@@ -538,7 +690,12 @@ export async function dictationPracticeAction(
             row.segment_index === dto.segment_index &&
             row.blank_index === dto.blank_index,
         ).length;
-        if (used >= 3) throw new BadRequestException('Đã hết gợi ý cho từ này');
+        const segmentUsed = (attempt.hint_usage || []).filter(
+          (row) => row.segment_index === dto.segment_index,
+        ).length;
+        const segmentLimit = source.settings?.max_hints_per_segment ?? 3;
+        if (used >= 3 || segmentUsed >= segmentLimit)
+          throw new BadRequestException('Đã hết gợi ý cho đoạn này');
         update.$push = {
           hint_usage: {
             segment_index: dto.segment_index,
@@ -550,7 +707,10 @@ export async function dictationPracticeAction(
         update.$inc = { total_hints_used: 1 };
         result = {
           hint: deps.generateHint(blank, used + 1, attempt.difficulty),
-          hints_remaining: 2 - used,
+          hints_remaining: Math.max(
+            0,
+            Math.min(2 - used, segmentLimit - segmentUsed - 1),
+          ),
         };
         update.$set = {
           [`practice_state.hints.${segment.segment_index}_${blank.blank_index}`]:
@@ -568,6 +728,16 @@ export async function dictationPracticeAction(
         );
         const submitted = new Set<number>();
         for (const row of dto.answers || []) {
+          if (
+            spent >= (config.time_per_segment || 60) &&
+            row.answer !==
+              (attempt.practice_state?.draft?.answers?.[
+                `${dto.segment_index}_${row.blank_index}`
+              ] || '')
+          )
+            throw new ConflictException(
+              'Đoạn đã hết thời gian, không thể đổi đáp án',
+            );
           if (
             !segment.blanks.some(
               (blank) => blank.blank_index === row.blank_index,
@@ -640,8 +810,17 @@ export async function dictationPracticeAction(
           total_blanks: graded.length,
           has_next: Boolean(next),
           next_segment_index: next?.segment_index,
+          answers:
+            source.settings?.show_answers_immediately === true
+              ? graded
+              : undefined,
         };
       }
+      if (action === 'segment')
+        update.$set['practice_state.checked_results.' + dto.segment_index] = {
+          score_percent: result.segment_score,
+          answers: result.answers,
+        };
       await deps.attempts.collection.updateOne(where, update, {
         session: transaction,
       });

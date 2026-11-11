@@ -42,6 +42,12 @@ export type PracticeSessionModel = SoftDeleteModel<PracticeSessionDocument>;
 
 @Schema({ collection: 'practice_sessions', timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' } })
 export class PracticeSession {
+  @Prop({ type: Object }) grammar_snapshot?: Record<string, any>;
+  @Prop({ type: Object }) grammar_result?: Record<string, any>;
+  @Prop({ type: Object, default: {} }) grammar_checked?: Record<string, any>;
+  @Prop({ default: 0 }) grammar_revision?: number;
+  @Prop() grammar_session_key?: string;
+  @Prop({ default: 0 }) grammar_current_index?: number;
   // ==========================================================================
   // EN: User & Mode / VI: Người dùng & Chế độ
   // ==========================================================================
@@ -157,6 +163,7 @@ export class PracticeSession {
 }
 
 export const PracticeSessionSchema = SchemaFactory.createForClass(PracticeSession);
+PracticeSessionSchema.index({ user_id: 1, grammar_session_key: 1 }, { unique: true, partialFilterExpression: { domain: 'GRAMMAR', grammar_session_key: { $type: 'string' } } });
 PracticeSessionSchema.plugin(softDeletePlugin);
 
 // Indexes

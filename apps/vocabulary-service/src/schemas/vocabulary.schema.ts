@@ -80,7 +80,7 @@ export class Vocabulary {
   @Prop({ required: true })
   w: string;   // word
 
-  @Prop({ required: true, lowercase: true, index: true })
+  @Prop({ required: true, lowercase: true })
   wl: string;  // word_lowercase
 
   @Prop({ index: true })

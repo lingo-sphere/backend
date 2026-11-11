@@ -196,48 +196,52 @@ export class VocabularyServiceService {
 
   // ==================== FLASHCARDS ====================
 
-  async createFlashcardDeck(dto: any, creatorId?: string) {
-    return this.flashcardService.createFlashcardDeck(dto, creatorId);
+  async createFlashcardDeck(dto: any, creatorId?: string, role?: string) {
+    return this.flashcardService.createFlashcardDeck(dto, creatorId, role);
+  }
+
+  async getAdminFlashcardDecks(userId?: string, role?: string) {
+    return this.flashcardService.getAdminFlashcardDecks(userId, role);
   }
 
   async listFlashcardDecks(dto: any) {
     return this.flashcardService.getAllFlashcardDecks(dto.topicId, dto.cefrLevel);
   }
 
-  async getFlashcardDeckById(id: string) {
-    return this.flashcardService.getFlashcardDeckById(id);
+  async getFlashcardDeckById(id: string, userId?: string, role?: string) {
+    return this.flashcardService.getFlashcardDeckById(id, userId, role);
   }
 
-  async updateFlashcardDeck(id: string, dto: any, userId?: string) {
-    return this.flashcardService.updateFlashcardDeck(id, dto, userId);
+  async updateFlashcardDeck(id: string, dto: any, userId?: string, role?: string) {
+    return this.flashcardService.updateFlashcardDeck(id, dto, userId, role);
   }
 
-  async getDeckSaversCount(id: string) {
-    return this.flashcardService.getDeckSaversCount(id);
+  async getDeckSaversCount(id: string, userId?: string, role?: string) {
+    return this.flashcardService.getDeckSaversCount(id, userId, role);
   }
 
-  async deleteFlashcardDeck(id: string, userId?: string) {
-    return this.flashcardService.deleteFlashcardDeck(id, userId);
+  async deleteFlashcardDeck(id: string, userId?: string, role?: string) {
+    return this.flashcardService.deleteFlashcardDeck(id, userId, role);
   }
 
   async unenrollDeck(userId: string, deckId: string) {
     return this.flashcardService.unenrollDeck(userId, deckId);
   }
 
-  async addFlashcardToDeck(deckId: string, dto: any) {
-    return this.flashcardService.addCardToDeck(deckId, dto);
+  async addFlashcardToDeck(deckId: string, dto: any, userId?: string, role?: string) {
+    return this.flashcardService.addCardToDeck(deckId, dto, userId, role);
   }
 
   async studyFlashcardDeck(deckId: string, dto: any) {
     return { error: 'Use startReviewSession instead' };
   }
 
-  async addCardToDeck(deckId: string, dto: any) {
-    return this.flashcardService.addCardToDeck(deckId, dto);
+  async addCardToDeck(deckId: string, dto: any, userId?: string, role?: string) {
+    return this.flashcardService.addCardToDeck(deckId, dto, userId, role);
   }
 
-  async removeCardFromDeck(deckId: string, cardId: string) {
-    return this.flashcardService.removeCardFromDeck(deckId, cardId);
+  async removeCardFromDeck(deckId: string, cardId: string, userId?: string, role?: string) {
+    return this.flashcardService.removeCardFromDeck(deckId, cardId, userId, role);
   }
 
   // ==================== TOPICS ====================
@@ -412,16 +416,16 @@ export class VocabularyServiceService {
     return this.flashcardService.explorePublicDecks(search, topicId, cefrLevel, sortBy);
   }
 
-  async rateFlashcardDeck(userId: string, deckId: string, rating: number, review?: string) {
-    return this.flashcardService.rateFlashcardDeck(userId, deckId, rating, review);
+  async rateFlashcardDeck(userId: string, deckId: string, rating: number, review?: string, role?: string) {
+    return this.flashcardService.rateFlashcardDeck(userId, deckId, rating, review, role);
   }
 
-  async forkFlashcardDeck(userId: string, deckId: string) {
-    return this.flashcardService.forkFlashcardDeck(userId, deckId);
+  async forkFlashcardDeck(userId: string, deckId: string, role?: string) {
+    return this.flashcardService.forkFlashcardDeck(userId, deckId, role);
   }
 
-  async enrollDeck(userId: string, deckId: string) {
-    return this.flashcardService.enrollDeck(userId, deckId);
+  async enrollDeck(userId: string, deckId: string, role?: string) {
+    return this.flashcardService.enrollDeck(userId, deckId, role);
   }
 
   async getUserDeckEnrollments(userId: string) {

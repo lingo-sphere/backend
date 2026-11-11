@@ -93,6 +93,9 @@ export class MediaServiceController {
     return this.mediaServiceService.cleanupTempMedia(body.file_urls);
   }
 
+  @Get('files/:id/assessment-image')
+  assessmentImage(@Param('id') id: string) { return this.mediaServiceService.assessmentImage(id); }
+
   @Get('files/:id')
   async getFileById(@Param('id') id: string, @Query('userId') userId?: string) {
     return this.mediaServiceService.getFileById(id, userId);

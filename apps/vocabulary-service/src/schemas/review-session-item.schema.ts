@@ -29,6 +29,10 @@ export enum LearningMistakeType {
   timestamps: { createdAt: 'reviewed_at', updatedAt: false },
 })
 export class ReviewSessionItem {
+  @Prop() question_id?: string;
+  @Prop() queue_item_id?: string;
+  @Prop({ default: 0 }) meaning_index?: number;
+  @Prop({ type: Object }) feedback?: Record<string, any>;
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'ReviewSession', index: true })
   review_session_id: string;
 

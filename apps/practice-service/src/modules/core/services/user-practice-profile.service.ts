@@ -1,3 +1,4 @@
+import { ClientSession } from 'mongoose';
 /**
  * @file user-practice-profile.service.ts
  * =============================================================================
@@ -26,10 +27,12 @@ import { subDays, startOfWeek, endOfWeek } from 'date-fns';
 import {
   UserPracticeProfile,
   UserPracticeProfileModel,
+  GrammarSkillSummary,
   ReadingSkillSummary,
   ListeningSkillSummary,
   SpeakingSkillSummary,
   WritingSkillSummary,
+  VocabularySkillSummary,
 } from '../schemas/user-practice-profile.schema';
 import { PracticeAttempt, PracticeAttemptModel } from '../schemas/practice-attempt.schema';
 import { PracticeItem, PracticeItemModel } from '../schemas/practice-item.schema';
@@ -239,19 +242,6 @@ export class UserPracticeProfileService {
   ) { }
 
   // ==========================================================================
-  // CACHE MANAGEMENT
-  // ==========================================================================
-
-  async invalidateDashboardCache(userId: string): Promise<void> {
-    try {
-      await this.redisService.delByPattern(`practice:dashboard:${userId}:*`);
-      await this.redisService.delByPattern(`practice:analytics:${userId}:*`);
-    } catch (err: any) {
-      this.logger.warn(`Could not invalidate dashboard cache for user ${userId}: ${err.message}`);
-    }
-  }
-
-  // ==========================================================================
   // MAIN ENTRY POINTS
   // ==========================================================================
 
@@ -328,8 +318,6 @@ export class UserPracticeProfileService {
     // 4. Check weekly comparison
     await this.checkAndUpdateWeeklyComparison(userId);
 
-    await this.invalidateDashboardCache(userId);
-
     result.updated = true;
     return result;
   }
@@ -398,8 +386,6 @@ export class UserPracticeProfileService {
 
     // 4. Check weekly comparison
     await this.checkAndUpdateWeeklyComparison(userId);
-
-    await this.invalidateDashboardCache(userId);
   }
 
   /**
@@ -428,8 +414,6 @@ export class UserPracticeProfileService {
       },
       { upsert: true },
     );
-
-    await this.invalidateDashboardCache(userId);
   }
 
   /**
@@ -459,8 +443,6 @@ export class UserPracticeProfileService {
       },
       { upsert: true },
     );
-
-    await this.invalidateDashboardCache(userId);
   }
 
   /**
@@ -475,9 +457,14 @@ export class UserPracticeProfileService {
       reviewTimeSeconds?: number;
       wordsCount: number;
       correctCount: number;
+      quizAttempts?: number;
+      quizCorrect?: number;
+      selfRatings?: number;
+      date?: string;
     },
+    session?: ClientSession,
   ): Promise<void> {
-    const today = new Date().toISOString().split('T')[0];
+    const today = data.date || new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
     const isLearnNew = data.sessionType === 'LEARN_NEW';
     const learnTime = data.learningTimeSeconds !== undefined ? data.learningTimeSeconds : (isLearnNew ? data.durationSeconds : 0);
     const revTime = data.reviewTimeSeconds !== undefined ? data.reviewTimeSeconds : (!isLearnNew ? data.durationSeconds : 0);
@@ -487,8 +474,8 @@ export class UserPracticeProfileService {
       userId,
       skill: 'vocabulary',
       date: today,
-      attempts: data.wordsCount,
-      correct: data.correctCount,
+      attempts: data.quizAttempts ?? data.wordsCount,
+      correct: data.quizCorrect ?? data.correctCount,
       timeSpentSeconds: data.durationSeconds,
       learningTimeSeconds: learnTime,
       reviewTimeSeconds: revTime,
@@ -496,10 +483,10 @@ export class UserPracticeProfileService {
       reviewSessionsCount: !isLearnNew ? 1 : 0,
       wordsLearned: isLearnNew ? data.wordsCount : 0,
       wordsReviewed: !isLearnNew ? data.wordsCount : 0,
-    });
+    }, session);
 
     // 2. Cập nhật Skill Summary trong UserPracticeProfile
-    const profile = await this.profileModel.findOne({ user_id: userId });
+    const profile = await this.profileModel.findOne({ user_id: userId }).session(session || null);
     const currentVocab: any = profile?.skills?.vocabulary || {
       total_reviewed: 0,
       total_mastered: 0,
@@ -516,9 +503,10 @@ export class UserPracticeProfileService {
     };
 
     const newTotalReviewed = (currentVocab.total_reviewed || 0) + data.wordsCount;
-    const prevCorrect = Math.round(((currentVocab.accuracy_rate || 0) / 100) * (currentVocab.total_reviewed || 0));
-    const newCorrect = prevCorrect + data.correctCount;
-    const newAccuracy = newTotalReviewed > 0 ? Math.round((newCorrect / newTotalReviewed) * 100) : 0;
+    const testedBefore = currentVocab.total_quiz_attempts || 0;
+    const newTested = testedBefore + (data.quizAttempts ?? data.wordsCount);
+    const newCorrect = (currentVocab.total_quiz_correct || 0) + (data.quizCorrect ?? data.correctCount);
+    const newAccuracy = newTested ? Math.round(newCorrect / newTested * 100) : 0;
 
     const newLearnTime = (currentVocab.total_learning_time_seconds || 0) + learnTime;
     const newRevTime = (currentVocab.total_review_time_seconds || 0) + revTime;
@@ -533,6 +521,9 @@ export class UserPracticeProfileService {
       {
         $set: {
           'skills.vocabulary.total_reviewed': newTotalReviewed,
+          'skills.vocabulary.total_quiz_attempts': newTested,
+          'skills.vocabulary.total_quiz_correct': newCorrect,
+          'skills.vocabulary.total_self_ratings': (currentVocab.total_self_ratings || 0) + (data.selfRatings || 0),
           'skills.vocabulary.accuracy_rate': newAccuracy,
           'skills.vocabulary.total_learning_time_seconds': newLearnTime,
           'skills.vocabulary.total_review_time_seconds': newRevTime,
@@ -545,10 +536,8 @@ export class UserPracticeProfileService {
           last_practice_at: new Date(),
         },
       },
-      { upsert: true },
+      { upsert: true, session },
     );
-
-    await this.invalidateDashboardCache(userId);
   }
 
   /**
@@ -611,8 +600,6 @@ export class UserPracticeProfileService {
 
     // 3. Cập nhật so sánh tuần (Weekly Comparison)
     await this.checkAndUpdateWeeklyComparison(userId);
-
-    await this.invalidateDashboardCache(userId);
   }
 
   /**
@@ -625,7 +612,7 @@ export class UserPracticeProfileService {
     cefrLevel?: string;
     passageType?: string;
     skillScores?: Record<string, { correct: number; total: number }>;
-  }): Promise<void> {
+  }, session?: ClientSession): Promise<void> {
     const today = new Date().toISOString().split('T')[0];
 
     // 1. Update daily stats
@@ -637,10 +624,10 @@ export class UserPracticeProfileService {
       questionsAttempted: data.questionsAttempted,
       questionsCorrect: data.questionsCorrect,
       avgScorePercent: data.scorePercent,
-    });
+    }, session);
 
     // 2. Update skill summary in profile
-    await this.updateReadingSkillSummary(userId, data);
+    await this.updateReadingSkillSummary(userId, data, session);
 
     // 3. Update XP & last practice
     await this.profileModel.updateOne(
@@ -648,10 +635,8 @@ export class UserPracticeProfileService {
       {
         $set: { last_practice_at: new Date() },
       },
-      { upsert: true },
+      { upsert: true, session },
     );
-
-    await this.invalidateDashboardCache(userId);
   }
 
   /**
@@ -690,8 +675,6 @@ export class UserPracticeProfileService {
       },
       { upsert: true },
     );
-
-    await this.invalidateDashboardCache(userId);
   }
 
   // ==========================================================================
@@ -824,8 +807,8 @@ export class UserPracticeProfileService {
     cefrLevel?: string;
     passageType?: string;
     skillScores?: Record<string, { correct: number; total: number }>;
-  }): Promise<void> {
-    const profile = await this.profileModel.findOne({ user_id: userId }).lean();
+  }, session?: ClientSession): Promise<void> {
+    const profile = await this.profileModel.findOne({ user_id: userId }).session(session || null).lean();
     const existing = (profile?.skills?.reading || {}) as ReadingSkillSummary;
     const totalQuestionsAttempted = (existing.total_attempts || 0) + (data.questionsAttempted || 1);
     const totalCorrect = (existing.total_correct || 0) + data.questionsCorrect;
@@ -885,7 +868,7 @@ export class UserPracticeProfileService {
       }
     }
 
-    await this.profileModel.updateOne({ user_id: userId }, { $set: updateFields }, { upsert: true });
+    await this.profileModel.updateOne({ user_id: userId }, { $set: updateFields }, { upsert: true, session });
   }
 
   private async updateListeningSkillSummary(userId: string, data: {
@@ -1049,38 +1032,34 @@ export class UserPracticeProfileService {
    * Lấy dashboard data cho user kèm phân tích tăng trưởng toàn diện (growth_analytics & advanced insights)
    */
   async getDashboard(userId: string, period = '7d') {
-    const cacheKey = `practice:dashboard:${userId}:${period}`;
-    try {
-      const cached = await this.redisService.get(cacheKey);
-      if (cached) {
-        return cached;
-      }
-    } catch {}
+    const profile = await this.profileModel.findOne({ user_id: userId }).lean();
 
-    const windowDays = period === '30d' ? 30 : period === '90d' ? 90 : period === 'all' ? 365 : 7;
-
-    const [
-      profile,
-      todayStats,
-      topWeaknesses,
-      recentAttempts,
-      recentReadingAttempts,
-      dailyStatsData,
-    ] = await Promise.all([
-      this.profileModel.findOne({ user_id: userId }).lean(),
-      this.dailyService.getUserDailyStats(userId, 1),
-      this.weaknessService.getTopWeaknesses(userId, 10),
-      this.attemptModel.find({ user_id: userId }).sort({ created_at: -1 }).limit(20).lean(),
-      this.readingAttemptModel.find({ user_id: userId, status: 'COMPLETED' }).sort({ completed_at: -1 }).limit(10).lean(),
-      this.dailyService.getUserDailyStats(userId, Math.min(windowDays * 2, 365)),
-    ]);
-
+    // Get today's stats from daily collection
+    const todayStats = await this.dailyService.getUserDailyStats(userId, 1);
     const todayBySkill: Record<string, any> = {};
     for (const stat of todayStats) {
       todayBySkill[stat.skill] = stat;
     }
 
+    // Get top weaknesses
+    const topWeaknesses = await this.weaknessService.getTopWeaknesses(userId, 10);
+
     // 1. Compute rolling performance (last 20 attempts)
+    const db = this.attemptModel.db;
+
+    // Query practice_attempts (Grammar, Listening, Vocabulary)
+    const recentAttempts = await this.attemptModel
+      .find({ user_id: userId })
+      .sort({ created_at: -1 })
+      .limit(20)
+      .lean();
+
+    // Query reading_attempts (Reading - separate collection)
+    const recentReadingAttempts = await this.readingAttemptModel
+      .find({ user_id: userId, status: 'COMPLETED' })
+      .sort({ completed_at: -1 })
+      .limit(10) // Reading attempts = passage attempts, expand to individual questions
+      .lean();
 
     // Expand reading attempts to individual question attempts for sparkline
     const expandedReadingQuestions: Array<{
@@ -1273,14 +1252,17 @@ export class UserPracticeProfileService {
     };
 
     // 2. Compute time growth & velocity (based on windowDays)
+    const windowDays = period === '30d' ? 30 : period === '90d' ? 90 : period === 'all' ? 365 : 7;
     const periodLabel =
       period === '30d'
         ? '30 ngày qua so với 30 ngày trước'
         : period === '90d'
-        ? '90 ngày qua so với 90 ngày trước'
-        : period === 'all'
-        ? 'Toàn bộ thời gian'
-        : '7 ngày qua so với 7 ngày trước';
+          ? '90 ngày qua so với 90 ngày trước'
+          : period === 'all'
+            ? 'Toàn bộ thời gian'
+            : '7 ngày qua so với 7 ngày trước';
+
+    const dailyStatsData = await this.dailyService.getUserDailyStats(userId, Math.min(windowDays * 2, 365));
     const dayNames = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
     const fullDayNames = ['Chủ nhật', 'Thứ hai', 'Thứ ba', 'Thứ tư', 'Thứ năm', 'Thứ sáu', 'Thứ bảy'];
 
@@ -1359,12 +1341,12 @@ export class UserPracticeProfileService {
                     time_spent_seconds: d.time_spent_seconds,
                   },
                 }
-              ).catch(() => {});
+              ).catch(() => { });
             }
           }
         }
       }
-    } catch {}
+    } catch { }
 
     for (const d of dailyStatsData) {
       const dt = d.date;
@@ -1508,7 +1490,7 @@ export class UserPracticeProfileService {
       const accuracy = dayStat.questions_att > 0
         ? Math.round((dayStat.questions_cor / dayStat.questions_att) * 100)
         : (dayStat.attempts > 0 ? Math.round((dayStat.correct / dayStat.attempts) * 100) : 0);
-      
+
       // Tính số "bài" (session/đơn vị bài tập) theo từng skill:
       // Reading/Listening: passages_completed (1 passage/session = 1 bài)
       // Writing/Speaking: submissions (1 bài viết/nói = 1 bài)
@@ -1732,7 +1714,7 @@ export class UserPracticeProfileService {
           if (Types.ObjectId.isValid(idStr)) {
             try {
               objectIds.push(new Types.ObjectId(idStr));
-            } catch {}
+            } catch { }
           }
         }
 
@@ -2068,7 +2050,7 @@ export class UserPracticeProfileService {
     const overallReadingAcc = profile?.skills?.reading?.accuracy_rate ||
       (readingAttemptsForRadar.length > 0
         ? Math.round((readingAttemptsForRadar.reduce((s: number, a: any) => s + (a.correct_count || 0), 0) /
-            Math.max(1, readingAttemptsForRadar.reduce((s: number, a: any) => s + (a.total_questions || 1), 0))) * 100)
+          Math.max(1, readingAttemptsForRadar.reduce((s: number, a: any) => s + (a.total_questions || 1), 0))) * 100)
         : 0);
 
     const byPassageTypeDyn: Record<string, { total: number; correct: number; accuracy: number }> = {
@@ -2413,7 +2395,7 @@ export class UserPracticeProfileService {
       confidenceBreakdown.blind_spots_count,
     );
 
-    const dashboardResult = {
+    return {
       skills: enrichedSkills,
       weekly_comparison: weeklyComparison,
       top_weaknesses: enrichedWeaknesses,
@@ -2423,12 +2405,6 @@ export class UserPracticeProfileService {
       recent_history: recentHistory.slice(0, 10),
       period: period,
     };
-
-    try {
-      await this.redisService.set(cacheKey, dashboardResult, 300);
-    } catch {}
-
-    return dashboardResult;
   }
 
   /**
@@ -2476,7 +2452,7 @@ export class UserPracticeProfileService {
               ],
             });
             if (actualWritings > 0) subs = actualWritings;
-          } catch {}
+          } catch { }
         }
         if (d.skill === 'speaking') {
           try {
@@ -2526,12 +2502,12 @@ export class UserPracticeProfileService {
                       time_spent_seconds: d.time_spent_seconds,
                     },
                   }
-                ).catch(() => {});
+                ).catch(() => { });
               }
             } else if (subs > 0) {
               subs = 0;
             }
-          } catch {}
+          } catch { }
         }
         totalExercises += subs;
         if (subs > 0 || (d.time_spent_seconds || 0) > 0) {
@@ -2646,6 +2622,12 @@ export class UserPracticeProfileService {
     return lower;
   }
 
+  async updateGrammarAttempt(userId: string, attempt: PracticeAttempt, session: ClientSession): Promise<void> {
+    const snapshot = attempt.classification_snapshot as any;
+    await this.incrementSkillStats(userId, 'grammar', { attempts: 1, correct: attempt.is_correct ? 1 : 0, cefrLevel: snapshot?.cefr_level, exerciseType: snapshot?.exercise_type, grammarKnowledgeId: snapshot?.grammar_knowledge_id }, session);
+    await this.dailyService.upsert({ userId, skill: 'grammar', attempts: 1, correct: attempt.is_correct ? 1 : 0, questionsAttempted: 1, questionsCorrect: attempt.is_correct ? 1 : 0, avgScorePercent: attempt.is_correct ? 100 : 0, timeSpentSeconds: attempt.time_spent_seconds || 0 }, session);
+  }
+
   private async incrementSkillStats(
     userId: string,
     domain: string,
@@ -2656,8 +2638,9 @@ export class UserPracticeProfileService {
       exerciseType?: string;
       grammarKnowledgeId?: string;
     },
+    session?: ClientSession,
   ): Promise<void> {
-    const profile = await this.profileModel.findOne({ user_id: userId }).lean();
+    const profile = await this.profileModel.findOne({ user_id: userId }).session(session || null).lean();
     const existingSkill = (profile?.skills as any)?.[domain];
 
     const currentAttempts = existingSkill?.total_attempts || 0;
@@ -2705,7 +2688,7 @@ export class UserPracticeProfileService {
     await this.profileModel.updateOne(
       { user_id: userId },
       { $set: updateFields },
-      { upsert: true },
+      { upsert: true, session },
     );
   }
 
@@ -2980,8 +2963,8 @@ export class UserPracticeProfileService {
     let statusBadge = hasCritical
       ? '🔴 Phát hiện lỗi lặp lại nghiêm trọng'
       : hasBlindSpot
-      ? '⚠️ Cần xử lý điểm mù nhận thức'
-      : '🟡 Cần củng cố kiến thức';
+        ? '⚠️ Cần xử lý điểm mù nhận thức'
+        : '🟡 Cần củng cố kiến thức';
 
     let headline = hasCritical
       ? `Hệ thống đã phát hiện ${top5.length} lỗ hổng kiến thức cốt lõi đang kéo tụt điểm số của bạn nhiều nhất. Hãy ưu tiên xử lý trước khi làm đề mới.`
@@ -3090,7 +3073,7 @@ export class UserPracticeProfileService {
               context_name: m.classification_snapshot?.context_path?.join(' > ') || '',
               domain: m.classification_snapshot?.domain || domain,
             }));
-          } catch {}
+          } catch { }
 
           return {
             topic_name: topicName,
@@ -3104,6 +3087,7 @@ export class UserPracticeProfileService {
         }),
       );
 
+      // 2. Gọi sang ai-service thông qua DiscoveryClient
       const aiResponse = await this.discoveryClient.callService<any>(
         'ai',
         `/ai/evaluations/diagnose-weaknesses/${userId}`,
@@ -3113,14 +3097,15 @@ export class UserPracticeProfileService {
             weaknesses: weaknessesPayload,
             blind_spots_count: blindSpotsCount,
           },
-          timeout: 30000,
+          timeout: 10000,
         },
       );
 
       if (aiResponse && aiResponse.diagnosed_weaknesses && Array.isArray(aiResponse.diagnosed_weaknesses)) {
         this.logger.log(`🤖 [AI Diagnosis] Đã nhận phân tích AI chẩn đoán điểm yếu cá nhân hóa cho user: ${userId}`);
 
-        await this.redisService.set(cacheKey, aiResponse, 86400).catch(() => {});
+        // Lưu Redis cache 24h (86400s)
+        await this.redisService.set(cacheKey, aiResponse, 86400).catch(() => { });
 
         const diagMap = new Map<string, any>(
           aiResponse.diagnosed_weaknesses.map((item: any) => [

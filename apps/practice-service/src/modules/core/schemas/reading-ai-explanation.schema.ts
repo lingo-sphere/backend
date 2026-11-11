@@ -39,6 +39,8 @@ export enum AIExplanationStatus {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class ReadingAIExplanation {
+  @Prop() started_at?: Date;
+  @Prop() processing_token?: string;
   // ==========================================================================
   // EN: Identification / VI: Thông tin định danh
   // ==========================================================================

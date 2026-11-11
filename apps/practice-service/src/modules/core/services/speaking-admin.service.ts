@@ -42,6 +42,9 @@ export class SpeakingAdminService {
     const matches = await collection.find({ ...active, ...(search ? { $or: ['code', 'name_en', 'name_vi'].map(field => ({ [field]: { $regex: escaped, $options: 'i' } })) } : {}) }, { projection: { name_en: 1, name_vi: 1, code: 1, ipa_symbol: 1 } }).sort({ name_en: 1, _id: 1 }).limit(30).toArray();
     const validHexIds = ids.filter(id => /^[a-f\d]{24}$/i.test(id)).map(id => this.id(id));
     const selected = ids.length ? await collection.find({ ...active, $or: [{ _id: { $in: validHexIds } }, { ipa_symbol: { $in: ids } }, { code: { $in: ids } }] }, { projection: { name_en: 1, name_vi: 1, code: 1, ipa_symbol: 1 } }).toArray() : [];
+    for (const id of ids.filter(value => !/^[a-f\d]{24}$/i.test(value))) {
+      if (!selected.some(row => row.code === id || row.ipa_symbol === id) && !await this.model.exists({ [kind === 'grammar' ? 'target_grammar_knowledge_ids' : 'target_phonetics_knowledge_ids']: id })) throw new BadRequestException('Mục tiêu không hợp lệ');
+    }
     const options = new Map<string, any>();
     for (const row of [...matches, ...selected]) {
       const opt = { value: String(row._id), label_en: row.name_en || row.code || row.ipa_symbol, label_vi: row.name_vi || row.name_en || row.code || row.ipa_symbol, unavailable: false };
@@ -92,6 +95,7 @@ export class SpeakingAdminService {
     if (!file) throw new ServiceUnavailableException('Không kiểm tra được media. Hãy thử lại trước khi xuất bản.');
     if (file.isDeleted || file.is_active === false || file.is_marked_for_deletion || file.content_type !== kind || !file.mime_type?.startsWith(kind === 'AUDIO' ? 'audio/' : 'image/') || !file.storage_key) throw new BadRequestException(`Media ${kind === 'AUDIO' ? 'audio' : 'ảnh'} không hợp lệ`);
     ipaMediaKey(file.storage_key);
+    if (kind === 'IMAGE' && (!['image/png', 'image/jpeg', 'image/webp'].includes(file.mime_type) || file.file_size_bytes > 5 * 1024 * 1024)) throw new BadRequestException('Ảnh Speaking cần là PNG/JPEG/WebP, tối đa 5MB để chấm bài');
     if (tts && (file.source !== 'SPEAKING_DIALOGUE_TTS' || file.status !== 'CONFIRMED' || file.media_owner_type !== 'SYSTEM' || file.tts_text_hash !== speakingTtsHash(tts.text, tts.voice) || file.tts_voice !== tts.voice || file.storage_key !== speakingTtsKey(tts.text, tts.voice))) throw new BadRequestException('Audio AI không khớp lời thoại/giọng hiện tại. Hãy tạo lại TTS.');
     return file;
   }
@@ -110,6 +114,7 @@ export class SpeakingAdminService {
     const published = dto.status === 'PUBLISHED';
     const rubricSum = Object.values(dto.rubric).reduce((sum, value) => sum + value, 0);
     if (rubricSum !== 0 && Math.abs(rubricSum - 100) > 0.0001) throw new BadRequestException('Tổng trọng số rubric phải bằng 100 (hoặc để trống toàn bộ)');
+    if (dto.exercise_type === 'READ_ALOUD' && rubricSum > 0 && dto.rubric.pronunciation + dto.rubric.fluency + dto.rubric.coherence + dto.rubric.content === 0) throw new BadRequestException('Rubric đọc to cần trọng số phát âm, lưu loát, mạch lạc hoặc hoàn thành văn bản');
     if (dto.exercise_type !== 'SHORT_DIALOGUE') dto.dialogue_scenario = null;
     if (dto.dialogue_scenario) {
       const seen = new Set<string>();

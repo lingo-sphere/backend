@@ -1,3 +1,4 @@
+import { listeningPolicy, listeningPolicyView, reserveListeningReplay } from './listening-policy';
 import { practiceMediaPayload, generatedPracticeKey } from '@libs/common/src/utils/practice-media.util';
 import { finishListeningPart, ownedPartSession } from './listening-part-submit';
 /**
@@ -31,6 +32,7 @@ import { OutboxService } from '@libs/common/src';
 
 import {
   ListeningTalk,
+  ListeningTalkDocument,
   ListeningTalkModel,
 } from '../schemas/listening-talk.schema';
 import {
@@ -69,6 +71,7 @@ import {
   Part4ReplayResultDto,
 } from '../dto/listening-part4.dto';
 
+import { TalkType } from '../enums/listening.enums';
 
 // =============================================================================
 // TIME PRESET CONFIG
@@ -133,7 +136,7 @@ export class ListeningPart4Service {
     private readonly profileService: UserPracticeProfileService,
     private readonly outboxService: OutboxService,
     private readonly discoveryClient: DiscoveryClientService,
-  ) {}
+  ) { }
 
   // ==========================================================================
   // CREATE
@@ -344,7 +347,7 @@ export class ListeningPart4Service {
     const timeConfig =
       PART4_TIME_PRESETS[time_preset as Part4TimePreset] ||
       PART4_TIME_PRESETS.standard;
-    const totalTimeSeconds = dto.custom_time_seconds || timeConfig.seconds;
+    let totalTimeSeconds = dto.custom_time_seconds || timeConfig.seconds;
 
     // Build filter
     const filter: Record<string, any> = {
@@ -391,7 +394,10 @@ export class ListeningPart4Service {
       talks = talks.slice(0, actualLimit);
     }
 
-    if (talks.some(row => row.questions?.length !== 3 || [0,1,2].some(index => !row.questions.some(question => question.question_index === index)))) throw new BadRequestException('Bài phải có đủ ba câu hỏi');
+    if (talks.some(row => row.questions?.length !== 3 || [0, 1, 2].some(index => !row.questions.some(question => question.question_index === index)))) throw new BadRequestException('Bài phải có đủ ba câu hỏi');
+
+    const policy = listeningPolicy(talks, 4, time_preset, dto.custom_time_seconds);
+    totalTimeSeconds = policy.total_seconds;
 
     // Create session
     const session = await this.sessionModel.create({
@@ -411,6 +417,7 @@ export class ListeningPart4Service {
       started_at: new Date(),
       time_spent_seconds: totalTimeSeconds,
       metadata: {
+        listening_policy: policy,
         toeic_part: 4,
         total_time_seconds: totalTimeSeconds,
         exercise_type: 'SHORT_TALK',
@@ -431,7 +438,7 @@ export class ListeningPart4Service {
       speaker_name: t.speaker_name,
       speaker_role: t.speaker_role,
       image_url: t.image_url,
-          image_media_id: t.image_media_id,
+      image_media_id: t.image_media_id,
       questions: t.questions.map((q) => ({
         question_index: q.question_index,
         question_id: `${t._id}_${q.question_index}`,
@@ -447,7 +454,7 @@ export class ListeningPart4Service {
       replay_remaining: 1,
     }));
 
-    return {
+    return listeningPolicyView({
       session_id: session._id.toString(),
       user_id: session.user_id,
       part_number: 4,
@@ -465,7 +472,7 @@ export class ListeningPart4Service {
         allow_replay: true,
         replay_limit: 1,
       },
-    };
+    }, policy);
   }
 
   /**
@@ -528,7 +535,7 @@ export class ListeningPart4Service {
       })
       .filter(Boolean);
 
-    return {
+    return listeningPolicyView({
       session_id: session._id.toString(),
       user_id: session.user_id,
       part_number: 4,
@@ -546,7 +553,7 @@ export class ListeningPart4Service {
         allow_replay: true,
         replay_limit: 1,
       },
-    };
+    }, (session.metadata as any)?.listening_policy, (session.metadata as any)?.media_state);
   }
 
   /**
@@ -635,30 +642,14 @@ export class ListeningPart4Service {
       throw new NotFoundException('Không tìm thấy bài nói');
     }
 
-    // Track replays
-    const metadata = (session as any).metadata || {};
-    const replays = metadata.replays || {};
-    const currentReplays = replays[talk_index.toString()] || 0;
-    const maxReplays = 1;
-
-    if (currentReplays >= maxReplays) {
-      return {
-        success: false,
-        audio_url: '',
-        remaining_replays: 0,
-        message: 'Đã hết lượt phát lại',
-      };
-    }
-
-    replays[talk_index.toString()] = currentReplays + 1;
-    await this.sessionModel.findByIdAndUpdate(session_id, {
-      'metadata.replays': replays,
-    });
+    const config = (session as any).metadata?.listening_policy?.groups[talk_index] || talk.settings || {};
+    const remaining = await reserveListeningReplay(this.sessionModel, ownedPartSession(session_id, userId, 4), session, talk_index, config);
+    if (remaining === null) return { success: false, audio_url: '', remaining_replays: 0, message: 'Đã hết lượt phát lại' };
 
     return {
       success: true,
-      audio_url: talk.audio_url,
-      remaining_replays: maxReplays - currentReplays - 1,
+      audio_url: config.media?.audio_url || talk.audio_url,
+      remaining_replays: remaining,
     };
   }
 

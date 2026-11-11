@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Types } from 'mongoose';
 import { createHash } from 'crypto';
+import { assertListeningTime } from './listening-policy';
 
 export const PART_EXERCISE_TYPES = {
   1: 'PICTURE_DESCRIPTION',
@@ -74,6 +75,7 @@ export async function finishListeningPart(
           { $set: { metadata: {} } },
           { session: transaction },
         );
+      assertListeningTime(session, dto.answers);
       const answers = {
         ...(session.answers || {}),
         ...(session.metadata?.listening_draft?.answers || {}),

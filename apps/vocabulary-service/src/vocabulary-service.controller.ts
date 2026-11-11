@@ -1,3 +1,5 @@
+import { VocabularyPackageService } from './services/vocabulary-package.service';
+import type {} from 'multer';
 /**
  * @file vocabulary-service.controller.ts
  * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ vocabulary-service
@@ -53,7 +55,11 @@ import {
 } from '@apps/vocabulary-service/src/dto/vocabulary.dto';
 import { UpdateIpaSymbolDto } from '@apps/vocabulary-service/src/dto/ipa-symbol.dto';
 import { IpaService } from './services/ipa.service';
-import { IpaAdminQueryDto, IpaRevisionDto, validatedInput } from '@libs/common/src/utils/ipa-admin.util';
+import {
+  IpaAdminQueryDto,
+  IpaRevisionDto,
+  validatedInput,
+} from '@libs/common/src/utils/ipa-admin.util';
 import { CreateTopicDto } from '@apps/vocabulary-service/src/dto/topic.dto';
 
 @Controller('vocabulary')
@@ -71,7 +77,8 @@ export class VocabularyServiceController {
     private readonly dashboardService: VocabularyDashboardService,
     private readonly grammarService: GrammarService,
     private readonly toeicTipService: ToeicTipService,
-  ) { }
+    private readonly vocabularyPackages: VocabularyPackageService,
+  ) {}
 
   // ==================== LEXICAL ITEMS ====================
 
@@ -94,7 +101,11 @@ export class VocabularyServiceController {
     @Query('limit') limit?: number,
     @Query('cursor') cursor?: string,
   ) {
-    return this.vocabularyService.listAllVocabularies({ l: level, limit, cursor });
+    return this.vocabularyService.listAllVocabularies({
+      l: level,
+      limit,
+      cursor,
+    });
   }
 
   // Tối ưu: List với view mode (minimal, summary, full)
@@ -107,7 +118,10 @@ export class VocabularyServiceController {
   }
 
   @Get('lexical-items/search')
-  async searchVocabulary(@Query() query: SearchVocabularyDto, @Query('userId') userId?: string) {
+  async searchVocabulary(
+    @Query() query: SearchVocabularyDto,
+    @Query('userId') userId?: string,
+  ) {
     return this.vocabularyService.searchVocabulary(query, userId);
   }
 
@@ -185,7 +199,10 @@ export class VocabularyServiceController {
   }
 
   @Put('lexical-items/:id')
-  async updateLexicalItem(@Param('id') id: string, @Body() dto: UpdateVocabularyDto) {
+  async updateLexicalItem(
+    @Param('id') id: string,
+    @Body() dto: UpdateVocabularyDto,
+  ) {
     return this.vocabularyService.updateLexicalItem(id, dto);
   }
 
@@ -202,7 +219,9 @@ export class VocabularyServiceController {
     @Body('audio_type') audioType: 'us' | 'uk' = 'us',
   ) {
     // Gọi media-service qua discovery
-    const mediaService = await this.discoveryClient.resolveService('media-service');
+    const mediaService = await this.discoveryClient.resolveService(
+      'media-service',
+    );
 
     if (!mediaService) {
       throw new Error('Media service không khả dụng');
@@ -231,7 +250,9 @@ export class VocabularyServiceController {
 
     // Update lexical item với audio URL
     const audioField = audioType === 'us' ? 'us' : 'uk';
-    await this.vocabularyService.updateLexicalItem(id, { [audioField]: result.storage_key });
+    await this.vocabularyService.updateLexicalItem(id, {
+      [audioField]: result.storage_key,
+    });
 
     return {
       url: result.public_url,
@@ -241,7 +262,13 @@ export class VocabularyServiceController {
 
   @Post('audio/auto-generate')
   async autoGenerateAudio(
-    @Body() body: { lexical_item_id?: string; word: string; accent?: 'us' | 'uk' | 'au'; cefr_level?: string },
+    @Body()
+    body: {
+      lexical_item_id?: string;
+      word: string;
+      accent?: 'us' | 'uk' | 'au';
+      cefr_level?: string;
+    },
   ) {
     const { lexical_item_id, word, accent = 'us' } = body;
     if (!word) {
@@ -252,7 +279,9 @@ export class VocabularyServiceController {
       let effectiveLevel = body.cefr_level;
       if (!effectiveLevel && lexical_item_id) {
         try {
-          const vocab = await this.vocabularyService.getLexicalItemById(lexical_item_id);
+          const vocab = await this.vocabularyService.getLexicalItemById(
+            lexical_item_id,
+          );
           effectiveLevel = (vocab as any)?.cefr_level;
           if (!effectiveLevel && (vocab as any)?.uk) {
             const m = (vocab as any).uk.match(/\/(A1|A2|B1|B2|C1|C2)\//i);
@@ -264,9 +293,14 @@ export class VocabularyServiceController {
       }
       effectiveLevel = (effectiveLevel || 'B1').toUpperCase();
 
-      const mediaService = await this.discoveryClient.resolveService('media-service');
+      const mediaService = await this.discoveryClient.resolveService(
+        'media-service',
+      );
       if (!mediaService) {
-        return { success: false, message: 'Dịch vụ media-service hiện không khả dụng' };
+        return {
+          success: false,
+          message: 'Dịch vụ media-service hiện không khả dụng',
+        };
       }
       const mediaUrl = `http://${mediaService.host}:${mediaService.port}/media/vocabulary/audio/generate`;
 
@@ -281,32 +315,46 @@ export class VocabularyServiceController {
       });
 
       if (!response.ok) {
-        return { success: false, message: `Media service failed: ${response.statusText}` };
+        return {
+          success: false,
+          message: `Media service failed: ${response.statusText}`,
+        };
       }
 
       const result: any = await response.json();
 
       if (lexical_item_id && result.success) {
         const updateData: any = {};
-        if (result.audio_url_us) updateData.us = normalizeToRelativePath(result.audio_url_us);
-        if (result.audio_url_uk) updateData.uk = normalizeToRelativePath(result.audio_url_uk);
-        if (result.audio_url_au) updateData.au = normalizeToRelativePath(result.audio_url_au);
+        if (result.audio_url_us)
+          updateData.us = normalizeToRelativePath(result.audio_url_us);
+        if (result.audio_url_uk)
+          updateData.uk = normalizeToRelativePath(result.audio_url_uk);
+        if (result.audio_url_au)
+          updateData.au = normalizeToRelativePath(result.audio_url_au);
         if (Object.keys(updateData).length > 0) {
-          await this.vocabularyService.updateLexicalItem(lexical_item_id, updateData);
+          await this.vocabularyService.updateLexicalItem(
+            lexical_item_id,
+            updateData,
+          );
         }
       }
 
       return result;
-    } catch (err: any) {
-      this.logger.error(`[autoGenerateAudio] Error: ${err.message}`);
-      return { success: false, message: err.message };
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Không tạo được âm thanh';
+      this.logger.error(`[autoGenerateAudio] Error: ${message}`);
+      return { success: false, message };
     }
   }
 
   // ==================== MEANINGS ====================
 
   @Post('lexical-items/:id/meanings')
-  async addMeaningToLexicalItem(@Param('id') id: string, @Body() dto: CreateMeaningDto) {
+  async addMeaningToLexicalItem(
+    @Param('id') id: string,
+    @Body() dto: CreateMeaningDto,
+  ) {
     return this.vocabularyService.addMeaningToLexicalItem(id, dto);
   }
 
@@ -326,14 +374,20 @@ export class VocabularyServiceController {
   }
 
   @Put('lexical-items/:id/meanings/reorder')
-  async reorderMeanings(@Param('id') id: string, @Body() dto: ReorderMeaningsDto) {
+  async reorderMeanings(
+    @Param('id') id: string,
+    @Body() dto: ReorderMeaningsDto,
+  ) {
     return this.vocabularyService.reorderMeanings(id, dto);
   }
 
   // ==================== EXAMPLES ====================
 
   @Post('meanings/:meaningId/examples')
-  async addExampleToMeaning(@Param('meaningId') meaningId: string, @Body() dto: CreateExampleDto) {
+  async addExampleToMeaning(
+    @Param('meaningId') meaningId: string,
+    @Body() dto: CreateExampleDto,
+  ) {
     return this.vocabularyService.addExampleToMeaning(meaningId, dto);
   }
 
@@ -350,14 +404,23 @@ export class VocabularyServiceController {
   // ==================== IPA SYMBOLS ====================
 
   @Get('admin/ipa-symbols')
-  listAdminIpa(@Query() query: IpaAdminQueryDto) { return this.ipaAdminService.listAdminSymbols(query); }
+  listAdminIpa(@Query() query: IpaAdminQueryDto) {
+    return this.ipaAdminService.listAdminSymbols(query);
+  }
 
   @Get('admin/ipa-symbols/:id')
-  getAdminIpa(@Param('id') id: string) { return this.ipaAdminService.getAdminSymbol(id); }
+  getAdminIpa(@Param('id') id: string) {
+    return this.ipaAdminService.getAdminSymbol(id);
+  }
 
   @Put('admin/ipa-symbols/:id')
-  async updateAdminIpa(@Param('id') id: string, @Body() dto: UpdateIpaSymbolDto) {
-    validatedInput(IpaRevisionDto, { expected_revision: dto.expected_revision });
+  async updateAdminIpa(
+    @Param('id') id: string,
+    @Body() dto: UpdateIpaSymbolDto,
+  ) {
+    validatedInput(IpaRevisionDto, {
+      expected_revision: dto.expected_revision,
+    });
     await this.ipaAdminService.updateIpaSymbol(id, dto);
     return this.ipaAdminService.getAdminSymbol(id);
   }
@@ -373,7 +436,10 @@ export class VocabularyServiceController {
   }
 
   @Put('ipa-symbols/:id')
-  async updateIpaSymbol(@Param('id') id: string, @Body() dto: UpdateIpaSymbolDto) {
+  async updateIpaSymbol(
+    @Param('id') id: string,
+    @Body() dto: UpdateIpaSymbolDto,
+  ) {
     return this.vocabularyService.updateIpaSymbol(id, dto);
   }
 
@@ -385,7 +451,9 @@ export class VocabularyServiceController {
     @Body('audio_type') audioType: 'symbol' | 'example' = 'symbol',
   ) {
     // Gọi media-service qua discovery
-    const mediaService = await this.discoveryClient.resolveService('media-service');
+    const mediaService = await this.discoveryClient.resolveService(
+      'media-service',
+    );
 
     if (!mediaService) {
       throw new Error('Media service không khả dụng');
@@ -414,10 +482,14 @@ export class VocabularyServiceController {
 
     const uploadResult = await uploadResponse.json();
 
-    const fieldToUpdate = audioType === 'symbol' ? 'audio_url' : 'example_audio_url';
-    const relativeStorageKey = uploadResult.storage_key || normalizeToRelativePath(uploadResult.url);
+    const fieldToUpdate =
+      audioType === 'symbol' ? 'audio_url' : 'example_audio_url';
+    const relativeStorageKey =
+      uploadResult.storage_key || normalizeToRelativePath(uploadResult.url);
 
-    await this.vocabularyService.updateIpaSymbol(id, { [fieldToUpdate]: relativeStorageKey } as UpdateIpaSymbolDto);
+    await this.vocabularyService.updateIpaSymbol(id, {
+      [fieldToUpdate]: relativeStorageKey,
+    } as UpdateIpaSymbolDto);
 
     return {
       success: true,
@@ -459,8 +531,17 @@ export class VocabularyServiceController {
   async createFlashcardDeck(
     @Body() dto: any,
     @Query('creatorId') creatorId?: string,
+    @Query('role') role?: string,
   ) {
-    return this.vocabularyService.createFlashcardDeck(dto, creatorId);
+    return this.vocabularyService.createFlashcardDeck(dto, creatorId, role);
+  }
+
+  @Get('admin/flashcards/decks')
+  async getAdminFlashcardDecks(
+    @Query('userId') userId?: string,
+    @Query('role') role?: string,
+  ) {
+    return this.vocabularyService.getAdminFlashcardDecks(userId, role);
   }
 
   @Get('flashcards/decks')
@@ -478,12 +559,21 @@ export class VocabularyServiceController {
     @Query('cefr_level') cefrLevel?: string,
     @Query('sort_by') sortBy?: 'rating' | 'popular' | 'newest',
   ) {
-    return this.vocabularyService.explorePublicDecks(search, topicId, cefrLevel, sortBy);
+    return this.vocabularyService.explorePublicDecks(
+      search,
+      topicId,
+      cefrLevel,
+      sortBy,
+    );
   }
 
   @Get('flashcards/decks/:id')
-  async getFlashcardDeckById(@Param('id') id: string) {
-    return this.vocabularyService.getFlashcardDeckById(id);
+  async getFlashcardDeckById(
+    @Param('id') id: string,
+    @Query('userId') userId?: string,
+    @Query('role') role?: string,
+  ) {
+    return this.vocabularyService.getFlashcardDeckById(id, userId, role);
   }
 
   @Put('flashcards/decks/:id')
@@ -491,26 +581,43 @@ export class VocabularyServiceController {
     @Param('id') id: string,
     @Body() dto: any,
     @Query('userId') userId?: string,
+    @Query('role') role?: string,
   ) {
-    return this.vocabularyService.updateFlashcardDeck(id, dto, userId);
+    return this.vocabularyService.updateFlashcardDeck(id, dto, userId, role);
   }
 
   @Get('flashcards/decks/:id/savers-count')
-  async getDeckSaversCount(@Param('id') id: string) {
-    return this.vocabularyService.getDeckSaversCount(id);
+  async getDeckSaversCount(
+    @Param('id') id: string,
+    @Query('userId') userId?: string,
+    @Query('role') role?: string,
+  ) {
+    return this.vocabularyService.getDeckSaversCount(id, userId, role);
   }
 
   @Post('flashcards/decks/:deckId/cards')
-  async addCardToDeck(@Param('deckId') deckId: string, @Body() dto: any) {
-    return this.vocabularyService.addCardToDeck(deckId, dto);
+  async addCardToDeck(
+    @Param('deckId') deckId: string,
+    @Body() dto: any,
+    @Query('userId') userId?: string,
+    @Query('role') role?: string,
+  ) {
+    return this.vocabularyService.addCardToDeck(deckId, dto, userId, role);
   }
 
   @Delete('flashcards/decks/:deckId/cards/:cardId')
   async removeCardFromDeck(
     @Param('deckId') deckId: string,
     @Param('cardId') cardId: string,
+    @Query('userId') userId?: string,
+    @Query('role') role?: string,
   ) {
-    return this.vocabularyService.removeCardFromDeck(deckId, cardId);
+    return this.vocabularyService.removeCardFromDeck(
+      deckId,
+      cardId,
+      userId,
+      role,
+    );
   }
 
   @Post('flashcards/decks/:deckId/rate/:userId')
@@ -518,26 +625,42 @@ export class VocabularyServiceController {
     @Param('deckId') deckId: string,
     @Param('userId') userId: string,
     @Body() dto: { rating: number; review?: string },
+    @Query('role') role?: string,
   ) {
-    return this.vocabularyService.rateFlashcardDeck(userId, deckId, dto.rating, dto.review);
+    return this.vocabularyService.rateFlashcardDeck(
+      userId,
+      deckId,
+      dto.rating,
+      dto.review,
+      role,
+    );
   }
 
   @Post('flashcards/decks/:deckId/fork/:userId')
-  async forkFlashcardDeck(@Param('deckId') deckId: string, @Param('userId') userId: string) {
-    return this.vocabularyService.forkFlashcardDeck(userId, deckId);
+  async forkFlashcardDeck(
+    @Param('deckId') deckId: string,
+    @Param('userId') userId: string,
+    @Query('role') role?: string,
+  ) {
+    return this.vocabularyService.forkFlashcardDeck(userId, deckId, role);
   }
 
   @Delete('flashcards/decks/:id')
   async deleteFlashcardDeck(
     @Param('id') id: string,
     @Query('userId') userId?: string,
+    @Query('role') role?: string,
   ) {
-    return this.vocabularyService.deleteFlashcardDeck(id, userId);
+    return this.vocabularyService.deleteFlashcardDeck(id, userId, role);
   }
 
   @Post('flashcards/decks/:deckId/enroll/:userId')
-  async enrollDeck(@Param('deckId') deckId: string, @Param('userId') userId: string) {
-    return this.vocabularyService.enrollDeck(userId, deckId);
+  async enrollDeck(
+    @Param('deckId') deckId: string,
+    @Param('userId') userId: string,
+    @Query('role') role?: string,
+  ) {
+    return this.vocabularyService.enrollDeck(userId, deckId, role);
   }
 
   @Delete('flashcards/decks/:deckId/enroll/:userId')
@@ -555,7 +678,13 @@ export class VocabularyServiceController {
 
   @Post('reviews/start/:userId')
   async startReviewSession(@Param('userId') userId: string, @Body() dto: any) {
-    return this.vocabularyService.startReviewSession(userId, dto);
+    return this.learningEngine.startSession(userId, {
+      source_type: dto.deck_id ? 'DECK' : 'DUE_SRS',
+      source_id: dto.deck_id,
+      session_mode: dto.session_mode || 'SMART_ADAPTIVE',
+      session_type: 'REVIEW',
+      session_key: dto.session_key,
+    });
   }
 
   @Post('reviews/:sessionId/submit/:userId')
@@ -568,7 +697,10 @@ export class VocabularyServiceController {
   }
 
   @Get('progress/my/:userId')
-  async getUserVocabProgress(@Param('userId') userId: string, @Query('status') status?: string) {
+  async getUserVocabProgress(
+    @Param('userId') userId: string,
+    @Query('status') status?: string,
+  ) {
     return this.vocabularyService.getUserVocabProgress(userId, status);
   }
 
@@ -578,7 +710,10 @@ export class VocabularyServiceController {
   }
 
   @Put('settings/:userId')
-  async updateLearningSettings(@Param('userId') userId: string, @Body() dto: any) {
+  async updateLearningSettings(
+    @Param('userId') userId: string,
+    @Body() dto: any,
+  ) {
     return this.vocabularyService.updateLearningSettings(userId, dto);
   }
 
@@ -601,7 +736,11 @@ export class VocabularyServiceController {
     if (!userId) {
       throw new Error('Unauthorized: user_id is required');
     }
-    return this.userVocabularyItemService.saveVocabulary(userId, dto.lexical_item_id, dto.meaning_index);
+    return this.userVocabularyItemService.saveVocabulary(
+      userId,
+      dto.lexical_item_id,
+      dto.meaning_index,
+    );
   }
 
   /**
@@ -617,7 +756,11 @@ export class VocabularyServiceController {
     if (!userId) {
       throw new Error('Unauthorized: user_id is required');
     }
-    return this.userVocabularyItemService.unsaveVocabulary(userId, lexicalItemId, meaningIndex);
+    return this.userVocabularyItemService.unsaveVocabulary(
+      userId,
+      lexicalItemId,
+      meaningIndex,
+    );
   }
 
   /**
@@ -629,15 +772,24 @@ export class VocabularyServiceController {
     @Query('user_id') userId: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('search') search?: string,
   ) {
     if (!userId) {
       // Return empty result for unauthenticated users
-      return { items: [], pagination: { page: 1, limit: 20, total: 0, total_pages: 0 } };
+      return {
+        items: [],
+        pagination: { page: 1, limit: 20, total: 0, total_pages: 0 },
+      };
     }
     // Parse string params to integers
     const parsedPage = page ? parseInt(page, 10) : 1;
     const parsedLimit = limit ? parseInt(limit, 10) : 20;
-    return this.userVocabularyItemService.getSavedVocabulary(userId, parsedPage, parsedLimit);
+    return this.userVocabularyItemService.getSavedVocabulary(
+      userId,
+      parsedPage,
+      parsedLimit,
+      search,
+    );
   }
 
   /**
@@ -654,7 +806,11 @@ export class VocabularyServiceController {
       return false;
     }
     const parsedIndex = meaningIndex ? parseInt(meaningIndex, 10) : 0;
-    return this.userVocabularyItemService.isVocabularySaved(userId, lexicalItemId, parsedIndex);
+    return this.userVocabularyItemService.isVocabularySaved(
+      userId,
+      lexicalItemId,
+      parsedIndex,
+    );
   }
 
   /**
@@ -669,7 +825,43 @@ export class VocabularyServiceController {
     if (!userId) {
       return [];
     }
-    return this.userVocabularyItemService.getSavedMeaningIndices(userId, lexicalItemId);
+    return this.userVocabularyItemService.getSavedMeaningIndices(
+      userId,
+      lexicalItemId,
+    );
+  }
+
+  @Post('flashcards/package/:userId')
+  async packageVocabulary(
+    @Param('userId') userId: string,
+    @Body() dto: any,
+    @Query('role') role?: string,
+  ) {
+    return this.vocabularyPackages.apply(userId, dto, role);
+  }
+  @Get('learning-sessions/user/:userId')
+  async listLearningSessions(
+    @Param('userId') userId: string,
+    @Query('page') page?: string,
+  ) {
+    return this.learningEngine.listSessions(userId, Number(page) || 1);
+  }
+  @Get('learning-sessions/:sessionId/state/:userId')
+  async readLearningSession(
+    @Param('userId') userId: string,
+    @Param('sessionId') id: string,
+    @Query('role') role?: string,
+  ) {
+    return this.learningEngine.getSession(userId, id, role);
+  }
+  @Put('learning-sessions/:sessionId/state/:userId')
+  async saveLearningSession(
+    @Param('userId') userId: string,
+    @Param('sessionId') id: string,
+    @Body() dto: any,
+    @Query('role') role?: string,
+  ) {
+    return this.learningEngine.saveSession(userId, id, dto, role);
   }
 
   // ==================== LEARNING SESSIONS (Adaptive Engine) ====================
@@ -678,8 +870,9 @@ export class VocabularyServiceController {
   async startLearningSession(
     @Param('userId') userId: string,
     @Body() dto: any,
+    @Query('role') role?: string,
   ) {
-    return this.learningEngine.startSession(userId, dto);
+    return this.learningEngine.startSession(userId, dto, role);
   }
 
   @Get('learning-sessions/:sessionId/next/:userId')
@@ -688,8 +881,15 @@ export class VocabularyServiceController {
     @Param('userId') userId: string,
     @Query('mode') mode?: string,
     @Query('vocabId') vocabId?: string,
+    @Query('role') role?: string,
   ) {
-    return this.learningEngine.getNextQuestion(userId, sessionId, mode, vocabId);
+    return this.learningEngine.getNextQuestion(
+      userId,
+      sessionId,
+      mode,
+      vocabId,
+      role,
+    );
   }
 
   @Post('learning-sessions/:sessionId/answers/:userId')
@@ -697,16 +897,18 @@ export class VocabularyServiceController {
     @Param('sessionId') sessionId: string,
     @Param('userId') userId: string,
     @Body() dto: any,
+    @Query('role') role?: string,
   ) {
-    return this.learningEngine.submitAnswer(userId, sessionId, dto);
+    return this.learningEngine.submitAnswer(userId, sessionId, dto, role);
   }
 
   @Post('learning-sessions/:sessionId/complete/:userId')
   async completeLearningSession(
     @Param('sessionId') sessionId: string,
     @Param('userId') userId: string,
+    @Query('role') role?: string,
   ) {
-    return this.learningEngine.completeSession(userId, sessionId);
+    return this.learningEngine.completeSession(userId, sessionId, role);
   }
 
   // ==================== WRONG WORDS COLLECTION ====================
@@ -717,10 +919,17 @@ export class VocabularyServiceController {
     @Query('status') status?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('search') search?: string,
   ) {
     const parsedPage = page ? parseInt(page, 10) : 1;
     const parsedLimit = limit ? parseInt(limit, 10) : 20;
-    return this.wrongWordService.getWrongWords(userId, status, parsedPage, parsedLimit);
+    return this.wrongWordService.getWrongWords(
+      userId,
+      status,
+      parsedPage,
+      parsedLimit,
+      search,
+    );
   }
 
   // ==================== DASHBOARD & LEARNING ANALYTICS ====================
@@ -738,8 +947,13 @@ export class VocabularyServiceController {
     @Query('cefrLevel') cefrLevel?: string,
     @Query('isFeatured') isFeatured?: string,
   ) {
-    const featured = isFeatured === 'true' ? true : isFeatured === 'false' ? false : undefined;
-    return this.grammarService.getAllGrammarPoints(grammarType, cefrLevel, featured);
+    const featured =
+      isFeatured === 'true' ? true : isFeatured === 'false' ? false : undefined;
+    return this.grammarService.getAllGrammarPoints(
+      grammarType,
+      cefrLevel,
+      featured,
+    );
   }
 
   @Get('grammar-points/:id')
@@ -756,7 +970,7 @@ export class VocabularyServiceController {
 
   @Get('admin/grammar-points/:id')
   async getAdminGrammarPointById(@Param('id') id: string) {
-    return this.grammarService.getGrammarPointById(id);
+    return this.grammarService.getAdminGrammarPointById(id);
   }
 
   @Post('admin/grammar-points')
@@ -777,7 +991,10 @@ export class VocabularyServiceController {
     @Param('id') id: string,
     @Body('is_published') is_published: boolean,
   ) {
-    return this.grammarService.togglePublishGrammarPoint(id, Boolean(is_published));
+    return this.grammarService.togglePublishGrammarPoint(
+      id,
+      Boolean(is_published),
+    );
   }
 
   @Delete('admin/grammar-points/:id')
@@ -818,7 +1035,7 @@ export class VocabularyServiceController {
 
   @Get('admin/toeic-tips/:id')
   async getAdminToeicTipById(@Param('id') id: string) {
-    return this.toeicTipService.getTipById(id);
+    return this.toeicTipService.getAdminTipById(id);
   }
 
   @Post('admin/toeic-tips')
@@ -839,7 +1056,10 @@ export class VocabularyServiceController {
     @Param('id') id: string,
     @Body('is_published') is_published: boolean,
   ) {
-    return this.toeicTipService.togglePublishToeicTip(id, Boolean(is_published));
+    return this.toeicTipService.togglePublishToeicTip(
+      id,
+      Boolean(is_published),
+    );
   }
 
   @Delete('admin/toeic-tips/:id')
