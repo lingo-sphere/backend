@@ -1,3 +1,6 @@
+import { VocabularyPackageService } from '@apps/vocabulary-service/src/services/vocabulary-package.service';
+import { ToeicTipService } from '@apps/vocabulary-service/src/services/toeic-tip.service';
+import { GrammarService } from '@apps/vocabulary-service/src/services/grammar.service';
 import 'reflect-metadata';
 import { HttpException, INestApplication, ValidationPipe } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -18,10 +21,10 @@ import { PracticeGatewayController } from '@apps/api-gateway/src/controllers/pra
 import { VocabularyGatewayController } from '@apps/api-gateway/src/controllers/vocabulary-gateway.controller';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { RolesGuard } from '@libs/common/src/guards/roles.guard';
-import { PronunciationExercise, PronunciationExerciseSchema, PronunciationExerciseModel } from './schemas/pronunciation-exercise.schema';
-import { IpaAdminService } from './services/ipa-admin.service';
-import { IpaAdminController } from './ipa-admin.controller';
-import { ContextService } from '../taxonomy/services/context.service';
+import { PronunciationExercise, PronunciationExerciseSchema, PronunciationExerciseModel } from '@apps/practice-service/src/modules/pronunciation/schemas/pronunciation-exercise.schema';
+import { IpaAdminService } from '@apps/practice-service/src/modules/pronunciation/services/ipa-admin.service';
+import { IpaAdminController } from '@apps/practice-service/src/modules/pronunciation/ipa-admin.controller';
+import { ContextService } from '@apps/practice-service/src/modules/taxonomy/services/context.service';
 import { mkdirSync } from 'fs';
 import { resolve } from 'path';
 
@@ -57,7 +60,7 @@ describe('IPA admin: gateway → validation → services → isolated MongoDB', 
       providers: [
         { provide: IpaService, useValue: symbolService }, { provide: IpaAdminService, useValue: exerciseService },
         { provide: VocabularyServiceService, useValue: { getAllIpaSymbols: (type?: string) => symbolService.getAllIpaSymbols(type), getIpaSymbolById: (id: string) => symbolService.getIpaSymbolById(id), updateIpaSymbol: (id: string, dto: never) => symbolService.updateIpaSymbol(id, dto) } },
-        ...[DiscoveryClientService, UserVocabularyItemService, LearningEngineService, UserWrongWordService, VocabularyDashboardService].map(provide => ({ provide, useValue: {} })),
+        ...[GrammarService, ToeicTipService, VocabularyPackageService, DiscoveryClientService, UserVocabularyItemService, LearningEngineService, UserWrongWordService, VocabularyDashboardService].map(provide => ({ provide, useValue: {} })),
       ],
     }).compile();
     internal = module.createNestApplication();
@@ -281,7 +284,7 @@ describe('IPA admin: gateway → validation → services → isolated MongoDB', 
       const { page } = test;
       await page.locator('tbody tr').filter({ hasText: 'seat' }).waitFor();
       await page.locator('[aria-label="Lọc trạng thái"]').click();
-      await page.locator('.ant-select-dropdown:visible').getByText('Tạm ẩn', { exact: true }).click();
+      await page.locator('button:visible').getByText('Tạm ẩn', { exact: true }).click();
       await page.keyboard.press('Escape');
       await page.waitForFunction(() => new URL(location.href).searchParams.get('filters')?.includes('INACTIVE'));
       await page.locator('tbody tr').filter({ hasText: 'seat' }).waitFor();
@@ -394,23 +397,21 @@ describe('IPA admin: gateway → validation → services → isolated MongoDB', 
         const drawer = page.locator('.ant-drawer');
         await drawer.getByLabel('Tiêu đề', { exact: true }).fill(`Published ${type}`);
         await drawer.getByLabel('Dạng bài', { exact: true }).click();
-        await page.locator('.ant-select-dropdown:visible').getByText(label, { exact: true }).click();
+        await page.locator('button:visible').getByText(label, { exact: true }).click();
         for (const [field, values] of [['target_words', ['sit']], ['target_phonemes', ['/ɪ/']], ['options', ['/ɪ/', '/iː/']]] as const) {
           for (const value of values) { await drawer.locator(`#${field}`).fill(value); await drawer.locator(`#${field}`).press('Enter'); }
         }
         await drawer.getByLabel('Phiên âm mục tiêu', { exact: true }).fill('/ɪ/');
         const answerSelect = drawer.getByLabel('Đáp án đúng', { exact: true });
         await answerSelect.click();
-        const listId = await answerSelect.getAttribute('aria-controls');
-        const popup = page.locator('.ant-select-dropdown').filter({ has: page.locator(`[id="${listId}"]`) });
-        await popup.locator('.ant-select-item-option-content').filter({ hasText: /^\/ɪ\/$/ }).click();
+        await page.locator('button:visible').getByText('/ɪ/', { exact: true }).click();
         await page.getByRole('button', { name: 'Lưu & xuất bản', exact: true }).click();
         await page.locator('.ant-drawer-content').waitFor({ state: 'hidden' });
         const row = page.locator('tbody tr').filter({ hasText: `Published ${type}` });
         await row.waitFor();
         expect((await exercises.findOne({ title: `Published ${type}` })).status).toBe('PUBLISHED');
         await row.getByRole('switch').click();
-        await row.getByText('Nháp', { exact: true }).waitFor();
+        await row.getByRole('switch').getByText('Ẩn', { exact: true }).waitFor();
         expect((await exercises.findOne({ title: `Published ${type}` })).status).toBe('DRAFT');
         expect(test.errors).toEqual([]);
       } finally { await test.browser.close(); }

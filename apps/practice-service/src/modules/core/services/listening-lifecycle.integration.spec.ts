@@ -670,7 +670,7 @@ describe('Listening lifecycle: real source models, grading, drafts, resume and t
     expect(await models[0].countDocuments({})).toBe(3);
     expect(await models[2].countDocuments({})).toBe(6);
   });
-  it('legacy Dictation segment submissions merge partial blanks instead of overwriting prior answers', async () => {
+  it('checking a Dictation segment locks its answers until final submission', async () => {
     const id = await seedDictation(),
       session = await dictation.createSession('learner', {
         exercise_id: String(id),
@@ -681,16 +681,16 @@ describe('Listening lifecycle: real source models, grading, drafts, resume and t
       segment_index: 2,
       answers: [{ blank_index: 0, answer: 'Hello' }],
     });
-    expect(
-      await dictation.submitSegmentAnswer('learner', session.attempt_id, {
+    await expect(
+      dictation.submitSegmentAnswer('learner', session.attempt_id, {
         segment_index: 2,
         answers: [{ blank_index: 1, answer: 'world' }],
       }),
-    ).toMatchObject({ correct_count: 2, segment_score: 100 });
+    ).rejects.toMatchObject({ status: 409 });
     expect(
       (await dictation.submitDictation('learner', session.attempt_id, {}))
         .score_percent,
-    ).toBe(100);
+    ).toBe(50);
   });
   it('hint/replay actions enforce selected segments and counters under concurrency', async () => {
     const id = await seedDictation(),
@@ -863,4 +863,76 @@ describe('Listening lifecycle: real source models, grading, drafts, resume and t
     expect((await dictation.getAllDictations({ context_id: root, difficulty_level: 'HARD' })).pagination.total).toBe(0);
   });
 
+
+  it('snapshots per-exercise settings and budgets across admin edits and session resume', async () => {
+    const item = await source(2, { settings: { allow_replay: true, replay_limit: 0, time_per_question: 30 } });
+    const session: any = await services[2].createSession('learner', { exercise_ids: [String(item._id)], limit: 1, random: false });
+    expect(session.total_time_seconds).toBe(30);
+    expect(session.questions[0].settings).toMatchObject({ allow_replay: true, replay_limit: 0 });
+    await sources[2].collection.updateOne({ _id: item._id }, { $set: { settings: { allow_replay: false, time_per_question: 99 }, audio_url: 'practice/listening/replaced.mp3' } });
+    const resumed: any = await services[2].getSession(session.session_id, 'learner');
+    expect(resumed.total_time_seconds).toBe(30);
+    expect(resumed.questions[0].audio_url).toBe('practice/listening/part2.mp3');
+    expect(resumed.questions[0].settings).toMatchObject({ allow_replay: true, replay_limit: 0 });
+    await progress.playback('part2', session.session_id, 'learner', { group_index: 0, action: 'start' });
+    await progress.playback('part2', session.session_id, 'learner', { group_index: 0, action: 'start' }); // pause/resume
+    await progress.playback('part2', session.session_id, 'learner', { group_index: 0, action: 'complete' });
+    await expect(progress.playback('part2', session.session_id, 'learner', { group_index: 0, action: 'start' })).rejects.toMatchObject({ status: 400 });
+    expect((await services[2].getSession(session.session_id, 'learner')).questions[0].has_listened).toBe(true);
+  });
+  it('preserves per-group elapsed time and blocks expired answer changes through drafts and final submit', async () => {
+    const session: any = await start(2);
+    await progress.save('part2', session.session_id, 'learner', { ...draft({ '0': 'B' }), group_elapsed: { 0: 10 } });
+    await expect(progress.save('part2', session.session_id, 'learner', { ...draft({ '0': 'A' }, 1), group_elapsed: { 0: 0 } })).rejects.toMatchObject({ status: 409 });
+    const saved = await progress.save('part2', session.session_id, 'learner', { ...draft({ '0': 'B' }, 1), group_elapsed: { 0: 0 } });
+    expect(saved.group_elapsed[0]).toBe(10);
+    await expect(services[2].submitSession('learner', { session_id: session.session_id, answers: { '0': 'A' } })).rejects.toMatchObject({ status: 409 });
+    expect((await services[2].submitSession('learner', { session_id: session.session_id, answers: { '0': 'B' } })).score_percent).toBe(100);
+  });
+  it('uses admin hint permissions, filters blank types, and snapshots Dictation configuration', async () => {
+    const id = await seedDictation();
+    await models[7].collection.updateOne({ _id: id }, { $set: { settings: { enable_hints: false, max_hints_per_segment: 0 }, 'difficulty_settings.easy.blank_types': ['PHRASE'] } });
+    await models[8].collection.updateMany({}, { $set: { 'blanks.0.blank_type': 'PHRASE', 'blanks.1.blank_type': 'WORD' } });
+    const session: any = await dictation.createSession('learner', { exercise_id: String(id), difficulty: DictationDifficulty.EASY, enable_hints: true });
+    expect(session.settings.enable_hints).toBe(false);
+    expect(session.segments[0].blanks.filter(blank => blank.is_hidden).map(blank => blank.blank_index)).toEqual([0]);
+    await expect(dictation.useHint('learner', session.attempt_id, { segment_index: 2, blank_index: 0 })).rejects.toMatchObject({ status: 400 });
+    await models[7].collection.updateOne({ _id: id }, { $set: { 'settings.enable_hints': true, 'difficulty_settings.easy.time_per_segment': 300, audio_url: 'practice/dictation/replaced.mp3' } });
+    const resumed: any = await dictation.getSession(session.session_id, 'learner');
+    expect(resumed.settings.enable_hints).toBe(false);
+    expect(resumed.audio_url).toBe('practice/dictation/audio.mp3');
+    expect(resumed.segments[0].time_limit_seconds).toBe(60);
+  });
+  it('shares the configured hint budget across every hidden blank in a Dictation segment', async () => {
+    const id = await seedDictation();
+    await models[7].collection.updateOne({ _id: id }, { $set: { settings: { enable_hints: true, max_hints_per_segment: 1 } } });
+    const session: any = await dictation.createSession('learner', { exercise_id: String(id), difficulty: DictationDifficulty.HARD, segment_indices: [2] });
+    await dictation.useHint('learner', session.attempt_id, { segment_index: 2, blank_index: 0 });
+    const resumed: any = await dictation.getSession(session.session_id, 'learner');
+    expect(resumed.segments[0].blanks.map(blank => blank.hints_available)).toEqual([0, 0]);
+    await expect(dictation.useHint('learner', session.attempt_id, { segment_index: 2, blank_index: 1 })).rejects.toMatchObject({ status: 400 });
+  });
+  it('returns immediate checked answers only when enabled and omits disabled post-submit transcript', async () => {
+    const id = await seedDictation();
+    await models[7].collection.updateOne({ _id: id }, { $set: { transcript: 'Hello world', settings: { show_answers_immediately: true, show_transcript_after: false } } });
+    const session: any = await dictation.createSession('learner', { exercise_id: String(id), difficulty: DictationDifficulty.HARD, segment_indices: [2] });
+    const checked: any = await dictation.submitSegmentAnswer('learner', session.attempt_id, { segment_index: 2, answers: [{ blank_index: 0, answer: 'Hello' }] });
+    expect(checked.answers[0].correct_answer).toBe('Hello');
+    const resumed: any = await dictation.getSession(session.session_id, 'learner');
+    expect(resumed.segments[0].checked_result.answers[0].correct_answer).toBe('Hello');
+    const result: any = await dictation.submitDictation('learner', session.attempt_id, { final_answers: [{ segment_index: 2, blank_index: 0, answer: 'wrong' }] });
+    expect(result.correct_count).toBe(1);
+    expect(result.full_transcript).toBeUndefined();
+    expect(result.segment_results[0].text).toBeUndefined();
+  });
+
+  it('shares replay allowances between legacy endpoints and the current player', async () => {
+    const session = await start(3);
+    await progress.playback('part3', session.session_id, 'learner', { group_index: 0, action: 'start' });
+    await progress.playback('part3', session.session_id, 'learner', { group_index: 0, action: 'complete' });
+    expect(await services[3].replayConversation({ session_id: session.session_id, conversation_index: 0 }, 'learner')).toMatchObject({ success: true, remaining_replays: 0 });
+    await progress.playback('part3', session.session_id, 'learner', { group_index: 0, action: 'complete' });
+    await expect(progress.playback('part3', session.session_id, 'learner', { group_index: 0, action: 'start' })).rejects.toMatchObject({ status: 400 });
+    expect(await services[3].replayConversation({ session_id: session.session_id, conversation_index: 0 }, 'learner')).toMatchObject({ success: false });
+  });
 });

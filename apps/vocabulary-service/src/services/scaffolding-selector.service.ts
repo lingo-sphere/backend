@@ -56,9 +56,7 @@ export class ScaffoldingSelectorService {
 
     // 2. Chế độ Thích ứng thông minh (SMART_ADAPTIVE):
     // Đối với học Bộ thẻ (DECK), nếu người dùng để mặc định thì ưu tiên Flashcard
-    if (sourceType === 'DECK') {
-      return 'FLASHCARD';
-    }
+
 
     // 2. SMART_ADAPTIVE Rules:
     // Trường hợp 1: Vừa làm sai nhiều lần (>= 2 lần) trong phiên -> Dựng giàn giáo (Scaffolding)

@@ -17,11 +17,14 @@ import { UserPracticeProfileService } from './user-practice-profile.service';
 import { UserSpeakingProfileService } from './user-speaking-profile.service';
 import { v4 as uuidv4 } from 'uuid';
 import { SpeakingAdminService } from './speaking-admin.service';
+import { speakingPolicy, applySpeakingRubric, assessedDialogueTurns } from './speaking-policy';
+import { SpeakingSessionDto, SpeakingTakeDto } from '../dto/speaking-session.dto';
 import { SaveSpeakingAdminDto } from '../dto/speaking-admin.dto';
 import { SrsService } from '../../srs/services/srs.service';
 
 @Injectable()
 export class SpeakingPracticeService {
+  private sessionIndex?: Promise<string>;
   private readonly logger = new Logger(SpeakingPracticeService.name);
 
   constructor(
@@ -39,6 +42,56 @@ export class SpeakingPracticeService {
     @InjectModel(SpeakingGradingRequest.name) private readonly gradingRequests: SpeakingGradingRequestModel,
   ) { }
 
+  private recordingSessions() { return this.gradingRequests.db.collection<any>('speaking_recording_sessions'); }
+
+  async startRecordingSession(userId: string, dto: SpeakingSessionDto) {
+    const exercise = await this.speakingModel.findOne({ _id: dto.exercise_id, status: 'PUBLISHED' }).lean();
+    if (!exercise) throw new NotFoundException('Không tìm thấy bài nói đã xuất bản');
+    const collection = this.recordingSessions();
+    this.sessionIndex ??= collection.createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 });
+    await this.sessionIndex;
+    const policy = speakingPolicy(exercise, dto.difficulty_chosen);
+    const turns = exercise.exercise_type === 'SHORT_DIALOGUE' ? exercise.dialogue_scenario?.turns.filter(t => t.speaker === 'USER').map(t => t.turn_number) || [] : [0];
+    const row = { _id: dto.recording_session_id, user_id: userId, exercise_id: dto.exercise_id, difficulty: dto.difficulty_chosen, policy, exercise_snapshot: exercise, counts: Object.fromEntries(turns.map(t => [`turn_${t}`, 0])), takes: [], created_at: new Date(), expires_at: new Date(Date.now() + 86400000) };
+    try { await collection.insertOne(row); } catch (error) { if (error.code !== 11000) throw error; }
+    const saved = await collection.findOne({ _id: dto.recording_session_id, user_id: userId, exercise_id: dto.exercise_id, difficulty: dto.difficulty_chosen, expires_at: { $gt: new Date() } });
+    if (!saved) throw new ConflictException('Phiên luyện không hợp lệ');
+    return { recording_session_id: saved._id, policy: saved.policy, counts: saved.counts };
+  }
+
+  async reserveRecordingTake(userId: string, id: string, dto: SpeakingTakeDto) {
+    const collection = this.recordingSessions();
+    const filter = { _id: id, user_id: userId, expires_at: { $gt: new Date() }, submitted_request_id: { $exists: false } };
+    const session = await collection.findOne(filter);
+    const key = `turn_${dto.turn_number}`;
+    if (!session || !(key in session.counts)) throw new BadRequestException('Phiên hoặc lượt thoại không hợp lệ');
+    const existing = session.takes.find(t => t.id === dto.recording_take_id);
+    if (existing) { if (existing.turn_number !== dto.turn_number) throw new ConflictException('Mã thu âm đã dùng'); return { recording_take_id: existing.id, count: session.counts[key] }; }
+    const result = await collection.updateOne({ ...filter, [`counts.${key}`]: { $lt: session.policy.max_record_attempts }, 'takes.id': { $ne: dto.recording_take_id } }, { $inc: { [`counts.${key}`]: 1 }, $push: { takes: { id: dto.recording_take_id, turn_number: dto.turn_number, at: new Date() } } } as any);
+    if (!result.modifiedCount) {
+      const retry = await collection.findOne(filter);
+      if (!retry?.takes.some(t => t.id === dto.recording_take_id && t.turn_number === dto.turn_number)) throw new BadRequestException('Đã hết số lần thu âm cho lượt này');
+    }
+    const saved = await collection.findOne(filter);
+    return { recording_take_id: dto.recording_take_id, count: saved?.counts[key] };
+  }
+
+  private async validateRecordingSession(userId: string, dto: SubmitSpeakingAttemptDto, requestId: string) {
+    if (!dto.recording_session_id) return null;
+    const collection = this.recordingSessions();
+    const session = await collection.findOne({ _id: dto.recording_session_id, user_id: userId, exercise_id: dto.exercise_id, difficulty: dto.difficulty_chosen, expires_at: { $gt: new Date() } });
+    if (!session) throw new BadRequestException('Phiên luyện đã hết hạn hoặc không thuộc bài này');
+    const turns = session.exercise_snapshot.exercise_type === 'SHORT_DIALOGUE' ? session.exercise_snapshot.dialogue_scenario.turns.filter(t => t.speaker === 'USER').map(t => t.turn_number) : [0];
+    for (const turn of turns) {
+      const input = turn === 0 ? dto : dto.dialogue_turns_results?.find(t => t.turn_number === turn);
+      if (!input || !session.takes.some(t => t.id === input.recording_take_id && t.turn_number === turn)) throw new BadRequestException('Lượt thu âm chưa được cấp phép');
+      if ((input.speaking_duration_seconds ?? dto.recording_duration_seconds ?? 0) > session.policy.response_time_seconds + 2) throw new BadRequestException('Bản thu vượt thời gian cho phép');
+    }
+    const locked = await collection.updateOne({ _id: session._id, $or: [{ submitted_request_id: { $exists: false } }, { submitted_request_id: requestId }] }, { $set: { submitted_request_id: requestId } });
+    if (!locked.matchedCount) throw new ConflictException('Phiên này đã nộp bài');
+    return session.exercise_snapshot;
+  }
+
   async createSpeakingExercise(dto: CreateSpeakingExerciseDto, creatorId?: string) {
     const { context_path: _path, creator_id: _creator, ...content } = dto;
     return this.speakingAdminService.save(null, { ...content, status: 'PUBLISHED' } as SaveSpeakingAdminDto, creatorId);
@@ -50,7 +103,12 @@ export class SpeakingPracticeService {
     if (contextId) filter.context_id = contextId;
     if (cefrLevel) filter.cefr_level = cefrLevel;
     if (difficultyLevel) filter.difficulty_level = difficultyLevel;
-    return this.speakingModel.find(filter).sort({ created_at: -1 }).exec();
+    const rows = await this.speakingModel.find(filter).sort({ created_at: -1 }).lean();
+    return Promise.all(rows.map(async row => {
+      const ids = row.target_phonetics_knowledge_ids || [];
+      const options = ids.length ? await this.speakingAdminService.targetOptions('phonetics', { ids: ids.join(',') }) : { items: [] };
+      return { ...row, target_phonetics_labels: options.items.filter(option => ids.includes(option.value) && !option.unavailable).map(option => option.label_en || option.label_vi) };
+    }));
   }
 
   @ValidateObjectId()
@@ -120,7 +178,7 @@ export class SpeakingPracticeService {
       const timestamp = Date.now();
       const folder = `users/${userId}/speaking/recordings/${exerciseId}`;
       const extension = mimeType.includes('wav') ? 'wav' : mimeType.includes('mpeg') ? 'mp3' : mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm';
-      const filename = `attempt_${attemptNumber}_${timestamp}.${extension}`;
+      const filename = `attempt_${attemptNumber}_${timestamp}_${uuidv4()}.${extension}`;
 
       const formData = new FormData();
       const blob = new Blob([new Uint8Array(audioBuffer)], { type: mimeType });
@@ -167,6 +225,7 @@ export class SpeakingPracticeService {
    * Pipeline Nộp bài & Đánh giá bài nói toàn diện
    */
   async submitSpeakingAttempt(userId: string, dto: SubmitSpeakingAttemptDto, fileBuffer?: Buffer) {
+    if (dto.dialogue_turns_results && (!Array.isArray(dto.dialogue_turns_results) || dto.dialogue_turns_results.some(turn => !turn || typeof turn !== 'object'))) throw new BadRequestException('Dữ liệu lượt thoại không hợp lệ');
     const requestId = dto.request_id || uuidv4();
     if (!/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) throw new BadRequestException('Mã nộp bài không hợp lệ');
     const filter = { user_id: userId, request_id: requestId };
@@ -175,7 +234,9 @@ export class SpeakingPracticeService {
     if (request && request.exercise_id !== dto.exercise_id) throw new ConflictException('Mã nộp bài đã dùng cho bài tập khác');
     if (request?.content_hash && request.content_hash !== contentHash) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
     if (!request) {
-      const exercise = await this.speakingModel.findOne({ _id: dto.exercise_id, status: 'PUBLISHED' }).lean();
+      const current = await this.speakingModel.findOne({ _id: dto.exercise_id, status: 'PUBLISHED' }).lean();
+      if (!dto.recording_session_id) throw new BadRequestException('Hãy bắt đầu phiên luyện trước khi thu âm');
+      const exercise = await this.validateRecordingSession(userId, dto, requestId) || current;
       if (!exercise) throw new NotFoundException('Không tìm thấy bài luyện nói đã xuất bản');
       const input = { ...dto, request_id: requestId, audio_data: fileBuffer ? fileBuffer.toString('base64') : dto.audio_data };
       if (JSON.stringify(input).length > 11 * 1024 * 1024) throw new BadRequestException('Bản ghi âm quá lớn. Vui lòng dùng audio tối đa 8MB.');
@@ -220,6 +281,11 @@ export class SpeakingPracticeService {
 
     const exercise = exerciseSnapshot || await this.speakingModel.findById(exercise_id);
     if (!exercise) throw new NotFoundException('Không tìm thấy bài luyện nói');
+    if (exercise.exercise_type === 'SHORT_DIALOGUE') {
+      const required = (exercise.dialogue_scenario?.turns || []).filter(turn => turn.speaker === 'USER').map(turn => turn.turn_number);
+      const submitted = dialogue_turns_results || [];
+      if (submitted.length !== required.length || new Set(submitted.map(turn => turn.turn_number)).size !== required.length || submitted.some(turn => !required.includes(turn.turn_number) || typeof turn.audio_data !== 'string' || Buffer.from(turn.audio_data.split(',').pop(), 'base64').length < 100)) throw new BadRequestException('Hãy nộp đúng một bản thu âm cho mỗi lượt của bạn');
+    }
 
     // 1. Giải mã Audio Buffer nếu có
     let audioBuffer: Buffer | null = fileBuffer || null;
@@ -270,6 +336,17 @@ export class SpeakingPracticeService {
     let uploadedStorageKey: string | undefined = undefined;
 
     // 3. Gọi AI Service để chấm điểm sâu 6 khía cạnh ngôn ngữ
+    const targets: Record<string, string[]> = {};
+    for (const [kind, field] of [['lexical', 'target_lexical_item_ids'], ['phonetics', 'target_phonetics_knowledge_ids'], ['grammar', 'target_grammar_knowledge_ids']]) {
+      const ids = exercise[field] || [];
+      if (ids.length) {
+        const options = await this.speakingAdminService.targetOptions(kind, { ids: ids.join(',') });
+        targets[kind] = options.items.filter(row => ids.includes(row.value) && !row.unavailable).map(row => row.label_en || row.label_vi).filter(Boolean);
+      }
+    }
+    const picture = exercise.exercise_type === 'DESCRIBE_PICTURE'
+      ? await this.discoveryClientService.callService<any>('media', `/media/files/${exercise.prompt_media_id}/assessment-image`, { timeout: 15000 }) : undefined;
+    if (exercise.exercise_type === 'DESCRIBE_PICTURE' && (!picture?.data || !picture?.mime_type)) throw new ServiceUnavailableException('Chưa tải được ảnh để chấm bài. Vui lòng thử lại.');
     let aiOutput: any = null;
     try {
       this.logger.log(`[SpeakingPractice] Initiating AI evaluation for exercise ${exercise_id}, user ${userId}`);
@@ -284,6 +361,11 @@ export class SpeakingPracticeService {
             source_id: dto.request_id || exercise_id,
             evaluation_type: 'SPEAKING',
             input_data: {
+              task_image: picture,
+              dialogue_scenario: exercise.dialogue_scenario,
+              target_phonetics: targets.phonetics || [],
+              target_grammar_names: targets.grammar || [],
+              rubric: exercise.rubric,
               task_prompt: [exercise.prompt_text_en || exercise.title, exercise.source_text ? `Reference text: ${exercise.source_text}` : ''].filter(Boolean).join('\n'),
               student_submission: finalTranscript || '[Bản ghi âm không có lời]',
               audio_transcription: finalTranscript,
@@ -295,7 +377,7 @@ export class SpeakingPracticeService {
               exercise_type: exercise.exercise_type,
               cefr_level: exercise.cefr_level || 'B1',
               difficulty_level: difficulty_chosen || exercise.difficulty_level || 'MEDIUM',
-              target_keywords: exercise.expected_keywords || [],
+              target_keywords: [...new Set([...(exercise.expected_keywords || []), ...(targets.lexical || [])])],
               target_grammar: exercise.expected_structure || [],
               expected_structure: exercise.expected_structure || [],
               context_id: exercise.context_id,
@@ -308,7 +390,7 @@ export class SpeakingPracticeService {
       );
       const evalDoc = aiResponse?.data || aiResponse;
       if (evalDoc?.status !== 'COMPLETED') throw new Error('AI did not complete');
-      aiOutput = validatedSpeakingResult(evalDoc.output_data, exercise.exercise_type);
+      aiOutput = applySpeakingRubric(validatedSpeakingResult(evalDoc.output_data, exercise.exercise_type), exercise);
     } catch (aiErr) {
       this.logger.warn('Speaking grading unavailable; no score recorded');
       throw new ServiceUnavailableException(SPEAKING_UNAVAILABLE_MESSAGE);
@@ -324,6 +406,19 @@ export class SpeakingPracticeService {
     const contentScore = crit.task_achievement;
     const naturalnessScore = crit.naturalness;
     const overallScore = aiOutput.overall_score;
+    const gradedTurns = assessedDialogueTurns(exercise.dialogue_scenario?.turns || [], dialogue_turns_results || [], aiOutput.turn_evaluations || []);
+    for (const turn of gradedTurns) {
+      const input = (dialogue_turns_results || []).find(row => row.turn_number === turn.turn_number);
+      if (!input?.audio_data) throw new BadRequestException('Thiếu bản thu âm của lượt hội thoại');
+      const base64 = input.audio_data.includes(',') ? input.audio_data.slice(input.audio_data.indexOf(',') + 1) : input.audio_data;
+      const buffer = Buffer.from(base64, 'base64');
+      if (buffer.length < 100) throw new BadRequestException('Bản thu âm hội thoại trống');
+      const mime = input.mime_type || input.audio_data.match(/^data:([^;]+);/)?.[1] || 'audio/webm';
+      if (!/^audio\/[\w.+;-]+$/.test(mime.replace(/;codecs=[\w.-]+$/, ''))) throw new BadRequestException('Định dạng ghi âm không hợp lệ');
+      const uploaded = await this.uploadUserRecordingToR2(userId, exercise._id.toString(), attemptNumber, buffer, mime);
+      Object.assign(turn, uploaded?.media_id ? { recording_media_id: uploaded.media_id, recording_storage_key: uploaded.storage_key } : { audio_url: `data:${mime};base64,${base64}` });
+    }
+    if (exercise.exercise_type === 'SHORT_DIALOGUE') aiOutput.turn_evaluations = gradedTurns.map(turn => ({ turn_number: turn.turn_number, user_transcript: turn.user_transcription, goal_accomplished: turn.goal_accomplished, pronunciation_score: turn.pronunciation_score, response_quality_score: turn.accuracy_score, fluency_score: turn.turn_fluency_score, feedback: turn.feedback, better_alternative: turn.better_alternative }));
 
     if (audioBuffer && audioBuffer.length > 100) {
       const uploadRes = await this.uploadUserRecordingToR2(
@@ -498,7 +593,7 @@ export class SpeakingPracticeService {
       exercise_type: exercise.exercise_type,
       context_id: exercise.context_id,
       difficulty_chosen: difficulty_chosen || exercise.difficulty_level || 'MEDIUM',
-      dialogue_turns_results: dialogue_turns_results || [],
+      dialogue_turns_results: gradedTurns,
       status: 'COMPLETED',
       completed_at: new Date(),
     });

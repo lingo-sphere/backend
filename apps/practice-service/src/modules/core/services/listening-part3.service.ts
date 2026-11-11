@@ -1,3 +1,4 @@
+import { listeningPolicy, listeningPolicyView, reserveListeningReplay } from './listening-policy';
 import { practiceMediaPayload, generatedPracticeKey } from '@libs/common/src/utils/practice-media.util';
 import { finishListeningPart, ownedPartSession } from './listening-part-submit';
 /**
@@ -346,7 +347,7 @@ export class ListeningPart3Service {
     const timeConfig =
       PART3_TIME_PRESETS[time_preset as Part3TimePreset] ||
       PART3_TIME_PRESETS.standard;
-    const totalTimeSeconds = dto.custom_time_seconds || timeConfig.seconds;
+    let totalTimeSeconds = dto.custom_time_seconds || timeConfig.seconds;
 
     // Build filter
     const filter: Record<string, any> = {
@@ -395,6 +396,9 @@ export class ListeningPart3Service {
 
     if (conversations.some(row => row.questions?.length !== 3 || [0,1,2].some(index => !row.questions.some(question => question.question_index === index)))) throw new BadRequestException('Bài phải có đủ ba câu hỏi');
 
+    const policy = listeningPolicy(conversations, 3, time_preset, dto.custom_time_seconds);
+    totalTimeSeconds = policy.total_seconds;
+
     // Create session
     const session = await this.sessionModel.create({
       user_id: userId,
@@ -413,6 +417,7 @@ export class ListeningPart3Service {
       started_at: new Date(),
       time_spent_seconds: totalTimeSeconds,
       metadata: {
+        listening_policy: policy,
         toeic_part: 3,
         total_time_seconds: totalTimeSeconds,
         exercise_type: 'SHORT_CONVERSATION',
@@ -452,7 +457,7 @@ export class ListeningPart3Service {
       }),
     );
 
-    return {
+    return listeningPolicyView({
       session_id: session._id.toString(),
       user_id: session.user_id,
       part_number: 3,
@@ -470,7 +475,7 @@ export class ListeningPart3Service {
         allow_replay: true,
         replay_limit: 1,
       },
-    };
+    }, policy);
   }
 
   /**
@@ -536,7 +541,7 @@ export class ListeningPart3Service {
       },
     ).filter(Boolean);
 
-    return {
+    return listeningPolicyView({
       session_id: session._id.toString(),
       user_id: session.user_id,
       part_number: 3,
@@ -554,7 +559,7 @@ export class ListeningPart3Service {
         allow_replay: true,
         replay_limit: 1,
       },
-    };
+    }, (session.metadata as any)?.listening_policy, (session.metadata as any)?.media_state);
   }
 
   /**
@@ -652,31 +657,14 @@ export class ListeningPart3Service {
       throw new NotFoundException('Không tìm thấy hội thoại');
     }
 
-    // Track replays in session metadata
-    const metadata = (session as any).metadata || {};
-    const replays = metadata.replays || {};
-    const currentReplays = replays[conversation_index.toString()] || 0;
-    const maxReplays = 1;
-
-    if (currentReplays >= maxReplays) {
-      return {
-        success: false,
-        audio_url: '',
-        remaining_replays: 0,
-        message: 'Đã hết lượt phát lại',
-      };
-    }
-
-    // Increment replay count
-    replays[conversation_index.toString()] = currentReplays + 1;
-    await this.sessionModel.findByIdAndUpdate(session_id, {
-      'metadata.replays': replays,
-    });
+    const config = (session as any).metadata?.listening_policy?.groups[conversation_index] || conversation.settings || {};
+    const remaining = await reserveListeningReplay(this.sessionModel, ownedPartSession(session_id, userId, 3), session, conversation_index, config);
+    if (remaining === null) return { success: false, audio_url: '', remaining_replays: 0, message: 'Đã hết lượt phát lại' };
 
     return {
       success: true,
-      audio_url: conversation.audio_url,
-      remaining_replays: maxReplays - currentReplays - 1,
+      audio_url: config.media?.audio_url || conversation.audio_url,
+      remaining_replays: remaining,
     };
   }
 

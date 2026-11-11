@@ -1,3 +1,4 @@
+import { escapeVocabularySearch, requireLearner } from './vocabulary-policy';
 /**
  * @file user-wrong-word.service.ts
  * @description Quản lý danh sách từ học viên làm sai (Wrong Words Collection với Eviction Strategy và Quota 100)
@@ -5,7 +6,11 @@
 
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { UserWrongWord, UserWrongWordModel, WrongWordStatus } from '../schemas/user-wrong-word.schema';
+import {
+  UserWrongWord,
+  UserWrongWordModel,
+  WrongWordStatus,
+} from '../schemas/user-wrong-word.schema';
 
 @Injectable()
 export class UserWrongWordService {
@@ -13,7 +18,8 @@ export class UserWrongWordService {
   private readonly DEFAULT_LIMIT = 100;
 
   constructor(
-    @InjectModel(UserWrongWord.name) private readonly wrongWordModel: UserWrongWordModel,
+    @InjectModel(UserWrongWord.name)
+    private readonly wrongWordModel: UserWrongWordModel,
   ) {}
 
   /**
@@ -62,7 +68,11 @@ export class UserWrongWordService {
         // Đã chạm ngưỡng 100 từ -> Tiến hành Eviction Strategy
         // Bước 1: Ưu tiên replace từ đã RECOVERED cũ nhất
         const recoveredCandidate = await this.wrongWordModel
-          .findOne({ user_id: userId, status: WrongWordStatus.RECOVERED, isDeleted: false })
+          .findOne({
+            user_id: userId,
+            status: WrongWordStatus.RECOVERED,
+            isDeleted: false,
+          })
           .sort({ last_wrong_at: 1 });
 
         if (recoveredCandidate) {
@@ -130,7 +140,10 @@ export class UserWrongWordService {
    * Ghi nhận học viên ôn tập đúng từ sai
    * Nếu đúng liên tiếp >= 2 lần -> Tự động chuyển status = RECOVERED
    */
-  async recordCorrectReview(userId: string, lexicalItemId: string): Promise<void> {
+  async recordCorrectReview(
+    userId: string,
+    lexicalItemId: string,
+  ): Promise<void> {
     try {
       const item = await this.wrongWordModel.findOne({
         user_id: userId,
@@ -153,7 +166,10 @@ export class UserWrongWordService {
         },
       );
     } catch (err: unknown) {
-      this.logger.warn(`Lỗi khi cập nhật correct review wrong word: ${(err as Error)?.message}`);
+      this.logger.warn(
+        `Lỗi khi cập nhật correct review wrong word: ${(err as Error)
+          ?.message}`,
+      );
     }
   }
 
@@ -163,34 +179,97 @@ export class UserWrongWordService {
   async getWrongWords(
     userId: string,
     status?: string,
-    page: number = 1,
-    limit: number = 20,
+    page = 1,
+    limit = 20,
+    search = '',
   ) {
-    const filter: Record<string, unknown> = { user_id: userId, isDeleted: false };
-    if (status) {
-      filter.status = status;
+    requireLearner(userId);
+    page = Number.isFinite(page) ? Math.max(1, Math.floor(page)) : 1;
+    limit = Number.isFinite(limit)
+      ? Math.max(1, Math.min(100, Math.floor(limit)))
+      : 20;
+    const base = { user_id: userId, isDeleted: { $ne: true } };
+    const pipeline: any[] = [
+      {
+        $match: {
+          ...base,
+          ...(status && ['ACTIVE', 'RECOVERED'].includes(status)
+            ? { status }
+            : {}),
+        },
+      },
+      {
+        $lookup: {
+          from: 'vocabularies',
+          let: { id: '$lexical_item_id' },
+          pipeline: [
+            {
+              $match: {
+                $expr: { $eq: [{ $toString: '$_id' }, '$$id'] },
+                isDeleted: { $ne: true },
+              },
+            },
+          ],
+          as: 'vocab',
+        },
+      },
+      {
+        $set: {
+          vocab: {
+            $ifNull: [{ $arrayElemAt: ['$vocab', 0] }, '$custom_snapshot'],
+          },
+        },
+      },
+      { $set: { meaning: { $arrayElemAt: ['$vocab.m', '$meaning_index'] } } },
+      {
+        $match: {
+          vocab: { $ne: null, $exists: true },
+          meaning: { $ne: null, $exists: true },
+        },
+      },
+    ];
+    if (search.trim()) {
+      const value = escapeVocabularySearch(search.trim().slice(0, 200));
+      pipeline.push({
+        $match: {
+          $or: [
+            { 'vocab.w': { $regex: value, $options: 'i' } },
+            { 'meaning.d': { $regex: value, $options: 'i' } },
+          ],
+        },
+      });
     }
-
-    const [total, items] = await Promise.all([
-      this.wrongWordModel.countDocuments(filter),
-      this.wrongWordModel
-        .find(filter)
-        .populate('lexical_item_id')
-        .sort({ status: 1, last_wrong_at: -1 })
-        .skip((page - 1) * limit)
-        .limit(limit)
-        .lean()
-        .exec(),
+    pipeline.push(
+      { $sort: { status: 1, last_wrong_at: -1, _id: -1 } },
+      {
+        $facet: {
+          items: [{ $skip: (page - 1) * limit }, { $limit: limit }],
+          count: [{ $count: 'total' }],
+        },
+      },
+    );
+    const [[result], quota] = await Promise.all([
+      this.wrongWordModel.aggregate(pipeline),
+      this.wrongWordModel.countDocuments(base),
     ]);
-
+    const total = result?.count?.[0]?.total || 0;
     return {
-      items,
+      items: (result?.items || []).map(({ vocab, meaning, ...item }: any) => ({
+        ...item,
+        lexical_item_id: String(vocab._id),
+        word: vocab.w,
+        meaning_vi: meaning.d || '',
+        ipa: vocab.p || '',
+        audio_url: vocab.us || vocab.uk || '',
+        part_of_speech: meaning.p || '',
+        cefr: vocab.l || '',
+      })),
       pagination: {
         page,
         limit,
         total,
         total_pages: Math.ceil(total / limit) || 1,
-        quota_used: total,
+        quota_used: quota,
         max_quota: this.DEFAULT_LIMIT,
       },
     };
@@ -199,9 +278,16 @@ export class UserWrongWordService {
   /**
    * Lấy danh sách ID từ vựng đang ở trạng thái ACTIVE để khởi tạo session ôn từ sai
    */
-  async getActiveWrongVocabIds(userId: string, limit: number = 20): Promise<string[]> {
+  async getActiveWrongVocabIds(
+    userId: string,
+    limit: number = 20,
+  ): Promise<string[]> {
     const records = await this.wrongWordModel
-      .find({ user_id: userId, status: WrongWordStatus.ACTIVE, isDeleted: false })
+      .find({
+        user_id: userId,
+        status: WrongWordStatus.ACTIVE,
+        isDeleted: false,
+      })
       .sort({ wrong_count: -1, last_wrong_at: -1 })
       .limit(limit)
       .select('lexical_item_id')

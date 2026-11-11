@@ -91,6 +91,19 @@ describe('Speaking Admin: real gateway, practice/media services, MongoDB; extern
     expect(await service.detail(id)).toMatchObject({ status: 'DRAFT', revision: 4, creator_id: 'admin-test' });
   });
   it.each(SPEAKING_ADMIN_TYPES)('%s: refuses incomplete publication', async type => { await http().post(base).send({ ...draft(type), status: 'PUBLISHED' }).expect(400); expect(await exercises.countDocuments({})).toBe(0); });
+  it('rejects unassessable READ_ALOUD rubric and resolves real legacy IPA aliases', async () => {
+    await http().post(base).send({ ...draft(), rubric: { pronunciation: 0, fluency: 0, vocabulary: 0, grammar: 100, coherence: 0, content: 0 } }).expect(400);
+    const id = new Types.ObjectId(); await connection.collection('phonetics_knowledge').insertOne({ _id: id, status: 'ACTIVE', ipa_symbol: '/i/', name_en: 'Short i' });
+    const options = await http().get(`${base}/target-options/phonetics?ids=${encodeURIComponent('/i/')}`).expect(200);
+    expect(options.body.items).toContainEqual(expect.objectContaining({ value: '/i/', label_en: 'Short i', unavailable: false }));
+  });
+  it('loads actual confirmed image bytes for assessment and rejects unavailable media', async () => {
+    const id = await image();
+    s3Spy.mockResolvedValueOnce({ ContentLength: 10, Body: (await import('stream')).Readable.from([Buffer.from('real-image')]) });
+    expect(await storage.assessmentImage(id)).toEqual({ mime_type: 'image/png', data: Buffer.from('real-image').toString('base64') });
+    await files.collection.updateOne({ _id: new Types.ObjectId(id) }, { $set: { status: 'TEMP' } });
+    await expect(storage.assessmentImage(id)).rejects.toThrow();
+  });
   it('TTS writes MP3 bytes to R2 and key-only confirmed metadata; cache does not synthesize twice', async () => {
     const first = await tts(); const second = await tts(' How can I help you? ');
     expect(first).toMatchObject({ cached: false, duration_seconds: 2.5 }); expect(second).toMatchObject({ media_id: first.media_id, cached: true });
@@ -273,7 +286,7 @@ describe('Speaking Admin: real gateway, practice/media services, MongoDB; extern
       const drawer = page.locator('.ant-drawer'); await drawer.getByLabel('Tiêu đề', { exact: true }).fill('Library targets draft');
       await drawer.getByRole('button', { name: 'Chọn từ thư viện', exact: true }).first().click();
       await page.locator('.ant-modal').getByText('picture.png', { exact: true }).waitFor(); await page.locator('.ant-modal').getByRole('button', { name: 'Chọn', exact: true }).click();
-      await drawer.getByLabel('Ngữ pháp mục tiêu', { exact: true }).click(); await page.locator('.ant-select-dropdown:visible').getByText('Hiện tại đơn', { exact: true }).click(); await page.keyboard.press('Escape');
+      await drawer.getByLabel('Ngữ pháp mục tiêu', { exact: true }).click(); await page.getByRole('button', { name: 'Hiện tại đơn', exact: true }).click(); await page.keyboard.press('Escape');
       await drawer.getByRole('button', { name: 'Lưu nháp', exact: true }).click(); await page.locator('.ant-drawer-body').waitFor({ state: 'hidden' });
       const saved = await exercises.collection.findOne({ title: 'Library targets draft' }); expect(saved.prompt_media_id).toBe(mediaId); expect(saved.target_grammar_knowledge_ids).toEqual([String(target)]);
       await page.reload(); await page.locator('tbody tr').filter({ hasText: 'Library targets draft' }).getByRole('button', { name: 'Sửa', exact: true }).click(); await drawer.getByText('Hiện tại đơn', { exact: true }).waitFor(); expect(test.errors).toEqual([]);
@@ -288,7 +301,7 @@ describe('Speaking Admin: real gateway, practice/media services, MongoDB; extern
     try {
       const { page } = test; await page.locator('tbody tr').filter({ hasText: 'Unavailable target draft' }).getByRole('button', { name: 'Sửa', exact: true }).click();
       const drawer = page.locator('.ant-drawer'); await drawer.getByText('Liên kết cũ không còn khả dụng', { exact: true }).waitFor();
-      const input = drawer.getByLabel('Ngữ pháp mục tiêu', { exact: true }); await input.click(); await input.press('Backspace'); await page.keyboard.press('Escape');
+      await drawer.getByRole('button', { name: 'Xóa Liên kết cũ không còn khả dụng', exact: true }).click();
       await drawer.getByRole('button', { name: 'Lưu nháp', exact: true }).click(); await page.locator('.ant-drawer-body').waitFor({ state: 'hidden' });
       expect((await service.detail(created._id)).target_grammar_knowledge_ids).toEqual([]); expect(test.errors).toEqual([]);
     } finally { await test.browser.close(); }
@@ -329,7 +342,7 @@ describe('Speaking Admin: real gateway, practice/media services, MongoDB; extern
   browserTest('browser: filters agree, reload retains filters, failed saves keep form, delete/restore retain data', async () => {
     await http().post(base).send(await published('READ_ALOUD')).expect(201); const test = await openBrowser(); try {
       const { page } = test; await page.locator('tbody tr').filter({ hasText: 'Test READ_ALOUD' }).waitFor();
-      await page.locator('[aria-label="Lọc trạng thái"]').click(); await page.locator('.ant-select-dropdown:visible').getByText('Đã xuất bản', { exact: true }).click(); await page.keyboard.press('Escape');
+      await page.locator('[aria-label="Lọc trạng thái"]').click(); await page.getByRole('button', { name: 'Đã xuất bản', exact: true }).click(); await page.keyboard.press('Escape');
       await page.getByRole('columnheader', { name: /Trạng thái/ }).locator('.ant-table-filter-trigger').click(); await page.locator('.ant-table-filter-dropdown:visible').getByText('Đã xuất bản', { exact: true }).waitFor(); await page.keyboard.press('Escape'); await page.reload(); await page.locator('tbody tr').filter({ hasText: 'Test READ_ALOUD' }).waitFor();
       await page.getByRole('button', { name: 'Đặt lại', exact: true }).click(); await page.locator('tbody tr').filter({ hasText: 'Test READ_ALOUD' }).getByRole('button', { name: 'Sửa', exact: true }).click();
       await page.locator('.ant-drawer').getByLabel('Tiêu đề', { exact: true }).fill('Unsaved edit'); test.failSaving(true); await page.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click(); await page.getByText('Lỗi lưu thử nghiệm', { exact: true }).waitFor(); expect(await page.locator('.ant-drawer').getByLabel('Tiêu đề', { exact: true }).inputValue()).toBe('Unsaved edit');

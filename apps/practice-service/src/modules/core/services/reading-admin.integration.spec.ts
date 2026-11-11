@@ -1,3 +1,5 @@
+import { ReadingSessionsService } from './reading-sessions.service';
+import { ReadingAIExplanationSchema } from '../schemas/reading-ai-explanation.schema';
 import { validationException } from '@libs/common/src/utils/validation-error.util';
 import 'reflect-metadata';
 import { HttpException, INestApplication, ValidationPipe } from '@nestjs/common';
@@ -31,7 +33,7 @@ jest.setTimeout(180000);
 describe('Reading Admin: real gateway, practice/media services, MongoDB; external upload fixture', () => {
   let mongo: MongoMemoryReplSet; let connection: Connection;
   let internal: INestApplication; let mediaApp: INestApplication; let gateway: INestApplication;
-  let exercises: ReadingPassageModel; let items: PracticeItemModel; let attempts: ReadingAttemptModel; let files: MediaFileModel; let service: ReadingAdminService; let storage: MediaStorageService;
+  let exercises: ReadingPassageModel; let items: PracticeItemModel; let attempts: ReadingAttemptModel; let files: MediaFileModel; let service: ReadingAdminService; let storage: MediaStorageService; let explanations: any;
   const root = new Types.ObjectId().toString(); const child = new Types.ObjectId().toString();
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jSxkAAAAASUVORK5CYII=', 'base64');
   const video = readFileSync(resolve(__dirname, '__fixtures__/reading-preview.mp4'));
@@ -51,12 +53,12 @@ describe('Reading Admin: real gateway, practice/media services, MongoDB; externa
     const questionKeys = ['_id', 'question_type', 'exercise_type', 'question_number', 'question_text_en', 'question_text_vi', 'instruction_en', 'instruction_vi', 'grammar_knowledge_id', 'vocabulary_ids', 'line_start', 'line_end', 'paragraph_index', 'question_data'];
     return { ...Object.fromEntries(passageKeys.filter(key => row[key] != null).map(key => [key, row[key]])), published_date: row.published_date ? new Date(row.published_date).toISOString() : '', expected_revision: row.revision || 0, questions: row.questions.map(q => Object.fromEntries(questionKeys.filter(key => q[key] != null).map(key => [key, key === '_id' ? String(q[key]) : q[key]]))) };
   };
-  const reader = () => { const value = Object.create(ReadingPracticeService.prototype); Object.assign(value, { passageModel: exercises, questionModel: items, attemptModel: attempts, adminService: service, outboxService: { createEvent: jest.fn() }, profileService: { updateReadingStats: jest.fn() }, contextService: { getContextById: async () => ({ _id: child, code: 'AIRPORT', name_en: 'Airport' }) }, logger: { warn: jest.fn() } }); return value as ReadingPracticeService; };
+  const reader = () => { const value = Object.create(ReadingPracticeService.prototype); value.sessionsService = new ReadingSessionsService(exercises, items, attempts, explanations, { createEvent: jest.fn() } as any, { updateReadingStats: jest.fn() } as any, undefined as any); Object.assign(value, { passageModel: exercises, questionModel: items, attemptModel: attempts, adminService: service, outboxService: { createEvent: jest.fn() }, profileService: { updateReadingStats: jest.fn() }, contextService: { getContextById: async () => ({ _id: child, code: 'AIRPORT', name_en: 'Airport' }) }, logger: { warn: jest.fn() } }); return value as ReadingPracticeService; };
 
   beforeAll(async () => {
     mongo = await MongoMemoryReplSet.create({ replSet: { count: 1, storageEngine: 'wiredTiger' } }); connection = await createConnection(mongo.getUri()).asPromise();
     exercises = connection.model(ReadingPassage.name, ReadingPassageSchema.clone()) as unknown as ReadingPassageModel;
-    files = connection.model(MediaFile.name, MediaFileSchema.clone()) as unknown as MediaFileModel; items = connection.model(PracticeItem.name, PracticeItemSchema.clone()) as unknown as PracticeItemModel; attempts = connection.model(ReadingAttempt.name, ReadingAttemptSchema.clone()) as unknown as ReadingAttemptModel; await Promise.all([exercises.init(), items.init(), attempts.init(), files.init()]);
+    files = connection.model(MediaFile.name, MediaFileSchema.clone()) as unknown as MediaFileModel; items = connection.model(PracticeItem.name, PracticeItemSchema.clone()) as unknown as PracticeItemModel; attempts = connection.model(ReadingAttempt.name, ReadingAttemptSchema.clone()) as unknown as ReadingAttemptModel; explanations = connection.model('ReadingAIExplanation', ReadingAIExplanationSchema); await Promise.all([exercises.init(), items.init(), attempts.init(), files.init(), explanations.init()]);
     const config = new ConfigService({ r2: { accountId: 'test', accessKeyId: 'test', secretAccessKey: 'test-secret', bucketName: 'test', publicUrl: 'https://r2.test' }, gatewayUrl: 'http://gateway.test' });
     storage = new MediaStorageService(files, { create: jest.fn() } as any, { create: jest.fn() } as any, { checkStorageQuota: jest.fn(), updateUserQuotaUsage: jest.fn() } as any, config);
     const mediaModule = await Test.createTestingModule({ controllers: [MediaServiceController], providers: [
@@ -161,14 +163,15 @@ describe('Reading Admin: real gateway, practice/media services, MongoDB; externa
     const created = await http().post(base).send(published()).expect(201); const id = created.body._id;
     const passage = await reader().getPassageById(id); expect(passage.questions[0].question_data.correct_answer).toBeUndefined(); expect(passage.questions[0].question_data.explanation).toBeUndefined(); expect(passage.questions[0].question_data.options.every(option => option.is_correct === undefined)).toBe(true);
     expect((await reader().getQuestionsByPassage(id))[0].question_data.correct_answer).toBeUndefined(); expect((await reader().getPassageForAttempt(id)).questions[0].question_data.correct_answer).toBe('A');
-    await http().delete(`${base}/${id}?revision=0`).expect(200); await expect(reader().getQuestionsByPassage(id)).rejects.toMatchObject({ status: 404 }); await expect(reader().submitAttempt('learner', { passage_id: id, answers: [] })).rejects.toMatchObject({ status: 404 });
+    await http().delete(`${base}/${id}?revision=0`).expect(200); await expect(reader().getQuestionsByPassage(id)).rejects.toMatchObject({ status: 404 }); await expect(reader().submitAttempt('learner', { passage_id: id, answers: [] })).rejects.toMatchObject({ status: 400 });
     const draftResult = await http().post(base).send(draft()).expect(201); await expect(reader().getPassageById(draftResult.body._id)).rejects.toMatchObject({ status: 404 });
   });
   it('real learner grading uses current stored answers, counts unanswered questions and rejects duplicate/foreign answers', async () => {
     const created = await http().post(base).send(published()).expect(201); const id = created.body._id; const qid = created.body.questions[0]._id;
-    const result = await reader().submitAttempt('learner', { passage_id: id, answers: [{ question_id: qid, user_answer: 'A', time_spent_seconds: 1 }] }); expect(result.score_percent).toBe(50); expect(result.context?.id).toBe(child);
-    const duplicate = { question_id: qid, user_answer: 'A', time_spent_seconds: 1 }; await expect(reader().submitAttempt('learner', { passage_id: id, answers: [duplicate, duplicate] })).rejects.toMatchObject({ status: 400 });
-    await expect(reader().submitAttempt('learner', { passage_id: id, answers: [{ ...duplicate, question_id: new Types.ObjectId().toString() }] })).rejects.toMatchObject({ status: 400 });
+    const value: any = reader(); const session = await value.sessionsService.start('learner', { passage_id: id, time_mode: 'STANDARD', session_key: 'admin-grade-session' });
+    const result = await value.submitAttempt('learner', { passage_id: id, session_id: session.session_id, answers: [{ question_id: qid, user_answer: 'A', time_spent_seconds: 1 }] }); expect(result.score_percent).toBe(50); expect(result.context?.id).toBe(child);
+    const duplicate = { question_id: qid, user_answer: 'A', time_spent_seconds: 1 }; await expect(value.submitAttempt('learner', { passage_id: id, session_id: session.session_id, answers: [duplicate, duplicate] })).rejects.toMatchObject({ status: 400 });
+    await expect(value.submitAttempt('learner', { passage_id: id, session_id: session.session_id, answers: [{ ...duplicate, question_id: new Types.ObjectId().toString() }] })).rejects.toMatchObject({ status: 400 });
     expect(await attempts.countDocuments({})).toBe(1);
   });
   it('legacy creates delegate to aggregate validation, produce drafts and append with stable IDs', async () => {
@@ -286,7 +289,7 @@ describe('Reading Admin: real gateway, practice/media services, MongoDB; externa
   });
   browserTest('browser: external/header filters agree, count filter persists, failed saves retain form, delete/restore work', async () => {
     await http().post(base).send(published()).expect(201); const test = await openBrowser(); try {
-      const { page } = test; await page.locator('tbody tr').filter({ hasText: 'Test PART_7' }).waitFor(); await page.locator('[aria-label="Lọc trạng thái"]').click(); await page.locator('.ant-select-dropdown:visible').getByText('Đã xuất bản', { exact: true }).click(); await page.keyboard.press('Escape');
+      const { page } = test; await page.locator('tbody tr').filter({ hasText: 'Test PART_7' }).waitFor(); await page.locator('[aria-label="Lọc trạng thái"]').click(); await page.getByRole('button', { name: 'Đã xuất bản', exact: true }).click(); await page.keyboard.press('Escape');
       await page.getByRole('columnheader', { name: /Trạng thái/ }).locator('.ant-table-filter-trigger').click(); await page.locator('.ant-table-filter-dropdown:visible').getByText('Đã xuất bản', { exact: true }).waitFor(); await page.keyboard.press('Escape');
       await page.getByRole('columnheader', { name: /Số câu/ }).locator('.ant-table-filter-trigger').click(); await page.locator('.ant-table-filter-dropdown:visible').getByLabel('Từ', { exact: true }).fill('2'); await page.locator('.ant-table-filter-dropdown:visible').getByLabel('Đến', { exact: true }).fill('2'); await page.locator('.ant-table-filter-dropdown:visible').filter({ has: page.getByLabel('Từ', { exact: true }) }).getByRole('button', { name: 'Áp dụng', exact: true }).click();
       await page.reload(); await page.locator('tbody tr').filter({ hasText: 'Test PART_7' }).waitFor(); expect(new URL(page.url()).searchParams.get('filters')).toContain('question_count'); await page.getByRole('button', { name: 'Đặt lại', exact: true }).click();
@@ -299,7 +302,8 @@ describe('Reading Admin: real gateway, practice/media services, MongoDB; externa
   for (const kind of ['IMAGE', 'VIDEO']) browserTest(`browser: ${kind} upload stores media ID/key; confirms with retry and fits narrow dark editor`, async () => {
     const test = await openBrowser(); try {
       const { page } = test; await page.setViewportSize({ width: 430, height: 900 }); await page.evaluate(() => localStorage.setItem('lingosphere-admin-theme', JSON.stringify('dark'))); await page.reload(); await page.getByRole('button', { name: 'Thêm bài đọc', exact: true }).click(); const drawer = page.locator('.ant-drawer'); await drawer.getByLabel('Tiêu đề', { exact: true }).fill(`Uploaded ${kind}`);
-      await drawer.getByText('Tóm tắt, nguồn và media (tùy chọn)', { exact: true }).click(); await drawer.getByLabel('Loại media', { exact: true }).click(); await page.locator('.ant-select-dropdown:visible').getByText(kind === 'IMAGE' ? 'Ảnh' : 'Video', { exact: true }).click(); await drawer.locator('input[type="file"]').setInputFiles({ name: kind === 'IMAGE' ? 'image.png' : 'video.mp4', mimeType: kind === 'IMAGE' ? 'image/png' : 'video/mp4', buffer: kind === 'IMAGE' ? png : video });
+      await drawer.getByText('Tóm tắt, nguồn và media (tùy chọn)', { exact: true }).click(); await drawer.getByLabel('Loại media', { exact: true }).click(); await page.getByRole('button', { name: kind === 'IMAGE' ? 'Ảnh' : 'Video', exact: true }).click(); await drawer.locator('input[type="file"]').setInputFiles({ name: kind === 'IMAGE' ? 'image.png' : 'video.mp4', mimeType: kind === 'IMAGE' ? 'image/png' : 'video/mp4', buffer: kind === 'IMAGE' ? png : video });
+      if (kind === 'VIDEO') await drawer.locator('video').evaluate(async (video: HTMLVideoElement) => { video.muted = true; await video.play(); });
       if (kind === 'IMAGE') await page.waitForFunction(() => Array.from(document.querySelectorAll('.ant-drawer img')).some(node => (node as HTMLImageElement).naturalWidth > 0)); else await page.waitForFunction(() => Array.from(document.querySelectorAll('.ant-drawer video')).some(node => (node as HTMLVideoElement).videoWidth > 0));
       expect((await page.locator('.ant-drawer-content-wrapper').boundingBox()).width).toBeLessThanOrEqual(430); expect(await page.locator('html').getAttribute('data-theme')).toBe('dark'); mkdirSync(resolve('.tmp/reading-tests'), { recursive: true }); await page.screenshot({ path: resolve(`.tmp/reading-tests/narrow-${kind.toLowerCase()}.png`), animations: 'disabled' });
       test.failConfirming(true); await drawer.getByRole('button', { name: 'Lưu nháp', exact: true }).click(); await drawer.getByText('Bài đã lưu; media upload chưa được xác nhận. Hãy thử lại để giữ tệp lâu dài.', { exact: true }).waitFor(); test.failConfirming(false); await drawer.getByRole('button', { name: 'Thử lại', exact: true }).click(); await page.locator('.ant-drawer-body').waitFor({ state: 'hidden' });

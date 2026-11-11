@@ -15,9 +15,17 @@ lerna-debug.log*
 # OS
 .DS_Store
 
+# Documentation
+/docs/
+docs/
+
 # Tests
 /coverage
 /.nyc_output
+/tests/
+tests/
+/test/
+test/
 
 # IDEs and editors
 /.idea
@@ -50,6 +58,7 @@ lerna-debug.log*
 scripts/*
 !scripts/patch-soft-delete.js
 !scripts/build-all.js
+!scripts/migrate-vocabulary-meaning-index.cjs
 
 # Runtime data
 pids

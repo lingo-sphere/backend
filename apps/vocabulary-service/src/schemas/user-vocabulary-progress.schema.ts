@@ -28,6 +28,10 @@ export enum VocabDueType {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class UserVocabularyProgress {
+  @Prop({ default: 0 }) total_quiz_attempts: number;
+  @Prop({ default: 0 }) total_quiz_correct: number;
+  @Prop({ default: 0 }) total_self_ratings: number;
+  @Prop({ type: Object }) custom_snapshot?: Record<string, any>;
   @Prop({ required: true, index: true })
   user_id: string;
 
@@ -109,6 +113,6 @@ export class UserVocabularyProgress {
 
 export const UserVocabularyProgressSchema = SchemaFactory.createForClass(UserVocabularyProgress);
 UserVocabularyProgressSchema.plugin(softDeletePlugin);
-UserVocabularyProgressSchema.index({ user_id: 1, lexical_item_id: 1 }, { unique: true });
+UserVocabularyProgressSchema.index({ user_id: 1, lexical_item_id: 1, meaning_index: 1 }, { unique: true });
 UserVocabularyProgressSchema.index({ user_id: 1, due_at: 1 });
 UserVocabularyProgressSchema.index({ user_id: 1, status: 1 });

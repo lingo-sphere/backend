@@ -227,6 +227,10 @@ ${task_prompt}
       audio_data,
       audio_mime_type = 'audio/webm',
       dialogue_turns_audio = [],
+      dialogue_scenario = null,
+      target_phonetics = [],
+      task_image,
+      rubric = {},
     } = input_data;
 
     const quota = await this.aiQuotaService.checkAndDeductQuota(
@@ -238,7 +242,9 @@ ${task_prompt}
     );
 
     const profile = speakingProfile(exercise_type, input_data.grading_standard || 'PRACTICAL');
-    const systemPrompt = `Bạn là Chuyên gia Khảo thí Tiếng Anh TOEIC Speaking & IELTS Phonics cấp cao của LingoSphere Academy.
+    const systemPrompt = `Bối cảnh chấm bổ sung: ${JSON.stringify({ dialogue_scenario, target_phonetics, rubric })}
+Với mỗi lượt USER, hãy trả user_transcript nghe từ audio, goal_accomplished (YES/PARTIAL/NO), fluency_score và better_alternative khi có bằng chứng. Không thay transcript bằng câu mẫu. Nếu không đủ bằng chứng, bỏ trường đó. Các mục tiêu là yêu cầu giao tiếp, không bắt buộc lặp nguyên văn câu mẫu.
+Bạn là Chuyên gia Khảo thí Tiếng Anh TOEIC Speaking & IELTS Phonics cấp cao của LingoSphere Academy.
 Nhiệm vụ của bạn là NGHE TRỰC TIẾP ÂM THANH THỰC TẾ của học viên (Acoustic Multimodal Waveforms), đối chiếu với đề bài, ngữ cảnh và các điểm ngữ pháp trọng tâm để chấm điểm toàn diện theo Thang Rubric 6 Tiêu Chí và trả về kết quả thuần JSON (không bọc markdown hoặc text ngoài JSON).
 
 QUY TẮC ĐÁNH GIÁ 6 TIÊU CHÍ (Thang điểm 0 - 100):
@@ -395,7 +401,7 @@ TIẾN TRÌNH HỘI THOẠI VÀ CÁC ĐOẠN GHI ÂM CỦA HỌC VIÊN DƯỚI �
           if (b64 && b64.length > 50) {
             parts.push({
               inlineData: {
-                mimeType: turn.mime_type || 'audio/webm',
+                mimeType: (turn.mime_type || 'audio/webm').split(';')[0],
                 data: b64,
               }
             });
@@ -434,7 +440,7 @@ ${audio_transcription ? `- Whisper STT sơ bộ: "${audio_transcription}"` : ''}
         },
         {
           inlineData: {
-            mimeType: audio_mime_type || 'audio/webm',
+            mimeType: (audio_mime_type || 'audio/webm').split(';')[0],
             data: b64,
           }
         },
@@ -442,6 +448,8 @@ ${audio_transcription ? `- Whisper STT sơ bộ: "${audio_transcription}"` : ''}
           text: `Hãy nghe kỹ đoạn âm thanh trên, đối chiếu với đề bài và trả về kết quả phân tích theo đúng cấu trúc JSON.`
         }
       ];
+
+      if (task_image?.data && /^image\/(jpeg|png|webp)$/.test(task_image.mime_type)) parts.push({ inlineData: { mimeType: task_image.mime_type, data: task_image.data } });
 
       completion = await this.aiEngineService.generateMultimodalCompletion(parts, systemPrompt, {
         temperature: 0.2,
@@ -572,7 +580,9 @@ Trả về định dạng JSON thuần túy theo cấu trúc:
   ]
 }`;
 
-    const userPrompt = `Hãy phân tích chi tiết các câu hỏi trắc nghiệm bị sai trong bài kiểm tra "${test_title}" (Loại: ${test_type}):\n${JSON.stringify(wrong_questions, null, 2)}`;
+    const userPrompt = `Hãy phân tích chi tiết các câu hỏi trắc nghiệm bị sai trong bài kiểm tra "${test_title}" (Loại: ${test_type}):\n${JSON.stringify(wrong_questions, null, 2)}
+Ngữ cảnh bài đọc (nếu có): ${JSON.stringify(dto.reading_context || {})}
+Nếu ngữ cảnh chưa đủ hoặc cần nội dung media chưa cung cấp, hãy nói rõ giới hạn, không tự bịa nội dung.`;
 
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
     return (

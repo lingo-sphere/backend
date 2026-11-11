@@ -1,3 +1,4 @@
+import { ClientSession } from 'mongoose';
 /**
  * @file user-skill-daily.service.ts
  * =============================================================================
@@ -73,7 +74,7 @@ export class UserSkillDailyService {
    * Create or update daily stats for a skill
    * Uses upsert to increment existing values or create new document
    */
-  async upsert(input: UpdateDailyStatsInput): Promise<void> {
+  async upsert(input: UpdateDailyStatsInput, session?: ClientSession): Promise<void> {
     const date = input.date || new Date().toISOString().split('T')[0];
     const today = new Date().toISOString().split('T')[0];
     const isToday = date === today;
@@ -119,12 +120,12 @@ export class UserSkillDailyService {
           date,
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, new: true, session },
     );
 
     // Recalculate averages if needed
     if (this.hasScoreMetrics(input)) {
-      await this.recalculateAverages(input.userId, input.skill, date);
+      await this.recalculateAverages(input.userId, input.skill, date, session);
     }
   }
 
@@ -153,8 +154,8 @@ export class UserSkillDailyService {
    * Recalculate weighted averages for a day's record
    * Called after upsert to update avg_* fields correctly
    */
-  async recalculateAverages(userId: string, skill: SkillType, date: string): Promise<void> {
-    const doc = await this.dailyModel.findOne({ user_id: userId, skill, date }).lean();
+  async recalculateAverages(userId: string, skill: SkillType, date: string, session?: ClientSession): Promise<void> {
+    const doc = await this.dailyModel.findOne({ user_id: userId, skill, date }).session(session || null).lean();
     if (!doc) return;
 
     const setFields: Record<string, any> = {};
@@ -172,7 +173,7 @@ export class UserSkillDailyService {
     }
 
     if (Object.keys(setFields).length > 0) {
-      await this.dailyModel.updateOne({ user_id: userId, skill, date }, { $set: setFields });
+      await this.dailyModel.updateOne({ user_id: userId, skill, date }, { $set: setFields }, { session });
     }
   }
 

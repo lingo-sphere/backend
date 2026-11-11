@@ -1,3 +1,4 @@
+import { ClientSession } from 'mongoose';
 /**
  * @file user-weakness.service.ts
  * =============================================================================
@@ -48,7 +49,7 @@ export class UserWeaknessService {
   /**
    * Track a weakness (create or update)
    */
-  async track(input: TrackWeaknessInput): Promise<void> {
+  async track(input: TrackWeaknessInput, session?: ClientSession): Promise<void> {
     const { userId, weaknessType, targetId, topicName, isCorrect, cefrLevel } = input;
 
     const existing = await this.weaknessModel.findOne({
@@ -56,7 +57,7 @@ export class UserWeaknessService {
       weakness_type: weaknessType,
       target_id: targetId,
       isDeleted: { $ne: true },
-    }).lean();
+    }).session(session || null).lean();
 
     if (existing) {
       // Update existing weakness
@@ -88,6 +89,7 @@ export class UserWeaknessService {
             ...(topicName ? { topic_name: topicName } : {}),
           },
         },
+        { session },
       );
     } else {
       // Create new weakness
@@ -107,7 +109,7 @@ export class UserWeaknessService {
         cefr_level: cefrLevel,
       };
 
-      await this.weaknessModel.create(newWeakness);
+      await this.weaknessModel.create([newWeakness], { session });
     }
   }
 

@@ -1,3 +1,4 @@
+import { assertListeningTime, listeningPolicy, listeningPolicyView } from './listening-policy';
 import { practiceMediaPayload, generatedPracticeKey } from '@libs/common/src/utils/practice-media.util';
 /**
  * @file listening-part1.service.ts
@@ -393,8 +394,8 @@ export class ListeningPart1Service {
     const timeConfig =
       PART1_TIME_PRESETS[time_preset as Part1TimePreset] ||
       PART1_TIME_PRESETS.standard;
-    const totalTimeSeconds = dto.custom_time_seconds || timeConfig.seconds;
-    const timePerQuestion = Math.ceil(totalTimeSeconds / limit);
+    let totalTimeSeconds = dto.custom_time_seconds || timeConfig.seconds;
+    let timePerQuestion = Math.ceil(totalTimeSeconds / limit);
 
     // Build filter
     const filter: Record<string, any> = {
@@ -462,6 +463,10 @@ export class ListeningPart1Service {
     // Limit
     exercises = exercises.slice(0, actualLimit);
 
+    const policy = listeningPolicy(exercises, 1, time_preset, dto.custom_time_seconds);
+    totalTimeSeconds = policy.total_seconds;
+    timePerQuestion = Math.ceil(totalTimeSeconds / exercises.length);
+
     // Create session
     const session = await this.sessionModel.create({
       user_id: userId,
@@ -480,6 +485,7 @@ export class ListeningPart1Service {
       started_at: new Date(),
       time_spent_seconds: totalTimeSeconds,
       metadata: {
+        listening_policy: policy,
         toeic_part: 1,
         exercise_type: 'PICTURE_DESCRIPTION',
         time_preset,
@@ -506,7 +512,7 @@ export class ListeningPart1Service {
       time_limit_seconds: timePerQuestion,
     }));
 
-    return {
+    return listeningPolicyView({
       session_id: session._id.toString(),
       user_id: session.user_id,
       part_number: 1,
@@ -524,7 +530,7 @@ export class ListeningPart1Service {
         allow_replay: true,
         replay_limit: 1,
       },
-    };
+    }, policy);
   }
 
   /**
@@ -591,7 +597,7 @@ export class ListeningPart1Service {
     const metadata = (session.metadata as any) || {};
     const timePreset = metadata.time_preset || 'standard';
 
-    return {
+    return listeningPolicyView({
       session_id: session._id.toString(),
       user_id: session.user_id,
       part_number: 1,
@@ -611,7 +617,7 @@ export class ListeningPart1Service {
         allow_replay: true,
         replay_limit: 1,
       },
-    };
+    }, (session.metadata as any)?.listening_policy, (session.metadata as any)?.media_state);
   }
 
   /**
@@ -726,8 +732,10 @@ export class ListeningPart1Service {
         if (dto.expected_draft_revision !== undefined && ((session.metadata as any)?.listening_draft?.revision || 0) !== dto.expected_draft_revision) throw new ConflictException('Tiến độ đã thay đổi trước khi nộp. Hãy tải bản đã lưu.');
         if (session.status !== 'IN_PROGRESS')
           throw new BadRequestException('Phiên đã kết thúc');
+        assertListeningTime(session, providedAnswers);
         const answers: Record<string, string> = {
           ...(session.answers || {}),
+          ...((session.metadata as any)?.listening_draft?.answers || {}),
           ...(providedAnswers || {}),
         };
         for (const [index, answer] of Object.entries(answers)) {

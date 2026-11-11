@@ -248,6 +248,16 @@ describe('Listening Admin: gateway, validation, real MongoDB transactions and UI
     expect(zero.body.items.every(row => row.total_blanks === 0)).toBe(true);
   });
 
+  it('reads and counts Dictation segments with both legacy string and ObjectId references', async () => {
+    const created = await http().post(base + '/dictation').send(payload('dictation')).expect(201);
+    await models[5].collection.updateMany({ dictation_id: new Types.ObjectId(created.body._id) }, { $set: { dictation_id: created.body._id } });
+    expect((await service.detail('dictation', created.body._id)).segments).toHaveLength(1);
+    const list = await http().get(base + '/dictation').expect(200);
+    expect(list.body.items[0].total_blanks).toBe(1);
+    const saved = await http().put(base + '/dictation/' + created.body._id).send({ ...payload('dictation'), segments: [{ ...payload('dictation').segments[0], _id: created.body.segments[0]._id }], expected_revision: 0 }).expect(200);
+    expect(saved.body.segments).toHaveLength(1);
+  });
+
   const browserTest = process.env.IPA_ADMIN_WEB_URL ? it : it.skip;
   const openBrowser = async (role = 'ADMIN') => {
     const { chromium } = require(process.env.IPA_PLAYWRIGHT_MODULE || 'playwright');
@@ -257,7 +267,14 @@ describe('Listening Admin: gateway, validation, real MongoDB transactions and UI
     const page = await context.newPage(); page.setDefaultTimeout(15000); const errors: string[] = []; page.on('pageerror', error => { errors.push(error.message); console.error('Listening UI runtime:', error.message); });
     let failSave = false; let failConfirm = false;
     await page.route('**/*', async route => {
-      const req = route.request(); if (!['xhr', 'fetch'].includes(req.resourceType())) return route.continue();
+      const req = route.request();
+      if (new URL(req.url()).pathname.includes('/media/stream/')) {
+        if (/\.(png|jpe?g|webp)$/.test(new URL(req.url()).pathname)) return route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64') });
+        const wav = Buffer.alloc(44 + 16000 * (new URL(req.url()).pathname.endsWith('/library.mp3') ? 90 : 10));
+        wav.write('RIFF', 0); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(wav.length - 44, 40);
+        return route.fulfill({ contentType: 'audio/wav', body: wav });
+      }
+      if (!['xhr', 'fetch'].includes(req.resourceType())) return route.continue();
       const url = new URL(req.url()); const path = url.pathname;
       const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
       if (path.includes(base)) {
@@ -286,7 +303,7 @@ describe('Listening Admin: gateway, validation, real MongoDB transactions and UI
       await page.locator('.ant-modal').getByText('library-listening.mp3', { exact: true }).waitFor(); await page.locator('.ant-modal').getByRole('button', { name: 'Chọn', exact: true }).click();
       await drawer.getByRole('button', { name: 'Lưu nháp', exact: true }).click(); await page.locator('.ant-drawer-body').waitFor({ state: 'hidden' });
       expect((await models[0].collection.findOne({ title: 'Library key draft' })).audio_url).toBe('practice/listening/library.mp3');
-      await page.reload(); await page.locator('tbody tr').filter({ hasText: 'Library key draft' }).getByRole('button', { name: 'Sửa', exact: true }).click(); await drawer.locator('audio[src*="practice/listening/library.mp3"]').waitFor(); expect(test.errors).toEqual([]);
+      await page.reload(); await page.locator('tbody tr').filter({ hasText: 'Library key draft' }).getByRole('button', { name: 'Sửa', exact: true }).click(); await drawer.locator('audio[src*="practice/listening/library.mp3"]').waitFor({ state: 'attached' }); expect(test.errors).toEqual([]);
     } finally { await test.browser.close(); }
   });
 
@@ -315,7 +332,7 @@ describe('Listening Admin: gateway, validation, real MongoDB transactions and UI
     try {
       const { page } = test;
       await page.locator('tbody tr').filter({ hasText: 'Test part1' }).waitFor();
-      await page.locator('[aria-label="Lọc trạng thái"]').click(); await page.locator('.ant-select-dropdown:visible').getByText('Đã xuất bản', { exact: true }).click(); await page.keyboard.press('Escape');
+      await page.locator('[aria-label="Lọc trạng thái"]').click(); await page.getByRole('button', { name: 'Đã xuất bản', exact: true }).click(); await page.keyboard.press('Escape');
       await page.getByRole('columnheader', { name: /Trạng thái/ }).locator('.ant-table-filter-trigger').click();
       await page.locator('.ant-table-filter-dropdown:visible').getByText('Đã xuất bản', { exact: true }).waitFor(); await page.keyboard.press('Escape');
       await page.reload(); await page.locator('tbody tr').filter({ hasText: 'Test part1' }).waitFor(); expect(page.url()).toContain('PUBLISHED');
@@ -325,7 +342,7 @@ describe('Listening Admin: gateway, validation, real MongoDB transactions and UI
       await page.locator('tbody tr').filter({ hasText: 'Test part1' }).getByRole('button', { name: 'Khôi phục', exact: true }).click(); await page.locator('.ant-popconfirm:visible').getByRole('button', { name: 'Khôi phục', exact: true }).click();
       await page.getByText('Đã khôi phục về nháp', { exact: true }).waitFor(); await page.getByText('Bài nghe', { exact: true }).click();
       await page.locator('tbody tr').filter({ hasText: 'Test part1' }).waitFor();
-      await page.locator('[aria-label="Lọc chủ đề"]').click(); await page.locator('.ant-select-dropdown:visible').getByText('Du lịch', { exact: true }).click(); await page.keyboard.press('Escape');
+      await page.locator('[aria-label="Lọc chủ đề"]').click(); await page.getByRole('button', { name: 'Du lịch (Tất cả)', exact: true }).click(); await page.keyboard.press('Escape');
       await page.getByRole('tab').nth(1).click(); await page.waitForFunction(value => new URL(location.href).searchParams.get('filters')?.includes(value), root);
       expect(test.errors).toEqual([]);
     } finally { await test.browser.close(); }
@@ -336,7 +353,7 @@ describe('Listening Admin: gateway, validation, real MongoDB transactions and UI
       const { page } = test; await page.getByRole('button', { name: 'Thêm bài nghe', exact: true }).click();
       await page.locator('.ant-drawer').getByLabel('Tiêu đề', { exact: true }).fill('Media draft');
       await page.locator('.ant-drawer input[type="file"]').first().setInputFiles({ name: 'a.wav', mimeType: 'audio/wav', buffer: Buffer.from('RIFFtest') });
-      await page.locator('audio[src*="practice/listening/browser.wav"]').waitFor();
+      await page.locator('audio[src*="practice/listening/browser.wav"]').waitFor({ state: 'attached' });
       test.failSaving(true); await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click(); await page.getByText('Lỗi lưu kiểm thử', { exact: true }).waitFor();
       expect(await page.locator('.ant-drawer').getByLabel('Tiêu đề', { exact: true }).inputValue()).toBe('Media draft');
       await page.locator('.ant-form-item-explain-error').getByText('Tiêu đề bị từ chối tại máy chủ', { exact: true }).waitFor();
@@ -385,7 +402,31 @@ describe('Listening Admin: gateway, validation, real MongoDB transactions and UI
       const detail = await service.detail(type, created.body._id); expect(detail.status).toBe('PUBLISHED');
       if (type === 'part1' || type === 'part2') expect(detail.options.map(option => option.key)).toEqual('ABCD'.slice(0, type === 'part2' ? 3 : 4).split(''));
       if (type === 'dictation') expect(detail.segments[0]._id.toString()).toBe(created.body.segments[0]._id);
-      await page.reload(); await page.locator('tbody tr').filter({ hasText: `Test ${type}` }).getByText('Đã xuất bản', { exact: true }).waitFor(); expect(test.errors).toEqual([]);
+      await page.reload(); await page.locator('tbody tr').filter({ hasText: `Test ${type}` }).getByRole('switch', {checked: true}).waitFor(); expect(test.errors).toEqual([]);
     } finally { await test.browser.close(); }
+  });
+  browserTest('browser AUDIT: view-only mode disables all editable dropdowns',async()=>{
+    await http().post(base+'/part1').send(payload('part1')).expect(201);
+    const test=await openBrowser();
+    try{
+      const row=test.page.locator('tbody tr').filter({hasText:'Test part1'});
+      await row.getByRole('button',{name:'Test part1',exact:true}).click();
+      const drawer=test.page.locator('.ant-drawer');
+      expect(await drawer.getByLabel('Tiêu đề',{exact:true}).isDisabled()).toBe(true);
+      expect(await drawer.getByLabel('Trạng thái',{exact:true}).isDisabled()).toBe(true);
+    }finally{await test.browser.close()}
+  });
+  browserTest('browser AUDIT: audio replacement refreshes detected duration',async()=>{
+    const created=await http().post(base+'/part1').send(payload('part1')).expect(201);
+    const test=await openBrowser();
+    try{
+      const page=test.page;await page.locator('tbody tr').filter({hasText:'Test part1'}).locator('td').last().locator('button').nth(1).click();
+      const drawer=page.locator('.ant-drawer');
+      await drawer.getByRole('button',{name:'Chọn từ thư viện',exact:true}).first().click();
+      await page.locator('.ant-modal').getByRole('button',{name:'Chọn',exact:true}).click();
+      const audio=drawer.locator('audio[src*="library.mp3"]');await audio.waitFor({state:'attached'});
+      await page.waitForFunction(() => Array.from(document.querySelectorAll('input')).some(input => input.id.endsWith('duration_seconds') && Number(input.value) === 90));
+      expect(Number(await drawer.getByLabel('Thời lượng audio (giây)',{exact:true}).inputValue())).toBe(90);
+    }finally{await test.browser.close()}
   });
 });

@@ -1,6 +1,7 @@
 import { grammarAnswer } from '@libs/common/src/utils/grammar-answer.util';
-import { Injectable, NotFoundException, BadRequestException, Logger, Inject, forwardRef } from '@nestjs/common';
-import { Types } from 'mongoose';
+import { Injectable, NotFoundException, BadRequestException, Logger, Inject, forwardRef, ConflictException, ForbiddenException, UnauthorizedException, ServiceUnavailableException } from '@nestjs/common';
+import { ClientSession, Types } from 'mongoose';
+import { randomUUID, randomInt } from 'crypto';
 import { InjectModel } from '@nestjs/mongoose';
 import { PracticeItem, PracticeItemModel, TargetVocabularyRef } from '../schemas/practice-item.schema';
 import { PracticeSession, PracticeSessionModel } from '../schemas/practice-session.schema';
@@ -12,7 +13,7 @@ import { UserWeaknessService } from './user-weakness.service';
 import { MistakeService } from '../../mistakes/services/mistake.service';
 import { SessionStatus } from '../../common/enums';
 import {
-  CreateGrammarSessionDto,
+  SaveGrammarDraftDto, CreateGrammarSessionDto,
   SubmitGrammarAnswerDto,
   SubmitGrammarSessionDto,
   GrammarTopicItemDto,
@@ -34,6 +35,7 @@ const CEFR_LEVEL_METADATA: Record<string, { display_name: string; meaning: strin
 
 @Injectable()
 export class GrammarPracticeService {
+  private sessionIndex?: Promise<string>;
   private readonly logger = new Logger(GrammarPracticeService.name);
 
   constructor(
@@ -49,8 +51,8 @@ export class GrammarPracticeService {
     private readonly outboxService: OutboxService,
   ) {}
 
-  private async activeTopicIds(): Promise<string[]> {
-    const rows = await this.grammarModel.find({}).lean().exec();
+  private async activeTopicIds(transaction?: ClientSession): Promise<string[]> {
+    const rows = await this.grammarModel.find({}).session(transaction || null).lean().exec();
     return rows.filter(row => {
       const seen = new Set<string>(); let current: any = row;
       while (current) {
@@ -61,473 +63,185 @@ export class GrammarPracticeService {
       return true;
     }).map(row => String(row._id));
   }
-  // Session question_ids retain access to archived/soft-deleted content for grading/history.
-  private sessionQuestion(id: string) { return this.practiceItemModel.collection.findOne({ _id: new Types.ObjectId(id), domain: { $in: ['GRAMMAR', 'VOCABULARY'] } }); }
-
-  /**
-   * Lấy danh sách 5 cấp độ ngữ pháp cùng tiến độ của người dùng
-   */
-  async getGrammarLevels(userId?: string): Promise<GrammarLevelSummaryDto[]> {
-    const levels = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
-    const activeIds = await this.activeTopicIds();
-
-    let userProfile: any = null;
-    if (userId) {
-      userProfile = await this.profileModel.findOne({ user_id: userId }).lean().exec();
-    }
-
-    const summaries: GrammarLevelSummaryDto[] = [];
-
-    for (const lvl of levels) {
-      const meta = CEFR_LEVEL_METADATA[lvl];
-      const totalTopics = await this.grammarModel.countDocuments({
-        cefr_level: lvl,
-        _id: { $in: activeIds }, status: 'ACTIVE',
-      });
-
-      const levelStats = userProfile?.grammar?.by_level?.[lvl] || { total: 0, correct: 0 };
-      const accuracyRate = levelStats.total > 0
-        ? Math.round((levelStats.correct / levelStats.total) * 100)
-        : 0;
-
-      // Lấy số topic mà user đã từng luyện tập ít nhất 1 lần
-      const userTopics = userProfile?.grammar?.by_topic || {};
-      let completedTopics = 0;
-
-      if (Object.keys(userTopics).length > 0) {
-        const topicsInLevel = await this.grammarModel.find({ cefr_level: lvl, status: 'ACTIVE', _id: { $in: activeIds } }, { _id: 1 }).lean();
-        const levelTopicIds = new Set(topicsInLevel.map((t: any) => t._id.toString()));
-        for (const topicId of Object.keys(userTopics)) {
-          if (levelTopicIds.has(topicId) && userTopics[topicId].total > 0) {
-            completedTopics++;
-          }
-        }
-      }
-
-      const completionRate = totalTopics > 0 ? Math.round((completedTopics / totalTopics) * 100) : 0;
-
-      // Logic mở khóa: Cấp độ A1 luôn mở khóa mặc định
-      // Các cấp độ sau: mở nếu level trước đó hoàn thành >= 80% chủ điểm VÀ >= 80% độ chính xác
-      let isUnlocked = lvl === 'A1';
-      if (lvl !== 'A1' && userProfile?.grammar?.level_progress?.[lvl]) {
-        isUnlocked = userProfile.grammar.level_progress[lvl].is_unlocked;
-      }
-
-      summaries.push({
-        level: lvl,
-        display_name: meta.display_name,
-        meaning: meta.meaning,
-        is_unlocked: isUnlocked,
-        total_topics: totalTopics,
-        completed_topics: completedTopics,
-        accuracy_rate: accuracyRate,
-        completion_rate: completionRate,
-      });
-    }
-
-    return summaries;
+  private authenticated(userId?: string): asserts userId is string { if (!userId) throw new UnauthorizedException('Hãy đăng nhập để luyện tập'); }
+  private id(value: string) { if (!/^[a-f\d]{24}$/i.test(value)) throw new BadRequestException('Mã phiên không hợp lệ'); return new Types.ObjectId(value); }
+  private async owned(userId: string, id: string, transaction?: ClientSession) {
+    this.authenticated(userId);
+    const row = await this.sessionModel.findOne({ _id: this.id(id), user_id: userId, domain: 'GRAMMAR' }).session(transaction || null).lean();
+    if (!row) throw new NotFoundException('Không tìm thấy phiên Grammar của bạn');
+    return row;
   }
-
-  /**
-   * Lấy danh sách chủ đề theo CEFR level
-   */
+  private async snapshot(row: any, transaction?: ClientSession) {
+    if (row.grammar_snapshot) return row.grammar_snapshot;
+    const questions = await this.practiceItemModel.collection.find({ _id: { $in: row.question_ids.map(id => this.id(id)) }, domain: { $in: ['GRAMMAR', 'VOCABULARY'] } }, { session: transaction }).toArray();
+    if (questions.length !== row.total_questions) throw new ConflictException('Phiên cũ thiếu nội dung gốc. Hãy mở phiên mới.');
+    const topic = row.grammar_knowledge_id ? await this.grammarModel.findById(row.grammar_knowledge_id).session(transaction || null).lean() : null;
+    return { topic_name_en: topic?.name_en || 'Grammar Practice', topic_name_vi: topic?.name_vi || topic?.name_en || 'Luyện ngữ pháp', questions: row.question_ids.map(id => questions.find(q => String(q._id) === id)) };
+  }
+  private viewQuestion(item: any, index: number) {
+    return { question_index: index, question_id: String(item._id), question_type: item.question_type, exercise_type: item.exercise_type, question_text_en: item.question_text_en, question_text_vi: item.question_text_vi, instruction_en: item.instruction_en, instruction_vi: item.instruction_vi, media_id: item.media_id, options: (item.question_data?.options || []).map(o => ({ key: o.key, text: o.text })), ordering_items: item.question_data?.ordering_items || [], target_vocabularies: item.target_vocabularies || [] };
+  }
+  private async response(row: any) {
+    const snapshot = await this.snapshot(row);
+    let result = row.grammar_result || null;
+    if (!result && row.status === SessionStatus.COMPLETED) {
+      const attempts = await this.attemptModel.find({ session_id: row._id, user_id: row.user_id, domain: 'GRAMMAR' }).sort({ created_at: -1, _id: -1 }).lean();
+      const details = snapshot.questions.flatMap((q, i) => {
+        const stored = attempts.find(a => String(a.question_id) === String(q._id));
+        return stored ? [{ question_index: i, question_id: String(q._id), question_text_en: q.question_text_en, user_answer: stored.user_answer, correct_answer: stored.correct_answer, is_correct: stored.is_correct, explanation: q.question_data?.explanation, explanation_vi: q.question_data?.explanation_vi, target_vocabularies: q.target_vocabularies || [] }] : [];
+      });
+      const skipped = details.filter(d => !d.user_answer).length;
+      result = { session_id: String(row._id), total_questions: row.total_questions, correct_count: row.correct_answers || 0, skipped_count: skipped, incorrect_count: Math.max(0, row.total_questions - (row.correct_answers || 0) - skipped), accuracy_rate: row.score_percent || 0, total_time_seconds: row.time_spent_seconds || 0, details };
+    }
+    return { session_id: String(row._id), grammar_knowledge_id: row.grammar_knowledge_id, topic_name_en: snapshot.topic_name_en, topic_name_vi: snapshot.topic_name_vi, cefr_level: row.cefr_level, total_questions: row.total_questions, status: row.status, revision: row.grammar_revision || 0, answers: row.answers || {}, checked: row.grammar_checked || {}, current_index: row.grammar_current_index || 0, time_spent_seconds: row.time_spent_seconds || 0, questions: snapshot.questions.map((q, index) => this.viewQuestion(q, index)), result };
+  }
+  private revision(row: any) { return row.grammar_revision === undefined ? { $or: [{ grammar_revision: { $exists: false } }, { grammar_revision: 0 }] } : { grammar_revision: row.grammar_revision }; }
+  private answerMap(snapshot: any, input: Record<string, string>, checked: Record<string, any> = {}) {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new BadRequestException('Danh sách đáp án không hợp lệ');
+    for (const [key, value] of Object.entries(input)) {
+      if (!/^(0|[1-9]\d*)$/.test(key) || Number(key) >= snapshot.questions.length || typeof value !== 'string' || value.length > 10000) throw new BadRequestException('Đáp án hoặc chỉ số không hợp lệ');
+      const q = snapshot.questions[Number(key)];
+      if (value && q.question_type === 'MULTIPLE_CHOICE' && !q.question_data?.options?.some(o => o.key === value)) throw new BadRequestException('Lựa chọn không thuộc câu hỏi');
+      if (checked[key] && value !== checked[key].user_answer) throw new ConflictException('Câu đã kiểm tra không thể đổi đáp án');
+    }
+    return Object.fromEntries(snapshot.questions.map((_q, i) => [String(i), input[String(i)] || '']));
+  }
+  async getGrammarLevels(userId?: string, transaction?: ClientSession): Promise<GrammarLevelSummaryDto[]> {
+    const activeIds = await this.activeTopicIds(transaction);
+    const queries: any[] = [
+      this.grammarModel.find({ _id: { $in: activeIds } }).session(transaction || null).lean(),
+      this.practiceItemModel.aggregate([{ $match: { domain: { $in: ['GRAMMAR', 'VOCABULARY'] }, status: 'PUBLISHED', isDeleted: { $ne: true }, question_type: { $in: ['MULTIPLE_CHOICE', 'FILL_BLANK', 'ORDERING'] }, grammar_knowledge_id: { $in: activeIds } } }, { $group: { _id: '$grammar_knowledge_id', total: { $sum: 1 } } }]).session(transaction || null),
+      userId ? this.profileModel.findOne({ user_id: userId }).session(transaction || null).lean() : null,
+    ];
+    const [topics, counts, profile] = transaction ? [await queries[0], await queries[1], await queries[2]] : await Promise.all(queries);
+    const countMap = new Map<string, number>(counts.map(c => [String(c._id), Number(c.total)]));
+    const stats = profile?.skills?.grammar;
+    let unlocked = true;
+    return Object.entries(CEFR_LEVEL_METADATA).map(([level, meta]) => {
+      const available = topics.filter(t => t.cefr_level === level && (countMap.get(String(t._id)) || 0) >= 6);
+      const completed = available.filter(t => (stats?.by_topic?.[String(t._id)]?.total || 0) >= 6).length;
+      const levelStats = stats?.by_level?.[level];
+      const accuracy = levelStats?.total ? Math.round(levelStats.correct / levelStats.total * 100) : 0;
+      const completion = available.length ? Math.round(completed / available.length * 100) : 0;
+      unlocked = unlocked || Boolean(stats?.unlocked_levels?.includes(level));
+      const row = { level, ...meta, is_unlocked: unlocked, total_topics: available.length, completed_topics: completed, accuracy_rate: accuracy, completion_rate: completion };
+      if (available.length) unlocked = unlocked && completed / available.length >= 0.8 && Boolean(levelStats?.total && levelStats.correct / levelStats.total >= 0.8);
+      return row;
+    });
+  }
   async getGrammarTopics(level?: string, userId?: string): Promise<GrammarTopicItemDto[]> {
-    const filter: any = { status: 'ACTIVE', _id: { $in: await this.activeTopicIds() } };
-    if (level) {
-      filter.cefr_level = level.toUpperCase();
+    if (level && !CEFR_LEVEL_METADATA[level.toUpperCase()]) throw new BadRequestException('Cấp độ không hợp lệ');
+    const [topics, profile, levels] = await Promise.all([
+      this.grammarModel.find({ status: 'ACTIVE', _id: { $in: await this.activeTopicIds() }, ...(level ? { cefr_level: level.toUpperCase() } : {}) }).sort({ level: 1, code: 1 }).lean(),
+      userId ? this.profileModel.findOne({ user_id: userId }).lean() : null,
+      this.getGrammarLevels(userId),
+    ]);
+    return Promise.all(topics.map(async t => {
+      const id = String(t._id), stat = profile?.skills?.grammar?.by_topic?.[id];
+      return { _id: id, code: t.code, name_en: t.name_en, name_vi: t.name_vi, category: t.category, cefr_level: t.cefr_level || 'A1', structure_pattern: t.structure_pattern, description_vi: t.description_vi, total_questions: await this.practiceItemModel.countDocuments({ domain: { $in: ['GRAMMAR', 'VOCABULARY'] }, grammar_knowledge_id: id, status: 'PUBLISHED', question_type: { $in: ['MULTIPLE_CHOICE', 'FILL_BLANK', 'ORDERING'] } }), user_attempts: stat?.total || 0, user_accuracy: stat?.total ? Math.round(stat.correct / stat.total * 100) : 0, is_completed: (stat?.total || 0) >= 6, is_unlocked: Boolean(levels.find(l => l.level === (t.cefr_level || 'A1'))?.is_unlocked) };
+    }));
+  }
+  async createSession(userId: string | undefined, dto: CreateGrammarSessionDto) {
+    this.authenticated(userId);
+    this.sessionIndex ??= this.sessionModel.collection.createIndex({ user_id: 1, grammar_session_key: 1 }, { unique: true, partialFilterExpression: { domain: 'GRAMMAR', grammar_session_key: { $type: 'string' } } });
+    await this.sessionIndex;
+    if (dto.session_key && !/^[a-zA-Z0-9_-]{8,100}$/.test(dto.session_key)) throw new BadRequestException('Khóa phiên không hợp lệ');
+    const sessionKey = dto.session_key || randomUUID();
+    const existing = await this.sessionModel.findOne({ user_id: userId, domain: 'GRAMMAR', grammar_session_key: sessionKey }).lean();
+    if (existing) { if (dto.grammar_knowledge_id && existing.grammar_knowledge_id !== dto.grammar_knowledge_id) throw new ConflictException('Khóa mở phiên đã dùng'); return this.response(existing); }
+    const count = dto.question_count ?? 10;
+    if (!Number.isInteger(count) || count < 4 || count > 30) throw new BadRequestException('Số câu phải từ 4 đến 30');
+    const activeIds = await this.activeTopicIds();
+    const topic = dto.grammar_knowledge_id ? await this.grammarModel.findById(this.id(dto.grammar_knowledge_id)).lean() : null;
+    if (dto.grammar_knowledge_id && (!topic || !activeIds.includes(String(topic._id)))) throw new BadRequestException('Chủ điểm không tồn tại hoặc không hoạt động');
+    const level = (topic?.cefr_level || dto.cefr_level || 'A1').toUpperCase();
+    if (!CEFR_LEVEL_METADATA[level]) throw new BadRequestException('Cấp độ không hợp lệ');
+    if (!(await this.getGrammarLevels(userId)).find(l => l.level === level)?.is_unlocked) throw new ForbiddenException('Cấp độ này chưa được mở khóa');
+    const candidates = await this.practiceItemModel.find({ domain: { $in: ['GRAMMAR', 'VOCABULARY'] }, grammar_knowledge_id: dto.grammar_knowledge_id || { $in: activeIds }, ...(topic ? {} : { cefr_level: level }), status: 'PUBLISHED', question_type: { $in: ['MULTIPLE_CHOICE', 'FILL_BLANK', 'ORDERING'] } }).lean();
+    if (candidates.length < 6) throw new BadRequestException('Chủ điểm cần ít nhất 6 câu hỏi đã xuất bản');
+    for (let i = candidates.length - 1; i > 0; i--) { const j = randomInt(i + 1); [candidates[i], candidates[j]] = [candidates[j], candidates[i]]; }
+    const selected = candidates.slice(0, count);
+    const snapshot = { topic_name_en: topic?.name_en || `${level} Grammar Practice`, topic_name_vi: topic?.name_vi || topic?.name_en || `Luyện ngữ pháp ${level}`, questions: selected };
+    try {
+      const row = await this.sessionModel.create({ user_id: userId, domain: 'GRAMMAR', practice_mode: 'CONTEXT', grammar_session_key: sessionKey, grammar_snapshot: snapshot, grammar_knowledge_id: dto.grammar_knowledge_id, cefr_level: level, question_ids: selected.map(q => String(q._id)), total_questions: selected.length, status: SessionStatus.IN_PROGRESS, started_at: new Date() });
+      return this.response(row.toObject());
+    } catch (error) { if (error.code !== 11000) throw error; const row = await this.sessionModel.findOne({ user_id: userId, domain: 'GRAMMAR', grammar_session_key: sessionKey }).lean(); if (row?.grammar_knowledge_id !== dto.grammar_knowledge_id) throw new ConflictException('Khóa mở phiên đã dùng'); return this.response(row); }
+  }
+  async getSession(userId: string, id: string) { return this.response(await this.owned(userId, id)); }
+  async saveDraft(userId: string, id: string, dto: SaveGrammarDraftDto) {
+    const row = await this.owned(userId, id), snapshot = await this.snapshot(row);
+    if (row.status !== SessionStatus.IN_PROGRESS) throw new ConflictException('Phiên đã hoàn tất');
+    if (!Number.isInteger(dto.expected_revision) || !Number.isInteger(dto.current_index) || dto.current_index < 0 || dto.current_index >= row.total_questions || !Number.isInteger(dto.time_spent_seconds) || dto.time_spent_seconds < 0 || dto.time_spent_seconds > 604800) throw new BadRequestException('Bản nháp không hợp lệ');
+    const answers = this.answerMap(snapshot, { ...row.answers, ...dto.answers }, row.grammar_checked);
+    const seconds = Math.max(row.time_spent_seconds || 0, Math.min(dto.time_spent_seconds, Math.max(0, Math.floor((Date.now() - new Date(row.started_at).getTime()) / 1000))));
+    if ((row.grammar_revision || 0) !== dto.expected_revision) {
+      if (JSON.stringify(answers) === JSON.stringify(this.answerMap(snapshot, row.answers || {})) && row.grammar_current_index === dto.current_index) return { revision: row.grammar_revision };
+      throw new ConflictException('Bản nháp đã thay đổi. Hãy tải lại phiên.');
     }
-
-    const topics = await this.grammarModel.find(filter).sort({ level: 1, code: 1 }).lean().exec();
-
-    let userProfile: any = null;
-    if (userId) {
-      userProfile = await this.profileModel.findOne({ user_id: userId }).lean().exec();
-    }
-
-    const result: GrammarTopicItemDto[] = [];
-
-    for (const t of topics) {
-      const topicId = (t as any)._id.toString();
-      const questionCount = await this.practiceItemModel.countDocuments({
-        domain: { $in: ['GRAMMAR', 'VOCABULARY'] },
-        grammar_knowledge_id: topicId, status: 'PUBLISHED', question_type: { $in: ['MULTIPLE_CHOICE', 'FILL_BLANK', 'ORDERING'] },
+    const saved = await this.sessionModel.updateOne({ _id: row._id, status: SessionStatus.IN_PROGRESS, ...this.revision(row) }, { $set: { answers, grammar_snapshot: snapshot, grammar_current_index: dto.current_index, time_spent_seconds: seconds }, $inc: { grammar_revision: 1 } });
+    if (!saved.modifiedCount) throw new ConflictException('Phiên đã thay đổi. Hãy tải lại.');
+    return { revision: dto.expected_revision + 1 };
+  }
+  async submitAnswer(userId: string | undefined, dto: SubmitGrammarAnswerDto) {
+    this.authenticated(userId);
+    const row = await this.owned(userId, dto.session_id);
+    if (row.status !== SessionStatus.IN_PROGRESS) throw new ConflictException('Phiên đã hoàn tất');
+    if (!Number.isInteger(dto.question_index) || dto.question_index < 0 || dto.question_index >= row.total_questions || typeof dto.answer !== 'string' || !dto.answer.trim()) throw new BadRequestException('Câu trả lời không hợp lệ');
+    const snapshot = await this.snapshot(row), key = String(dto.question_index), answer = dto.answer.trim();
+    this.answerMap(snapshot, { ...row.answers, [key]: answer }, row.grammar_checked);
+    if (row.grammar_checked?.[key]) return { ...row.grammar_checked[key], revision: row.grammar_revision || 0 };
+    const q = snapshot.questions[dto.question_index];
+    const feedback = { success: true, is_correct: this.checkIsCorrect(q, answer), user_answer: answer, correct_answer: this.extractCorrectAnswer(q), explanation: q.question_data?.explanation, explanation_vi: q.question_data?.explanation_vi || q.question_data?.explanation };
+    const saved = await this.sessionModel.updateOne({ _id: row._id, status: SessionStatus.IN_PROGRESS, ...this.revision(row) }, { $set: { [`answers.${key}`]: answer, [`grammar_checked.${key}`]: feedback, grammar_snapshot: snapshot }, $inc: { grammar_revision: 1 } });
+    if (!saved.modifiedCount) throw new ConflictException('Phiên đã thay đổi. Hãy tải lại trước khi kiểm tra.');
+    return { ...feedback, revision: (row.grammar_revision || 0) + 1 };
+  }
+  async submitSession(userId: string | undefined, dto: SubmitGrammarSessionDto): Promise<GrammarSessionResultDto> {
+    this.authenticated(userId);
+    const transaction = await this.sessionModel.db.startSession(); let result: any;
+    try {
+      await transaction.withTransaction(async () => {
+        const row = await this.owned(userId, dto.session_id, transaction);
+        if (row.status === SessionStatus.COMPLETED) {
+          if (!row.grammar_result) throw new ConflictException('Phiên cũ đã hoàn tất. Không thể nộp lại.');
+          result = row.grammar_result; return;
+        }
+        if (row.status !== SessionStatus.IN_PROGRESS) throw new ConflictException('Phiên không thể nộp');
+        const snapshot = await this.snapshot(row, transaction);
+        const answers = this.answerMap(snapshot, { ...row.answers, ...(dto.answers || {}) }, row.grammar_checked);
+        if (dto.skipped_indices?.some(i => !Number.isInteger(i) || i < 0 || i >= row.total_questions)) throw new BadRequestException('Chỉ số bỏ qua không hợp lệ');
+        const duration = dto.total_time_seconds ?? row.time_spent_seconds ?? 0;
+        if (!Number.isInteger(duration) || duration < 0 || duration > 604800) throw new BadRequestException('Thời gian không hợp lệ');
+        const seconds = Math.min(Math.max(duration, row.time_spent_seconds || 0), Math.max(0, Math.floor((Date.now() - new Date(row.started_at).getTime()) / 1000)), 604800);
+        const details = snapshot.questions.map((q, i) => ({ question_index: i, question_id: String(q._id), question_text_en: q.question_text_en, user_answer: answers[String(i)], correct_answer: this.extractCorrectAnswer(q), is_correct: Boolean(answers[String(i)] && this.checkIsCorrect(q, answers[String(i)])), explanation: q.question_data?.explanation, explanation_vi: q.question_data?.explanation_vi || q.question_data?.explanation, target_vocabularies: q.target_vocabularies || [] }));
+        const correct = details.filter(d => d.is_correct).length, skipped = details.filter(d => !d.user_answer).length;
+        for (const [i, detail] of details.entries()) {
+          const q = snapshot.questions[i], classification = { domain: 'GRAMMAR', question_type: q.question_type, exercise_type: q.exercise_type, cefr_level: q.cefr_level || row.cefr_level, grammar_knowledge_id: q.grammar_knowledge_id || row.grammar_knowledge_id, context_id: q.context_id };
+          const [attempt] = await this.attemptModel.create([{ user_id: userId, session_id: dto.session_id, question_id: detail.question_id, domain: 'GRAMMAR', user_answer: detail.user_answer, correct_answer: detail.correct_answer, is_correct: detail.is_correct, was_skipped: !detail.user_answer, question_index: i, time_spent_seconds: Math.floor(seconds / row.total_questions) + (i < seconds % row.total_questions ? 1 : 0), classification_snapshot: classification }], { session: transaction });
+          await this.profileService.updateGrammarAttempt(userId, attempt as any, transaction);
+          if (classification.grammar_knowledge_id) await this.weaknessService.track({ userId, weaknessType: 'grammar', targetId: classification.grammar_knowledge_id, topicName: snapshot.topic_name_vi, isCorrect: detail.is_correct, cefrLevel: classification.cefr_level }, transaction);
+          if (classification.context_id && classification.context_id !== 'general') await this.weaknessService.track({ userId, weaknessType: 'context', targetId: classification.context_id, isCorrect: detail.is_correct, cefrLevel: classification.cefr_level }, transaction);
+          if (!detail.is_correct) await this.mistakeService.createMistake({ user_id: userId, question_id: detail.question_id, source_type: 'PRACTICE_SESSION', source_id: dto.session_id, source_title: snapshot.topic_name_vi, question_text: q.question_text_en, question_text_vi: q.question_text_vi, options: q.question_data?.options || [], question_type: q.question_type, ordering_items: q.question_data?.ordering_items || [], question_data: q.question_data, user_answer: detail.user_answer || '(Bỏ qua)', correct_answer: detail.correct_answer, explanation: detail.explanation, explanation_vi: detail.explanation_vi, classification_snapshot: classification, topic_name_vi: snapshot.topic_name_vi }, transaction);
+        }
+        const opened = (await this.getGrammarLevels(userId, transaction)).filter(level => level.is_unlocked && (level.total_topics > 0 || level.level === 'A1')).map(level => level.level);
+        await this.profileModel.updateOne({ user_id: userId }, { $addToSet: { 'skills.grammar.unlocked_levels': { $each: opened } } }, { session: transaction });
+        result = JSON.parse(JSON.stringify({ session_id: dto.session_id, total_questions: row.total_questions, correct_count: correct, incorrect_count: row.total_questions - correct - skipped, skipped_count: skipped, accuracy_rate: Math.round(correct / row.total_questions * 100), total_time_seconds: seconds, details }));
+        await this.outboxService.createEvent('user_queue', 'GRAMMAR_COMPLETED', { event_id: `grammar:${dto.session_id}`, event: 'GRAMMAR_COMPLETED', user_id: userId, session_id: dto.session_id, domain: 'GRAMMAR', xp_earned: correct * 5, duration_seconds: seconds, accuracy_percent: result.accuracy_rate, correct_count: correct, total_questions: row.total_questions }, transaction);
+        const saved = await this.sessionModel.updateOne({ _id: row._id, status: SessionStatus.IN_PROGRESS }, { $set: { answers, grammar_snapshot: snapshot, grammar_result: result, answered_questions: row.total_questions - skipped, correct_answers: correct, score_percent: result.accuracy_rate, time_spent_seconds: seconds, status: SessionStatus.COMPLETED, completed_at: new Date() }, $inc: { grammar_revision: 1 } }, { session: transaction });
+        if (!saved.modifiedCount) throw new ConflictException('Phiên đã thay đổi');
       });
-
-      const userTopicStats = userProfile?.grammar?.by_topic?.[topicId];
-      const userAttempts = userTopicStats?.total || 0;
-      const userAccuracy = userAttempts > 0
-        ? Math.round((userTopicStats.correct / userAttempts) * 100)
-        : 0;
-
-      result.push({
-        _id: topicId,
-        code: t.code,
-        name_en: t.name_en,
-        name_vi: t.name_vi,
-        category: t.category,
-        cefr_level: t.cefr_level || level || 'A1',
-        structure_pattern: t.structure_pattern,
-        description_vi: t.description_vi,
-        total_questions: questionCount,
-        user_attempts: userAttempts,
-        user_accuracy: userAccuracy,
-        is_completed: userAttempts >= 6,
-        is_unlocked: true,
-      });
-    }
-
+    } catch (error) { if (error.code === 20 || /Transaction numbers|replica set/i.test(error.message || '')) throw new ServiceUnavailableException('Grammar cần MongoDB replica set để lưu kết quả an toàn'); throw error; }
+    finally { await transaction.endSession(); }
     return result;
   }
-
-  /**
-   * Tạo phiên làm bài tập ngữ pháp mới
-   */
-  async createSession(userId: string | undefined, dto: CreateGrammarSessionDto): Promise<GrammarSessionResponseDto> {
-    const { grammar_knowledge_id, cefr_level, question_count = 10 } = dto;
-
-    const activeIds = await this.activeTopicIds();
-    const query: any = { domain: { $in: ['GRAMMAR', 'VOCABULARY'] }, status: 'PUBLISHED', question_type: { $in: ['MULTIPLE_CHOICE', 'FILL_BLANK', 'ORDERING'] }, grammar_knowledge_id: { $in: activeIds } };
-
-    let topicNameEn = 'General Grammar Practice';
-    let topicNameVi = 'Luyện tập Ngữ pháp';
-    let sessionCefr = cefr_level || 'A1';
-
-    if (grammar_knowledge_id) {
-      if (!activeIds.includes(grammar_knowledge_id)) throw new BadRequestException('Chủ điểm ngữ pháp không tồn tại hoặc không hoạt động');
-      query.grammar_knowledge_id = grammar_knowledge_id;
-      const grammar = await this.grammarModel.findById(grammar_knowledge_id).lean().exec();
-      if (grammar) {
-        topicNameEn = grammar.name_en;
-        topicNameVi = grammar.name_vi || grammar.name_en;
-        sessionCefr = grammar.cefr_level || sessionCefr;
-      }
-    } else if (cefr_level) {
-      query.cefr_level = cefr_level.toUpperCase();
-      topicNameEn = `${cefr_level.toUpperCase()} Grammar Practice`;
-      topicNameVi = `Luyện ngữ pháp ${cefr_level.toUpperCase()}`;
-    }
-
-    const availableItems = await this.practiceItemModel.find(query).lean().exec();
-
-    // Ràng buộc tối thiểu 6 câu hỏi như quy tắc hệ thống
-    if (availableItems.length < 6) {
-      throw new BadRequestException(
-        `Chủ đề này chỉ có ${availableItems.length} câu hỏi, không đủ tối thiểu 6 câu để tạo phiên luyện tập. Vui lòng chọn chủ đề khác.`,
-      );
-    }
-
-    // Shuffle ngẫu nhiên và lấy số lượng câu hỏi
-    const shuffled = [...availableItems].sort(() => Math.random() - 0.5);
-    const selected = shuffled.slice(0, Math.min(question_count, availableItems.length));
-    const questionIds = selected.map((i: any) => i._id.toString());
-
-    const effectiveUserId = userId || '';
-
-    const session = await this.sessionModel.create({
-      user_id: effectiveUserId,
-      practice_mode: 'CONTEXT',
-      domain: 'GRAMMAR',
-      grammar_knowledge_id,
-      cefr_level: sessionCefr,
-      question_ids: questionIds,
-      total_questions: selected.length,
-      answered_questions: 0,
-      correct_answers: 0,
-      status: SessionStatus.IN_PROGRESS,
-      started_at: new Date(),
-    });
-
-    const questions = selected.map((item: any, index: number) => {
-      const qData = item.question_data || {};
-      const options = (qData.options || []).map((opt: any) => ({
-        key: opt.key,
-        text: opt.text,
-      }));
-
-      return {
-        question_index: index,
-        question_id: item._id.toString(),
-        question_type: item.question_type,
-        exercise_type: item.exercise_type,
-        question_text_en: item.question_text_en,
-        question_text_vi: item.question_text_vi,
-        instruction_en: item.instruction_en,
-        instruction_vi: item.instruction_vi,
-        options,
-        ordering_items: qData.ordering_items || [],
-        target_vocabularies: item.target_vocabularies || [],
-      };
-    });
-
-    return {
-      session_id: (session as any)._id.toString(),
-      grammar_knowledge_id,
-      topic_name_en: topicNameEn,
-      topic_name_vi: topicNameVi,
-      cefr_level: sessionCefr,
-      total_questions: questions.length,
-      questions,
-    };
+  async getGrammarSessions(userId?: string, limit = 10, page = 1) {
+    this.authenticated(userId);
+    const count = Math.min(50, Math.max(1, Math.floor(Number(limit) || 10))), current = Math.max(1, Math.floor(Number(page) || 1));
+    const filter = { user_id: userId, domain: 'GRAMMAR' };
+    const [total, rows] = await Promise.all([this.sessionModel.countDocuments(filter), this.sessionModel.find(filter).sort({ updated_at: -1, _id: -1 }).skip((current - 1) * count).limit(count).lean()]);
+    return { total, page: current, limit: count, items: rows.map(row => ({ session_id: String(row._id), grammar_knowledge_id: row.grammar_knowledge_id, topic_name_vi: row.grammar_snapshot?.topic_name_vi || 'Luyện ngữ pháp', cefr_level: row.cefr_level, total_questions: row.total_questions, answered_questions: Object.keys(row.grammar_checked || {}).length, score_percent: row.score_percent, status: row.status, completed_at: row.completed_at })) };
   }
 
-  /**
-   * Trả lời từng câu hỏi trong phiên (nếu tương tác trực tiếp)
-   */
-  async submitAnswer(userId: string | undefined, dto: SubmitGrammarAnswerDto) {
-    const { session_id, question_index, answer } = dto;
-    const session = await this.sessionModel.findById(session_id);
-    if (!session) {
-      throw new NotFoundException('Không tìm thấy phiên luyện tập');
-    }
-
-    const practiceItemId = session.question_ids?.[question_index];
-    if (!practiceItemId) {
-      throw new BadRequestException('Chỉ số câu hỏi không hợp lệ');
-    }
-
-    const practiceItem = await this.sessionQuestion(practiceItemId);
-    if (!practiceItem) {
-      throw new NotFoundException('Không tìm thấy câu hỏi');
-    }
-
-    const isCorrect = this.checkIsCorrect(practiceItem, answer);
-
-    const answers = (session as any).answers || {};
-    answers[question_index.toString()] = answer;
-
-    const newAnsweredCount = Object.keys(answers).length;
-    let newCorrectCount = 0;
-    for (let i = 0; i < session.total_questions; i++) {
-      const ans = answers[i.toString()];
-      const itemId = session.question_ids?.[i];
-      if (ans && itemId) {
-        const item = await this.sessionQuestion(itemId);
-        if (item && this.checkIsCorrect(item, ans)) {
-          newCorrectCount++;
-        }
-      }
-    }
-
-    await this.sessionModel.findByIdAndUpdate(session_id, {
-      answers,
-      answered_questions: newAnsweredCount,
-      correct_answers: newCorrectCount,
-    });
-
-    return {
-      success: true,
-      is_correct: isCorrect,
-    };
-  }
-
-  /**
-   * Nộp toàn bộ bài tập ngữ pháp, tính điểm, cập nhật hồ sơ & lưu lỗi sai
-   */
-  async submitSession(userId: string | undefined, dto: SubmitGrammarSessionDto): Promise<GrammarSessionResultDto> {
-    const { session_id, total_time_seconds = 0, skipped_indices = [] } = dto;
-
-    const session = await this.sessionModel.findById(session_id).lean().exec();
-    if (!session) {
-      throw new NotFoundException('Không tìm thấy phiên luyện tập');
-    }
-
-    const answers = {
-      ...((session as any).answers || {}),
-      ...(dto.answers || {}),
-    };
-
-    for (const idx of skipped_indices) {
-      if (!answers[idx.toString()]) {
-        answers[idx.toString()] = '__SKIPPED__';
-      }
-    }
-
-    let correctCount = 0;
-    let incorrectCount = 0;
-    let skippedCount = 0;
-    const details = [];
-
-    const effectiveUserId = userId || (session as any).user_id || '';
-
-    // Lấy thông tin topic name để gắn vào snapshot
-    let topicNameVi = 'Luyện tập Ngữ pháp';
-    if (session.grammar_knowledge_id) {
-      const grammar = await this.grammarModel.findById(session.grammar_knowledge_id).lean().exec();
-      if (grammar?.name_vi) topicNameVi = grammar.name_vi;
-      else if (grammar?.name_en) topicNameVi = grammar.name_en;
-    }
-
-    for (let i = 0; i < session.total_questions; i++) {
-      const answer = answers[i.toString()] || '__SKIPPED__';
-      const practiceItemId = session.question_ids?.[i];
-      if (!practiceItemId) continue;
-
-      const practiceItem = await this.sessionQuestion(practiceItemId);
-      if (!practiceItem) continue;
-
-      const qData = practiceItem.question_data || {};
-      const correctAnswer = this.extractCorrectAnswer(practiceItem);
-      const isSkipped = !answer || answer === '__SKIPPED__';
-      const isCorrect = !isSkipped && this.checkIsCorrect(practiceItem, answer);
-
-      if (isSkipped) {
-        skippedCount++;
-      } else if (isCorrect) {
-        correctCount++;
-      } else {
-        incorrectCount++;
-      }
-
-      details.push({
-        question_index: i,
-        question_id: practiceItemId,
-        user_answer: isSkipped ? '' : answer,
-        correct_answer: correctAnswer,
-        is_correct: isCorrect,
-        explanation: qData.explanation,
-        explanation_vi: qData.explanation_vi || qData.explanation,
-        target_vocabularies: practiceItem.target_vocabularies || [],
-      });
-
-      // Tạo PracticeAttempt
-      const timePerQuestion = session.total_questions > 0
-        ? Math.floor(total_time_seconds / session.total_questions)
-        : 0;
-
-      try {
-        const attempt = await this.attemptModel.create({
-          user_id: effectiveUserId,
-          session_id: session_id,
-          question_id: practiceItemId,
-          domain: 'GRAMMAR',
-          user_answer: isSkipped ? '' : answer,
-          correct_answer: correctAnswer,
-          is_correct: isCorrect,
-          was_skipped: isSkipped,
-          question_index: i,
-          time_spent_seconds: timePerQuestion,
-          classification_snapshot: {
-            domain: 'GRAMMAR',
-            exercise_type: practiceItem.exercise_type,
-            cefr_level: practiceItem.cefr_level || session.cefr_level,
-            grammar_knowledge_id: practiceItem.grammar_knowledge_id || session.grammar_knowledge_id,
-          },
-        });
-
-        // 1. Cập nhật UserPracticeProfile
-        if (effectiveUserId) {
-          await this.profileService.updateProfileFromAttempt(effectiveUserId, attempt as any, isCorrect);
-        }
-
-        // 2. Tự động theo dõi điểm yếu (UserWeakness) cho Grammar & Context
-        if (effectiveUserId) {
-          const grammarKnowledgeId = practiceItem.grammar_knowledge_id || session.grammar_knowledge_id;
-          if (grammarKnowledgeId) {
-            await this.weaknessService.track({
-              userId: effectiveUserId,
-              weaknessType: 'grammar',
-              targetId: grammarKnowledgeId.toString(),
-              topicName: topicNameVi,
-              isCorrect,
-              cefrLevel: practiceItem.cefr_level || session.cefr_level,
-            });
-          }
-
-          const contextId = practiceItem.context_id || session.context_id;
-          if (contextId && contextId !== 'general') {
-            await this.weaknessService.track({
-              userId: effectiveUserId,
-              weaknessType: 'context',
-              targetId: contextId.toString(),
-              isCorrect,
-              cefrLevel: practiceItem.cefr_level || session.cefr_level,
-            });
-          }
-        }
-
-        // 3. Tự động lưu lỗi sai vào Mistake Vault (khi trả lời sai)
-        if (!isCorrect && effectiveUserId) {
-          await this.mistakeService.createMistake({
-            user_id: effectiveUserId,
-            question_id: practiceItemId,
-            source_type: 'PRACTICE_SESSION',
-            source_id: session_id,
-            source_title: `Luyện tập ngữ pháp: ${topicNameVi}`,
-            question_text: practiceItem.question_text_en || 'Grammar Question',
-            question_text_vi: practiceItem.question_text_vi,
-            options: (qData.options || []).map((o: any) => ({ key: o.key, text: o.text || '' })),
-            question_type: practiceItem.question_type,
-            ordering_items: qData.ordering_items || [],
-            question_data: qData,
-            user_answer: isSkipped ? '(Bỏ qua)' : answer,
-            correct_answer: correctAnswer,
-            explanation: qData.explanation,
-            explanation_vi: qData.explanation_vi || qData.explanation,
-            classification_snapshot: {
-              domain: 'GRAMMAR',
-              question_type: practiceItem.question_type,
-              exercise_type: practiceItem.exercise_type,
-              grammar_knowledge_id: practiceItem.grammar_knowledge_id || session.grammar_knowledge_id,
-              cefr_level: practiceItem.cefr_level || session.cefr_level,
-            },
-            topic_name_vi: topicNameVi,
-          });
-        }
-      } catch (err) {
-        this.logger.error(`[GrammarSession] Lỗi ghi attempt / mistake câu ${i}:`, err);
-      }
-    }
-
-    const totalQuestions = session.total_questions;
-    const accuracyRate = totalQuestions > 0 ? Math.round((correctCount / totalQuestions) * 100) : 0;
-
-    // Cập nhật trạng thái session
-    await this.sessionModel.findByIdAndUpdate(session_id, {
-      answers,
-      answered_questions: totalQuestions - skippedCount,
-      correct_answers: correctCount,
-      score_percent: accuracyRate,
-      time_spent_seconds: total_time_seconds,
-      status: SessionStatus.COMPLETED,
-      completed_at: new Date(),
-    });
-
-    // Phát sự kiện outbox sang user_queue để gamification cập nhật streak & XP
-    if (effectiveUserId) {
-      try {
-        await this.outboxService.createEvent('user_queue', 'GRAMMAR_COMPLETED', {
-          event: 'GRAMMAR_COMPLETED',
-          user_id: effectiveUserId,
-          session_id,
-          domain: 'GRAMMAR',
-          grammar_knowledge_id: session.grammar_knowledge_id,
-          xp_earned: correctCount * 5,
-          duration_seconds: total_time_seconds || 0,
-          accuracy_percent: accuracyRate,
-          correct_count: correctCount,
-          total_questions: totalQuestions,
-          timestamp: new Date().toISOString(),
-        });
-      } catch (evtErr) {
-        this.logger.warn(`[GrammarSession] Không thể gửi event GRAMMAR_COMPLETED sang user_queue: ${evtErr}`);
-      }
-    }
-
-    return {
-      session_id,
-      total_questions: totalQuestions,
-      correct_count: correctCount,
-      incorrect_count: incorrectCount,
-      skipped_count: skippedCount,
-      accuracy_rate: accuracyRate,
-      total_time_seconds,
-      details,
-    };
-  }
-
-  /**
-   * Helper kiểm tra đáp án đúng theo QuestionType
-   */
   private checkIsCorrect(practiceItem: any, userAnswer: string): boolean {
     if (!userAnswer) return false;
     const qData = practiceItem.question_data || {};
@@ -573,90 +287,5 @@ export class GrammarPracticeService {
     return qData.correct_answer || (qData.alternative_answers || [])[0] || '';
   }
 
-  /**
-   * Lấy lịch sử các phiên làm bài ngữ pháp của người dùng
-   */
-  async getGrammarSessions(
-    userId?: string,
-    limit: number = 10,
-    page: number = 1,
-  ): Promise<{
-    total: number;
-    page: number;
-    limit: number;
-    items: Array<{
-      session_id: string;
-      practice_mode: string;
-      grammar_knowledge_id?: string;
-      topic_name_vi?: string;
-      topic_name_en?: string;
-      cefr_level?: string;
-      total_questions: number;
-      answered_questions: number;
-      correct_answers: number;
-      score_percent: number;
-      time_spent_seconds: number;
-      status: string;
-      started_at?: Date;
-      completed_at?: Date;
-    }>;
-  }> {
-    if (!userId) {
-      return { total: 0, page, limit, items: [] };
-    }
 
-    const skip = (Math.max(1, page) - 1) * limit;
-    const filter = {
-      user_id: userId,
-      domain: 'GRAMMAR',
-      isDeleted: { $ne: true },
-    };
-
-    const [total, sessions] = await Promise.all([
-      this.sessionModel.countDocuments(filter),
-      this.sessionModel
-        .find(filter)
-        .sort({ completed_at: -1, created_at: -1 })
-        .skip(skip)
-        .limit(limit)
-        .lean()
-        .exec(),
-    ]);
-
-    const topicIds = [
-      ...new Set(
-        sessions.map((s: any) => s.grammar_knowledge_id).filter(Boolean),
-      ),
-    ];
-
-    const grammars =
-      topicIds.length > 0
-        ? await this.grammarModel.find({ _id: { $in: topicIds } }).lean().exec()
-        : [];
-    const grammarMap = new Map<any, any>(grammars.map((g) => [g._id.toString(), g]));
-
-    const items = sessions.map((s: any) => {
-      const g = s.grammar_knowledge_id
-        ? grammarMap.get(s.grammar_knowledge_id.toString())
-        : null;
-      return {
-        session_id: s._id.toString(),
-        practice_mode: s.practice_mode,
-        grammar_knowledge_id: s.grammar_knowledge_id,
-        topic_name_vi: g?.name_vi || g?.name_en || 'Luyện tập Ngữ pháp',
-        topic_name_en: g?.name_en || 'Grammar Practice',
-        cefr_level: s.cefr_level || g?.cefr_level || 'A1',
-        total_questions: s.total_questions || 0,
-        answered_questions: s.answered_questions || 0,
-        correct_answers: s.correct_answers || 0,
-        score_percent: s.score_percent || 0,
-        time_spent_seconds: s.time_spent_seconds || 0,
-        status: s.status,
-        started_at: s.started_at,
-        completed_at: s.completed_at,
-      };
-    });
-
-    return { total, page, limit, items };
-  }
 }

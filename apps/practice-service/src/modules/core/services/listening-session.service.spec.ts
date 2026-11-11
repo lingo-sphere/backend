@@ -8,6 +8,8 @@ import { PracticeItem } from '../schemas/practice-item.schema';
 import { ListeningExercise } from '../schemas/listening-exercise.schema';
 import { ContextService } from '../../taxonomy/services/context.service';
 import { Types } from 'mongoose';
+import { PracticeContext } from '../../taxonomy/schemas/practice-context.schema';
+import { OutboxService } from '@libs/common/src';
 
 import { UserPracticeProfileService } from './user-practice-profile.service';
 import { MistakeService } from '../../mistakes/services/mistake.service';
@@ -116,6 +118,8 @@ describe('ListeningSessionService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ListeningSessionService,
+        { provide: getModelToken(PracticeContext.name), useValue: {} },
+        { provide: OutboxService, useValue: { createEvent: jest.fn() } },
         {
           provide: getModelToken(PracticeSession.name),
           useValue: sessionModelMock,

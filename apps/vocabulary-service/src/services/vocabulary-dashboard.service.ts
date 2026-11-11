@@ -1,3 +1,4 @@
+import { readVocabularyMap } from './vocabulary-reader';
 /**
  * @file vocabulary-dashboard.service.ts
  * @description Service tổng hợp dữ liệu phân tích học tập (Learning Analytics) cho Vocabulary Dashboard
@@ -5,34 +6,51 @@
 
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { UserVocabularyProgress, UserVocabularyProgressModel } from '../schemas/user-vocabulary-progress.schema';
-import { ReviewSession, ReviewSessionModel } from '../schemas/review-session.schema';
-import { UserWrongWord, UserWrongWordModel } from '../schemas/user-wrong-word.schema';
+import {
+  UserVocabularyProgress,
+  UserVocabularyProgressModel,
+} from '../schemas/user-vocabulary-progress.schema';
+import {
+  ReviewSession,
+  ReviewSessionModel,
+} from '../schemas/review-session.schema';
+import {
+  UserWrongWord,
+  UserWrongWordModel,
+} from '../schemas/user-wrong-word.schema';
 import { Vocabulary, VocabularyModel } from '../schemas/vocabulary.schema';
 import { ValidateObjectId } from '@libs/common/src';
 
 export interface DashboardOverviewResponse {
   summary: {
     total_words: number;
+    unique_words: number;
     mastered_count: number;
     learning_count: number;
     new_count: number;
     net_retained_words: number;
     due_today_count: number;
     overdue_count: number;
-    retention_rate_30d: number;
+    retention_rate_30d: number | null;
     net_mastered_growth_30d: number;
     active_weak_count: number;
     recovered_weak_count: number;
   };
   memory_strength: {
     deep_memory: { count: number; percentage: number }; // interval >= 30d
-    stable: { count: number; percentage: number };      // 7 <= interval < 30d
-    learning: { count: number; percentage: number };    // 1 <= interval < 7d
-    fragile: { count: number; percentage: number };     // interval < 1d or new
+    stable: { count: number; percentage: number }; // 7 <= interval < 30d
+    learning: { count: number; percentage: number }; // 1 <= interval < 7d
+    fragile: { count: number; percentage: number }; // interval < 1d or new
   };
-  cefr_breakdown: Record<string, { total: number; mastered: number; learning: number }>;
-  activity_30d: Array<{ date: string; reviews_count: number; accuracy: number }>;
+  cefr_breakdown: Record<
+    string,
+    { total: number; mastered: number; learning: number }
+  >;
+  activity_30d: Array<{
+    date: string;
+    reviews_count: number;
+    accuracy: number | null;
+  }>;
   top_weak_words: Array<{
     lexical_item_id: string;
     word: string;
@@ -62,7 +80,9 @@ export class VocabularyDashboardService {
   ) {}
 
   @ValidateObjectId()
-  async getDashboardOverview(userId: string): Promise<DashboardOverviewResponse> {
+  async getDashboardOverview(
+    userId: string,
+  ): Promise<DashboardOverviewResponse> {
     const now = new Date();
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -70,10 +90,16 @@ export class VocabularyDashboardService {
     // 1. Lấy toàn bộ progress của user kèm populate từ vựng gốc
     const progressItems = await this.progressModel
       .find({ user_id: userId, isDeleted: { $ne: true } })
-      .populate('lexical_item_id')
       .lean()
       .exec();
 
+    const progressWords = await readVocabularyMap(
+      this.progressModel.db,
+      progressItems.map((item) => String(item.lexical_item_id)),
+    );
+    for (const item of progressItems)
+      item.lexical_item_id = (progressWords.get(String(item.lexical_item_id)) ||
+        (item as any).custom_snapshot) as any;
     const totalWords = progressItems.length;
 
     let masteredCount = 0;
@@ -88,7 +114,10 @@ export class VocabularyDashboardService {
     let estimatedRetainedSum = 0;
     let netMasteredGrowth30d = 0;
 
-    const cefrMap: Record<string, { total: number; mastered: number; learning: number }> = {
+    const cefrMap: Record<
+      string,
+      { total: number; mastered: number; learning: number }
+    > = {
       A1: { total: 0, mastered: 0, learning: 0 },
       A2: { total: 0, mastered: 0, learning: 0 },
       B1: { total: 0, mastered: 0, learning: 0 },
@@ -129,7 +158,11 @@ export class VocabularyDashboardService {
 
       // Retained estimation: R = e^(-delta_t / S)
       if (interval > 0 && item.last_reviewed_at) {
-        const daysElapsed = Math.max(0, (now.getTime() - new Date(item.last_reviewed_at).getTime()) / (24 * 3600 * 1000));
+        const daysElapsed = Math.max(
+          0,
+          (now.getTime() - new Date(item.last_reviewed_at).getTime()) /
+            (24 * 3600 * 1000),
+        );
         const stability = Math.max(1, item.stability || interval);
         const r = Math.exp(-daysElapsed / stability);
         estimatedRetainedSum += r;
@@ -141,7 +174,7 @@ export class VocabularyDashboardService {
 
       // Phân bổ theo CEFR
       const vocabDoc = item.lexical_item_id as any;
-      const level = (vocabDoc?.cefr_level || '').toUpperCase();
+      const level = (vocabDoc?.l || vocabDoc?.cefr_level || '').toUpperCase();
       if (level && cefrMap[level]) {
         cefrMap[level].total++;
         if (isMastered) cefrMap[level].mastered++;
@@ -151,62 +184,56 @@ export class VocabularyDashboardService {
 
     const netRetainedWords = Math.round(estimatedRetainedSum);
 
-    // 2. Query 30 ngày qua từ review_sessions
-    const pastSessions = await this.sessionModel
-      .find({
-        user_id: userId,
-        $or: [
-          { started_at: { $gte: thirtyDaysAgo } },
-          { created_at: { $gte: thirtyDaysAgo } } as any,
-        ],
-      })
-      .lean()
-      .exec();
-
-    let totalCards30d = 0;
-    let totalCorrect30d = 0;
-
-    // Nhóm theo ngày (YYYY-MM-DD)
-    const dailyMap: Record<string, { reviews: number; correct: number }> = {};
+    // Daily records contain accepted attempts, including unfinished sessions.
+    const dailyMap: Record<
+      string,
+      { reviews: number; tested: number; correct: number }
+    > = {};
     for (let d = 29; d >= 0; d--) {
-      const dayDate = new Date(Date.now() - d * 24 * 60 * 60 * 1000);
-      const key = dayDate.toISOString().split('T')[0];
-      dailyMap[key] = { reviews: 0, correct: 0 };
+      const key = new Date(Date.now() - d * 86400000).toLocaleDateString(
+        'sv-SE',
+        { timeZone: 'Asia/Ho_Chi_Minh' },
+      );
+      dailyMap[key] = { reviews: 0, tested: 0, correct: 0 };
     }
-
-    for (const session of pastSessions) {
-      const cards = session.cards_reviewed || session.total_cards || 0;
-      const correct = session.correct_count || 0;
-      totalCards30d += cards;
+    const dailyRows = await this.progressModel.db
+      .collection('vocabulary_daily_stats')
+      .find({ user_id: userId, date: { $gte: Object.keys(dailyMap)[0] } })
+      .toArray();
+    let totalCards30d = 0,
+      totalCorrect30d = 0;
+    for (const day of dailyRows) {
+      if (!dailyMap[day.date]) continue;
+      const tested = day.quiz_attempts || 0,
+        correct = day.quiz_correct || 0;
+      totalCards30d += tested;
       totalCorrect30d += correct;
-
-      const sessionDate = (session as any).created_at || (session as any).started_at;
-      if (sessionDate) {
-        const key = new Date(sessionDate).toISOString().split('T')[0];
-        if (dailyMap[key]) {
-          dailyMap[key].reviews += cards;
-          dailyMap[key].correct += correct;
-        }
-      }
+      dailyMap[day.date] = { reviews: day.attempts || 0, tested, correct };
     }
-
-    const retentionRate30d = totalCards30d > 0
+    const retentionRate30d = totalCards30d
       ? Math.round((totalCorrect30d / totalCards30d) * 100)
-      : 100;
-
+      : null;
     const activity30d = Object.entries(dailyMap).map(([date, data]) => ({
       date,
       reviews_count: data.reviews,
-      accuracy: data.reviews > 0 ? Math.round((data.correct / data.reviews) * 100) : 0,
+      accuracy: data.tested
+        ? Math.round((data.correct / data.tested) * 100)
+        : null,
     }));
 
     // 3. Query User Wrong Words (Từ yếu & phục hồi)
     const wrongWordsList = await this.wrongWordModel
       .find({ user_id: userId, isDeleted: false })
-      .populate('lexical_item_id')
       .lean()
       .exec();
 
+    const weakWords = await readVocabularyMap(
+      this.progressModel.db,
+      wrongWordsList.map((item) => String(item.lexical_item_id)),
+    );
+    for (const item of wrongWordsList)
+      item.lexical_item_id = (weakWords.get(String(item.lexical_item_id)) ||
+        (item as any).custom_snapshot) as any;
     let activeWeakCount = 0;
     let recoveredWeakCount = 0;
     const topWeakList: Array<any> = [];
@@ -224,17 +251,19 @@ export class VocabularyDashboardService {
           const priorityScore = wrongCount * 20 - consecutive * 10;
 
           // Lấy nghĩa đầu tiên
-          const meaningVi = vocab.meanings?.[0]?.meaning_vi || vocab.meaning || '';
+          const meaning = vocab.m?.[item.meaning_index ?? 0];
+          const meaningVi = meaning?.sm || meaning?.d || '';
 
           topWeakList.push({
             lexical_item_id: String(vocab._id || item.lexical_item_id),
-            word: vocab.word || '',
+            word: vocab.w || '',
             ipa: vocab.p || vocab.pronunciation || '',
-            part_of_speech: vocab.meanings?.[0]?.part_of_speech || '',
+            part_of_speech: meaning?.p || '',
             meaning_vi: meaningVi,
             wrong_count: wrongCount,
             consecutive_correct: consecutive,
-            last_wrong_at: (item as any).updatedAt || (item as any).last_wrong_at,
+            last_wrong_at:
+              (item as any).updatedAt || (item as any).last_wrong_at,
             rescue_priority_score: priorityScore,
           });
         }
@@ -242,15 +271,27 @@ export class VocabularyDashboardService {
     }
 
     // Sắp xếp từ yếu theo rescue_priority_score giảm dần, lấy top 8
-    topWeakList.sort((a, b) => b.rescue_priority_score - a.rescue_priority_score);
+    topWeakList.sort(
+      (a, b) => b.rescue_priority_score - a.rescue_priority_score,
+    );
     const topWeakWords = topWeakList.slice(0, 8);
 
     // Tính % cho memory strength
-    const calcPct = (count: number) => (totalWords > 0 ? Math.round((count / totalWords) * 100) : 0);
+    const calcPct = (count: number) =>
+      totalWords > 0 ? Math.round((count / totalWords) * 100) : 0;
 
     return {
       summary: {
         total_words: totalWords,
+        unique_words: new Set(
+          progressItems.map((item: any) =>
+            String(
+              item.lexical_item_id?._id ||
+                item.custom_snapshot?._id ||
+                item._id,
+            ),
+          ),
+        ).size,
         mastered_count: masteredCount,
         learning_count: learningCount,
         new_count: newCount,
@@ -263,9 +304,15 @@ export class VocabularyDashboardService {
         recovered_weak_count: recoveredWeakCount,
       },
       memory_strength: {
-        deep_memory: { count: deepMemoryCount, percentage: calcPct(deepMemoryCount) },
+        deep_memory: {
+          count: deepMemoryCount,
+          percentage: calcPct(deepMemoryCount),
+        },
         stable: { count: stableCount, percentage: calcPct(stableCount) },
-        learning: { count: shortLearningCount, percentage: calcPct(shortLearningCount) },
+        learning: {
+          count: shortLearningCount,
+          percentage: calcPct(shortLearningCount),
+        },
         fragile: { count: fragileCount, percentage: calcPct(fragileCount) },
       },
       cefr_breakdown: cefrMap,

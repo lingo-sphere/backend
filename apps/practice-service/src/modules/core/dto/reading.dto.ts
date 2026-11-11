@@ -224,6 +224,7 @@ export class CreateReadingQuestionDto {
 }
 
 export class SubmitReadingAttemptDto {
+  @IsOptional() @IsNumber() expected_revision?: number;
   @IsNotEmpty()
   @IsString()
   passage_id: string;

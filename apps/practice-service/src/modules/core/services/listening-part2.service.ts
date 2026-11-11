@@ -1,3 +1,4 @@
+import { listeningPolicy, listeningPolicyView } from './listening-policy';
 import { practiceMediaPayload, generatedPracticeKey } from '@libs/common/src/utils/practice-media.util';
 import { finishListeningPart, ownedPartSession } from './listening-part-submit';
 /**
@@ -361,8 +362,8 @@ export class ListeningPart2Service {
 
     // Get time settings
     const timeConfig = PART2_TIME_PRESETS[time_preset as Part2TimePreset] || PART2_TIME_PRESETS.standard;
-    const totalTimeSeconds = dto.custom_time_seconds || timeConfig.seconds;
-    const timePerQuestion = Math.ceil(totalTimeSeconds / limit);
+    let totalTimeSeconds = dto.custom_time_seconds || timeConfig.seconds;
+    let timePerQuestion = Math.ceil(totalTimeSeconds / limit);
 
     // Build filter
     const filter: Record<string, any> = {
@@ -413,6 +414,10 @@ export class ListeningPart2Service {
     // Limit
     questions = questions.slice(0, actualLimit);
 
+    const policy = listeningPolicy(questions, 2, time_preset, dto.custom_time_seconds);
+    totalTimeSeconds = policy.total_seconds;
+    timePerQuestion = Math.ceil(totalTimeSeconds / questions.length);
+
     // Create session
     const session = await this.sessionModel.create({
       user_id: userId,
@@ -431,6 +436,7 @@ export class ListeningPart2Service {
       started_at: new Date(),
       time_spent_seconds: totalTimeSeconds,
       metadata: {
+        listening_policy: policy,
         toeic_part: 2,
         total_time_seconds: totalTimeSeconds,
         exercise_type: 'QUESTION_RESPONSE',
@@ -455,7 +461,7 @@ export class ListeningPart2Service {
       time_limit_seconds: timePerQuestion,
     }));
 
-    return {
+    return listeningPolicyView({
       session_id: session._id.toString(),
       user_id: session.user_id,
       part_number: 2,
@@ -473,7 +479,7 @@ export class ListeningPart2Service {
         allow_replay: false, // Part 2: no replay
         auto_advance: true,
       },
-    };
+    }, policy);
   }
 
   /**
@@ -527,7 +533,7 @@ export class ListeningPart2Service {
     const metadata = session.metadata as any || {};
     const timePreset = metadata.time_preset || 'standard';
 
-    return {
+    return listeningPolicyView({
       session_id: session._id.toString(),
       user_id: session.user_id,
       part_number: 2,
@@ -545,7 +551,7 @@ export class ListeningPart2Service {
         allow_replay: false,
         auto_advance: true,
       },
-    };
+    }, (session.metadata as any)?.listening_policy, (session.metadata as any)?.media_state);
   }
 
   /**

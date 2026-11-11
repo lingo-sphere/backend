@@ -69,7 +69,7 @@ export class PronunciationPracticeService {
 
   @ValidateObjectId()
   async getExerciseById(id: string) {
-    const exercise = await this.exerciseModel.findById(id).exec();
+    const exercise = await this.exerciseModel.findOne({ _id: id, status: 'PUBLISHED', isDeleted: { $ne: true } }).exec();
     if (!exercise) throw new NotFoundException(`Không tìm thấy bài tập phát âm ${id}`);
     return exercise;
   }
@@ -88,7 +88,7 @@ export class PronunciationPracticeService {
     const { exercise_id, session_id, recording_media_id, recording_duration_seconds, user_transcription,
       transcription_confidence, ai_evaluation, user_guess, user_selected_option, preparation_time_seconds, recording_time_seconds } = dto;
 
-    const exercise = await this.exerciseModel.findById(exercise_id).lean() as any;
+    const exercise = await this.exerciseModel.findOne({ _id: exercise_id, status: 'PUBLISHED', isDeleted: { $ne: true } }).lean() as any;
     if (!exercise) throw new NotFoundException('Không tìm thấy bài tập phát âm');
 
     let isCorrect = false;

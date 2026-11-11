@@ -1,3 +1,4 @@
+import { ClientSession } from 'mongoose';
 /**
  * @file user-practice-profile.service.ts
  * =============================================================================
@@ -456,9 +457,14 @@ export class UserPracticeProfileService {
       reviewTimeSeconds?: number;
       wordsCount: number;
       correctCount: number;
+      quizAttempts?: number;
+      quizCorrect?: number;
+      selfRatings?: number;
+      date?: string;
     },
+    session?: ClientSession,
   ): Promise<void> {
-    const today = new Date().toISOString().split('T')[0];
+    const today = data.date || new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
     const isLearnNew = data.sessionType === 'LEARN_NEW';
     const learnTime = data.learningTimeSeconds !== undefined ? data.learningTimeSeconds : (isLearnNew ? data.durationSeconds : 0);
     const revTime = data.reviewTimeSeconds !== undefined ? data.reviewTimeSeconds : (!isLearnNew ? data.durationSeconds : 0);
@@ -468,8 +474,8 @@ export class UserPracticeProfileService {
       userId,
       skill: 'vocabulary',
       date: today,
-      attempts: data.wordsCount,
-      correct: data.correctCount,
+      attempts: data.quizAttempts ?? data.wordsCount,
+      correct: data.quizCorrect ?? data.correctCount,
       timeSpentSeconds: data.durationSeconds,
       learningTimeSeconds: learnTime,
       reviewTimeSeconds: revTime,
@@ -477,10 +483,10 @@ export class UserPracticeProfileService {
       reviewSessionsCount: !isLearnNew ? 1 : 0,
       wordsLearned: isLearnNew ? data.wordsCount : 0,
       wordsReviewed: !isLearnNew ? data.wordsCount : 0,
-    });
+    }, session);
 
     // 2. Cập nhật Skill Summary trong UserPracticeProfile
-    const profile = await this.profileModel.findOne({ user_id: userId });
+    const profile = await this.profileModel.findOne({ user_id: userId }).session(session || null);
     const currentVocab: any = profile?.skills?.vocabulary || {
       total_reviewed: 0,
       total_mastered: 0,
@@ -497,9 +503,10 @@ export class UserPracticeProfileService {
     };
 
     const newTotalReviewed = (currentVocab.total_reviewed || 0) + data.wordsCount;
-    const prevCorrect = Math.round(((currentVocab.accuracy_rate || 0) / 100) * (currentVocab.total_reviewed || 0));
-    const newCorrect = prevCorrect + data.correctCount;
-    const newAccuracy = newTotalReviewed > 0 ? Math.round((newCorrect / newTotalReviewed) * 100) : 0;
+    const testedBefore = currentVocab.total_quiz_attempts || 0;
+    const newTested = testedBefore + (data.quizAttempts ?? data.wordsCount);
+    const newCorrect = (currentVocab.total_quiz_correct || 0) + (data.quizCorrect ?? data.correctCount);
+    const newAccuracy = newTested ? Math.round(newCorrect / newTested * 100) : 0;
 
     const newLearnTime = (currentVocab.total_learning_time_seconds || 0) + learnTime;
     const newRevTime = (currentVocab.total_review_time_seconds || 0) + revTime;
@@ -514,6 +521,9 @@ export class UserPracticeProfileService {
       {
         $set: {
           'skills.vocabulary.total_reviewed': newTotalReviewed,
+          'skills.vocabulary.total_quiz_attempts': newTested,
+          'skills.vocabulary.total_quiz_correct': newCorrect,
+          'skills.vocabulary.total_self_ratings': (currentVocab.total_self_ratings || 0) + (data.selfRatings || 0),
           'skills.vocabulary.accuracy_rate': newAccuracy,
           'skills.vocabulary.total_learning_time_seconds': newLearnTime,
           'skills.vocabulary.total_review_time_seconds': newRevTime,
@@ -526,7 +536,7 @@ export class UserPracticeProfileService {
           last_practice_at: new Date(),
         },
       },
-      { upsert: true },
+      { upsert: true, session },
     );
   }
 
@@ -602,7 +612,7 @@ export class UserPracticeProfileService {
     cefrLevel?: string;
     passageType?: string;
     skillScores?: Record<string, { correct: number; total: number }>;
-  }): Promise<void> {
+  }, session?: ClientSession): Promise<void> {
     const today = new Date().toISOString().split('T')[0];
 
     // 1. Update daily stats
@@ -614,10 +624,10 @@ export class UserPracticeProfileService {
       questionsAttempted: data.questionsAttempted,
       questionsCorrect: data.questionsCorrect,
       avgScorePercent: data.scorePercent,
-    });
+    }, session);
 
     // 2. Update skill summary in profile
-    await this.updateReadingSkillSummary(userId, data);
+    await this.updateReadingSkillSummary(userId, data, session);
 
     // 3. Update XP & last practice
     await this.profileModel.updateOne(
@@ -625,7 +635,7 @@ export class UserPracticeProfileService {
       {
         $set: { last_practice_at: new Date() },
       },
-      { upsert: true },
+      { upsert: true, session },
     );
   }
 
@@ -797,8 +807,8 @@ export class UserPracticeProfileService {
     cefrLevel?: string;
     passageType?: string;
     skillScores?: Record<string, { correct: number; total: number }>;
-  }): Promise<void> {
-    const profile = await this.profileModel.findOne({ user_id: userId }).lean();
+  }, session?: ClientSession): Promise<void> {
+    const profile = await this.profileModel.findOne({ user_id: userId }).session(session || null).lean();
     const existing = (profile?.skills?.reading || {}) as ReadingSkillSummary;
     const totalQuestionsAttempted = (existing.total_attempts || 0) + (data.questionsAttempted || 1);
     const totalCorrect = (existing.total_correct || 0) + data.questionsCorrect;
@@ -858,7 +868,7 @@ export class UserPracticeProfileService {
       }
     }
 
-    await this.profileModel.updateOne({ user_id: userId }, { $set: updateFields }, { upsert: true });
+    await this.profileModel.updateOne({ user_id: userId }, { $set: updateFields }, { upsert: true, session });
   }
 
   private async updateListeningSkillSummary(userId: string, data: {
@@ -2612,6 +2622,12 @@ export class UserPracticeProfileService {
     return lower;
   }
 
+  async updateGrammarAttempt(userId: string, attempt: PracticeAttempt, session: ClientSession): Promise<void> {
+    const snapshot = attempt.classification_snapshot as any;
+    await this.incrementSkillStats(userId, 'grammar', { attempts: 1, correct: attempt.is_correct ? 1 : 0, cefrLevel: snapshot?.cefr_level, exerciseType: snapshot?.exercise_type, grammarKnowledgeId: snapshot?.grammar_knowledge_id }, session);
+    await this.dailyService.upsert({ userId, skill: 'grammar', attempts: 1, correct: attempt.is_correct ? 1 : 0, questionsAttempted: 1, questionsCorrect: attempt.is_correct ? 1 : 0, avgScorePercent: attempt.is_correct ? 100 : 0, timeSpentSeconds: attempt.time_spent_seconds || 0 }, session);
+  }
+
   private async incrementSkillStats(
     userId: string,
     domain: string,
@@ -2622,8 +2638,9 @@ export class UserPracticeProfileService {
       exerciseType?: string;
       grammarKnowledgeId?: string;
     },
+    session?: ClientSession,
   ): Promise<void> {
-    const profile = await this.profileModel.findOne({ user_id: userId }).lean();
+    const profile = await this.profileModel.findOne({ user_id: userId }).session(session || null).lean();
     const existingSkill = (profile?.skills as any)?.[domain];
 
     const currentAttempts = existingSkill?.total_attempts || 0;
@@ -2671,7 +2688,7 @@ export class UserPracticeProfileService {
     await this.profileModel.updateOne(
       { user_id: userId },
       { $set: updateFields },
-      { upsert: true },
+      { upsert: true, session },
     );
   }
 

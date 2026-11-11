@@ -23,7 +23,7 @@
 
 import { Injectable, NotFoundException, Logger, Inject, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Types } from 'mongoose';
+import { ClientSession, Types } from 'mongoose';
 import { ValidateObjectId, OutboxService } from '@libs/common/src';
 import { UserMistake, UserMistakeModel, MistakeStatus } from '../schemas/user-mistake.schema';
 import { SpacedRepetitionSchedule, SpacedRepetitionScheduleModel, SrsContentType } from '../../srs/schemas/spaced-repetition-schedule.schema';
@@ -31,6 +31,7 @@ import { PracticeItem, PracticeItemModel } from '../../core/schemas/practice-ite
 import { GrammarKnowledge, GrammarKnowledgeModel } from '../../taxonomy/schemas/grammar-knowledge.schema';
 import { PracticeContext, PracticeContextModel } from '../../taxonomy/schemas/practice-context.schema';
 import { MistakeSourceType } from '../../common/enums/mistake.enums';
+import { mistakeDomainFilter, resolveMistakeDomain } from '../mistake-domain';
 import { UserPracticeProfileService } from '../../core/services/user-practice-profile.service';
 
 @Injectable()
@@ -72,6 +73,10 @@ export class MistakeService {
 
     return {
       ...doc,
+      classification_snapshot: {
+        ...snapshot,
+        domain: resolveMistakeDomain({ domain: snapshot.domain as string, source_type: doc.source_type as string, question_text: doc.question_text as string }),
+      },
       options,
       question_type: questionType,
       ordering_items: orderingItems,
@@ -185,7 +190,7 @@ export class MistakeService {
     topic_name_vi?: string;
     difficulty_level?: string;
     cefr_level?: string;
-  }) {
+  }, session?: ClientSession) {
     const {
       user_id: userId,
       question_id,
@@ -210,15 +215,18 @@ export class MistakeService {
       cefr_level,
     } = data;
 
-    const existing = await this.mistakeModel
-      .findOne({ user_id: userId, question_id, isDeleted: false })
-      .exec();
+    // The unique user/question key also includes trashed records. Reuse that
+    // record when the learner encounters the same mistake again.
+    const existing = await this.mistakeModel.collection.findOne({ user_id: userId, question_id }, { session });
 
     if (existing) {
-      return this.mistakeModel.findByIdAndUpdate(
-        existing._id,
+      return this.mistakeModel.collection.findOneAndUpdate(
+        { _id: existing._id },
         {
           $set: {
+            isDeleted: false,
+            deletedAt: null,
+            updated_at: new Date(),
             user_answer,
             correct_answer,
             explanation,
@@ -236,11 +244,11 @@ export class MistakeService {
           },
           $inc: { total_practice_attempts: 1 },
         },
-        { new: true },
+        { returnDocument: 'after', session },
       );
     }
 
-    return this.mistakeModel.create({
+    const [created] = await this.mistakeModel.create([{
       user_id: userId,
       question_id,
       source_type,
@@ -265,7 +273,8 @@ export class MistakeService {
       first_mistake_at: new Date(),
       last_reviewed_at: new Date(),
       next_due_at: new Date(),
-    });
+    }], { session });
+    return created;
   }
 
   /**
@@ -304,6 +313,11 @@ export class MistakeService {
     const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
     for (const item of mistakes) {
+      // A real practice question is authoritative; do not reclassify it from a
+      // client fallback or an AI explanation/topic suggestion.
+      const question = Types.ObjectId.isValid(item.question_id)
+        ? await this.questionModel.findById(item.question_id).lean()
+        : null;
       // Resolve topic_name_vi từ taxonomy (grammar_knowledge_id -> context_id -> fallback)
       const resolvedTopicName = await this.resolveTopicName(
         item.grammar_knowledge_id,
@@ -324,6 +338,11 @@ export class MistakeService {
 
       const sourceType = item.source_type || MistakeSourceType.COURSE_CHAPTER_TEST;
       const sourceTitle = item.source_title || item.source_context || 'Bài kiểm tra';
+      const domain = question?.domain || resolveMistakeDomain({
+        ...item,
+        source_type: sourceType,
+        domain: item.domain || existing?.classification_snapshot?.domain,
+      });
 
       if (existing) {
         const scheduleId = existing.srs_schedule_id;
@@ -342,6 +361,7 @@ export class MistakeService {
         await this.mistakeModel.findByIdAndUpdate(existing._id, {
           $set: {
             question_id: item.question_id || existing.question_id,
+            'classification_snapshot.domain': domain,
             source_type: sourceType,
             source_title: sourceTitle,
             options: item.options?.length ? item.options : existing.options,
@@ -361,7 +381,7 @@ export class MistakeService {
         try {
           await this.profileService.updateProfileFromMistake(userId, {
             classification_snapshot: {
-              domain: item.domain || existing.classification_snapshot?.domain || 'GRAMMAR',
+              domain,
               cefr_level: item.cefr_level,
               exercise_type: item.exercise_type,
               grammar_knowledge_id: item.grammar_knowledge_id,
@@ -406,7 +426,7 @@ export class MistakeService {
           status: MistakeStatus.NEED_PRACTICE,
           next_due_at: tomorrow,
           classification_snapshot: {
-            domain: item.domain || 'GRAMMAR',
+            domain,
             exercise_type: item.exercise_type,
             grammar_knowledge_id: item.grammar_knowledge_id,
             context_id: item.context_id,
@@ -419,7 +439,7 @@ export class MistakeService {
         try {
           await this.profileService.updateProfileFromMistake(userId, {
             classification_snapshot: {
-              domain: item.domain || 'GRAMMAR',
+              domain,
               cefr_level: item.cefr_level,
               exercise_type: item.exercise_type,
               grammar_knowledge_id: item.grammar_knowledge_id,
@@ -454,7 +474,7 @@ export class MistakeService {
     const { status, domain, grammar_knowledge_id, context_id, limit = 20, page = 1 } = options || {};
     const filter: Record<string, unknown> = { user_id: userId, isDeleted: false };
     if (status) filter.status = status;
-    if (domain) filter['classification_snapshot.domain'] = domain;
+    Object.assign(filter, mistakeDomainFilter(domain));
     if (grammar_knowledge_id) filter['classification_snapshot.grammar_knowledge_id'] = grammar_knowledge_id;
     if (context_id) filter['classification_snapshot.context_id'] = context_id;
 
@@ -506,9 +526,7 @@ export class MistakeService {
     }
 
     // Filter by domain (LISTENING, READING, GRAMMAR, etc.)
-    if (query.domain && query.domain !== 'ALL') {
-      filter['classification_snapshot.domain'] = query.domain;
-    }
+    Object.assign(filter, mistakeDomainFilter(query.domain));
 
     const topicFilter = query.tag || query.topic;
     if (topicFilter && topicFilter !== 'ALL') {
@@ -521,7 +539,7 @@ export class MistakeService {
     }
 
     // Build domain filter for summary queries
-    const domainFilter = query.domain && query.domain !== 'ALL' ? { 'classification_snapshot.domain': query.domain } : {};
+    const domainFilter = mistakeDomainFilter(query.domain);
 
     const [items, total, dueCount, needPracticeCount, practicingCount, masteredCount, topicAggregation] = await Promise.all([
       this.mistakeModel.find(filter).sort({ next_due_at: 1, created_at: -1 }).skip(skip).limit(limit).lean().exec(),
@@ -596,11 +614,12 @@ export class MistakeService {
    * Get mistakes by domain
    */
   async getMistakesByDomain(userId: string, domain: string) {
-    return this.mistakeModel
-      .find({ user_id: userId, 'classification_snapshot.domain': domain, isDeleted: false })
+    const items = await this.mistakeModel
+      .find({ user_id: userId, ...mistakeDomainFilter(domain), isDeleted: false })
       .sort({ created_at: -1 })
       .lean()
       .exec();
+    return items.map(item => this.formatMistakeItem(item as Record<string, unknown>));
   }
 
   /**

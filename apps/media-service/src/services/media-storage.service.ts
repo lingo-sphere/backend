@@ -25,6 +25,18 @@ export class MediaStorageService {
   private readonly bucketName: string;
   private readonly publicUrl: string;
 
+  async assessmentImage(id: string) {
+    if (!/^[a-f\d]{24}$/i.test(id)) throw new BadRequestException('ID ảnh không hợp lệ');
+    const file = await this.mediaFileModel.findOne({ _id: id, status: 'CONFIRMED', isDeleted: { $ne: true }, is_active: { $ne: false } }).lean();
+    if (!file || !['image/jpeg', 'image/png', 'image/webp'].includes(file.mime_type) || file.file_size_bytes > 5 * 1024 * 1024) throw new BadRequestException('Ảnh chấm bài không khả dụng hoặc quá 5MB');
+    const object = await this.s3Client.send(new GetObjectCommand({ Bucket: this.bucketName, Key: file.storage_key }));
+    if (!object.Body || (object.ContentLength || 0) > 5 * 1024 * 1024) throw new BadRequestException('Không tải được ảnh chấm bài');
+    const chunks: Buffer[] = []; let size = 0;
+    for await (const chunk of object.Body as any) { const bytes = Buffer.from(chunk); size += bytes.length; if (size > 5 * 1024 * 1024) throw new BadRequestException('Ảnh quá 5MB'); chunks.push(bytes); }
+    if (!size) throw new BadRequestException('Ảnh trống');
+    return { mime_type: file.mime_type, data: Buffer.concat(chunks).toString('base64') };
+  }
+
   async library(input: MediaLibraryDto) {
     const query = validatedInput(MediaLibraryDto, input);
     const filter: any = { isDeleted: { $ne: true }, is_active: { $ne: false }, is_marked_for_deletion: { $ne: true }, status: 'CONFIRMED', media_owner_type: { $in: ['SYSTEM', 'ADMIN', 'IPA_AUDIO', 'VOCABULARY_AUDIO', 'COURSE_VIDEO', 'COURSE_THUMBNAIL', 'EXAM_AUDIO', 'DOCUMENT_PDF'] } };

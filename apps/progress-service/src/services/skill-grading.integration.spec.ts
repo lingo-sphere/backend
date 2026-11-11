@@ -366,8 +366,11 @@ describe('Shared grading lifecycle in isolated MongoDB', () => {
       uploadUserRecordingToR2: async () => null,
     });
     discovery.callService.mockRejectedValue(new Error('Timeout'));
+    await practice.startRecordingSession(userId, { exercise_id: String(exercise._id), recording_session_id: 'shared-failure-session', difficulty_chosen: 'MEDIUM' });
+    await practice.reserveRecordingTake(userId, 'shared-failure-session', { recording_take_id: 'shared-failure-take', turn_number: 0 });
     await expect(
       practice.submitSpeakingAttempt(userId, {
+        recording_session_id: 'shared-failure-session', recording_take_id: 'shared-failure-take', difficulty_chosen: 'MEDIUM',
         exercise_id: String(exercise._id),
         request_id: 'practice-request-1',
         audio_data: audio,
@@ -460,8 +463,11 @@ describe('Shared grading lifecycle in isolated MongoDB', () => {
       recording_duration_seconds: 20,
       overall_score: 100,
     };
-    const first = await practice.submitSpeakingAttempt(userId, dto);
-    const retry = await practice.submitSpeakingAttempt(userId, dto);
+    await practice.startRecordingSession(userId, { exercise_id: String(exercise._id), recording_session_id: 'shared-success-session', difficulty_chosen: 'MEDIUM' });
+    await practice.reserveRecordingTake(userId, 'shared-success-session', { recording_take_id: 'shared-success-take', turn_number: 0 });
+    const licensedDto = { ...dto, recording_session_id: 'shared-success-session', recording_take_id: 'shared-success-take', difficulty_chosen: 'MEDIUM' };
+    const first = await practice.submitSpeakingAttempt(userId, licensedDto);
+    const retry = await practice.submitSpeakingAttempt(userId, licensedDto);
     expect(first.attempt.overall_score).toBe(80);
     expect(String(retry.attempt._id)).toBe(String(first.attempt._id));
     expect(await attempts.countDocuments()).toBe(1);

@@ -10,6 +10,13 @@ import { PracticeContext, PracticeContextDocument, PracticeContextModel } from '
 import { GrammarKnowledge, GrammarKnowledgeDocument, GrammarKnowledgeModel } from '../schemas/grammar-knowledge.schema';
 import { PhoneticsKnowledge, PhoneticsKnowledgeDocument, PhoneticsKnowledgeModel } from '../schemas/phonetics-knowledge.schema';
 
+// Both draft and published resources retain their taxonomy links.
+const CONTEXT_RESOURCES = [
+  'speaking_exercises', 'listening_exercises', 'listening_dictations',
+  'listening_question_responses', 'listening_conversations', 'listening_talks',
+  'reading_passages', 'writing_exercises', 'practice_items', 'pronunciation_exercises',
+] as const;
+
 @Injectable()
 export class ContextService {
   private readonly logger = new Logger(ContextService.name);
@@ -124,6 +131,14 @@ export class ContextService {
     const context = await this.contextModel.findById(id).exec();
     if (!context || context.isDeleted) {
       throw new NotFoundException(`Không tìm thấy ngữ cảnh với ID ${id}`);
+    }
+
+    // Legacy exercises may reference this business key instead of the Mongo ID.
+    if (data.code !== undefined && data.code !== context.code) {
+      throw new BadRequestException('Mã ngữ cảnh không được đổi sau khi tạo vì có thể đang được bài tập tham chiếu');
+    }
+    if (data.name_en !== undefined && !data.name_en?.trim()) {
+      throw new BadRequestException('Tên ngữ cảnh tiếng Anh không được để trống');
     }
 
     if (!context.name_en) {
@@ -284,20 +299,12 @@ export class ContextService {
 
     // 2. Kiểm tra các bảng bài tập có sử dụng ngữ cảnh này không
     const db = this.contextModel.db;
-    const checks = await Promise.allSettled([
-      db.collection('speaking_exercises').countDocuments({ context_id: id, isDeleted: { $ne: true } }),
-      db.collection('listening_exercises').countDocuments({ context_id: id, isDeleted: { $ne: true } }),
-      db.collection('reading_passages').countDocuments({ context_id: id, isDeleted: { $ne: true } }),
-      db.collection('writing_exercises').countDocuments({ context_id: id, isDeleted: { $ne: true } }),
-      db.collection('practice_items').countDocuments({ context_id: id, isDeleted: { $ne: true } }),
-    ]);
-
-    let totalLinkedExercises = 0;
-    for (const res of checks) {
-      if (res.status === 'fulfilled') {
-        totalLinkedExercises += res.value;
-      }
-    }
+    const references = [id, new Types.ObjectId(id), ...(context.code ? [context.code] : [])];
+    // Fail closed if the DB cannot verify references; do not create orphan links.
+    const checks = await Promise.all(CONTEXT_RESOURCES.map(collection =>
+      db.collection(collection).countDocuments({ context_id: { $in: references }, isDeleted: { $ne: true } }),
+    ));
+    const totalLinkedExercises = checks.reduce((sum, count) => sum + count, 0);
 
     if (totalLinkedExercises > 0) {
       throw new BadRequestException(
@@ -345,28 +352,12 @@ export class ContextService {
 
     try {
       const db = this.contextModel.db;
-      const [listeningCounts, speakingCounts, readingCounts, writingCounts, itemCounts] = await Promise.all([
-        db.collection('listening_exercises').aggregate([
+      const counts = await Promise.all(CONTEXT_RESOURCES.map(collection =>
+        db.collection(collection).aggregate([
           { $match: { isDeleted: { $ne: true } } },
           { $group: { _id: '$context_id', count: { $sum: 1 } } },
-        ]).toArray().catch(() => []),
-        db.collection('speaking_exercises').aggregate([
-          { $match: { isDeleted: { $ne: true } } },
-          { $group: { _id: '$context_id', count: { $sum: 1 } } },
-        ]).toArray().catch(() => []),
-        db.collection('reading_passages').aggregate([
-          { $match: { isDeleted: { $ne: true } } },
-          { $group: { _id: '$context_id', count: { $sum: 1 } } },
-        ]).toArray().catch(() => []),
-        db.collection('writing_exercises').aggregate([
-          { $match: { isDeleted: { $ne: true } } },
-          { $group: { _id: '$context_id', count: { $sum: 1 } } },
-        ]).toArray().catch(() => []),
-        db.collection('practice_items').aggregate([
-          { $match: { status: 'PUBLISHED' } },
-          { $group: { _id: '$context_id', count: { $sum: 1 } } },
-        ]).toArray().catch(() => []),
-      ]);
+        ]).toArray(),
+      ));
 
       const countMap = new Map<string, number>();
       const addCounts = (list: any[]) => {
@@ -377,11 +368,7 @@ export class ContextService {
           }
         }
       };
-      addCounts(listeningCounts);
-      addCounts(speakingCounts);
-      addCounts(readingCounts);
-      addCounts(writingCounts);
-      addCounts(itemCounts);
+      counts.forEach(addCounts);
 
       return contexts.map(ctx => {
         const idStr = (ctx as any)._id.toString();

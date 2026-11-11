@@ -18,12 +18,12 @@ import { VocabularyAudioService } from '@apps/media-service/src/services/vocabul
 import { MediaFile, MediaFileModel, MediaFileSchema } from '@apps/media-service/src/schemas/media-file.schema';
 import { DiscoveryClientService } from '@libs/config/src';
 import { RolesGuard } from '@libs/common/src/guards/roles.guard';
-import { WritingExercise, WritingExerciseModel, WritingExerciseSchema } from '../schemas/writing-exercise.schema';
-import { WritingAdminController } from '../writing-admin.controller';
-import { WritingPracticeService } from './writing-practice.service';
-import { WritingAdminService } from './writing-admin.service';
-import { ContextService } from '../../taxonomy/services/context.service';
-import { WRITING_ADMIN_TYPES } from '../dto/writing-admin.dto';
+import { WritingExercise, WritingExerciseModel, WritingExerciseSchema } from '@apps/practice-service/src/modules/core/schemas/writing-exercise.schema';
+import { WritingAdminController } from '@apps/practice-service/src/modules/core/writing-admin.controller';
+import { WritingPracticeService } from '@apps/practice-service/src/modules/core/services/writing-practice.service';
+import { WritingAdminService } from '@apps/practice-service/src/modules/core/services/writing-admin.service';
+import { ContextService } from '@apps/practice-service/src/modules/taxonomy/services/context.service';
+import { WRITING_ADMIN_TYPES } from '@apps/practice-service/src/modules/core/dto/writing-admin.dto';
 
 jest.setTimeout(180000);
 describe('Writing Admin: real gateway, practice/media services, MongoDB; external upload fixture', () => {
@@ -140,7 +140,7 @@ describe('Writing Admin: real gateway, practice/media services, MongoDB; externa
     await http().post(base).send({ ...draft(), context_id: new Types.ObjectId().toString() }).expect(400);
   });
   it('learner cannot read/submit drafts; legacy creation uses the same validated draft flow', async () => {
-    const reader = Object.create(WritingPracticeService.prototype); reader.exerciseModel = exercises; reader.adminService = service;
+    const reader = Object.create(WritingPracticeService.prototype); reader.exerciseModel = exercises; reader.adminService = service; reader.gradingRequests = { findOne: async () => null }; reader.submissionModel = { findOne: async () => null };
     const created = await http().post(base).send(draft()).expect(201);
     await expect(reader.getWritingExerciseById(created.body._id)).rejects.toMatchObject({ status: 404 });
     await expect(reader.submitWritingSubmission('learner', { exercise_id: created.body._id, user_content: 'My answer' })).rejects.toMatchObject({ status: 404 });
@@ -192,6 +192,23 @@ describe('Writing Admin: real gateway, practice/media services, MongoDB; externa
     await page.goto(`${process.env.IPA_ADMIN_WEB_URL}/practice/writing`); if (role === 'ADMIN') await page.getByRole('heading', { name: 'Quản lý Luyện viết', exact: true }).waitFor();
     return { browser, page, errors, failSaving: (value: boolean) => { failSave = value; }, failConfirming: (value: boolean) => { failConfirm = value; } };
   };
+  browserTest('browser: missing verified picture facts block publication but still allow a draft', async () => {
+    const test = await openBrowser();
+    try {
+      const { page } = test;
+      await page.getByRole('tab').nth(0).click();
+      await page.getByRole('button', { name: 'Thêm bài viết', exact: true }).click();
+      const drawer = page.locator('.ant-drawer');
+      await drawer.getByLabel('Tiêu đề', { exact: true }).fill('Picture awaiting verified facts');
+      await drawer.getByRole('button', { name: 'Lưu & xuất bản', exact: true }).click();
+      await drawer.getByText('Cần mô tả dữ kiện ảnh đã kiểm tra để chấm nội dung chính xác', { exact: true }).waitFor();
+      expect(await exercises.countDocuments({ title: 'Picture awaiting verified facts' })).toBe(0);
+      await drawer.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
+      await page.locator('.ant-drawer-body').waitFor({ state: 'hidden' });
+      expect(await exercises.findOne({ title: 'Picture awaiting verified facts' })).toMatchObject({ status: 'DRAFT', image_description: '' });
+      expect(test.errors).toEqual([]);
+    } finally { await test.browser.close(); }
+  });
   browserTest('browser: switches practical six-criterion editor to TOEIC and persists the grading standard', async () => {
     const test = await openBrowser();
     try {
@@ -202,7 +219,7 @@ describe('Writing Admin: real gateway, practice/media services, MongoDB; externa
       await drawer.getByLabel('Diễn đạt tự nhiên (%)', { exact: true }).waitFor();
       await drawer.getByLabel('Văn phong phù hợp (%)', { exact: true }).waitFor();
       await drawer.getByLabel('Chuẩn chấm điểm', { exact: true }).click();
-      await page.locator('.ant-select-dropdown:visible').getByText('TOEIC Writing', { exact: true }).click();
+      await page.locator('button:visible').getByText('TOEIC Writing', { exact: true }).click();
       await drawer.getByText('Điểm tổng thể theo rubric TOEIC: 0–4', { exact: true }).waitFor();
       expect(await drawer.getByLabel('Diễn đạt tự nhiên (%)', { exact: true }).count()).toBe(0);
       await drawer.getByLabel('Các yêu cầu cần hoàn thành', { exact: true }).fill('Confirm the meeting.'); await page.keyboard.press('Enter'); await page.keyboard.press('Escape');
@@ -248,7 +265,7 @@ describe('Writing Admin: real gateway, practice/media services, MongoDB; externa
   browserTest('browser: filters agree, reload retains filters, failed saves keep form, delete/restore retain data', async () => {
     await http().post(base).send(await published('EXPRESS_OPINION')).expect(201); const test = await openBrowser(); try {
       const { page } = test; await page.getByRole('tab').nth(2).click(); await page.locator('tbody tr').filter({ hasText: 'Test EXPRESS_OPINION' }).waitFor();
-      await page.locator('[aria-label="Lọc trạng thái"]').click(); await page.locator('.ant-select-dropdown:visible').getByText('Đã xuất bản', { exact: true }).click(); await page.keyboard.press('Escape');
+      await page.locator('[aria-label="Lọc trạng thái"]').click(); await page.locator('button:visible').getByText('Đã xuất bản', { exact: true }).click(); await page.keyboard.press('Escape');
       await page.getByRole('columnheader', { name: /Trạng thái/ }).locator('.ant-table-filter-trigger').click(); await page.locator('.ant-table-filter-dropdown:visible').getByText('Đã xuất bản', { exact: true }).waitFor(); await page.keyboard.press('Escape'); await page.reload(); await page.locator('tbody tr').filter({ hasText: 'Test EXPRESS_OPINION' }).waitFor();
       await page.getByRole('button', { name: 'Đặt lại', exact: true }).click(); await page.locator('tbody tr').filter({ hasText: 'Test EXPRESS_OPINION' }).getByRole('button', { name: 'Sửa', exact: true }).click();
       await page.locator('.ant-drawer').getByLabel('Tiêu đề', { exact: true }).fill('Unsaved edit'); test.failSaving(true); await page.getByRole('button', { name: 'Lưu thay đổi', exact: true }).click(); await page.getByText('Lỗi lưu thử nghiệm', { exact: true }).waitFor(); expect(await page.locator('.ant-drawer').getByLabel('Tiêu đề', { exact: true }).inputValue()).toBe('Unsaved edit');

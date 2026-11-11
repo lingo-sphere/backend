@@ -1,3 +1,7 @@
+import { VocabularyStatsConsumer } from './services/vocabulary-stats.consumer';
+import { ReadingSessionsService } from './services/reading-sessions.service';
+import { ReadingExplanationService } from './services/reading-explanation.service';
+import { ReadingExplanationConsumer } from './services/reading-explanation.consumer';
 import { PracticeSubmissionReviewController } from './practice-submission-review.controller';
 import { PracticeSubmissionReviewService } from './services/practice-submission-review.service';
 import { WritingGradingRequest, WritingGradingRequestSchema } from './schemas/writing-grading-request.schema';
@@ -202,7 +206,8 @@ import { ListeningAdminService } from './services/listening-admin.service';
     forwardRef(() => SrsModule),
   ],
   controllers: [PracticeSubmissionReviewController,WritingSrsController, ListeningProgressController, ListeningAdminController, SpeakingAdminController, WritingAdminController, ReadingAdminController, GrammarAdminController],
-  providers: [JwtStrategy, PracticeSubmissionReviewService,
+  providers: [
+    VocabularyStatsConsumer,JwtStrategy, PracticeSubmissionReviewService,
     ListeningProgressService,
     ListeningAdminService,
     SpeakingAdminService,
@@ -211,6 +216,7 @@ import { ListeningAdminService } from './services/listening-admin.service';
     GrammarAdminService,
     // Practice Services
     ReadingPracticeService,
+    ReadingSessionsService, ReadingExplanationService, ReadingExplanationConsumer,
     ListeningPracticeService,
     ListeningSessionService,
     ListeningPart1Service,
@@ -239,6 +245,7 @@ import { ListeningAdminService } from './services/listening-admin.service';
     },
   ],
   exports: [
+    VocabularyStatsConsumer,
     // Practice Services
     ReadingPracticeService,
     ListeningPracticeService,

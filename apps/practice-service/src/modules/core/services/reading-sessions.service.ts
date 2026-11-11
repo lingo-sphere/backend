@@ -1,0 +1,126 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException, Inject, forwardRef, Logger, Optional } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
+import { ReadingAttempt, ReadingAttemptModel } from '../schemas/reading-attempt.schema';
+import { ReadingPassage, ReadingPassageModel } from '../schemas/reading-passage.schema';
+import { PracticeItem, PracticeItemModel } from '../schemas/practice-item.schema';
+import { ReadingAIExplanation, ReadingAIExplanationDocument } from '../schemas/reading-ai-explanation.schema';
+import { Model } from 'mongoose';
+import { OutboxService } from '@libs/common/src';
+import { UserPracticeProfileService } from './user-practice-profile.service';
+import { StartReadingSessionDto, SaveReadingDraftDto } from '../dto/reading-session.dto';
+import { SubmitReadingAttemptDto } from '../dto/reading.dto';
+import { gradeReading, learnerReadingPassage, readingAnswers } from './reading-policy';
+import { MistakeService } from '../../mistakes/services/mistake.service';
+import { MistakeSourceType } from '../../common/enums/mistake.enums';
+import { ContextService } from '../../taxonomy/services/context.service';
+
+@Injectable()
+export class ReadingSessionsService {
+  private indexes?: Promise<unknown>;
+  private readonly logger = new Logger(ReadingSessionsService.name);
+  constructor(
+    @InjectModel(ReadingPassage.name) private readonly passages: ReadingPassageModel,
+    @InjectModel(PracticeItem.name) private readonly questions: PracticeItemModel,
+    @InjectModel(ReadingAttempt.name) private readonly attempts: ReadingAttemptModel,
+    @InjectModel(ReadingAIExplanation.name) private readonly explanations: Model<ReadingAIExplanationDocument>,
+    private readonly outbox: OutboxService,
+    private readonly profiles: UserPracticeProfileService,
+    @Inject(forwardRef(() => MistakeService)) private readonly mistakes: MistakeService,
+    @Optional() private readonly contexts?: ContextService,
+  ) {}
+  private collection() { return this.attempts.db.collection<any>('reading_sessions'); }
+  private id(id: string) { if (!/^[a-f\d]{24}$/i.test(id)) throw new BadRequestException('Mã phiên không hợp lệ'); return new Types.ObjectId(id); }
+  private response(row: any) { return { session_id: String(row._id), revision: row.revision, status: row.status, time_mode: row.time_mode, started_at: row.started_at, deadline_at: row.deadline_at, time_limit_seconds: row.time_limit_seconds, server_now: new Date(), answers: row.answers, passage: learnerReadingPassage(row.snapshot), result: row.result }; }
+
+  async start(userId: string, dto: StartReadingSessionDto) {
+    const collection = this.collection();
+    this.indexes ??= Promise.all([collection.createIndex({ user_id: 1, session_key: 1 }, { unique: true }), collection.createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 })]);
+    await this.indexes;
+    const existing = await collection.findOne({ user_id: userId, session_key: dto.session_key });
+    if (existing) { if (existing.passage_id !== dto.passage_id || existing.time_mode !== dto.time_mode) throw new ConflictException('Mã mở phiên đã dùng'); return this.response(existing); }
+    const passage = await this.passages.findOne({ _id: this.id(dto.passage_id), status: 'PUBLISHED' }).lean();
+    if (!passage) throw new NotFoundException('Bài đọc không còn được xuất bản');
+    const questions = await this.questions.find({ domain: 'READING', passage_id: dto.passage_id, status: 'PUBLISHED' }).sort({ question_number: 1 }).lean();
+    if (!questions.length) throw new BadRequestException('Bài đọc chưa có câu hỏi');
+    const perQuestion = { QUICK: 30, STANDARD: 60, INTENSIVE: 120 }[dto.time_mode];
+    if (!perQuestion) throw new BadRequestException('Chế độ giờ không hợp lệ');
+    const started = new Date(), limit = perQuestion * questions.length;
+    const context = passage.context_id && this.contexts ? await this.contexts.getContextById(passage.context_id).catch(() => null) : null;
+    const context_info = passage.context_id ? { id: passage.context_id, code: context?.code, name_en: context?.name_en, name_vi: context?.name_vi } : null;
+    const row = { _id: new Types.ObjectId(), user_id: userId, passage_id: dto.passage_id, session_key: dto.session_key, snapshot: { ...passage, questions, context_info }, time_mode: dto.time_mode, time_limit_seconds: limit, started_at: started, deadline_at: new Date(started.getTime() + limit * 1000), expires_at: new Date(started.getTime() + 7 * 86400000), revision: 0, answers: {}, status: 'OPEN' };
+    try { await collection.insertOne(row); } catch (error) { if (error.code !== 11000) throw error; return this.response(await collection.findOne({ user_id: userId, session_key: dto.session_key })); }
+    return this.response(row);
+  }
+  async get(userId: string, id: string) { const row = await this.collection().findOne({ _id: this.id(id), user_id: userId }); if (!row) throw new NotFoundException('Không tìm thấy phiên của bạn'); return this.response(row); }
+  async active(userId: string) { const rows = await this.collection().find({ user_id: userId, status: 'OPEN', expires_at: { $gt: new Date() } }).sort({ started_at: -1 }).limit(30).toArray(); return rows.map(row => ({ session_id: String(row._id), passage_title: row.snapshot.title_vi || row.snapshot.title, deadline_at: row.deadline_at, reading_type: row.snapshot.reading_type })); }
+  async draft(userId: string, id: string, dto: SaveReadingDraftDto) {
+    const filter = { _id: this.id(id), user_id: userId };
+    const row = await this.collection().findOne(filter); if (!row) throw new NotFoundException('Không tìm thấy phiên của bạn');
+    const answers = readingAnswers(row.snapshot.questions, dto.answers);
+    const result = await this.collection().updateOne({ ...filter, status: 'OPEN', revision: dto.expected_revision, deadline_at: { $gte: new Date() } }, { $set: { answers, updated_at: new Date() }, $inc: { revision: 1 } });
+    if (!result.modifiedCount) {
+      const saved = await this.collection().findOne(filter);
+      if (saved?.status === 'OPEN' && JSON.stringify(readingAnswers(saved.snapshot.questions, saved.answers)) === JSON.stringify(answers)) return { revision: saved.revision };
+      throw new ConflictException('Bản nháp đã đổi hoặc hết giờ. Hãy tải lại phiên.');
+    }
+    return { revision: dto.expected_revision + 1 };
+  }
+
+  async submit(userId: string, dto: SubmitReadingAttemptDto) {
+    if (!dto.session_id) throw new BadRequestException('Hãy mở phiên Reading trước khi nộp');
+    if (!Array.isArray(dto.answers)) throw new BadRequestException('Danh sách đáp án không hợp lệ');
+    const answerMap: Record<string, string> = Object.create(null);
+    for (const answer of dto.answers) { if (!answer || typeof answer.question_id !== 'string' || Object.prototype.hasOwnProperty.call(answerMap, answer.question_id) || typeof answer.user_answer !== 'string') throw new BadRequestException('Đáp án bị trùng hoặc không hợp lệ'); answerMap[answer.question_id] = answer.user_answer; }
+    const transaction = await this.attempts.db.startSession();
+    let result: any, created = false, snapshot: any;
+    try {
+      await transaction.withTransaction(async () => {
+        created = false;
+        const filter = { _id: this.id(dto.session_id!), user_id: userId, passage_id: dto.passage_id };
+        const row = await this.collection().findOne(filter, { session: transaction });
+        if (!row) throw new NotFoundException('Không tìm thấy phiên của bạn');
+        readingAnswers(row.snapshot.questions, answerMap);
+        if (row.status === 'SUBMITTED') { result = row.result; return; }
+        const now = new Date();
+        const withinGrace = now.getTime() <= new Date(row.deadline_at).getTime() + 2000;
+        if (withinGrace && dto.expected_revision !== undefined && dto.expected_revision !== row.revision) throw new ConflictException('Bản nháp đã thay đổi ở nơi khác. Hãy tải lại phiên.');
+        const answers = withinGrace ? answerMap : row.answers;
+        const elapsed = Math.min(row.time_limit_seconds, Math.max(0, Math.round((now.getTime() - new Date(row.started_at).getTime()) / 1000)));
+        const graded = gradeReading(row.snapshot, answers, elapsed);
+        const [attempt] = await this.attempts.create([{ user_id: userId, passage_id: dto.passage_id, reading_session_id: dto.session_id, answers: graded.answers, skill_scores: graded.skill_scores, total_questions: graded.total_questions, correct_count: graded.correct_count, score_percent: graded.score_percent, time_spent_seconds: elapsed, started_at: row.started_at, completed_at: now, status: 'COMPLETED', passage_snapshot: row.snapshot, classification_snapshot: { context_id: row.snapshot.context_id, cefr_level: row.snapshot.cefr_level, passage_difficulty: row.snapshot.difficulty_level } }], { session: transaction });
+        result = { ...graded, attempt_id: String(attempt._id), profile_updated: true, submitted_after_deadline: !withinGrace };
+        await this.passages.updateOne({ _id: row.snapshot._id }, { $inc: { total_attempts: 1 } }, { session: transaction });
+        await this.profiles.updateReadingStats(userId, { questionsAttempted: graded.total_questions, questionsCorrect: graded.correct_count, scorePercent: graded.score_percent, cefrLevel: row.snapshot.cefr_level, passageType: row.snapshot.reading_type, skillScores: graded.skill_scores }, transaction);
+        await this.outbox.createEvent('user_queue', 'READING_COMPLETED', { event_id: `reading:${dto.session_id}`, event: 'READING_COMPLETED', user_id: userId, attempt_id: String(attempt._id), passage_id: dto.passage_id, domain: 'READING', xp_earned: graded.correct_count * 10, score_percent: graded.score_percent }, transaction);
+        if (graded.wrong_count) {
+          const [explanation] = await this.explanations.create([{ user_id: userId, attempt_id: String(attempt._id), passage_id: dto.passage_id, passage_title: row.snapshot.title, passage_title_vi: row.snapshot.title_vi, reading_type: row.snapshot.reading_type, status: 'PENDING', retry_count: 0 }], { session: transaction });
+          await this.outbox.createEvent('ai_reading_explanation', 'PENDING', { explanation_id: String(explanation._id), user_id: userId, attempt_id: String(attempt._id) }, transaction);
+        }
+        await this.collection().updateOne({ ...filter, status: 'OPEN' }, { $set: { status: 'SUBMITTED', result, answers: Object.fromEntries(graded.answers.map(a => [a.question_id, a.user_answer])), submitted_at: now } }, { session: transaction });
+        snapshot = row.snapshot; created = true;
+      });
+    } catch (error) { if (error.code === 20 || /Transaction numbers|replica set/i.test(error.message || '')) throw new ServiceUnavailableException('Reading cần MongoDB replica set để lưu kết quả an toàn'); throw error; }
+    finally { await transaction.endSession(); }
+    if (created && this.mistakes) {
+      for (const answer of result.wrong_answers) {
+        const question = snapshot.questions.find(q => String(q._id) === answer.question_id);
+        try { await this.mistakes.createMistake({ user_id: userId, question_id: answer.question_id, source_type: MistakeSourceType.PRACTICE_SESSION, source_title: snapshot.title_vi || snapshot.title, question_text: question.question_text_en, question_text_vi: question.question_text_vi, options: question.question_data?.options || [], user_answer: answer.user_answer, correct_answer: answer.correct_answer, explanation: answer.explanation, explanation_vi: answer.explanation_vi, question_type: question.question_type, exercise_type: question.exercise_type, classification_snapshot: { domain: 'READING', passage_id: String(snapshot._id), context_id: snapshot.context_id, cefr_level: snapshot.cefr_level } }); } catch (error) { this.logger.warn('Chưa đồng bộ được lỗi Reading vào sổ tay'); }
+      }
+    }
+    return result;
+  }
+  async history(userId: string, passageId?: string, limit = 20, page = 1) {
+    const count = Math.min(50, Math.max(1, Number(limit) || 20));
+    return this.attempts.find({ user_id: userId, status: 'COMPLETED', ...(passageId ? { passage_id: passageId } : {}) }).sort({ completed_at: -1, _id: -1 }).skip((Math.max(1, Number(page) || 1) - 1) * count).limit(count).select('-passage_snapshot').lean();
+  }
+  async review(userId: string, id: string) {
+    const attempt = await this.attempts.findOne({ _id: this.id(id), user_id: userId }).lean();
+    if (!attempt) throw new NotFoundException('Không tìm thấy kết quả của bạn');
+    let snapshot = attempt.passage_snapshot as any;
+    if (!snapshot) { const passage = await this.passages.findById(attempt.passage_id).lean(); if (passage) snapshot = { ...passage, questions: await this.questions.find({ passage_id: String(attempt.passage_id), domain: 'READING' }).lean() }; }
+    if (!snapshot) throw new NotFoundException('Không còn nội dung bài đọc này');
+    const answers = Object.fromEntries(attempt.answers.map(a => [a.question_id, a.user_answer]));
+    return { passage: learnerReadingPassage(snapshot), result: { ...gradeReading(snapshot, answers, attempt.time_spent_seconds), attempt_id: String(attempt._id), score_percent: attempt.score_percent, correct_count: attempt.correct_count, total_questions: attempt.total_questions } };
+  }
+}

@@ -29,8 +29,9 @@ describe('Practice Admin: English editors, shared media UX and management naviga
     const test = await open('/practice/' + module);
     try {
       const { page } = test;
+      if (module === 'grammar') await page.getByRole('button', { name: /Practice Question Bank/ }).click();
       if (module === 'ipa') await page.getByRole('tab', { name: 'IPA Exercises', exact: true }).click();
-      const button = page.getByRole('button', { name: module === 'grammar' ? 'Add Topic' : 'Add Exercise', exact: true }); await button.click();
+      const button = page.getByRole('button', { name: module === 'grammar' ? '+ Add Topic' : 'Add Exercise', exact: true }); await button.click();
       const drawer = page.locator('.ant-drawer'); await drawer.locator('.ant-drawer-footer').getByRole('button', { name: 'Close', exact: true }).waitFor();
       const label = module === 'grammar' ? 'English name' : 'Title'; await drawer.getByLabel(label, { exact: true }).fill('English draft');
       expect(await drawer.getByRole('button', { name: module === 'grammar' ? 'Save and activate' : 'Save and publish', exact: true }).count()).toBe(1);
@@ -43,11 +44,11 @@ describe('Practice Admin: English editors, shared media UX and management naviga
     const test = await open('/practice/listening', true);
     try {
       const { page } = test;
-      await page.getByRole('columnheader', { name: /Title/ }).first().locator('.ant-table-filter-trigger').click(); await page.getByLabel('Filter column', { exact: true }).waitFor(); await page.keyboard.press('Escape');
+      await page.getByRole('columnheader', { name: /Title/ }).first().locator('.ant-table-filter-trigger').click(); await page.getByLabel('Column filter', { exact: true }).waitFor(); await page.keyboard.press('Escape');
       await page.getByRole('button', { name: 'Add Exercise', exact: true }).click(); expect(await page.locator('.ant-drawer').getByLabel('Transcript (English)', { exact: true }).count()).toBe(1); test.failLibrary(true);
       await page.locator('.ant-drawer').getByRole('button', { name: 'Choose from library', exact: true }).first().click(); await page.locator('.ant-modal').getByText('Could not load library', { exact: true }).waitFor();
-      test.failLibrary(false); await page.locator('.ant-modal').getByRole('button', { name: 'Retry', exact: true }).click(); await page.locator('.ant-modal .ant-empty').waitFor();
-      await page.getByLabel('Search media', { exact: true }).fill('lesson'); await page.waitForTimeout(450); expect(test.libraryQueries.at(-1).searchParams.get('search')).toBe('lesson'); expect(test.libraryQueries.at(-1).searchParams.get('kind')).toBe('AUDIO');
+      test.failLibrary(false); await page.locator('.ant-modal').getByRole('button', { name: 'Retry', exact: true }).click(); await page.locator('.ant-modal').getByText('No matching data found', { exact: true }).waitFor();
+      await page.getByPlaceholder('Search filename or description…', { exact: true }).fill('lesson'); await page.waitForTimeout(450); expect(test.libraryQueries.at(-1).searchParams.get('search')).toBe('lesson'); expect(test.libraryQueries.at(-1).searchParams.get('kind')).toBe('AUDIO');
       const box = await page.locator('.ant-modal').boundingBox(); expect(box.width).toBeLessThanOrEqual(430);
       mkdirSync(resolve('../.tmp/remaining-practice'), { recursive: true }); await page.screenshot({ path: resolve('../.tmp/remaining-practice/english-library-narrow.png'), fullPage: true }); expect(test.errors).toEqual([]);
     } finally { await test.browser.close(); }

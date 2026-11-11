@@ -1,54 +1,160 @@
+import { readVocabularyMap } from './vocabulary-reader';
+import { ClientSession, Types } from 'mongoose';
+import {
+  assertDeckWrite,
+  isVocabularyAdmin,
+  requireLearner,
+  validateVocabularySettings,
+  escapeVocabularySearch,
+} from './vocabulary-policy';
 // Service quản lý các bộ thẻ Flashcard, ghi danh, chia sẻ và đánh giá cộng đồng.
 
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  ForbiddenException,
+  BadRequestException,
+  ConflictException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ValidateObjectId } from '@libs/common/src';
-import { FlashcardDeck, FlashcardDeckModel } from '@apps/vocabulary-service/src/schemas/flashcard-deck.schema';
-import { Flashcard, FlashcardModel } from '@apps/vocabulary-service/src/schemas/flashcard.schema';
-import { FlashcardDeckEnrollment, FlashcardDeckEnrollmentModel } from '@apps/vocabulary-service/src/schemas/flashcard-deck-enrollment.schema';
-import { AddFlashcardDto, CreateFlashcardDeckDto } from '@apps/vocabulary-service/src/dto/flashcard-deck.dto';
+import {
+  FlashcardDeck,
+  FlashcardDeckModel,
+} from '@apps/vocabulary-service/src/schemas/flashcard-deck.schema';
+import {
+  Flashcard,
+  FlashcardModel,
+} from '@apps/vocabulary-service/src/schemas/flashcard.schema';
+import {
+  FlashcardDeckEnrollment,
+  FlashcardDeckEnrollmentModel,
+} from '@apps/vocabulary-service/src/schemas/flashcard-deck-enrollment.schema';
+import {
+  AddFlashcardDto,
+  CreateFlashcardDeckDto,
+} from '@apps/vocabulary-service/src/dto/flashcard-deck.dto';
 
 @Injectable()
 export class FlashcardService {
   constructor(
-    @InjectModel(FlashcardDeck.name) private readonly deckModel: FlashcardDeckModel,
-    @InjectModel(Flashcard.name) private readonly flashcardModel: FlashcardModel,
-    @InjectModel(FlashcardDeckEnrollment.name) private readonly enrollmentModel: FlashcardDeckEnrollmentModel,
-  ) { }
+    @InjectModel(FlashcardDeck.name)
+    private readonly deckModel: FlashcardDeckModel,
+    @InjectModel(Flashcard.name)
+    private readonly flashcardModel: FlashcardModel,
+    @InjectModel(FlashcardDeckEnrollment.name)
+    private readonly enrollmentModel: FlashcardDeckEnrollmentModel,
+  ) {}
 
-  async createFlashcardDeck(dto: CreateFlashcardDeckDto, creatorId?: string) {
-    const { name, name_vi, description, description_vi, topic_id, cefr_level, tags, visibility } = dto;
-    const deck = await this.deckModel.create({
-      name,
-      name_vi,
-      description,
-      description_vi,
-      topic_id,
-      cefr_level,
-      tags,
-      visibility: (visibility || 'PRIVATE').toUpperCase(),
-      creator_id: creatorId,
-      creator_type: creatorId ? 'USER' : 'SYSTEM',
-    });
-
-    if (creatorId) {
-      try {
-        await this.enrollmentModel.create({
-          user_id: creatorId,
-          deck_id: deck._id,
-          total_cards: 0,
-          status: 'ACTIVE',
-        });
-      } catch (err) {
-        // Bỏ qua lỗi duplicate nếu đã có
-      }
+  private async atomic<T>(work: (tx: ClientSession) => Promise<T>): Promise<T> {
+    const tx = await this.deckModel.db.startSession();
+    let result: T;
+    try {
+      await tx.withTransaction(async () => {
+        result = await work(tx);
+      });
+      return result!;
+    } finally {
+      await tx.endSession();
     }
+  }
 
+  async assertAccess(
+    id: string,
+    userId?: string,
+    role?: string,
+    write = false,
+  ) {
+    const deck = await this.deckModel.findById(id);
+    if (!deck) throw new NotFoundException('Không tìm thấy bộ thẻ');
+    if (write) assertDeckWrite(deck, userId, role);
+    else if (
+      deck.visibility !== 'PUBLIC' &&
+      !isVocabularyAdmin(role) &&
+      (!userId || String(deck.creator_id) !== userId)
+    ) {
+      const retained =
+        deck.creator_type === 'COMMUNITY_ORPHAN' &&
+        userId &&
+        (await this.enrollmentModel.exists({
+          user_id: userId,
+          deck_id: id,
+          status: 'ACTIVE',
+        }));
+      if (!retained)
+        throw new NotFoundException('Không tìm thấy bộ thẻ bạn được phép xem');
+    }
     return deck;
   }
 
+  private async deckMetadata(dto: any, role?: string) {
+    if (dto.cefr_level !== undefined && !['A1', 'A2', 'B1', 'B1-B2', 'B2', 'C1', 'C2'].includes(dto.cefr_level))
+      throw new BadRequestException('Trình độ CEFR không hợp lệ');
+    if (dto.is_featured !== undefined && typeof dto.is_featured !== 'boolean')
+      throw new BadRequestException('Thiết lập nổi bật không hợp lệ');
+    if (dto.is_featured && !isVocabularyAdmin(role))
+      throw new ForbiddenException('Chỉ quản trị được chọn bộ thẻ nổi bật');
+    if (dto.topic_id !== undefined && dto.topic_id !== null && dto.topic_id !== '') {
+      if (!Types.ObjectId.isValid(dto.topic_id) || !await this.deckModel.db.collection('topics').findOne({ _id: new Types.ObjectId(dto.topic_id), isDeleted: { $ne: true } }))
+        throw new BadRequestException('Chủ đề bộ thẻ không tồn tại');
+    }
+  }
+
+  async createFlashcardDeck(dto: CreateFlashcardDeckDto, creatorId?: string, role?: string) {
+    if (
+      !dto.name?.trim() ||
+      dto.name.length > 200 ||
+      !['PUBLIC', 'PRIVATE'].includes(
+        (dto.visibility || 'PRIVATE').toUpperCase(),
+      )
+    )
+      throw new BadRequestException('Tên hoặc quyền bộ thẻ không hợp lệ');
+    await this.deckMetadata(dto, role);
+    const system = !creatorId || isVocabularyAdmin(role);
+    return this.atomic(async (tx) => {
+      const [deck] = await this.deckModel.create(
+        [
+          {
+            name: dto.name.trim(),
+            name_vi: dto.name_vi,
+            description: dto.description,
+            description_vi: dto.description_vi,
+            topic_id: dto.topic_id || undefined,
+            cefr_level: dto.cefr_level,
+            tags: dto.tags,
+            visibility: (dto.visibility || 'PRIVATE').toUpperCase(),
+            settings: validateVocabularySettings(dto.settings),
+            is_featured: isVocabularyAdmin(role) && Boolean(dto.is_featured),
+            creator_id: creatorId,
+            creator_type: system ? 'SYSTEM' : 'USER',
+            total_users: system ? 0 : 1,
+          },
+        ],
+        { session: tx },
+      );
+      if (creatorId && !system)
+        await this.enrollmentModel.create(
+          [
+            {
+              user_id: creatorId,
+              deck_id: deck._id,
+              total_cards: 0,
+              status: 'ACTIVE',
+            },
+          ],
+          { session: tx },
+        );
+      return deck;
+    });
+  }
+
   @ValidateObjectId()
-  async updateFlashcardDeck(id: string, dto: any, userId?: string) {
+  async updateFlashcardDeck(
+    id: string,
+    dto: any,
+    userId?: string,
+    role?: string,
+  ) {
     let deck = await this.deckModel.findById(id).exec();
     let actualDeckId = id;
 
@@ -64,10 +170,27 @@ export class FlashcardService {
     if (!deck) throw new NotFoundException(`Không tìm thấy bộ thẻ ${id}`);
 
     // Kiểm tra quyền sở hữu nếu có userId và deck có creator_id
-    if (userId && deck.creator_id && deck.creator_id !== userId) {
-      throw new ForbiddenException('Bạn không có quyền chỉnh sửa bộ thẻ này');
-    }
+    assertDeckWrite(deck, userId, role);
 
+    if (!dto || typeof dto !== 'object' || Array.isArray(dto))
+      throw new BadRequestException('Dữ liệu bộ thẻ không hợp lệ');
+    await this.deckMetadata(dto, role);
+    if (dto.is_featured !== undefined && !isVocabularyAdmin(role))
+      throw new ForbiddenException('Chỉ quản trị được đổi thiết lập nổi bật');
+    for (const key of ['name', 'name_vi', 'description', 'description_vi'])
+      if (
+        dto[key] !== undefined &&
+        (typeof dto[key] !== 'string' ||
+          dto[key].length > (key.startsWith('name') ? 200 : 5000))
+      )
+        throw new BadRequestException('Tên hoặc mô tả bộ thẻ không hợp lệ');
+    if (dto.name !== undefined && !dto.name.trim())
+      throw new BadRequestException('Tên bộ thẻ không được trống');
+    if (
+      dto.visibility !== undefined &&
+      !['PUBLIC', 'PRIVATE'].includes(dto.visibility)
+    )
+      throw new BadRequestException('Quyền bộ thẻ không hợp lệ');
     if (dto.visibility) {
       const vis = String(dto.visibility).toUpperCase();
       if (vis === 'PUBLIC' || vis === 'PRIVATE') {
@@ -77,15 +200,24 @@ export class FlashcardService {
     if (dto.name !== undefined) deck.name = dto.name;
     if (dto.name_vi !== undefined) deck.name_vi = dto.name_vi;
     if (dto.description !== undefined) deck.description = dto.description;
-    if (dto.description_vi !== undefined) deck.description_vi = dto.description_vi;
+    if (dto.description_vi !== undefined)
+      deck.description_vi = dto.description_vi;
     if (dto.tags !== undefined) deck.tags = dto.tags;
+    if (dto.topic_id !== undefined) deck.topic_id = dto.topic_id || null;
+    if (dto.cefr_level !== undefined) deck.cefr_level = dto.cefr_level;
+    if (dto.is_featured !== undefined) deck.is_featured = dto.is_featured;
+    if (dto.settings !== undefined)
+      deck.settings = {
+        ...deck.settings,
+        ...validateVocabularySettings(dto.settings),
+      };
 
     await deck.save();
     return deck;
   }
 
   @ValidateObjectId()
-  async getDeckSaversCount(id: string) {
+  async getDeckSaversCount(id: string, userId?: string, role?: string) {
     let deck = await this.deckModel.findById(id).exec();
     let actualDeckId = id;
 
@@ -99,6 +231,8 @@ export class FlashcardService {
     }
 
     if (!deck) throw new NotFoundException(`Không tìm thấy bộ thẻ ${id}`);
+
+    await this.assertAccess(actualDeckId, userId, role);
 
     // Đếm số học viên đang lưu (ngoại trừ chính chủ sở hữu deck)
     const count = await this.enrollmentModel.countDocuments({
@@ -117,11 +251,17 @@ export class FlashcardService {
     const filter: Record<string, unknown> = { visibility: 'PUBLIC' };
     if (topicId) filter.topic_id = topicId;
     if (cefrLevel) filter.cefr_level = cefrLevel;
-    return this.deckModel.find(filter).sort({ created_at: -1 }).exec();
+    return this.deckModel.find(filter).sort({ is_featured: -1, created_at: -1 }).exec();
+  }
+
+  async getAdminFlashcardDecks(userId?: string, role?: string) {
+    requireLearner(userId);
+    if (!isVocabularyAdmin(role)) throw new ForbiddenException('Chỉ quản trị được xem danh sách quản lý bộ thẻ');
+    return this.deckModel.find({}).sort({ created_at: -1 }).exec();
   }
 
   @ValidateObjectId()
-  async getFlashcardDeckById(id: string) {
+  async getFlashcardDeckById(id: string, userId?: string, role?: string) {
     let deck = await this.deckModel.findById(id).exec();
     let actualDeckId = id;
 
@@ -136,26 +276,34 @@ export class FlashcardService {
 
     if (!deck) throw new NotFoundException(`Không tìm thấy bộ thẻ ${id}`);
 
+    await this.assertAccess(actualDeckId, userId, role);
     const cards = await this.flashcardModel
       .find({ deck_id: actualDeckId, status: 'ACTIVE' })
-      .populate('lexical_item_id')
       .sort({ order_index: 1 })
       .exec();
 
+    const words = await readVocabularyMap(
+      this.deckModel.db,
+      cards
+        .map((card) => String(card.lexical_item_id))
+        .filter((id) => id !== 'undefined'),
+    );
     const mappedCards = cards.map((c: any) => {
-      const vocab = c.lexical_item_id;
+      const vocab = words.get(String(c.lexical_item_id));
+      const meaning = vocab?.m?.[c.meaning_index ?? 0];
       if (vocab && typeof vocab === 'object' && vocab.w) {
         return {
           ...c.toObject(),
+          lexical_item_id: vocab,
           front_text: c.front_text || vocab.w,
-          back_text: c.back_text || vocab.m?.[0]?.d || '',
+          back_text: c.back_text || meaning?.d || '',
           lexical_item: {
             word: vocab.w,
             pronunciation_us: vocab.p || '',
-            word_type: vocab.m?.[0]?.p || 'noun',
-            meaning_vi: vocab.m?.[0]?.d || '',
-            example_sentence: vocab.m?.[0]?.ex?.[0]?.e || '',
-            example_meaning_vi: vocab.m?.[0]?.ex?.[0]?.v || '',
+            word_type: meaning?.p || 'noun',
+            meaning_vi: meaning?.d || '',
+            example_sentence: meaning?.ex?.[0]?.e || '',
+            example_meaning_vi: meaning?.ex?.[0]?.v || '',
             audio_url_us: vocab.us || '',
             audio_url_uk: vocab.uk || '',
             cefr_level: vocab.l || 'B1',
@@ -168,78 +316,123 @@ export class FlashcardService {
   }
 
   @ValidateObjectId()
-  async addCardToDeck(deckId: string, dto: AddFlashcardDto) {
-    const { lexical_item_id, meaning_index, front_text, back_text, front_media_id, back_media_id, user_notes } = dto;
-    const deck = await this.deckModel.findById(deckId);
-    if (!deck) throw new NotFoundException('Không tìm thấy bộ thẻ');
-
-    const card = await this.flashcardModel.create({
-      deck_id: deckId,
-      lexical_item_id,
-      meaning_index,
-      front_text,
-      back_text,
-      front_media_id,
-      back_media_id,
-      user_notes,
-      order_index: deck.card_count + 1,
-      status: 'ACTIVE',
+  async addCardToDeck(
+    deckId: string,
+    dto: AddFlashcardDto,
+    userId?: string,
+    role?: string,
+  ) {
+    return this.atomic(async (tx) => {
+      const deck = await this.deckModel.findById(deckId).session(tx);
+      if (!deck) throw new NotFoundException('Không tìm thấy bộ thẻ');
+      assertDeckWrite(deck, userId, role);
+      const meaning = dto.meaning_index ?? 0;
+      if (!Number.isInteger(meaning) || meaning < 0)
+        throw new BadRequestException('Nghĩa không hợp lệ');
+      if (dto.lexical_item_id) {
+        const vocab = (
+          await readVocabularyMap(this.deckModel.db, [dto.lexical_item_id], tx)
+        ).get(dto.lexical_item_id);
+        if (!vocab?.m?.[meaning])
+          throw new BadRequestException('Từ/nghĩa không tồn tại');
+        const existing = await this.flashcardModel
+          .findOne({
+            deck_id: deckId,
+            lexical_item_id: dto.lexical_item_id,
+            meaning_index: meaning,
+          })
+          .session(tx);
+        if (existing) return existing;
+      } else if (!dto.front_text?.trim() || !dto.back_text?.trim())
+        throw new BadRequestException('Thẻ tùy chỉnh cần cả hai mặt');
+      const count = await this.flashcardModel
+        .countDocuments({ deck_id: deckId, status: 'ACTIVE' })
+        .session(tx);
+      if (deck.creator_type === 'USER' && count >= 30)
+        throw new BadRequestException('Bộ thẻ cá nhân tối đa 30 thẻ');
+      const [card] = await this.flashcardModel.create(
+        [
+          {
+            deck_id: deckId,
+            lexical_item_id: dto.lexical_item_id,
+            meaning_index: meaning,
+            front_text: dto.front_text,
+            back_text: dto.back_text,
+            front_media_id: dto.front_media_id,
+            back_media_id: dto.back_media_id,
+            user_notes: dto.user_notes,
+            order_index: count + 1,
+            status: 'ACTIVE',
+          },
+        ],
+        { session: tx },
+      );
+      await this.deckModel.updateOne(
+        { _id: deckId },
+        { $set: { card_count: count + 1 } },
+        { session: tx },
+      );
+      return card;
     });
-
-    await this.deckModel.findByIdAndUpdate(deckId, { $inc: { card_count: 1 } });
-    return card;
   }
 
   @ValidateObjectId()
-  async removeCardFromDeck(deckId: string, cardId: string) {
-    const deck = await this.deckModel.findById(deckId).exec();
-    if (!deck) throw new NotFoundException(`Không tìm thấy bộ thẻ ${deckId}`);
-
-    const card = await this.flashcardModel.findOne({
-      _id: cardId,
-      deck_id: deckId,
-    }).exec();
-
-    if (!card) throw new NotFoundException(`Không tìm thấy thẻ ${cardId} trong bộ thẻ ${deckId}`);
-
-    await this.flashcardModel.deleteOne({ _id: cardId });
-    await this.deckModel.findByIdAndUpdate(deckId, {
-      $inc: { card_count: -1 },
+  async removeCardFromDeck(
+    deckId: string,
+    cardId: string,
+    userId?: string,
+    role?: string,
+  ) {
+    return this.atomic(async (tx) => {
+      const deck = await this.deckModel.findById(deckId).session(tx);
+      if (!deck) throw new NotFoundException('Không tìm thấy bộ thẻ');
+      assertDeckWrite(deck, userId, role);
+      await this.flashcardModel.deleteOne(
+        { _id: cardId, deck_id: deckId },
+        { session: tx },
+      );
+      const count = await this.flashcardModel
+        .countDocuments({ deck_id: deckId, status: 'ACTIVE' })
+        .session(tx);
+      await this.deckModel.updateOne(
+        { _id: deckId },
+        { $set: { card_count: count } },
+        { session: tx },
+      );
+      return { success: true, message: 'Đã xóa thẻ khỏi bộ thẻ' };
     });
-
-    return { success: true, message: 'Đã xóa thẻ khỏi bộ thẻ' };
   }
 
   @ValidateObjectId()
-  async enrollDeck(userId: string, deckId: string) {
-    const deck = await this.deckModel.findById(deckId);
-    if (!deck) throw new NotFoundException('Không tìm thấy bộ thẻ');
-
-    const enrollment = await this.enrollmentModel.findOneAndUpdate(
-      { user_id: userId, deck_id: deckId },
-      {
-        $setOnInsert: {
-          user_id: userId,
-          deck_id: deckId,
-          total_cards: deck.card_count,
-          status: 'ACTIVE',
-        },
-      },
-      { upsert: true, new: true },
-    );
-
-    await this.deckModel.findByIdAndUpdate(deckId, { $inc: { total_users: 1 } });
-    return enrollment;
+  async enrollDeck(userId: string, deckId: string, role?: string) {
+    requireLearner(userId);
+    await this.assertAccess(deckId, userId, role);
+    return this.atomic(async (tx) => {
+      const deck = await this.deckModel.findById(deckId).session(tx);
+      if (!deck) throw new NotFoundException('Không tìm thấy bộ thẻ');
+      const enrollment = await this.enrollmentModel.findOneAndUpdate(
+        { user_id: userId, deck_id: deckId },
+        { $set: { status: 'ACTIVE', total_cards: deck.card_count } },
+        { upsert: true, new: true, session: tx },
+      );
+      const count = await this.enrollmentModel
+        .countDocuments({ deck_id: deckId, status: 'ACTIVE' })
+        .session(tx);
+      await this.deckModel.updateOne(
+        { _id: deckId },
+        { $set: { total_users: count } },
+        { session: tx },
+      );
+      return enrollment;
+    });
   }
 
   @ValidateObjectId()
-  async deleteFlashcardDeck(id: string, userId?: string) {
+  async deleteFlashcardDeck(id: string, userId?: string, role?: string) {
     const deck = await this.deckModel.findById(id).exec();
     if (!deck) throw new NotFoundException(`Không tìm thấy bộ thẻ ${id}`);
 
-    if (userId && deck.creator_id && deck.creator_id !== userId) {
-      throw new ForbiddenException('Bạn không có quyền xóa bộ thẻ này');
-    }
+    assertDeckWrite(deck, userId, role);
 
     // Đếm số lượng học viên khác đang lưu và học bộ thẻ này (không tính tác giả)
     const effectiveCreatorId = userId || deck.creator_id;
@@ -297,16 +490,25 @@ export class FlashcardService {
 
   @ValidateObjectId()
   async unenrollDeck(userId: string, deckId: string) {
-    await this.enrollmentModel.findOneAndDelete({
-      user_id: userId,
-      deck_id: deckId,
+    requireLearner(userId);
+    return this.atomic(async (tx) => {
+      await this.enrollmentModel.deleteOne(
+        { user_id: userId, deck_id: deckId },
+        { session: tx },
+      );
+      const count = await this.enrollmentModel
+        .countDocuments({ deck_id: deckId, status: 'ACTIVE' })
+        .session(tx);
+      await this.deckModel.updateOne(
+        { _id: deckId },
+        { $set: { total_users: count } },
+        { session: tx },
+      );
+      return {
+        message: 'Đã xóa bộ thẻ khỏi danh sách của bạn',
+        deck_id: deckId,
+      };
     });
-
-    await this.deckModel.findByIdAndUpdate(deckId, {
-      $inc: { total_users: -1 },
-    });
-
-    return { message: 'Đã xóa bộ thẻ khỏi danh sách của bạn', deck_id: deckId };
   }
 
   @ValidateObjectId()
@@ -319,10 +521,19 @@ export class FlashcardService {
     const enrolledDeckIdSet = new Set<string>();
 
     const enrolledList = enrollments
-      .filter((e) => e.deck_id)
+      .filter(
+        (e: any) =>
+          e.deck_id &&
+          (e.deck_id.visibility === 'PUBLIC' ||
+            String(e.deck_id.creator_id) === userId ||
+            e.deck_id.creator_type === 'COMMUNITY_ORPHAN'),
+      )
       .map((e: any) => {
         const deckDoc = e.deck_id;
-        const deckObj = typeof deckDoc?.toObject === 'function' ? deckDoc.toObject() : deckDoc;
+        const deckObj =
+          typeof deckDoc?.toObject === 'function'
+            ? deckDoc.toObject()
+            : deckDoc;
         const deckIdStr = deckObj?._id?.toString() || deckObj?._id;
         if (deckIdStr) enrolledDeckIdSet.add(deckIdStr);
 
@@ -365,19 +576,39 @@ export class FlashcardService {
     return [...createdList, ...enrolledList];
   }
 
-  async explorePublicDecks(search?: string, topicId?: string, cefrLevel?: string, sortBy: 'rating' | 'popular' | 'newest' = 'popular') {
+  async explorePublicDecks(
+    search?: string,
+    topicId?: string,
+    cefrLevel?: string,
+    sortBy?: 'rating' | 'popular' | 'newest',
+  ) {
     const filter: Record<string, unknown> = { visibility: 'PUBLIC' };
     if (topicId) filter.topic_id = topicId;
     if (cefrLevel) filter.cefr_level = cefrLevel;
     if (search) {
       filter.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { name_vi: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } },
+        {
+          name: {
+            $regex: escapeVocabularySearch(search.slice(0, 200)),
+            $options: 'i',
+          },
+        },
+        {
+          name_vi: {
+            $regex: escapeVocabularySearch(search.slice(0, 200)),
+            $options: 'i',
+          },
+        },
+        {
+          description: {
+            $regex: escapeVocabularySearch(search.slice(0, 200)),
+            $options: 'i',
+          },
+        },
       ];
     }
 
-    let sort: Record<string, 1 | -1> = { created_at: -1 };
+    let sort: Record<string, 1 | -1> = sortBy ? { created_at: -1 } : { is_featured: -1, total_users: -1, save_count: -1, created_at: -1 };
     if (sortBy === 'rating') sort = { rating_average: -1, rating_count: -1 };
     if (sortBy === 'popular') sort = { total_users: -1, save_count: -1 };
 
@@ -385,70 +616,136 @@ export class FlashcardService {
   }
 
   @ValidateObjectId()
-  async rateFlashcardDeck(userId: string, deckId: string, rating: number, review?: string) {
-    const deck = await this.deckModel.findById(deckId);
-    if (!deck) throw new NotFoundException('Không tìm thấy bộ thẻ');
-
-    const validRating = Math.max(1, Math.min(5, Number(rating)));
-    const currentTotal = deck.rating_average * deck.rating_count;
-    const newCount = deck.rating_count + 1;
-    const newAverage = Number(((currentTotal + validRating) / newCount).toFixed(1));
-
-    deck.rating_average = newAverage;
-    deck.rating_count = newCount;
-    await deck.save();
-
-    return {
-      message: 'Đánh giá bộ thẻ thành công',
-      deck_id: deckId,
-      rating_average: deck.rating_average,
-      rating_count: deck.rating_count,
-    };
+  async rateFlashcardDeck(
+    userId: string,
+    deckId: string,
+    rating: number,
+    review?: string,
+    role?: string,
+  ) {
+    requireLearner(userId);
+    await this.assertAccess(deckId, userId, role);
+    if (
+      !Number.isInteger(rating) ||
+      rating < 1 ||
+      rating > 5 ||
+      (review !== undefined &&
+        (typeof review !== 'string' || review.length > 2000))
+    )
+      throw new BadRequestException('Đánh giá phải là số nguyên từ 1 đến 5');
+    return this.atomic(async (tx) => {
+      const baselines = this.deckModel.db.collection<any>(
+        'flashcard_rating_baselines',
+      );
+      let baseline = await baselines.findOne({ _id: deckId }, { session: tx });
+      if (!baseline) {
+        const deck = await this.deckModel.findById(deckId).session(tx);
+        baseline = {
+          _id: deckId,
+          count: deck?.rating_count || 0,
+          total: (deck?.rating_average || 0) * (deck?.rating_count || 0),
+        };
+        await baselines.insertOne(baseline, { session: tx });
+      }
+      const ratings = this.deckModel.db.collection<any>('flashcard_ratings');
+      await ratings.updateOne(
+        { _id: `${userId}:${deckId}` },
+        {
+          $set: {
+            user_id: userId,
+            deck_id: deckId,
+            rating,
+            review: review || '',
+            updated_at: new Date(),
+          },
+        },
+        { upsert: true, session: tx },
+      );
+      const rows = await ratings
+        .find({ deck_id: deckId }, { session: tx })
+        .toArray();
+      const average = Number(
+        (
+          (baseline.total + rows.reduce((sum, r) => sum + r.rating, 0)) /
+          (baseline.count + rows.length)
+        ).toFixed(1),
+      );
+      await this.deckModel.updateOne(
+        { _id: deckId },
+        {
+          $set: {
+            rating_average: average,
+            rating_count: baseline.count + rows.length,
+          },
+        },
+        { session: tx },
+      );
+      return {
+        message: 'Đã lưu đánh giá',
+        deck_id: deckId,
+        rating_average: average,
+        rating_count: baseline.count + rows.length,
+      };
+    });
   }
 
   @ValidateObjectId()
-  async forkFlashcardDeck(userId: string, deckId: string) {
-    const sourceDeck = await this.deckModel.findById(deckId);
-    if (!sourceDeck) throw new NotFoundException('Không tìm thấy bộ thẻ gốc');
-
-    const sourceCards = await this.flashcardModel.find({ deck_id: deckId, status: 'ACTIVE' }).exec();
-
-    const forkedDeck = await this.deckModel.create({
-      name: `${sourceDeck.name} (Bản sao)`,
-      name_vi: sourceDeck.name_vi ? `${sourceDeck.name_vi} (Bản sao)` : undefined,
-      description: sourceDeck.description,
-      creator_id: userId,
-      creator_type: 'USER',
-      topic_id: sourceDeck.topic_id,
-      cefr_level: sourceDeck.cefr_level,
-      tags: sourceDeck.tags,
-      visibility: 'PRIVATE',
-      card_count: sourceCards.length,
-      rating_average: 5.0,
-      rating_count: 0,
-      total_users: 1,
+  async forkFlashcardDeck(userId: string, deckId: string, role?: string) {
+    requireLearner(userId);
+    await this.assertAccess(deckId, userId, role);
+    return this.atomic(async (tx) => {
+      const source = await this.deckModel.findById(deckId).session(tx);
+      if (!source) throw new NotFoundException('Không tìm thấy bộ thẻ');
+      const cards = await this.flashcardModel
+        .find({ deck_id: deckId, status: 'ACTIVE' })
+        .session(tx)
+        .lean();
+      const [forked] = await this.deckModel.create(
+        [
+          {
+            name: `${source.name} (Bản sao)`,
+            description: source.description,
+            creator_id: userId,
+            creator_type: 'USER',
+            topic_id: source.topic_id,
+            cefr_level: source.cefr_level,
+            tags: source.tags,
+            settings: source.settings,
+            visibility: 'PRIVATE',
+            card_count: cards.length,
+            total_users: 1,
+          },
+        ],
+        { session: tx },
+      );
+      if (cards.length)
+        await this.flashcardModel.insertMany(
+          cards.map(({ _id, ...card }: any) => ({
+            ...card,
+            deck_id: String(forked._id),
+          })),
+          { session: tx },
+        );
+      await this.enrollmentModel.create(
+        [
+          {
+            user_id: userId,
+            deck_id: forked._id,
+            total_cards: cards.length,
+            status: 'ACTIVE',
+          },
+        ],
+        { session: tx },
+      );
+      await this.deckModel.updateOne(
+        { _id: deckId },
+        { $inc: { save_count: 1 } },
+        { session: tx },
+      );
+      return {
+        message: 'Đã sao chép bộ thẻ về thư viện cá nhân',
+        forked_deck: forked,
+      };
     });
-
-    for (const card of sourceCards) {
-      await this.flashcardModel.create({
-        deck_id: String(forkedDeck._id),
-        lexical_item_id: card.lexical_item_id,
-        meaning_index: card.meaning_index,
-        front_text: card.front_text,
-        back_text: card.back_text,
-        front_media_id: card.front_media_id,
-        back_media_id: card.back_media_id,
-        user_notes: card.user_notes,
-        order_index: card.order_index,
-      });
-    }
-
-    await this.deckModel.findByIdAndUpdate(deckId, { $inc: { save_count: 1 } });
-    await this.enrollDeck(userId, String(forkedDeck._id));
-
-    return {
-      message: 'Đã sao chép bộ thẻ về thư viện cá nhân thành công',
-      forked_deck: forkedDeck,
-    };
   }
 }

@@ -1,10 +1,13 @@
-import { Body, Controller, Get, Param, Put, Query } from '@nestjs/common';
-import { SaveListeningProgressDto } from './dto/listening-progress.dto';
+import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { ListeningPlaybackDto, SaveListeningProgressDto } from './dto/listening-progress.dto';
 import { ListeningProgressService } from './services/listening-progress.service';
 
 @Controller('practice/listening/progress')
 export class ListeningProgressController {
   constructor(private readonly service: ListeningProgressService) {}
+  @Post(':kind/:id/playback') playback(@Param('kind') kind: string, @Param('id') id: string, @Query('userId') userId: string, @Body() dto: ListeningPlaybackDto) {
+    return this.service.playback(kind, id, userId, dto);
+  }
   @Get() list(@Query('userId') userId?: string) {
     return this.service.list(userId);
   }
