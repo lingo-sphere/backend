@@ -6,19 +6,33 @@ import {
   Param,
   Post,
   Query,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
-import { Roles, UserRole } from '@libs/common/src';
+import { IUser, Roles, User, UserRole } from '@libs/common/src';
 import { ApiGatewayService } from '../api-gateway.service';
 
 @Controller('practice')
 export class PracticeReviewGatewayController {
   constructor(private readonly gateway: ApiGatewayService) {}
+
+  // The internal JWT guard uses the gateway actor headers. Never forward
+  // client-supplied actor claims or let this request become internal_service.
+  private actorHeaders(headers: IncomingHttpHeaders, actor: IUser): IncomingHttpHeaders {
+    if (!actor?.user_id || !actor.role) throw new UnauthorizedException();
+    return {
+      ...headers,
+      'x-user-id': actor.user_id,
+      'x-user-email': actor.email || '',
+      'x-user-role': actor.role,
+    };
+  }
   @Get('review-results/:skill/:id')
   own(
     @Param('skill') skill: string,
     @Param('id') id: string,
     @Headers() headers: IncomingHttpHeaders,
+    @User() actor: IUser,
   ) {
     return this.gateway.forwardRequest(
       'practice',
@@ -27,7 +41,7 @@ export class PracticeReviewGatewayController {
         skill,
       )}/${encodeURIComponent(id)}`,
       undefined,
-      headers,
+      this.actorHeaders(headers, actor),
     );
   }
   @Post('review-results/:skill/:id/request')
@@ -36,6 +50,7 @@ export class PracticeReviewGatewayController {
     @Param('id') id: string,
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
+    @User() actor: IUser,
   ) {
     return this.gateway.forwardRequest(
       'practice',
@@ -44,7 +59,7 @@ export class PracticeReviewGatewayController {
         skill,
       )}/${encodeURIComponent(id)}/request`,
       body,
-      headers,
+      this.actorHeaders(headers, actor),
     );
   }
   @Get('review-results/:skill/:id/submission')
@@ -52,6 +67,7 @@ export class PracticeReviewGatewayController {
     @Param('skill') skill: string,
     @Param('id') id: string,
     @Headers() headers: IncomingHttpHeaders,
+    @User() actor: IUser,
   ) {
     return this.gateway.forwardRequest(
       'practice',
@@ -60,7 +76,7 @@ export class PracticeReviewGatewayController {
         skill,
       )}/${encodeURIComponent(id)}/submission`,
       undefined,
-      headers,
+      this.actorHeaders(headers, actor),
     );
   }
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
@@ -69,6 +85,7 @@ export class PracticeReviewGatewayController {
     @Param('skill') skill: string,
     @Query() query: Record<string, string>,
     @Headers() headers: IncomingHttpHeaders,
+    @User() actor: IUser,
   ) {
     return this.gateway.forwardRequest(
       'practice',
@@ -77,7 +94,7 @@ export class PracticeReviewGatewayController {
         skill,
       )}?${new URLSearchParams(query)}`,
       undefined,
-      headers,
+      this.actorHeaders(headers, actor),
     );
   }
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
@@ -86,6 +103,7 @@ export class PracticeReviewGatewayController {
     @Param('skill') skill: string,
     @Param('id') id: string,
     @Headers() headers: IncomingHttpHeaders,
+    @User() actor: IUser,
   ) {
     return this.gateway.forwardRequest(
       'practice',
@@ -94,7 +112,7 @@ export class PracticeReviewGatewayController {
         skill,
       )}/${encodeURIComponent(id)}`,
       undefined,
-      headers,
+      this.actorHeaders(headers, actor),
     );
   }
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
@@ -104,6 +122,7 @@ export class PracticeReviewGatewayController {
     @Param('id') id: string,
     @Body() body: Record<string, unknown>,
     @Headers() headers: IncomingHttpHeaders,
+    @User() actor: IUser,
   ) {
     return this.gateway.forwardRequest(
       'practice',
@@ -112,7 +131,7 @@ export class PracticeReviewGatewayController {
         skill,
       )}/${encodeURIComponent(id)}/review`,
       body,
-      headers,
+      this.actorHeaders(headers, actor),
     );
   }
   @Roles(UserRole.ADMIN)
@@ -121,6 +140,7 @@ export class PracticeReviewGatewayController {
     @Param('skill') skill: string,
     @Param('id') id: string,
     @Headers() headers: IncomingHttpHeaders,
+    @User() actor: IUser,
   ) {
     return this.gateway.forwardRequest(
       'practice',
@@ -129,7 +149,7 @@ export class PracticeReviewGatewayController {
         skill,
       )}/${encodeURIComponent(id)}/retry`,
       {},
-      headers,
+      this.actorHeaders(headers, actor),
     );
   }
 }

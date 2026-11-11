@@ -6,12 +6,129 @@ import {
 } from '@nestjs/common';
 import { InjectConnection } from '@nestjs/mongoose';
 import { Connection, Types } from 'mongoose';
-import { SaveListeningProgressDto } from '../dto/listening-progress.dto';
+import {
+  ListeningPlaybackDto,
+  SaveListeningProgressDto,
+} from '../dto/listening-progress.dto';
 import { ownedPartSession, PART_EXERCISE_TYPES } from './listening-part-submit';
 
 @Injectable()
 export class ListeningProgressService {
   constructor(@InjectConnection() private readonly connection: Connection) {}
+  async playback(
+    kind: string,
+    id: string,
+    userId: string,
+    dto: ListeningPlaybackDto,
+  ) {
+    const target = this.location(kind, id, userId);
+    const row = await target.collection.findOne(target.where);
+    if (!row || row.status !== 'IN_PROGRESS')
+      throw new NotFoundException('Phiên luyện không còn hoạt động');
+    let index = dto.group_index;
+    let config: any;
+    if (kind === 'dictation') {
+      const ids = row.practice_state?.segment_ids;
+      const segments = await this.connection
+        .collection('dictation_segments')
+        .find(
+          ids
+            ? { _id: { $in: ids.map((value) => new Types.ObjectId(value)) } }
+            : {
+                dictation_id: {
+                  $in: [row.dictation_id, new Types.ObjectId(row.dictation_id)],
+                },
+              },
+        )
+        .sort({ segment_index: 1 })
+        .toArray();
+      if (!segments[index])
+        throw new BadRequestException('Đoạn nghe không hợp lệ');
+      config = row.practice_state?.configuration;
+      if (!config) {
+        const source = await this.connection
+          .collection('listening_dictations')
+          .findOne({ _id: new Types.ObjectId(row.dictation_id) });
+        config =
+          source?.difficulty_settings?.[row.difficulty.toLowerCase()] || {};
+      }
+      index = segments[index].segment_index;
+    } else {
+      if (!row.exercise_ids?.[index])
+        throw new BadRequestException('Bài nghe không hợp lệ');
+      config = row.metadata?.listening_policy?.groups[index] || {
+        allow_replay: kind !== 'part2',
+        replay_limit: 1,
+      };
+    }
+    const parent = kind === 'dictation' ? 'practice_state' : 'metadata';
+    const savedDraft =
+      kind === 'dictation'
+        ? row.practice_state?.draft
+        : row.metadata?.listening_draft;
+    const timeLimit =
+      kind === 'dictation'
+        ? row.practice_state?.time_per_segment
+        : config.time_limit_seconds;
+    if (
+      dto.action === 'start' &&
+      timeLimit &&
+      (savedDraft?.group_elapsed?.[dto.group_index] || 0) >= timeLimit
+    )
+      throw new BadRequestException('Đoạn/câu đã hết thời gian');
+    const path = `${parent}.media_state.${index}`;
+    const previous = row[parent]?.media_state?.[index];
+    const legacyReplays = row[parent]?.replays?.[index] || 0;
+    const starts = Math.max(
+      previous?.starts || 0,
+      legacyReplays ? legacyReplays + 1 : 0,
+    );
+    if (dto.action === 'complete' && !starts)
+      throw new BadRequestException('Chưa bắt đầu nghe');
+    if (
+      dto.action === 'start' &&
+      previous?.completed &&
+      (config.allow_replay === false ||
+        starts >= (config.replay_limit ?? 1) + 1)
+    )
+      throw new BadRequestException('Đã hết lượt nghe lại');
+    // Resuming a paused first/replayed listen does not consume another replay.
+    const next =
+      dto.action === 'complete'
+        ? { starts, completed: true }
+        : {
+            starts: !starts || previous?.completed ? starts + 1 : starts,
+            completed: false,
+          };
+    const write = await target.collection.updateOne(
+      {
+        ...target.where,
+        status: 'IN_PROGRESS',
+        [path]: previous || { $exists: false },
+        ...(row[parent] == null ? { [parent]: null } : {}),
+      },
+      {
+        $set:
+          row[parent] == null
+            ? { [parent]: { media_state: { [index]: next } } }
+            : { [path]: next },
+      },
+    );
+    if (!write.matchedCount)
+      throw new ConflictException(
+        'Trạng thái nghe đã thay đổi, hãy tải lại phiên',
+      );
+    return {
+      ...next,
+      remaining:
+        config.allow_replay === false
+          ? 0
+          : Math.max(
+              0,
+              (config.replay_limit ?? 1) - Math.max(0, next.starts - 1),
+            ),
+    };
+  }
   private location(kind: string, id: string, userId?: string) {
     if (kind === 'dictation') {
       const raw = id.replace(/^dict_/, '');
@@ -104,6 +221,7 @@ export class ListeningProgressService {
       elapsed_seconds: draft?.elapsed_seconds || 0,
       audio_position: draft?.audio_position || 0,
       playback_speed: draft?.playback_speed || 1,
+      group_elapsed: draft?.group_elapsed || {},
       status: row.status,
       result:
         kind === 'dictation'
@@ -129,6 +247,7 @@ export class ListeningProgressService {
         ? row.practice_state?.draft
         : row.metadata?.listening_draft;
     const valid = new Set<string>();
+    const keyGroups = new Map<string, number>();
     let groups = 0;
     if (kind === 'dictation') {
       const filter: any = {
@@ -145,17 +264,22 @@ export class ListeningProgressService {
       const segments = await this.connection
         .collection('dictation_segments')
         .find(filter)
+        .sort({ segment_index: 1 })
         .toArray();
       groups = segments.length;
-      for (const segment of segments)
-        for (const blank of segment.blanks || [])
+      for (const [index, segment] of segments.entries())
+        for (const blank of segment.blanks || []) {
           valid.add(`${segment.segment_index}_${blank.blank_index}`);
+          keyGroups.set(`${segment.segment_index}_${blank.blank_index}`, index);
+        }
     } else {
       groups = row.exercise_ids.length;
       const part = Number(kind.slice(-1));
       for (let i = 0; i < groups; i++)
-        for (let q = 0; q < (part < 3 ? 1 : 3); q++)
+        for (let q = 0; q < (part < 3 ? 1 : 3); q++) {
           valid.add(part < 3 ? String(i) : `${i}_${q}`);
+          keyGroups.set(part < 3 ? String(i) : `${i}_${q}`, i);
+        }
     }
     if (
       dto.current_index >= groups ||
@@ -173,6 +297,47 @@ export class ListeningProgressService {
     )
       throw new BadRequestException('Đáp án/vị trí nháp không hợp lệ');
     const expected = dto.expected_revision;
+    const groupElapsed = { ...(draft?.group_elapsed || {}) };
+    for (const [key, value] of Object.entries(dto.answers)) {
+      const index = keyGroups.get(key);
+      const limit =
+        kind === 'dictation'
+          ? row.practice_state?.time_per_segment
+          : row.metadata?.listening_policy?.groups[index]?.time_limit_seconds;
+      if (
+        limit &&
+        (draft?.group_elapsed?.[index] || 0) >= limit &&
+        value !== draft?.answers?.[key]
+      )
+        throw new ConflictException(
+          'Đoạn/câu đã hết thời gian, không thể đổi đáp án',
+        );
+    }
+    for (const [key, value] of Object.entries(dto.group_elapsed || {})) {
+      if (
+        !/^\d+$/.test(key) ||
+        Number(key) >= groups ||
+        !Number.isFinite(value) ||
+        value < 0 ||
+        value > 86400
+      )
+        throw new BadRequestException('Thời gian từng đoạn không hợp lệ');
+      groupElapsed[key] = Math.max(groupElapsed[key] || 0, value);
+    }
+    if (kind === 'dictation') {
+      for (const checked of row.segment_attempts || [])
+        for (const answer of checked.answers || []) {
+          const key = `${checked.segment_index}_${answer.blank_index}`;
+          if (
+            dto.answers[key] !== undefined &&
+            dto.answers[key] !== answer.user_answer
+          )
+            throw new ConflictException(
+              'Không thể sửa đáp án đoạn đã kiểm tra',
+            );
+          dto.answers[key] = answer.user_answer;
+        }
+    }
     const revision: any =
       expected === 0
         ? {
@@ -191,6 +356,7 @@ export class ListeningProgressService {
       ),
       audio_position: dto.audio_position,
       playback_speed: dto.playback_speed,
+      group_elapsed: groupElapsed,
       revision: expected + 1,
       updated_at: new Date(),
     };
@@ -211,7 +377,9 @@ export class ListeningProgressService {
               },
             }
           : { [target.path]: next },
-        $currentDate: { [kind === 'dictation' ? 'updatedAt' : 'updated_at']: true },
+        $currentDate: {
+          [kind === 'dictation' ? 'updatedAt' : 'updated_at']: true,
+        },
       },
     );
     if (!write.matchedCount)

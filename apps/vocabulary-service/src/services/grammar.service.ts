@@ -102,14 +102,23 @@ export class GrammarService {
 
   @ValidateObjectId()
   async getGrammarPointById(id: string) {
-    const point = await this.grammarModel.findById(id).exec();
+    return this.readGrammarPoint(id, true);
+  }
+
+  @ValidateObjectId()
+  async getAdminGrammarPointById(id: string) {
+    return this.readGrammarPoint(id, false);
+  }
+
+  private async readGrammarPoint(id: string, publishedOnly: boolean) {
+    const point = await this.grammarModel.findOne({ _id: id, ...(publishedOnly ? { is_published: true } : {}), isDeleted: { $ne: true } }).exec();
     if (!point || point.isDeleted) throw new NotFoundException(`Không tìm thấy chủ điểm ngữ pháp ${id}`);
     const examples = await this.grammarExampleModel.find({ grammar_point_id: id }).exec();
     return { ...point.toObject(), grammar_examples: examples };
   }
 
   async getGrammarPointBySlug(slug: string) {
-    const point = await this.grammarModel.findOne({ slug, isDeleted: { $ne: true } }).exec();
+    const point = await this.grammarModel.findOne({ slug, is_published: true, isDeleted: { $ne: true } }).exec();
     if (!point) throw new NotFoundException(`Không tìm thấy chủ điểm ngữ pháp với slug ${slug}`);
     const examples = await this.grammarExampleModel.find({ grammar_point_id: point._id }).exec();
     return { ...point.toObject(), grammar_examples: examples };

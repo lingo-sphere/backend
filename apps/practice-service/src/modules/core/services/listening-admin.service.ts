@@ -61,7 +61,7 @@ export class ListeningAdminService {
       const pipeline: any[] = [
         { $match: { isDeleted: query.trash === 'true' ? true : { $ne: true } } },
         { $lookup: { from: this.segments.collection.name, let: { parentId: '$_id' }, pipeline: [
-          { $match: { $expr: { $eq: ['$dictation_id', '$$parentId'] }, isDeleted: { $ne: true } } },
+          { $match: { $expr: { $in: ['$dictation_id', ['$$parentId', { $toString: '$$parentId' }]] }, isDeleted: { $ne: true } } },
           { $group: { _id: null, total: { $sum: { $size: { $ifNull: ['$blanks', []] } } } } },
         ], as: '_blank_counts' } },
         { $addFields: { total_blanks: { $ifNull: [{ $arrayElemAt: ['$_blank_counts.total', 0] }, 0] } } },
@@ -87,7 +87,7 @@ export class ListeningAdminService {
   async detail(type: string, id: string, trash = false, session?: ClientSession) {
     const item = await this.model(type).collection.findOne({ _id: this.id(id), ...this.scope(type), isDeleted: trash ? true : { $ne: true } }, { session });
     if (!item) throw new NotFoundException('Không tìm thấy bài nghe');
-    if (type === 'dictation') item.segments = await this.segments.collection.find({ dictation_id: this.id(id), isDeleted: false }, { session }).sort({ segment_index: 1 }).toArray();
+    if (type === 'dictation') item.segments = await this.segments.collection.find({ dictation_id: { $in: [this.id(id), id] }, isDeleted: { $ne: true } }, { session }).sort({ segment_index: 1 }).toArray();
     return { ...item, revision: item.revision || 0 } as Row;
   }
 
@@ -119,7 +119,7 @@ export class ListeningAdminService {
     }
     const sanitizeMedia = (val: string) => {
       const trimmed = (val || '').trim();
-      if (!trimmed || /^https?:\/\//i.test(trimmed)) return trimmed;
+      if (!trimmed) return '';
       return ipaMediaKey(trimmed);
     };
     dto.audio_url = sanitizeMedia(dto.audio_url);
@@ -164,7 +164,7 @@ export class ListeningAdminService {
       for (const [key, value] of Object.entries(dto)) if (model.schema.path(key) && !['segments', 'expected_revision'].includes(key)) data[key] = value;
       data.title = dto.title.trim(); data.domain = 'LISTENING'; data.exercise_type = exerciseTypes[type];
       data.context_path = contextPath;
-      data.settings = { ...(previous?.settings || {}), ...dto.settings };
+      data.settings = { ...(type === 'dictation' ? {} : { allow_replay: type !== 'part2', replay_limit: 1, time_per_question: type === 'part2' ? 10 : 8, show_image_before: true, show_questions_before_audio: true }), ...(previous?.settings || {}), ...dto.settings };
       Object.entries(defaults[type]).forEach(([key, value]) => { data[key] = dto[key] || previous?.[key] || value; });
       data.revision = (previous?.revision ?? -1) + 1;
       data.updated_at = new Date();
@@ -243,9 +243,9 @@ export class ListeningAdminService {
   }
 
   private async syncSegments(id: Types.ObjectId, segments: Row[], status: string, difficulty: Row, session: ClientSession) {
-    const old = await this.segments.collection.find({ dictation_id: id }, { session }).toArray();
+    const old = await this.segments.collection.find({ dictation_id: { $in: [id, String(id)] } }, { session }).toArray();
     // Move indexes temporarily inside the transaction to allow reorder with the unique compound index.
-    await this.segments.collection.updateMany({ dictation_id: id }, { $inc: { segment_index: -1000000 } }, { session });
+    await this.segments.collection.updateMany({ dictation_id: { $in: [id, String(id)] } }, { $inc: { segment_index: -1000000 } }, { session });
     const kept: Types.ObjectId[] = [];
     for (const segment of segments) {
       const existing = segment._id ? old.find(row => row._id.equals(segment._id)) : null;
@@ -254,7 +254,7 @@ export class ListeningAdminService {
       const difficulty_preview: Row = {};
       for (const level of ['easy', 'medium', 'hard']) {
         const config = difficulty[level];
-        const hidden = [...segment.blanks].sort((a, b) => b.difficulty_weight - a.difficulty_weight).slice(0, Math.ceil(segment.blanks.length * config.hide_ratio)).map(blank => blank.blank_index);
+        const hidden = [...segment.blanks].filter(blank => config.blank_types.includes(blank.blank_type || 'WORD')).sort((a, b) => b.difficulty_weight - a.difficulty_weight).slice(0, Math.ceil(segment.blanks.filter(blank => config.blank_types.includes(blank.blank_type || 'WORD')).length * config.hide_ratio)).map(blank => blank.blank_index);
         let preview = segment.text;
         for (const blank of [...segment.blanks].reverse()) if (hidden.includes(blank.blank_index)) preview = preview.slice(0, blank.start_char) + `[${'_'.repeat(blank.correct_answer.length)}]` + preview.slice(blank.end_char);
         difficulty_preview[level] = { blanks_to_hide: hidden, show_first_letter: config.show_first_letter, show_length: config.show_length, preview_text: preview, preview_text_with_hints: preview };
@@ -262,7 +262,7 @@ export class ListeningAdminService {
       const { _id: ignored, ...fields } = segment;
       await this.segments.collection.updateOne({ _id }, { $set: { ...fields, dictation_id: id, status, difficulty_preview, isDeleted: false, deletedAt: null, updated_at: new Date() }, $setOnInsert: { created_at: new Date() } }, { session, upsert: true });
     }
-    await this.segments.collection.updateMany({ dictation_id: id, _id: { $nin: kept } }, { $set: { isDeleted: true, status: 'ARCHIVED', deletedAt: new Date() } }, { session });
+    await this.segments.collection.updateMany({ dictation_id: { $in: [id, String(id)] }, _id: { $nin: kept } }, { $set: { isDeleted: true, status: 'ARCHIVED', deletedAt: new Date() } }, { session });
   }
 
   private async protectHistory(type: string, previous: Row, dto: SaveListeningAdminDto, session: ClientSession) {
@@ -288,7 +288,7 @@ export class ListeningAdminService {
       await model.collection.updateOne({ _id: this.id(id), ...revisionFilter(revision) }, { $set: values, $inc: { revision: 1 } }, { session });
       if (type === 'dictation') {
         // Children retain deletion state; parent gates access. Removed segments must never be resurrected.
-        await this.segments.collection.updateMany({ dictation_id: this.id(id), isDeleted: false }, { $set: { status: restore ? 'DRAFT' : 'ARCHIVED' } }, { session });
+        await this.segments.collection.updateMany({ dictation_id: { $in: [this.id(id), id] }, isDeleted: { $ne: true } }, { $set: { status: restore ? 'DRAFT' : 'ARCHIVED' } }, { session });
       } else if (restore) await this.syncItems(type, id, { ...previous, status: 'DRAFT' }, session);
       else await this.items.collection.updateMany(this.childScope(type, id), { $set: values }, { session });
       return this.detail(type, id, !restore, session);

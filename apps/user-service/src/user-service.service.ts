@@ -145,7 +145,7 @@ export class UserServiceService implements OnModuleInit {
         await this.gamificationService.recordDailyActivity(userId, {
           xpEarned: xp,
           minutesSpent: minutes,
-          practicesCompleted: event.includes('PRACTICE') || event.includes('LISTENING') || event.includes('SPEAKING') || event.includes('WRITING') || event.includes('READING') || event.includes('GRAMMAR') || event.includes('PRONUNCIATION') || event.includes('SRS') ? 1 : 0,
+          practicesCompleted: event.includes('PRACTICE') || event.includes('LISTENING') || event.includes('SPEAKING') || event.includes('WRITING') || event.includes('READING') || event.includes('GRAMMAR') || event.includes('VOCABULARY') || event.includes('PRONUNCIATION') || event.includes('SRS') ? 1 : 0,
           lessonsCompleted: event === 'LESSON_COMPLETED' ? 1 : 0,
           examsCompleted: event === 'TOEIC_ATTEMPT_SUBMITTED' ? 1 : 0,
           vocabReviewed: (data as any).vocab_reviewed || 0,

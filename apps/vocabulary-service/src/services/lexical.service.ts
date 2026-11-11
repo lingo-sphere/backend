@@ -5,13 +5,13 @@
  * Schema mới gộp lexical_items + meanings + examples thành 1 collection
  */
 
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ValidateObjectId } from '@libs/common/src';
-import { Vocabulary, VocabularyModel } from '@apps/vocabulary-service/src/schemas/vocabulary.schema';
+import { Vocabulary, VocabularyDocument, VocabularyModel } from '@apps/vocabulary-service/src/schemas/vocabulary.schema';
 import { VocabularySearchHistory, VocabularySearchHistoryDocument, VocabularySearchHistoryModel } from '@apps/vocabulary-service/src/schemas/vocabulary-search-history.schema';
-import { Topic, TopicModel } from '@apps/vocabulary-service/src/schemas/topic.schema';
-import { LexicalItemTopic, LexicalItemTopicModel } from '@apps/vocabulary-service/src/schemas/lexical-item-topic.schema';
+import { Topic, TopicDocument, TopicModel } from '@apps/vocabulary-service/src/schemas/topic.schema';
+import { LexicalItemTopic, LexicalItemTopicDocument, LexicalItemTopicModel } from '@apps/vocabulary-service/src/schemas/lexical-item-topic.schema';
 
 @Injectable()
 export class LexicalService {
@@ -104,6 +104,45 @@ export class LexicalService {
   }
 
   // ==================== VOCABULARY CRUD ====================
+
+  /** Keep meaning_index compatible with existing cards, memory and session history. */
+  private async assertMeaningChanges(vocab: any, next: any[]) {
+    const previous = vocab.m || [];
+    const identity = (m: any) => JSON.stringify([String(m?.p || 'noun').toLowerCase(), String(m?.d || '').trim()]);
+    const changed = previous.flatMap((meaning: any, index: number) =>
+      !next[index] || identity(meaning) !== identity(next[index]) ? [index] : [],
+    );
+    if (!changed.length) return;
+    const id = String(vocab._id);
+    const { Types } = await import('mongoose');
+    const ids: any[] = [id, ...(Types.ObjectId.isValid(id) ? [new Types.ObjectId(id)] : [])];
+    const indexFilter = changed.includes(0)
+      ? { $or: [{ meaning_index: { $in: changed } }, { meaning_index: { $exists: false } }, { meaning_index: null }] }
+      : { meaning_index: { $in: changed } };
+    const reference = { lexical_item_id: { $in: ids }, ...indexFilter };
+    const db = this.vocabularyModel.db;
+    const refs = await Promise.all([
+      ...['flashcards', 'user_vocabulary_items', 'user_vocabulary_progress', 'user_wrong_words', 'review_session_items'].map(collection => db.collection(collection).findOne(reference, { projection: { _id: 1 } })),
+      db.collection('review_sessions').findOne({
+        $or: [
+          { 'learning_state.items': { $elemMatch: reference } },
+          { queue_items: { $elemMatch: reference } },
+        ]
+      }, { projection: { _id: 1 } }),
+    ]);
+    if (refs.some(Boolean)) throw new ConflictException('Không thể xóa, đổi vị trí hoặc thay định nghĩa/loại từ của nghĩa đã có thẻ hoặc lịch sử học. Hãy giữ nghĩa cũ và thêm nghĩa mới ở cuối.');
+  }
+
+  private async writeVocabulary(vocab: any, data: any) {
+    // Comparing hydrated arrays would reject legacy rows whose nested defaults
+    // have never been persisted. Use the document version for meaning writes.
+    const revision = vocab.__v === undefined ? { $exists: false } : vocab.__v;
+    const updated = await this.vocabularyModel.findOneAndUpdate(
+      { _id: vocab._id, ...(data.m ? { __v: revision } : {}) },
+      { $set: data, ...(data.m ? { $inc: { __v: 1 } } : {}) },
+    );
+    if (!updated) throw new ConflictException('Từ vựng đã thay đổi. Hãy tải lại trước khi lưu.');
+  }
 
   /**
    * Tạo vocabulary mới
@@ -308,6 +347,7 @@ export class LexicalService {
     if (ukVal !== undefined) updateData.uk = ukVal;
 
     const rawMeanings = dto.m !== undefined ? dto.m : dto.meanings;
+    if (rawMeanings !== undefined && !Array.isArray(rawMeanings)) throw new BadRequestException('Danh sách nghĩa không hợp lệ');
     if (rawMeanings !== undefined && Array.isArray(rawMeanings)) {
       updateData.m = rawMeanings.map((m: any, idx: number) => ({
         o: m.o || m.meaning_order || idx + 1,
@@ -329,7 +369,8 @@ export class LexicalService {
     }
 
     if (Object.keys(updateData).length > 0) {
-      await this.vocabularyModel.findByIdAndUpdate(id, updateData);
+      if (updateData.m) await this.assertMeaningChanges(vocab, updateData.m);
+      await this.writeVocabulary(vocab, updateData);
     }
 
     const topicIds = dto.topic_ids !== undefined ? dto.topic_ids : dto.topicIds;
@@ -575,7 +616,7 @@ export class LexicalService {
       meanings.forEach((m, i) => m.pri = i === 0);
     }
 
-    await this.vocabularyModel.findByIdAndUpdate(id, { m: meanings });
+    await this.writeVocabulary(vocab, { m: meanings });
     return this.findById(id);
   }
 
@@ -597,7 +638,7 @@ export class LexicalService {
       throw new NotFoundException(`Không tìm thấy nghĩa thứ ${meaningIndex + 1}`);
     }
 
-    const meanings = [...vocab.m];
+    const meanings = vocab.m.map((m: any) => m.toObject ? m.toObject() : { ...m });
     if (dto.p !== undefined) meanings[meaningIndex].p = dto.p;
     if (dto.d !== undefined) {
       meanings[meaningIndex].d = dto.d;
@@ -605,7 +646,8 @@ export class LexicalService {
     }
     if (dto.sm !== undefined) meanings[meaningIndex].sm = dto.sm;
 
-    await this.vocabularyModel.findByIdAndUpdate(id, { m: meanings });
+    await this.assertMeaningChanges(vocab, meanings);
+    await this.writeVocabulary(vocab, { m: meanings });
     return this.findById(id);
   }
 
@@ -623,13 +665,14 @@ export class LexicalService {
       throw new NotFoundException(`Không tìm thấy nghĩa thứ ${meaningIndex + 1}`);
     }
 
-    const meanings = vocab.m.filter((_, i) => i !== meaningIndex);
+    const meanings = vocab.m.filter((_, i) => i !== meaningIndex).map((m: any) => m.toObject ? m.toObject() : { ...m });
     meanings.forEach((m, i) => {
       m.o = i + 1;
       m.pri = i === 0;
     });
 
-    await this.vocabularyModel.findByIdAndUpdate(id, { m: meanings });
+    await this.assertMeaningChanges(vocab, meanings);
+    await this.writeVocabulary(vocab, { m: meanings });
     return this.findById(id);
   }
 
@@ -647,10 +690,10 @@ export class LexicalService {
       throw new NotFoundException(`Không tìm thấy nghĩa thứ ${meaningIndex + 1}`);
     }
 
-    const meanings = [...vocab.m];
+    const meanings = vocab.m.map((m: any) => m.toObject ? m.toObject() : { ...m });
     meanings[meaningIndex].ex = [...(meanings[meaningIndex].ex || []), { e: dto.e, v: dto.v }];
 
-    await this.vocabularyModel.findByIdAndUpdate(id, { m: meanings });
+    await this.writeVocabulary(vocab, { m: meanings });
     return this.findById(id);
   }
 

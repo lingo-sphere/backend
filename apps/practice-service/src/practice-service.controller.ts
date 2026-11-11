@@ -1,3 +1,9 @@
+import { VocabularyStatsConsumer } from './modules/core/services/vocabulary-stats.consumer';
+import { SaveGrammarDraftDto } from './modules/core/dto/grammar-practice.dto';
+import { ReadingSessionsService } from './modules/core/services/reading-sessions.service';
+import { ReadingExplanationService } from './modules/core/services/reading-explanation.service';
+import { StartReadingSessionDto, SaveReadingDraftDto } from './modules/core/dto/reading-session.dto';
+import { SpeakingSessionDto, SpeakingTakeDto } from './modules/core/dto/speaking-session.dto';
 // Controller xử lý API cho practice-service bao gồm 4 kỹ năng, SRS và Sổ tay lỗi sai.
 
 import { Body, Controller, Get, Param, Post, Put, Query, Delete, UseInterceptors, UploadedFile } from '@nestjs/common';
@@ -75,6 +81,8 @@ import { CreatePracticeContextDto, UpdatePracticeContextDto, ReorderContextsDto 
 @Controller('practice')
 export class PracticeServiceController {
   constructor(
+    private readonly readingSessions: ReadingSessionsService,
+    private readonly readingExplanations: ReadingExplanationService,
     private readonly practiceService: PracticeServiceService,
     private readonly readingService: ReadingPracticeService,
     private readonly pronunciationService: PronunciationPracticeService,
@@ -92,6 +100,7 @@ export class PracticeServiceController {
     private readonly listeningDictationService: ListeningDictationService,
     private readonly grammarPracticeService: GrammarPracticeService,
     private readonly profileService: UserPracticeProfileService,
+    private readonly vocabularyStats: VocabularyStatsConsumer,
     private readonly dailyService: UserSkillDailyService,
     private readonly weaknessService: UserWeaknessService,
     private readonly analyticsService: PracticeAnalyticsService,
@@ -156,14 +165,27 @@ export class PracticeServiceController {
     return this.readingService.getQuestionsByPassage(passageId);
   }
 
+  @Post('reading/sessions/:userId')
+  startReadingSession(@Param('userId') userId: string, @Body() dto: StartReadingSessionDto) { return this.readingSessions.start(userId, dto); }
+  @Get('reading/sessions/active/:userId')
+  activeReadingSessions(@Param('userId') userId: string) { return this.readingSessions.active(userId); }
+  @Get('reading/sessions/:id/:userId')
+  getReadingSession(@Param('userId') userId: string, @Param('id') id: string) { return this.readingSessions.get(userId, id); }
+  @Put('reading/sessions/:id/:userId')
+  saveReadingDraft(@Param('userId') userId: string, @Param('id') id: string, @Body() dto: SaveReadingDraftDto) { return this.readingSessions.draft(userId, id, dto); }
+  @Get('reading/attempt-review/:id/:userId')
+  reviewReadingAttempt(@Param('userId') userId: string, @Param('id') id: string) { return this.readingSessions.review(userId, id); }
+  @Post('reading/ai-explanation/:id/retry/:userId')
+  retryReadingExplanation(@Param('userId') userId: string, @Param('id') id: string) { return this.readingExplanations.retry(userId, id); }
+
   @Post('reading/attempts/:userId')
   async submitReadingAttempt(@Param('userId') userId: string, @Body() dto: SubmitReadingAttemptDto) {
     return this.readingService.submitAttempt(userId, dto);
   }
 
   @Get('reading/attempts/:userId')
-  async getReadingAttemptHistory(@Param('userId') userId: string, @Query('passage_id') passageId?: string, @Query('limit') limit?: number) {
-    return this.readingService.getAttemptHistory(userId, passageId, limit);
+  async getReadingAttemptHistory(@Param('userId') userId: string, @Query('passage_id') passageId?: string, @Query('limit') limit?: number, @Query('page') page?: number) {
+    return this.readingService.getAttemptHistory(userId, passageId, limit, page);
   }
 
   // ============================================================================
@@ -371,6 +393,11 @@ export class PracticeServiceController {
     const pageNum = page ? parseInt(page, 10) : 1;
     return this.grammarPracticeService.getGrammarSessions(userId, limitNum, pageNum);
   }
+
+  @Get('grammar/sessions/:id')
+  getGrammarSession(@Param('id') id: string, @Query('userId') userId: string) { return this.grammarPracticeService.getSession(userId, id); }
+  @Put('grammar/sessions/:id')
+  saveGrammarDraft(@Param('id') id: string, @Body() dto: SaveGrammarDraftDto, @Query('userId') userId: string) { return this.grammarPracticeService.saveDraft(userId, id, dto); }
 
   @Get('grammar/tree')
   async getGrammarTree() {
@@ -915,6 +942,12 @@ export class PracticeServiceController {
     return this.speakingService.getSpeakingExerciseById(id);
   }
 
+  @Post('speaking/sessions/:userId')
+  startSpeakingSession(@Param('userId') userId: string, @Body() dto: SpeakingSessionDto) { return this.speakingService.startRecordingSession(userId, dto); }
+
+  @Post('speaking/sessions/:sessionId/takes/:userId')
+  reserveSpeakingTake(@Param('userId') userId: string, @Param('sessionId') sessionId: string, @Body() dto: SpeakingTakeDto) { return this.speakingService.reserveRecordingTake(userId, sessionId, dto); }
+
   @Post('speaking/attempts/submit/:userId')
   async submitSpeakingAttempt(@Param('userId') userId: string, @Body() dto: SubmitSpeakingAttemptDto) {
     return this.speakingService.submitSpeakingAttempt(userId, dto);
@@ -1220,17 +1253,7 @@ export class PracticeServiceController {
 
   @Post('internal/vocabulary-stats')
   async syncVocabularyStats(@Body() body: any) {
-    const { userId, sessionType, durationSeconds, learningTimeSeconds, reviewTimeSeconds, wordsCount, correctCount } = body;
-    if (userId) {
-      await this.profileService.updateVocabularyStats(userId, {
-        sessionType: sessionType || 'REVIEW',
-        durationSeconds: durationSeconds || 0,
-        learningTimeSeconds,
-        reviewTimeSeconds,
-        wordsCount: wordsCount || 0,
-        correctCount: correctCount || 0,
-      });
-    }
+    await this.vocabularyStats.apply(body);
     return { success: true };
   }
 }

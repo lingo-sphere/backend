@@ -391,6 +391,20 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/grammar/sessions/submit?userId=${user.user_id}`, body, headers);
   }
 
+  @Get('grammar/sessions')
+  getGrammarSessions(@Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const params = new URLSearchParams({ ...query, userId: user.user_id });
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/grammar/sessions?${params}`, undefined, headers);
+  }
+  @Get('grammar/sessions/:id')
+  getGrammarSession(@Param('id') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/grammar/sessions/${encodeURIComponent(id)}?userId=${encodeURIComponent(user.user_id)}`, undefined, headers);
+  }
+  @Put('grammar/sessions/:id')
+  saveGrammarDraft(@Param('id') id: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'PUT', `/practice/grammar/sessions/${encodeURIComponent(id)}?userId=${encodeURIComponent(user.user_id)}`, body, headers);
+  }
+
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Tạo bài luyện nói thành công')
   @Post('speaking/exercises')
@@ -415,6 +429,16 @@ export class PracticeGatewayController {
   }
 
   @ResponseMessage('Nộp bài ghi âm luyện nói & chấm điểm AI thành công')
+  @Post('speaking/sessions')
+  startSpeakingSession(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', '/practice/speaking/sessions/' + user.user_id, body, headers);
+  }
+
+  @Post('speaking/sessions/:sessionId/takes')
+  reserveSpeakingTake(@Param('sessionId') sessionId: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', '/practice/speaking/sessions/' + encodeURIComponent(sessionId) + '/takes/' + user.user_id, body, headers);
+  }
+
   @Post('speaking/attempts/submit')
   async submitSpeakingAttempt(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/speaking/attempts/submit/${user.user_id}`, body, headers);
@@ -894,6 +918,19 @@ export class PracticeGatewayController {
   }
 
   @ResponseMessage('Nộp bài làm đọc hiểu thành công')
+  @Post('reading/sessions')
+  startReadingSession(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'POST', '/practice/reading/sessions/' + user.user_id, body, headers); }
+  @Get('reading/sessions')
+  activeReadingSessions(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', '/practice/reading/sessions/active/' + user.user_id, undefined, headers); }
+  @Get('reading/sessions/:id')
+  getReadingSession(@Param('id') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', '/practice/reading/sessions/' + encodeURIComponent(id) + '/' + user.user_id, undefined, headers); }
+  @Put('reading/sessions/:id')
+  saveReadingDraft(@Param('id') id: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'PUT', '/practice/reading/sessions/' + encodeURIComponent(id) + '/' + user.user_id, body, headers); }
+  @Get('reading/attempts/:id')
+  reviewReadingAttempt(@Param('id') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', '/practice/reading/attempt-review/' + encodeURIComponent(id) + '/' + user.user_id, undefined, headers); }
+  @Post('reading/ai-explanation/:id/retry')
+  retryReadingExplanation(@Param('id') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'POST', '/practice/reading/ai-explanation/' + encodeURIComponent(id) + '/retry/' + user.user_id, {}, headers); }
+
   @Post('reading/attempts')
   async submitReadingAttempt(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/reading/attempts/${user.user_id}`, body, headers);
@@ -906,7 +943,6 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/reading/attempts/${user.user_id}${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
 
-  @Public()
   @ResponseMessage('Lấy giải thích AI cho bài đọc thành công')
   @Get('reading/ai-explanation/:attemptId')
   async getReadingAIExplanation(
@@ -915,7 +951,7 @@ export class PracticeGatewayController {
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const effectiveUserId = user?.user_id || queryUserId || '';
+    const effectiveUserId = user.user_id;
     const userIdQuery = effectiveUserId ? `?userId=${effectiveUserId}` : '';
     return this.apiGatewayService.forwardRequest(
       'practice',
@@ -1163,6 +1199,10 @@ export class PracticeGatewayController {
   @Get('listening/progress')
   async listeningProgress(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/progress?userId=${user.user_id}`, undefined, headers);
+  }
+  @Post('listening/progress/:kind/:id/playback')
+  listeningPlayback(@Param('kind') kind: string, @Param('id') id: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/progress/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/playback?userId=${user.user_id}`, body, headers);
   }
   @Get('listening/progress/:kind/:id')
   async getListeningProgress(@Param('kind') kind: string, @Param('id') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {

@@ -4,7 +4,7 @@
  */
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import { Document, Schema as MongooseSchema } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 
 export type UserWrongWordDocument = UserWrongWord & Document;
@@ -20,6 +20,7 @@ export enum WrongWordStatus {
   timestamps: { createdAt: 'first_wrong_at', updatedAt: 'last_wrong_at' },
 })
 export class UserWrongWord {
+  @Prop({ default: 0 }) meaning_index?: number;
   @Prop({ required: true, index: true })
   user_id: string;
 
@@ -52,6 +53,6 @@ export const UserWrongWordSchema = SchemaFactory.createForClass(UserWrongWord);
 UserWrongWordSchema.plugin(softDeletePlugin);
 
 // Compound unique index để tránh duplicate word trong wrong list của 1 user
-UserWrongWordSchema.index({ user_id: 1, lexical_item_id: 1 }, { unique: true });
+UserWrongWordSchema.index({ user_id: 1, lexical_item_id: 1, meaning_index: 1 }, { unique: true });
 UserWrongWordSchema.index({ user_id: 1, status: 1, updatedAt: -1 });
 UserWrongWordSchema.index({ user_id: 1, wrong_count: -1 });

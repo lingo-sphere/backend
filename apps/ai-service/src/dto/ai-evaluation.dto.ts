@@ -38,6 +38,9 @@ export class EvaluateSubmissionDto {
     writing_level?: string;
     audio_data?: string;
     audio_mime_type?: string;
+    dialogue_scenario?: Record<string, unknown>;
+    target_phonetics?: string[];
+    task_image?: { data: string; mime_type: string };
     dialogue_turns_audio?: Array<{
       turn_number: number;
       speaker: string;
@@ -69,6 +72,8 @@ export class EvaluateSubmissionDto {
 }
 
 export class WrongQuestionDetailDto {
+  @IsOptional() @IsArray() options?: Array<{ key: string; text: string }>;
+  @IsOptional() @IsObject() question_context?: Record<string, unknown>;
   @IsOptional()
   question_number?: number;
 
@@ -90,6 +95,7 @@ export class WrongQuestionDetailDto {
 }
 
 export class ExplainTestErrorsDto {
+  @IsOptional() @IsObject() reading_context?: Record<string, unknown>;
   @IsOptional()
   @IsString()
   test_title?: string;

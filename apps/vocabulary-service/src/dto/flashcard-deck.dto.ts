@@ -3,9 +3,11 @@
  * @description DTO quản lý bộ Flashcard từ vựng
  */
 
-import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsNotEmpty, IsOptional, IsString, IsObject, IsInt, Min, IsBoolean } from 'class-validator';
 
 export class CreateFlashcardDeckDto {
+  @IsOptional() @IsBoolean() is_featured?: boolean;
+  @IsOptional() @IsObject() settings?: Record<string, unknown>;
   @IsNotEmpty({ message: 'Tên bộ thẻ không được để trống' })
   @IsString()
   name: string;
@@ -44,7 +46,7 @@ export class AddFlashcardDto {
   @IsString()
   lexical_item_id: string;
 
-  @IsOptional()
+  @IsOptional() @IsInt() @Min(0)
   meaning_index?: number;
 
   @IsOptional()
