@@ -1,4 +1,5 @@
 import { VocabularyPackageService } from './services/vocabulary-package.service';
+import type {} from 'multer';
 /**
  * @file vocabulary-service.controller.ts
  * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ vocabulary-service
@@ -44,7 +45,6 @@ import {
   CreateVocabularyDto,
   UpdateVocabularyDto,
   SearchVocabularyDto,
-  GetByLevelDto,
   CreateMeaningDto,
   UpdateMeaningDto,
   ReorderMeaningsDto,
@@ -52,7 +52,6 @@ import {
   UpdateExampleDto,
   LookupQueryDto,
   SaveSearchHistoryDto,
-  SearchHistoryQueryDto,
 } from '@apps/vocabulary-service/src/dto/vocabulary.dto';
 import { UpdateIpaSymbolDto } from '@apps/vocabulary-service/src/dto/ipa-symbol.dto';
 import { IpaService } from './services/ipa.service';
@@ -79,7 +78,7 @@ export class VocabularyServiceController {
     private readonly grammarService: GrammarService,
     private readonly toeicTipService: ToeicTipService,
     private readonly vocabularyPackages: VocabularyPackageService,
-  ) { }
+  ) {}
 
   // ==================== LEXICAL ITEMS ====================
 
@@ -271,7 +270,7 @@ export class VocabularyServiceController {
       cefr_level?: string;
     },
   ) {
-    const { lexical_item_id, word, accent = 'us', cefr_level = 'B1' } = body;
+    const { lexical_item_id, word, accent = 'us' } = body;
     if (!word) {
       return { success: false, message: 'Word is required' };
     }
@@ -341,9 +340,11 @@ export class VocabularyServiceController {
       }
 
       return result;
-    } catch (err: any) {
-      this.logger.error(`[autoGenerateAudio] Error: ${err.message}`);
-      return { success: false, message: err.message };
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Không tạo được âm thanh';
+      this.logger.error(`[autoGenerateAudio] Error: ${message}`);
+      return { success: false, message };
     }
   }
 
@@ -536,7 +537,10 @@ export class VocabularyServiceController {
   }
 
   @Get('admin/flashcards/decks')
-  async getAdminFlashcardDecks(@Query('userId') userId?: string, @Query('role') role?: string) {
+  async getAdminFlashcardDecks(
+    @Query('userId') userId?: string,
+    @Query('role') role?: string,
+  ) {
     return this.vocabularyService.getAdminFlashcardDecks(userId, role);
   }
 

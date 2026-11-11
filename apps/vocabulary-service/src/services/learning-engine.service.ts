@@ -14,6 +14,7 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  HttpException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -22,18 +23,14 @@ import { DiscoveryClientService } from '@libs/config/src';
 import {
   ReviewSession,
   ReviewSessionModel,
-  VocabSessionType,
 } from '../schemas/review-session.schema';
 import {
   ReviewSessionItem,
   ReviewSessionItemModel,
-  LearningAnswerResult,
 } from '../schemas/review-session-item.schema';
 import {
   UserVocabularyProgress,
   UserVocabularyProgressModel,
-  VocabDueType,
-  VocabProgressStatus,
 } from '../schemas/user-vocabulary-progress.schema';
 import { Vocabulary, VocabularyModel } from '../schemas/vocabulary.schema';
 import { Flashcard, FlashcardModel } from '../schemas/flashcard.schema';
@@ -143,10 +140,11 @@ export class LearningEngineService {
         result = await fn(s);
       });
       return result!;
-    } catch (e) {
+    } catch (e: unknown) {
       if (
-        e.code === 20 ||
-        /Transaction numbers|replica set/i.test(e.message || '')
+        (typeof e === 'object' && e !== null && 'code' in e && e.code === 20) ||
+        (e instanceof Error &&
+          /Transaction numbers|replica set/i.test(e.message))
       )
         throw new ServiceUnavailableException(
           'Luyện từ cần MongoDB replica set để lưu an toàn',
@@ -496,8 +494,13 @@ export class LearningEngineService {
             );
         }
       });
-    } catch (e) {
-      if (e.code === 11000) {
+    } catch (e: unknown) {
+      if (
+        typeof e === 'object' &&
+        e !== null &&
+        'code' in e &&
+        e.code === 11000
+      ) {
         const duplicate = await this.sessions().findOne({
           user_id: userId,
           session_key: key,
@@ -644,8 +647,9 @@ export class LearningEngineService {
           resolved: this.progress(row).resolved,
           created_at: row.created_at,
         });
-      } catch (error) {
-        if (error.getStatus?.() !== 404) throw error;
+      } catch (error: unknown) {
+        if (!(error instanceof HttpException) || error.getStatus() !== 404)
+          throw error;
       }
     }
     return { items: visible, total, page: current, limit: 10 };

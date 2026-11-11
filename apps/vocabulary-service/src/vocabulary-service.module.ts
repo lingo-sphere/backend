@@ -57,10 +57,6 @@ import {
   FlashcardSchema,
 } from '@apps/vocabulary-service/src/schemas/flashcard.schema';
 import {
-  FlashcardDeckCategory,
-  FlashcardDeckCategorySchema,
-} from '@apps/vocabulary-service/src/schemas/flashcard-deck-category.schema';
-import {
   FlashcardDeckEnrollment,
   FlashcardDeckEnrollmentSchema,
 } from '@apps/vocabulary-service/src/schemas/flashcard-deck-enrollment.schema';
@@ -141,7 +137,6 @@ import { ToeicTipService } from '@apps/vocabulary-service/src/services/toeic-tip
       { name: GrammarExample.name, schema: GrammarExampleSchema },
       { name: FlashcardDeck.name, schema: FlashcardDeckSchema },
       { name: Flashcard.name, schema: FlashcardSchema },
-      { name: FlashcardDeckCategory.name, schema: FlashcardDeckCategorySchema },
       {
         name: FlashcardDeckEnrollment.name,
         schema: FlashcardDeckEnrollmentSchema,
