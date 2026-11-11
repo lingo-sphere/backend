@@ -44,7 +44,7 @@ export class UserWeaknessService {
   constructor(
     @InjectModel(UserWeakness.name)
     private readonly weaknessModel: UserWeaknessModel,
-  ) {}
+  ) { }
 
   /**
    * Track a weakness (create or update)

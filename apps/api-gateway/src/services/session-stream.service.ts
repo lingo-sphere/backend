@@ -1,8 +1,4 @@
-/**
- * @file session-stream.service.ts
- * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ session-stream
- */
-
+// Service điều phối SSE stream và xử lý kết thúc phiên đăng nhập đa thiết bị
 import { RabbitMQService } from '@libs/common/src/rabbitmq/rabbitmq.service';
 import { RedisService } from '@libs/common/src/redis/redis.service';
 import { Injectable, Logger, MessageEvent, OnModuleInit } from '@nestjs/common';
@@ -11,6 +7,7 @@ import { Observable, Subject } from 'rxjs';
 interface SessionStreamConnection {
   userId: string;
   sessionId: string;
+  isStaff: boolean;
   subject: Subject<MessageEvent>;
 }
 
@@ -25,22 +22,23 @@ export class SessionStreamService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
-    await this.rabbitMQService.consume<{ event?: string; user_id?: string; new_session_id?: string }>(
+    await this.rabbitMQService.consume<{ event?: string; user_id?: string; new_session_id?: string; role?: string }>(
       'auth_session_queue',
       async (data) => {
         if (data?.event === 'SESSION_TERMINATED' && data?.user_id && data?.new_session_id) {
-          await this.terminateUserOldSessions(data.user_id, data.new_session_id);
+          await this.terminateUserOldSessions(data.user_id, data.new_session_id, data.role);
         }
       },
     );
   }
 
-  createStream(userId: string, sessionId: string): Observable<MessageEvent> {
+  createStream(userId: string, sessionId: string, role?: string): Observable<MessageEvent> {
+    const isStaff = role === 'ADMIN' || role === 'INSTRUCTOR';
     const connectionKey = `${userId}_${sessionId}_${Date.now()}`;
     const subject = new Subject<MessageEvent>();
 
-    this.connections.set(connectionKey, { userId: String(userId), sessionId: String(sessionId), subject });
-    this.logger.log(`[SSE] 🟢 Đã kết nối Stream cho User [${userId}] (Session: ${sessionId})`);
+    this.connections.set(connectionKey, { userId: String(userId), sessionId: String(sessionId), isStaff, subject });
+    this.logger.log(`[SSE] Đã kết nối Stream cho User [${userId}] (Session: ${sessionId}, isStaff: ${isStaff})`);
 
     return new Observable<MessageEvent>((observer) => {
       observer.next({
@@ -52,32 +50,44 @@ export class SessionStreamService implements OnModuleInit {
       return () => {
         subscription.unsubscribe();
         this.connections.delete(connectionKey);
-        this.logger.log(`[SSE] 🔴 Đã ngắt kết nối Stream cho User [${userId}]`);
+        this.logger.log(`[SSE] Đã ngắt kết nối Stream cho User [${userId}]`);
       };
     });
   }
 
-  async terminateUserOldSessions(userId: string, newSessionId: string): Promise<void> {
+  async terminateUserOldSessions(userId: string, newSessionId: string, role?: string): Promise<void> {
     let terminatedCount = 0;
     const targetUserId = String(userId);
     const targetNewSession = String(newSessionId);
+    const hasRoleFilter = typeof role === 'string' && role.length > 0;
+    const isTargetStaff = role === 'ADMIN' || role === 'INSTRUCTOR';
+
+    const sessionKey = hasRoleFilter
+      ? isTargetStaff ? `active_session:${targetUserId}:admin` : `active_session:${targetUserId}:client`
+      : `active_session:${targetUserId}`;
 
     let latestActiveSession: string | null = null;
     try {
-      latestActiveSession = await this.redisService.get<string>(`active_session:${targetUserId}`);
+      latestActiveSession = await this.redisService.get<string>(sessionKey);
+      if (!latestActiveSession && hasRoleFilter) {
+        latestActiveSession = await this.redisService.get<string>(`active_session:${targetUserId}`);
+      }
     } catch {
-      // Redis fallback
     }
 
     const safeActiveSession = latestActiveSession || targetNewSession;
-    this.logger.log(`[terminateUserOldSessions] 🔍 checking userId=${userId}, newSessionId=${newSessionId}, latestInRedis=${safeActiveSession}. Active connections count=${this.connections.size}`);
 
     for (const [key, conn] of this.connections.entries()) {
       const isSameUser = String(conn.userId) === targetUserId;
-      const isOldSession = String(conn.sessionId) !== targetNewSession && String(conn.sessionId) !== String(safeActiveSession);
-      this.logger.log(`  -> Connection key=${key}, conn.userId=${conn.userId} (match=${isSameUser}), conn.sessionId=${conn.sessionId} (isOldSession=${isOldSession})`);
+      if (!isSameUser) continue;
 
-      if (isSameUser && isOldSession) {
+      if (hasRoleFilter && conn.isStaff !== isTargetStaff) {
+        continue;
+      }
+
+      const isOldSession = String(conn.sessionId) !== targetNewSession && String(conn.sessionId) !== String(safeActiveSession);
+
+      if (isOldSession) {
         conn.subject.next({
           data: JSON.stringify({
             type: 'SESSION_TERMINATED',
@@ -92,7 +102,7 @@ export class SessionStreamService implements OnModuleInit {
     }
 
     if (terminatedCount > 0) {
-      this.logger.warn(`[SSE Kickout] 🚨 Đã bắn tín hiệu đá văng ${terminatedCount} thiết bị cũ của User [${userId}]!`);
+      this.logger.warn(`[SSE Kickout] Đã bắn tín hiệu đá văng ${terminatedCount} thiết bị cũ của User [${userId}]!`);
     }
   }
 }

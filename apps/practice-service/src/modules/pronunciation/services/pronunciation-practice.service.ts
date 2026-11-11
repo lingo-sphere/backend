@@ -25,7 +25,7 @@ export class PronunciationPracticeService {
     private readonly speakingProfileService: UserSpeakingProfileService,
     @Inject(forwardRef(() => UserPracticeProfileService))
     private readonly practiceProfileService: UserPracticeProfileService,
-  ) {}
+  ) { }
 
   async createExercise(dto: CreatePronunciationExerciseDto, creatorId?: string) {
     const { title, title_vi, exercise_type, prompt_text, prompt_text_vi, instruction, instruction_vi,

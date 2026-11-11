@@ -83,7 +83,7 @@ export class AuthGatewayController {
     this.setRefreshTokenCookie(res, result?.refresh_token);
 
     if (result?.user?.user_id && result?.session_id) {
-      this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id);
+      this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id, result?.user?.role);
     }
 
     return result;
@@ -101,7 +101,7 @@ export class AuthGatewayController {
     this.setRefreshTokenCookie(res, result?.refresh_token);
 
     if (result?.user?.user_id && result?.session_id) {
-      this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id);
+      this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id, result?.user?.role);
     }
 
     return result;
@@ -129,7 +129,7 @@ export class AuthGatewayController {
     this.setRefreshTokenCookie(res, result?.refresh_token, isRemember);
 
     if (result?.user?.user_id && result?.session_id) {
-      this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id);
+      this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id, result?.user?.role);
     }
 
     return result;
@@ -148,7 +148,7 @@ export class AuthGatewayController {
     this.setRefreshTokenCookie(res, result?.refresh_token, isRemember);
 
     if (result?.user?.user_id && result?.session_id) {
-      this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id);
+      this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id, result?.user?.role);
     }
 
     return result;
@@ -254,12 +254,12 @@ export class AuthGatewayController {
 
     try {
       const secret = this.configService.getOrThrow<string>('jwt.accessSecret');
-      const payload = this.jwtService.verify<{ user_id?: string; session_id?: string }>(rawToken, { secret });
+      const payload = this.jwtService.verify<{ user_id?: string; session_id?: string; role?: string }>(rawToken, { secret });
       if (!payload?.user_id || !payload?.session_id) {
         throw new UnauthorizedException('Token không hợp lệ');
       }
 
-      return this.sessionStreamService.createStream(payload.user_id, payload.session_id);
+      return this.sessionStreamService.createStream(payload.user_id, payload.session_id, payload.role);
     } catch {
       throw new UnauthorizedException('Phiên đăng nhập không hợp lệ hoặc đã hết hạn');
     }

@@ -49,7 +49,7 @@ export class GrammarPracticeService {
     @Inject(forwardRef(() => MistakeService))
     private readonly mistakeService: MistakeService,
     private readonly outboxService: OutboxService,
-  ) {}
+  ) { }
 
   private async activeTopicIds(transaction?: ClientSession): Promise<string[]> {
     const rows = await this.grammarModel.find({}).session(transaction || null).lean().exec();
@@ -159,7 +159,7 @@ export class GrammarPracticeService {
     if (!(await this.getGrammarLevels(userId)).find(l => l.level === level)?.is_unlocked) throw new ForbiddenException('Cấp độ này chưa được mở khóa');
     const candidates = await this.practiceItemModel.find({ domain: { $in: ['GRAMMAR', 'VOCABULARY'] }, grammar_knowledge_id: dto.grammar_knowledge_id || { $in: activeIds }, ...(topic ? {} : { cefr_level: level }), status: 'PUBLISHED', question_type: { $in: ['MULTIPLE_CHOICE', 'FILL_BLANK', 'ORDERING'] } }).lean();
     if (candidates.length < 6) throw new BadRequestException('Chủ điểm cần ít nhất 6 câu hỏi đã xuất bản');
-    for (let i = candidates.length - 1; i > 0; i--) { const j = randomInt(i + 1); [candidates[i], candidates[j]] = [candidates[j], candidates[i]]; }
+    for (let i = candidates.length - 1; i > 0; i--) { const j = randomInt(i + 1);[candidates[i], candidates[j]] = [candidates[j], candidates[i]]; }
     const selected = candidates.slice(0, count);
     const snapshot = { topic_name_en: topic?.name_en || `${level} Grammar Practice`, topic_name_vi: topic?.name_vi || topic?.name_en || `Luyện ngữ pháp ${level}`, questions: selected };
     try {

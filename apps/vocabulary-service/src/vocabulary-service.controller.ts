@@ -79,7 +79,7 @@ export class VocabularyServiceController {
     private readonly grammarService: GrammarService,
     private readonly toeicTipService: ToeicTipService,
     private readonly vocabularyPackages: VocabularyPackageService,
-  ) {}
+  ) { }
 
   // ==================== LEXICAL ITEMS ====================
 

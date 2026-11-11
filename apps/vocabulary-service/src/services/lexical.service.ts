@@ -123,10 +123,12 @@ export class LexicalService {
     const db = this.vocabularyModel.db;
     const refs = await Promise.all([
       ...['flashcards', 'user_vocabulary_items', 'user_vocabulary_progress', 'user_wrong_words', 'review_session_items'].map(collection => db.collection(collection).findOne(reference, { projection: { _id: 1 } })),
-      db.collection('review_sessions').findOne({ $or: [
-        { 'learning_state.items': { $elemMatch: reference } },
-        { queue_items: { $elemMatch: reference } },
-      ] }, { projection: { _id: 1 } }),
+      db.collection('review_sessions').findOne({
+        $or: [
+          { 'learning_state.items': { $elemMatch: reference } },
+          { queue_items: { $elemMatch: reference } },
+        ]
+      }, { projection: { _id: 1 } }),
     ]);
     if (refs.some(Boolean)) throw new ConflictException('Không thể xóa, đổi vị trí hoặc thay định nghĩa/loại từ của nghĩa đã có thẻ hoặc lịch sử học. Hãy giữ nghĩa cũ và thêm nghĩa mới ở cuối.');
   }

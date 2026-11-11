@@ -211,4 +211,4 @@ import { ToeicTipService } from '@apps/vocabulary-service/src/services/toeic-tip
     VocabularyDashboardService,
   ],
 })
-export class VocabularyServiceModule {}
+export class VocabularyServiceModule { }

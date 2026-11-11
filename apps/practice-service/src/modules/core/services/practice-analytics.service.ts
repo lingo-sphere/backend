@@ -26,7 +26,6 @@ import {
   calculateEvidenceLevel,
   TimePeriod,
   getDateRangeFromPeriod,
-  WeaknessStatus,
   CEFREstimation,
 } from '../schemas/analytics-common.schema';
 import { ReadingAttempt, ReadingAttemptDocument } from '../schemas/reading-attempt.schema';

@@ -18,7 +18,6 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Request, Response } from 'express';
-import { Readable } from 'stream';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { IncomingHttpHeaders } from 'http';
 import { ConfigService } from '@nestjs/config';

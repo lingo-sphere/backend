@@ -18,7 +18,6 @@
  * READING / LISTENING / SPEAKING / WRITING / GRAMMAR
  */
 
-import mongoose from 'mongoose';
 
 export interface ContextSeed {
   name: string;

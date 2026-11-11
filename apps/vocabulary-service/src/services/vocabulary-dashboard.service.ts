@@ -77,7 +77,7 @@ export class VocabularyDashboardService {
     private readonly wrongWordModel: UserWrongWordModel,
     @InjectModel(Vocabulary.name)
     private readonly vocabModel: VocabularyModel,
-  ) {}
+  ) { }
 
   @ValidateObjectId()
   async getDashboardOverview(
@@ -161,7 +161,7 @@ export class VocabularyDashboardService {
         const daysElapsed = Math.max(
           0,
           (now.getTime() - new Date(item.last_reviewed_at).getTime()) /
-            (24 * 3600 * 1000),
+          (24 * 3600 * 1000),
         );
         const stability = Math.max(1, item.stability || interval);
         const r = Math.exp(-daysElapsed / stability);
@@ -287,8 +287,8 @@ export class VocabularyDashboardService {
           progressItems.map((item: any) =>
             String(
               item.lexical_item_id?._id ||
-                item.custom_snapshot?._id ||
-                item._id,
+              item.custom_snapshot?._id ||
+              item._id,
             ),
           ),
         ).size,

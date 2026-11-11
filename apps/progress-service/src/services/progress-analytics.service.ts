@@ -341,7 +341,7 @@ export class ProgressAnalyticsService {
             .sort((a, b) => b.views - a.views)
             .slice(0, 5);
 
-          liveEventsFromApi = rawEvents.map((e: any, idx: number) => {
+          liveEventsFromApi = rawEvents.map((e: any) => {
             const props = e.properties || {};
             const email = props.email || props.$user_email || props.distinct_id || '';
 

@@ -1257,10 +1257,10 @@ export class UserPracticeProfileService {
       period === '30d'
         ? '30 ngày qua so với 30 ngày trước'
         : period === '90d'
-        ? '90 ngày qua so với 90 ngày trước'
-        : period === 'all'
-        ? 'Toàn bộ thời gian'
-        : '7 ngày qua so với 7 ngày trước';
+          ? '90 ngày qua so với 90 ngày trước'
+          : period === 'all'
+            ? 'Toàn bộ thời gian'
+            : '7 ngày qua so với 7 ngày trước';
 
     const dailyStatsData = await this.dailyService.getUserDailyStats(userId, Math.min(windowDays * 2, 365));
     const dayNames = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -1341,12 +1341,12 @@ export class UserPracticeProfileService {
                     time_spent_seconds: d.time_spent_seconds,
                   },
                 }
-              ).catch(() => {});
+              ).catch(() => { });
             }
           }
         }
       }
-    } catch {}
+    } catch { }
 
     for (const d of dailyStatsData) {
       const dt = d.date;
@@ -1490,7 +1490,7 @@ export class UserPracticeProfileService {
       const accuracy = dayStat.questions_att > 0
         ? Math.round((dayStat.questions_cor / dayStat.questions_att) * 100)
         : (dayStat.attempts > 0 ? Math.round((dayStat.correct / dayStat.attempts) * 100) : 0);
-      
+
       // Tính số "bài" (session/đơn vị bài tập) theo từng skill:
       // Reading/Listening: passages_completed (1 passage/session = 1 bài)
       // Writing/Speaking: submissions (1 bài viết/nói = 1 bài)
@@ -1714,7 +1714,7 @@ export class UserPracticeProfileService {
           if (Types.ObjectId.isValid(idStr)) {
             try {
               objectIds.push(new Types.ObjectId(idStr));
-            } catch {}
+            } catch { }
           }
         }
 
@@ -2050,7 +2050,7 @@ export class UserPracticeProfileService {
     const overallReadingAcc = profile?.skills?.reading?.accuracy_rate ||
       (readingAttemptsForRadar.length > 0
         ? Math.round((readingAttemptsForRadar.reduce((s: number, a: any) => s + (a.correct_count || 0), 0) /
-            Math.max(1, readingAttemptsForRadar.reduce((s: number, a: any) => s + (a.total_questions || 1), 0))) * 100)
+          Math.max(1, readingAttemptsForRadar.reduce((s: number, a: any) => s + (a.total_questions || 1), 0))) * 100)
         : 0);
 
     const byPassageTypeDyn: Record<string, { total: number; correct: number; accuracy: number }> = {
@@ -2452,7 +2452,7 @@ export class UserPracticeProfileService {
               ],
             });
             if (actualWritings > 0) subs = actualWritings;
-          } catch {}
+          } catch { }
         }
         if (d.skill === 'speaking') {
           try {
@@ -2502,12 +2502,12 @@ export class UserPracticeProfileService {
                       time_spent_seconds: d.time_spent_seconds,
                     },
                   }
-                ).catch(() => {});
+                ).catch(() => { });
               }
             } else if (subs > 0) {
               subs = 0;
             }
-          } catch {}
+          } catch { }
         }
         totalExercises += subs;
         if (subs > 0 || (d.time_spent_seconds || 0) > 0) {
@@ -2963,8 +2963,8 @@ export class UserPracticeProfileService {
     let statusBadge = hasCritical
       ? '🔴 Phát hiện lỗi lặp lại nghiêm trọng'
       : hasBlindSpot
-      ? '⚠️ Cần xử lý điểm mù nhận thức'
-      : '🟡 Cần củng cố kiến thức';
+        ? '⚠️ Cần xử lý điểm mù nhận thức'
+        : '🟡 Cần củng cố kiến thức';
 
     let headline = hasCritical
       ? `Hệ thống đã phát hiện ${top5.length} lỗ hổng kiến thức cốt lõi đang kéo tụt điểm số của bạn nhiều nhất. Hãy ưu tiên xử lý trước khi làm đề mới.`
@@ -3073,7 +3073,7 @@ export class UserPracticeProfileService {
               context_name: m.classification_snapshot?.context_path?.join(' > ') || '',
               domain: m.classification_snapshot?.domain || domain,
             }));
-          } catch {}
+          } catch { }
 
           return {
             topic_name: topicName,
@@ -3105,7 +3105,7 @@ export class UserPracticeProfileService {
         this.logger.log(`🤖 [AI Diagnosis] Đã nhận phân tích AI chẩn đoán điểm yếu cá nhân hóa cho user: ${userId}`);
 
         // Lưu Redis cache 24h (86400s)
-        await this.redisService.set(cacheKey, aiResponse, 86400).catch(() => {});
+        await this.redisService.set(cacheKey, aiResponse, 86400).catch(() => { });
 
         const diagMap = new Map<string, any>(
           aiResponse.diagnosed_weaknesses.map((item: any) => [

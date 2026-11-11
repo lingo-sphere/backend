@@ -3,7 +3,7 @@
  * @description DTO cho vocabulary content generation - AI Service xử lý tạo nội dung từ vựng
  */
 
-import { IsArray, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested, Min, Max } from 'class-validator';
+import { IsArray, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 // ==================== VOCABULARY CONTENT GENERATION ====================

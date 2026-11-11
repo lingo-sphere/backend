@@ -1,5 +1,5 @@
 // DTO định nghĩa dữ liệu yêu cầu gửi tin nhắn phòng chat.
-import { IsArray, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class SendMessageDto {
   @IsOptional()

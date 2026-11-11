@@ -4,7 +4,6 @@
  */
 
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
-import { MongooseModule, getModelToken } from '@nestjs/mongoose';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Connection, Model } from 'mongoose';
 import { UserVocabularyItem, UserVocabularyItemDocument } from '@apps/vocabulary-service/src/schemas/user-vocabulary-item.schema';

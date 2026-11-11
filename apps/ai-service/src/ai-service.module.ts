@@ -28,7 +28,7 @@ import { AiChatMessage, AiChatMessageSchema } from '@apps/ai-service/src/schemas
 import { UserLearningProfile, UserLearningProfileSchema } from '@apps/ai-service/src/schemas/user-learning-profile.schema';
 import { UserConversationContext, UserConversationContextSchema } from '@apps/ai-service/src/schemas/user-conversation-context.schema';
 import { AiCache, AiCacheSchema } from '@apps/ai-service/src/schemas/ai-cache.schema';
-import { AiUsageLog, AiUsageLogSchema, AiUsageSummary, AiUsageSummarySchema } from '@apps/ai-service/src/schemas/ai-usage.schema';
+import { AiUsageLog, AiUsageLogSchema } from '@apps/ai-service/src/schemas/ai-usage.schema';
 import {
   AiPremiumAccessLog,
   AiPremiumAccessLogSchema,
@@ -37,32 +37,6 @@ import {
   AiUserQuota,
   AiUserQuotaSchema,
 } from '@apps/ai-service/src/schemas/ai-user-quota.schema';
-import {
-  AdminAiAudit,
-  AdminAiAuditSchema,
-  AiContentFlag,
-  AiContentFlagSchema,
-  AiError,
-  AiErrorSchema,
-  UserAiInteraction,
-  UserAiInteractionSchema,
-} from '@apps/ai-service/src/schemas/ai-moderation-audit.schema';
-import {
-  AiContextCorpus,
-  AiContextCorpusSchema,
-  AiTrainingBatch,
-  AiTrainingBatchSchema,
-  GrammarEmbedding,
-  GrammarEmbeddingSchema,
-  QdrantCollection,
-  QdrantCollectionSchema,
-  QdrantSyncStatus,
-  QdrantSyncStatusSchema,
-  ToeicEmbedding,
-  ToeicEmbeddingSchema,
-  VocabularyEmbedding,
-  VocabularyEmbeddingSchema,
-} from '@apps/ai-service/src/schemas/ai-rag-embedding.schema';
 
 import { AiServiceController } from '@apps/ai-service/src/ai-service.controller';
 import { AiServiceService } from '@apps/ai-service/src/ai-service.service';
@@ -111,21 +85,9 @@ import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/voca
       { name: UserConversationContext.name, schema: UserConversationContextSchema },
       { name: AiCache.name, schema: AiCacheSchema },
       { name: AiUsageLog.name, schema: AiUsageLogSchema },
-      { name: AiUsageSummary.name, schema: AiUsageSummarySchema },
       { name: AiUserQuota.name, schema: AiUserQuotaSchema },
       { name: AiPremiumAccessLog.name, schema: AiPremiumAccessLogSchema },
       { name: AiQuotaAlert.name, schema: AiQuotaAlertSchema },
-      { name: UserAiInteraction.name, schema: UserAiInteractionSchema },
-      { name: AiContentFlag.name, schema: AiContentFlagSchema },
-      { name: AiError.name, schema: AiErrorSchema },
-      { name: AdminAiAudit.name, schema: AdminAiAuditSchema },
-      { name: QdrantCollection.name, schema: QdrantCollectionSchema },
-      { name: QdrantSyncStatus.name, schema: QdrantSyncStatusSchema },
-      { name: VocabularyEmbedding.name, schema: VocabularyEmbeddingSchema },
-      { name: GrammarEmbedding.name, schema: GrammarEmbeddingSchema },
-      { name: ToeicEmbedding.name, schema: ToeicEmbeddingSchema },
-      { name: AiContextCorpus.name, schema: AiContextCorpusSchema },
-      { name: AiTrainingBatch.name, schema: AiTrainingBatchSchema },
     ]),
     RedisModule,
     RabbitMQModule,

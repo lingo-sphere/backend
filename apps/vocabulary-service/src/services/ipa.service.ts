@@ -1,9 +1,9 @@
 // Service quản lý ký hiệu ngữ âm IPA, đường dẫn âm thanh phát âm và cập nhật dữ liệu IPA.
 
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { normalizeToRelativePath, ValidateObjectId } from '@libs/common/src';
+import { ValidateObjectId } from '@libs/common/src';
 import { IpaAdminQueryDto, ipaListQuery, ipaMediaKey, revisionFilter, validatedInput } from '@libs/common/src/utils/ipa-admin.util';
 import {
   IpaSymbol,
@@ -16,7 +16,6 @@ import {
 
 @Injectable()
 export class IpaService {
-  private readonly logger = new Logger(IpaService.name);
 
   constructor(
     @InjectModel(IpaSymbol.name) private readonly ipaModel: Model<IpaSymbolDocument>,

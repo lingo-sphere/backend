@@ -7,14 +7,8 @@ import { MongooseModule } from '@nestjs/mongoose';
 import { configOptions } from '@libs/config/configuration';
 import { PRACTICE_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { InternalSecretGuard, RedisModule, RabbitMQModule, BetterStackModule } from '@libs/common/src';
-import { DiscoveryClientService } from '@libs/config/src';
-
 import { PracticeServiceController } from './practice-service.controller';
 import { PracticeServiceService } from './practice-service.service';
-
-// ============================================================================
-// FEATURE MODULES
-// ============================================================================
 import { PronunciationModule } from './modules/pronunciation/pronunciation.module';
 import { TaxonomyModule } from './modules/taxonomy/taxonomy.module';
 import { MistakesModule } from './modules/mistakes/mistakes.module';
@@ -43,7 +37,6 @@ import { RemedialModule } from './modules/remedial/remedial.module';
     RedisModule,
     RabbitMQModule,
 
-    // Feature Modules
     PronunciationModule,
     TaxonomyModule,
     MistakesModule,
@@ -58,11 +51,7 @@ import { RemedialModule } from './modules/remedial/remedial.module';
       provide: APP_GUARD,
       useClass: InternalSecretGuard,
     },
-    {
-      provide: DiscoveryClientService,
-      useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'practice'),
-      inject: [ConfigService],
-    },
+
   ],
   exports: [
     PracticeServiceService,

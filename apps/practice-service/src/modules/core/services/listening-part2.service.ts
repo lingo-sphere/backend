@@ -138,7 +138,7 @@ export class ListeningPart2Service {
     private readonly profileService: UserPracticeProfileService,
     private readonly outboxService: OutboxService,
     private readonly discoveryClient: DiscoveryClientService,
-  ) {}
+  ) { }
 
   // ==========================================================================
   // CREATE

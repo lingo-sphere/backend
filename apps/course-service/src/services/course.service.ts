@@ -5,7 +5,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { Course, CourseCategory, CourseDocument, CourseModel, SkillType } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleModel } from '@apps/course-service/src/schemas/course-module.schema';
-import { CourseLesson, CourseLessonModel, LessonType } from '@apps/course-service/src/schemas/course-lesson.schema';
+import { CourseLesson, CourseLessonModel } from '@apps/course-service/src/schemas/course-lesson.schema';
 import { LessonQuestion, LessonQuestionModel } from '@apps/course-service/src/schemas/lesson-question.schema';
 import { Cart, CartModel } from '@apps/course-service/src/schemas/cart.schema';
 import { Wishlist, WishlistModel } from '@apps/course-service/src/schemas/wishlist.schema';

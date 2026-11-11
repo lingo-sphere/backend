@@ -1,4 +1,3 @@
-import { ipaMediaKey } from '@libs/common/src/utils/ipa-admin.util';
 // Service tạo âm thanh phát âm TTS và tải lên Cloudflare R2 cho nội dung luyện tập.
 
 import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
@@ -9,7 +8,7 @@ import * as crypto from 'crypto';
 import { generateTTS } from '@libs/common/src/utils/audio.util';
 import { generateEdgeTTS } from '@libs/common/src/utils/tts.util';
 import { speakingTtsHash, speakingTtsKey, speakingTtsText } from '@libs/common/src/utils/speaking-tts.util';
-import { validatedInput } from '@libs/common/src/utils/ipa-admin.util';
+import { ipaMediaKey, validatedInput } from '@libs/common/src/utils/ipa-admin.util';
 import { SpeakingTtsDto } from '../dto/speaking-tts.dto';
 import { MediaFile, MediaFileModel, MediaOwnerType, MediaContentType, MediaStatus } from '@apps/media-service/src/schemas/media-file.schema';
 

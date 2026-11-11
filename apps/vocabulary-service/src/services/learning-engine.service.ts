@@ -102,7 +102,7 @@ export class LearningEngineService {
     private readonly redisService: RedisService,
     private readonly discoveryClient: DiscoveryClientService,
     private readonly flashcards: FlashcardService,
-  ) {}
+  ) { }
 
   private indexes?: Promise<unknown>;
   private get db() {
@@ -232,7 +232,7 @@ export class LearningEngineService {
       total: items.length,
       current_index: row.learning_state.current
         ? items.findIndex((i) => i.id === row.learning_state.current.item_id) +
-          1
+        1
         : 1,
       is_relearning: items.every((i) => i.asked > 0),
       unresolved_count: items.filter((i) => !i.resolved).length,
@@ -243,17 +243,17 @@ export class LearningEngineService {
     return Math.min(
       604800,
       (state.active_seconds || 0) +
-        (state.running_since
-          ? Math.min(
-              90,
-              Math.max(
-                0,
-                Math.floor(
-                  (Date.now() - new Date(state.running_since).getTime()) / 1000,
-                ),
-              ),
-            )
-          : 0),
+      (state.running_since
+        ? Math.min(
+          90,
+          Math.max(
+            0,
+            Math.floor(
+              (Date.now() - new Date(state.running_since).getTime()) / 1000,
+            ),
+          ),
+        )
+        : 0),
     );
   }
   private view(row: any) {
@@ -416,7 +416,7 @@ export class LearningEngineService {
       candidates.sort(
         (a, b) =>
           Number(Boolean(a.memory?.total_reviews)) -
-            Number(Boolean(b.memory?.total_reviews)) ||
+          Number(Boolean(b.memory?.total_reviews)) ||
           (a.memory?.total_reviews || 0) - (b.memory?.total_reviews || 0),
       );
     else
@@ -674,8 +674,8 @@ export class LearningEngineService {
         state.current &&
         targetItemId !== state.current.item_id &&
         targetItemId !==
-          state.items.find((i) => i.id === state.current.item_id)
-            ?.lexical_item_id
+        state.items.find((i) => i.id === state.current.item_id)
+          ?.lexical_item_id
       )
         throw new ConflictException('Lượt hỏi đã thay đổi');
       if (state.current && !state.current.feedback && !changeMode) {
@@ -752,8 +752,8 @@ export class LearningEngineService {
         input.action === 'PAUSE'
           ? 'PAUSED'
           : input.action === 'RESUME'
-          ? 'IN_PROGRESS'
-          : row.status;
+            ? 'IN_PROGRESS'
+            : row.status;
       state.running_since = status === 'PAUSED' ? null : new Date();
       state.draft = draft;
       state.revision++;
@@ -860,10 +860,10 @@ export class LearningEngineService {
       item.correct_streak = evaluation.is_correct ? item.correct_streak + 1 : 0;
       if (!evaluation.is_correct) item.incorrect++;
       const memoryKey = {
-          user_id: userId,
-          lexical_item_id: item.lexical_item_id,
-          meaning_index: item.meaning_index,
-        },
+        user_id: userId,
+        lexical_item_id: item.lexical_item_id,
+        meaning_index: item.meaning_index,
+      },
         memoryCollection = this.db.collection<any>('user_vocabulary_progress');
       const memory = await memoryCollection.findOne(memoryKey, {
         session: transaction,
@@ -889,16 +889,16 @@ export class LearningEngineService {
                 : null,
             accuracy_percent:
               (memory?.total_quiz_attempts || 0) +
-              (q.mode === 'FLASHCARD' ? 0 : 1)
+                (q.mode === 'FLASHCARD' ? 0 : 1)
                 ? Math.round(
-                    (((memory?.total_quiz_correct || 0) +
-                      (q.mode !== 'FLASHCARD' && evaluation.is_correct
-                        ? 1
-                        : 0)) /
-                      ((memory?.total_quiz_attempts || 0) +
-                        (q.mode === 'FLASHCARD' ? 0 : 1))) *
-                      100,
-                  )
+                  (((memory?.total_quiz_correct || 0) +
+                    (q.mode !== 'FLASHCARD' && evaluation.is_correct
+                      ? 1
+                      : 0)) /
+                    ((memory?.total_quiz_attempts || 0) +
+                      (q.mode === 'FLASHCARD' ? 0 : 1))) *
+                  100,
+                )
                 : null,
             last_mistake_type: evaluation.mistake_type,
             custom_snapshot: item.lexical_item_id.startsWith('card:')
@@ -1078,19 +1078,19 @@ export class LearningEngineService {
           quiz.filter((r) => r.is_correct).map((r) => r.item_id),
         );
       const skillModes = {
-          meaning: ['MULTIPLE_CHOICE', 'REVERSE'],
-          spelling: ['TYPE_WORD'],
-          listening: ['LISTEN_TYPE'],
-          context: ['CONTEXT'],
-        },
+        meaning: ['MULTIPLE_CHOICE', 'REVERSE'],
+        spelling: ['TYPE_WORD'],
+        listening: ['LISTEN_TYPE'],
+        context: ['CONTEXT'],
+      },
         skills = {};
       for (const [key, modes] of Object.entries(skillModes)) {
         const records = quiz.filter((r) => modes.includes(r.mode));
         skills[key] = records.length
           ? Math.round(
-              (records.filter((r) => r.is_correct).length / records.length) *
-                100,
-            )
+            (records.filter((r) => r.is_correct).length / records.length) *
+            100,
+          )
           : null;
       }
       const seconds = this.elapsed(row),
@@ -1103,8 +1103,8 @@ export class LearningEngineService {
           resolved_count: state.items.length,
           accuracy_percent: quiz.length
             ? Math.round(
-                (quiz.filter((r) => r.is_correct).length / quiz.length) * 100,
-              )
+              (quiz.filter((r) => r.is_correct).length / quiz.length) * 100,
+            )
             : null,
           assessment_type: quiz.length ? 'TESTED' : 'SELF_REPORTED',
           skill_breakdown: skills,
@@ -1208,7 +1208,7 @@ export class LearningEngineService {
           allMemory.find(
             (m) =>
               m.lexical_item_id ===
-                String(card.lexical_item_id || `card:${card._id}`) &&
+              String(card.lexical_item_id || `card:${card._id}`) &&
               (m.meaning_index || 0) === (card.meaning_index || 0),
           ),
         );

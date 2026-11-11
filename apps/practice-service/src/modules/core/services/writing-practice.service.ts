@@ -529,7 +529,6 @@ export class WritingPracticeService {
     }
   ): any[] {
     // Get user's weakest context (if any)
-    const weakestContext = analysis.contextPerformance[0];
     const weakContexts = analysis.contextPerformance
       .filter((c) => c.avg_score < 70)
       .map((c) => c.context_id);

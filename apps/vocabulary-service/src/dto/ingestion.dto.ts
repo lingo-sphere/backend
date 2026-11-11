@@ -3,7 +3,7 @@
  * @description DTO cho vocabulary ingestion - giao tiếp với AI Service và Media Service
  */
 
-import { IsArray, IsBoolean, IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsInt, IsNotEmpty, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 // ==================== INGESTION REQUEST/RESPONSE ====================

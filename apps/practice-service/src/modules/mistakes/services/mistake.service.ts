@@ -207,7 +207,6 @@ export class MistakeService {
       correct_answer,
       explanation,
       explanation_vi,
-      exercise_type,
       classification_snapshot,
       topic_tags = [],
       topic_name_vi,

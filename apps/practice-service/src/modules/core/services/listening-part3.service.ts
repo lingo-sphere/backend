@@ -136,7 +136,7 @@ export class ListeningPart3Service {
     private readonly profileService: UserPracticeProfileService,
     private readonly outboxService: OutboxService,
     private readonly discoveryClient: DiscoveryClientService,
-  ) {}
+  ) { }
 
   // ==========================================================================
   // CREATE
@@ -394,7 +394,7 @@ export class ListeningPart3Service {
       conversations = conversations.slice(0, actualLimit);
     }
 
-    if (conversations.some(row => row.questions?.length !== 3 || [0,1,2].some(index => !row.questions.some(question => question.question_index === index)))) throw new BadRequestException('Bài phải có đủ ba câu hỏi');
+    if (conversations.some(row => row.questions?.length !== 3 || [0, 1, 2].some(index => !row.questions.some(question => question.question_index === index)))) throw new BadRequestException('Bài phải có đủ ba câu hỏi');
 
     const policy = listeningPolicy(conversations, 3, time_preset, dto.custom_time_seconds);
     totalTimeSeconds = policy.total_seconds;
@@ -440,7 +440,7 @@ export class ListeningPart3Service {
         speaker_1_name: c.speaker_1_name,
         speaker_2_name: c.speaker_2_name,
         image_url: c.image_url,
-          image_media_id: c.image_media_id,
+        image_media_id: c.image_media_id,
         questions: c.questions.map((q) => ({
           question_index: q.question_index,
           question_id: `${c._id}_${q.question_index}`,
