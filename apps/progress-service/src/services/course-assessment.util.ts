@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { resolveCourseQuestionSkill } from '@libs/common/src/utils/course-question-skill.util';
 import { speakingProfile } from '@libs/common/src/utils/speaking-grading.util';
 import {
   writingProfile,
@@ -70,14 +71,11 @@ export function courseAssessmentSnapshot(
         ? 'challenge_questions'
         : 'post_mini_questions'
     ] || []
-  ).map((q: any) => ({
-    ...q,
-    skill_type:
-      q.skill_type ||
-      (/\.(mp3|wav|ogg|m4a|aac|webm)(\?.*)?$/i.test(q.media_url || '')
-        ? 'LISTENING'
-        : 'READING'),
-  }));
+  ).map((q: any, index: number) => {
+    const skill = resolveCourseQuestionSkill(q);
+    if (!skill) throw new BadRequestException(`Câu ${index + 1} chưa được phân loại kỹ năng. Vui lòng liên hệ giáo viên.`);
+    return { ...q, skill_type: skill };
+  });
   if (four) {
     if (!speaking.task_prompt.trim() || !writing.task_prompt.trim())
       throw new BadRequestException(

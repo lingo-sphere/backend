@@ -86,6 +86,7 @@ export interface GrammarDeepAnalysis {
 // 4. VOCABULARY INTERFACES
 // ============================================================================
 export interface VocabularyDeepAnalysis {
+  error_breakdown?: any[];
   score: number;                    // 0 - 100
   type_token_ratio: number;         // Độ phong phú từ vựng (Unique words / Total words)
   cefr_distribution: {
@@ -154,6 +155,8 @@ export interface TurnEvaluationItem {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class SpeakingAnalysis {
+  @Prop({ type: Array, default: [] }) learning_issues?: any[];
+  @Prop({ type: Array, default: [] }) azure_assessments?: any[];
   @Prop({ required: true, type: MongooseSchema.Types.ObjectId, ref: 'SpeakingAttempt', index: true, unique: true })
   attempt_id: string;
 
@@ -175,7 +178,7 @@ export class SpeakingAnalysis {
   // --------------------------------------------------------------------------
   // Transcripts
   // --------------------------------------------------------------------------
-  @Prop({ required: true })
+  @Prop({ type: String, default: '' })
   transcript_clean: string;
 
   @Prop({ required: false })

@@ -11,6 +11,14 @@ export class ListeningProgressController {
   @Get() list(@Query('userId') userId?: string) {
     return this.service.list(userId);
   }
+  @Get('history') history(
+    @Query('userId') userId?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+    @Query('kind') kind?: string,
+  ) {
+    return this.service.history(userId, page === undefined ? 1 : Number(page), limit === undefined ? 20 : Number(limit), kind);
+  }
   @Get(':kind/:id') get(
     @Param('kind') kind: string,
     @Param('id') id: string,

@@ -1,3 +1,4 @@
+import { teacherRubric } from '@libs/common/src/utils/teacher-grading.util';
 import 'reflect-metadata';
 import { createConnection, Connection, Types } from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
@@ -249,7 +250,7 @@ describe('Shared grading lifecycle in isolated MongoDB', () => {
     expect(result.status).toBe('AI_GRADED');
     expect(result.ai_score).toBe(80);
     expect(result.ai_evaluation.criteria_scores.coherence).toBe(80);
-    expect(result.grading_version).toBe('writing-v2');
+    expect(result.grading_version).toBe('writing-v3');
   });
 
   it('freezes quiz answers while awaiting AI, excludes other attempts, and finalizes idempotently', async () => {
@@ -351,6 +352,7 @@ describe('Shared grading lifecycle in isolated MongoDB', () => {
     const practice: any = Object.create(SpeakingPracticeService.prototype);
     Object.assign(practice, {
       gradingRequests: requests,
+      configService: { get: (key: string) => key === 'AZURE_SPEECH_ENABLED' ? 'false' : undefined },
       speakingModel: exercises,
       speakingAttemptModel: attempts,
       speakingAnalysisModel: analyses,
@@ -396,13 +398,13 @@ describe('Shared grading lifecycle in isolated MongoDB', () => {
       }),
       generateCompletion: jest.fn(),
     };
-    const evaluations = { create: jest.fn(async (value) => value) };
+    const evaluations = { findOne: jest.fn(() => ({ sort: async () => null })), create: jest.fn(async (value) => ({ _id: new Types.ObjectId(), ...value })) };
     const usage = { create: jest.fn() };
     const ai = new AiEvaluationService(
       evaluations as any,
       usage as any,
       engine as any,
-      { checkAndDeductQuota: async () => ({}) } as any,
+      { checkAndDeductQuota: async () => ({}), recordExecution: jest.fn() } as any,
       {} as any,
     );
     const result = await ai.evaluateSubmission(
@@ -436,6 +438,7 @@ describe('Shared grading lifecycle in isolated MongoDB', () => {
     const practice: any = Object.create(SpeakingPracticeService.prototype);
     Object.assign(practice, {
       gradingRequests: requests,
+      configService: { get: (key: string) => key === 'AZURE_SPEECH_ENABLED' ? 'false' : undefined },
       speakingModel: exercises,
       speakingAttemptModel: attempts,
       speakingAnalysisModel: analyses,
@@ -520,6 +523,7 @@ describe('Shared grading lifecycle in isolated MongoDB', () => {
       course_id: courseId,
       session_id: id,
       skill: 'SPEAKING',
+      audio_url: audio,
       status: 'AI_GRADED',
       final_score: 80,
       ai_score: 80,
@@ -570,4 +574,22 @@ describe('Shared grading lifecycle in isolated MongoDB', () => {
     // Legacy growth fields no longer subtract untyped baselines from internal grades.
     expect(progress.total_score_growth).toBeNull();
   });
+  it('a teacher grades failed course audio and normal finalization uses the teacher result exactly once', async () => {
+    const exam = await session(), id = String(exam._id), task = snapshot().speaking;
+    const failed = await submissions.create({ user_id: userId, course_id: courseId, session_id: id,
+      skill: 'SPEAKING', status: 'GRADING_FAILED', audio_url: audio, task_snapshot: task, ai_score: null, final_score: null });
+    const input = { criteria_scores: Object.fromEntries(teacherRubric('SPEAKING', task).criteria.map(c => [c.key, c.applicable ? 80 : null])) };
+    await service.teacherReviewSubmission(String(failed._id), 'teacher', 'Teacher', { teacher_score: 0, teacher_feedback: 'Đã nghe audio gốc và đối chiếu rubric.', teacher_grading: input, expected_revision: 0 });
+    const reviewed = await submissions.findById(failed._id);
+    expect(reviewed.ai_score).toBeNull(); expect(reviewed.final_score).toBe(80);
+    await expect(service.teacherReviewSubmission(String(failed._id), 'teacher', 'Teacher', { teacher_score: 50, expected_revision: 0 })).rejects.toThrow('cập nhật');
+    await submissions.create({ user_id: userId, course_id: courseId, session_id: id, skill: 'WRITING', status: 'AI_GRADED', final_score: 60, grading_version: 'writing-v2' });
+    const quiz = questions => ({ calculatedScore: 100, gradedQuestions: questions.map(() => ({ is_correct: true })) });
+    const persist = jest.fn(async dto => ({ score: dto.assessment.score, is_passed: dto.assessment.is_passed }));
+    const result = await coordinator.finalize(userId, courseId, 'final', 'final-test', { session_id: id, answers: [] }, quiz, persist);
+    expect(result.score).toBe(85); expect(result.assessment_status).toBe('COMPLETED');
+    await coordinator.finalize(userId, courseId, 'final', 'final-test', { session_id: id }, quiz, persist);
+    expect(persist).toHaveBeenCalledTimes(1);
+  });
+
 });

@@ -1,5 +1,10 @@
 import { readVocabularyMap } from './vocabulary-reader';
 import { escapeVocabularySearch, requireLearner } from './vocabulary-policy';
+import {
+  normalizeSpeakingWord,
+  speakingWordSourceKey,
+  SpeakingWordSource,
+} from '@libs/common/src/utils/speaking-vocabulary.util';
 /**
  * @file user-vocabulary-item.service.ts
  * @description Service quản lý user vocabulary items (saved meanings)
@@ -32,6 +37,131 @@ export class UserVocabularyItemService {
     @InjectModel(Vocabulary.name)
     private readonly vocabularyModel: Model<VocabularyDocument>,
   ) {}
+
+  async saveFromSpeaking(
+    userId: string,
+    input: {
+      lexical_item_id: string;
+      meaning_index: number;
+      confirm_word?: boolean;
+      source: SpeakingWordSource;
+    },
+  ) {
+    requireLearner(userId);
+    const source = input?.source;
+    if (
+      !source ||
+      !/^[a-f\d]{24}$/i.test(source.attempt_id || '') ||
+      !/^[a-f\d]{24}$/i.test(source.exercise_id || '') ||
+      !Number.isInteger(source.turn_number) ||
+      source.turn_number < 0 ||
+      source.turn_number > 40 ||
+      typeof source.original_word !== 'string' ||
+      !source.original_word.trim() ||
+      source.original_word.length > 120 ||
+      source.source_key !==
+        speakingWordSourceKey(
+          source.attempt_id,
+          source.turn_number,
+          source.original_word,
+          source.source_kind,
+        ) ||
+      !Number.isFinite(Date.parse(source.recorded_at))
+    )
+      throw new BadRequestException('Nguồn bài Speaking không hợp lệ');
+    if (
+      typeof input.lexical_item_id !== 'string' ||
+      !input.lexical_item_id.trim()
+    )
+      throw new BadRequestException('Mã từ vựng không hợp lệ');
+    const vocab = (
+      await readVocabularyMap(this.vocabularyModel.db, [input.lexical_item_id])
+    ).get(input.lexical_item_id);
+    if (!vocab) throw new NotFoundException('Không tìm thấy từ trong từ điển');
+    const confirmationNeeded =
+      source.requires_confirmation ||
+      normalizeSpeakingWord(vocab.w) !==
+        normalizeSpeakingWord(source.original_word);
+    if (confirmationNeeded && input.confirm_word !== true)
+      throw new BadRequestException('Hãy xác nhận từ muốn học trước khi lưu');
+    const saved = await this.saveVocabulary(
+      userId,
+      input.lexical_item_id,
+      input.meaning_index,
+    );
+    const validNumber = (value: unknown, max = Infinity) =>
+      typeof value === 'number' &&
+      Number.isFinite(value) &&
+      value >= 0 &&
+      value <= max
+        ? value
+        : null;
+    const safeSource: SpeakingWordSource = {
+      source_kind: source.source_kind === 'WRITING' ? 'WRITING' : 'SPEAKING',
+      source_key: source.source_key,
+      attempt_id: source.attempt_id,
+      exercise_id: source.exercise_id,
+      exercise_title: String(source.exercise_title || 'Speaking').slice(0, 300),
+      turn_number: source.turn_number,
+      original_word: source.original_word,
+      confirmed_word: vocab.w,
+      transcript: String(source.transcript || '').slice(0, 1000),
+      recorded_at: new Date(source.recorded_at).toISOString(),
+      accuracy: validNumber(source.accuracy, 100),
+      offset_seconds: validNumber(source.offset_seconds),
+      duration_seconds: validNumber(source.duration_seconds),
+      requires_confirmation: Boolean(confirmationNeeded),
+    };
+    await this.userVocabularyItemModel.updateOne(
+      {
+        user_id: userId,
+        lexical_item_id: input.lexical_item_id,
+        meaning_index: input.meaning_index,
+        'speaking_sources.source_key': { $ne: source.source_key },
+      },
+      { $push: { speaking_sources: { $each: [safeSource], $slice: -10 } } },
+    );
+    return {
+      ...saved,
+      lexical_item_id: input.lexical_item_id,
+      meaning_index: input.meaning_index,
+      word: vocab.w,
+      source: safeSource,
+    };
+  }
+
+  async speakingSavedStatus(userId: string, keys: string[]) {
+    requireLearner(userId);
+    if (
+      !Array.isArray(keys) ||
+      keys.length > 100 ||
+      keys.some(
+        (key) =>
+          typeof key !== 'string' ||
+          key.length > 180 ||
+          !/^(?:writing:)?[a-f\d]{24}:\d{1,2}:.+$/i.test(key),
+      )
+    )
+      throw new BadRequestException('Danh sách nguồn từ không hợp lệ');
+    if (!keys.length) return [];
+    const requested = new Set(keys);
+    const rows = await this.userVocabularyItemModel
+      .find({ user_id: userId, 'speaking_sources.source_key': { $in: keys } })
+      .sort({ updated_at: -1, _id: -1 })
+      .select('lexical_item_id meaning_index speaking_sources')
+      .lean();
+    return rows.flatMap((row) =>
+      (row.speaking_sources || [])
+        .filter((source) => requested.has(source.source_key))
+        .map((source) => ({
+          source_kind: source.source_kind === 'WRITING' ? 'WRITING' : 'SPEAKING',
+      source_key: source.source_key,
+          lexical_item_id: row.lexical_item_id,
+          meaning_index: row.meaning_index,
+          word: source.confirmed_word || source.original_word,
+        })),
+    );
+  }
 
   /**
    * Lưu một meaning vào danh sách đã lưu
@@ -187,6 +317,7 @@ export class UserVocabularyItemService {
         audio_us: saved.vocab.us,
         audio_uk: saved.vocab.uk,
         saved_at: saved.saved_at,
+        speaking_sources: saved.speaking_sources || [],
       })),
       pagination: {
         page,

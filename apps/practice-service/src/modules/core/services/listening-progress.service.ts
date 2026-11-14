@@ -205,6 +205,49 @@ export class ListeningProgressService {
         new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
     );
   }
+  async history(userId?: string, page = 1, limit = 20, kind?: string) {
+    if (!userId) throw new NotFoundException('Không tìm thấy người học');
+    if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(limit) || limit < 1 || limit > 50)
+      throw new BadRequestException('Phân trang không hợp lệ');
+    if (kind && !/^(part[1-4]|dictation)$/.test(kind))
+      throw new BadRequestException('Nhóm Listening không hợp lệ');
+    const owner = { user_id: userId, status: 'COMPLETED', isDeleted: { $ne: true } };
+    const projection = (dictation: boolean) => ({
+      _id: 0,
+      session_id: dictation ? { $concat: ['dict_', { $toString: '$_id' }] } : { $toString: '$_id' },
+      kind: dictation ? { $literal: 'dictation' } : { $concat: ['part', { $toString: '$metadata.toeic_part' }] },
+      title: dictation ? { $ifNull: ['$saved_result.title', 'Dictation'] } : { $ifNull: ['$metadata.source_title', { $concat: ['Part ', { $toString: '$metadata.toeic_part' }] }] },
+      score_percent: { $ifNull: ['$saved_result.score_percent', '$score_percent', 0] },
+      correct_count: { $ifNull: ['$saved_result.correct_count', dictation ? '$correct_blanks' : '$correct_answers', 0] },
+      total: { $ifNull: [dictation ? '$saved_result.total_blanks' : '$saved_result.total_questions', dictation ? '$total_blanks' : '$total_questions', 0] },
+      total_time_seconds: { $ifNull: ['$saved_result.total_time_seconds', dictation ? '$total_time_seconds' : '$time_spent_seconds', 0] },
+      completed_at: { $ifNull: ['$completed_at', '$saved_result.completed_at', '$updated_at', '$updatedAt', '$created_at'] },
+      result_available: { $eq: [{ $type: '$saved_result' }, 'object'] },
+    });
+    const pipeline: any[] = [
+      { $match: {
+        ...owner, domain: 'LISTENING', exercise_type: { $in: Object.values(PART_EXERCISE_TYPES) },
+        'metadata.toeic_part': kind && kind !== 'dictation' ? Number(kind.slice(-1)) : { $in: [1, 2, 3, 4] },
+        ...(kind === 'dictation' ? { _id: { $in: [] } } : {}),
+      } },
+      { $set: { saved_result: { $ifNull: ['$metadata.listening_result', '$metadata.part1_result'] } } },
+      { $project: projection(false) },
+    ];
+    if (!kind || kind === 'dictation') pipeline.push({ $unionWith: {
+      coll: 'dictation_attempts', pipeline: [
+        { $match: owner },
+        { $set: { saved_result: '$practice_state.result' } },
+        { $project: projection(true) },
+      ],
+    } });
+    pipeline.push(
+      { $sort: { completed_at: -1, session_id: -1 } },
+      { $facet: { items: [{ $skip: (page - 1) * limit }, { $limit: limit }], count: [{ $count: 'total' }] } },
+    );
+    const [result] = await this.connection.collection('practice_sessions').aggregate(pipeline).toArray();
+    const total = result?.count[0]?.total || 0;
+    return { items: result?.items || [], total, page, limit, total_pages: Math.ceil(total / limit) };
+  }
   async get(kind: string, id: string, userId?: string) {
     const target = this.location(kind, id, userId),
       row = await target.collection.findOne(target.where);

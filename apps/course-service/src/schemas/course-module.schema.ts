@@ -30,7 +30,7 @@ export class ModuleTestQuestion {
   @Prop({ required: false })
   image_url?: string;
 
-  @Prop({ required: false })
+  @Prop({ required: false, enum: ['LISTENING', 'READING', 'SPEAKING', 'WRITING'] })
   skill_type?: string;
 
   @Prop({ required: false })

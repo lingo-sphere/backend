@@ -1,3 +1,4 @@
+import { normalizeCourseQuestions, validateCourseQuestionPayload } from './course-question-normalizer';
 // Service xử lý logic lưu trữ, tạo mới, cập nhật và tìm kiếm khóa học.
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -27,7 +28,6 @@ import {
   deleteR2ByPrefix,
   deleteR2Objects,
   extractR2StorageKey,
-  normalizeQuestionsArray,
   normalizeToRelativePath,
   paginateWithAqp,
   OutboxService,
@@ -96,6 +96,7 @@ export class CourseService {
   }
 
   async createCourse(dto: CreateCourseDto, authorId?: string) {
+    validateCourseQuestionPayload(dto as unknown as Record<string, unknown>);
     const finalSlug = await this.generateUniqueSlug(dto.slug || dto.title);
     const { category, skills } = dto;
 
@@ -119,7 +120,7 @@ export class CourseService {
     const isPub = typeof dto.is_published === 'boolean' ? dto.is_published : true;
     const authorPayload = dto as unknown as Record<string, unknown>;
     const rawFinalQuestions = Array.isArray(authorPayload.final_test_questions)
-      ? normalizeQuestionsArray(authorPayload.final_test_questions as Array<Record<string, unknown>>)
+      ? normalizeCourseQuestions(authorPayload.final_test_questions as Array<Record<string, unknown>>)
       : undefined;
     const course = await this.courseModel.create({
       ...dto,
@@ -156,10 +157,10 @@ export class CourseService {
           is_free_preview: Boolean(modData.is_free_preview),
           challenge_test_exam_id: modData.challenge_test_exam_id ? String(modData.challenge_test_exam_id) : undefined,
           challenge_passing_score: typeof modData.challenge_passing_score === 'number' ? modData.challenge_passing_score : 80,
-          challenge_questions: normalizeQuestionsArray(modData.challenge_questions as Array<Record<string, unknown>>),
+          challenge_questions: normalizeCourseQuestions(modData.challenge_questions as Array<Record<string, unknown>>),
           post_mini_test_exam_id: modData.post_mini_test_exam_id ? String(modData.post_mini_test_exam_id) : undefined,
           post_mini_passing_score: typeof modData.post_mini_passing_score === 'number' ? modData.post_mini_passing_score : 60,
-          post_mini_questions: normalizeQuestionsArray(modData.post_mini_questions as Array<Record<string, unknown>>),
+          post_mini_questions: normalizeCourseQuestions(modData.post_mini_questions as Array<Record<string, unknown>>),
           test_audio_url: normalizeToRelativePath(rawModAudio) || undefined,
           challenge_audio_url: normalizeToRelativePath(rawModAudio) || undefined,
           audio_url: normalizeToRelativePath(rawModAudio) || undefined,
@@ -579,6 +580,7 @@ export class CourseService {
       is_published,
     } = dto;
     const updatePayload = dto as unknown as Record<string, unknown>;
+    validateCourseQuestionPayload(updatePayload);
     const final_test_questions = updatePayload.final_test_questions;
     const final_test_passing_score = updatePayload.final_test_passing_score;
     const final_test_audio_url = updatePayload.final_test_audio_url;
@@ -700,7 +702,7 @@ export class CourseService {
           ...(updatePayload.author_title ? { author_title: updatePayload.author_title } : {}),
           ...(updatePayload.author_bio ? { author_bio: updatePayload.author_bio } : {}),
           ...(Array.isArray(final_test_questions)
-            ? { final_test_questions: normalizeQuestionsArray(final_test_questions as Array<Record<string, unknown>>) }
+            ? { final_test_questions: normalizeCourseQuestions(final_test_questions as Array<Record<string, unknown>>) }
             : {}),
         },
       },
@@ -792,10 +794,10 @@ export class CourseService {
           theory_file_name: (modData.theory_file_name as string) || undefined,
           challenge_test_exam_id: modData.challenge_test_exam_id,
           challenge_passing_score: typeof modData.challenge_passing_score === 'number' ? modData.challenge_passing_score : 80,
-          challenge_questions: normalizeQuestionsArray(modData.challenge_questions as Array<Record<string, unknown>>),
+          challenge_questions: normalizeCourseQuestions(modData.challenge_questions as Array<Record<string, unknown>>),
           post_mini_test_exam_id: modData.post_mini_test_exam_id,
           post_mini_passing_score: typeof modData.post_mini_passing_score === 'number' ? modData.post_mini_passing_score : 60,
-          post_mini_questions: normalizeQuestionsArray(modData.post_mini_questions as Array<Record<string, unknown>>),
+          post_mini_questions: normalizeCourseQuestions(modData.post_mini_questions as Array<Record<string, unknown>>),
           test_audio_url: normalizeToRelativePath(rawModAudio) || undefined,
           challenge_audio_url: normalizeToRelativePath(rawModAudio) || undefined,
           audio_url: normalizeToRelativePath(rawModAudio) || undefined,

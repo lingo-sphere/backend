@@ -112,6 +112,9 @@ export class GrammarPoint {
   @Prop({ type: [String], default: [] })
   related_grammar_ids: string[];
 
+  @Prop({ type: [{ _id: false, topic_code: { type: String, required: true }, scope_vi: String, scope_en: String }], default: [] })
+  practice_links: Array<{ topic_code: string; scope_vi?: string; scope_en?: string }>;
+
   @Prop({ default: 0.8 })
   toeic_relevance: number;
 

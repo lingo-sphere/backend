@@ -116,6 +116,7 @@ Phong cách giảng dạy: Thân thiện, giải thích cặn kẽ, đưa ví d�
 
     const completion = await this.aiEngineService.generateChatResponse(fullMessages);
 
+    await this.aiQuotaService.recordExecution(quota.accessLogId, completion);
     const aiMsg = await this.messageModel.create({
       session_id: session._id.toString(),
       user_id: userId,

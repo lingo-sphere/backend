@@ -1,3 +1,4 @@
+import { availableTeacherRubric, gradeByTeacher } from '@libs/common/src/utils/teacher-grading.util';
 // Course submissions retain their input on failure; only validated AI output becomes a grade.
 import {
   BadRequestException,
@@ -122,6 +123,7 @@ export class SkillSubmissionService {
           test_type: session.test_type,
           task_snapshot: {
             ...task,
+            ...(skill === 'WRITING' ? { grading_version: 'writing-v3' } : {}),
             audio_mime_type: (dto as SubmitSpeakingDto).audio_mime_type,
           },
           audio_url:
@@ -172,7 +174,7 @@ export class SkillSubmissionService {
     let output: any;
     try {
       const frozenTask = locked.task_snapshot;
-      let input: any = { ...frozenTask, student_submission: locked.essay_text };
+      let input: any = { ...frozenTask, ...(skill === 'WRITING' ? { grading_version: frozenTask.grading_version || 'writing-v2' } : {}), student_submission: locked.essay_text };
       if (skill === 'SPEAKING') {
         const audio = await this.readAudio(locked.audio_url);
         input = {
@@ -180,6 +182,7 @@ export class SkillSubmissionService {
           student_submission: '',
           audio_data: audio.data,
           audio_mime_type: frozenTask.audio_mime_type || audio.mime,
+          reference_text: frozenTask.reference_text || frozenTask.source_text || (['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(frozenTask.exercise_type) ? frozenTask.task_prompt : ''),
         };
       }
       evaluation = await this.discoveryClientService.callService<any>(
@@ -189,6 +192,7 @@ export class SkillSubmissionService {
           method: 'POST',
           timeout: 65000,
           body: {
+            exercise_id: String(locked.session_id), exercise_title: `Bài kiểm tra khóa học - ${skill}`,
             source_service: 'COURSE',
             source_type:
               skill === 'SPEAKING' ? 'SPEAKING_ATTEMPT' : 'WRITING_SUBMISSION',
@@ -318,10 +322,8 @@ export class SkillSubmissionService {
     const filter: Record<string, unknown> = { course_id: courseId };
     if (moduleId) filter.module_id = moduleId;
     if (userId) filter.user_id = userId;
-    return this.skillSubmissionModel
-      .find(filter)
-      .sort({ created_at: -1 })
-      .exec();
+    const rows = await this.skillSubmissionModel.find(filter).sort({ created_at: -1 }).lean();
+    return rows.map(row => ({ ...row, teacher_rubric: availableTeacherRubric(row.skill, row.task_snapshot) }));
   }
 
   async teacherReviewSubmission(
@@ -330,33 +332,56 @@ export class SkillSubmissionService {
     teacherName: string,
     dto: TeacherReviewSubmissionDto,
   ) {
-    const submission = await this.skillSubmissionModel.findById(submissionId);
+    let submission = await this.skillSubmissionModel.findById(submissionId);
     if (!submission) {
       throw new NotFoundException('Không tìm thấy bài nộp của học viên.');
     }
 
-    if (!['AI_GRADED', 'TEACHER_REVIEWED'].includes(submission.status))
-      throw new BadRequestException(
-        'Bài chưa có kết quả AI hợp lệ để phúc khảo',
-      );
+    const originalStatus = submission.status, revision = submission.review_revision || 0;
+    if (dto.expected_revision !== undefined && dto.expected_revision !== revision)
+      throw new ConflictException('Bài đã được cập nhật. Hãy tải lại trước khi lưu');
+    const manual = submission.status === 'GRADING_FAILED';
+    if (!['AI_GRADED', 'TEACHER_REVIEWED', 'GRADING_FAILED'].includes(submission.status))
+      throw new BadRequestException('Bài đang xử lý hoặc chưa có bài nộp để chấm');
+    if (manual && !dto.teacher_grading) throw new BadRequestException('Bài AI lỗi cần phiếu chấm theo rubric');
+    if (submission.skill === 'SPEAKING' && !submission.audio_url) throw new BadRequestException('Thiếu audio gốc để chấm bài nói');
+    if (submission.skill === 'WRITING' && !submission.essay_text?.trim()) throw new BadRequestException('Thiếu bài viết gốc');
+    if (dto.teacher_grading && (!dto.teacher_feedback?.trim() || dto.teacher_feedback.trim().length < 10))
+      throw new BadRequestException('Cần nhận xét giải thích điểm ít nhất 10 ký tự');
+    const teacherGrade = dto.teacher_grading ? gradeByTeacher(submission.skill, submission.task_snapshot, dto.teacher_grading) : null;
+    const effectiveScore = teacherGrade?.overall_score ?? dto.teacher_score;
+    if (!Number.isFinite(effectiveScore) || effectiveScore < 0 || effectiveScore > 100) throw new BadRequestException('Điểm giáo viên không hợp lệ');
     submission.review_history = [
       ...(submission.review_history || []),
       {
-        score: submission.final_score,
-        feedback: submission.teacher_feedback,
-        teacher_id: submission.teacher_id,
+        history_version: 1, previous_score: submission.final_score,
+        previous_raw_score: submission.teacher_grading?.raw_score ?? submission.ai_evaluation?.raw_score ?? null,
+        score: effectiveScore, raw_score: teacherGrade?.raw_score ?? null, max_score: teacherGrade?.max_score ?? 100,
+        grading_standard: teacherGrade?.rubric_snapshot.standard || 'PRACTICAL',
+        teacher_grading: teacherGrade || null,
+        feedback: dto.teacher_feedback,
+        teacher_id: teacherId, reviewer_name: teacherName,
         reviewed_at: new Date(),
       },
     ];
-    submission.teacher_score = dto.teacher_score;
+    submission.teacher_score = effectiveScore;
+    submission.teacher_grading = teacherGrade || null;
+    if (manual) submission.grading_version = `teacher:${teacherGrade.rubric_snapshot.version}`;
     submission.teacher_feedback =
       dto.teacher_feedback || 'Giáo viên đã duyệt bài và chuẩn hóa điểm số.';
     submission.teacher_id = teacherId;
     submission.teacher_name = teacherName;
     submission.is_teacher_reviewed = true;
-    submission.final_score = dto.teacher_score;
+    submission.final_score = effectiveScore;
     submission.status = SubmissionStatus.TEACHER_REVIEWED;
-    await submission.save();
+    const saved = await this.skillSubmissionModel.findOneAndUpdate({ _id: submission._id, status: originalStatus,
+      $or: [{ review_revision: revision }, ...(revision === 0 ? [{ review_revision: { $exists: false } }] : [])],
+    }, { $set: { teacher_score: effectiveScore, teacher_feedback: submission.teacher_feedback, teacher_grading: teacherGrade || null,
+      teacher_id: teacherId, teacher_name: teacherName, is_teacher_reviewed: true, final_score: effectiveScore,
+      status: SubmissionStatus.TEACHER_REVIEWED, grading_version: submission.grading_version, review_history: submission.review_history,
+    }, $inc: { review_revision: 1 } }, { new: true });
+    if (!saved) throw new ConflictException('Bài đang được chấm hoặc đã được cập nhật. Hãy tải lại trước khi lưu');
+    submission = saved;
     await this.assessmentService.refreshReviewedResult(submission);
 
     await this.outboxService.createEvent(
@@ -367,7 +392,7 @@ export class SkillSubmissionService {
         user_id: submission.user_id,
         course_id: submission.course_id,
         submission_id: submission._id,
-        teacher_score: dto.teacher_score,
+        teacher_score: effectiveScore,
         teacher_feedback: submission.teacher_feedback,
         timestamp: new Date().toISOString(),
       },

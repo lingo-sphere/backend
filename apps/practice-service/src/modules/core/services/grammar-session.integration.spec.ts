@@ -72,6 +72,24 @@ describe('Grammar lifecycle: real transactions, stats, weaknesses and mistakes',
     expect(await mistakes.countDocuments()).toBe(0);
     await expect(service.submitSession('owner', { ...f.payload, answers: { ...f.answers, '0': '' } })).rejects.toMatchObject({ status: 409 });
   });
+  it('grades option keys rather than confusing option A with the correct article a', async () => {
+    const id = await topic();
+    await items.collection.updateMany({}, { $set: {
+      question_type: 'MULTIPLE_CHOICE', question_text_en: 'She is ___ university lecturer.',
+      question_data: { correct_answer: 'B', options: [
+        { key: 'A', text: 'an', is_correct: false }, { key: 'B', text: 'a', is_correct: true },
+        { key: 'C', text: 'many', is_correct: false }, { key: 'D', text: 'some', is_correct: false },
+      ] },
+    } });
+    const wrong = await service.createSession('owner', { grammar_knowledge_id: id });
+    expect((await service.submitAnswer('owner', { session_id: wrong.session_id, question_index: 0, answer: 'A' })).is_correct).toBe(false);
+    const wrongAnswers = Object.fromEntries(wrong.questions.map(q => [String(q.question_index), 'A']));
+    expect((await service.submitSession('owner', { session_id: wrong.session_id, answers: wrongAnswers })).accuracy_rate).toBe(0);
+    const right = await service.createSession('other-owner', { grammar_knowledge_id: id });
+    expect((await service.submitAnswer('other-owner', { session_id: right.session_id, question_index: 0, answer: 'B' })).is_correct).toBe(true);
+    const rightAnswers = Object.fromEntries(right.questions.map(q => [String(q.question_index), 'B']));
+    expect((await service.submitSession('other-owner', { session_id: right.session_id, answers: rightAnswers })).accuracy_rate).toBe(100);
+  });
   it('only publishes wrong answers to the vault on committed submission, including retry after failure', async () => {
     const f = await fixture();
     const wrong = f.session.questions[0].question_type === 'MULTIPLE_CHOICE' ? 'B' : 'wrong';

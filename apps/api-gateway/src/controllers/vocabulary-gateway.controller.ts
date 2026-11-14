@@ -69,6 +69,11 @@ export class VocabularyGatewayController {
 
   // ==================== LOOKUP (Autocomplete) ====================
 
+  @Post('saved/speaking-status')
+  speakingSavedStatus(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/saved/speaking-status?${new URLSearchParams({ user_id: user.user_id })}`, { source_keys: body.source_keys }, headers);
+  }
+
   /**
    * Lookup endpoint cho autocomplete - nhẹ và nhanh
    * GET /vocabulary/lookup?q=comp

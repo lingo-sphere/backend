@@ -1,3 +1,4 @@
+import { AiWritingRequest, AiWritingRequestSchema } from './schemas/ai-writing-request.schema';
 // Module cấu hình các thành phần controllers, providers và consumers cho dịch vụ ai-service.
 
 import { Module } from '@nestjs/common';
@@ -49,6 +50,11 @@ import { AiTranslationService } from '@apps/ai-service/src/services/ai-translati
 import { AiChatService } from '@apps/ai-service/src/services/ai-chat.service';
 import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learning-profile.service';
 import { VocabularyGenerationService } from '@apps/ai-service/src/services/vocabulary-generation.service';
+import { AiAuditService } from './services/ai-audit.service';
+import { AzureSpeechUsage, AzureSpeechUsageSchema } from './schemas/azure-speech-usage.schema';
+import { AzureSpeechUsageService } from './services/azure-speech-usage.service';
+import { AzureSpeechService } from './services/azure-speech.service';
+import { AzureSpeakingGraderService } from './services/azure-speaking-grader.service';
 import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/vocabulary-generation.consumer';
 
 @Module({
@@ -71,10 +77,12 @@ import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/voca
       inject: [ConfigService],
     }),
     MongooseModule.forFeature([
+      { name: AzureSpeechUsage.name, schema: AzureSpeechUsageSchema },
       { name: AiSetting.name, schema: AiSettingSchema },
       { name: AiModel.name, schema: AiModelSchema },
       { name: AiPrompt.name, schema: AiPromptSchema },
       { name: AiEvaluationResult.name, schema: AiEvaluationResultSchema },
+      { name: AiWritingRequest.name, schema: AiWritingRequestSchema },
       { name: AiResponseFeedback.name, schema: AiResponseFeedbackSchema },
       { name: AiRecommendation.name, schema: AiRecommendationSchema },
       { name: AiTranslationSession.name, schema: AiTranslationSessionSchema },
@@ -95,6 +103,10 @@ import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/voca
   ],
   controllers: [AiServiceController],
   providers: [
+    AzureSpeechService,
+    AzureSpeakingGraderService,
+    AzureSpeechUsageService,
+    AiAuditService,
     AiServiceService,
     AiEngineService,
     AiQuotaService,

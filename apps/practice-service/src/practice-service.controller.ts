@@ -15,6 +15,10 @@ import { MistakeService } from './modules/mistakes/services/mistake.service';
 import { SrsService } from './modules/srs/services/srs.service';
 import { ListeningPracticeService } from './modules/core/services/listening-practice.service';
 import { SpeakingPracticeService } from './modules/core/services/speaking-practice.service';
+import { SpeakingVocabularyService } from './modules/core/services/speaking-vocabulary.service';
+import { SpeakingGrammarService } from './modules/core/services/speaking-grammar.service';
+import { StartSpeakingGrammarDto } from './modules/core/dto/speaking-grammar.dto';
+import { SaveSpeakingVocabularyDto, SpeakingVocabularyQueryDto } from './modules/core/dto/speaking-vocabulary.dto';
 import { WritingPracticeService } from './modules/core/services/writing-practice.service';
 import { UserPracticeProfileService } from './modules/core/services/user-practice-profile.service';
 import { UserSkillDailyService } from './modules/core/services/user-skill-daily.service';
@@ -91,6 +95,8 @@ export class PracticeServiceController {
     private readonly srsService: SrsService,
     private readonly listeningService: ListeningPracticeService,
     private readonly speakingService: SpeakingPracticeService,
+    private readonly speakingVocabulary: SpeakingVocabularyService,
+    private readonly speakingGrammar: SpeakingGrammarService,
     private readonly writingService: WritingPracticeService,
     private readonly listeningSessionService: ListeningSessionService,
     private readonly listeningPart1Service: ListeningPart1Service,
@@ -388,10 +394,12 @@ export class PracticeServiceController {
     @Query('userId') userId?: string,
     @Query('limit') limit?: string,
     @Query('page') page?: string,
+    @Query('status') status?: string,
+    @Query('level') level?: string,
   ) {
     const limitNum = limit ? parseInt(limit, 10) : 10;
     const pageNum = page ? parseInt(page, 10) : 1;
-    return this.grammarPracticeService.getGrammarSessions(userId, limitNum, pageNum);
+    return this.grammarPracticeService.getGrammarSessions(userId, limitNum, pageNum, status, level);
   }
 
   @Get('grammar/sessions/:id')
@@ -953,6 +961,11 @@ export class PracticeServiceController {
     return this.speakingService.submitSpeakingAttempt(userId, dto);
   }
 
+  @Get('speaking/grading/:requestId/user/:userId')
+  speakingGradingStatus(@Param('userId') userId: string, @Param('requestId') requestId: string) {
+    return this.speakingService.speakingGradingStatus(userId, requestId);
+  }
+
   @Post('speaking/attempts/submit-audio/:userId')
   @UseInterceptors(FileInterceptor('file'))
   async submitSpeakingAudioAttempt(
@@ -967,6 +980,30 @@ export class PracticeServiceController {
   async getSpeakingAnalysisByAttemptId(@Param('attemptId') attemptId: string) {
     return this.speakingService.getSpeakingAnalysisByAttemptId(attemptId);
   }
+
+  @Get('speaking/attempts/:attemptId/vocabulary-source/:userId')
+  speakingVocabularySource(@Param('userId') userId: string, @Param('attemptId') attemptId: string, @Query() query: SpeakingVocabularyQueryDto) { return this.speakingVocabulary.source(userId, attemptId, query); }
+
+  @Get('speaking/attempts/:attemptId/grammar-remediation/:userId')
+  speakingGrammarSource(@Param('userId') userId: string, @Param('attemptId') attemptId: string) { return this.speakingGrammar.source(userId, attemptId); }
+
+  @Post('speaking/attempts/:attemptId/grammar-remediation/:issueId/sessions/:userId')
+  startSpeakingGrammar(@Param('userId') userId: string, @Param('attemptId') attemptId: string, @Param('issueId') issueId: string, @Body() dto: StartSpeakingGrammarDto) { return this.speakingGrammar.start(userId, attemptId, issueId, dto); }
+
+  @Post('speaking/attempts/:attemptId/vocabulary/:userId')
+  saveSpeakingVocabulary(@Param('userId') userId: string, @Param('attemptId') attemptId: string, @Body() dto: SaveSpeakingVocabularyDto) { return this.speakingVocabulary.save(userId, attemptId, dto); }
+
+  @Get('writing/submissions/:attemptId/vocabulary-source/:userId')
+  writingVocabularySource(@Param('userId') userId: string, @Param('attemptId') attemptId: string, @Query() query: SpeakingVocabularyQueryDto) { return this.speakingVocabulary.source(userId, attemptId, query, 'WRITING'); }
+
+  @Get('writing/submissions/:attemptId/grammar-remediation/:userId')
+  writingGrammarSource(@Param('userId') userId: string, @Param('attemptId') attemptId: string) { return this.speakingGrammar.source(userId, attemptId, 'WRITING'); }
+
+  @Post('writing/submissions/:attemptId/grammar-remediation/:issueId/sessions/:userId')
+  startWritingGrammar(@Param('userId') userId: string, @Param('attemptId') attemptId: string, @Param('issueId') issueId: string, @Body() dto: StartSpeakingGrammarDto) { return this.speakingGrammar.start(userId, attemptId, issueId, dto, 'WRITING'); }
+
+  @Post('writing/submissions/:attemptId/vocabulary/:userId')
+  saveWritingVocabulary(@Param('userId') userId: string, @Param('attemptId') attemptId: string, @Body() dto: SaveSpeakingVocabularyDto) { return this.speakingVocabulary.save(userId, attemptId, dto, 'WRITING'); }
 
   @Get('speaking/attempts/user/:userId')
   async getUserSpeakingAttempts(@Param('userId') userId: string, @Query('limit') limit?: number) {

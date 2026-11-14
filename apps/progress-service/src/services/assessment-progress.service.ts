@@ -1,3 +1,4 @@
+import { resolveCourseQuestionSkill } from '@libs/common/src/utils/course-question-skill.util';
 import { CourseMeasurementService } from './course-measurement.service';
 import { CourseAssessmentService } from './course-assessment.service';
 import { courseAssessmentSnapshot } from './course-assessment.util';
@@ -223,10 +224,14 @@ export class AssessmentProgressService {
       correct_answer: string;
       explanation?: string;
       category?: string;
+      skill_type?: string;
+      domain?: string;
     }> = [];
     const gradedQuestions: Array<{
       question_index: number;
       question_id: string;
+      skill_type?: string;
+      domain?: string;
       is_correct: boolean;
       selected_index?: number;
       selected_option?: string;
@@ -291,7 +296,9 @@ export class AssessmentProgressService {
         correctIndex = optIndex;
       }
 
+      const skill = resolveCourseQuestionSkill(q);
       gradedQuestions.push({
+        skill_type: skill, domain: skill,
         question_index: idx,
         question_id: String(q._id ?? idx),
         is_correct: isCorrect,
@@ -306,6 +313,7 @@ export class AssessmentProgressService {
         correctCount++;
       } else {
         wrongs.push({
+          skill_type: skill, domain: skill,
           question_number: idx + 1,
           question_text: String(q.question_text || `Câu hỏi ${idx + 1}`),
           user_selected_answer: userSelectedText || 'Chưa làm',
@@ -363,6 +371,8 @@ export class AssessmentProgressService {
     let gradedQuestionsList: Array<{
       question_index: number;
       question_id: string;
+      skill_type?: string;
+      domain?: string;
       is_correct: boolean;
       selected_index?: number;
       selected_option?: string;
@@ -599,6 +609,8 @@ export class AssessmentProgressService {
     let gradedQuestionsList: Array<{
       question_index: number;
       question_id: string;
+      skill_type?: string;
+      domain?: string;
       is_correct: boolean;
       selected_index?: number;
       selected_option?: string;
@@ -800,6 +812,8 @@ export class AssessmentProgressService {
     let gradedQuestionsList: Array<{
       question_index: number;
       question_id: string;
+      skill_type?: string;
+      domain?: string;
       is_correct: boolean;
       selected_index?: number;
       selected_option?: string;
@@ -966,19 +980,28 @@ export class AssessmentProgressService {
     }
 
     return {
-      summary: 'Gia sư AI đã phân tích chi tiết các câu trả lời chưa chính xác của bạn.',
-      overall_advice: 'Bạn nên chú trọng học thêm các chủ điểm ngữ pháp trọng tâm và từ vựng xuất hiện trong chương này trước khi thử sức lại để đạt điểm tối đa nhé.',
-      explanations: safeWrongQuestions.map((q: WrongQuestionItemDto, idx: number) => ({
-        question_number: q.question_number !== undefined ? q.question_number : idx + 1,
-        question_text: q.question_text,
-        user_selected: q.user_selected_answer,
-        correct_answer: q.correct_answer,
-        why_wrong: `Bạn đã chọn đáp án "${q.user_selected_answer}", chưa chính xác theo ngữ cảnh ngữ pháp/ngữ nghĩa của câu.`,
-        why_correct: `Đáp án đúng là "${q.correct_answer}". Cần phân tích kỹ các từ khóa và dấu hiệu nhận biết ngữ pháp liên quan.`,
-        trap_identified: 'Cần chú ý bẫy về thì, dạng động từ hoặc các từ đồng âm/gần nghĩa.',
-        recommended_topic: q.category ? q.category : 'Chủ điểm ngữ pháp trọng tâm của chương',
-        study_focus: `Nên xem lại phần bài giảng video về ${q.category ? q.category : 'chủ điểm này'} và ghi chú lại từ mới.`,
-      })),
+      summary: 'AI hiện chưa trả được phân tích. Dưới đây là đáp án đối chiếu và hướng ôn theo kỹ năng của câu hỏi.',
+      overall_advice: 'Ưu tiên kỹ năng có điểm thấp hoặc nhiều câu chưa đúng. Xem lại câu sai trước khi làm bài mới.',
+      explanations: safeWrongQuestions.map((q: WrongQuestionItemDto, idx: number) => {
+        const skill = resolveCourseQuestionSkill({ ...q, skill_type: q.skill_type || q.domain });
+        const labels: Record<string, string> = { LISTENING: 'Nghe (Listening)', READING: 'Đọc (Reading)', SPEAKING: 'Nói (Speaking)', WRITING: 'Viết (Writing)' };
+        const focus: Record<string, string> = {
+          LISTENING: 'Nghe lại audio, xác định từ khóa và thông tin được hỏi, rồi đối chiếu từng phương án.',
+          READING: 'Đọc lại câu hoặc đoạn văn, tìm căn cứ cho đáp án và so sánh các phương án.',
+          SPEAKING: 'Đối chiếu yêu cầu đề với câu trả lời và nhận xét chấm phần Nói.',
+          WRITING: 'Đối chiếu yêu cầu đề với bài viết và nhận xét chấm phần Viết.',
+        };
+        return {
+          question_number: q.question_number !== undefined ? q.question_number : idx + 1,
+          question_text: q.question_text,
+          user_selected: q.user_selected_answer,
+          correct_answer: q.correct_answer,
+          why_wrong: `Bạn đã chọn "${q.user_selected_answer}". Đáp án của bài là "${q.correct_answer}"; chưa có phân tích AI về nguyên nhân sai.`,
+          why_correct: `Đối chiếu đáp án "${q.correct_answer}" với dữ kiện của câu hỏi.`,
+          recommended_topic: skill ? labels[skill] : q.category || 'Xem lại câu sai',
+          study_focus: skill ? focus[skill] : 'Xem lại dữ kiện và đáp án của câu hỏi trong Sổ tay lỗi sai.',
+        };
+      }),
     };
   }
 
@@ -1139,6 +1162,8 @@ export class AssessmentProgressService {
         question_number: idx + 1,
         question_text: String(q.question_text || `Câu hỏi ${idx + 1}`),
         options,
+        skill_type: resolveCourseQuestionSkill(q),
+        domain: resolveCourseQuestionSkill(q),
         correct_answer: qCorrect,
         correct_index: correctIndex,
         selected_index: selectedIndex,
