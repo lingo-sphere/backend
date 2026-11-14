@@ -2,8 +2,8 @@
 // those snapshots when the course question has an explicit TOEIC section label.
 const legacySources = ['COURSE_LESSON_QUIZ', 'COURSE_CHAPTER_TEST', 'COURSE_FINAL_TEST', 'EXAM'];
 const ambiguousDomains = ['GRAMMAR', 'GENERAL', '', null];
-const listeningLabel = /^\s*\[\s*(?:Part\s*[1-4]\b[^\]]*|[^\]]*(?:LISTENING EXAM|ĐỀ THI NGHE)[^\]]*)\]/i;
-const readingLabel = /^\s*\[\s*(?:Part\s*[5-7]\b[^\]]*|[^\]]*(?:READING EXAM|ĐỀ THI ĐỌC)[^\]]*)\]/i;
+const listeningLabel = /^\s*\[\s*(?:Part\s*[1-4]\b[^\]]*|[^\]]*(?:\bLISTENING\b|ĐỀ (?:THI|KIỂM TRA) NGHE)[^\]]*)\]/i;
+const readingLabel = /^\s*\[\s*(?:Part\s*[5-7]\b[^\]]*|[^\]]*(?:\bREADING\b|ĐỀ (?:THI|KIỂM TRA) ĐỌC)[^\]]*)\]/i;
 
 export function resolveMistakeDomain(item: { domain?: string; source_type?: string; question_text?: string }) {
   const domain = item.domain?.trim().toUpperCase();

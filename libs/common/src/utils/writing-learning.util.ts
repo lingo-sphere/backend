@@ -1,6 +1,17 @@
 import { BadRequestException } from '@nestjs/common';
 
 export const WRITING_GRAMMAR_RULES = {
+  PARALLEL_STRUCTURE: ['Cấu trúc song song', 'Parallel structure'],
+  WORD_FORM: ['Dạng từ trong ngữ cảnh', 'Contextual word form'],
+  ADJECTIVE_MEANING: ['Ý nghĩa tính từ', 'Adjective meaning'],
+  WORD_CHOICE: ['Lựa chọn từ', 'Word choice'],
+  COLLOCATION: ['Kết hợp từ', 'Collocation'],
+  LEXICAL_APPROPRIATENESS: ['Từ vựng phù hợp ngữ cảnh', 'Lexical appropriateness'],
+  REPETITION: ['Lặp từ', 'Repetition'],
+  LEXICAL_REGISTER: ['Sắc thái từ vựng', 'Lexical register'],
+  SPELLING: ['Chính tả', 'Spelling'],
+  CAPITALIZATION: ['Viết hoa', 'Capitalization'],
+  PUNCTUATION: ['Dấu câu', 'Punctuation'],
   SUBJECT_VERB_AGREEMENT: [
     'Hòa hợp chủ ngữ và động từ',
     'Subject–verb agreement',
@@ -80,4 +91,13 @@ export function validateWritingObservations(
       explanation: row.explanation,
     };
   });
+}
+
+/** Specific rule codes define the primary phenomenon; optional style stays optional. */
+export function writingPrimaryCategory(category: string, rule: unknown): string {
+  if (category === 'STYLE' || category === 'FORMAT') return category;
+  if (['WORD_FORM', 'ADJECTIVE_MEANING', 'WORD_CHOICE', 'COLLOCATION', 'LEXICAL_APPROPRIATENESS', 'REPETITION', 'LEXICAL_REGISTER'].includes(String(rule))) return 'VOCABULARY';
+  if (['SPELLING', 'CAPITALIZATION'].includes(String(rule))) return 'SPELLING';
+  if (rule === 'PUNCTUATION') return 'PUNCTUATION';
+  return category;
 }

@@ -1,4 +1,5 @@
 // Service quản lý bài luyện viết dành cho admin.
+import { normalizeWritingRubric } from '@libs/common/src/utils/writing-rubric.util';
 import { writingProfile } from '@libs/common/src/utils/writing-grading.util';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -13,6 +14,10 @@ type Row = Record<string, any>;
 @Injectable()
 export class WritingAdminService {
   constructor(@InjectModel(WritingExercise.name) private readonly model: WritingExerciseModel, private readonly contexts: ContextService, private readonly discovery: DiscoveryClientService) {}
+  private rubricForRead(row: Row) {
+    try { const normalized = normalizeWritingRubric(row.rubric, row.exercise_type); return { rubric: normalized.rubric, rubric_policy: normalized.policy }; }
+    catch { return { rubric: row.rubric || {}, rubric_error: 'Rubric chưa hợp lệ; hãy rà soát trước khi xuất bản hoặc chấm bài mới.' }; }
+  }
   private id(id: string) { if (!/^[a-f\d]{24}$/i.test(id)) throw new BadRequestException('ID không hợp lệ'); return new Types.ObjectId(id); }
   async list(input: IpaAdminQueryDto) {
     const { query, filter, sort } = ipaListQuery(input, { title: 'text', title_vi: 'text', exercise_type: 'enum', grading_standard: 'enum', context_id: 'enum', prompt_image_id: 'media', grammar_knowledge_id: 'enum', cefr_level: 'enum', difficulty_level: 'enum', status: 'enum', min_words: 'number', max_words: 'number', created_at: 'date', updated_at: 'date' }, ['title', 'title_vi', 'prompt_text', 'prompt_text_vi', 'source_text', 'reference_answer']);
@@ -23,17 +28,12 @@ export class WritingAdminService {
     }
     const where = { ...filter, isDeleted: query.trash === 'true', exercise_type: { $in: WRITING_ADMIN_TYPES } };
     const [items, total] = await Promise.all([this.model.collection.find(where).sort(sort).skip((query.page - 1) * query.limit).limit(query.limit).toArray(), this.model.collection.countDocuments(where)]);
-    return { items: items.map(row => ({ ...row, revision: row.revision || 0 })), pagination: { page: query.page, limit: query.limit, total, totalPages: Math.ceil(total / query.limit) } };
+    return { items: items.map(row => ({ ...row, ...this.rubricForRead(row), revision: row.revision || 0 })), pagination: { page: query.page, limit: query.limit, total, totalPages: Math.ceil(total / query.limit) } };
   }
   async detail(id: string, trash = false): Promise<Row> {
     const row = await this.model.collection.findOne({ _id: this.id(id), isDeleted: trash, exercise_type: { $in: WRITING_ADMIN_TYPES } });
     if (!row) throw new NotFoundException('Không tìm thấy bài Writing');
-    const rubric = row.rubric ? {
-      ...row.rubric,
-      vocabulary: row.rubric.vocabulary ?? row.rubric.lexical_resource ?? 0,
-      grammar: row.rubric.grammar ?? row.rubric.grammatical_accuracy ?? 0,
-    } : row.rubric;
-    return { ...row, rubric, revision: row.revision || 0 };
+    return { ...row, ...this.rubricForRead(row), revision: row.revision || 0 };
   }
   private async media(reference: string, kind: 'AUDIO' | 'IMAGE') {
     this.id(reference);

@@ -349,6 +349,20 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/sessions/${sessionId}/result?userId=${user.user_id}`, undefined, headers);
   }
 
+  @ResponseMessage('Lấy tiến độ cấp độ ngữ pháp cá nhân thành công')
+  @Get('grammar/progress/levels')
+  getMyGrammarLevels(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const params = new URLSearchParams({ userId: user.user_id });
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/grammar/levels?${params}`, undefined, headers);
+  }
+
+  @ResponseMessage('Lấy tiến độ chủ đề ngữ pháp cá nhân thành công')
+  @Get('grammar/progress/topics')
+  getMyGrammarTopics(@Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const params = new URLSearchParams({ ...query, userId: user.user_id });
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/grammar/topics?${params}`, undefined, headers);
+  }
+
   @Public()
   @ResponseMessage('Lấy danh sách cấp độ ngữ pháp thành công')
   @Get('grammar/levels')
@@ -442,6 +456,33 @@ export class PracticeGatewayController {
   @Post('speaking/attempts/submit')
   async submitSpeakingAttempt(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/speaking/attempts/submit/${user.user_id}`, body, headers);
+  }
+
+  @Get('speaking/grading/:requestId')
+  speakingGradingStatus(@Param('requestId') requestId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/speaking/grading/${encodeURIComponent(requestId)}/user/${user.user_id}`, undefined, headers);
+  }
+
+  @Get('speaking/attempts/:attemptId/vocabulary-source')
+  speakingVocabularySource(@Param('attemptId') attemptId: string, @Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const params = new URLSearchParams({ word: query.word || '', turn_number: query.turn_number || '0' });
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/speaking/attempts/${encodeURIComponent(attemptId)}/vocabulary-source/${user.user_id}?${params}`, undefined, headers);
+  }
+
+  @Post('speaking/attempts/:attemptId/vocabulary')
+  saveSpeakingVocabulary(@Param('attemptId') attemptId: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/speaking/attempts/${encodeURIComponent(attemptId)}/vocabulary/${user.user_id}`, body, headers);
+  }
+
+  @Get('writing/submissions/:attemptId/vocabulary-source')
+  writingVocabularySource(@Param('attemptId') attemptId: string, @Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const params = new URLSearchParams({ word: query.word || '', turn_number: query.turn_number || '0' });
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/writing/submissions/${encodeURIComponent(attemptId)}/vocabulary-source/${user.user_id}?${params}`, undefined, headers);
+  }
+
+  @Post('writing/submissions/:attemptId/vocabulary')
+  saveWritingVocabulary(@Param('attemptId') attemptId: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/writing/submissions/${encodeURIComponent(attemptId)}/vocabulary/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Nộp bài ghi âm luyện nói kèm file audio & chấm điểm AI thành công')
@@ -1199,6 +1240,16 @@ export class PracticeGatewayController {
   @Get('listening/progress')
   async listeningProgress(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/progress?userId=${user.user_id}`, undefined, headers);
+  }
+  @Get('listening/progress/history')
+  async listeningHistory(@Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const params = new URLSearchParams({
+      userId: user.user_id,
+      ...(query.page !== undefined ? { page: query.page } : {}),
+      ...(query.limit !== undefined ? { limit: query.limit } : {}),
+      ...(query.kind ? { kind: query.kind } : {}),
+    });
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/progress/history?${params}`, undefined, headers);
   }
   @Post('listening/progress/:kind/:id/playback')
   listeningPlayback(@Param('kind') kind: string, @Param('id') id: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {

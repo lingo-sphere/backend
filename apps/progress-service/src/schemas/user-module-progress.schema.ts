@@ -43,6 +43,8 @@ export interface AttemptAnswerRecord {
 }
 
 export interface GradedQuestionRecord {
+  skill_type?: string;
+  domain?: string;
   question_index?: number;
   question_id?: string;
   is_correct?: boolean;

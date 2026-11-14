@@ -9,6 +9,8 @@ import {
 } from '@apps/ai-service/src/schemas/ai-evaluation-result.schema';
 
 export class EvaluateSubmissionDto {
+  @IsOptional() @IsString() exercise_id?: string;
+  @IsOptional() @IsString() exercise_title?: string;
   @IsNotEmpty({ message: 'source_service không được để trống' })
   @IsEnum(AiSourceService, { message: 'source_service phải là PRACTICE, EXAM, VOCABULARY hoặc COURSE' })
   source_service: string;
@@ -37,6 +39,7 @@ export class EvaluateSubmissionDto {
     student_answers?: unknown[];
     writing_level?: string;
     audio_data?: string;
+    reference_text?: string;
     audio_mime_type?: string;
     dialogue_scenario?: Record<string, unknown>;
     target_phonetics?: string[];
@@ -72,6 +75,12 @@ export class EvaluateSubmissionDto {
 }
 
 export class WrongQuestionDetailDto {
+  @IsOptional() @IsString()
+  skill_type?: string;
+
+  @IsOptional() @IsString()
+  domain?: string;
+
   @IsOptional() @IsArray() options?: Array<{ key: string; text: string }>;
   @IsOptional() @IsObject() question_context?: Record<string, unknown>;
   @IsOptional()

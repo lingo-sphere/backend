@@ -3,7 +3,7 @@
  * @description DTO cho bài tập nói
  */
 
-import { IsArray, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
 
 export class CreateSpeakingExerciseDto {
   @IsNotEmpty() @IsString() title: string;
@@ -37,6 +37,7 @@ export class CreateSpeakingExerciseDto {
 }
 
 export class SubmitSpeakingAttemptDto {
+  @IsOptional() @IsBoolean() async_grading?: boolean;
   @IsOptional() @IsString() recording_session_id?: string;
   @IsOptional() @IsString() recording_take_id?: string;
   @IsOptional() @IsString() request_id?: string;

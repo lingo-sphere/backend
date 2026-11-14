@@ -3,7 +3,7 @@
  * @description DTO định nghĩa dữ liệu cho bài nộp Speaking, Writing và cập nhật điểm giáo viên
  */
 
-import { IsNotEmpty, IsOptional, IsString, IsNumber, Min, Max } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, IsNumber, IsObject, IsInt, Min, Max } from 'class-validator';
 
 export class SubmitSpeakingDto {
   @IsOptional()
@@ -70,6 +70,8 @@ export class SubmitWritingDto {
 }
 
 export class TeacherReviewSubmissionDto {
+  @IsOptional() @IsInt() @Min(0) expected_revision?: number;
+  @IsOptional() @IsObject() teacher_grading?: { criteria_scores: Record<string, number | null>; raw_score?: number };
   @IsNotEmpty()
   @IsNumber()
   @Min(0)

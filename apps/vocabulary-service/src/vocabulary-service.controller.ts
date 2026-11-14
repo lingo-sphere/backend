@@ -1,4 +1,5 @@
 import { VocabularyPackageService } from './services/vocabulary-package.service';
+import { SpeakingWordSource } from '@libs/common/src/utils/speaking-vocabulary.util';
 import type {} from 'multer';
 /**
  * @file vocabulary-service.controller.ts
@@ -724,6 +725,12 @@ export class VocabularyServiceController {
 
   // ==================== SAVED VOCABULARY (Saved by Meaning) ====================
 
+  @Post('internal/saved-from-speaking/:userId')
+  saveFromSpeaking(@Param('userId') userId: string, @Body() body: { lexical_item_id: string; meaning_index: number; confirm_word?: boolean; source: SpeakingWordSource }) { return this.userVocabularyItemService.saveFromSpeaking(userId, body); }
+
+  @Post('saved/speaking-status')
+  speakingSavedStatus(@Query('user_id') userId: string, @Body() body: { source_keys: string[] }) { return this.userVocabularyItemService.speakingSavedStatus(userId, body.source_keys); }
+
   /**
    * Lưu một meaning vào danh sách đã lưu
    * POST /vocabulary/saved
@@ -954,6 +961,11 @@ export class VocabularyServiceController {
       cefrLevel,
       featured,
     );
+  }
+
+  @Get('grammar-points/by-slug/:slug')
+  async getGrammarPointBySlug(@Param('slug') slug: string) {
+    return this.grammarService.getGrammarPointBySlug(slug);
   }
 
   @Get('grammar-points/:id')

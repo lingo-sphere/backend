@@ -144,7 +144,7 @@ export class WritingSrsService {
         ['GRAMMAR', 'VOCABULARY', 'SPELLING'].includes(error.category),
       )
       .slice(0, 3)) {
-      const rule = error.rule_code && WRITING_GRAMMAR_RULES[error.rule_code];
+      const rule = error.category === 'GRAMMAR' && error.rule_code && WRITING_GRAMMAR_RULES[error.rule_code];
       const phrase = error.target_phrase?.trim();
       const kind = error.category === 'GRAMMAR' ? 'GRAMMAR' : 'VOCABULARY';
       const key = rule
@@ -205,7 +205,7 @@ export class WritingSrsService {
         user_id: user,
         status: 'COMPLETED',
         isDeleted: { $ne: true },
-        grading_version: 'writing-v2',
+        grading_version: { $in: ['writing-v2', 'writing-v3'] },
       })
       .lean()) as Row;
     if (!initial || initial.writing_srs_version === 1) return;
@@ -514,7 +514,7 @@ export class WritingSrsService {
       .find({
         user_id: user,
         status: 'COMPLETED',
-        grading_version: 'writing-v2',
+        grading_version: { $in: ['writing-v2', 'writing-v3'] },
         writing_srs_version: { $ne: 1 },
         isDeleted: { $ne: true },
       })
@@ -528,7 +528,7 @@ export class WritingSrsService {
     const remaining = await this.submissions.countDocuments({
       user_id: user,
       status: 'COMPLETED',
-      grading_version: 'writing-v2',
+      grading_version: { $in: ['writing-v2', 'writing-v3'] },
       writing_srs_version: { $ne: 1 },
       isDeleted: { $ne: true },
     });
@@ -630,7 +630,7 @@ export class WritingSrsService {
         this.submissions.countDocuments({
           user_id: user,
           status: 'COMPLETED',
-          grading_version: 'writing-v2',
+          grading_version: { $in: ['writing-v2', 'writing-v3'] },
           writing_srs_version: { $ne: 1 },
           isDeleted: { $ne: true },
         }),

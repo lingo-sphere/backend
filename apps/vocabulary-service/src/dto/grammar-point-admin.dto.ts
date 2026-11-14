@@ -13,6 +13,9 @@ import {
   IsBoolean,
   Min,
   Max,
+  Matches,
+  ArrayUnique,
+  ArrayMaxSize,
 } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
 import { PartialType } from '@nestjs/mapped-types';
@@ -55,7 +58,27 @@ export class GrammarFormulaDetailDto {
   examples: GrammarFormulaDetailExampleDto[] = [];
 }
 
+export class GrammarPracticeLinkDto {
+  @IsString()
+  @Matches(/^[A-Z][A-Z0-9_]{1,99}$/)
+  topic_code: string;
+
+  @IsOptional() @IsString()
+  scope_vi?: string;
+
+  @IsOptional() @IsString()
+  scope_en?: string;
+}
+
 export class CreateGrammarPointAdminDto {
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ArrayUnique((link: GrammarPracticeLinkDto) => link.topic_code)
+  @ValidateNested({ each: true })
+  @Type(() => GrammarPracticeLinkDto)
+  practice_links?: GrammarPracticeLinkDto[];
+
   @IsString()
   @IsNotEmpty()
   title_en: string;

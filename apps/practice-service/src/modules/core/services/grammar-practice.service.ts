@@ -49,6 +49,7 @@ import {
 } from '../dto/grammar-practice.dto';
 
 import { OutboxService } from '@libs/common/src';
+import type { SpeakingGrammarSource } from '@libs/common/src/utils/speaking-grammar.util';
 
 const CEFR_LEVEL_METADATA: Record<
   string,
@@ -232,6 +233,7 @@ export class GrammarPracticeService {
     return {
       session_id: String(row._id),
       grammar_knowledge_id: row.grammar_knowledge_id,
+      speaking_grammar_source: row.speaking_grammar_source || null,
       topic_name_en: snapshot.topic_name_en,
       topic_name_vi: snapshot.topic_name_vi,
       cefr_level: row.cefr_level,
@@ -351,6 +353,8 @@ export class GrammarPracticeService {
         total_topics: available.length,
         completed_topics: completed,
         accuracy_rate: accuracy,
+        total_attempts: levelStats?.total || 0,
+        total_correct: levelStats?.correct || 0,
         completion_rate: completion,
       };
       if (available.length)
@@ -417,6 +421,7 @@ export class GrammarPracticeService {
   async createSession(
     userId: string | undefined,
     dto: CreateGrammarSessionDto,
+    source?: SpeakingGrammarSource,
   ) {
     this.authenticated(userId);
     this.sessionIndex ??= this.sessionModel.collection.createIndex(
@@ -441,6 +446,8 @@ export class GrammarPracticeService {
       })
       .lean();
     if (existing) {
+      if (source && ((existing.speaking_grammar_source?.source_kind || 'SPEAKING') !== (source.source_kind || 'SPEAKING') || existing.speaking_grammar_source?.attempt_id !== source.attempt_id || existing.speaking_grammar_source?.issue_id !== source.issue_id))
+        throw new ConflictException('Khóa phiên đã dùng cho nguồn khác');
       if (
         dto.grammar_knowledge_id &&
         existing.grammar_knowledge_id !== dto.grammar_knowledge_id
@@ -485,6 +492,7 @@ export class GrammarPracticeService {
       throw new BadRequestException(
         'Chủ điểm cần ít nhất 6 câu hỏi đã xuất bản',
       );
+    if (source && candidates.length < 10) throw new BadRequestException('Bài luyện từ Speaking cần đủ 10 câu đã xuất bản');
     for (let i = candidates.length - 1; i > 0; i--) {
       const j = randomInt(i + 1);
       [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
@@ -503,6 +511,7 @@ export class GrammarPracticeService {
         practice_mode: 'CONTEXT',
         grammar_session_key: sessionKey,
         grammar_snapshot: snapshot,
+        speaking_grammar_source: source || null,
         grammar_knowledge_id: dto.grammar_knowledge_id,
         cefr_level: level,
         question_ids: selected.map((q) => String(q._id)),
@@ -528,6 +537,8 @@ export class GrammarPracticeService {
         .lean();
       if (row?.grammar_knowledge_id !== dto.grammar_knowledge_id)
         throw new ConflictException('Khóa mở phiên đã dùng');
+      if (source && ((row?.speaking_grammar_source?.source_kind || 'SPEAKING') !== (source.source_kind || 'SPEAKING') || row?.speaking_grammar_source?.attempt_id !== source.attempt_id || row?.speaking_grammar_source?.issue_id !== source.issue_id))
+        throw new ConflictException('Khóa phiên đã dùng cho nguồn khác');
       return this.response(row);
     }
   }
@@ -879,16 +890,23 @@ export class GrammarPracticeService {
     }
     return result;
   }
-  async getGrammarSessions(userId?: string, limit = 10, page = 1) {
+  async getGrammarSessions(userId?: string, limit = 10, page = 1, status?: string, level?: string) {
     this.authenticated(userId);
     const count = Math.min(50, Math.max(1, Math.floor(Number(limit) || 10))),
       current = Math.max(1, Math.floor(Number(page) || 1));
-    const filter = { user_id: userId, domain: 'GRAMMAR' };
+    if (status && !['IN_PROGRESS', 'COMPLETED', 'ABANDONED'].includes(status))
+      throw new BadRequestException('Trạng thái phiên không hợp lệ');
+    if (level && !['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(level))
+      throw new BadRequestException('Cấp độ ngữ pháp không hợp lệ');
+    const filter = {
+      user_id: userId, domain: 'GRAMMAR', isDeleted: { $ne: true },
+      ...(status ? { status } : {}), ...(level ? { cefr_level: level } : {}),
+    };
     const [total, rows] = await Promise.all([
       this.sessionModel.countDocuments(filter),
       this.sessionModel
         .find(filter)
-        .sort({ updated_at: -1, _id: -1 })
+        .sort(status === 'COMPLETED' ? { completed_at: -1, _id: -1 } : { updated_at: -1, _id: -1 })
         .skip((current - 1) * count)
         .limit(count)
         .lean(),
@@ -901,12 +919,16 @@ export class GrammarPracticeService {
         session_id: String(row._id),
         grammar_knowledge_id: row.grammar_knowledge_id,
         topic_name_vi: row.grammar_snapshot?.topic_name_vi || 'Luyện ngữ pháp',
+        topic_name_en: row.grammar_snapshot?.topic_name_en || 'Grammar practice',
         cefr_level: row.cefr_level,
         total_questions: row.total_questions,
         answered_questions: Object.keys(row.grammar_checked || {}).length,
         score_percent: row.score_percent,
+        correct_count: row.correct_answers || 0,
+        total_time_seconds: row.time_spent_seconds || 0,
         status: row.status,
         completed_at: row.completed_at,
+        started_at: row.started_at,
       })),
     };
   }
@@ -919,13 +941,9 @@ export class GrammarPracticeService {
     // Multiple Choice
     if (practiceItem.question_type === 'MULTIPLE_CHOICE') {
       const options = qData.options || [];
-      const correctOpt = options.find((o: any) => o.is_correct);
-      if (correctOpt) {
-        return (
-          normUserAns === grammarAnswer(correctOpt.key) ||
-          normUserAns === grammarAnswer(correctOpt.text)
-        );
-      }
+      // answerMap validates choice keys. Comparing the key to answer text would
+      // incorrectly accept option A whenever the correct English word is "a".
+      return options.find((o: any) => o.key === userAnswer)?.is_correct === true;
     }
 
     // Fill in the Blank

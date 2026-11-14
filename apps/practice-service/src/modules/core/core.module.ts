@@ -168,6 +168,8 @@ import {
   UserSpeakingProfileSchema,
 } from '@apps/practice-service/src/modules/core/schemas/user-speaking-profile.schema';
 import { SpeakingPracticeService } from '@apps/practice-service/src/modules/core/services/speaking-practice.service';
+import { SpeakingVocabularyService } from './services/speaking-vocabulary.service';
+import { SpeakingGrammarService } from './services/speaking-grammar.service';
 
 import {
   WritingExercise,
@@ -290,6 +292,8 @@ import { ListeningAdminService } from '@apps/practice-service/src/modules/core/s
     GrammarAdminController,
   ],
   providers: [
+    SpeakingVocabularyService,
+    SpeakingGrammarService,
     VocabularyStatsConsumer,
     JwtStrategy,
     PracticeSubmissionReviewService,
@@ -330,8 +334,13 @@ import { ListeningAdminService } from '@apps/practice-service/src/modules/core/s
     },
   ],
   exports: [
+    SpeakingVocabularyService,
+    SpeakingGrammarService,
+    MongooseModule,
     VocabularyStatsConsumer,
     // Practice Services
+    ReadingSessionsService,
+    ReadingExplanationService,
     ReadingPracticeService,
     ListeningPracticeService,
     ListeningSessionService,

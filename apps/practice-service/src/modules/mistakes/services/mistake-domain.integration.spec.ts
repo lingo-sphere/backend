@@ -61,6 +61,18 @@ describe('Mistake skill classification and legacy course snapshots', () => {
     expect((await service.getMyMistakes('owner', { domain: 'GRAMMAR' })).items).toHaveLength(2);
     expect((await service.getMyMistakes('owner', { domain: 'LISTENING' })).items).toHaveLength(0);
   });
+  it('stores course section skills in SRS mistakes and sends the same skills to profile recommendations', async () => {
+    const profileUpdate = (service as any).profileService.updateProfileFromMistake as jest.Mock;
+    profileUpdate.mockClear();
+    await service.recordBatchMistakes('owner', [
+      row('[🎧 ĐỀ KIỂM TRA NGHE - LISTENING] Câu 1', { domain: 'LISTENING' }),
+      row('[📖 ĐỀ KIỂM TRA ĐỌC - READING] Câu 2', { domain: 'READING' }),
+    ]);
+    expect((await service.getMyMistakes('owner', { domain: 'LISTENING' })).pagination.total).toBe(1);
+    expect((await service.getMyMistakes('owner', { domain: 'READING' })).pagination.total).toBe(1);
+    expect(profileUpdate.mock.calls.map(call => call[1].classification_snapshot.domain)).toEqual(['LISTENING', 'READING']);
+    expect(await schedules.countDocuments({ user_id: 'owner' })).toBe(2);
+  });
   it('fixes recurring legacy snapshots, trusts referenced practice data and leaves unknown questions unclassified', async () => {
     const old = row('[Part 1] What is the person doing?');
     await mistakes.collection.insertOne(old);

@@ -174,6 +174,14 @@ AiUserQuotaSchema.index({ user_id: 1, plan_type: 1 });
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class AiPremiumAccessLog {
+  @Prop() audit_version?: number;
+  @Prop() quota_deducted?: number;
+  @Prop() quota_before?: number;
+  @Prop() quota_limit?: number;
+  @Prop() quota_unlimited?: boolean;
+  @Prop() quota_period?: string;
+  @Prop({ type: Object }) exercise_context?: Record<string, unknown>;
+  @Prop({ type: Object }) execution?: Record<string, unknown>;
   @Prop({ required: true, index: true })
   user_id: string;
 
@@ -222,6 +230,7 @@ export class AiPremiumAccessLog {
 export const AiPremiumAccessLogSchema = SchemaFactory.createForClass(AiPremiumAccessLog);
 AiPremiumAccessLogSchema.plugin(softDeletePlugin);
 AiPremiumAccessLogSchema.index({ user_id: 1, created_at: -1 });
+AiPremiumAccessLogSchema.index({ created_at: -1, _id: -1 });
 
 @Schema({
   collection: 'ai_quota_alerts',

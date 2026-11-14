@@ -75,6 +75,7 @@ export class AiTranslationService {
         status: AiTranslationStatus.COMPLETED,
       });
 
+      await this.aiQuotaService.recordExecution(quota.accessLogId, { success: true, input_tokens: 0, output_tokens: 0, cost_usd: 0 }, { cache_hit: true });
       return {
         ...session.toObject(),
         quota: {
@@ -107,6 +108,7 @@ export class AiTranslationService {
         status: AiTranslationStatus.COMPLETED,
       });
 
+      await this.aiQuotaService.recordExecution(quota.accessLogId, { success: true, input_tokens: 0, output_tokens: 0, cost_usd: 0 }, { cache_hit: true });
       return {
         ...session.toObject(),
         quota: {
@@ -137,6 +139,7 @@ NGUYÊN TẮC BẮT BUỘC:
     const userPrompt = `Dịch từ ${srcLang === 'en' ? 'Tiếng Anh' : 'Tiếng Việt'} sang ${tgtLang === 'vi' ? 'Tiếng Việt' : 'Tiếng Anh'}:\n"${cleanSourceText}"`;
 
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
+    await this.aiQuotaService.recordExecution(quota.accessLogId, completion);
     const transResult = completion.json || {
       translated_text: completion.text,
       context_explanation: 'Bản dịch tự động bởi Gia sư AI',

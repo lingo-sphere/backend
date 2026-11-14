@@ -54,11 +54,21 @@ export class ScaffoldingSelectorService {
       return 'REVERSE';
     }
 
-    // 2. Chế độ Thích ứng thông minh (SMART_ADAPTIVE):
-    // Đối với học Bộ thẻ (DECK), nếu người dùng để mặc định thì ưu tiên Flashcard
+    // 2. Chặng PHỤC HỒI LỖI SAI (RECOVERY / SECOND CHANCE):
+    // Khi người học đang sửa lại các câu làm sai ở cuối phiên.
+    // Chuẩn sư phạm: KHÔNG lướt qua bằng Flashcard tự đánh giá thụ động,
+    // mà yêu cầu Active Recall qua bài kiểm tra thực chất!
+    if (queueStage === 'RECOVERY') {
+      // Nếu đã sai nhiều lần (>= 2 lần) -> Dùng MULTIPLE_CHOICE (Scaffolding nhận diện) để hỗ trợ
+      if (incorrectAttempts >= 2) {
+        return 'MULTIPLE_CHOICE';
+      }
+      // Nếu mới sai 1 lần -> Dùng REVERSE (Nghĩa tiếng Việt -> chọn từ tiếng Anh)
+      // Buộc não bộ truy xuất từ vựng, tránh hiện tượng nhớ vẹt vị trí đáp án cũ
+      return 'REVERSE';
+    }
 
-
-    // 2. SMART_ADAPTIVE Rules:
+    // 3. SMART_ADAPTIVE Rules:
     // Trường hợp 1: Vừa làm sai nhiều lần (>= 2 lần) trong phiên -> Dựng giàn giáo (Scaffolding)
     if (incorrectAttempts >= 2) {
       return 'MULTIPLE_CHOICE'; // Hạ cấp về trắc nghiệm nhận diện để hỗ trợ
@@ -79,10 +89,10 @@ export class ScaffoldingSelectorService {
     // Trường hợp 3: Khi đang ở PHIÊN ÔN TẬP (REVIEW) hoặc từ này đã có lịch sử học tập (total_reviews > 0)
     const isReview = sessionType === 'REVIEW' || (progress && progress.total_reviews > 0);
     if (isReview) {
-      // ĐẶC BIỆT: Chỉ khi lần trước chọn "Học lại" (RELEARNING) hoặc vừa bấm Học lại trong phiên (WEAK)
-      // thì mới ôn lại bằng Flashcard để nạp lại trí nhớ.
+      // Nếu lần trước chọn Học lại hoặc vừa bấm Học lại trong phiên:
+      // Không để Flashcard tự chấm mà chuyển thành bài test nhận diện
       if (progress?.due_type === 'RELEARNING' || queueStage === 'WEAK') {
-        return 'FLASHCARD';
+        return 'MULTIPLE_CHOICE';
       }
 
       // Còn các options kia (Hard, Good, Easy, Master) -> Chuyển sang cơ chế học thích ứng!
@@ -112,8 +122,8 @@ export class ScaffoldingSelectorService {
     }
 
     // Trường hợp 4: HỌC TỪ MỚI (LEARN_NEW)
-    // Từ mới tinh chưa học bao giờ hoặc vừa bấm Học lại (WEAK) -> giữ nguyên FLASHCARD để tự học trí nhớ
-    if (!progress || progress.total_reviews === 0 || queueStage === 'NEW' || queueStage === 'WEAK') {
+    // Chỉ giới thiệu từ mới tinh (chưa review bao giờ và chưa thử lần nào) bằng FLASHCARD để nạp trí nhớ
+    if ((!progress || progress.total_reviews === 0) && consecutiveCorrect === 0 && incorrectAttempts === 0) {
       return 'FLASHCARD';
     }
 

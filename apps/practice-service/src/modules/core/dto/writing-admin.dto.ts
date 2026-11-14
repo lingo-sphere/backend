@@ -1,4 +1,5 @@
-import { Type } from 'class-transformer';
+import { normalizeWritingRubric } from '@libs/common/src/utils/writing-rubric.util';
+import { Type, Transform, plainToInstance } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { IPA_LEVELS } from '@libs/common/src/utils/ipa-admin.util';
 export const WRITING_ADMIN_TYPES = ['DESCRIBE_PICTURE', 'WRITE_EMAIL', 'EXPRESS_OPINION', 'SENTENCE_COMPLETION'] as const;
@@ -39,6 +40,7 @@ export class SaveWritingAdminDto {
   @IsIn(['EASY', 'MEDIUM', 'HARD']) difficulty_level = 'MEDIUM';
   @IsInt() @Min(0) @Max(10000) min_words = 0;
   @IsInt() @Min(0) @Max(10000) max_words = 0;
+  @Transform(({ obj }) => plainToInstance(WritingRubricDto, normalizeWritingRubric(obj.rubric, obj.exercise_type).rubric))
   @ValidateNested() @Type(() => WritingRubricDto) rubric: WritingRubricDto = new WritingRubricDto();
   @IsOptional() @IsInt() @Min(0) expected_revision?: number;
 }

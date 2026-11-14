@@ -83,6 +83,8 @@ export interface GrammarLevelSummaryDto {
   total_topics: number;
   completed_topics: number;
   accuracy_rate: number;
+    total_attempts: number;
+    total_correct: number;
   completion_rate: number;
 }
 

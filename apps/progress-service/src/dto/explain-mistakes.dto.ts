@@ -3,6 +3,12 @@
 import { IsArray, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class WrongQuestionItemDto {
+  @IsOptional() @IsString()
+  skill_type?: string;
+
+  @IsOptional() @IsString()
+  domain?: string;
+
   @IsOptional()
   question_number?: number;
 
