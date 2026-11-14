@@ -4,9 +4,10 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { createHash, randomUUID } from 'crypto';
 import { spawn } from 'child_process';
-import { mkdtemp, writeFile, rm } from 'fs/promises';
+import { access, mkdtemp, writeFile, rm } from 'fs/promises';
+import { constants } from 'fs';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { delimiter, join } from 'path';
 import * as sdk from 'microsoft-cognitiveservices-speech-sdk';
 import { AzureSpeechUsage, AzureSpeechUsageDocument } from '../schemas/azure-speech-usage.schema';
 import { AzureSpeechUsageService, AzureUsageContext } from './azure-speech-usage.service';
@@ -14,16 +15,47 @@ import { AiCacheService } from './ai-cache.service';
 import { AiCacheType } from '../schemas/ai-cache.schema';
 import { AZURE_SPEAKING_VERSION, AzureAssessment, normalizeAzureAssessment } from '@libs/common/src/utils/azure-speaking.util';
 
+/** Prefer the configured/system executable; use the installed platform binary
+ * for local/PM2 installations where ffmpeg has not been added to PATH. */
+export async function resolveSpeakingFfmpegPath(env: NodeJS.ProcessEnv = process.env): Promise<string> {
+  const executable = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+  const usable = async (path: string) => { try { await access(path, constants.X_OK); return true; } catch { return false; } };
+  const fromPath = async (command: string) => {
+    for (const directory of (env.PATH || env.Path || '').split(delimiter).filter(Boolean)) {
+      const candidate = join(directory.replace(/^"|"$/g, ''), command);
+      if (await usable(candidate)) return candidate;
+    }
+    return undefined;
+  };
+  const configured = env.FFMPEG_PATH?.trim();
+  if (configured) {
+    // An explicit override is authoritative. Do not mask a broken deployment setting.
+    const resolved = /[\\/]/.test(configured)
+      ? await usable(configured) ? configured : undefined
+      : await fromPath(configured);
+    if (!resolved) throw new Error('FFMPEG_UNAVAILABLE');
+    return resolved;
+  }
+  const system = await fromPath(executable);
+  if (system) return system;
+  try {
+    const bundled = (require('@ffmpeg-installer/ffmpeg') as { path: string }).path;
+    if (bundled && await usable(bundled)) return bundled;
+  } catch { /* Unsupported/missing optional platform package is not a valid executable. */ }
+  throw new Error('FFMPEG_UNAVAILABLE');
+}
+
 export async function decodeSpeakingAudio(base64: string): Promise<Buffer> {
   const clean = base64.replace(/^data:[^,]+,/, '').replace(/\s/g, '');
   if (clean.length > 12 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(clean)) throw new Error('AUDIO_INVALID');
   const bytes = Buffer.from(clean, 'base64');
   if (bytes.length < 100 || bytes.length > 8 * 1024 * 1024) throw new Error('AUDIO_SIZE_INVALID');
+  const ffmpeg = await resolveSpeakingFfmpegPath();
   const folder = await mkdtemp(join(tmpdir(), 'lingosphere-speech-'));
   try {
     const input = join(folder, 'recording'); await writeFile(input, bytes);
     return await new Promise<Buffer>((resolve, reject) => {
-      const child = spawn(process.env.FFMPEG_PATH || 'ffmpeg', ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', input, '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+      const child = spawn(ffmpeg, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', input, '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
       const chunks: Buffer[] = []; let length = 0, done = false;
       const finish = (error?: Error) => { if (done) return; done = true; clearTimeout(timer); if (error) { child.kill(); reject(error); } else resolve(Buffer.concat(chunks)); };
       const timer = setTimeout(() => finish(new Error('AUDIO_DECODE_TIMEOUT')), 20000);

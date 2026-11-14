@@ -17,7 +17,11 @@ FROM node:20-alpine AS runner
 
 WORKDIR /app
 
-RUN npm install -g pm2
+# Browser recordings must be decoded to 16 kHz mono PCM before Azure Speech.
+# Keep this in the runtime stage: installing it in builder does not ship it.
+RUN apk add --no-cache ffmpeg \
+    && ffmpeg -version \
+    && npm install -g pm2
 
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/node_modules ./node_modules
