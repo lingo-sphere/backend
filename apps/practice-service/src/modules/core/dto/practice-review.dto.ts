@@ -1,3 +1,4 @@
+import { TeacherGradingInput } from '@libs/common/src/utils/teacher-grading.util';
 import { Type } from 'class-transformer';
 import {
   IsIn,
@@ -16,7 +17,7 @@ export class RequestPracticeReviewDto {
   @IsString() @MinLength(10) @MaxLength(2000) reason: string;
 }
 export class DecidePracticeReviewDto {
-  @IsOptional() @IsObject() teacher_grading?: { criteria_scores: Record<string, number | null>; raw_score?: number };
+  @IsOptional() @IsObject() teacher_grading?: TeacherGradingInput;
   @IsInt() @Min(0) expected_revision: number;
   @IsIn(['KEEP', 'ADJUST']) decision: 'KEEP' | 'ADJUST';
   @IsOptional() @IsNumber() @Min(0) @Max(100) score?: number;

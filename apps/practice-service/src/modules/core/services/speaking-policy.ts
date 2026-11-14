@@ -47,6 +47,10 @@ export function speakingPolicy(exercise: any, difficulty = 'MEDIUM') {
 }
 
 export function applySpeakingRubric(result: any, exercise: any) {
+  if (exercise.task_policy_version === 'speaking-task-gate-v1') {
+    if (result.score_policy?.version !== exercise.task_policy_version) throw new BadRequestException('Thiếu chính sách đáp ứng đề Speaking');
+    return { ...result, scoring_policy: result.score_policy.version, authored_rubric: exercise.authored_rubric || exercise.rubric || {}, applied_rubric: exercise.exercise_type === 'SHORT_DIALOGUE' ? dialogueRubric(exercise.rubric) : exercise.rubric || {} };
+  }
   const keys = { pronunciation: 'pronunciation', fluency: 'fluency', grammar: 'grammatical_accuracy', vocabulary: 'lexical_resource', coherence: 'naturalness', content: 'task_achievement' };
   const rubric = exercise.exercise_type === 'SHORT_DIALOGUE' ? dialogueRubric(exercise.rubric) : exercise.rubric || {};
   const weighted = Object.entries(keys).map(([name, criterion]) => ({ weight: Number(rubric[name] || 0), score: result.criteria_scores[criterion] }));

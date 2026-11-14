@@ -1,3 +1,4 @@
+import { usesSpeakingTaskPolicy, speakingTaskAssessment, SPEAKING_TASK_POLICY, speakingWeightedScore, applySpeakingScorePolicy } from '@libs/common/src/utils/speaking-score-policy.util';
 import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AzureSpeechService } from './azure-speech.service';
@@ -45,7 +46,8 @@ Trả JSON theo response schema. criteria_scores và criteria_feedback chỉ có
 Với hội thoại trả đúng từng turn_evaluations theo ID, goal_accomplished,missing_content[],criteria_scores,criteria_feedback,feedback và better_alternative. Với bài đơn trả criteria_scores/criteria_feedback tại root. Luôn trả detailed_feedback,strengths[],weaknesses[],actionable_tips[],grammar_errors[],vocabulary_errors[],covered_ideas[],missing_ideas[]. PARTIAL/NO bắt buộc missing_content không rỗng. Không suy mục tiêu đã đạt từ phần lời nhận dạng đáng ngờ; ví dụ nói 'Industry saved' không chứng minh yêu cầu printed receipt. Câu cảm ơn hoặc 'pay with my credit card' cũng không thay thế yêu cầu hóa đơn. Lời nhận xét phải phù hợp điểm và mức hoàn thành; không khen phát âm nếu số Azure thấp.`;
     const parts: GeminiPart[] = [{ text: 'Đánh giá nội dung và lỗi ngôn ngữ theo transcript cố định.' }];
     if (input.task_image?.data && /^image\/(jpeg|png|webp)$/.test(input.task_image.mime_type)) parts.push({ inlineData: { mimeType: input.task_image.mime_type, data: input.task_image.data } });
-    const completion = await this.engine.generateMultimodalCompletion(parts, prompt, { temperature: 0, model_override: this.config?.get<string>('SPEAKING_LANGUAGE_MODEL'), max_tokens: Math.min(16000, 4500 + assessments.length * 1800), response_schema: azureSpeakingResponseSchema(dialogue, controlled, input.grading_standard === 'TOEIC') });
+    const taskInstruction = usesSpeakingTaskPolicy(input) ? ' Với bài đơn tự do, bắt buộc goal_accomplished YES/PARTIAL/NO/UNCERTAIN và missing_content; YES nội dung80–100, PARTIAL >0 và <80, NO0–29. NO là không thực hiện mục tiêu chính/lệch đề, không phải chỉ thiếu một chi tiết. UNCERTAIN nếu lời nhận dạng không đủ tin cậy để kết luận. Server áp điều kiện đáp ứng đề sau điểm ngôn ngữ/âm thanh. Tuyệt đối không bịa nội dung thiếu hoặc lỗi ngôn ngữ.' : '';
+    const completion = await this.engine.generateMultimodalCompletion(parts, prompt + taskInstruction, { temperature: 0, model_override: this.config?.get<string>('SPEAKING_LANGUAGE_MODEL'), max_tokens: Math.min(16000, 4500 + assessments.length * 1800), response_schema: azureSpeakingResponseSchema(dialogue, controlled, input.grading_standard === 'TOEIC', usesSpeakingTaskPolicy(input)) });
     if (!completion.success || !completion.json) return completion;
     try {
     const value: any = completion.json;
@@ -74,7 +76,9 @@ Với hội thoại trả đúng từng turn_evaluations theo ID, goal_accomplis
     } else {
       value.transcript = assessments[0].assessment.transcript;
       lockAcoustics(value, assessments[0].assessment);
-      if (controlled) { value.criteria_scores.grammatical_accuracy = null; value.criteria_scores.lexical_resource = null; value.criteria_scores.task_achievement = assessments[0].assessment.completeness; }
+      if (controlled) { value.criteria_scores.grammatical_accuracy = null; value.criteria_scores.lexical_resource = null; value.criteria_scores.task_achievement = assessments[0].assessment.completeness;
+        if (usesSpeakingTaskPolicy(input)) { const coverage = assessments[0].assessment.completeness; value.goal_accomplished = coverage >= 80 ? 'YES' : coverage > 0 ? 'PARTIAL' : 'NO'; value.missing_content = coverage >= 80 ? [] : ['Bản thu chưa thực hiện đầy đủ văn bản tham chiếu; xem các từ bị bỏ và nghe lại audio.']; }
+      }
     }
     const issues: SpeakingLearningIssue[] = groundedLanguageErrors(value, heard, controlled);
     for (const { turn_number, assessment: a } of assessments) {
@@ -107,6 +111,14 @@ Với hội thoại trả đúng từng turn_evaluations theo ID, goal_accomplis
     combined.transcription_warnings = heard.filter(t => !t.reliable || t.uncertain_words.length).map(t => ({ turn_number: t.turn_number, uncertain_words: t.uncertain_words, message: 'Một số từ có tín hiệu phát âm yếu; cần nghe lại/thu lại trước khi kết luận lỗi ngữ pháp hoặc dùng từ.' }));
     combined.acoustic_provider_version = AZURE_SPEAKING_VERSION;
     combined.language_model = completion.model;
+    if (usesSpeakingTaskPolicy(input)) {
+      combined.task_assessment = speakingTaskAssessment(combined, input); combined.task_policy_version = SPEAKING_TASK_POLICY;
+      const standard = input.grading_standard || 'PRACTICAL';
+      const base = standard === 'TOEIC' ? combined.raw_score : speakingWeightedScore(combined.criteria_scores, input);
+      combined.score_policy = applySpeakingScorePolicy(base, standard, input, combined.task_assessment, combined.criteria_scores.task_achievement);
+      combined.raw_score = combined.score_policy.final_score;
+      combined.overall_score = standard === 'TOEIC' ? Math.round(combined.raw_score / speakingProfile(input.exercise_type, standard).max_score * 100) : combined.raw_score;
+    }
     return { ...completion, json: combined, text: JSON.stringify(combined), processing_time_ms: Date.now() - started };
     } catch (error) {
       if (!repair) {

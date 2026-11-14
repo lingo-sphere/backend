@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { usesSpeakingTaskPolicy, speakingTaskAssessment, applySpeakingScorePolicy, speakingWeightedScore, SPEAKING_TASK_POLICY } from './speaking-score-policy.util';
 
 export const SPEAKING_GRADING_VERSION = 'speaking-v2';
 export const SPEAKING_CRITERIA = [
@@ -49,6 +50,7 @@ export function validatedSpeakingResult(
   value: unknown,
   type: string,
   standard = 'PRACTICAL',
+  task: Record<string, any> = {},
 ) {
   const profile = speakingProfile(type, standard);
   const row = value as Record<string, any>;
@@ -119,18 +121,23 @@ export function validatedSpeakingResult(
     )
       return invalid();
   }
+  const assessment = usesSpeakingTaskPolicy(task) ? speakingTaskAssessment(row, { ...task, exercise_type: type }) : undefined;
+  const baseScore = assessment && standard === 'PRACTICAL' ? speakingWeightedScore(criteria, { ...task, exercise_type: type }) : score;
+  const policy = assessment ? applySpeakingScorePolicy(baseScore, standard, { ...task, exercise_type: type }, assessment, criteria.task_achievement) : undefined;
+  const finalScore = policy?.final_score ?? score;
   return {
     ...row,
-    grading_version: row.acoustic_provider_version === 'azure-speaking-v1' ? 'azure-speaking-v1' : profile.version,
+    ...(assessment ? { task_assessment: assessment, score_policy: policy, task_policy_version: SPEAKING_TASK_POLICY } : {}),
+    grading_version: assessment ? 'speaking-v3' : row.acoustic_provider_version === 'azure-speaking-v1' ? 'azure-speaking-v1' : profile.version,
     grading_standard: standard,
     exercise_type: type,
-    raw_score: score,
+    raw_score: finalScore,
     max_score: profile.max_score,
     // A display percentage of a valid band is not an estimated TOEIC scaled score.
     overall_score:
       standard === 'TOEIC'
-        ? Math.round((score / profile.max_score) * 100)
-        : score,
+        ? Math.round((finalScore / profile.max_score) * 100)
+        : finalScore,
     criteria_scores: Object.fromEntries(
       SPEAKING_CRITERIA.map((key) => [key, criteria[key]]),
     ) as Record<(typeof SPEAKING_CRITERIA)[number], number | null>,

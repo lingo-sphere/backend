@@ -269,9 +269,10 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       if (!exercise) throw new NotFoundException('Không tìm thấy bài luyện nói đã xuất bản');
       const input = { ...dto, request_id: requestId, audio_data: fileBuffer ? fileBuffer.toString('base64') : dto.audio_data };
       if (JSON.stringify(input).length > 11 * 1024 * 1024) throw new BadRequestException('Bản ghi âm quá lớn. Vui lòng dùng audio tối đa 8MB.');
+      const taskExercise = { ...exercise, task_policy_version: 'speaking-task-gate-v1' };
       const snapshot = exercise.exercise_type === 'SHORT_DIALOGUE'
-        ? { ...exercise, authored_rubric: exercise.rubric || {}, rubric: dialogueRubric(exercise.rubric), dialogue_assessment_version: DIALOGUE_ASSESSMENT_VERSION }
-        : exercise;
+        ? { ...taskExercise, authored_rubric: exercise.rubric || {}, rubric: dialogueRubric(exercise.rubric), dialogue_assessment_version: DIALOGUE_ASSESSMENT_VERSION }
+        : taskExercise;
       try { request = await this.gradingRequests.create({ ...filter, exercise_id: dto.exercise_id, input, exercise_snapshot: snapshot, content_hash: contentHash }); }
       catch (error) {
         if (
@@ -395,6 +396,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
             source_id: dto.request_id || exercise_id,
             evaluation_type: 'SPEAKING',
             input_data: {
+              task_policy_version: exercise.task_policy_version,
               task_image: picture,
               dialogue_scenario: exercise.dialogue_scenario,
               target_phonetics: targets.phonetics || [],
@@ -428,7 +430,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       const evidenced = exercise.exercise_type === 'SHORT_DIALOGUE'
         ? validatedDialogueAssessment(evalDoc.output_data, (exercise.dialogue_scenario?.turns || []).filter(turn => turn.speaker === 'USER').map(turn => turn.turn_number), undefined, exercise.dialogue_scenario.turns)
         : evalDoc.output_data;
-      aiOutput = applySpeakingRubric(validatedSpeakingResult(evidenced, exercise.exercise_type), exercise);
+      aiOutput = applySpeakingRubric(validatedSpeakingResult(evidenced, exercise.exercise_type, exercise.grading_standard || 'PRACTICAL', exercise), exercise);
     } catch (aiErr) {
       this.logger.warn('Speaking grading unavailable; no score recorded');
       throw new ServiceUnavailableException(SPEAKING_UNAVAILABLE_MESSAGE);
@@ -610,7 +612,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
         ? { ...(exercise.toObject ? exercise.toObject() : exercise), authored_rubric: exercise.authored_rubric || exercise.rubric || {}, rubric: aiOutput.applied_rubric, dialogue_assessment_version: aiOutput.dialogue_assessment_version }
         : exercise.toObject ? exercise.toObject() : exercise,
       original_ai_score: overallScore,
-      grading_version: aiOutput.acoustic_provider_version || aiOutput.grading_version,
+      grading_version: aiOutput.grading_version,
       exercise_id: exercise._id.toString(),
       session_id,
       recording_media_id: uploadedMediaId,
@@ -766,7 +768,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
 
     // 1. Tính toán Practice Efficiency & Score Gain (Runtime Aggregation từ attempts)
     const attempts = await this.speakingAttemptModel
-      .find({ user_id: userId, status: 'COMPLETED', grading_version: 'speaking-v2' })
+      .find({ user_id: userId, status: 'COMPLETED', grading_version: { $in: ['speaking-v2', 'azure-speaking-v1', 'speaking-v3'] } })
       .select('exercise_id attempt_number is_best_attempt overall_score pronunciation_score fluency_score grammar_score vocabulary_score content_score coherence_score recording_duration_seconds created_at exercise_type context_id')
       .sort({ created_at: -1 })
       .lean();
@@ -852,7 +854,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
 
     // 3. Fluency & Hesitation Time-Series Trend (10 bài gần nhất)
     const recentAnalyses = await this.speakingAnalysisModel
-      .find({ user_id: userId, 'raw_model_response.grading_version': 'speaking-v2' })
+      .find({ user_id: userId, 'raw_model_response.grading_version': { $in: ['speaking-v2', 'azure-speaking-v1', 'speaking-v3'] } })
       .select('fluency_analysis exercise_type created_at')
       .sort({ created_at: -1 })
       .limit(10)
@@ -923,7 +925,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
           user_id: userId,
           audio_url: { $exists: true, $ne: '' },
           status: 'COMPLETED',
-          grading_version: 'speaking-v2',
+          grading_version: { $in: ['speaking-v2', 'azure-speaking-v1', 'speaking-v3'] },
         })
         .sort({ overall_score: -1, created_at: -1 })
         .lean();
@@ -950,7 +952,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     const radar = { pronunciation: mean('pronunciation_score'), fluency: mean('fluency_score'), grammar: mean('grammar_score'), vocabulary: mean('vocabulary_score'), task_achievement: mean('content_score'), naturalness: mean('coherence_score') };
     return {
       ...profileData,
-      grading_version: 'speaking-v2',
+      grading_version: { $in: ['speaking-v2', 'azure-speaking-v1', 'speaking-v3'] },
       total_practice_sessions: attempts.length,
       total_attempts: attempts.length,
       total_speaking_duration_seconds: attempts.reduce((sum, item) => sum + (item.recording_duration_seconds || 0), 0),

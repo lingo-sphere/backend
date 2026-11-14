@@ -96,6 +96,42 @@ describe('Writing request reservation in real isolated MongoDB', () => {
       undefined,
       requests,
     );
+  it('verifies contradictory v4 task scores once, logs both calls and charges one quota', async () => {
+    const request = dto('v4-task-verification');
+    request.input_data = { ...feedbackTask, grading_version: 'writing-v4', task_prompt: 'Describe the statue.', exercise_type: 'DESCRIBE_PICTURE', image_description: 'A bronze statue in a plaza.' };
+    const assessment = { outcome: 'OFF_TOPIC', reason: 'Bài nói về lớp học thay vì mô tả bức tượng theo đề.', requirements: [{ requirement_id: 'R0', status: 'MISSING', evidence: [] }] };
+    const primary = { ...feedbackOutput(), task_assessment: assessment };
+    const result = (json: any) => ({ success: true, json, text: JSON.stringify(json), model: 'fixture', input_tokens: 100, output_tokens: 50, tokens_used: 150, cost_usd: 0.001, processing_time_ms: 60, tokens_estimated: false, metrics_estimated: false });
+    engine.generateCompletion.mockReset().mockResolvedValueOnce(result(primary)).mockResolvedValueOnce(result({ task_assessment: assessment, task_achievement: 0, raw_score: null }));
+    const grade = await service().evaluateSubmission(request, 'owner');
+    expect(grade.status).toBe('COMPLETED');
+    expect(grade.output_data.overall_score).toBe(0);
+    expect(grade.provider_metrics.provider_calls).toBe(2);
+    expect(grade.input_tokens).toBe(200);
+    expect(grade.output_tokens).toBe(100);
+    expect(grade.cost_usd).toBeCloseTo(0.002);
+    expect(quota.checkAndDeductQuota).toHaveBeenCalledTimes(1);
+    expect(await usage.countDocuments()).toBe(2);
+    expect(await usage.countDocuments({ 'context_data.stage': 'TASK_FULFILLMENT_VERIFICATION' })).toBe(1);
+    const replay = await service().evaluateSubmission(request, 'owner');
+    expect(String(replay._id)).toBe(String(grade._id));
+    expect(engine.generateCompletion).toHaveBeenCalledTimes(2);
+    expect(quota.checkAndDeductQuota).toHaveBeenCalledTimes(1);
+  });
+  it('publishes no grade when the one task verification remains contradictory', async () => {
+    const request = dto('v4-task-unresolved');
+    request.input_data.grading_version = 'writing-v4';
+    const assessment = { outcome: 'UNCERTAIN', reason: 'Chưa đủ bằng chứng để xác nhận đáp ứng nhiệm vụ.', requirements: [{ requirement_id: 'R0', status: 'UNKNOWN', evidence: [] }] };
+    const result = (json: any) => ({ success: true, json, text: JSON.stringify(json), model: 'fixture', input_tokens: 100, output_tokens: 50, tokens_used: 150, cost_usd: 0.001, processing_time_ms: 60 });
+    engine.generateCompletion.mockReset().mockResolvedValueOnce(result({ ...feedbackOutput(), task_assessment: assessment })).mockResolvedValueOnce(result({ task_assessment: assessment, task_achievement: 60, raw_score: null }));
+    const grade = await service().evaluateSubmission(request, 'owner');
+    expect(grade.status).toBe('FAILED');
+    expect(grade.output_data.overall_score).toBeUndefined();
+    expect(grade.provider_metrics.failure_code).toBe('TASK_ASSESSMENT_UNRESOLVED');
+    expect(engine.generateCompletion).toHaveBeenCalledTimes(2);
+    expect(quota.checkAndDeductQuota).toHaveBeenCalledTimes(1);
+    expect(await usage.countDocuments()).toBe(2);
+  });
   it('joins concurrent calls across two service instances and creates only one provider execution/quota charge', async () => {
     const [a, b] = await Promise.all([
       service().evaluateSubmission(dto(), 'owner'),
