@@ -14,6 +14,7 @@ export const feedbackTask: WritingTask = {
 export function feedbackOutput(task = feedbackTask) {
   const profile = writingProfile(task);
   return {
+    task_assessment: { outcome: 'PARTIAL', reason: 'Bài đề cập chủ đề nhưng chưa phát triển đầy đủ nhiệm vụ.', requirements: [{ requirement_id: 'R0', status: 'PARTIAL', evidence: [task.student_submission] }, ...(task.task_requirements || []).map((_, i) => ({ requirement_id: `R${i + 1}`, status: 'MISSING', evidence: [] as string[] }))] },
     raw_score: null,
     score_reason: 'The response addresses the topic but has agreement errors.',
     criteria_scores: Object.fromEntries(

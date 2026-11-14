@@ -14,7 +14,7 @@ jest.setTimeout(120000);
 describe('Speaking session policy and authoritative grading', () => {
   let mongo: MongoMemoryServer, db: Connection, service: any, exercises: any, attempts: any;
   const audio = `data:audio/webm;base64,${Buffer.alloc(800, 1).toString('base64')}`;
-  const output = () => ({ audio_evaluated: true, overall_score: 80, transcript: 'An actual acoustic transcript.', detailed_feedback: 'Audio reviewed.', criteria_scores: Object.fromEntries(SPEAKING_CRITERIA.map(k => [k, 80])), strengths: [], weaknesses: [], actionable_tips: [] });
+  const output = () => ({ goal_accomplished: 'YES', missing_content: [], audio_evaluated: true, overall_score: 80, transcript: 'An actual acoustic transcript.', detailed_feedback: 'Audio reviewed.', criteria_scores: Object.fromEntries(SPEAKING_CRITERIA.map(k => [k, 80])), strengths: [], weaknesses: [], actionable_tips: [] });
   const dialogueOutput = (turns: any[]) => ({ ...output(),
     acoustic_transcripts: turns.map(turn => ({ turn_number: turn.turn_number, audio_evaluated: true, speech_status: 'SPEECH', transcript: turn.user_transcript, pronunciation_observation: 'Audible pronunciation evidence.', fluency_observation: 'Audible timing evidence.' })),
     turn_evaluations: turns.map(turn => ({ ...turn, audio_evaluated: true, goal_accomplished: turn.goal_accomplished || 'YES', missing_content: turn.goal_accomplished && turn.goal_accomplished !== 'YES' ? ['Missing required detail.'] : [], feedback: 'Evidence-based turn feedback.',
@@ -155,7 +155,7 @@ describe('Speaking session policy and authoritative grading', () => {
     expect(result.attempt.audio_url).toBeFalsy();
     expect(result.attempt.dialogue_turns_results).toHaveLength(2);
     expect(result.attempt.task_snapshot.rubric.content).toBeGreaterThanOrEqual(30);
-    expect(result.attempt.ai_evaluation.scoring_policy).toBe('DIALOGUE_EVIDENCE_RUBRIC');
+    expect(result.attempt.ai_evaluation.scoring_policy).toBe('speaking-task-gate-v1');
     expect(result.attempt.dialogue_turns_results[0]).toMatchObject({ turn_number: 2, user_transcription: 'My actual first reply', speaking_duration_seconds: 4, audio_url: 'saved/turn-1.webm', recording_media_id: 'media-1' });
     expect(result.attempt.dialogue_turns_results[1]).toMatchObject({ turn_number: 4, audio_url: 'saved/turn-2.webm' });
     expect(service.transcribeAudioWithWhisper).not.toHaveBeenCalled();
@@ -197,7 +197,8 @@ describe('Speaking session policy and authoritative grading', () => {
     const result = await licensedSubmit(ex, { exercise_id: String(ex._id), request_id: 'personal-vocabulary-one', audio_data: audio, recording_duration_seconds: 4 });
     expect(result.attempt.overall_score).toBe(80);
     expect(service.transcribeAudioWithWhisper).not.toHaveBeenCalled();
-    expect(result.attempt.grading_version).toBe('azure-speaking-v1');
+    expect(result.attempt.grading_version).toBe('speaking-v3');
+    expect(result.attempt.ai_evaluation.acoustic_provider_version).toBe('azure-speaking-v1');
     expect(result.analysis.learning_issues).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'VOCABULARY', original: 'actual' })]));
     expect(service.srsService.recordSpeakingReview).toHaveBeenLastCalledWith('learner', String(ex._id), 59, undefined, expect.objectContaining({ actual_overall_score: 80, review_reason: 'EVIDENCED_SPEAKING_ERRORS' }));
   });

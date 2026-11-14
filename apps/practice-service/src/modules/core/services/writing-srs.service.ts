@@ -139,11 +139,17 @@ export class WritingSrsService {
   private observations(submission: Row) {
     const result = submission.ai_evaluation || {},
       entries = new Map<string, Row>();
+    if (result.task_assessment?.outcome === 'OFF_TOPIC' || result.task_assessment?.outcome === 'UNGRADABLE') {
+      const key = `COMMUNICATION:TASK_ACHIEVEMENT:${submission.exercise_type}:${submission.context_id || 'GENERAL'}`.toUpperCase();
+      entries.set(key, { key, kind: 'COMMUNICATION', label: communication.task_achievement[0], label_en: communication.task_achievement[1],
+        outcome: 'ERROR', criterion: 'task_achievement', evidence: [], explanation: result.task_assessment.reason });
+    }
     for (const error of (result.grammar_errors || [])
       .filter((error) =>
         ['GRAMMAR', 'VOCABULARY', 'SPELLING'].includes(error.category),
       )
       .slice(0, 3)) {
+      if (entries.size >= 3) break;
       const rule = error.category === 'GRAMMAR' && error.rule_code && WRITING_GRAMMAR_RULES[error.rule_code];
       const phrase = error.target_phrase?.trim();
       const kind = error.category === 'GRAMMAR' ? 'GRAMMAR' : 'VOCABULARY';
@@ -192,7 +198,7 @@ export class WritingSrsService {
     }
     for (const observation of result.learning_observations || []) {
       // A correction for the same concept overrides a contradictory model success.
-      if (!entries.has(observation.key))
+      if (!(observation.outcome === 'APPLIED' && result.task_assessment && ['OFF_TOPIC', 'UNGRADABLE'].includes(result.task_assessment.outcome) && observation.key.startsWith('COMMUNICATION:TASK_ACHIEVEMENT:')) && !entries.has(observation.key))
         entries.set(observation.key, observation);
     }
     return [...entries.values()];
@@ -205,7 +211,7 @@ export class WritingSrsService {
         user_id: user,
         status: 'COMPLETED',
         isDeleted: { $ne: true },
-        grading_version: { $in: ['writing-v2', 'writing-v3'] },
+        grading_version: { $in: ['writing-v2', 'writing-v3', 'writing-v4'] },
       })
       .lean()) as Row;
     if (!initial || initial.writing_srs_version === 1) return;
@@ -514,7 +520,7 @@ export class WritingSrsService {
       .find({
         user_id: user,
         status: 'COMPLETED',
-        grading_version: { $in: ['writing-v2', 'writing-v3'] },
+        grading_version: { $in: ['writing-v2', 'writing-v3', 'writing-v4'] },
         writing_srs_version: { $ne: 1 },
         isDeleted: { $ne: true },
       })
@@ -528,7 +534,7 @@ export class WritingSrsService {
     const remaining = await this.submissions.countDocuments({
       user_id: user,
       status: 'COMPLETED',
-      grading_version: { $in: ['writing-v2', 'writing-v3'] },
+      grading_version: { $in: ['writing-v2', 'writing-v3', 'writing-v4'] },
       writing_srs_version: { $ne: 1 },
       isDeleted: { $ne: true },
     });
@@ -630,7 +636,7 @@ export class WritingSrsService {
         this.submissions.countDocuments({
           user_id: user,
           status: 'COMPLETED',
-          grading_version: { $in: ['writing-v2', 'writing-v3'] },
+          grading_version: { $in: ['writing-v2', 'writing-v3', 'writing-v4'] },
           writing_srs_version: { $ne: 1 },
           isDeleted: { $ne: true },
         }),

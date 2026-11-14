@@ -1,3 +1,5 @@
+import { WritingTaskAssessmentError, WRITING_TASK_REVIEW_MESSAGE } from '@libs/common/src/utils/writing-score-policy.util';
+import { reviewWritingTask } from './writing-task-review';
 import { reviewWritingLanguage } from './writing-language-review';
 import { writingAspectReviewCandidates } from '@libs/common/src/utils/writing-verification.util';
 import { createHash } from 'crypto';
@@ -463,7 +465,7 @@ ${audio_transcription ? `- Whisper STT sơ bộ: "${audio_transcription}"` : ''}
 
       if (task_image?.data && /^image\/(jpeg|png|webp)$/.test(task_image.mime_type)) parts.push({ inlineData: { mimeType: task_image.mime_type, data: task_image.data } });
 
-      completion = await this.aiEngineService.generateMultimodalCompletion(parts, systemPrompt, {
+      completion = await this.aiEngineService.generateMultimodalCompletion(parts, systemPrompt + (input_data.task_policy_version === 'speaking-task-gate-v1' ? '\nBắt buộc trả goal_accomplished YES/PARTIAL/NO và missing_content[]. YES: task_achievement>=80 và không thiếu ý; PARTIAL: >0 và <80, thiếu ý cụ thể; NO: 0–29, không thực hiện mục tiêu chính/lạc đề. Nếu không rõ audio thì audio_evaluated=false, không bịa mục tiêu. Giữ điểm phát âm riêng; server áp điều kiện đáp ứng nhiệm vụ. Với bài đọc/nhại, task_achievement biểu diễn phần văn bản thực sự thực hiện; không suy hoàn thành từ phát âm tốt của vài từ ngoài đề. TOEIC hoàn toàn không liên quan nhiệm vụ có raw_score=0.' : ''), {
         temperature: 0.2,
         max_tokens: 3000,
       });
@@ -475,7 +477,7 @@ ${audio_transcription ? `- Whisper STT sơ bộ: "${audio_transcription}"` : ''}
     // Acoustic failures must never fall back to transcript-only grades.
     let outputData: ReturnType<typeof validatedSpeakingResult> | null = null;
     if (completion?.success && completion.json) {
-      try { outputData = validatedSpeakingResult(completion.json, exercise_type, profile.standard); } catch { /* Invalid output is not a grade. */ }
+      try { outputData = validatedSpeakingResult(completion.json, exercise_type, profile.standard, input_data); } catch { /* Invalid output is not a grade. */ }
     }
     completion = completion || { success: false, model: 'unavailable', tokens_used: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, processing_time_ms: 0, text: '' };
 
@@ -525,7 +527,7 @@ ${audio_transcription ? `- Whisper STT sơ bộ: "${audio_transcription}"` : ''}
     let task = dto.input_data as WritingTask;
     const recovered = await this.recoverWritingEvaluation(dto, userId, task, writingPrompts(task).user);
     if (recovered) return recovered;
-    task = { ...task, grading_version: task.grading_version || 'writing-v3' };
+    task = { ...task, grading_version: task.grading_version || 'writing-v4' };
     dto = { ...dto, input_data: { ...task, rubric: task.rubric === undefined ? undefined : { ...task.rubric } } };
     // The model is registered by AiServiceModule; optional injection preserves old test adapters.
     if (!this.writingRequests) return this.evaluateWritingOnce(dto, userId);
@@ -619,23 +621,37 @@ ${audio_transcription ? `- Whisper STT sơ bộ: "${audio_transcription}"` : ''}
     let completion = await this.aiEngineService.generateCompletion(prompts.user, prompts.system, undefined, { response_schema: task.grading_version === 'writing-v2' ? undefined : writingOutputSchema(task), temperature: 0.2, max_tokens: task.exercise_type === 'SENTENCE_COMPLETION' ? (task.learning_targets?.length ? 2400 : 1800) : (task.learning_targets?.length ? 6000 : 5000) });
     let output: ReturnType<typeof validatedWritingResult> | null = null;
     let failureCode = completion.success ? 'INVALID_WRITING_RESULT' : (completion.error || 'PROVIDER_FAILURE');
-    if (completion.success && completion.json) { try { output = validatedWritingResult(completion.json, task); } catch { /* The caller receives FAILED, never a fabricated zero score. */ } }
     const primaryCompletion = completion;
+    const verifications: Array<{ stage: string; completion: AiCompletionResult }> = [];
+    if (completion.success && completion.json) {
+      try { output = validatedWritingResult(completion.json, task); }
+      catch (error) {
+        if (error instanceof WritingTaskAssessmentError && task.grading_version === 'writing-v4') {
+          failureCode = 'TASK_ASSESSMENT_UNRESOLVED';
+          const review = await reviewWritingTask(this.aiEngineService, task, completion.json as Record<string, any>);
+          verifications.push({ stage: 'TASK_FULFILLMENT_VERIFICATION', completion: review.completion });
+          if (review.candidate) { try { output = validatedWritingResult(review.candidate, task); } catch { /* Unresolved judgments never become grades. */ } }
+        }
+      }
+    }
     let verification: AiCompletionResult | undefined;
     if (output) {
       try { const review = await reviewWritingLanguage(this.aiEngineService, output, task); output = review.output; verification = review.verification; }
       catch (error) { verification = (error as any)?.verificationCompletion; output = null; failureCode = 'SELECTIVE_VERIFICATION_FAILED'; }
-      if (verification) completion = { ...completion, input_tokens: completion.input_tokens + verification.input_tokens,
-        output_tokens: completion.output_tokens + verification.output_tokens, tokens_used: completion.tokens_used + verification.tokens_used,
-        cost_usd: completion.cost_usd + verification.cost_usd, processing_time_ms: completion.processing_time_ms + verification.processing_time_ms,
-        metrics_estimated: !(completion.metrics_estimated === false && verification.metrics_estimated === false), tokens_estimated: !(completion.tokens_estimated === false && verification.tokens_estimated === false) };
+      if (verification) verifications.push({ stage: 'VERIFICATION', completion: verification });
     }
+    for (const { completion: checked } of verifications) completion = { ...completion,
+      input_tokens: completion.input_tokens + checked.input_tokens, output_tokens: completion.output_tokens + checked.output_tokens,
+      tokens_used: completion.tokens_used + checked.tokens_used, cost_usd: completion.cost_usd + checked.cost_usd,
+      processing_time_ms: completion.processing_time_ms + checked.processing_time_ms,
+      metrics_estimated: !(completion.metrics_estimated === false && checked.metrics_estimated === false),
+      tokens_estimated: !(completion.tokens_estimated === false && checked.tokens_estimated === false) };
     if (!output) completion = { ...completion, success: false, error: failureCode };
-    const error = output ? undefined : 'Chưa nhận được kết quả Writing hợp lệ; vui lòng thử lại. Bài chưa được tính điểm.';
+    const error = output ? undefined : failureCode === 'TASK_ASSESSMENT_UNRESOLVED' ? WRITING_TASK_REVIEW_MESSAGE : 'Chưa nhận được kết quả Writing hợp lệ; vui lòng thử lại. Bài chưa được tính điểm.';
     const providerMetrics = { failure_code: output ? undefined : failureCode, metrics_estimated: completion.metrics_estimated ?? true, tokens_estimated: completion.tokens_estimated ?? true,
       cost_estimated: true, finish_reason: completion.finish_reason, provider_model_version: completion.provider_model_version,
       pricing_source: completion.pricing_source, pricing_version: completion.pricing_version,
-      cached_input_tokens: completion.cached_input_tokens, thinking_tokens: completion.thinking_tokens, provider_calls: verification ? 2 : 1,
+      cached_input_tokens: completion.cached_input_tokens, thinking_tokens: completion.thinking_tokens, provider_calls: 1 + verifications.length, task_verification: verifications.find(v => v.stage === 'TASK_FULFILLMENT_VERIFICATION')?.completion.model,
       verification: verification ? { model: verification.model, input_tokens: verification.input_tokens, output_tokens: verification.output_tokens, cost_usd: verification.cost_usd, processing_time_ms: verification.processing_time_ms, finish_reason: verification.finish_reason } : undefined };
     const result = await this.evaluationModel.create({ prompt_id: WRITING_PROMPT_VERSION, provider_metrics: providerMetrics, user_id: userId, is_premium_at_time: quota.isPremium, plan_type_at_time: quota.planType,
       source_service: dto.source_service, source_type: dto.source_type, source_id: dto.source_id, evaluation_type: 'WRITING', input_data: task,
@@ -649,12 +665,12 @@ ${audio_transcription ? `- Whisper STT sơ bộ: "${audio_transcription}"` : ''}
       response_tokens: primaryCompletion.output_tokens, cost_usd: primaryCompletion.cost_usd, cost_vnd: primaryCompletion.cost_usd * 25400,
       context_data: { ...providerMetrics, evaluation_id: String(result._id), source_id: dto.source_id, grading_version: task.grading_version || WRITING_GRADING_VERSION },
       processing_time_ms: primaryCompletion.processing_time_ms, status: output ? 'SUCCESS' : 'FAILED' });
-    if (verification) await this.usageLogModel.create({ user_id: userId, request_id: `eval_verify_${uuidv4()}`, service_type: dto.source_service,
+    for (const { stage, completion: verification } of verifications) await this.usageLogModel.create({ user_id: userId, request_id: `eval_verify_${uuidv4()}`, service_type: dto.source_service,
       is_premium_at_time: quota.isPremium, plan_type_at_time: quota.planType, model_id: verification.model,
-      request_prompt: 'Selective aspect review; see correlated evaluation and source submission', response_text: verification.text,
+      request_prompt: `${stage}; see correlated evaluation and source submission`, response_text: verification.text,
       request_tokens: verification.input_tokens, response_tokens: verification.output_tokens, cost_usd: verification.cost_usd,
       cost_vnd: verification.cost_usd * 25400, processing_time_ms: verification.processing_time_ms,
-      status: output ? 'SUCCESS' : 'FAILED', context_data: { evaluation_id: String(result._id), source_id: dto.source_id, stage: 'VERIFICATION', tokens_estimated: verification.tokens_estimated, finish_reason: verification.finish_reason } });
+      status: output ? 'SUCCESS' : 'FAILED', context_data: { evaluation_id: String(result._id), source_id: dto.source_id, stage, tokens_estimated: verification.tokens_estimated, finish_reason: verification.finish_reason } });
     if (output) await this.aiCacheService.setCachedResponse(AiCacheType.EVALUATION, cacheRequest, { output, model: completion.model }, 86400);
     return result;
   }
@@ -959,4 +975,3 @@ ${JSON.stringify(weaknesses, null, 2)}`;
     }
   }
 }
-

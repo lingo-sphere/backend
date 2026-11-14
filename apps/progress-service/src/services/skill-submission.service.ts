@@ -1,3 +1,4 @@
+import { WRITING_TASK_REVIEW_MESSAGE } from '@libs/common/src/utils/writing-score-policy.util';
 import { availableTeacherRubric, gradeByTeacher } from '@libs/common/src/utils/teacher-grading.util';
 // Course submissions retain their input on failure; only validated AI output becomes a grade.
 import {
@@ -123,7 +124,8 @@ export class SkillSubmissionService {
           test_type: session.test_type,
           task_snapshot: {
             ...task,
-            ...(skill === 'WRITING' ? { grading_version: 'writing-v3' } : {}),
+            ...(skill === 'WRITING' ? { grading_version: 'writing-v4' } : {}),
+            ...(skill === 'SPEAKING' ? { task_policy_version: 'speaking-task-gate-v1' } : {}),
             audio_mime_type: (dto as SubmitSpeakingDto).audio_mime_type,
           },
           audio_url:
@@ -210,6 +212,7 @@ export class SkillSubmissionService {
               evaluation.output_data,
               frozenTask.exercise_type,
               frozenTask.grading_standard,
+              frozenTask,
             )
           : validatedWritingResult(evaluation.output_data, input);
     } catch {
@@ -223,7 +226,7 @@ export class SkillSubmissionService {
             grading_error:
               skill === 'SPEAKING'
                 ? SPEAKING_UNAVAILABLE_MESSAGE
-                : 'Chưa chấm được bài viết. Nội dung đã được giữ để thử lại; bài chưa được ghi nhận điểm.',
+                : evaluation?.provider_metrics?.failure_code === 'TASK_ASSESSMENT_UNRESOLVED' ? WRITING_TASK_REVIEW_MESSAGE : 'Chưa chấm được bài viết. Nội dung đã được giữ để thử lại; bài chưa được ghi nhận điểm.',
           },
         },
       );
@@ -343,12 +346,22 @@ export class SkillSubmissionService {
     const manual = submission.status === 'GRADING_FAILED';
     if (!['AI_GRADED', 'TEACHER_REVIEWED', 'GRADING_FAILED'].includes(submission.status))
       throw new BadRequestException('Bài đang xử lý hoặc chưa có bài nộp để chấm');
+    if (dto.decision === 'KEEP_AI') {
+      if (manual || !Number.isFinite(submission.ai_score)) throw new BadRequestException('Chưa có điểm AI để giữ nguyên');
+      if (submission.task_snapshot?.grading_version === 'writing-v4' || submission.task_snapshot?.task_policy_version === 'speaking-task-gate-v1') {
+        dto.teacher_grading = { criteria_scores: submission.ai_evaluation.criteria_scores, raw_score: submission.ai_evaluation.raw_score, task_assessment: submission.ai_evaluation.task_assessment };
+        dto.teacher_feedback = dto.teacher_feedback?.trim() || 'Giáo viên giữ nguyên kết quả AI và xác nhận đánh giá đáp ứng đề.';
+      }
+      dto.teacher_score = submission.ai_score;
+    }
     if (manual && !dto.teacher_grading) throw new BadRequestException('Bài AI lỗi cần phiếu chấm theo rubric');
     if (submission.skill === 'SPEAKING' && !submission.audio_url) throw new BadRequestException('Thiếu audio gốc để chấm bài nói');
     if (submission.skill === 'WRITING' && !submission.essay_text?.trim()) throw new BadRequestException('Thiếu bài viết gốc');
     if (dto.teacher_grading && (!dto.teacher_feedback?.trim() || dto.teacher_feedback.trim().length < 10))
       throw new BadRequestException('Cần nhận xét giải thích điểm ít nhất 10 ký tự');
-    const teacherGrade = dto.teacher_grading ? gradeByTeacher(submission.skill, submission.task_snapshot, dto.teacher_grading) : null;
+    if ((submission.task_snapshot?.grading_version === 'writing-v4' || submission.task_snapshot?.task_policy_version === 'speaking-task-gate-v1') && !dto.teacher_grading)
+      throw new BadRequestException('Bài này cần phiếu chấm và đánh giá đáp ứng đề');
+    const teacherGrade = dto.teacher_grading ? gradeByTeacher(submission.skill, { ...submission.task_snapshot, student_submission: submission.essay_text, transcript: submission.whisper_transcript || submission.ai_evaluation?.transcript }, dto.teacher_grading, dto.decision === 'KEEP_AI' ? 'AI_TRANSCRIPT' : 'TEACHER_AUDIO_REVIEW') : null;
     const effectiveScore = teacherGrade?.overall_score ?? dto.teacher_score;
     if (!Number.isFinite(effectiveScore) || effectiveScore < 0 || effectiveScore > 100) throw new BadRequestException('Điểm giáo viên không hợp lệ');
     submission.review_history = [

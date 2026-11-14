@@ -36,6 +36,7 @@ describe('Shared grading lifecycle in isolated MongoDB', () => {
     'base64',
   )}`;
   const speaking = () => ({
+    goal_accomplished: 'YES', missing_content: [],
     audio_evaluated: true,
     transcript: 'I prefer teamwork because we can share ideas.',
     overall_score: 80,
@@ -48,6 +49,7 @@ describe('Shared grading lifecycle in isolated MongoDB', () => {
     actionable_tips: [],
   });
   const writing = (text: string) => ({
+    task_assessment: { outcome: 'ON_TASK', reason: 'Bài trả lời đúng nhiệm vụ và nêu quan điểm rõ.', requirements: [{ requirement_id: 'R0', status: 'MET', evidence: [text] }] },
     raw_score: null,
     score_reason: 'Bài có quan điểm rõ.',
     criteria_scores: Object.fromEntries(
@@ -250,7 +252,7 @@ describe('Shared grading lifecycle in isolated MongoDB', () => {
     expect(result.status).toBe('AI_GRADED');
     expect(result.ai_score).toBe(80);
     expect(result.ai_evaluation.criteria_scores.coherence).toBe(80);
-    expect(result.grading_version).toBe('writing-v3');
+    expect(result.grading_version).toBe('writing-v4');
   });
 
   it('freezes quiz answers while awaiting AI, excludes other attempts, and finalizes idempotently', async () => {

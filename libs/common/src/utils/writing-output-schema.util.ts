@@ -4,6 +4,7 @@ import {
   WRITING_CRITERIA,
 } from './writing-grading.util';
 import { WRITING_GRAMMAR_RULES } from './writing-learning.util';
+import { TASK_OUTCOMES, usesWritingTaskPolicy, writingRequirements } from './writing-score-policy.util';
 
 export function writingOutputSchema(
   task: WritingTask,
@@ -24,6 +25,17 @@ export function writingOutputSchema(
   });
   const targets = task.learning_targets || [];
   return object({
+    ...(usesWritingTaskPolicy({ grading_version: profile.version }) ? {
+      task_assessment: object({
+        outcome: { type: 'string', enum: [...TASK_OUTCOMES] },
+        reason: string,
+        requirements: { type: 'array', items: object({
+          requirement_id: { type: 'string', enum: writingRequirements(task).map(r => r.id) },
+          status: { type: 'string', enum: ['MET', 'PARTIAL', 'MISSING', 'UNKNOWN'] },
+          evidence: strings(3),
+        }) },
+      }),
+    } : {}),
     raw_score:
       profile.standard === 'TOEIC'
         ? { type: 'integer', minimum: 0, maximum: profile.max_score }

@@ -80,6 +80,11 @@ export class PracticeReviewGatewayController {
     );
   }
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @Post('admin/grading-preview')
+  preview(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders, @User() actor: IUser) {
+    return this.gateway.forwardRequest('practice', 'POST', '/practice/admin/grading-preview', body, this.actorHeaders(headers, actor));
+  }
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/submissions/:skill')
   list(
     @Param('skill') skill: string,
