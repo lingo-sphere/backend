@@ -1,0 +1,66 @@
+import { BadRequestException } from '@nestjs/common';
+
+export const WRITING_SCORE_POLICY = 'writing-task-gate-v1';
+export const WRITING_TASK_REVIEW_MESSAGE = 'Đánh giá đáp ứng đề chưa nhất quán sau kiểm tra. Bài được giữ để xem xét; chưa tính điểm.';
+export const TASK_OUTCOMES = ['ON_TASK', 'PARTIAL', 'OFF_TOPIC', 'UNGRADABLE', 'UNCERTAIN'] as const;
+export interface WritingTaskAssessment {
+  outcome: (typeof TASK_OUTCOMES)[number];
+  reason: string;
+  requirements: Array<{ requirement_id: string; text?: string; status: 'MET' | 'PARTIAL' | 'MISSING' | 'UNKNOWN'; evidence: string[] }>;
+}
+type TaskContext = { grading_version?: string; task_prompt?: string; task_requirements?: string[]; student_submission?: string };
+export function usesWritingTaskPolicy(task: TaskContext) {
+  return task?.grading_version === 'writing-v4';
+}
+/** IDs are derived from the frozen task, never from model output. R0 is the core purpose. */
+export function writingRequirements(task: TaskContext) {
+  if (!task || typeof task.task_prompt !== 'string' || !task.task_prompt.trim() || task.task_prompt.length > 20000 ||
+    (task.task_requirements !== undefined && (!Array.isArray(task.task_requirements) || task.task_requirements.length > 100 || task.task_requirements.some(r => typeof r !== 'string' || !r.trim() || r.length > 20000))))
+    throw new BadRequestException('Đề gốc hoặc danh sách yêu cầu Writing không hợp lệ');
+  return [task.task_prompt || '', ...(task.task_requirements || [])].map((text, index) => ({ id: `R${index}`, text }));
+}
+export class WritingTaskAssessmentError extends BadRequestException {
+  constructor(message = 'Đánh giá đáp ứng đề chưa nhất quán; cần kiểm tra lại') { super(message); }
+}
+export function validateWritingTaskAssessment(value: unknown, task: TaskContext, achievement: number | null): WritingTaskAssessment {
+  const fail = () => { throw new WritingTaskAssessmentError(); };
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return fail();
+  const row = value as WritingTaskAssessment;
+  if (!TASK_OUTCOMES.includes(row.outcome) || typeof row.reason !== 'string' || row.reason.trim().length < 10 || row.reason.length > 3000 || row.outcome === 'UNCERTAIN') return fail();
+  const requirements = writingRequirements(task);
+  if (!Array.isArray(row.requirements) || row.requirements.length !== requirements.length) return fail();
+  const source = (task.student_submission || '').normalize('NFC');
+  const seen = new Set<string>();
+  const checked = row.requirements.map(item => {
+    if (!item || !requirements.some(r => r.id === item.requirement_id) || seen.has(item.requirement_id) || !['MET', 'PARTIAL', 'MISSING'].includes(item.status) || !Array.isArray(item.evidence) || item.evidence.length > 3) return fail();
+    seen.add(item.requirement_id);
+    const evidence = item.evidence.map(quote => {
+      if (typeof quote !== 'string' || !quote.trim() || quote.length > 1200 || !source.includes(quote.normalize('NFC'))) return fail();
+      return quote.normalize('NFC');
+    });
+    if (item.status !== 'MISSING' && !evidence.length) return fail();
+    return { requirement_id: item.requirement_id, text: requirements.find(r => r.id === item.requirement_id)!.text, status: item.status, evidence };
+  });
+  const core = checked.find(r => r.requirement_id === 'R0')!;
+  if (typeof achievement !== 'number' || !Number.isFinite(achievement)) return fail();
+  if (row.outcome === 'OFF_TOPIC' || row.outcome === 'UNGRADABLE') {
+    if (achievement !== 0 || checked.some(r => r.status !== 'MISSING')) return fail();
+  } else if (row.outcome === 'ON_TASK') {
+    if (achievement < 80 || checked.some(r => r.status !== 'MET')) return fail();
+  } else if (achievement <= 0 || achievement >= 80 || core.status === 'MISSING') return fail();
+  return { outcome: row.outcome, reason: row.reason.trim(), requirements: checked };
+}
+/** PRACTICAL has a hard task gate. TOEIC retains its task-specific holistic bands. */
+export function applyWritingScorePolicy(standard: string, exerciseType: string, raw: number, assessment: WritingTaskAssessment) {
+  if (!Number.isFinite(raw)) throw new WritingTaskAssessmentError();
+  const gate = assessment.outcome === 'OFF_TOPIC' || assessment.outcome === 'UNGRADABLE';
+  if (standard === 'TOEIC' && gate) {
+    // Picture band 1 allows a meaningful response inconsistent with the picture.
+    const ceiling = exerciseType === 'DESCRIBE_PICTURE' && assessment.outcome === 'OFF_TOPIC' ? 1 : 0;
+    if (raw > ceiling) throw new WritingTaskAssessmentError('Điểm tác vụ TOEIC không khớp kết luận đáp ứng đề');
+  }
+  const final = standard === 'PRACTICAL' && gate ? 0 : raw;
+  return { version: WRITING_SCORE_POLICY, pre_policy_score: raw, final_score: final,
+    applied_cap: standard === 'PRACTICAL' && gate ? 0 : null,
+    reason_code: gate ? assessment.outcome : 'RUBRIC', partial_caps_enabled: false };
+}

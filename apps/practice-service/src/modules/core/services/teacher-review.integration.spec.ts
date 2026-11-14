@@ -41,6 +41,40 @@ describe('Teacher rubric and manual recovery in isolated MongoDB', () => {
     return writingRequests.create({ user_id: 'learner', exercise_id: exercise, request_id: new Types.ObjectId().toString(), status,
       input: { user_content: 'I can attend. Please send an agenda.' }, context: { task: frozen, exercise: frozen } });
   }
+  it('v4 rejects total-only adjustment, gates teacher scores and KEEP preserves the resolved assessment', async () => {
+    const frozen = { ...task(), grading_version: 'writing-v4' };
+    const row = await writing.create({ user_id: 'learner', exercise_id: exercise, content: 'I study English every day.', overall_score: 66, ai_evaluation: { overall_score: 66 }, task_snapshot: frozen });
+    await expect(reviews.decide('WRITING', String(row._id), admin, { expected_revision: 0, decision: 'ADJUST', score: 95, feedback: 'Chỉ gửi tổng điểm để kiểm tra chặn bỏ qua luật.' })).rejects.toThrow('phiếu chấm');
+    const input: any = dto('WRITING', frozen, 90);
+    input.teacher_grading.criteria_scores.task_achievement = 0;
+    input.teacher_grading.task_assessment = { outcome: 'OFF_TOPIC', reason: 'Bài nói về học tiếng Anh thay vì trả lời email cuộc họp.', requirements: [{ requirement_id: 'R0', status: 'MISSING', evidence: [] }] };
+    expect((await reviews.decide('WRITING', String(row._id), admin, input)).overall_score).toBe(0);
+    const saved = await writing.findById(row._id).lean();
+    expect(saved.original_ai_score).toBe(66);
+    expect(saved.practice_review.teacher_grading.score_policy.final_score).toBe(0);
+    await reviews.decide('WRITING', String(row._id), admin, { expected_revision: 1, decision: 'KEEP', feedback: 'Giữ nguyên kết quả giáo viên đã xác nhận trước đó.' });
+    const kept = await writing.findById(row._id).lean();
+    expect(kept.overall_score).toBe(0);
+    expect(kept.practice_review.teacher_grading.task_assessment.outcome).toBe('OFF_TOPIC');
+    expect(kept.review_history).toHaveLength(2);
+  });
+  it('v4 course review blocks total-only, supports KEEP_AI and retains task policy metadata', async () => {
+    const frozen = { ...task(), grading_version: 'writing-v4' };
+    const scores = grade('WRITING', frozen, 90).criteria_scores;
+    scores.task_achievement = 0;
+    const assessment = { outcome: 'OFF_TOPIC', reason: 'Bài nói về học tiếng Anh thay vì trả lời email cuộc họp.', requirements: [{ requirement_id: 'R0', status: 'MISSING', evidence: [] }] };
+    const row = await course.create({ user_id: 'learner', course_id: exercise, skill: 'WRITING', status: 'AI_GRADED', essay_text: 'I study English every day.', task_snapshot: frozen, ai_score: 0, final_score: 0,
+      ai_evaluation: { overall_score: 0, raw_score: 0, criteria_scores: scores, task_assessment: assessment } });
+    const assessmentService = { refreshReviewedResult: jest.fn() };
+    const service = new SkillSubmissionService(course, {} as any, {} as any, outbox as any, {} as any, assessmentService as any, {} as any);
+    await expect(service.teacherReviewSubmission(String(row._id), 'teacher', 'Teacher', { teacher_score: 95 })).rejects.toThrow('phiếu chấm');
+    await service.teacherReviewSubmission(String(row._id), 'teacher', 'Teacher', { teacher_score: 95, decision: 'KEEP_AI' });
+    const saved = await course.findById(row._id).lean();
+    expect(saved.final_score).toBe(0);
+    expect(saved.ai_score).toBe(0);
+    expect(saved.teacher_grading.task_assessment.outcome).toBe('OFF_TOPIC');
+    expect(saved.teacher_grading.score_policy.final_score).toBe(0);
+  });
   it('calculates Writing scores on the server, preserves original AI and diagnostic evidence, and rejects a stale revision', async () => {
     const frozen = task();
     const row = await writing.create({ user_id: 'learner', exercise_id: exercise, content: 'I can attend.', overall_score: 80, original_ai_score: 80, ai_evaluation: { overall_score: 80, criteria_scores: { task_achievement: 80 } }, task_snapshot: frozen });

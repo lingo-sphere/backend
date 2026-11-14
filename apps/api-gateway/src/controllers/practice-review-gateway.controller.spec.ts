@@ -55,6 +55,14 @@ describe('Practice review gateway verified identity', () => {
       .set('Authorization', `Bearer ${token()}`).expect(403);
     expect(forwardRequest).not.toHaveBeenCalled();
   });
+  it('restricts score preview to reviewers and forwards their verified identity', async () => {
+    await request(app.getHttpServer()).post('/practice/admin/grading-preview').expect(401);
+    await request(app.getHttpServer()).post('/practice/admin/grading-preview').set('Authorization', `Bearer ${token()}`).expect(403);
+    expect(forwardRequest).not.toHaveBeenCalled();
+    await request(app.getHttpServer()).post('/practice/admin/grading-preview').set('Authorization', `Bearer ${token('ADMIN')}`).send({ skill: 'WRITING' }).expect(201);
+    expect(forwardRequest.mock.calls[0][2]).toBe('/practice/admin/grading-preview');
+    expect(forwardRequest.mock.calls[0][4]['x-user-role']).toBe('ADMIN');
+  });
   it('preserves the real administrator identity for review audit history', async () => {
     await request(app.getHttpServer()).post('/practice/admin/submissions/WRITING/result/review')
       .set('Authorization', `Bearer ${token('ADMIN')}`).send({ decision: 'KEEP' }).expect(201);

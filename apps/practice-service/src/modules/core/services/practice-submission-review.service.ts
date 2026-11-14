@@ -448,7 +448,7 @@ export class PracticeSubmissionReviewService {
       const { task, content, audio, turns } = this.frozenRequest(skill, request);
       if (skill === 'WRITING' && !content?.trim()) throw new BadRequestException('Thiếu bài viết gốc');
       if (skill === 'SPEAKING' && !audio && !turns.some(t => t.audio_data || t.audio_url || t.recording_media_id)) throw new BadRequestException('Thiếu audio gốc; không chấm nói từ transcript');
-      const grade = gradeByTeacher(skill, task, dto.teacher_grading);
+      const grade = gradeByTeacher(skill, { ...task, student_submission: content }, dto.teacher_grading);
       const review = { status: 'RESOLVED', decision: 'ADJUST', reviewer_id: actor.user_id,
         reviewer_name: actor.name || actor.email || actor.user_id, reviewed_at: new Date(), feedback: dto.feedback.trim(),
         score: grade.overall_score, raw_score: grade.raw_score, max_score: grade.max_score,
@@ -538,7 +538,9 @@ export class PracticeSubmissionReviewService {
         );
       const toeic = row.grading_standard === 'TOEIC';
       const previous = toeic ? row.raw_score : row.overall_score;
-      const teacherGrade = dto.decision === 'ADJUST' && dto.teacher_grading ? gradeByTeacher(skill, row.task_snapshot, dto.teacher_grading) : null;
+      if ((row.task_snapshot?.grading_version === 'writing-v4' || row.task_snapshot?.task_policy_version === 'speaking-task-gate-v1') && dto.decision === 'ADJUST' && !dto.teacher_grading)
+        throw new BadRequestException('Bài này cần phiếu chấm và đánh giá đáp ứng đề');
+      const teacherGrade = dto.decision === 'ADJUST' && dto.teacher_grading ? gradeByTeacher(skill, { ...row.task_snapshot, student_submission: row.content }, dto.teacher_grading) : null;
       if (teacherGrade && (teacherGrade.rubric_snapshot.standard !== (row.grading_standard || 'PRACTICAL') || teacherGrade.max_score !== (row.max_score ?? 100)))
         throw new BadRequestException('Rubric gốc không khớp chuẩn hoặc thang điểm của bài');
       const raw = dto.decision === 'KEEP' ? previous : teacherGrade?.raw_score ?? dto.score;
@@ -566,7 +568,7 @@ export class PracticeSubmissionReviewService {
         raw_score: toeic ? raw : null,
         max_score: max, grading_standard: row.grading_standard || 'PRACTICAL',
         grading_method: teacherGrade ? 'RUBRIC' : dto.decision === 'KEEP' ? 'KEEP' : 'TOTAL_LEGACY',
-        teacher_grading: teacherGrade || null,
+        teacher_grading: dto.decision === 'KEEP' ? row.practice_review?.teacher_grading || null : teacherGrade || null,
       };
       result = await model
         .findOneAndUpdate(

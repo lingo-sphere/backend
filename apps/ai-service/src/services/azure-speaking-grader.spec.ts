@@ -7,6 +7,20 @@ const language = () => ({ audio_evaluated: true, transcript: 'He go to work.', o
 describe('Hybrid Azure speaking grading', () => {
   let azure: any, engine: any, service: AzureSpeakingGraderService;
   beforeEach(() => { azure = { enabled: () => true, assess: jest.fn(async () => assessment()) }; engine = { generateMultimodalCompletion: jest.fn(async () => ({ success: true, json: language(), text: '', model: 'language-model', tokens_used: 50, input_tokens: 30, output_tokens: 20, cost_usd: 0.001, processing_time_ms: 5 })) }; service = new AzureSpeakingGraderService(azure, engine); });
+  it('v3 gates unrelated speech while preserving Azure audio scores', async () => {
+    engine.generateMultimodalCompletion.mockImplementation(async () => ({ success: true, json: { ...language(), goal_accomplished: 'NO', missing_content: ['Chưa trả lời câu hỏi về kế hoạch cuối tuần.'], criteria_scores: { ...language().criteria_scores, task_achievement: 20 } }, model: 'fixture', tokens_used: 50, input_tokens: 30, output_tokens: 20, cost_usd: 0.001, processing_time_ms: 5 }));
+    const grade: any = await service.grade({ exercise_type: 'ANSWER_QUESTION', task_prompt: 'What are your plans for the weekend?', task_policy_version: 'speaking-task-gate-v1', audio_data: 'audio' }, context);
+    expect(grade.success).toBe(true); expect(grade.json.overall_score).toBe(0);
+    expect(grade.json.criteria_scores.pronunciation).toBe(36.25);
+    expect(grade.json.task_assessment.outcome).toBe('OFF_TOPIC');
+    expect(azure.assess).toHaveBeenCalledTimes(1);
+  });
+  it('v3 unresolved goals get one language repair without another Azure assessment', async () => {
+    engine.generateMultimodalCompletion.mockImplementation(async () => ({ success: true, json: { ...language(), goal_accomplished: 'UNCERTAIN', missing_content: [] }, model: 'fixture', tokens_used: 50, input_tokens: 30, output_tokens: 20, cost_usd: 0.001, processing_time_ms: 5 }));
+    const grade: any = await service.grade({ exercise_type: 'ANSWER_QUESTION', task_prompt: 'Explain your opinion.', task_policy_version: 'speaking-task-gate-v1', audio_data: 'audio' }, context);
+    expect(grade.success).toBe(false); expect(grade.json).toBeNull();
+    expect(engine.generateMultimodalCompletion).toHaveBeenCalledTimes(2); expect(azure.assess).toHaveBeenCalledTimes(1);
+  });
   it('locks pronunciation/fluency to audio measurements even if the language model suggests 90+', async () => {
     const result: any = await service.grade({ exercise_type: 'ANSWER_QUESTION', audio_data: 'audio' }, context);
     expect(result.json.criteria_scores).toMatchObject({ pronunciation: 36.25, fluency: 42 });

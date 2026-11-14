@@ -11,6 +11,7 @@ describe('Picture writing submission', () => {
     };
     const profile = writingProfile(exercise);
     const output = {
+      task_assessment: { outcome: 'ON_TASK', reason: 'Bài mô tả đúng hành động chính trong ảnh.', requirements: [{ requirement_id: 'R0', status: 'MET', evidence: [content] }] },
       score_reason: 'The response describes the visible action.',
       criteria_scores: Object.fromEntries(WRITING_CRITERIA.map(key => [key, profile.applicable.includes(key) ? 80 : null])),
       criteria_feedback: Object.fromEntries(WRITING_CRITERIA.map(key => [key, { comment: 'Checked against the task.', evidence: [] }])),

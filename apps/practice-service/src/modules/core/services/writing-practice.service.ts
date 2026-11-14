@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { WRITING_TASK_REVIEW_MESSAGE } from '@libs/common/src/utils/writing-score-policy.util';
 import { WritingGradingRequest, WritingGradingRequestModel } from '../schemas/writing-grading-request.schema';
 import { WritingSrsService } from './writing-srs.service';
 import { WritingTask, validatedWritingResult, validateWritingTask } from '@libs/common/src/utils/writing-grading.util';
@@ -63,7 +64,7 @@ export class WritingPracticeService {
     if (dto.parent_submission_id && !parent) throw new BadRequestException('Bản viết gốc không thuộc tài khoản hoặc bài tập này');
     const learning_targets = await this.writingSrs.learningTargets(userId, exercise, dto.review_session_id);
     const task: WritingTask = {
-      grading_version: 'writing-v3',
+      grading_version: 'writing-v4',
       learning_targets,
       grading_standard: exercise.grading_standard || 'PRACTICAL', exercise_type: exercise.exercise_type,
       student_submission: user_content, task_prompt: exercise.prompt_text || exercise.title,
@@ -123,7 +124,7 @@ export class WritingPracticeService {
       await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', submission_id: String(result._id) }, $unset: { error: 1 } });
       return result;
     } catch (error) {
-      await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { status: 'FAILED', error: 'Chưa chấm được bài viết. Nội dung đã lưu để thử lại; chưa ghi nhận điểm.' } });
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { status: 'FAILED', error: error instanceof ServiceUnavailableException ? error.message : 'Chưa chấm được bài viết. Nội dung đã lưu để thử lại; chưa ghi nhận điểm.' } });
       throw error;
     }
   }
@@ -137,10 +138,10 @@ export class WritingPracticeService {
     const { exercise, parent } = frozen;
     const task: WritingTask = { ...frozen.task, grading_version: frozen.task.grading_version || 'writing-v2' };
     validateWritingTask(task);
-    const evaluationResult = await this.discoveryClientService.callService<{ _id: string; status: string; model_id: string; output_data: unknown }>(
+    const evaluationResult = await this.discoveryClientService.callService<{ _id: string; status: string; model_id: string; output_data: unknown; provider_metrics?: { failure_code?: string } }>(
       'ai-service', `/ai/evaluations/evaluate/${userId}`, { method: 'POST', timeout: 65000,
         body: { exercise_id: String(exercise_id), exercise_title: exercise.title, source_service: 'PRACTICE', source_type: 'WRITING_SUBMISSION', source_id: dto.request_id || exercise_id, evaluation_type: 'WRITING', input_data: task } }).catch(() => null);
-    if (!evaluationResult || evaluationResult.status !== 'COMPLETED') throw new ServiceUnavailableException('Chưa chấm được bài viết. Nội dung đã được lưu để thử lại; bài chưa được tính điểm.');
+    if (!evaluationResult || evaluationResult.status !== 'COMPLETED') throw new ServiceUnavailableException(evaluationResult?.provider_metrics?.failure_code === 'TASK_ASSESSMENT_UNRESOLVED' ? WRITING_TASK_REVIEW_MESSAGE : 'Chưa chấm được bài viết. Nội dung đã được lưu để thử lại; bài chưa được tính điểm.');
     let evalOutput: ReturnType<typeof validatedWritingResult>;
     try { evalOutput = validatedWritingResult(evaluationResult.output_data, task); }
     catch { throw new ServiceUnavailableException('Kết quả chấm chưa hợp lệ. Vui lòng thử lại; bài chưa được tính điểm.'); }
