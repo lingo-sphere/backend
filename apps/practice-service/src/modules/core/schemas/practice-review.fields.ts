@@ -15,6 +15,7 @@ export function addPracticeReviewFields(schema: Schema) {
       },
     });
   schema.add({
+    grading_origin: { type: String },
     task_snapshot: { type: Object },
     original_ai_score: { type: Number, default: null },
     original_ai_raw_score: { type: Number, default: null },

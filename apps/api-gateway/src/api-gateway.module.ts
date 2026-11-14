@@ -1,4 +1,6 @@
 import { PracticeReviewGatewayController } from './controllers/practice-review-gateway.controller';
+import { GrammarTheoryGatewayController } from './controllers/grammar-theory-gateway.controller';
+import { SpeakingGrammarGatewayController, WritingGrammarGatewayController } from './controllers/speaking-grammar-gateway.controller';
 // Module cấu hình các thành phần controllers, providers, guards và middleware cho api-gateway.
 
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
@@ -65,7 +67,7 @@ import {
     RabbitMQModule,
     BetterStackModule,
   ],
-  controllers: [PracticeReviewGatewayController,
+  controllers: [PracticeReviewGatewayController, GrammarTheoryGatewayController, SpeakingGrammarGatewayController, WritingGrammarGatewayController,
     GatewayRootController,
     AuthGatewayController,
     UserGatewayController,

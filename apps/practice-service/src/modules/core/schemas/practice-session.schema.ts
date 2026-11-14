@@ -152,6 +152,10 @@ export class PracticeSession {
     }>;
   };
 
+  @Prop({ type: Object, default: null })
+  // Backward compatible source envelope; source_kind identifies Writing or Speaking.
+  speaking_grammar_source?: import('@libs/common/src/utils/speaking-grammar.util').SpeakingGrammarSource;
+
   // ==========================================================================
   // EN: Soft delete / VI: Xóa mềm
   // ==========================================================================

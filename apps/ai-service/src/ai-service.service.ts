@@ -76,6 +76,7 @@ NGUYÊN TẮC BẮT BUỘC KHÔNG ĐƯỢC PHÁ VỠ:
       temperature: 0.7,
     });
 
+    await this.aiQuotaService.recordExecution(quotaCheck.accessLogId, completion);
     return {
       ...completion,
       quota: {

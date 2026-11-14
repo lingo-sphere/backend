@@ -1,8 +1,15 @@
+import { reviewWritingLanguage } from './writing-language-review';
+import { writingAspectReviewCandidates } from '@libs/common/src/utils/writing-verification.util';
+import { createHash } from 'crypto';
+import { AiWritingRequest, AiWritingRequestModel } from '../schemas/ai-writing-request.schema';
+import { writingOutputSchema } from '@libs/common/src/utils/writing-output-schema.util';
 import { speakingProfile, validatedSpeakingResult } from '@libs/common/src/utils/speaking-grading.util';
+import { dialogueAudioInput, dialogueTranscriptionPrompt, dialogueAssessmentPrompt, validatedAcousticTranscripts, validatedDialogueAssessment } from '@libs/common/src/utils/speaking-dialogue-grading.util';
 import { writingPrompts, validatedWritingResult, WritingTask, WRITING_GRADING_VERSION, WRITING_PROMPT_VERSION } from '@libs/common/src/utils/writing-grading.util';
 // Dịch vụ AI chấm điểm bài làm, giải thích câu sai và sinh đề luyện tập theo chủ điểm.
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional, ConflictException, ServiceUnavailableException } from '@nestjs/common';
+import { AzureSpeakingGraderService } from './azure-speaking-grader.service';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import {
@@ -12,21 +19,29 @@ import {
 } from '@apps/ai-service/src/schemas/ai-evaluation-result.schema';
 import { AiUsageLog, AiUsageLogDocument } from '@apps/ai-service/src/schemas/ai-usage.schema';
 import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto, GenerateTopicQuestionsDto, DiagnoseWeaknessesDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
-import { AiEngineService, GeminiPart } from '@apps/ai-service/src/services/ai-engine.service';
+import { AiEngineService, GeminiPart, AiCompletionResult } from '@apps/ai-service/src/services/ai-engine.service';
 import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 import { AiCacheService } from '@apps/ai-service/src/services/ai-cache.service';
 import { AiCacheType } from '@apps/ai-service/src/schemas/ai-cache.schema';
 import { v4 as uuidv4 } from 'uuid';
+import { isDeepStrictEqual } from 'util';
 
 @Injectable()
 export class AiEvaluationService {
+  private writingRequestIndex?: Promise<string>;
   constructor(
     @InjectModel(AiEvaluationResult.name) private readonly evaluationModel: Model<AiEvaluationResultDocument>,
     @InjectModel(AiUsageLog.name) private readonly usageLogModel: Model<AiUsageLogDocument>,
     private readonly aiEngineService: AiEngineService,
     private readonly aiQuotaService: AiQuotaService,
     private readonly aiCacheService: AiCacheService,
+    @Optional() private readonly azureGrader?: AzureSpeakingGraderService,
+    @InjectModel(AiWritingRequest.name) private readonly writingRequests?: AiWritingRequestModel,
   ) { }
+
+  private auditContext(dto: EvaluateSubmissionDto) {
+    return { exercise_id: dto.exercise_id?.slice(0, 150), exercise_title: dto.exercise_title?.slice(0, 250), source_type: dto.source_type, evaluation_type: dto.evaluation_type, exercise_type: dto.input_data?.exercise_type };
+  }
 
   async evaluateSubmission(dto: EvaluateSubmissionDto, userId: string) {
     if (dto.evaluation_type === 'WRITING' && ['PRACTICE', 'COURSE'].includes(dto.source_service)) return this.evaluateWriting(dto, userId);
@@ -40,6 +55,7 @@ export class AiEvaluationService {
       0.003,
       source_service,
       source_id,
+      this.auditContext(dto),
     );
 
     const cached = await this.aiCacheService.getCachedResponse(AiCacheType.EVALUATION, {
@@ -61,6 +77,7 @@ export class AiEvaluationService {
         is_cached: true,
         status: AiEvaluationStatus.COMPLETED,
       });
+      await this.aiQuotaService.recordExecution(quotaCheck.accessLogId, { success: true, input_tokens: 0, output_tokens: 0, cost_usd: 0 }, { cache_hit: true, evaluation_id: String(doc._id) });
       return doc;
     }
 
@@ -169,6 +186,7 @@ ${task_prompt}
       error_message: completion.error,
     });
 
+    await this.aiQuotaService.recordExecution(quotaCheck.accessLogId, completion, { evaluation_id: String(evalDoc._id) });
     await this.usageLogModel.create({
       user_id: userId,
       request_id: `eval_${uuidv4()}`,
@@ -207,6 +225,41 @@ ${task_prompt}
     return data.trim();
   }
 
+  private async evaluateDialogueCompletion(input: Record<string, any>): Promise<AiCompletionResult> {
+    const { ids, recordings } = dialogueAudioInput(input);
+    // The first pass deliberately sees neither model answers nor BOT lines.
+    const audioParts = (): GeminiPart[] => recordings.flatMap(turn => [
+      { text: `AUDIO USER — turn_number=${turn.turn_number}` },
+      { inlineData: { mimeType: turn.mime_type.split(';')[0], data: this.cleanBase64(turn.audio_data) } },
+    ]);
+    const first = await this.aiEngineService.generateMultimodalCompletion(audioParts(), dialogueTranscriptionPrompt(ids), { temperature: 0, max_tokens: Math.min(8000, 600 + ids.length * 650) });
+    let heard: ReturnType<typeof validatedAcousticTranscripts>;
+    try {
+      if (!first.success) throw new Error(first.error || 'Bước nghe audio thất bại');
+      heard = validatedAcousticTranscripts(first.json, ids);
+    } catch (error) {
+      return { ...first, success: false, json: null, error: error instanceof Error ? error.message : 'Chưa bóc băng được từng lượt' };
+    }
+    const second = await this.aiEngineService.generateMultimodalCompletion(audioParts(), dialogueAssessmentPrompt(input, heard), { temperature: 0.1, max_tokens: Math.min(12000, 1000 + ids.length * 1800) });
+    const combined = {
+      ...second,
+      // One learner quota reservation, two provider calls; account for both.
+      tokens_used: first.tokens_used + second.tokens_used,
+      input_tokens: first.input_tokens + second.input_tokens,
+      output_tokens: first.output_tokens + second.output_tokens,
+      cost_usd: first.cost_usd + second.cost_usd,
+      processing_time_ms: first.processing_time_ms + second.processing_time_ms,
+      model: first.model === second.model ? second.model : `${first.model} -> ${second.model}`,
+      text: JSON.stringify({ acoustic_pass: first.json, assessment_pass: second.json ?? second.text }),
+    };
+    try {
+      if (!second.success || !second.json) throw new Error(second.error || 'Bước đánh giá mục tiêu thất bại');
+      return { ...combined, json: validatedDialogueAssessment(second.json, ids, heard, input.dialogue_scenario.turns) };
+    } catch (error) {
+      return { ...combined, success: false, json: null, error: error instanceof Error ? error.message : 'Chưa đủ căn cứ chấm từng lượt' };
+    }
+  }
+
   private async evaluateSpeaking(dto: EvaluateSubmissionDto, userId: string) {
     const { source_service, source_type, source_id, input_data } = dto;
     const {
@@ -231,12 +284,16 @@ ${task_prompt}
       rubric = {},
     } = input_data;
 
-    const quota = await this.aiQuotaService.checkAndDeductQuota(
+    if (exercise_type === 'SHORT_DIALOGUE') dialogueAudioInput(input_data);
+    const previous = await this.evaluationModel.findOne({ user_id: userId, source_service, source_id, evaluation_type: 'SPEAKING' }).sort({ created_at: -1 });
+    if (previous?.status === AiEvaluationStatus.COMPLETED) return previous;
+    const quota = previous?.learner_quota_log_id ? { accessLogId: previous.learner_quota_log_id, isPremium: previous.is_premium_at_time, planType: previous.plan_type_at_time } : await this.aiQuotaService.checkAndDeductQuota(
       userId,
       'EVALUATION',
-      0.003,
+      exercise_type === 'SHORT_DIALOGUE' ? 0.006 : 0.003,
       source_service,
       source_id,
+      this.auditContext(dto),
     );
 
     const profile = speakingProfile(exercise_type, input_data.grading_standard || 'PRACTICAL');
@@ -371,54 +428,11 @@ CẤU TRÚC JSON BẮT BUỘC:
 
     let completion: any = null;
 
-    if (hasDialogueAudio) {
-      const parts: GeminiPart[] = [
-        {
-          text: `ĐỀ BÀI BÀI TẬP HỘI THOẠI (SHORT DIALOGUE):
-- Tiêu đề / Tình huống: ${task_prompt}
-- Trình độ CEFR: ${cefr_level} | Mức độ chọn: ${difficulty_level}
-- Ngữ cảnh thực hành (Context): ${context_name || context_id || 'General'}
-- Điểm ngữ pháp mục tiêu: ${target_grammar_names.length ? target_grammar_names.join(', ') : target_grammar.join(', ') || 'Giao tiếp tự nhiên'}
-- Cấu trúc mong đợi: ${expected_structure.join(', ') || 'Không bắt buộc'}
-- Từ khóa mục tiêu: ${target_keywords.join(', ') || 'Không bắt buộc'}
-
-TIẾN TRÌNH HỘI THOẠI VÀ CÁC ĐOẠN GHI ÂM CỦA HỌC VIÊN DƯỚI ĐÂY:`
-        }
-      ];
-
-      for (const turn of dialogue_turns_audio) {
-        if (turn.speaker === 'AI' || turn.speaker === 'BOT') {
-          parts.push({
-            text: `\n[LƯỢT ${turn.turn_number} - BOT]: "${turn.text || ''}"`
-          });
-        } else {
-          parts.push({
-            text: `\n[LƯỢT ${turn.turn_number} - HỌC VIÊN NÓI]: Kỳ vọng mẫu: "${turn.text || ''}". Đoạn âm thanh thu âm thực tế của học viên:`
-          });
-          const b64 = this.cleanBase64(turn.audio_data);
-          if (b64 && b64.length > 50) {
-            parts.push({
-              inlineData: {
-                mimeType: (turn.mime_type || 'audio/webm').split(';')[0],
-                data: b64,
-              }
-            });
-          } else {
-            parts.push({
-              text: `(Lượt này học viên không có file ghi âm)`
-            });
-          }
-        }
-      }
-
-      parts.push({
-        text: `\nHãy lắng nghe toàn bộ các đoạn âm thanh của học viên, phân tích chi tiết âm học và trả về JSON theo đúng quy định.`
-      });
-
-      completion = await this.aiEngineService.generateMultimodalCompletion(parts, systemPrompt, {
-        temperature: 0.2,
-        max_tokens: 3000,
-      });
+    try {
+    if (this.azureGrader?.enabled()) {
+      completion = await this.azureGrader.grade(input_data, { user_id: userId, request_id: source_id, exercise_id: dto.exercise_id || source_id, exercise_title: dto.exercise_title, learner_quota_log_id: quota.accessLogId });
+    } else if (exercise_type === 'SHORT_DIALOGUE' && hasDialogueAudio) {
+      completion = await this.evaluateDialogueCompletion(input_data);
     } else if (hasSingleAudio) {
       const b64 = this.cleanBase64(audio_data);
       const parts: GeminiPart[] = [
@@ -454,6 +468,9 @@ ${audio_transcription ? `- Whisper STT sơ bộ: "${audio_transcription}"` : ''}
         max_tokens: 3000,
       });
     }
+    } catch (error) {
+      completion = { success: false, model: this.azureGrader?.enabled() ? 'azure-speaking-v1' : 'unavailable', tokens_used: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, processing_time_ms: 0, text: '', error: /^[A-Z0-9_]{1,80}$/.test(error?.message || '') ? error.message : 'SPEAKING_PROVIDER_UNAVAILABLE' };
+    }
 
     // Acoustic failures must never fall back to transcript-only grades.
     let outputData: ReturnType<typeof validatedSpeakingResult> | null = null;
@@ -470,6 +487,7 @@ ${audio_transcription ? `- Whisper STT sơ bộ: "${audio_transcription}"` : ''}
       source_type,
       source_id,
       evaluation_type: 'SPEAKING',
+      learner_quota_log_id: quota.accessLogId,
       input_data,
       output_data: outputData || {},
       model_id: completion.model,
@@ -482,6 +500,7 @@ ${audio_transcription ? `- Whisper STT sơ bộ: "${audio_transcription}"` : ''}
       error_message: completion.error,
     });
 
+    await this.aiQuotaService.recordExecution(quota.accessLogId, completion, { status: outputData ? 'SUCCESS' : 'FAILED', evaluation_id: String(evalDoc._id) });
     await this.usageLogModel.create({
       user_id: userId,
       request_id: `eval_spk_${uuidv4()}`,
@@ -503,33 +522,190 @@ ${audio_transcription ? `- Whisper STT sơ bộ: "${audio_transcription}"` : ''}
   }
 
   private async evaluateWriting(dto: EvaluateSubmissionDto, userId: string) {
+    let task = dto.input_data as WritingTask;
+    const recovered = await this.recoverWritingEvaluation(dto, userId, task, writingPrompts(task).user);
+    if (recovered) return recovered;
+    task = { ...task, grading_version: task.grading_version || 'writing-v3' };
+    dto = { ...dto, input_data: { ...task, rubric: task.rubric === undefined ? undefined : { ...task.rubric } } };
+    // The model is registered by AiServiceModule; optional injection preserves old test adapters.
+    if (!this.writingRequests) return this.evaluateWritingOnce(dto, userId);
+    if (!this.writingRequestIndex) this.writingRequestIndex = this.writingRequests.collection.createIndex(
+      { user_id: 1, source_service: 1, source_type: 1, source_id: 1 }, { unique: true }).catch(error => { this.writingRequestIndex = undefined; throw error; });
+    await this.writingRequestIndex;
+    const key = { user_id: userId, source_service: dto.source_service, source_type: dto.source_type, source_id: dto.source_id };
+    const canonical = (value: any): any => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object'
+      ? Object.fromEntries(Object.keys(value).sort().filter(k => value[k] !== undefined).map(k => [k, canonical(value[k])])) : value;
+    const inputHash = createHash('sha256').update(JSON.stringify(canonical(task))).digest('hex');
+    const token = uuidv4();
+    let reservation: any;
+    try { reservation = await this.writingRequests.create({ ...key, input_hash: inputHash, status: 'PROCESSING', owner_token: token,
+      lease_expires_at: new Date(Date.now() + 180000), quota_state: 'NONE', attempts: 1 }); }
+    catch (error) {
+      if ((error as any)?.code !== 11000) throw error;
+      for (let wait = 0; wait < 40; wait++) {
+        const row = await this.writingRequests.findOne(key).lean();
+        if (!row || row.input_hash !== inputHash) throw new ConflictException('Mã chấm Writing đã dùng cho nội dung hoặc rubric khác');
+        if (row.status === 'COMPLETED') {
+          const completed = await this.evaluationModel.findOne({ _id: row.evaluation_id, user_id: userId, status: 'COMPLETED' });
+          if (!completed) throw new ServiceUnavailableException('Chưa đọc được kết quả Writing đã lưu');
+          return completed;
+        }
+        if (row.status === 'FAILED') {
+          if ((row.provider_attempts || 0) >= 3) throw new ServiceUnavailableException('Chưa thể hoàn tất lượt chấm này. Nội dung được giữ để kiểm tra, không trừ thêm quota.');
+          reservation = await this.writingRequests.findOneAndUpdate({ ...key, status: 'FAILED', attempts: row.attempts },
+            { $set: { status: 'PROCESSING', owner_token: token, lease_expires_at: new Date(Date.now() + 180000) }, $inc: { attempts: 1 } }, { new: true });
+          if (reservation) break;
+        }
+        if (row.status === 'PROCESSING' && row.lease_expires_at && row.lease_expires_at.getTime() < Date.now())
+          throw new ConflictException('Lượt Writing cần đối chiếu trạng thái sau gián đoạn; không tự trừ quota lần nữa');
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      if (!reservation) throw new ConflictException('Bài Writing đang được chấm. Hãy thử lại sau.');
+    }
+    try {
+      const result = await this.evaluateWritingOnce(dto, userId, reservation);
+      await this.writingRequests.updateOne({ ...key, owner_token: token }, { $set: {
+        status: result.status === 'COMPLETED' ? 'COMPLETED' : 'FAILED', evaluation_id: String(result._id) } });
+      return result;
+    } catch (error) {
+      await this.writingRequests.updateOne({ ...key, owner_token: token }, { $set: { status: 'FAILED' } });
+      throw error;
+    }
+  }
+
+  private async reserveWritingQuota(reservation: any, userId: string, dto: EvaluateSubmissionDto, cached: boolean) {
+    if (reservation.quota_state === 'RESERVED' && reservation.quota_receipt) {
+      const receipt = reservation.quota_receipt;
+      const accessLogId = await this.aiQuotaService.recordEvaluationRetry(userId, dto.source_service, dto.source_id, this.auditContext(dto));
+      return { ...receipt, accessLogId };
+    }
+    if (reservation.quota_state === 'RESERVING') throw new ConflictException('Quota lượt chấm cần được đối chiếu; không trừ lại');
+    const filter = { _id: reservation._id, owner_token: reservation.owner_token, quota_state: 'NONE' };
+    const reserved = await this.writingRequests!.updateOne(filter, { $set: { quota_state: 'RESERVING' } });
+    if (reserved.modifiedCount !== 1) throw new ConflictException('Quota Writing đang được xác nhận');
+    let receipt: Awaited<ReturnType<AiQuotaService['checkAndDeductQuota']>>;
+    try { receipt = await this.aiQuotaService.checkAndDeductQuota(userId, 'EVALUATION', cached ? 0 : .003, dto.source_service, dto.source_id, this.auditContext(dto)); }
+    catch (error) {
+      // Forbidden means no slot was granted. Unknown errors may follow a charge; never assume a refund.
+      if ((error as any)?.getStatus?.() === 403) await this.writingRequests!.updateOne({ _id: reservation._id, owner_token: reservation.owner_token }, { $set: { quota_state: 'NONE' } });
+      throw error;
+    }
+    await this.writingRequests!.updateOne({ _id: reservation._id, owner_token: reservation.owner_token }, { $set: { quota_state: 'RESERVED', quota_receipt: receipt } });
+    return receipt;
+  }
+
+  private async evaluateWritingOnce(dto: EvaluateSubmissionDto, userId: string, reservation?: any) {
     const task = dto.input_data as WritingTask;
     const prompts = writingPrompts(task);
+    const recovered = await this.recoverWritingEvaluation(dto, userId, task, prompts.user);
+    if (recovered) return recovered;
     const providers = await this.aiEngineService.getProviderConfig();
     const cacheRequest = { type: 'WRITING', version: WRITING_GRADING_VERSION, prompt_version: WRITING_PROMPT_VERSION, providers: { primary: providers.primary_provider, gemini: providers.gemini_model, groq: providers.groq_model }, input: task };
     const cached = await this.aiCacheService.getCachedResponse<{ output: unknown; model: string }>(AiCacheType.EVALUATION, cacheRequest);
     let validCache: ReturnType<typeof validatedWritingResult> | null = null;
     if (cached?.model) { try { validCache = validatedWritingResult(cached.output, task); } catch { /* Stale or malformed entries are never used as grades. */ } }
-    const quota = await this.aiQuotaService.checkAndDeductQuota(userId, 'EVALUATION', validCache ? 0 : 0.003, dto.source_service, dto.source_id);
-    if (validCache) return this.evaluationModel.create({ user_id: userId, is_premium_at_time: quota.isPremium, plan_type_at_time: quota.planType,
+    const quota = reservation ? await this.reserveWritingQuota(reservation, userId, dto, Boolean(validCache)) : await this.aiQuotaService.checkAndDeductQuota(userId, 'EVALUATION', validCache ? 0 : 0.003, dto.source_service, dto.source_id, this.auditContext(dto));
+    if (validCache) {
+      await this.aiQuotaService.recordExecution(quota.accessLogId, { success: true, model: cached!.model, input_tokens: 0, output_tokens: 0, cost_usd: 0 }, { cache_hit: true });
+      return this.evaluationModel.create({ user_id: userId, is_premium_at_time: quota.isPremium, plan_type_at_time: quota.planType,
       source_service: dto.source_service, source_type: dto.source_type, source_id: dto.source_id, evaluation_type: 'WRITING', input_data: task,
       output_data: validCache, model_id: cached.model, is_cached: true, status: AiEvaluationStatus.COMPLETED });
-    const completion = await this.aiEngineService.generateCompletion(prompts.user, prompts.system, undefined, { temperature: 0.2, max_tokens: task.exercise_type === 'SENTENCE_COMPLETION' ? (task.learning_targets?.length ? 2400 : 1800) : (task.learning_targets?.length ? 3600 : 2800) });
+    }
+    if (reservation) {
+      const counted = await this.writingRequests!.updateOne({ _id: reservation._id, owner_token: reservation.owner_token,
+        $or: [{ provider_attempts: { $lt: 3 } }, { provider_attempts: { $exists: false } }] }, { $inc: { provider_attempts: 1 } });
+      if (counted.modifiedCount !== 1) throw new ServiceUnavailableException('Đã đạt giới hạn thử chấm cho lượt này; không trừ thêm quota.');
+    }
+    let completion = await this.aiEngineService.generateCompletion(prompts.user, prompts.system, undefined, { response_schema: task.grading_version === 'writing-v2' ? undefined : writingOutputSchema(task), temperature: 0.2, max_tokens: task.exercise_type === 'SENTENCE_COMPLETION' ? (task.learning_targets?.length ? 2400 : 1800) : (task.learning_targets?.length ? 6000 : 5000) });
     let output: ReturnType<typeof validatedWritingResult> | null = null;
+    let failureCode = completion.success ? 'INVALID_WRITING_RESULT' : (completion.error || 'PROVIDER_FAILURE');
     if (completion.success && completion.json) { try { output = validatedWritingResult(completion.json, task); } catch { /* The caller receives FAILED, never a fabricated zero score. */ } }
+    const primaryCompletion = completion;
+    let verification: AiCompletionResult | undefined;
+    if (output) {
+      try { const review = await reviewWritingLanguage(this.aiEngineService, output, task); output = review.output; verification = review.verification; }
+      catch (error) { verification = (error as any)?.verificationCompletion; output = null; failureCode = 'SELECTIVE_VERIFICATION_FAILED'; }
+      if (verification) completion = { ...completion, input_tokens: completion.input_tokens + verification.input_tokens,
+        output_tokens: completion.output_tokens + verification.output_tokens, tokens_used: completion.tokens_used + verification.tokens_used,
+        cost_usd: completion.cost_usd + verification.cost_usd, processing_time_ms: completion.processing_time_ms + verification.processing_time_ms,
+        metrics_estimated: !(completion.metrics_estimated === false && verification.metrics_estimated === false), tokens_estimated: !(completion.tokens_estimated === false && verification.tokens_estimated === false) };
+    }
+    if (!output) completion = { ...completion, success: false, error: failureCode };
     const error = output ? undefined : 'Chưa nhận được kết quả Writing hợp lệ; vui lòng thử lại. Bài chưa được tính điểm.';
-    const result = await this.evaluationModel.create({ user_id: userId, is_premium_at_time: quota.isPremium, plan_type_at_time: quota.planType,
+    const providerMetrics = { failure_code: output ? undefined : failureCode, metrics_estimated: completion.metrics_estimated ?? true, tokens_estimated: completion.tokens_estimated ?? true,
+      cost_estimated: true, finish_reason: completion.finish_reason, provider_model_version: completion.provider_model_version,
+      pricing_source: completion.pricing_source, pricing_version: completion.pricing_version,
+      cached_input_tokens: completion.cached_input_tokens, thinking_tokens: completion.thinking_tokens, provider_calls: verification ? 2 : 1,
+      verification: verification ? { model: verification.model, input_tokens: verification.input_tokens, output_tokens: verification.output_tokens, cost_usd: verification.cost_usd, processing_time_ms: verification.processing_time_ms, finish_reason: verification.finish_reason } : undefined };
+    const result = await this.evaluationModel.create({ prompt_id: WRITING_PROMPT_VERSION, provider_metrics: providerMetrics, user_id: userId, is_premium_at_time: quota.isPremium, plan_type_at_time: quota.planType,
       source_service: dto.source_service, source_type: dto.source_type, source_id: dto.source_id, evaluation_type: 'WRITING', input_data: task,
       output_data: output || {}, model_id: completion.model, tokens_used: completion.tokens_used, input_tokens: completion.input_tokens,
       output_tokens: completion.output_tokens, cost_usd: completion.cost_usd, processing_time_ms: completion.processing_time_ms,
       status: output ? AiEvaluationStatus.COMPLETED : AiEvaluationStatus.FAILED, error_message: error });
+    await this.aiQuotaService.recordExecution(quota.accessLogId, completion, { status: output ? 'SUCCESS' : 'FAILED', evaluation_id: String(result._id) });
     await this.usageLogModel.create({ user_id: userId, request_id: `eval_${uuidv4()}`, service_type: dto.source_service,
-      is_premium_at_time: quota.isPremium, plan_type_at_time: quota.planType, model_id: completion.model,
-      request_prompt: prompts.user, response_text: completion.text, request_tokens: completion.input_tokens,
-      response_tokens: completion.output_tokens, cost_usd: completion.cost_usd, cost_vnd: completion.cost_usd * 25400,
-      processing_time_ms: completion.processing_time_ms, status: output ? 'SUCCESS' : 'FAILED' });
+      is_premium_at_time: quota.isPremium, plan_type_at_time: quota.planType, model_id: primaryCompletion.model,
+      request_prompt: prompts.user, response_text: primaryCompletion.text, request_tokens: primaryCompletion.input_tokens,
+      response_tokens: primaryCompletion.output_tokens, cost_usd: primaryCompletion.cost_usd, cost_vnd: primaryCompletion.cost_usd * 25400,
+      context_data: { ...providerMetrics, evaluation_id: String(result._id), source_id: dto.source_id, grading_version: task.grading_version || WRITING_GRADING_VERSION },
+      processing_time_ms: primaryCompletion.processing_time_ms, status: output ? 'SUCCESS' : 'FAILED' });
+    if (verification) await this.usageLogModel.create({ user_id: userId, request_id: `eval_verify_${uuidv4()}`, service_type: dto.source_service,
+      is_premium_at_time: quota.isPremium, plan_type_at_time: quota.planType, model_id: verification.model,
+      request_prompt: 'Selective aspect review; see correlated evaluation and source submission', response_text: verification.text,
+      request_tokens: verification.input_tokens, response_tokens: verification.output_tokens, cost_usd: verification.cost_usd,
+      cost_vnd: verification.cost_usd * 25400, processing_time_ms: verification.processing_time_ms,
+      status: output ? 'SUCCESS' : 'FAILED', context_data: { evaluation_id: String(result._id), source_id: dto.source_id, stage: 'VERIFICATION', tokens_estimated: verification.tokens_estimated, finish_reason: verification.finish_reason } });
     if (output) await this.aiCacheService.setCachedResponse(AiCacheType.EVALUATION, cacheRequest, { output, model: completion.model }, 86400);
     return result;
+  }
+
+  /** A retry of the same saved request can reuse its paid response after a
+   * metadata-validation fix. Never reassign another request/user's assessment. */
+  private async recoverWritingEvaluation(dto: EvaluateSubmissionDto, userId: string, task: WritingTask, prompt: string) {
+    const prior = await this.evaluationModel.findOne({
+      user_id: userId, source_service: dto.source_service, source_type: dto.source_type,
+      source_id: dto.source_id, evaluation_type: 'WRITING', isDeleted: { $ne: true },
+      status: { $in: [AiEvaluationStatus.FAILED, AiEvaluationStatus.COMPLETED] },
+    }).sort({ created_at: -1 }).lean();
+    if (!prior) return null;
+    const comparable = { ...task };
+    if (!Object.prototype.hasOwnProperty.call(prior.input_data, 'grading_version') && task.grading_version === 'writing-v2') delete comparable.grading_version;
+    if (!isDeepStrictEqual(prior.input_data, comparable)) return null;
+    const historicalTask = { ...prior.input_data, grading_version: (prior.output_data as any)?.grading_version || task.grading_version || 'writing-v2' } as WritingTask;
+    if (historicalTask.grading_version === 'writing-v2') {
+      const legacyTask = { ...historicalTask }; delete legacyTask.grading_version;
+      // The legacy user prompt did not carry a grading_version field.
+      prompt = writingPrompts({ ...legacyTask, grading_version: 'writing-v2' }).user;
+      const parsed = JSON.parse(prompt); delete parsed.task.grading_version; prompt = JSON.stringify(parsed);
+    }
+    if (prior.status === AiEvaluationStatus.COMPLETED) {
+      try { return { ...prior, output_data: validatedWritingResult(prior.output_data, historicalTask) }; } catch { return null; }
+    }
+    const at = (prior as any).created_at;
+    if (!(at instanceof Date) || !Number.isFinite(at.getTime())) return null;
+    // Older usage logs have no evaluation foreign key. Require one uniquely
+    // matching prompt, owner, model and narrow timestamp window.
+    const logs = await this.usageLogModel.find({
+      user_id: userId, service_type: dto.source_service, model_id: prior.model_id,
+      status: 'FAILED', request_prompt: prompt, isDeleted: { $ne: true },
+      created_at: { $gte: at, $lt: new Date(at.getTime() + 10000) },
+    }).limit(2).lean();
+    if (logs.length !== 1 || typeof logs[0].response_text !== 'string') return null;
+    let output: ReturnType<typeof validatedWritingResult>;
+    try {
+      const raw = logs[0].response_text.trim().replace(/^```(?:json)?\s*/, '').replace(/\s*```$/, '');
+      output = validatedWritingResult(JSON.parse(raw), historicalTask);
+      if (historicalTask.grading_version !== 'writing-v2' && writingAspectReviewCandidates(output.grammar_errors, historicalTask.student_submission).length) return null;
+    } catch { return null; }
+    const result = await this.evaluationModel.findOneAndUpdate({
+      _id: prior._id, user_id: userId, status: AiEvaluationStatus.FAILED,
+    }, { $set: { output_data: output, status: AiEvaluationStatus.COMPLETED,
+      recovered_at: new Date(), recovery_reason: 'REVALIDATED_SAVED_RESPONSE' }, $unset: { error_message: 1 } }, { new: true });
+    if (result) return result;
+    // Another concurrent retry may have completed the exact same recovery.
+    const concurrent = await this.evaluationModel.findOne({ _id: prior._id, user_id: userId, status: AiEvaluationStatus.COMPLETED });
+    if (concurrent) { try { validatedWritingResult(concurrent.output_data, historicalTask); return concurrent; } catch { /* Invalid results stay blocked. */ } }
+    return null;
   }
 
   async getMyEvaluations(userId: string, limit: number = 10, page: number = 1) {
@@ -558,6 +734,7 @@ Với mỗi câu hỏi sai, bạn PHẢI:
 3. "recommended_topic": Nêu rõ chủ điểm kiến thức cụ thể mà học viên NÊN CHÚ TRỌNG HỌC THÊM (ví dụ: "Cấu trúc câu điều kiện loại 3", "Mệnh đề quan hệ rút gọn", "Từ vựng chuyên ngành Nhân sự TOEIC", "Phân biệt V-ing và To-V", v.v.).
 4. "study_focus": Lời khuyên cụ thể cho câu hỏi này: Nên ôn lại bài học nào, mẹo ghi nhớ để không bị lặp lại lỗi sai.
 5. "overall_advice": Đưa ra nhận xét tổng thể: Bạn nên chú trọng học thêm những chủ điểm kiến thức nào trước khi làm lại bài thử thách.
+6. Dùng skill_type/domain đã cung cấp để giữ đúng kỹ năng ôn tập: LISTENING là Nghe, READING là Đọc, SPEAKING là Nói, WRITING là Viết. Không mặc định mọi câu sai đều cần ôn ngữ pháp. Nếu không có audio hoặc transcript, không khẳng định người học nghe sai âm nào hay bỏ lỡ đoạn âm thanh nào.
 
 Trả về định dạng JSON thuần túy theo cấu trúc:
 {

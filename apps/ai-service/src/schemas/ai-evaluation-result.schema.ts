@@ -48,6 +48,11 @@ export enum AiEvaluationStatus {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class AiEvaluationResult {
+  @Prop({ type: Object }) provider_metrics?: Record<string, any>;
+  @Prop() recovered_at?: Date;
+
+  @Prop() recovery_reason?: string;
+
   @Prop({ required: true, index: true })
   user_id: string;
 
@@ -104,6 +109,9 @@ export class AiEvaluationResult {
 
   @Prop({ default: false })
   is_cached: boolean;
+
+  @Prop({ required: false })
+  learner_quota_log_id?: string;
 
   @Prop({ required: false })
   cache_key: string;

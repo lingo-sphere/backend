@@ -25,6 +25,7 @@ export type SpeakingGradingRequestModel = Model<
 export const SpeakingGradingRequestSchema = SchemaFactory.createForClass(
   SpeakingGradingRequest,
 );
+SpeakingGradingRequestSchema.index({ status: 1, 'input.async_grading': 1, started_at: 1, createdAt: 1 });
 SpeakingGradingRequestSchema.index(
   { user_id: 1, request_id: 1 },
   { unique: true },

@@ -355,7 +355,9 @@ export class AiQuotaService {
     estimatedCostUsd: number = 0.002,
     sourceService: string = 'DIRECT',
     sourceId?: string,
+    exerciseContext?: Record<string, unknown>,
   ): Promise<{
+    accessLogId?: string;
     isAllowed: boolean;
     isPremium: boolean;
     planType: string;
@@ -365,20 +367,19 @@ export class AiQuotaService {
   }> {
     const quota = await this.getOrCreateUserQuota(userId);
 
-    if (quota.is_suspended) {
-      throw new ForbiddenException('Tài khoản AI của bạn đang bị tạm khóa. Vui lòng liên hệ hỗ trợ.');
-    }
+
 
     const freeLimits = await this.getFreeTierLimits();
     const freeChatLimit = quota.chat_messages_limit || quota.chat_quota_monthly || freeLimits.chat_messages_limit;
     const freeTransLimit = quota.translation_quota_monthly || freeLimits.translation_quota_monthly;
     const contextTokenLimit = quota.is_premium ? 8000 : (quota.context_token_limit || freeLimits.context_token_limit);
 
-    let isAllowed = true;
-    let denialReason = '';
+    let isAllowed = !quota.is_suspended;
+    let denialReason = quota.is_suspended ? 'SUSPENDED' : '';
+    let deducted = 0;
     let remainingQuota = 0;
 
-    switch (featureType) {
+    if (isAllowed) switch (featureType) {
       case 'EVALUATION':
         if (!quota.has_ai_evaluation) {
           isAllowed = false;
@@ -389,8 +390,7 @@ export class AiQuotaService {
             isAllowed = false;
             denialReason = 'QUOTA_EXCEEDED';
           } else {
-            quota.evaluation_used_monthly += 1;
-            quota.evaluation_used_total += 1;
+            deducted = 1;
             remainingQuota -= 1;
           }
         } else {
@@ -409,8 +409,7 @@ export class AiQuotaService {
             denialReason = 'QUOTA_EXCEEDED';
             remainingQuota = 0;
           } else {
-            quota.translation_used_monthly = used + 1;
-            quota.translation_used_total = (quota.translation_used_total || 0) + 1;
+            deducted = 1;
             remainingQuota = Math.max(0, freeTransLimit - quota.translation_used_monthly);
           }
         } else {
@@ -428,19 +427,48 @@ export class AiQuotaService {
             denialReason = 'QUOTA_EXCEEDED';
             remainingQuota = 0;
           } else {
-            quota.chat_used_today = used + 1;
-            quota.chat_used_monthly = quota.chat_used_today;
-            quota.last_chat_date = new Date();
+            deducted = 1;
             remainingQuota = Math.max(0, freeChatLimit - quota.chat_used_today);
           }
         } else {
           remainingQuota = 999999;
-          quota.last_chat_date = new Date();
         }
         break;
     }
 
-    await this.accessLogModel.create({
+    const unlimited = quota.is_premium || Boolean(featureType === 'EVALUATION' ? quota.evaluation_unlimited : featureType === 'TRANSLATION' ? quota.translation_unlimited : quota.chat_unlimited);
+    const quotaLimit = featureType === 'EVALUATION' ? quota.evaluation_quota_monthly : featureType === 'TRANSLATION' ? freeTransLimit : freeChatLimit;
+    if (isAllowed) {
+      // Reserve one slot atomically, so concurrent exercise requests cannot both
+      // consume the last slot or overwrite each other's counters.
+      const daily = ['CHAT', 'TUTOR'].includes(featureType);
+      const counter = featureType === 'EVALUATION' ? 'evaluation_used_monthly' : featureType === 'TRANSLATION' ? 'translation_used_monthly' : 'chat_used_today';
+      const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+      const current: any = daily ? { $cond: [
+        { $eq: [{ $dateToString: { date: { $ifNull: ['$last_chat_date', new Date(0)] }, format: '%Y-%m-%d', timezone: 'Asia/Ho_Chi_Minh' } }, today] },
+        { $ifNull: ['$chat_used_today', { $ifNull: ['$chat_used_monthly', 0] }] }, 0,
+      ] } : { $ifNull: [`$${counter}`, 0] };
+      const filter: Record<string, any> = { _id: quota._id };
+      if (deducted) filter.$expr = { $lt: [current, quotaLimit] };
+      const changes: Record<string, any> = { monthly_cost_used: { $add: [{ $ifNull: ['$monthly_cost_used', 0] }, estimatedCostUsd] } };
+      if (deducted) {
+        changes[counter] = { $add: [current, 1] };
+        if (daily) { changes.chat_used_monthly = changes[counter]; changes.last_chat_date = new Date(); }
+        else {
+          const total = featureType === 'EVALUATION' ? 'evaluation_used_total' : 'translation_used_total';
+          changes[total] = { $add: [{ $ifNull: [`$${total}`, 0] }, 1] };
+        }
+      }
+      const reserved = await this.quotaModel.findOneAndUpdate(filter, [{ $set: changes }], { new: true });
+      if (!reserved) { isAllowed = false; deducted = 0; remainingQuota = 0; denialReason = 'QUOTA_EXCEEDED'; }
+      else if (deducted) remainingQuota = Math.max(0, quotaLimit - Number(reserved[counter]));
+    }
+    const accessLog = await this.accessLogModel.create({
+      audit_version: 1, quota_deducted: deducted, quota_unlimited: unlimited,
+      quota_before: !unlimited && (isAllowed || denialReason === 'QUOTA_EXCEEDED') ? remainingQuota + deducted : undefined,
+      quota_limit: unlimited ? undefined : quotaLimit,
+      quota_period: ['CHAT', 'TUTOR'].includes(featureType) ? 'DAY' : 'MONTH',
+      exercise_context: exerciseContext,
       user_id: userId,
       is_premium: quota.is_premium,
       plan_type: quota.plan_type,
@@ -450,13 +478,14 @@ export class AiQuotaService {
       access_granted: isAllowed,
       denial_reason: denialReason ? denialReason : undefined,
       quota_remaining: remainingQuota,
-      quota_used: 1,
+      quota_used: deducted,
       source_service: sourceService,
       source_id: sourceId,
       estimated_cost_usd: estimatedCostUsd,
     });
 
     if (!isAllowed) {
+      if (quota.is_suspended) throw new ForbiddenException('Tài khoản AI của bạn đang bị tạm khóa. Vui lòng liên hệ hỗ trợ.');
       if (featureType === 'TRANSLATION') {
         throw new ForbiddenException(
           `Bạn đã sử dụng hết ${freeTransLimit} lượt dịch thuật miễn phí. Vui lòng nâng cấp gói thành viên Premium để dịch thuật không giới hạn!`,
@@ -467,16 +496,45 @@ export class AiQuotaService {
       );
     }
 
-    quota.monthly_cost_used += estimatedCostUsd;
-    await quota.save();
-
     return {
+      accessLogId: String(accessLog._id),
       isAllowed: true,
       isPremium: quota.is_premium,
       planType: quota.plan_type,
       remainingQuota,
       contextTokenLimit,
-      limit: quota.is_premium ? null : freeChatLimit,
+      limit: unlimited ? null : quotaLimit,
     };
   }
+  async recordEvaluationRetry(userId: string, sourceService: string, sourceId?: string, exerciseContext?: Record<string, unknown>) {
+    const quota = await this.getOrCreateUserQuota(userId);
+    const unlimited = quota.is_premium || quota.evaluation_unlimited;
+    const remaining = unlimited ? 999999 : Math.max(0, quota.evaluation_quota_monthly - quota.evaluation_used_monthly);
+    const log = await this.accessLogModel.create({ user_id: userId, is_premium: quota.is_premium, plan_type: quota.plan_type,
+      feature_type: 'EVALUATION', feature_name: 'AI_EVALUATION_RETRY', access_granted: true,
+      source_service: sourceService, source_id: sourceId, exercise_context: exerciseContext,
+      quota_before: remaining, quota_remaining: remaining, quota_limit: quota.evaluation_quota_monthly,
+      quota_deducted: 0, quota_used: 0, audit_version: 2, estimated_cost_usd: 0 });
+    return String(log._id);
+  }
+
+  async recordExecution(accessLogId: string | undefined, result: {
+    model?: string; input_tokens?: number; output_tokens?: number; cost_usd?: number;
+    processing_time_ms?: number; success?: boolean; error?: string; metrics_estimated?: boolean; tokens_estimated?: boolean; cost_estimated?: boolean; finish_reason?: string; provider_model_version?: string; pricing_source?: string; pricing_version?: string;
+  }, metadata: { cache_hit?: boolean; evaluation_id?: string; status?: string } = {}) {
+    if (!accessLogId) return;
+    try {
+      await this.accessLogModel.updateOne({ _id: accessLogId }, { $set: { execution: {
+        model: result.model || null, input_tokens: result.input_tokens ?? null,
+        output_tokens: result.output_tokens ?? null, cost_usd: result.cost_usd ?? null,
+        processing_time_ms: result.processing_time_ms ?? null,
+        status: metadata.status || (result.success ? 'SUCCESS' : 'FAILED'),
+        error: result.error?.slice(0, 500), cache_hit: Boolean(metadata.cache_hit),
+        evaluation_id: metadata.evaluation_id, completed_at: new Date(), metrics_estimated: result.metrics_estimated ?? true,
+        tokens_estimated: result.tokens_estimated ?? true, cost_estimated: result.cost_estimated ?? true,
+        finish_reason: result.finish_reason, provider_model_version: result.provider_model_version, pricing_source: result.pricing_source, pricing_version: result.pricing_version,
+      } } });
+    } catch (error) { this.logger.error(`Không lưu được nhật ký kết quả AI: ${error instanceof Error ? error.message : 'unknown'}`); }
+  }
+
 }

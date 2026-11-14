@@ -6,6 +6,7 @@
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
+import { SpeakingWordSource } from '@libs/common/src/utils/speaking-vocabulary.util';
 
 export type UserVocabularyItemDocument = UserVocabularyItem & Document;
 
@@ -25,6 +26,10 @@ export class UserVocabularyItem {
 
   @Prop({ default: Date.now })
   saved_at: Date;
+
+  @Prop({ type: [Object], default: [] })
+  // Legacy field name; source_kind distinguishes Writing and Speaking privately.
+  speaking_sources?: SpeakingWordSource[];
 }
 
 export const UserVocabularyItemSchema = SchemaFactory.createForClass(UserVocabularyItem);
@@ -37,6 +42,7 @@ UserVocabularyItemSchema.index(
 
 // Index for fetching saved items by user, sorted by saved_at
 UserVocabularyItemSchema.index({ user_id: 1, saved_at: -1 });
+UserVocabularyItemSchema.index({ user_id: 1, 'speaking_sources.source_key': 1 });
 
 // Index for checking if a specific meaning is saved
 UserVocabularyItemSchema.index({ user_id: 1, lexical_item_id: 1 });

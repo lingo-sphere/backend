@@ -16,6 +16,21 @@ export class AiGatewayController {
     return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/quota/${userId}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN)
+  @Get('admin/usage-logs')
+  @ResponseMessage('Lấy nhật ký sử dụng AI thành công')
+  usageLogs(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const search = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/admin/usage-logs?${search}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Get('admin/azure-speech/usage-logs')
+  @ResponseMessage('Lấy nhật ký Azure Speech thành công')
+  azureSpeechUsageLogs(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/admin/azure-speech/usage-logs?${new URLSearchParams(query)}`, undefined, headers);
+  }
+
   @Public()
   @ResponseMessage('Lấy thống kê chỉ số mô hình AI toàn sàn thành công')
   @Get('analytics/metrics')

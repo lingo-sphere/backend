@@ -1,5 +1,7 @@
 // Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ AI gia sư và đánh giá học tập.
 
+import { AiAuditService } from './services/ai-audit.service';
+import { AzureSpeechUsageService } from './services/azure-speech-usage.service';
 import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { AiServiceService } from '@apps/ai-service/src/ai-service.service';
 import { AiEvaluationService } from '@apps/ai-service/src/services/ai-evaluation.service';
@@ -32,6 +34,8 @@ export class AiServiceController {
     private readonly learningProfileService: AiLearningProfileService,
     private readonly quotaService: AiQuotaService,
     private readonly vocabularyGenerationService: VocabularyGenerationService,
+    private readonly auditService: AiAuditService,
+    private readonly azureUsage: AzureSpeechUsageService,
   ) {}
 
   @Get()
@@ -43,6 +47,15 @@ export class AiServiceController {
   async getUserQuota(@Param('userId') userId: string) {
     return this.quotaService.getUserQuotaStatus(userId);
   }
+
+  @Get('admin/usage-logs')
+  usageLogs(@Query() query: Record<string, string>) { return this.auditService.list(query); }
+
+  @Get('admin/azure-speech/usage-logs')
+  azureSpeechUsageLogs(@Query() query: Record<string, string>) { return this.azureUsage.list(query); }
+
+  @Post('internal/azure-speech/bind-attempt/:userId')
+  bindAzureAttempt(@Param('userId') userId: string, @Body() body: { request_id: string; exercise_id: string; attempt_id: string }) { return this.azureUsage.bindAttempt(userId, body); }
 
   @Get('analytics/metrics')
   async getAnalyticsMetrics() {

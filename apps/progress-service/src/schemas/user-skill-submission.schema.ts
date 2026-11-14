@@ -51,6 +51,8 @@ export class SkillAiFeedback {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class UserSkillSubmission {
+  @Prop({ default: 0 }) review_revision?: number;
+  @Prop({ type: Object }) teacher_grading?: Record<string, any>;
   @Prop({ index: true })
   session_id?: string;
 

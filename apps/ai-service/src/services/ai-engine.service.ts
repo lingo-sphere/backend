@@ -1,3 +1,4 @@
+import { ProviderTextResponse, geminiTextResponse, estimateProviderCost } from '@libs/common/src/utils/ai-provider-usage.util';
 /**
  * @file ai-engine.service.ts
  * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ ai-engine
@@ -15,6 +16,15 @@ export interface AiCompletionResult<T = Record<string, unknown>> {
   text: string;
   json?: T | null;
   model: string;
+  metrics_estimated?: boolean;
+  tokens_estimated?: boolean;
+  cost_estimated?: boolean;
+  finish_reason?: string;
+  provider_model_version?: string;
+  cached_input_tokens?: number;
+  thinking_tokens?: number;
+  pricing_source?: string;
+  pricing_version?: string;
   tokens_used: number;
   input_tokens: number;
   output_tokens: number;
@@ -25,6 +35,8 @@ export interface AiCompletionResult<T = Record<string, unknown>> {
 }
 
 export interface AiExecutionOptions {
+  response_schema?: Record<string, unknown>;
+  model_override?: string;
   temperature?: number;
   max_tokens?: number;
 }
@@ -226,14 +238,14 @@ export class AiEngineService implements OnModuleInit {
         return this.buildCompletionResult<T>(groqText, `groq (${this.groqModel})`, inputTokens, startTime);
       }
       if (this.geminiApiKey) {
-        const geminiText = await this.executeGemini(fullPrompt, options);
+        const geminiText = await this.executeGemini(fullPrompt, options, systemPrompt, prompt);
         if (geminiText) {
           return this.buildCompletionResult<T>(geminiText, `gemini (${this.geminiModel})`, inputTokens, startTime);
         }
       }
     } else {
       if (this.geminiApiKey && currentProvider === 'gemini') {
-        const geminiText = await this.executeGemini(fullPrompt, options);
+        const geminiText = await this.executeGemini(fullPrompt, options, systemPrompt, prompt);
         if (geminiText) {
           return this.buildCompletionResult<T>(geminiText, `gemini (${this.geminiModel})`, inputTokens, startTime);
         }
@@ -310,12 +322,12 @@ export class AiEngineService implements OnModuleInit {
     if (this.geminiApiKey) {
       const geminiText = await this.executeGeminiMultimodal(parts, systemPrompt, options);
       if (geminiText) {
-        return this.buildCompletionResult<T>(geminiText, `gemini-multimodal (${this.geminiModel})`, inputTokens, startTime);
+        return this.buildCompletionResult<T>(geminiText, `gemini-multimodal (${options?.model_override || this.geminiModel})`, inputTokens, startTime);
       }
     }
 
     return this.buildFailureResult<T>(
-      this.geminiModel,
+      options?.model_override || this.geminiModel,
       inputTokens,
       startTime,
       'Gemini Multimodal API không phản hồi hoặc gặp lỗi xử lý âm thanh',
@@ -328,13 +340,16 @@ export class AiEngineService implements OnModuleInit {
     options?: AiExecutionOptions,
   ): Promise<string | null> {
     try {
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${this.geminiModel}:generateContent?key=${this.geminiApiKey}`;
+      const model = options?.model_override || this.geminiModel;
+      if (!/^gemini-[a-z0-9.-]+$/.test(model)) throw new Error('Invalid Gemini model identifier');
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${this.geminiApiKey}`;
       const payload: Record<string, unknown> = {
         contents: [{ parts }],
         generationConfig: {
           temperature: options?.temperature ?? 0.3,
           maxOutputTokens: options?.max_tokens ?? 2500,
           responseMimeType: 'application/json',
+          ...(options?.response_schema ? { responseSchema: options.response_schema } : {}),
         },
       };
 
@@ -366,19 +381,22 @@ export class AiEngineService implements OnModuleInit {
     }
   }
 
-  private async executeGemini(fullPrompt: string, options?: AiExecutionOptions): Promise<string | null> {
+  private async executeGemini(fullPrompt: string, options?: AiExecutionOptions, systemPrompt?: string, userPrompt?: string): Promise<string | ProviderTextResponse | null> {
     try {
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${this.geminiModel}:generateContent?key=${this.geminiApiKey}`;
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${options?.model_override || this.geminiModel}:generateContent?key=${this.geminiApiKey}`;
       const response = await fetch(geminiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: fullPrompt }] }],
+          contents: [{ parts: [{ text: options?.response_schema ? (userPrompt || fullPrompt) : fullPrompt }] }],
+          ...(options?.response_schema && systemPrompt ? { systemInstruction: { parts: [{ text: systemPrompt }] } } : {}),
           generationConfig: {
             temperature: options?.temperature ?? 0.7,
             maxOutputTokens: options?.max_tokens ?? 1024,
+            ...(options?.response_schema ? { responseMimeType: 'application/json', responseJsonSchema: options.response_schema } : {}),
           },
         }),
+        ...(options?.response_schema ? { signal: AbortSignal.timeout(45000) } : {}),
       });
 
       if (!response.ok) {
@@ -388,6 +406,7 @@ export class AiEngineService implements OnModuleInit {
       }
 
       const geminiData = (await response.json()) as GeminiGenerateResponse;
+      if (options?.response_schema) return geminiTextResponse(geminiData);
       return geminiData.candidates?.[0]?.content?.parts?.[0]?.text ? geminiData.candidates[0].content.parts[0].text : null;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unknown error';
@@ -416,7 +435,9 @@ export class AiEngineService implements OnModuleInit {
           ],
           temperature: options?.temperature ?? 0.7,
           max_tokens: options?.max_tokens ?? 1024,
+          ...(options?.response_schema ? { response_format: { type: 'json_object' } } : {}),
         }),
+        ...(options?.response_schema ? { signal: AbortSignal.timeout(45000) } : {}),
       });
 
       if (!groqResponse.ok) {
@@ -478,12 +499,17 @@ export class AiEngineService implements OnModuleInit {
   }
 
   private buildCompletionResult<T>(
-    text: string,
+    response: string | ProviderTextResponse,
     model: string,
     inputTokens: number,
     startTime: number,
   ): AiCompletionResult<T> {
-    const outputTokens = this.estimateTokens(text);
+    const envelope = typeof response === 'string' ? null : response;
+    const text = typeof response === 'string' ? response : response.text;
+    const outputTokens = envelope?.usage?.output_tokens ?? this.estimateTokens(text);
+    inputTokens = envelope?.usage?.input_tokens ?? inputTokens;
+    const pricing = envelope ? estimateProviderCost(model.match(/\(([^)]+)\)/)?.[1] || model, inputTokens, outputTokens, envelope.usage?.cached_input_tokens || 0) : null;
+    const truncated = envelope?.finish_reason === 'MAX_TOKENS' || envelope?.finish_reason === 'length';
     const processingTime = Date.now() - startTime;
     const json = this.parseJsonSafely<T>(text);
 
@@ -493,12 +519,19 @@ export class AiEngineService implements OnModuleInit {
       text,
       json,
       model,
-      tokens_used: inputTokens + outputTokens,
+      tokens_used: envelope?.usage?.total_tokens ?? inputTokens + outputTokens,
       input_tokens: inputTokens,
       output_tokens: outputTokens,
-      cost_usd: this.calculateCostUsd(inputTokens, outputTokens),
+      cost_usd: pricing?.cost_usd ?? this.calculateCostUsd(inputTokens, outputTokens),
       processing_time_ms: processingTime,
-      success: true,
+      success: !truncated,
+      ...(truncated ? { error: 'AI_OUTPUT_TRUNCATED' } : {}),
+      metrics_estimated: !envelope?.usage,
+      tokens_estimated: !envelope?.usage,
+      cost_estimated: true,
+      ...(envelope ? { finish_reason: envelope.finish_reason, provider_model_version: envelope.provider_model_version,
+        cached_input_tokens: envelope.usage?.cached_input_tokens, thinking_tokens: envelope.usage?.thinking_tokens,
+        pricing_source: pricing!.pricing_source, pricing_version: pricing!.pricing_version } : {}),
     };
   }
 

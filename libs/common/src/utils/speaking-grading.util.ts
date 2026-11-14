@@ -121,7 +121,7 @@ export function validatedSpeakingResult(
   }
   return {
     ...row,
-    grading_version: profile.version,
+    grading_version: row.acoustic_provider_version === 'azure-speaking-v1' ? 'azure-speaking-v1' : profile.version,
     grading_standard: standard,
     exercise_type: type,
     raw_score: score,

@@ -225,15 +225,24 @@ export class LearningEngineService {
   }
   private progress(row: any) {
     const items = row.learning_state.items;
+    const allAskedOnce = items.every((i: any) => i.asked > 0);
+    const unresolved = items.filter((i: any) => !i.resolved);
+    const isRelearning = allAskedOnce && unresolved.length > 0;
+    const initialMistakes = items.filter((i: any) => i.first_attempt_correct === false).length;
+    const recoveredCount = items.filter((i: any) => i.recovered).length;
+
     return {
-      resolved: items.filter((i) => i.resolved).length,
+      resolved: items.filter((i: any) => i.resolved).length,
       total: items.length,
       current_index: row.learning_state.current
-        ? items.findIndex((i) => i.id === row.learning_state.current.item_id) +
+        ? items.findIndex((i: any) => i.id === row.learning_state.current.item_id) +
         1
         : 1,
-      is_relearning: items.every((i) => i.asked > 0),
-      unresolved_count: items.filter((i) => !i.resolved).length,
+      is_relearning: isRelearning,
+      is_recovery: isRelearning,
+      unresolved_count: unresolved.length,
+      recovery_total: initialMistakes,
+      recovery_resolved: recoveredCount,
     };
   }
   private elapsed(row: any) {
@@ -405,6 +414,8 @@ export class LearningEngineService {
         incorrect: 0,
         resolved: false,
         correct_streak: 0,
+        first_attempt_correct: null,
+        recovered: false,
       });
     }
     const sessionType =
@@ -513,10 +524,12 @@ export class LearningEngineService {
     return this.view(row);
   }
   private async issue(row: any, item: any) {
+    const isRelearning = row.learning_state.items.every((i: any) => i.asked > 0);
+    const queueStage = isRelearning ? 'RECOVERY' : (item.memory ? 'REVIEW' : 'NEW');
     let mode = this.scaffoldingSelector.selectExerciseMode(
       item.memory,
       row.session_mode,
-      item.memory ? 'REVIEW' : 'NEW',
+      queueStage,
       item.correct_streak,
       item.incorrect,
       row.session_type,
@@ -863,6 +876,12 @@ export class LearningEngineService {
       item.resolved = evaluation.is_correct;
       item.correct_streak = evaluation.is_correct ? item.correct_streak + 1 : 0;
       if (!evaluation.is_correct) item.incorrect++;
+      if (item.first_attempt_correct === null || item.first_attempt_correct === undefined) {
+        item.first_attempt_correct = evaluation.is_correct;
+      }
+      if (!item.first_attempt_correct && evaluation.is_correct) {
+        item.recovered = true;
+      }
       const memoryKey = {
         user_id: userId,
         lexical_item_id: item.lexical_item_id,
@@ -986,6 +1005,8 @@ export class LearningEngineService {
           { session: transaction },
         );
       }
+      const isRecoveryAttempt = item.first_attempt_correct === false;
+      const isRecoveredNow = isRecoveryAttempt && evaluation.is_correct;
       const feedback = JSON.parse(
         JSON.stringify({
           result: evaluation.result,
@@ -996,10 +1017,15 @@ export class LearningEngineService {
             ? meaning.d
             : word.w,
           meaning_vi: meaning.d,
+          is_recovery: isRecoveryAttempt,
+          is_recovered: isRecoveredNow,
+          bonus_xp: isRecoveredNow ? 3 : 0,
           message:
             q.mode === 'FLASHCARD'
               ? 'Đã lưu mức tự đánh giá.'
-              : evaluation.message,
+              : isRecoveredNow
+                ? 'Xuất sắc! Bạn đã phục hồi thành công từ vựng này (+3 XP kiên trì) 🎯'
+                : evaluation.message,
           progress: this.progress(row),
           revision: state.revision + 1,
         }),
@@ -1077,6 +1103,13 @@ export class LearningEngineService {
         throw new ConflictException(
           'Còn thẻ chưa hoàn tất. Hãy tiếp tục hoặc tạm dừng phiên.',
         );
+      const totalItems = state.items.length;
+      const firstTryCorrect = state.items.filter((i: any) => i.first_attempt_correct === true).length;
+      const recoveredItems = state.items.filter((i: any) => i.recovered).length;
+      const recoveryBonusXp = recoveredItems * 3;
+      const baseXp = totalItems * 5;
+      const xpEarned = baseXp + recoveryBonusXp;
+
       const quiz = state.records.filter((r) => r.mode !== 'FLASHCARD'),
         correctItems = new Set(
           quiz.filter((r) => r.is_correct).map((r) => r.item_id),
@@ -1098,18 +1131,20 @@ export class LearningEngineService {
           : null;
       }
       const seconds = this.elapsed(row),
+        accuracyPercent = quiz.length && totalItems
+          ? Math.round((firstTryCorrect / totalItems) * 100)
+          : null,
         summary = {
           session_id: sessionId,
           session_type: row.session_type,
           total_words: new Set(state.items.map((i) => i.lexical_item_id)).size,
-          total_items: state.items.length,
-          correct_count: correctItems.size,
-          resolved_count: state.items.length,
-          accuracy_percent: quiz.length
-            ? Math.round(
-              (quiz.filter((r) => r.is_correct).length / quiz.length) * 100,
-            )
-            : null,
+          total_items: totalItems,
+          correct_count: firstTryCorrect,
+          first_try_correct_count: firstTryCorrect,
+          recovered_count: recoveredItems,
+          recovery_bonus_xp: recoveryBonusXp,
+          resolved_count: totalItems,
+          accuracy_percent: accuracyPercent,
           assessment_type: quiz.length ? 'TESTED' : 'SELF_REPORTED',
           skill_breakdown: skills,
           attempts: state.records.length,
@@ -1119,14 +1154,17 @@ export class LearningEngineService {
           duration_seconds: seconds,
           learning_time_seconds: row.session_type === 'LEARN_NEW' ? seconds : 0,
           review_time_seconds: row.session_type === 'REVIEW' ? seconds : 0,
-          xp_earned: state.items.length * 5,
+          xp_earned: xpEarned,
           weak_words: state.items
             .filter((i) => i.incorrect > 0)
             .map((i) => ({
               id: i.lexical_item_id,
+              lexical_item_id: i.lexical_item_id,
               meaning_index: i.meaning_index,
               word: i.word.w,
               meaningVi: i.word.m[0].d,
+              incorrect_count: i.incorrect,
+              recovered: Boolean(i.recovered),
             })),
         };
       state.summary = summary;
