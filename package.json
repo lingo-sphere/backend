@@ -84,7 +84,7 @@
     "ioredis": "5.4.1",
     "microsoft-cognitiveservices-speech-sdk": "1.53.0",
     "mongoose": "8.5.1",
-    "msedge-tts": "2.0.9",
+    "msedge-tts": "2.1.1",
     "nodemailer": "9.0.5",
     "passport": "0.7.0",
     "passport-jwt": "4.0.1",

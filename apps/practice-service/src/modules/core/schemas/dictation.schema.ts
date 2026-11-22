@@ -15,7 +15,7 @@
  * DIFFICULTY LEVELS:
  *   - EASY: Hide 20% → Fill in missing words/phrases
  *   - MEDIUM: Hide 50% → Fill in more
- *   - HARD: Hide 90% → Listen and type everything
+ *   - HARD: Hide 100% → Listen and type everything
  *
  * =============================================================================
  */
@@ -242,7 +242,7 @@ export const DEFAULT_DICTATION_DIFFICULTY: DictationDifficultySettings = {
     replay_limit: 2,
   },
   hard: {
-    hide_ratio: 0.9,
+    hide_ratio: 1,
     blank_types: ['WORD', 'PHRASE', 'SENTENCE'],
     show_first_letter: false,
     show_length: false,

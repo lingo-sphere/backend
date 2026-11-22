@@ -18,6 +18,7 @@ export class SpeakingGradingRequest {
   @Prop() content_hash?: string;
   @Prop() attempt_id?: string;
   @Prop() error?: string;
+  @Prop() error_code?: string;
 }
 export type SpeakingGradingRequestModel = Model<
   SpeakingGradingRequest & Document

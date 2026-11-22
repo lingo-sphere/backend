@@ -425,22 +425,20 @@ export class PronunciationPracticeService {
    * 2. Hành vi & Tốc độ thực hành (Số lần nghe lại, thời gian làm bài, độ chính xác lần đầu)
    * 3. Lịch sử làm bài phát âm gần đây
    */
-  async getPhonemeAnalytics(userId: string) {
-    const [profile, recentAttempts] = await Promise.all([
-      this.speakingProfileService.getOrCreateProfile(userId),
-      this.attemptModel
-        .find({ user_id: userId, status: 'COMPLETED' })
+  async getPhonemeAnalytics(userId: string, period = 'all') {
+    const days = period === '7d' ? 7 : period === '30d' ? 30 : period === '90d' ? 90 : null;
+    const filter = { user_id: userId, status: 'COMPLETED', isDeleted: { $ne: true }, ...(days ? { completed_at: { $gte: new Date(Date.now() - days * 86400000), $lte: new Date() } } : {}) };
+    const recentAttempts = await this.attemptModel
+        .find(filter)
         .sort({ completed_at: -1, created_at: -1 })
         .limit(20)
         .populate('exercise_id')
         .lean()
-        .exec(),
-    ]);
+        .exec();
 
     const allRecentAttempts = await this.attemptModel
-      .find({ user_id: userId, status: 'COMPLETED' })
+      .find(filter)
       .sort({ completed_at: -1 })
-      .limit(100)
       .lean()
       .exec();
 
@@ -490,17 +488,7 @@ export class PronunciationPracticeService {
       .slice(0, 5);
 
     // 2. Điểm yếu ngữ âm (Chronic Weaknesses & Confusion Pairs)
-    const chronicFromProfile = profile.chronic_weaknesses?.top_phoneme_errors || [];
     const confusionMap = new Map<string, { expected: string; actual: string; frequency: number; last_occurred_at: Date }>();
-
-    for (const c of chronicFromProfile) {
-      confusionMap.set(`${c.expected_phoneme}->${c.actual_phoneme}`, {
-        expected: c.expected_phoneme,
-        actual: c.actual_phoneme,
-        frequency: c.frequency,
-        last_occurred_at: c.last_occurred_at || new Date(),
-      });
-    }
 
     for (const att of allRecentAttempts) {
       const isCorrect = (att.overall_score || 0) >= 70 || att.is_minimal_pair_correct === true || att.is_transcription_correct === true;

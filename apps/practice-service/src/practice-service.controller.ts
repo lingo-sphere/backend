@@ -79,6 +79,7 @@ import {
   SubmitSegmentAnswerDto,
   SubmitDictationDto,
   QueryDictationsDto,
+  CheckDictationBlankDto,
 } from './modules/core/dto/dictation.dto';
 import { CreatePracticeContextDto, UpdatePracticeContextDto, ReorderContextsDto } from './modules/taxonomy/dto/context.dto';
 
@@ -248,8 +249,8 @@ export class PracticeServiceController {
   }
 
   @Get('pronunciation/analytics/:userId')
-  async getPronunciationAnalytics(@Param('userId') userId: string) {
-    return this.pronunciationService.getPhonemeAnalytics(userId);
+  async getPronunciationAnalytics(@Param('userId') userId: string, @Query('period') period?: string) {
+    return this.pronunciationService.getPhonemeAnalytics(userId, period);
   }
 
   @Get('pronunciation/session/:userId')
@@ -889,6 +890,11 @@ export class PracticeServiceController {
   @Get('dictation/sessions/:sessionId')
   async getDictationSession(@Param('sessionId') sessionId: string, @Query('userId') userId?: string) {
     return this.listeningDictationService.getSession(sessionId, userId);
+  }
+
+  @Post('dictation/sessions/:attemptId/blank-check')
+  async checkDictationBlank(@Param('attemptId') attemptId: string, @Body() dto: CheckDictationBlankDto, @Query('userId') userId?: string) {
+    return this.listeningDictationService.checkBlank(userId, attemptId, dto);
   }
 
   @Post('dictation/sessions/:attemptId/segment')

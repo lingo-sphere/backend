@@ -123,6 +123,7 @@ export async function finishListeningPart(
         if (!source)
           throw new NotFoundException('Nội dung của phiên không còn tồn tại');
         let groupCorrect = 0;
+        const reviewQuestions: any[] = [];
         for (let q = 0; q < (part === 2 ? 1 : 3); q++) {
           const question =
             part === 2
@@ -271,27 +272,27 @@ export async function finishListeningPart(
           breakdown[type] ||= { total: 0, correct: 0, percent: 0 };
           breakdown[type].total++;
           if (isCorrect) breakdown[type].correct++;
-          if (!wasSkipped && !isCorrect)
-            mistakes.push({
-              user_id: userId,
-              question_id: String(item._id),
-              source_type: `LISTENING_PART${part}`,
-              source_id: dto.session_id,
-              source_title: source.title || `Part ${part}`,
-              question_text: detail.question_text,
-              question_text_vi:
-                question.question_text_vi || question.transcript_vi,
-              options: question.options.map((option) => ({
-                key: option.key,
-                text: option.text,
-              })),
-              user_answer: answer,
-              correct_answer: correctAnswer,
-              explanation: question.explanation,
-              explanation_vi: question.explanation_vi,
-              classification_snapshot: classification,
-            });
+          reviewQuestions.push({
+            question_text: detail.question_text,
+            options: question.options.map((option) => ({ key: option.key, text: option.text })),
+            correct_answer: correctAnswer,
+            user_answer: wasSkipped ? '' : answer,
+            was_incorrect: !wasSkipped && !isCorrect,
+            explanation: question.explanation,
+          });
         }
+        if (reviewQuestions.some(q => q.was_incorrect)) mistakes.push({
+          user_id: userId,
+          question_id: `listening:${part}:${source._id}`,
+          source_type: 'PRACTICE_SESSION',
+          source_id: dto.session_id,
+          source_title: source.title || `Part ${part}`,
+          question_text: source.title || reviewQuestions[0].question_text || `Listening Part ${part}`,
+          user_answer: JSON.stringify(reviewQuestions.map(q => q.user_answer)),
+          correct_answer: JSON.stringify(reviewQuestions.map(q => q.correct_answer)),
+          question_data: { listening_review: { part, audio_url: source.audio_url, image_url: source.image_url, questions: reviewQuestions } },
+          classification_snapshot: { domain: 'LISTENING', exercise_type: PART_EXERCISE_TYPES[part], context_id: source.context_id, cefr_level: source.cefr_level, listening_exercise_id: String(source._id) },
+        });
         if (part !== 2)
           summaries.push({
             [`${part === 3 ? 'conversation' : 'talk'}_index`]: index,
@@ -389,7 +390,8 @@ export async function finishListeningPart(
         },
         { session: transaction },
       );
-      effects = { id: String(partAttempt._id), session, mistakes };
+      for (const mistake of mistakes) await deps.mistakes.createMistake(mistake, transaction);
+      effects = { id: String(partAttempt._id), session };
     });
   } catch (error: any) {
     if (
@@ -404,12 +406,6 @@ export async function finishListeningPart(
     await transaction.endSession();
   }
   if (effects) {
-    for (const mistake of effects.mistakes)
-      try {
-        await deps.mistakes.createMistake(mistake);
-      } catch (error: any) {
-        deps.logger.warn('Failed to record mistake', error);
-      }
     try {
       await deps.outbox.createEvent('user_queue', 'PRACTICE_COMPLETED', {
         event: 'PRACTICE_COMPLETED',
