@@ -1,25 +1,10 @@
+// Tiện ích chuẩn hóa và xác thực điểm đánh giá bài tập Speaking
 import { BadRequestException } from '@nestjs/common';
 import { usesSpeakingTaskPolicy, speakingTaskAssessment, applySpeakingScorePolicy, speakingWeightedScore, SPEAKING_TASK_POLICY } from './speaking-score-policy.util';
+import { SPEAKING_CRITERIA, SPEAKING_TYPES } from './speaking-criteria.constant';
 
 export const SPEAKING_GRADING_VERSION = 'speaking-v2';
-export const SPEAKING_CRITERIA = [
-  'pronunciation',
-  'fluency',
-  'grammatical_accuracy',
-  'lexical_resource',
-  'task_achievement',
-  'naturalness',
-] as const;
-export const SPEAKING_TYPES = [
-  'READ_ALOUD',
-  'REPEAT_AFTER_AUDIO',
-  'SHADOW_SPEAKING',
-  'SHORT_DIALOGUE',
-  'DESCRIBE_PICTURE',
-  'ANSWER_QUESTION',
-  'RESPOND_USING_INFORMATION',
-  'OPINION_RESPONSE',
-] as const;
+export { SPEAKING_CRITERIA, SPEAKING_TYPES };
 
 export function speakingProfile(type: string, standard = 'PRACTICAL') {
   if (
@@ -45,7 +30,6 @@ export function speakingProfile(type: string, standard = 'PRACTICAL') {
   };
 }
 
-/** Only validated acoustic AI results may become grades. Never fills in missing scores. */
 export function validatedSpeakingResult(
   value: unknown,
   type: string,
@@ -133,7 +117,6 @@ export function validatedSpeakingResult(
     exercise_type: type,
     raw_score: finalScore,
     max_score: profile.max_score,
-    // A display percentage of a valid band is not an estimated TOEIC scaled score.
     overall_score:
       standard === 'TOEIC'
         ? Math.round((finalScore / profile.max_score) * 100)
