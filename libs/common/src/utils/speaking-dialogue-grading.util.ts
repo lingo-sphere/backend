@@ -1,4 +1,5 @@
-import { SPEAKING_CRITERIA } from './speaking-grading.util';
+// Tiện ích đánh giá và chấm điểm hội thoại Speaking nhiều lượt
+import { SPEAKING_CRITERIA } from './speaking-criteria.constant';
 
 export const DIALOGUE_ASSESSMENT_VERSION = 'dialogue-evidence-v1';
 export const DIALOGUE_MIN_CONTENT_WEIGHT = 30;
@@ -8,10 +9,7 @@ const text = (value: unknown): value is string => typeof value === 'string' && !
 const score = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
 const normalized = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, ' ').replace(/\s+/g, ' ').trim();
 
-/** A deliberately narrow grounding check, not keyword matching against answers.
- * A bare courtesy affirmation cannot select A/B when the authored goal asks for
- * a specific request. Other paraphrases and ordinary yes/no goals are untouched.
- */
+
 export function ungroundedChoiceReplies(authored: Row[], heard: Row[]): number[] {
   const courtesy = new Set('yes yeah yep sure ok okay that this it would will be is are was sounds sound very so helpful good great nice fine thanks thank you please definitely absolutely of course certainly'.split(' '));
   return heard.filter(turn => {
@@ -34,7 +32,7 @@ export function dialogueRubric(authored: Row = {}): Record<string, number> {
   return Object.fromEntries(Object.entries(configured).map(([key, weight]) => [key, key === 'content' ? content : other ? weight / other * (100 - content) : 0]));
 }
 
-/** Exact authored IDs only: ordinal 1/2/3 must never be guessed into 2/4/6. */
+
 function exactTurns(rows: unknown, ids: number[]): Row[] {
   if (!ids.length || new Set(ids).size !== ids.length || ids.some(id => !Number.isInteger(id) || id < 1)) fail('số lượt của đề không hợp lệ');
   if (!Array.isArray(rows) || rows.length !== ids.length || new Set(rows.map(row => row?.turn_number)).size !== ids.length || rows.some(row => !row || !ids.includes(row.turn_number))) fail('thiếu, trùng hoặc sai số lượt USER');
@@ -63,7 +61,7 @@ export function validatedAcousticTranscripts(value: unknown, ids: number[]) {
   return turns.map(turn => ({ turn_number: turn.turn_number, audio_evaluated: true, speech_status: turn.speech_status, transcript: turn.transcript.trim(), pronunciation_observation: turn.pronunciation_observation.trim(), fluency_observation: turn.fluency_observation.trim() }));
 }
 
-/** Aggregate only complete, evidenced turn assessments; never use a guessed global score. */
+
 export function validatedDialogueAssessment(value: Row, ids: number[], heardInput?: Row[], authored: Row[] = []) {
   const heard = validatedAcousticTranscripts({ turns: heardInput || value.acoustic_transcripts }, ids);
   const ungrounded = ungroundedChoiceReplies(authored, heard);
@@ -80,7 +78,6 @@ export function validatedDialogueAssessment(value: Row, ids: number[], heardInpu
     }
     const content = turn.criteria_scores.task_achievement;
     if (ungrounded.includes(turn.turn_number) && turn.goal_accomplished !== 'NO') fail(`lượt ${turn.turn_number} chỉ đồng ý chung chung, chưa chọn hoặc yêu cầu dịch vụ cụ thể`);
-    // Versioned pedagogical bands, not a claim of standardized test calibration.
     if ((turn.goal_accomplished === 'NO' && content > 29) || (turn.goal_accomplished === 'PARTIAL' && (content < 30 || content > 79)) || (turn.goal_accomplished === 'YES' && content < 80)) fail('điểm nội dung mâu thuẫn mức hoàn thành mục tiêu');
     if (acoustic.speech_status !== 'SPEECH' && (turn.goal_accomplished !== 'NO' || SPEAKING_CRITERIA.some(key => turn.criteria_scores[key] !== 0))) fail('không công nhận điểm dương khi chưa có lời nói hiểu được');
   }
