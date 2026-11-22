@@ -890,6 +890,38 @@ export class ListeningPart1Service {
           },
           { session: transaction },
         );
+      for (const detail of result!.details.filter((row) => !row.is_correct && row.user_answer)) {
+          const exercise = await this.exerciseModel.collection.findOne({
+            _id: new Types.ObjectId(detail.question_id),
+          }, { session: transaction });
+          if (!exercise) throw new NotFoundException('Không tìm thấy bài nghe Part 1');
+          await this.mistakeService.createMistake({
+            user_id: userId,
+            question_id: detail.question_id,
+            source_type: 'PRACTICE_SESSION',
+            source_id: session_id,
+            source_title: 'Part 1 - Picture Description',
+            question_text: detail.transcript || 'Nghe và chọn mô tả phù hợp với hình ảnh',
+            question_text_vi: exercise?.transcript_vi,
+            options: exercise?.options?.map((option: any) => ({
+              key: option.key,
+              text: option.text,
+            })),
+            question_data: { listening_review: { part: 1, audio_url: exercise?.audio_url, image_url: detail.image_url, questions: [{ question_text: 'Chọn mô tả phù hợp với hình ảnh', options: exercise?.options || [], correct_answer: exercise?.correct_answer, user_answer: detail.user_answer, was_incorrect: true }] } },
+            user_answer: detail.user_answer,
+            correct_answer: detail.correct_answer,
+            explanation: detail.explanation,
+            explanation_vi: detail.explanation_vi,
+            classification_snapshot: {
+              domain: 'LISTENING',
+              exercise_type: 'PICTURE_DESCRIPTION',
+              context_id: session.context_id,
+              cefr_level: session.cefr_level,
+              listening_exercise_id: detail.question_id,
+            },
+            topic_name_vi: 'Part 1 - Picture Description',
+          }, transaction);
+      }
         effects = {
           partAttemptId: String(partAttempt._id),
           contextId: session.context_id,
@@ -910,39 +942,6 @@ export class ListeningPart1Service {
     }
     // Keep existing profile/outbox/mistake integrations after the result and attempts commit.
     if (effects) {
-      for (const detail of result!.details.filter((row) => !row.is_correct)) {
-        try {
-          const exercise = await this.exerciseModel.collection.findOne({
-            _id: new Types.ObjectId(detail.question_id),
-          });
-          await this.mistakeService.createMistake({
-            user_id: userId,
-            question_id: detail.question_id,
-            source_type: 'LISTENING_PART1',
-            source_id: session_id,
-            source_title: 'Part 1 - Picture Description',
-            question_text: detail.transcript,
-            question_text_vi: exercise?.transcript_vi,
-            options: exercise?.options?.map((option: any) => ({
-              key: option.key,
-              text: option.text,
-            })),
-            user_answer: detail.user_answer,
-            correct_answer: detail.correct_answer,
-            explanation: detail.explanation,
-            explanation_vi: detail.explanation_vi,
-            classification_snapshot: {
-              domain: 'LISTENING',
-              exercise_type: 'PICTURE_DESCRIPTION',
-              context_id: effects.contextId,
-              cefr_level: effects.cefr,
-            },
-            topic_name_vi: 'Part 1 - Picture Description',
-          });
-        } catch (error: any) {
-          this.logger.warn('Failed to record mistake:', error);
-        }
-      }
       try {
         await this.outboxService.createEvent(
           'user_queue',

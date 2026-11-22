@@ -216,10 +216,14 @@ export class MistakeService {
 
     // The unique user/question key also includes trashed records. Reuse that
     // record when the learner encounters the same mistake again.
-    const existing = await this.mistakeModel.collection.findOne({ user_id: userId, question_id }, { session });
+    const legacyExerciseId = question_data?.listening_review?.part === 1 && classification_snapshot.listening_exercise_id;
+    const existing = await this.mistakeModel.collection.findOne({ user_id: userId, $or: [
+      { question_id },
+      ...(legacyExerciseId ? [{ 'classification_snapshot.listening_exercise_id': legacyExerciseId }] : []),
+    ] }, { session });
 
     if (existing) {
-      return this.mistakeModel.collection.findOneAndUpdate(
+      const updated = await this.mistakeModel.collection.findOneAndUpdate(
         { _id: existing._id },
         {
           $set: {
@@ -233,6 +237,8 @@ export class MistakeService {
             question_type: question_type || classification_snapshot.question_type,
             ordering_items,
             question_data,
+            question_text,
+            options,
             classification_snapshot,
             topic_tags,
             topic_name_vi,
@@ -245,6 +251,10 @@ export class MistakeService {
         },
         { returnDocument: 'after', session },
       );
+      if (classification_snapshot.domain === 'LISTENING' || classification_snapshot.domain === 'READING' || classification_snapshot.domain === 'GRAMMAR') {
+        await this.ensureMistakeSchedule(userId, existing.question_id, String(existing._id), session);
+      }
+      return updated;
     }
 
     const [created] = await this.mistakeModel.create([{
@@ -273,7 +283,21 @@ export class MistakeService {
       last_reviewed_at: new Date(),
       next_due_at: new Date(),
     }], { session });
+    if (classification_snapshot.domain === 'LISTENING' || classification_snapshot.domain === 'READING' || classification_snapshot.domain === 'GRAMMAR') {
+      await this.ensureMistakeSchedule(userId, question_id, String(created._id), session);
+    }
     return created;
+  }
+
+  private async ensureMistakeSchedule(userId: string, questionId: string, mistakeId: string, session?: ClientSession) {
+    const due = new Date();
+    const schedule = await this.srsModel.findOneAndUpdate(
+      { user_id: userId, content_type: SrsContentType.MISTAKE, content_id: questionId, isDeleted: false },
+      { $set: { due_at: due, due_type: 'NEW', status: 'PENDING', interval_days: 0, repetitions: 0, mistake_id: mistakeId },
+        $setOnInsert: { user_id: userId, content_type: SrsContentType.MISTAKE, content_id: questionId, ease_factor: 2.5, isDeleted: false } },
+      { upsert: true, new: true, session, setDefaultsOnInsert: true },
+    );
+    await this.mistakeModel.collection.updateOne({ _id: new Types.ObjectId(mistakeId) }, { $set: { srs_schedule_id: String(schedule._id) } }, { session });
   }
 
   /**

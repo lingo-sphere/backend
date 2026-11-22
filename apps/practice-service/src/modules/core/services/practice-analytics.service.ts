@@ -30,6 +30,7 @@ import {
 } from '../schemas/analytics-common.schema';
 import { ReadingAttempt, ReadingAttemptDocument } from '../schemas/reading-attempt.schema';
 import { ListeningAttempt, ListeningAttemptDocument } from '../schemas/listening-attempt.schema';
+import { DictationAttempt, DictationAttemptDocument } from '../schemas/dictation-attempt.schema';
 import { PracticeAttempt, PracticeAttemptDocument } from '../schemas/practice-attempt.schema';
 import { SpeakingAttempt, SpeakingAttemptDocument } from '../schemas/speaking-attempt.schema';
 import { WritingSubmission, WritingSubmissionDocument } from '../schemas/writing-submission.schema';
@@ -45,8 +46,10 @@ export interface SkillStatsResult {
   accuracy: number;
   total_attempts: number;
   total_questions: number;
+  dictation_words?: number;
+  graded_attempts?: number;
   evidence: EvidenceWeight;
-  trend: 'IMPROVING' | 'STABLE' | 'DECLINING';
+  trend: 'IMPROVING' | 'STABLE' | 'DECLINING' | 'INSUFFICIENT_DATA';
   trend_score: number;
   last_practiced_at?: Date;
   by_dimension?: Record<string, { accuracy: number; correct: number; total: number; name?: string }>;
@@ -108,6 +111,7 @@ export class PracticeAnalyticsService {
     @InjectModel(PronunciationAttempt.name) private pronunciationAttemptModel: Model<PronunciationAttemptDocument>,
     @InjectModel(GrammarKnowledge.name) private grammarModel: Model<GrammarKnowledgeDocument>,
     @InjectModel(PracticeContext.name) private contextModel: Model<PracticeContextDocument>,
+    @InjectModel(DictationAttempt.name) private dictationAttemptModel: Model<DictationAttemptDocument>,
   ) { }
 
   // ============================================================================
@@ -459,14 +463,18 @@ export class PracticeAnalyticsService {
     const accuracy = totalQuestions > 0 ? (totalCorrect / totalQuestions) * 100 : 0;
 
     // Calculate evidence weight
-    const evidence = this.calculateEvidenceWeight(attempts.length, totalQuestions);
+    const attemptCount = skill === 'listening' || skill === 'grammar'
+      ? new Set(attempts.map(a => a.session_id ? `session:${a.session_id}` : `attempt:${a._id}`)).size
+      : attempts.length;
+    const evidence = this.calculateEvidenceWeight(attemptCount, totalQuestions);
 
     // Calculate trend
     const history = await this.getOverallAccuracyHistory(userId, skill, dateRange);
     const trendScore = this.calculateTrendScore(history);
 
-    let trend: 'IMPROVING' | 'STABLE' | 'DECLINING';
-    if (trendScore > 0.2) trend = 'IMPROVING';
+    let trend: 'IMPROVING' | 'STABLE' | 'DECLINING' | 'INSUFFICIENT_DATA';
+    if (history.length < 2) trend = 'INSUFFICIENT_DATA';
+    else if (trendScore > 0.2) trend = 'IMPROVING';
     else if (trendScore < -0.2) trend = 'DECLINING';
     else trend = 'STABLE';
 
@@ -487,8 +495,10 @@ export class PracticeAnalyticsService {
     return {
       skill,
       accuracy: Math.round(accuracy * 100) / 100,
-      total_attempts: attempts.length,
-      total_questions: totalQuestions,
+      total_attempts: attemptCount,
+      total_questions: skill === 'listening' ? totalQuestions - (dimensionStats.dictation?.total || 0) : skill === 'writing' || skill === 'speaking' ? attempts.length : totalQuestions,
+      ...(skill === 'listening' ? { dictation_words: dimensionStats.dictation?.total || 0 } : {}),
+      ...(skill === 'writing' || skill === 'speaking' ? { graded_attempts: totalQuestions / 100 } : {}),
       evidence,
       trend,
       trend_score: Math.round(trendScore * 100) / 100,
@@ -520,16 +530,19 @@ export class PracticeAnalyticsService {
         return this.readingAttemptModel
           .find({
             user_id: userId,
+            status: 'COMPLETED',
+            isDeleted: { $ne: true },
             ...timeFilter,
           })
           .sort({ created_at: -1, completed_at: -1 })
           .lean();
 
       case 'listening': {
-        const [dictationAttempts, sessionAttempts] = await Promise.all([
+        const [legacyAttempts, sessionAttempts, dictationAttempts] = await Promise.all([
           this.listeningAttemptModel
             .find({
               user_id: userId,
+              isDeleted: { $ne: true },
               ...timeFilter,
             })
             .sort({ created_at: -1 })
@@ -538,12 +551,19 @@ export class PracticeAnalyticsService {
             .find({
               user_id: userId,
               domain: { $in: ['LISTENING', 'listening'] },
+              isDeleted: { $ne: true },
               ...timeFilter,
             })
             .sort({ created_at: -1 })
             .lean(),
+          this.dictationAttemptModel.find({
+            user_id: userId,
+            status: 'COMPLETED',
+            isDeleted: { $ne: true },
+            completed_at: { $gte: dateRange.gte, $lte: dateRange.lte },
+          }).sort({ completed_at: -1 }).lean(),
         ]);
-        return [...dictationAttempts, ...sessionAttempts];
+        return ([...legacyAttempts, ...sessionAttempts, ...dictationAttempts.map(a => ({ ...a, analytics_dictation: true }))] as any[]).sort((a, b) => new Date(b.completed_at || b.created_at).getTime() - new Date(a.completed_at || a.created_at).getTime());
       }
 
       case 'grammar':
@@ -551,6 +571,7 @@ export class PracticeAnalyticsService {
           .find({
             user_id: userId,
             domain: { $in: ['GRAMMAR', 'grammar'] },
+            isDeleted: { $ne: true },
             ...timeFilter,
           })
           .sort({ created_at: -1 })
@@ -560,6 +581,8 @@ export class PracticeAnalyticsService {
         return this.speakingAttemptModel
           .find({
             user_id: userId,
+            status: 'COMPLETED',
+            isDeleted: { $ne: true },
             ...timeFilter,
           })
           .sort({ evaluated_at: -1, created_at: -1 })
@@ -569,6 +592,8 @@ export class PracticeAnalyticsService {
         return this.writingSubmissionModel
           .find({
             user_id: userId,
+            status: 'COMPLETED',
+            isDeleted: { $ne: true },
             ...timeFilter,
           })
           .sort({ evaluated_at: -1, created_at: -1 })
@@ -579,6 +604,7 @@ export class PracticeAnalyticsService {
           .find({
             user_id: userId,
             status: 'COMPLETED',
+            isDeleted: { $ne: true },
             ...timeFilter,
           })
           .sort({ completed_at: -1, created_at: -1 })
@@ -623,7 +649,11 @@ export class PracticeAnalyticsService {
         }
       }
     } else if (skill === 'listening' || skill === 'grammar') {
-      if (Array.isArray(attempt.answers) && attempt.answers.length > 0) {
+      if (skill === 'listening' && attempt.analytics_dictation) {
+        correct = attempt.correct_blanks || 0;
+        total = attempt.total_blanks || 0;
+        byDimension.dictation = { correct, total };
+      } else if (Array.isArray(attempt.answers) && attempt.answers.length > 0) {
         for (const answer of attempt.answers) {
           const dim =
             (skill === 'grammar'
@@ -673,13 +703,19 @@ export class PracticeAnalyticsService {
           byDimension[dim] = { correct: itemCorrect, total: itemTotal };
         }
       } else if (typeof attempt.is_correct === 'boolean') {
-        const dim =
+        let dim =
           (skill === 'grammar'
             ? attempt.classification_snapshot?.grammar_knowledge_id || attempt.grammar_knowledge_id
             : null) ||
           attempt.classification_snapshot?.exercise_type ||
           attempt.exercise_type ||
           'general';
+        if (skill === 'listening') {
+          if (dim === 'PICTURE_DESCRIPTION' || dim === 'PART_1') dim = 'PART1';
+          else if (dim === 'QUESTION_RESPONSE' || dim === 'PART_2') dim = 'PART2';
+          else if (dim === 'SHORT_CONVERSATION' || dim === 'CONVERSATIONS' || dim === 'PART_3') dim = 'PART3';
+          else if (dim === 'SHORT_TALK' || dim === 'TALKS' || dim === 'PART_4') dim = 'PART4';
+        }
         if (!byDimension[dim]) {
           byDimension[dim] = { correct: 0, total: 0 };
         }
@@ -697,6 +733,8 @@ export class PracticeAnalyticsService {
       const dim = attempt.classification_snapshot?.exercise_type || attempt.exercise_type || 'pronunciation';
       byDimension[dim] = { correct, total };
     } else if (skill === 'speaking' || skill === 'writing') {
+      const hasScoreEvidence = typeof attempt.ai_evaluation?.overall_score === 'number' || typeof attempt.evaluation?.overall_score === 'number' || typeof attempt.raw_score === 'number' || Number(attempt.overall_score) > 0;
+      if (!hasScoreEvidence) return { correct: 0, total: 0, byDimension };
       correct = attempt.evaluation?.overall_score ?? attempt.overall_score ?? 0;
       total = 100;
       byDimension['overall'] = { correct, total };
@@ -852,9 +890,18 @@ export class PracticeAnalyticsService {
     dimensionId: string,
     dateRange: { gte: Date; lte: Date },
   ): Promise<Array<{ accuracy: number; date: Date }>> {
-    // This would normally aggregate by day/dimension
-    // Simplified for now
-    return [];
+    const attempts = await this.getAttemptsForSkill(userId, skill, dateRange);
+    const days = new Map<string, { correct: number; total: number }>();
+    for (const attempt of attempts) {
+      const date = attempt.completed_at || attempt.evaluated_at || attempt.created_at;
+      if (!date) continue;
+      const dim = this.extractAttemptStats(attempt, skill).byDimension[dimensionId];
+      if (!dim || !dim.total) continue;
+      const key = new Date(date).toISOString().slice(0, 10);
+      const day = days.get(key) || { correct: 0, total: 0 };
+      day.correct += dim.correct; day.total += dim.total; days.set(key, day);
+    }
+    return [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, x]) => ({ date: new Date(date), accuracy: x.correct / x.total * 100 }));
   }
 
   private async getOverallAccuracyHistory(
@@ -862,9 +909,18 @@ export class PracticeAnalyticsService {
     skill: SkillType,
     dateRange: { gte: Date; lte: Date },
   ): Promise<number[]> {
-    // Return last N accuracy values for trend calculation
-    // Simplified: return empty array (trend will be STABLE)
-    return [];
+    const attempts = await this.getAttemptsForSkill(userId, skill, dateRange);
+    const days = new Map<string, { correct: number; total: number }>();
+    for (const attempt of attempts) {
+      const date = attempt.completed_at || attempt.evaluated_at || attempt.created_at;
+      if (!date) continue;
+      const stats = this.extractAttemptStats(attempt, skill);
+      if (!stats.total) continue;
+      const key = new Date(date).toISOString().slice(0, 10);
+      const day = days.get(key) || { correct: 0, total: 0 };
+      day.correct += stats.correct; day.total += stats.total; days.set(key, day);
+    }
+    return [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, x]) => x.correct / x.total * 100);
   }
 
   private async getLevelStats(userId: string, skill: SkillType): Promise<Record<string, { attempts: number; correct: number; total: number }>> {

@@ -1,14 +1,14 @@
 import { createHash } from 'crypto';
 import { SpeakingGradingRequest, SpeakingGradingRequestModel } from '../schemas/speaking-grading-request.schema';
-import { validatedSpeakingResult, SPEAKING_UNAVAILABLE_MESSAGE } from '@libs/common/src/utils/speaking-grading.util';
+import { validatedSpeakingResult, SPEAKING_UNAVAILABLE_MESSAGE, SPEAKING_QUOTA_EXCEEDED_MESSAGE, SPEAKING_ACCESS_DENIED_MESSAGE } from '@libs/common/src/utils/speaking-grading.util';
 // Service quản lý bài tập luyện nói và chấm điểm AI.
 
 
-import { Injectable, Logger, NotFoundException, Inject, forwardRef, ServiceUnavailableException, BadRequestException, ConflictException, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Inject, forwardRef, ServiceUnavailableException, BadRequestException, ConflictException, OnModuleInit, OnModuleDestroy, ForbiddenException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
 import { OutboxService, ValidateObjectId, normalizeToRelativePath } from '@libs/common/src';
-import { DiscoveryClientService } from '@libs/config/src';
+import { DiscoveryClientService, DiscoveryHttpError } from '@libs/config/src';
 import { SpeakingExercise, SpeakingExerciseModel } from '../schemas/speaking-exercise.schema';
 import { SpeakingAttempt, SpeakingAttemptModel } from '../schemas/speaking-attempt.schema';
 import { SpeakingAnalysis, SpeakingAnalysisModel } from '../schemas/speaking-analysis.schema';
@@ -48,7 +48,8 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       const attempt = await this.speakingAttemptModel.findOne({ user_id: userId, request_id: requestId }).lean();
       if (attempt) return { status: 'COMPLETED', request_id: requestId, attempt, analysis: await this.speakingAnalysisModel.findById(attempt.analysis_id).lean() };
     }
-    return { status: request.status, request_id: requestId, error: request.status === 'FAILED' ? SPEAKING_UNAVAILABLE_MESSAGE : undefined };
+    return { status: request.status, request_id: requestId, error_code: request.status === 'FAILED' ? request.error_code : undefined,
+      error: request.status === 'FAILED' ? request.error_code === 'AI_QUOTA_EXCEEDED' ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : request.error_code === 'AI_ACCESS_DENIED' ? SPEAKING_ACCESS_DENIED_MESSAGE : SPEAKING_UNAVAILABLE_MESSAGE : undefined };
   }
   private sessionIndex?: Promise<string>;
   private readonly logger = new Logger(SpeakingPracticeService.name);
@@ -291,7 +292,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     }
     if (request?.content_hash && request.content_hash !== contentHash) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
     if (dto.async_grading) {
-      await this.gradingRequests.updateOne({ ...filter, status: 'FAILED' }, { $set: { status: 'PENDING', 'input.async_grading': true }, $unset: { error: 1 } });
+      await this.gradingRequests.updateOne({ ...filter, status: 'FAILED' }, { $set: { status: 'PENDING', 'input.async_grading': true }, $unset: { error: 1, error_code: 1 } });
       return this.speakingGradingStatus(userId, requestId);
     }
     const token = uuidv4();
@@ -302,10 +303,13 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       const result = await this.gradeSpeakingAttempt(userId, locked.input as SubmitSpeakingAttemptDto, undefined, locked.exercise_snapshot, async () => {
         if (!await this.gradingRequests.exists({ ...filter, processing_token: token, status: 'PROCESSING' })) throw new ConflictException('Lượt chấm đã được thay thế');
       });
-      await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', attempt_id: String(result.attempt._id) }, $unset: { input: 1, error: 1 } });
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', attempt_id: String(result.attempt._id) }, $unset: { input: 1, error: 1, error_code: 1 } });
       return result;
     } catch (error) {
-      await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { status: 'FAILED', error: SPEAKING_UNAVAILABLE_MESSAGE } });
+      const response = error instanceof ForbiddenException ? error.getResponse() as Record<string, any> : null;
+      const code = response?.error_code;
+      const publicMessage = code === 'AI_QUOTA_EXCEEDED' ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : code === 'AI_ACCESS_DENIED' ? SPEAKING_ACCESS_DENIED_MESSAGE : SPEAKING_UNAVAILABLE_MESSAGE;
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { status: 'FAILED', error: publicMessage, error_code: code || 'SPEAKING_GRADING_UNAVAILABLE' } });
       throw error;
     } finally { clearInterval(heartbeat); }
   }
@@ -423,6 +427,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
             },
           },
           timeout: 600000,
+          throwOnHttpError: true,
         },
       );
       const evalDoc = aiResponse?.data || aiResponse;
@@ -432,6 +437,12 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
         : evalDoc.output_data;
       aiOutput = applySpeakingRubric(validatedSpeakingResult(evidenced, exercise.exercise_type, exercise.grading_standard || 'PRACTICAL', exercise), exercise);
     } catch (aiErr) {
+      if (aiErr instanceof DiscoveryHttpError && aiErr.status === 403) {
+        const body = aiErr.responseBody as Record<string, any> | null;
+        const message = typeof body?.message === 'string' ? body.message : '';
+        const quotaDenied = /hết.*(lượt|quota)|sử dụng hết|quota.exceeded/i.test(message);
+        throw new ForbiddenException({ statusCode: 403, error_code: quotaDenied ? 'AI_QUOTA_EXCEEDED' : 'AI_ACCESS_DENIED', message: quotaDenied ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : SPEAKING_ACCESS_DENIED_MESSAGE });
+      }
       this.logger.warn('Speaking grading unavailable; no score recorded');
       throw new ServiceUnavailableException(SPEAKING_UNAVAILABLE_MESSAGE);
     }

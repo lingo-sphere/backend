@@ -486,6 +486,9 @@ export class AiQuotaService {
 
     if (!isAllowed) {
       if (quota.is_suspended) throw new ForbiddenException('Tài khoản AI của bạn đang bị tạm khóa. Vui lòng liên hệ hỗ trợ.');
+      if (featureType === 'EVALUATION') {
+        throw new ForbiddenException(`Bạn đã hết lượt chấm AI trong tháng (hạn mức ${quotaLimit} lượt). Nội dung đã được lưu; hãy thử lại yêu cầu cũ đã giữ quota hoặc cập nhật hạn mức để nộp bài mới.`);
+      }
       if (featureType === 'TRANSLATION') {
         throw new ForbiddenException(
           `Bạn đã sử dụng hết ${freeTransLimit} lượt dịch thuật miễn phí. Vui lòng nâng cấp gói thành viên Premium để dịch thuật không giới hạn!`,

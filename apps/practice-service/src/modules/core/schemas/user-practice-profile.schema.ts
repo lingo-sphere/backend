@@ -168,6 +168,7 @@ export class SpeakingSkillSummary {
 @Schema({ _id: false })
 export class WritingSkillSummary {
   @Prop({ default: 0 }) total_submissions: number;
+  @Prop({ required: false }) graded_submissions?: number;
 
   // AI Scores Average (0-100 scale)
   @Prop({ default: 0 }) avg_overall_score: number;

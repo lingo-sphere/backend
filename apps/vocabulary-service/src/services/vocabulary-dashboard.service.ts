@@ -22,6 +22,9 @@ import { Vocabulary, VocabularyModel } from '../schemas/vocabulary.schema';
 import { ValidateObjectId } from '@libs/common/src';
 
 export interface DashboardOverviewResponse {
+  selected_period: string;
+  period_summary: { attempts: number; tested: number; correct: number; accuracy: number | null };
+  activity_period: Array<{ date: string; reviews_count: number; accuracy: number | null }>;
   summary: {
     total_words: number;
     unique_words: number;
@@ -82,8 +85,10 @@ export class VocabularyDashboardService {
   @ValidateObjectId()
   async getDashboardOverview(
     userId: string,
+    requestedPeriod = '30d',
   ): Promise<DashboardOverviewResponse> {
     const now = new Date();
+    const period = ['7d', '30d', '90d', 'all'].includes(requestedPeriod) ? requestedPeriod : '30d';
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
@@ -221,6 +226,24 @@ export class VocabularyDashboardService {
         : null,
     }));
 
+    const days = period === '7d' ? 7 : period === '90d' ? 90 : 30;
+    const periodStart = period === 'all' ? null : new Date(Date.now() - (days - 1) * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+    const periodEnd = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+    const periodRows = await this.progressModel.db.collection('vocabulary_daily_stats')
+      .find({ user_id: userId, date: { ...(periodStart ? { $gte: periodStart } : {}), $lte: periodEnd } }).sort({ date: 1 }).toArray();
+    const periodMap = new Map<string, { reviews: number; tested: number; correct: number }>();
+    if (period !== 'all') for (let d = days - 1; d >= 0; d--) {
+      const key = new Date(Date.now() - d * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+      periodMap.set(key, { reviews: 0, tested: 0, correct: 0 });
+    }
+    for (const row of periodRows) {
+      const day = periodMap.get(row.date) || { reviews: 0, tested: 0, correct: 0 };
+      day.reviews += row.attempts || 0; day.tested += row.quiz_attempts || 0; day.correct += row.quiz_correct || 0;
+      periodMap.set(row.date, day);
+    }
+    const periodTotals = [...periodMap.values()].reduce((a, x) => ({ attempts: a.attempts + x.reviews, tested: a.tested + x.tested, correct: a.correct + x.correct }), { attempts: 0, tested: 0, correct: 0 });
+    const activityPeriod = [...periodMap.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, day]) => ({ date, reviews_count: day.reviews, accuracy: day.tested ? Math.round(day.correct / day.tested * 100) : null }));
+
     // 3. Query User Wrong Words (Từ yếu & phục hồi)
     const wrongWordsList = await this.wrongWordModel
       .find({ user_id: userId, isDeleted: false })
@@ -281,6 +304,9 @@ export class VocabularyDashboardService {
       totalWords > 0 ? Math.round((count / totalWords) * 100) : 0;
 
     return {
+      selected_period: period,
+      period_summary: { ...periodTotals, accuracy: periodTotals.tested ? Math.round(periodTotals.correct / periodTotals.tested * 100) : null },
+      activity_period: activityPeriod,
       summary: {
         total_words: totalWords,
         unique_words: new Set(

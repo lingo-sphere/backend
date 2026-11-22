@@ -942,8 +942,8 @@ export class VocabularyServiceController {
   // ==================== DASHBOARD & LEARNING ANALYTICS ====================
 
   @Get('dashboard/overview/:userId')
-  async getDashboardOverview(@Param('userId') userId: string) {
-    return this.dashboardService.getDashboardOverview(userId);
+  async getDashboardOverview(@Param('userId') userId: string, @Query('period') period?: string) {
+    return this.dashboardService.getDashboardOverview(userId, period);
   }
 
   // ==================== GRAMMAR POINTS ====================

@@ -950,6 +950,25 @@ describe('Vocabulary learning transactional behavior', () => {
     expect((await progress.findOne()).total_quiz_attempts).toBe(1);
     expect((await progress.findOne()).total_self_ratings).toBe(1);
   });
+  it('filters vocabulary activity by the selected period without filtering current SRS stock', async () => {
+    const dashboard = new VocabularyDashboardService(progress, session, wrong, vocab);
+    const date = (days: number) => new Date(Date.now() - days * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+    await db.db.collection('vocabulary_daily_stats').insertMany([
+      { user_id: owner, date: date(2), attempts: 3, quiz_attempts: 2, quiz_correct: 1 },
+      { user_id: owner, date: date(14), attempts: 5, quiz_attempts: 5, quiz_correct: 4 },
+      { user_id: owner, date: date(120), attempts: 2, quiz_attempts: 1, quiz_correct: 1 },
+    ]);
+    const seven = await dashboard.getDashboardOverview(owner, '7d');
+    const thirty = await dashboard.getDashboardOverview(owner, '30d');
+    const ninety = await dashboard.getDashboardOverview(owner, '90d');
+    const all = await dashboard.getDashboardOverview(owner, 'all');
+    expect(seven.period_summary).toEqual({ attempts: 3, tested: 2, correct: 1, accuracy: 50 });
+    expect(thirty.period_summary).toEqual({ attempts: 8, tested: 7, correct: 5, accuracy: 71 });
+    expect(ninety.period_summary.attempts).toBe(8);
+    expect(all.period_summary).toEqual({ attempts: 10, tested: 8, correct: 6, accuracy: 75 });
+    expect(seven.activity_period).toHaveLength(7);
+    expect(seven.summary.total_words).toBe(thirty.summary.total_words);
+  });
   it('legacy ObjectId dictionary imports still display, save and study the selected meaning', async () => {
     const f = await fixture();
     await vocab.collection.deleteOne({ _id: f.ids[0] });

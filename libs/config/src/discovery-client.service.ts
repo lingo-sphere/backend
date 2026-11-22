@@ -10,11 +10,20 @@ export interface DiscoveredInstance {
 }
 
 export interface CallServiceOptions {
+  /** Opt in when a caller needs to distinguish access/quota denial from an outage. */
+  throwOnHttpError?: boolean;
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   headers?: Record<string, string>;
   timeout?: number;
   user?: { user_id?: string; email?: string; role?: string };
+}
+
+export class DiscoveryHttpError extends Error {
+  constructor(public readonly status: number, public readonly responseBody: unknown) {
+    super(`Inter-service request rejected (HTTP ${status})`);
+    this.name = 'DiscoveryHttpError';
+  }
 }
 
 interface CacheEntry {
@@ -266,12 +275,17 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
 
       if (!response.ok) {
         this.logger.warn(`Inter-service call to [${url}] returned status ${response.status}`);
+        if (options?.throwOnHttpError) {
+          const body = await response.json().catch(() => null);
+          throw new DiscoveryHttpError(response.status, body);
+        }
         return null;
       }
 
       const data = await response.json();
       return data as T;
     } catch (err: unknown) {
+      if (options?.throwOnHttpError && err instanceof DiscoveryHttpError) throw err;
       const msg = err instanceof Error ? err.message : 'Unknown error';
       this.logger.warn(`Inter-service call to [${url}] failed: ${msg}`);
       return null;
