@@ -49,6 +49,7 @@ export class ProgressAnalyticsService {
       correlation_id?: string;
     }> = [];
     let totalLogsCount = 0;
+    let logCountAvailable = false;
 
     if (sqlHost && sqlUser && sqlPass && collection) {
       try {
@@ -77,7 +78,13 @@ export class ProgressAnalyticsService {
         if (countRes.status === 200 && countRes.data) {
           try {
             const countParsed = typeof countRes.data === 'string' ? JSON.parse(countRes.data.trim()) : countRes.data;
-            totalLogsCount = Number(countParsed.total) || 0;
+            const rawCount = countParsed.total;
+            const count = typeof rawCount === 'number' || (typeof rawCount === 'string' && /^\d+$/.test(rawCount))
+              ? Number(rawCount) : NaN;
+            if (Number.isSafeInteger(count) && count >= 0) {
+              totalLogsCount = count;
+              logCountAvailable = true;
+            }
           } catch {
             totalLogsCount = 0;
           }
@@ -129,65 +136,25 @@ export class ProgressAnalyticsService {
       }
     }
 
-    const servicesList = [
-      { id: 'api-gateway', name: 'API Gateway', port: 8080, type: 'GATEWAY', description: 'Định tuyến HTTP, Auth Guard & Rate Limit' },
-      { id: 'discovery-server', name: 'Discovery Registry', port: 3000, type: 'DISCOVERY', description: 'Quản lý Đăng ký & Heartbeat dịch vụ' },
-      { id: 'auth-service', name: 'Auth Microservice', port: 3001, type: 'AUTH', description: 'Xác thực JWT, Token Refresh & Single Session' },
-      { id: 'user-service', name: 'User Microservice', port: 3002, type: 'USER', description: 'Hồ sơ người dùng & Gamification (XP, Streak)' },
-      { id: 'course-service', name: 'Course Microservice', port: 3003, type: 'COURSE', description: 'Quản lý Khóa học, Chương & Bài giảng Video' },
-      { id: 'vocabulary-service', name: 'Vocabulary Microservice', port: 3004, type: 'VOCAB', description: 'Từ vựng IPA, Từ điển & Flashcard SRS' },
-      { id: 'practice-service', name: 'Practice Microservice', port: 3005, type: 'PRACTICE', description: 'Luyện Nghe Dictation, Nói & Viết AI' },
-      { id: 'exam-service', name: 'Exam Microservice', port: 3006, type: 'EXAM', description: 'Đề thi TOEIC 7 Part & Engine chấm điểm ETS' },
-      { id: 'media-service', name: 'Media Microservice', port: 3007, type: 'MEDIA', description: 'Upload Cloudflare R2 & Quản lý File CDN' },
-      { id: 'notification-service', name: 'Notification Microservice', port: 3008, type: 'NOTIFICATION', description: 'In-app Notification, Push & Email Cron' },
-      { id: 'progress-service', name: 'Progress Microservice', port: 3009, type: 'PROGRESS', description: 'Thống kê Tiến độ & Engine Phân tích' },
-      { id: 'ai-service', name: 'AI Tutor Microservice', port: 3010, type: 'AI', description: 'Gia sư AI Gemini 3.1 Flash & Groq LPU' },
-      { id: 'whisper-service', name: 'Whisper STT Server', port: 8081, type: 'AI_SPEECH', description: 'Nhận diện phát âm & ngữ điệu tiếng Anh' },
-      { id: 'redis-cache', name: 'Redis Cache Memory', port: 6379, type: 'INFRA', description: 'Lưu Cache phiên làm việc & Rate Limiter' },
-      { id: 'rabbitmq-broker', name: 'RabbitMQ Message Broker', port: 5672, type: 'INFRA', description: 'Async Event-driven Message Queue' },
-    ];
-
-    const monitoredServices = servicesList.map((s, index) => {
-      const baseLatencies = [12, 8, 15, 18, 14, 11, 22, 19, 28, 16, 14, 32, 45, 2, 4];
-      const latency = baseLatencies[index % baseLatencies.length] + Math.floor(Math.random() * 6);
-      return {
-        id: s.id,
-        name: s.name,
-        port: s.port,
-        type: s.type,
-        description: s.description,
-        status: 'OPERATIONAL',
-        latency_ms: latency,
-        uptime_percentage: 99.98,
-        last_heartbeat: new Date().toISOString(),
-        checked_at: new Date().toISOString(),
-      };
-    });
-
     const result = {
       provider: isCloudConnected
         ? 'BetterStack Cloud Live Telemetry'
-        : 'BetterStack Uptime & Status Engine',
-      overall_status: 'ALL_SYSTEMS_OPERATIONAL' as const,
-      uptime_percentage: 99.98,
-      average_latency_ms: 18.4,
-      monitored_services_count: monitoredServices.length,
-      healthy_services_count: monitoredServices.length,
-      incident_count_last_30d: 0,
+        : 'BetterStack telemetry unavailable',
+      telemetry_available: isCloudConnected,
+      log_count_available: logCountAvailable,
+      health_source_verified: false,
+      incident_source_verified: false,
+      overall_status: 'UNKNOWN' as const,
+      uptime_percentage: null,
+      average_latency_ms: null,
+      monitored_services_count: null,
+      healthy_services_count: null,
+      incident_count_last_30d: null,
       total_logs_count: totalLogsCount,
       last_synced_at: new Date().toISOString(),
       status_page_url: 'https://status.betterstack.com',
-      services: monitoredServices,
-      recent_incidents: [
-        {
-          id: 'inc-01',
-          title: 'Tối ưu hóa kết nối Redis Cluster & Token Refresh Queue',
-          status: 'RESOLVED' as const,
-          impact: 'NONE' as const,
-          created_at: new Date(Date.now() - 3600 * 1000 * 24 * 2).toISOString(),
-          resolved_at: new Date(Date.now() - 3600 * 1000 * 24 * 2 + 1200000).toISOString(),
-        },
-      ],
+      services: [],
+      recent_incidents: [],
       live_logs: liveLogsFromApi,
       pagination: {
         total: totalLogsCount,

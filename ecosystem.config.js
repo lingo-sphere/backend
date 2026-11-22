@@ -7,7 +7,7 @@ module.exports = {
       script: 'dist/apps/discovery-server/apps/discovery-server/src/main.js',
       instances: 1,
       autorestart: true,
-      max_memory_restart: '300M',
+      max_memory_restart: '400M',
       env: {
         NODE_ENV: 'production',
       },
@@ -17,7 +17,7 @@ module.exports = {
       script: 'dist/apps/auth-service/apps/auth-service/src/main.js',
       instances: 1,
       autorestart: true,
-      max_memory_restart: '350M',
+      max_memory_restart: '512M',
       env: {
         NODE_ENV: 'production',
       },
@@ -27,7 +27,7 @@ module.exports = {
       script: 'dist/apps/user-service/apps/user-service/src/main.js',
       instances: 1,
       autorestart: true,
-      max_memory_restart: '300M',
+      max_memory_restart: '400M',
       env: {
         NODE_ENV: 'production',
       },
@@ -37,7 +37,7 @@ module.exports = {
       script: 'dist/apps/course-service/apps/course-service/src/main.js',
       instances: 1,
       autorestart: true,
-      max_memory_restart: '300M',
+      max_memory_restart: '512M',
       env: {
         NODE_ENV: 'production',
       },
@@ -47,7 +47,7 @@ module.exports = {
       script: 'dist/apps/practice-service/apps/practice-service/src/main.js',
       instances: 1,
       autorestart: true,
-      max_memory_restart: '300M',
+      max_memory_restart: '512M',
       env: {
         NODE_ENV: 'production',
       },
@@ -57,7 +57,7 @@ module.exports = {
       script: 'dist/apps/exam-service/apps/exam-service/src/main.js',
       instances: 1,
       autorestart: true,
-      max_memory_restart: '300M',
+      max_memory_restart: '512M',
       env: {
         NODE_ENV: 'production',
       },
@@ -67,17 +67,18 @@ module.exports = {
       script: 'dist/apps/progress-service/apps/progress-service/src/main.js',
       instances: 1,
       autorestart: true,
-      max_memory_restart: '300M',
+      max_memory_restart: '512M',
       env: {
         NODE_ENV: 'production',
       },
     },
     {
       name: 'notification-service',
-      script: 'dist/apps/notification-service/apps/notification-service/src/main.js',
+      script:
+        'dist/apps/notification-service/apps/notification-service/src/main.js',
       instances: 1,
       autorestart: true,
-      max_memory_restart: '300M',
+      max_memory_restart: '400M',
       env: {
         NODE_ENV: 'production',
       },
@@ -87,17 +88,18 @@ module.exports = {
       script: 'dist/apps/ai-service/apps/ai-service/src/main.js',
       instances: 1,
       autorestart: true,
-      max_memory_restart: '350M',
+      max_memory_restart: '400M',
       env: {
         NODE_ENV: 'production',
       },
     },
     {
       name: 'vocabulary-service',
-      script: 'dist/apps/vocabulary-service/apps/vocabulary-service/src/main.js',
+      script:
+        'dist/apps/vocabulary-service/apps/vocabulary-service/src/main.js',
       instances: 1,
       autorestart: true,
-      max_memory_restart: '300M',
+      max_memory_restart: '1G',
       env: {
         NODE_ENV: 'production',
       },
@@ -107,7 +109,7 @@ module.exports = {
       script: 'dist/apps/media-service/apps/media-service/src/main.js',
       instances: 1,
       autorestart: true,
-      max_memory_restart: '350M',
+      max_memory_restart: '400M',
       env: {
         NODE_ENV: 'production',
       },
@@ -117,7 +119,7 @@ module.exports = {
       script: 'dist/apps/community-service/apps/community-service/src/main.js',
       instances: 1,
       autorestart: true,
-      max_memory_restart: '350M',
+      max_memory_restart: '400M',
       env: {
         NODE_ENV: 'production',
       },
@@ -127,7 +129,7 @@ module.exports = {
       script: 'dist/apps/api-gateway/apps/api-gateway/src/main.js',
       instances: 1,
       autorestart: true,
-      max_memory_restart: '400M',
+      max_memory_restart: '512M',
       env: {
         NODE_ENV: 'production',
       },

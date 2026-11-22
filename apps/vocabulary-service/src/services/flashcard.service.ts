@@ -35,6 +35,20 @@ import {
   CreateFlashcardDeckDto,
 } from '@apps/vocabulary-service/src/dto/flashcard-deck.dto';
 
+// Match Mongoose's default JSON minimization for the Mixed settings field.
+function minimizeSettings(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map((item) => {
+    const minimized = minimizeSettings(item);
+    return minimized === undefined && item && Object.getPrototypeOf(item) === Object.prototype
+      ? {} : minimized;
+  });
+  if (!value || Object.getPrototypeOf(value) !== Object.prototype) return value;
+  const entries = Object.entries(value as Record<string, unknown>)
+    .map(([key, child]) => [key, minimizeSettings(child)] as const)
+    .filter(([, child]) => child !== undefined);
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
 @Injectable()
 export class FlashcardService {
   constructor(
@@ -612,7 +626,18 @@ export class FlashcardService {
     if (sortBy === 'rating') sort = { rating_average: -1, rating_count: -1 };
     if (sortBy === 'popular') sort = { total_users: -1, save_count: -1 };
 
-    return this.deckModel.find(filter).sort(sort).exec();
+    // This endpoint only serializes the results; avoid hydrating hundreds of
+    // Mongoose documents on every public catalogue request.
+    const decks = await this.deckModel.find(filter).sort(sort).lean().exec();
+    // Hydrated documents apply schema/plugin defaults to legacy rows; preserve
+    // that public response contract without allocating document instances.
+    return decks.map((deck) => {
+      const result = this.deckModel.applyDefaults(deck);
+      const settings = minimizeSettings(result.settings);
+      if (settings === undefined) delete result.settings;
+      else result.settings = settings as Record<string, unknown>;
+      return result;
+    });
   }
 
   @ValidateObjectId()
