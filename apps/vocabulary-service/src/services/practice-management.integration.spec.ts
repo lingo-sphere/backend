@@ -295,6 +295,20 @@ describe('Practice management business regression', () => {
     expect(String((await flash.explorePublicDecks(undefined,undefined,undefined,'newest'))[0]._id)).toBe(String(newer._id));
     expect(String((await flash.explorePublicDecks(undefined,undefined,undefined,'rating'))[0]._id)).toBe(String(newer._id));
   });
+  it('public discovery preserves hydrated JSON defaults for legacy decks', async () => {
+    const id = new Types.ObjectId(), nestedId = new Types.ObjectId();
+    await decks.collection.insertMany([
+      { _id: id, name: 'Legacy public deck', visibility: 'PUBLIC' },
+      { _id: nestedId, name: 'Legacy public deck nested', visibility: 'PUBLIC', settings: { nested: {}, level: 1, list: [{ empty: {}, retained: 1 }, {}] } },
+    ]);
+    const hydrated = await decks.find({ _id: { $in: [id, nestedId] } }).exec();
+    const rows = await flash.explorePublicDecks('Legacy public deck');
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      const original = hydrated.find((deck) => String(deck._id) === String(row._id));
+      expect(JSON.parse(JSON.stringify(row))).toEqual(JSON.parse(JSON.stringify(original)));
+    }
+  });
   it('removing an earlier meaning cannot silently reassign a mastered card/SRS memory', async () => {
     const f = await fixture(); await answer(f,'master');
     await vocab.updateOne({_id:f.ids[0]},{$push:{m:{d:'Nghĩa khác',p:'noun'}}});
