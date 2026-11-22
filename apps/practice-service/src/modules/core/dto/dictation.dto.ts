@@ -34,6 +34,12 @@ export enum DictationDifficulty {
   HARD = 'HARD',
 }
 
+export class CheckDictationBlankDto {
+  @IsInt() @Min(0) segment_index: number;
+  @IsInt() @Min(0) blank_index: number;
+  @IsString() @MaxLength(3000) answer: string;
+}
+
 export enum DictationBlankType {
   WORD = 'WORD',
   PHRASE = 'PHRASE',
@@ -370,8 +376,8 @@ export class SegmentResponseDto {
   /** Playable text (optional, for preview) */
   preview_text: string;
   blanks: BlankPreviewDto[];
-  time_limit_seconds: number;
-  replay_remaining: number;
+  time_limit_seconds: number | null;
+  replay_remaining: number | null;
   /** Is this segment completed */
   is_completed: boolean;
   /** Current score for this segment */
@@ -403,6 +409,8 @@ export class DictationSessionResponseDto {
   status: string;
   started_at: Date;
   settings: {
+    untimed?: boolean;
+    unlimited_replay?: boolean;
     enable_hints: boolean;
     allow_replay: boolean;
   };

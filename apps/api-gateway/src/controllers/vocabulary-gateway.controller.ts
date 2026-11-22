@@ -496,8 +496,9 @@ export class VocabularyGatewayController {
 
   @ResponseMessage('Lấy dữ liệu phân tích Vocabulary Dashboard thành công')
   @Get('dashboard/overview')
-  async getVocabularyDashboardOverview(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/dashboard/overview/${user.user_id}`, undefined, headers);
+  async getVocabularyDashboardOverview(@User() user: IUser, @Headers() headers: IncomingHttpHeaders, @Query('period') period?: string) {
+    const query = period ? `?period=${encodeURIComponent(period)}` : '';
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/dashboard/overview/${user.user_id}${query}`, undefined, headers);
   }
 
   @ResponseMessage('Lấy cài đặt học từ vựng thành công')

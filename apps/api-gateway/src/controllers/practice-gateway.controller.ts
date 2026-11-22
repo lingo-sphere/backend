@@ -620,11 +620,12 @@ export class PracticeGatewayController {
   async getPronunciationAnalytics(
     @Param('userId') userId: string,
     @Headers() headers: IncomingHttpHeaders,
+    @Query('period') period?: string,
   ) {
     return this.apiGatewayService.forwardRequest(
       'practice',
       'GET',
-      `/practice/pronunciation/analytics/${userId}`,
+      `/practice/pronunciation/analytics/${userId}${period ? `?period=${encodeURIComponent(period)}` : ''}`,
       undefined,
       headers,
     );
@@ -1493,6 +1494,12 @@ export class PracticeGatewayController {
   @Get('dictation/sessions/:sessionId')
   async getDictationSession(@Param('sessionId') sessionId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/dictation/sessions/${sessionId}?userId=${user.user_id}`, undefined, headers);
+  }
+
+  @ResponseMessage('Kiểm tra ô dictation thành công')
+  @Post('dictation/sessions/:attemptId/blank-check')
+  async checkDictationBlank(@Param('attemptId') attemptId: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/dictation/sessions/${attemptId}/blank-check?userId=${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Nộp kết quả đoạn dictation thành công')

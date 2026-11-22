@@ -27,6 +27,17 @@ describe('Mistake skill classification and legacy course snapshots', () => {
     classification_snapshot: { domain: 'GRAMMAR', context_path: [] }, topic_name_vi: text,
     status: 'NEED_PRACTICE', next_due_at: new Date(Date.now() - 1000), created_at: new Date(), isDeleted: false, ...extra,
   });
+  it('keeps one listening review and one schedule when the same passage is missed again', async () => {
+    const data = { user_id: 'owner', question_id: 'listening:3:passage', source_type: 'PRACTICE_SESSION', question_text: 'Conversation', user_answer: '["B"]', correct_answer: '["A"]', classification_snapshot: { domain: 'LISTENING' }, question_data: { listening_review: { part: 3, questions: [] } } };
+    await service.createMistake(data);
+    await service.createMistake(data);
+    const all = await mistakes.find({ user_id: 'owner' }).lean();
+    expect(all).toHaveLength(1);
+    expect(all[0].srs_schedule_id).toBeTruthy();
+    expect(await schedules.countDocuments({ user_id: 'owner', content_id: data.question_id })).toBe(1);
+    const schedule = await schedules.findById(all[0].srs_schedule_id).lean();
+    expect(schedule.mistake_id).toBe(String(all[0]._id));
+  });
   it('excludes mislabeled course listening/reading from grammar and keeps counts, topics and pages consistent', async () => {
     const legacy = row('[Part 2] Listen and select the best response.');
     await mistakes.collection.insertMany([

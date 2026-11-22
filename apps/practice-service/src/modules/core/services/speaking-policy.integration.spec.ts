@@ -9,6 +9,7 @@ import { SpeakingGradingRequestSchema } from '../schemas/speaking-grading-reques
 import { applySpeakingRubric, assessedDialogueTurns, speakingPolicy, validateDialogueInput } from './speaking-policy';
 import { SPEAKING_CRITERIA } from '@libs/common/src/utils/speaking-grading.util';
 import { AiEvaluationService } from '@apps/ai-service/src/services/ai-evaluation.service';
+import { DiscoveryHttpError } from '@libs/config/src';
 
 jest.setTimeout(120000);
 describe('Speaking session policy and authoritative grading', () => {
@@ -58,6 +59,27 @@ describe('Speaking session policy and authoritative grading', () => {
     for (const turn of turns) { turn.recording_take_id = `take-${turn.turn_number}-${input.request_id}`; await service.reserveRecordingTake('learner', recording_session_id, turn); }
     return service.submitSpeakingAttempt('learner', { ...input, recording_session_id, difficulty_chosen: 'HARD', ...(ex.exercise_type === 'SHORT_DIALOGUE' ? {} : { recording_take_id: turns[0].recording_take_id }) });
   }
+  it.each([
+    'Bạn đã sử dụng hết 15 câu hỏi miễn phí trong ngày dành cho Gia sư AI.',
+    'Bạn đã hết lượt chấm AI trong tháng (hạn mức 15 lượt).',
+  ])('retains quota denial and recording instead of reporting an acoustic outage: %s', async message => {
+    const ex = await exercise();
+    discovery.callService.mockRejectedValueOnce(new DiscoveryHttpError(403, { message }));
+    await expect(licensedSubmit(ex, { exercise_id: String(ex._id), request_id: 'speaking-quota-denied', audio_data: audio, recording_duration_seconds: 4 })).rejects.toMatchObject({ status: 403 });
+    const status = await service.speakingGradingStatus('learner', 'speaking-quota-denied');
+    expect(status).toMatchObject({ status: 'FAILED', error_code: 'AI_QUOTA_EXCEEDED' });
+    expect(status.error).toContain('hết lượt chấm AI');
+    expect(status.error).not.toContain('Chưa chấm được bài nói');
+    const saved = await service.gradingRequests.findOne({ request_id: 'speaking-quota-denied' }).lean();
+    expect(saved.input.audio_data).toBe(audio);
+    expect(await attempts.countDocuments()).toBe(0);
+  });
+  it('distinguishes access denial from quota denial', async () => {
+    const ex = await exercise();
+    discovery.callService.mockRejectedValueOnce(new DiscoveryHttpError(403, { message: 'Tài khoản AI đang bị tạm khóa.' }));
+    await expect(licensedSubmit(ex, { exercise_id: String(ex._id), request_id: 'speaking-access-denied', audio_data: audio, recording_duration_seconds: 4 })).rejects.toMatchObject({ status: 403 });
+    expect(await service.speakingGradingStatus('learner', 'speaking-access-denied')).toMatchObject({ error_code: 'AI_ACCESS_DENIED' });
+  });
   it('preserves zero, uses general fallback, and enforces concurrent take limits idempotently', async () => {
     const ex = await exercise({ tiered_time_limits: { hard: { preparation_time_seconds: 0, response_time_seconds: 10, show_hints: false, max_record_attempts: 1 } } });
     const started = await session(ex);

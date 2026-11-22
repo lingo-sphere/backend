@@ -1,5 +1,5 @@
 import { practiceMediaPayload } from '@libs/common/src/utils/practice-media.util';
-import { createDictationPractice, readDictationPractice, finishDictationPractice, dictationPracticeAction } from './dictation-session.lifecycle';
+import { createDictationPractice, readDictationPractice, finishDictationPractice, dictationPracticeAction, checkDictationBlank } from './dictation-session.lifecycle';
 /**
  * @file listening-dictation.service.ts
  * =============================================================================
@@ -365,6 +365,10 @@ export class ListeningDictationService {
   /**
    * Submit answer for a segment
    */
+  async checkBlank(userId: string | undefined, attemptId: string, dto: { segment_index: number; blank_index: number; answer: string }) {
+    return checkDictationBlank(attemptId, userId, dto, { source: this.dictationModel, segments: this.segmentModel, attempts: this.attemptModel, checkAnswer: (answer, blank) => this.checkAnswer(answer, blank) });
+  }
+
   async submitSegmentAnswer(
     userId: string | undefined,
     attemptId: string,
@@ -388,7 +392,7 @@ export class ListeningDictationService {
     userId: string | undefined,
     attemptId: string,
     dto: ReplaySegmentDto,
-  ): Promise<{ audio_url: string; remaining: number }> {
+  ): Promise<{ audio_url: string; remaining: number | null; unlimited_replay?: boolean }> {
     return dictationPracticeAction('replay', attemptId, userId, dto, { source: this.dictationModel, segments: this.segmentModel, attempts: this.attemptModel, checkAnswer: (answer, blank) => this.checkAnswer(answer, blank), generateHint: (blank, level, difficulty) => this.generateHint(blank, level, difficulty) });
   }
 
@@ -411,7 +415,7 @@ export class ListeningDictationService {
     attemptId: string,
     dto: SubmitDictationDto,
   ): Promise<DictationResultDto> {
-    return finishDictationPractice(attemptId, userId, dto, { source: this.dictationModel, segments: this.segmentModel, attempts: this.attemptModel, checkAnswer: (answer, blank) => this.checkAnswer(answer, blank), profile: this.profileService, outbox: this.outboxService, logger: this.logger });
+    return finishDictationPractice(attemptId, userId, dto, { source: this.dictationModel, segments: this.segmentModel, attempts: this.attemptModel, checkAnswer: (answer, blank) => this.checkAnswer(answer, blank), profile: this.profileService, mistakes: this.mistakeService, outbox: this.outboxService, logger: this.logger });
   }
 
   // ==========================================================================
@@ -449,9 +453,10 @@ export class ListeningDictationService {
     attempt?: DictationAttemptDocument,
   ): SegmentResponseDto {
     const config = difficultySettings?.[difficulty.toLowerCase()];
-    const hideRatio = config?.hide_ratio || 0.5;
-    const showFirstLetter = config?.show_first_letter || false;
-    const showLength = config?.show_length || false;
+    const hard = difficulty === DictationDifficulty.HARD;
+    const hideRatio = hard ? 1 : config?.hide_ratio ?? 0.5;
+    const showFirstLetter = !hard && (config?.show_first_letter || false);
+    const showLength = !hard && (config?.show_length || false);
 
     // Filter blanks based on difficulty
     const blanksToShow = this.getBlanksForDifficulty(segment.blanks, hideRatio);
@@ -497,7 +502,7 @@ export class ListeningDictationService {
       end_time: segment.end_time,
       duration_seconds: segment.duration_seconds,
       audio_url: segment.audio_segment_url || '',
-      preview_text: previewText,
+      preview_text: hard ? '[____]' : previewText,
       blanks,
       time_limit_seconds: config?.time_per_segment || 60,
       replay_remaining: replayLimit,
@@ -534,7 +539,7 @@ export class ListeningDictationService {
 
     for (const level of ['easy', 'medium', 'hard'] as const) {
       const config = difficultySettings?.[level];
-      const hideRatio = config?.hide_ratio || (level === 'easy' ? 0.2 : level === 'medium' ? 0.5 : 0.9);
+      const hideRatio = level === 'hard' ? 1 : config?.hide_ratio ?? (level === 'easy' ? 0.2 : 0.5);
       const blanksToHide = this.getBlanksForDifficulty(blanks, hideRatio);
 
       let previewText = text;
@@ -551,9 +556,9 @@ export class ListeningDictationService {
 
       preview[level] = {
         blanks_to_hide: blanksToHide,
-        show_first_letter: config?.show_first_letter || false,
-        show_length: config?.show_length || false,
-        preview_text: previewText,
+        show_first_letter: level !== 'hard' && (config?.show_first_letter || false),
+        show_length: level !== 'hard' && (config?.show_length || false),
+        preview_text: level === 'hard' ? '[____]' : previewText,
       };
     }
 
