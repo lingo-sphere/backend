@@ -1,12 +1,12 @@
-import { MediaLibraryDto } from './dto/media-library.dto';
 // Facade Service điều phối các hoạt động lưu trữ media, phát âm, bộ sưu tập và hạn mức dung lượng.
-
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { Request, Response } from 'express';
 import { PresignedUploadDto, UploadMediaDto } from '@apps/media-service/src/dto/upload-media.dto';
 import { CreateAudioPronunciationDto, GenerateTtsDto } from '@apps/media-service/src/dto/audio-pronunciation.dto';
 import { AddFilesToCollectionDto, CreateMediaCollectionDto } from '@apps/media-service/src/dto/media-collection.dto';
+import { MediaLibraryDto } from '@apps/media-service/src/dto/media-library.dto';
+import type { SpeakingTtsDto } from '@apps/media-service/src/dto/speaking-tts.dto';
 import { MediaStorageService } from '@apps/media-service/src/services/media-storage.service';
 import { MediaQuotaService } from '@apps/media-service/src/services/media-quota.service';
 import { MediaPronunciationService } from '@apps/media-service/src/services/media-pronunciation.service';
@@ -110,14 +110,11 @@ export class MediaServiceService implements OnApplicationBootstrap {
     return this.mediaQuotaService.getUserQuota(userId);
   }
 
-  /**
-   * Generate TTS audio for practice listening exercises
-   */
   async generatePracticeAudio(text: string, category: 'listening' | 'speaking' = 'listening') {
     return this.practiceAudioService.generateAndUploadAudio(text, category);
   }
 
-  async generateSpeakingDialogueAudio(dto: import('./dto/speaking-tts.dto').SpeakingTtsDto) {
+  async generateSpeakingDialogueAudio(dto: SpeakingTtsDto) {
     return this.practiceAudioService.generateSpeakingDialogue(dto);
   }
 }

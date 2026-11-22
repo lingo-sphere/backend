@@ -35,6 +35,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
+import type { SpeakingGrammarSource } from '@libs/common/src/utils/speaking-grammar.util';
 import { PracticeMode, SessionStatus } from '../../common/enums';
 
 export type PracticeSessionDocument = PracticeSession & Document;
@@ -153,8 +154,7 @@ export class PracticeSession {
   };
 
   @Prop({ type: Object, default: null })
-  // Backward compatible source envelope; source_kind identifies Writing or Speaking.
-  speaking_grammar_source?: import('@libs/common/src/utils/speaking-grammar.util').SpeakingGrammarSource;
+  speaking_grammar_source?: SpeakingGrammarSource;
 
   // ==========================================================================
   // EN: Soft delete / VI: Xóa mềm
