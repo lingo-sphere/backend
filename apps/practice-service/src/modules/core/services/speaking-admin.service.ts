@@ -11,6 +11,11 @@ import { ContextService } from '../../taxonomy/services/context.service';
 import { SaveSpeakingAdminDto, SPEAKING_ADMIN_TYPES } from '../dto/speaking-admin.dto';
 
 type Row = Record<string, any>;
+/** Request-scoped only; never reuse across users or subsequent requests. */
+export type SpeakingTargetLookupContext = {
+  defaultPhonetics?: Promise<Row[]>;
+  knownPhonetics?: Map<string, Promise<unknown>>;
+};
 @Injectable()
 export class SpeakingAdminService {
   constructor(@InjectModel(SpeakingExercise.name) private readonly model: SpeakingExerciseModel, private readonly contexts: ContextService, private readonly discovery: DiscoveryClientService) {}
@@ -25,7 +30,7 @@ export class SpeakingAdminService {
     if (!row || row.isDeleted || row.is_active === false || row.a === false || !row.word) return null;
     return row;
   }
-  async targetOptions(kind: string, input: SpeakingTargetQueryDto) {
+  async targetOptions(kind: string, input: SpeakingTargetQueryDto, context?: SpeakingTargetLookupContext) {
     const collection = this.targetCollection(kind), dto = validatedInput(SpeakingTargetQueryDto, input);
     const ids = [...new Set((dto.ids || '').split(',').filter(Boolean))];
     if (ids.length > 100) throw new BadRequestException('Tối đa 100 mục tiêu');
@@ -39,11 +44,25 @@ export class SpeakingAdminService {
     }
     const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const active = { isDeleted: { $ne: true }, status: 'ACTIVE' };
-    const matches = await collection.find({ ...active, ...(search ? { $or: ['code', 'name_en', 'name_vi'].map(field => ({ [field]: { $regex: escaped, $options: 'i' } })) } : {}) }, { projection: { name_en: 1, name_vi: 1, code: 1, ipa_symbol: 1 } }).sort({ name_en: 1, _id: 1 }).limit(30).toArray();
+    const readMatches = () => collection.find({ ...active, ...(search ? { $or: ['code', 'name_en', 'name_vi'].map(field => ({ [field]: { $regex: escaped, $options: 'i' } })) } : {}) }, { projection: { name_en: 1, name_vi: 1, code: 1, ipa_symbol: 1 } }).sort({ name_en: 1, _id: 1 }).limit(30).toArray();
+    // This context is created by the list request and is never shared between requests.
+    const matches = context && kind === 'phonetics' && !search
+      ? await (context.defaultPhonetics ??= readMatches())
+      : await readMatches();
     const validHexIds = ids.filter(id => /^[a-f\d]{24}$/i.test(id)).map(id => this.id(id));
     const selected = ids.length ? await collection.find({ ...active, $or: [{ _id: { $in: validHexIds } }, { ipa_symbol: { $in: ids } }, { code: { $in: ids } }] }, { projection: { name_en: 1, name_vi: 1, code: 1, ipa_symbol: 1 } }).toArray() : [];
     for (const id of ids.filter(value => !/^[a-f\d]{24}$/i.test(value))) {
-      if (!selected.some(row => row.code === id || row.ipa_symbol === id) && !await this.model.exists({ [kind === 'grammar' ? 'target_grammar_knowledge_ids' : 'target_phonetics_knowledge_ids']: id })) throw new BadRequestException('Mục tiêu không hợp lệ');
+      if (selected.some(row => row.code === id || row.ipa_symbol === id)) continue;
+      const field = kind === 'grammar' ? 'target_grammar_knowledge_ids' : 'target_phonetics_knowledge_ids';
+      let exists: unknown;
+      if (context && kind === 'phonetics') {
+        context.knownPhonetics ??= new Map();
+        if (!context.knownPhonetics.has(id)) context.knownPhonetics.set(id, this.model.exists({ [field]: id }).exec());
+        exists = await context.knownPhonetics.get(id);
+      } else {
+        exists = await this.model.exists({ [field]: id });
+      }
+      if (!exists) throw new BadRequestException('Mục tiêu không hợp lệ');
     }
     const options = new Map<string, any>();
     for (const row of [...matches, ...selected]) {

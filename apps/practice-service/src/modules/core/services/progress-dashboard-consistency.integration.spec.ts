@@ -28,4 +28,20 @@ describe('progress dashboard consistency', () => {
     expect(result.recent_history.filter((x: any) => x.skill === 'listening')).toHaveLength(2);
     expect(result.recent_history.some((x: any) => x.review_url.includes('result_kind=dictation'))).toBe(true);
   });
+  it('preserves reading dashboard metrics while loading only required fields', async () => {
+    const generic = (name: string, collection: string) => db.model(name, new Schema({}, { strict: false, collection }));
+    const profile = generic('ReadingDashboardProfileTest', 'user_practice_profiles');
+    const attempts = generic('ReadingDashboardAttemptTest', 'practice_attempts');
+    const items = generic('ReadingDashboardItemTest', 'practice_items');
+    const readings = generic('ReadingDashboardReadingTest', 'reading_attempts');
+    const now = new Date();
+    const passage = await db.db.collection('reading_passages').insertOne({ reading_type: 'PART_7', word_count: 200, unused_content: 'large text' });
+    await profile.collection.insertOne({ user_id: 'reading-learner', skills: {} });
+    await readings.collection.insertOne({ user_id: 'reading-learner', status: 'COMPLETED', isDeleted: false, passage_id: String(passage.insertedId), completed_at: now, created_at: now, time_spent_seconds: 120, total_questions: 2, correct_count: 1, answers: [{ is_correct: true }, { is_correct: false }], skill_scores: { main_idea: { correct: 1, total: 2 } } });
+    const daily: any = { getUserDailyStats: jest.fn().mockResolvedValue([]), dailyModel: { updateOne: jest.fn() } };
+    const service = new UserPracticeProfileService(profile as any, attempts as any, items as any, readings as any, daily, { getTopWeaknesses: jest.fn().mockResolvedValue([]) } as any, {} as any, {} as any);
+    const result: any = await service.getDashboard('reading-learner', '7d');
+    expect(result.growth_analytics.advanced_insights.behavioral_metrics.reading).toMatchObject({ avg_reading_speed_wpm: 100, total_passages_completed: 1, total_questions_attempted: 2 });
+  });
+
 });

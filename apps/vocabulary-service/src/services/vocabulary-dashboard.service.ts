@@ -201,9 +201,14 @@ export class VocabularyDashboardService {
       );
       dailyMap[key] = { reviews: 0, tested: 0, correct: 0 };
     }
+    const days = period === '7d' ? 7 : period === '90d' ? 90 : 30;
+    const periodStart = period === 'all' ? null : new Date(Date.now() - (days - 1) * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+    const periodEnd = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+    const activityStart = periodStart === null ? null :
+      (periodStart < Object.keys(dailyMap)[0] ? periodStart : Object.keys(dailyMap)[0]);
     const dailyRows = await this.progressModel.db
       .collection('vocabulary_daily_stats')
-      .find({ user_id: userId, date: { $gte: Object.keys(dailyMap)[0] } })
+      .find({ user_id: userId, date: { ...(activityStart ? { $gte: activityStart } : {}), $lte: periodEnd } })
       .toArray();
     let totalCards30d = 0,
       totalCorrect30d = 0;
@@ -226,11 +231,9 @@ export class VocabularyDashboardService {
         : null,
     }));
 
-    const days = period === '7d' ? 7 : period === '90d' ? 90 : 30;
-    const periodStart = period === 'all' ? null : new Date(Date.now() - (days - 1) * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
-    const periodEnd = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
-    const periodRows = await this.progressModel.db.collection('vocabulary_daily_stats')
-      .find({ user_id: userId, date: { ...(periodStart ? { $gte: periodStart } : {}), $lte: periodEnd } }).sort({ date: 1 }).toArray();
+    const periodRows = dailyRows
+      .filter((row) => (!periodStart || row.date >= periodStart) && row.date <= periodEnd)
+      .sort((a, b) => a.date.localeCompare(b.date));
     const periodMap = new Map<string, { reviews: number; tested: number; correct: number }>();
     if (period !== 'all') for (let d = days - 1; d >= 0; d--) {
       const key = new Date(Date.now() - d * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });

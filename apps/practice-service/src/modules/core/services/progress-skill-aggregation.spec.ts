@@ -27,4 +27,22 @@ describe('progress skill aggregation', () => {
     const stats = await service.getSkillStats('learner', 'writing', 'all');
     expect(stats).toMatchObject({ total_attempts: 3, graded_attempts: 2, accuracy: 40 });
   });
+  it('reuses the same attempts to calculate histories for multiple dimensions', async () => {
+    const attempts = Array.from({ length: 10 }, (_, index) => ({
+      status: 'COMPLETED',
+      created_at: new Date(index < 5 ? '2026-11-01' : '2026-11-02'),
+      answers: [
+        { exercise_type: 'detail', is_correct: index >= 5 },
+        { exercise_type: 'inference', is_correct: index < 5 },
+      ],
+    }));
+    const model: any = { find: jest.fn().mockReturnValue({ sort: () => ({ lean: async () => attempts }) }) };
+    const service = new PracticeAnalyticsService(model, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+    const result = await service.analyzeWeaknesses('learner', 'reading', 'all');
+    expect(model.find).toHaveBeenCalledTimes(1);
+    expect(result).toHaveLength(2);
+    expect(result.find((item) => item.dimension_id === 'detail')).toMatchObject({ questions: 10, accuracy: 50, trend: 'IMPROVING' });
+    expect(result.find((item) => item.dimension_id === 'inference')).toMatchObject({ questions: 10, accuracy: 50, trend: 'DECLINING' });
+  });
+
 });

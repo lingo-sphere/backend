@@ -230,6 +230,7 @@ export function sanitizeAndTranslateTopic(
 @Injectable()
 export class UserPracticeProfileService {
   private readonly logger = new Logger(UserPracticeProfileService.name);
+  private lastDashboardTimingLogAt = 0;
 
   constructor(
     @InjectModel(UserPracticeProfile.name)
@@ -1039,34 +1040,28 @@ export class UserPracticeProfileService {
    * Lấy dashboard data cho user kèm phân tích tăng trưởng toàn diện (growth_analytics & advanced insights)
    */
   async getDashboard(userId: string, period = '7d') {
-    const profile = await this.profileModel.findOne({ user_id: userId }).lean();
+    const dashboardStarted = Date.now();
+    // Pair independent reads to reduce serial latency without launching all
+    // five operations simultaneously against the small connection pool.
+    const [profile, todayStats] = await Promise.all([
+      this.profileModel.findOne({ user_id: userId }).lean(),
+      this.dailyService.getUserDailyStats(userId, 1),
+    ]);
+    const [topWeaknesses, recentAttempts] = await Promise.all([
+      this.weaknessService.getTopWeaknesses(userId, 10),
+      this.attemptModel.find({ user_id: userId }).sort({ created_at: -1 }).limit(20).lean(),
+    ]);
+    const recentReadingAttempts = await this.readingAttemptModel.find({ user_id: userId, status: 'COMPLETED' }).sort({ completed_at: -1 }).limit(10).lean();
+    const initialReadsMs = Date.now() - dashboardStarted;
 
     // Get today's stats from daily collection
-    const todayStats = await this.dailyService.getUserDailyStats(userId, 1);
     const todayBySkill: Record<string, any> = {};
     for (const stat of todayStats) {
       todayBySkill[stat.skill] = stat;
     }
 
-    // Get top weaknesses
-    const topWeaknesses = await this.weaknessService.getTopWeaknesses(userId, 10);
-
     // 1. Compute rolling performance (last 20 attempts)
     const db = this.attemptModel.db;
-
-    // Query practice_attempts (Grammar, Listening, Vocabulary)
-    const recentAttempts = await this.attemptModel
-      .find({ user_id: userId })
-      .sort({ created_at: -1 })
-      .limit(20)
-      .lean();
-
-    // Query reading_attempts (Reading - separate collection)
-    const recentReadingAttempts = await this.readingAttemptModel
-      .find({ user_id: userId, status: 'COMPLETED' })
-      .sort({ completed_at: -1 })
-      .limit(10) // Reading attempts = passage attempts, expand to individual questions
-      .lean();
 
     // Expand reading attempts to individual question attempts for sparkline
     const expandedReadingQuestions: Array<{
@@ -1923,7 +1918,8 @@ export class UserPracticeProfileService {
       }
 
       const readingAttemptsForMetrics = await db.collection('reading_attempts')
-        .find({ user_id: userId, status: 'COMPLETED', isDeleted: { $ne: true }, ...(period === 'all' ? {} : { completed_at: { $gte: subDays(new Date(), windowDays), $lte: new Date() } }) })
+        .find({ user_id: userId, status: 'COMPLETED', isDeleted: { $ne: true }, ...(period === 'all' ? {} : { completed_at: { $gte: subDays(new Date(), windowDays), $lte: new Date() } }) },
+          { projection: { time_spent_seconds: 1, total_questions: 1, answers: 1, passage_id: 1 } })
         .toArray();
 
       if (readingAttemptsForMetrics.length > 0) {
@@ -1938,7 +1934,7 @@ export class UserPracticeProfileService {
         const passageIds = readingAttemptsForMetrics.map((r: any) => r.passage_id).filter(Boolean);
         if (passageIds.length > 0) {
           const passages = await db.collection('reading_passages')
-            .find({ _id: { $in: passageIds.map((id: any) => typeof id === 'string' ? new mongoose.Types.ObjectId(id) : id) } })
+            .find({ _id: { $in: passageIds.map((id: any) => typeof id === 'string' ? new mongoose.Types.ObjectId(id) : id) } }, { projection: { word_count: 1 } })
             .toArray();
           const wordCountMap = new Map(passages.map((p: any) => [p._id.toString(), p.word_count || 0]));
           for (const r of readingAttemptsForMetrics) {
@@ -2022,7 +2018,8 @@ export class UserPracticeProfileService {
     try {
       const db = this.attemptModel.db;
       readingAttemptsForRadar = await db.collection('reading_attempts')
-        .find({ user_id: userId, status: 'COMPLETED' })
+        .find({ user_id: userId, status: 'COMPLETED' },
+          { projection: { skill_scores: 1, correct_count: 1, total_questions: 1, answers: 1, passage_id: 1 } })
         .toArray();
 
       for (const r of readingAttemptsForRadar) {
@@ -2075,7 +2072,7 @@ export class UserPracticeProfileService {
         const db = this.attemptModel.db;
         const passageIds = readingAttemptsForRadar.map((r: any) => r.passage_id).filter(Boolean);
         const passages = await db.collection('reading_passages')
-          .find({ _id: { $in: passageIds.map((id: any) => typeof id === 'string' ? new mongoose.Types.ObjectId(id) : id) } })
+          .find({ _id: { $in: passageIds.map((id: any) => typeof id === 'string' ? new mongoose.Types.ObjectId(id) : id) } }, { projection: { reading_type: 1 } })
           .toArray();
         const pTypeMap = new Map(passages.map((p: any) => [p._id.toString(), p.reading_type || 'PART_6']));
 
@@ -2416,11 +2413,20 @@ export class UserPracticeProfileService {
     }
 
     // 7. Chẩn đoán AI cho Top 5 lỗi cốt lõi & kế hoạch hành động
+    const diagnosticStarted = Date.now();
     const { enrichedWeaknesses, aiDailySummary } = await this.generateDiagnosticInsights(
       userId,
       topWeaknesses,
       confidenceBreakdown.blind_spots_count,
     );
+
+    const finishedAt = Date.now();
+    if (finishedAt - dashboardStarted >= 2000 && finishedAt - this.lastDashboardTimingLogAt >= 10000) {
+      this.lastDashboardTimingLogAt = finishedAt;
+      this.logger.warn(JSON.stringify({ event: 'dashboard_slow_phases', initial_reads_ms: initialReadsMs,
+        other_work_ms: diagnosticStarted - dashboardStarted - initialReadsMs,
+        diagnostic_ms: finishedAt - diagnosticStarted, total_ms: finishedAt - dashboardStarted, sampled: true }));
+    }
 
     return {
       skills: enrichedSkills,
