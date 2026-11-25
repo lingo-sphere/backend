@@ -367,6 +367,18 @@ export class AuthServiceService {
     return this.tokenService.refreshToken(dto, ipAddress);
   }
 
+  async deleteAccount(userId: string) {
+    const account = await this.authAccountModel.findOne({ user_id: userId });
+    if (!account) {
+      throw new NotFoundException('Tài khoản không tồn tại');
+    }
+    account.status = AccountStatus.BLOCKED;
+    await account.save();
+    await this.tokenService.revokeAccountTokens(account._id.toString()).catch(() => null);
+    await this.redisService.del(`user:premium:${userId}`).catch(() => null);
+    return { success: true, message: 'Tài khoản của bạn đã được xóa thành công' };
+  }
+
   async logout(dto: RefreshTokenDto, ipAddress?: string, userAgent?: string) {
     return this.tokenService.logout(dto, ipAddress, userAgent);
   }

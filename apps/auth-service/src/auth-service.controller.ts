@@ -15,7 +15,7 @@ import { SocialLoginDto } from '@apps/auth-service/src/dto/social-login.dto';
 import { CreatePermissionDto, UpdatePermissionDto } from '@apps/auth-service/src/dto/permission.dto';
 import { CreateRoleDto, UpdateRoleDto } from '@apps/auth-service/src/dto/role.dto';
 import { LocalAuthGuard, Public, User, IUser } from '@libs/common/src';
-import { Body, Controller, Get, Headers, Ip, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Ip, Param, Post, Query, UseGuards } from '@nestjs/common';
 
 @Controller('auth')
 export class AuthServiceController {
@@ -104,6 +104,11 @@ export class AuthServiceController {
     @Headers('user-agent') userAgent: string,
   ) {
     return this.authServiceService.resetPassword(dto, ip, userAgent);
+  }
+
+  @Delete('account/:userId')
+  async deleteAccount(@Param('userId') userId: string) {
+    return this.authServiceService.deleteAccount(userId);
   }
 
   @Public()
