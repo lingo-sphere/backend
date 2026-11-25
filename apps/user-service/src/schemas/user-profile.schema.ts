@@ -99,6 +99,9 @@ export class UserProfile {
   @Prop({ required: false })
   subscription_plan?: string;
 
+  @Prop({ default: 0 })
+  streak_count?: number;
+
   @Prop({ required: false })
   created_at?: Date;
 
