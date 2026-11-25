@@ -465,6 +465,12 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
 
     await assertLease?.();
     finalTranscript = aiOutput.transcript;
+    if (!finalTranscript && audioBuffer && audioBuffer.length > 300) {
+      const whisperFallback = await this.transcribeAudioWithWhisper(audioBuffer);
+      if (whisperFallback.transcript) {
+        finalTranscript = whisperFallback.transcript;
+      }
+    }
     wordCount = finalTranscript.trim() ? finalTranscript.trim().split(/\s+/).length : 0;
     calculatedWpm = duration > 0 ? Math.round(wordCount / duration * 60) : 0;
     const crit = aiOutput.criteria_scores;

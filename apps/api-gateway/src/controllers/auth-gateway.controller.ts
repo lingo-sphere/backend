@@ -1,6 +1,6 @@
 // Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ auth-gateway.
 
-import { Body, Controller, ForbiddenException, Get, Headers, MessageEvent, Param, Post, Req, Res, Sse, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Headers, MessageEvent, Param, Post, Req, Res, Sse, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Request, Response } from 'express';
 import { IncomingHttpHeaders } from 'http';
@@ -242,6 +242,12 @@ export class AuthGatewayController {
   @Post('admin/users/:userId/update')
   async updateAdminUser(@Param('userId') userId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('auth', 'POST', `/auth/admin/users/${userId}/update`, body, headers);
+  }
+
+  @ResponseMessage('Xóa tài khoản thành công')
+  @Delete('account')
+  async deleteMyAccount(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('auth', 'DELETE', `/auth/account/${user.user_id}`, undefined, headers);
   }
 
   @Public()

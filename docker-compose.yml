@@ -13,11 +13,14 @@ services:
       - "8080:8080"
 
   whisper:
+    image: tannghi12/lingo-whisper:latest
     build:
       context: .
       dockerfile: Dockerfile.whisper
     container_name: lingo_whisper
     restart: always
+    ports:
+      - "127.0.0.1:8081:8080"
     expose:
       - "8080"
     volumes:
