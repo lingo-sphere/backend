@@ -10,7 +10,8 @@ import { dialogueAudioInput, dialogueTranscriptionPrompt, dialogueAssessmentProm
 import { writingPrompts, validatedWritingResult, WritingTask, WRITING_GRADING_VERSION, WRITING_PROMPT_VERSION } from '@libs/common/src/utils/writing-grading.util';
 // Dịch vụ AI chấm điểm bài làm, giải thích câu sai và sinh đề luyện tập theo chủ điểm.
 
-import { Injectable, Optional, ConflictException, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Optional, ConflictException, ServiceUnavailableException, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { AzureSpeakingGraderService } from './azure-speaking-grader.service';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -30,6 +31,7 @@ import { isDeepStrictEqual } from 'util';
 
 @Injectable()
 export class AiEvaluationService {
+  private readonly logger = new Logger(AiEvaluationService.name);
   private writingRequestIndex?: Promise<string>;
   constructor(
     @InjectModel(AiEvaluationResult.name) private readonly evaluationModel: Model<AiEvaluationResultDocument>,
@@ -39,6 +41,7 @@ export class AiEvaluationService {
     private readonly aiCacheService: AiCacheService,
     @Optional() private readonly azureGrader?: AzureSpeakingGraderService,
     @InjectModel(AiWritingRequest.name) private readonly writingRequests?: AiWritingRequestModel,
+    @Optional() private readonly configService?: ConfigService,
   ) { }
 
   private auditContext(dto: EvaluateSubmissionDto) {
@@ -225,6 +228,41 @@ ${task_prompt}
       return data.substring(commaIdx + 1).trim();
     }
     return data.trim();
+  }
+
+  private async transcribeWithWhisper(audioBase64?: string): Promise<string> {
+    if (!audioBase64) return '';
+    const rawUrl = this.configService?.get<string>('WHISPER_URL') || process.env.WHISPER_URL;
+    if (!rawUrl) return '';
+    const endpoint = rawUrl.endsWith('/inference') ? rawUrl : `${rawUrl.replace(/\/+$/, '')}/inference`;
+
+    try {
+      const cleanB64 = this.cleanBase64(audioBase64);
+      const audioBuffer = Buffer.from(cleanB64, 'base64');
+      if (audioBuffer.length < 300) return '';
+
+      const formData = new FormData();
+      const audioBlob = new Blob([new Uint8Array(audioBuffer)], { type: 'audio/wav' });
+      formData.append('file', audioBlob, 'speaking_input.wav');
+      formData.append('temperature', '0.0');
+      formData.append('response_format', 'json');
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        body: formData,
+        signal: AbortSignal.timeout(15000),
+      });
+
+      if (res.ok) {
+        const json: any = await res.json();
+        if (json?.text) {
+          return String(json.text).trim();
+        }
+      }
+    } catch (err) {
+      this.logger.warn(`Whisper fallback transcription failed: ${err}`);
+    }
+    return '';
   }
 
   private async evaluateDialogueCompletion(input: Record<string, any>): Promise<AiCompletionResult> {
@@ -431,15 +469,40 @@ CẤU TRÚC JSON BẮT BUỘC:
     let completion: any = null;
 
     try {
-    if (this.azureGrader?.enabled()) {
-      completion = await this.azureGrader.grade(input_data, { user_id: userId, request_id: source_id, exercise_id: dto.exercise_id || source_id, exercise_title: dto.exercise_title, learner_quota_log_id: quota.accessLogId });
-    } else if (exercise_type === 'SHORT_DIALOGUE' && hasDialogueAudio) {
-      completion = await this.evaluateDialogueCompletion(input_data);
-    } else if (hasSingleAudio) {
-      const b64 = this.cleanBase64(audio_data);
-      const parts: GeminiPart[] = [
-        {
-          text: `ĐỀ BÀI BÀI TẬP NÓI:
+      if (this.azureGrader?.enabled()) {
+        try {
+          completion = await this.azureGrader.grade(input_data, {
+            user_id: userId,
+            request_id: source_id,
+            exercise_id: dto.exercise_id || source_id,
+            exercise_title: dto.exercise_title,
+            learner_quota_log_id: quota.accessLogId,
+          });
+        } catch (azureErr) {
+          this.logger.warn(`Azure speaking grader failed, falling back to AI multimodal and Whisper: ${azureErr}`);
+          completion = null;
+        }
+      }
+
+      if (!completion || !completion.success) {
+        let effectiveTranscription = audio_transcription;
+        if (!effectiveTranscription && hasSingleAudio) {
+          effectiveTranscription = await this.transcribeWithWhisper(audio_data);
+          if (effectiveTranscription) {
+            input_data.audio_transcription = effectiveTranscription;
+            if (!input_data.student_submission || input_data.student_submission === '[Bản ghi âm không có lời]') {
+              input_data.student_submission = effectiveTranscription;
+            }
+          }
+        }
+
+        if (exercise_type === 'SHORT_DIALOGUE' && hasDialogueAudio) {
+          completion = await this.evaluateDialogueCompletion(input_data);
+        } else if (hasSingleAudio) {
+          const b64 = this.cleanBase64(audio_data);
+          const parts: GeminiPart[] = [
+            {
+              text: `ĐỀ BÀI BÀI TẬP NÓI:
 - Dạng bài: ${exercise_type}
 - Tiêu đề / Yêu cầu: ${task_prompt}
 - Trình độ CEFR: ${cefr_level} | Mức độ: ${difficulty_level}
@@ -448,36 +511,36 @@ CẤU TRÚC JSON BẮT BUỘC:
 - Cấu trúc mong đợi: ${expected_structure.join(', ') || 'None'}
 - Từ khóa mục tiêu: ${target_keywords.join(', ') || 'None'}
 - Thời gian ghi âm thực tế: ${duration_seconds} giây
-${audio_transcription ? `- Whisper STT sơ bộ: "${audio_transcription}"` : ''}
+${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"` : ''}
 
 Đoạn âm thanh thu âm thực tế của học viên dưới đây:`
-        },
-        {
-          inlineData: {
-            mimeType: (audio_mime_type || 'audio/webm').split(';')[0],
-            data: b64,
-          }
-        },
-        {
-          text: `Hãy nghe kỹ đoạn âm thanh trên, đối chiếu với đề bài và trả về kết quả phân tích theo đúng cấu trúc JSON.`
+            },
+            {
+              inlineData: {
+                mimeType: (audio_mime_type || 'audio/webm').split(';')[0],
+                data: b64,
+              }
+            },
+            {
+              text: `Hãy nghe kỹ đoạn âm thanh trên, đối chiếu với đề bài và trả về kết quả phân tích theo đúng cấu trúc JSON.`
+            }
+          ];
+
+          if (task_image?.data && /^image\/(jpeg|png|webp)$/.test(task_image.mime_type)) parts.push({ inlineData: { mimeType: task_image.mime_type, data: task_image.data } });
+
+          completion = await this.aiEngineService.generateMultimodalCompletion(parts, systemPrompt + (input_data.task_policy_version === 'speaking-task-gate-v1' ? '\nBắt buộc trả goal_accomplished YES/PARTIAL/NO và missing_content[]. YES: task_achievement>=80 và không thiếu ý; PARTIAL: >0 và <80, thiếu ý cụ thể; NO: 0–29, không thực hiện mục tiêu chính/lạc đề. Nếu không rõ audio thì audio_evaluated=false, không bịa mục tiêu. Giữ điểm phát âm riêng; server áp điều kiện đáp ứng nhiệm vụ. Với bài đọc/nhại, task_achievement biểu diễn phần văn bản thực sự thực hiện; không suy hoàn thành từ phát âm tốt của vài từ ngoài đề. TOEIC hoàn toàn không liên quan nhiệm vụ có raw_score=0.' : ''), {
+            temperature: 0.2,
+            max_tokens: 3000,
+          });
         }
-      ];
-
-      if (task_image?.data && /^image\/(jpeg|png|webp)$/.test(task_image.mime_type)) parts.push({ inlineData: { mimeType: task_image.mime_type, data: task_image.data } });
-
-      completion = await this.aiEngineService.generateMultimodalCompletion(parts, systemPrompt + (input_data.task_policy_version === 'speaking-task-gate-v1' ? '\nBắt buộc trả goal_accomplished YES/PARTIAL/NO và missing_content[]. YES: task_achievement>=80 và không thiếu ý; PARTIAL: >0 và <80, thiếu ý cụ thể; NO: 0–29, không thực hiện mục tiêu chính/lạc đề. Nếu không rõ audio thì audio_evaluated=false, không bịa mục tiêu. Giữ điểm phát âm riêng; server áp điều kiện đáp ứng nhiệm vụ. Với bài đọc/nhại, task_achievement biểu diễn phần văn bản thực sự thực hiện; không suy hoàn thành từ phát âm tốt của vài từ ngoài đề. TOEIC hoàn toàn không liên quan nhiệm vụ có raw_score=0.' : ''), {
-        temperature: 0.2,
-        max_tokens: 3000,
-      });
-    }
+      }
     } catch (error) {
       completion = { success: false, model: this.azureGrader?.enabled() ? 'azure-speaking-v1' : 'unavailable', tokens_used: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, processing_time_ms: 0, text: '', error: /^[A-Z0-9_]{1,80}$/.test(error?.message || '') ? error.message : 'SPEAKING_PROVIDER_UNAVAILABLE' };
     }
 
-    // Acoustic failures must never fall back to transcript-only grades.
     let outputData: ReturnType<typeof validatedSpeakingResult> | null = null;
     if (completion?.success && completion.json) {
-      try { outputData = validatedSpeakingResult(completion.json, exercise_type, profile.standard, input_data); } catch { /* Invalid output is not a grade. */ }
+      try { outputData = validatedSpeakingResult(completion.json, exercise_type, profile.standard, input_data); } catch { }
     }
     completion = completion || { success: false, model: 'unavailable', tokens_used: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, processing_time_ms: 0, text: '' };
 
