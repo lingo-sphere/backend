@@ -12,31 +12,10 @@ import { UpdateAttemptScoreDto } from '@apps/exam-service/src/dto/attempt/update
 import { CreateToeicPartDto } from '@apps/exam-service/src/dto/part/create-toeic-part.dto';
 import { CreateToeicPassageDto } from '@apps/exam-service/src/dto/passage/create-toeic-passage.dto';
 import { CreateToeicQuestionDto } from '@apps/exam-service/src/dto/question/create-toeic-question.dto';
-import { AiExtractKeysDto, AiImportExamDto, LocalBatchImportDto } from '@apps/exam-service/src/dto/exam/ai-import-exam.dto';
 
 @Controller('exams')
 export class ExamServiceController {
   constructor(private readonly examServiceService: ExamServiceService) {}
-
-  @Post('ai-import')
-  async aiImportExam(@Body() dto: AiImportExamDto, @Headers('x-user-id') userId?: string) {
-    return this.examServiceService.aiImportExam(dto, userId);
-  }
-
-  @Post('ai-import/preview')
-  async aiPreviewExam(@Body() dto: AiImportExamDto) {
-    return this.examServiceService.aiPreviewExam(dto);
-  }
-
-  @Post('ai-import/extract-keys')
-  async aiExtractKeys(@Body() dto: AiExtractKeysDto) {
-    return this.examServiceService.aiExtractKeys(dto);
-  }
-
-  @Post('ai-import/local-batch')
-  async aiLocalBatchImport(@Body() dto: LocalBatchImportDto) {
-    return this.examServiceService.aiLocalBatchImport(dto);
-  }
 
   @Post()
   async createExam(@Body() dto: CreateToeicExamDto) {

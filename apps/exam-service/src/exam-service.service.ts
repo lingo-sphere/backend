@@ -11,13 +11,11 @@ import { UpdateAttemptScoreDto } from '@apps/exam-service/src/dto/attempt/update
 import { CreateToeicPartDto } from '@apps/exam-service/src/dto/part/create-toeic-part.dto';
 import { CreateToeicPassageDto } from '@apps/exam-service/src/dto/passage/create-toeic-passage.dto';
 import { CreateToeicQuestionDto } from '@apps/exam-service/src/dto/question/create-toeic-question.dto';
-import { AiExtractKeysDto, AiImportExamDto, LocalBatchImportDto } from '@apps/exam-service/src/dto/exam/ai-import-exam.dto';
 import { ExamService } from '@apps/exam-service/src/services/exam.service';
 import { ExamContentService } from '@apps/exam-service/src/services/exam-content.service';
 import { ExamAttemptService } from '@apps/exam-service/src/services/exam-attempt.service';
 import { ExamProfileService } from '@apps/exam-service/src/services/exam-profile.service';
 import { ExamAnalyticsService } from '@apps/exam-service/src/services/exam-analytics.service';
-import { ToeicAiImporterService } from '@apps/exam-service/src/services/toeic-ai-importer.service';
 
 @Injectable()
 export class ExamServiceService {
@@ -27,24 +25,7 @@ export class ExamServiceService {
     private readonly examAttemptService: ExamAttemptService,
     private readonly examProfileService: ExamProfileService,
     private readonly examAnalyticsService: ExamAnalyticsService,
-    private readonly toeicAiImporterService: ToeicAiImporterService,
   ) {}
-
-  async aiImportExam(dto: AiImportExamDto, userId?: string) {
-    return this.toeicAiImporterService.importFromUploadedPayload(dto, userId);
-  }
-
-  async aiPreviewExam(dto: AiImportExamDto) {
-    return this.toeicAiImporterService.previewFromUploadedPayload(dto);
-  }
-
-  async aiExtractKeys(dto: AiExtractKeysDto) {
-    return this.toeicAiImporterService.extractAnswerKeys(dto.key_lc_base64, dto.key_rc_base64);
-  }
-
-  async aiLocalBatchImport(dto: LocalBatchImportDto) {
-    return this.toeicAiImporterService.importLocalExamFolder(dto);
-  }
 
   async createExam(dto: CreateToeicExamDto) {
     return this.examService.createExam(dto);
