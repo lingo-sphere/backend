@@ -13,7 +13,7 @@ services:
       - "8080:8080"
 
   whisper:
-    image: lingo_whisper:latest
+    image: tannghi12/lingo-whisper:latest
     build:
       context: .
       dockerfile: Dockerfile.whisper
