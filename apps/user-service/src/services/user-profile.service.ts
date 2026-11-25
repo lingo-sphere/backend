@@ -214,10 +214,16 @@ export class UserProfileService {
 
     const profileObj = profile.toObject();
     const createdAt = profileObj.created_at || (profile._id instanceof Types.ObjectId ? profile._id.getTimestamp() : new Date());
+    const streakCount = gamification ? gamification.current_streak : (profileObj.streak_count || 0);
+
+    if (profile && gamification && profileObj.streak_count !== gamification.current_streak) {
+      this.userProfileModel.updateOne({ user_id: userId }, { $set: { streak_count: gamification.current_streak } }).catch(() => {});
+    }
 
     return {
       profile: {
         ...profileObj,
+        streak_count: streakCount,
         created_at: createdAt,
         is_premium: isPremium,
         subscription_expires_at: expiresAt,
