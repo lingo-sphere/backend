@@ -174,7 +174,9 @@ export class ApiGatewayService {
           axiosError.code === 'ECONNRESET' ||
           (typeof axiosError.message === 'string' && axiosError.message.includes('ECONNREFUSED'));
 
-        if (isConnectionError && attempt < maxRetries) {
+        // A disconnected write may already have been committed upstream.
+        // Only repeat safe reads automatically.
+        if (method === 'GET' && isConnectionError && attempt < maxRetries) {
           const delayMs = isDev ? Math.min(1000 + (attempt - 1) * 200, 2000) : attempt * 800;
           this.logger.warn(
             `[Trace: ${correlationId}] [${serviceName}-service] chưa sẵn sàng (${axiosError.code || axiosError.message}). Đang thử lại lần ${attempt}/${maxRetries} sau ${delayMs}ms...`,

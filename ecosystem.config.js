@@ -47,6 +47,8 @@ module.exports = {
       script: 'dist/apps/practice-service/apps/practice-service/src/main.js',
       instances: 1,
       autorestart: true,
+      wait_ready: true,
+      listen_timeout: 60000,
       max_memory_restart: '512M',
       env: {
         NODE_ENV: 'production',
@@ -57,6 +59,8 @@ module.exports = {
       script: 'dist/apps/exam-service/apps/exam-service/src/main.js',
       instances: 1,
       autorestart: true,
+      wait_ready: true,
+      listen_timeout: 60000,
       max_memory_restart: '512M',
       env: {
         NODE_ENV: 'production',

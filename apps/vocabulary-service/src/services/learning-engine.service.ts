@@ -369,6 +369,30 @@ export class LearningEngineService {
       .collection('user_vocabulary_progress')
       .find({ user_id: userId, isDeleted: { $ne: true } })
       .toArray();
+    // Preserve the first matching progress row, as Array.find did previously.
+    const memoryByKey = new Map<string, any>();
+    for (const memory of memories) {
+      if (typeof memory.lexical_item_id !== 'string' || typeof (memory.meaning_index || 0) !== 'number') continue;
+      const key = `${memory.lexical_item_id}:${memory.meaning_index || 0}`;
+      if (!memoryByKey.has(key)) memoryByKey.set(key, memory);
+    }
+    const sourceKeys = new Set<string>();
+    const dictionaryIds = sources.flatMap((card) => {
+      const meaningIndex = card.meaning_index ?? 0;
+      if (!Number.isInteger(meaningIndex) || meaningIndex < 0) return [];
+      const id = card.lexical_item_id ? String(card.lexical_item_id) : `card:${card._id}`;
+      const key = `${id}:${meaningIndex}`;
+      if (sourceKeys.has(key)) return [];
+      sourceKeys.add(key);
+      return id.startsWith('card:') && card.custom_snapshot ? [] : [id];
+    });
+    // Bound each $in query for large decks while keeping legacy ID collision checks.
+    const uniqueDictionaryIds = [...new Set(dictionaryIds)];
+    const wordsById = new Map<string, any>();
+    for (let offset = 0; offset < uniqueDictionaryIds.length; offset += 500) {
+      const batch = await readVocabularyMap(this.db, uniqueDictionaryIds.slice(offset, offset + 500));
+      for (const [id, word] of batch) wordsById.set(id, word);
+    }
     const candidates: any[] = [],
       seen = new Set<string>();
     for (const card of sources) {
@@ -387,7 +411,7 @@ export class LearningEngineService {
       let word: any =
         lexicalId.startsWith('card:') && card.custom_snapshot
           ? card.custom_snapshot
-          : (await readVocabularyMap(this.db, [lexicalId])).get(lexicalId);
+          : wordsById.get(lexicalId);
       if (!word && lexicalId.startsWith('card:') && card.front_text)
         word = {
           _id: lexicalId,
@@ -398,11 +422,7 @@ export class LearningEngineService {
           m: [{ d: card.back_text || '', p: 'noun', ex: [] }],
         };
       if (!word?.m?.[meaningIndex]) continue;
-      const memory = memories.find(
-        (m) =>
-          m.lexical_item_id === lexicalId &&
-          (m.meaning_index || 0) === meaningIndex,
-      );
+      const memory = memoryByKey.get(memoryKey);
       candidates.push({
         id: randomUUID(),
         lexical_item_id: lexicalId,
@@ -1246,13 +1266,14 @@ export class LearningEngineService {
             { session: transaction },
           )
           .toArray();
+        const memoryByKey = new Map<string, any>();
+        for (const memory of allMemory) {
+          if (typeof memory.lexical_item_id !== 'string' || typeof (memory.meaning_index || 0) !== 'number') continue;
+          const key = `${memory.lexical_item_id}:${memory.meaning_index || 0}`;
+          if (!memoryByKey.has(key)) memoryByKey.set(key, memory);
+        }
         const matched = deckCards.map((card) =>
-          allMemory.find(
-            (m) =>
-              m.lexical_item_id ===
-              String(card.lexical_item_id || `card:${card._id}`) &&
-              (m.meaning_index || 0) === (card.meaning_index || 0),
-          ),
+          memoryByKey.get(`${String(card.lexical_item_id || `card:${card._id}`)}:${card.meaning_index || 0}`),
         );
         const mastered = matched.filter((m) => m?.status === 'MASTERED').length,
           learned = matched.filter((m) => m?.total_reviews > 0).length;
