@@ -14,7 +14,6 @@
     "build:all": "node scripts/build-all.js",
     "start:pm2": "pm2 start ecosystem.config.js",
     "db:drop": "node db/drop-all-dbs.js",
-    "migrate:paths": "ts-node -r tsconfig-paths/register scripts/migrate-file-paths-to-relative.ts",
     "seed:ipa": "node -e \"require('./db/seeds/ipa.seed').seedIpaSymbols(process.env.MONGODB_URI_VOCABULARY, console)\"",
     "seed:topics": "node -r ts-node/register -r dotenv/config -e \"require('./db/seeds/vocabulary-topics.seed').seedVocabularyTopics(process.env.MONGODB_URI_VOCABULARY, console)\"",
     "seed:toeic-decks": "node -r ts-node/register -r dotenv/config -e \"require('./db/seeds/toeic-flashcard-decks.seed').seedToeicFlashcardDecks(process.env.MONGODB_URI_VOCABULARY, console)\"",
