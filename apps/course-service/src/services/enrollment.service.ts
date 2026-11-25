@@ -1,11 +1,12 @@
 // Service quản lý việc ghi danh, xác thực quyền truy cập và kiểm tra trạng thái học tập của người dùng đối với khóa học.
 
-import { ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { Course, CourseModel } from '@apps/course-service/src/schemas/course.schema';
 import { CourseEnrollment, CourseEnrollmentModel } from '@apps/course-service/src/schemas/course-enrollment.schema';
 import { OutboxService, RedisService } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 
 @Injectable()
 export class EnrollmentService {
@@ -16,7 +17,54 @@ export class EnrollmentService {
     @InjectModel(CourseEnrollment.name) private readonly enrollmentModel: CourseEnrollmentModel,
     private readonly redisService: RedisService,
     private readonly outboxService: OutboxService,
+    @Optional() private readonly discoveryClientService?: DiscoveryClientService,
   ) {}
+
+  private isVipUser(cached: unknown): boolean {
+    if (!cached) return false;
+    if (cached === true || cached === 'true' || cached === '1') return true;
+    if (typeof cached === 'object' && cached !== null) {
+      const obj = cached as Record<string, unknown>;
+      return Boolean(obj.is_premium || obj.tier === 'PREMIUM');
+    }
+    if (typeof cached === 'string') {
+      try {
+        const parsed = JSON.parse(cached);
+        return Boolean(parsed?.is_premium || parsed?.tier === 'PREMIUM');
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  private async checkVipStatus(userId: string): Promise<boolean> {
+    const isPremiumCached = await this.redisService.get(`user:premium:${userId}`).catch(() => null);
+    if (this.isVipUser(isPremiumCached)) {
+      return true;
+    }
+
+    if (this.discoveryClientService) {
+      try {
+        const profile = await this.discoveryClientService.callService<{ is_premium?: boolean; role?: string }>(
+          'user-service',
+          `/users/profile/${userId}`,
+          { headers: { 'x-user-id': userId } },
+        ).catch(() => null);
+
+        if (profile?.is_premium || profile?.role === 'INSTRUCTOR' || profile?.role === 'ADMIN') {
+          await this.redisService.set(
+            `user:premium:${userId}`,
+            { is_premium: true, tier: 'PREMIUM' },
+            86400,
+          ).catch(() => null);
+          return true;
+        }
+      } catch {}
+    }
+
+    return false;
+  }
 
   async resolveCourseIdentifiers(courseId: string): Promise<{ primaryId: string; allIds: string[] }> {
     let primaryId = courseId;
@@ -64,8 +112,8 @@ export class EnrollmentService {
       return true;
     }
 
-    const isPremiumCached = await this.redisService.get(`user:premium:${userId}`).catch(() => null);
-    if (isPremiumCached === 'true' || isPremiumCached === '1') {
+    const isVip = await this.checkVipStatus(userId);
+    if (isVip) {
       return true;
     }
 
@@ -167,8 +215,7 @@ export class EnrollmentService {
       return [];
     }
 
-    const isPremiumCached = await this.redisService.get(`user:premium:${userId}`).catch(() => null);
-    const isVip = isPremiumCached === 'true' || isPremiumCached === '1';
+    const isVip = await this.checkVipStatus(userId);
 
     const enrollments = await this.enrollmentModel.find({ user_id: userId, isDeleted: false }).sort({ enrolled_at: -1 }).exec();
     const enrolledCourseIds = new Set(enrollments.map((e) => e.course_id));
@@ -212,8 +259,8 @@ export class EnrollmentService {
       return { is_enrolled: true, role: userRole };
     }
 
-    const isPremiumCached = await this.redisService.get(`user:premium:${userId}`).catch(() => null);
-    if (isPremiumCached === 'true' || isPremiumCached === '1') {
+    const isVip = await this.checkVipStatus(userId);
+    if (isVip) {
       return { is_enrolled: true, is_premium: true };
     }
 

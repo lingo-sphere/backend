@@ -10,34 +10,6 @@ export class ExamGatewayController {
   constructor(private readonly apiGatewayService: ApiGatewayService) {}
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
-  @ResponseMessage('Nhập đề thi bằng AI thành công')
-  @Post('ai-import')
-  async aiImportExam(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('exam', 'POST', '/exams/ai-import', body, headers);
-  }
-
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
-  @ResponseMessage('Xem trước phân tích đề thi bằng AI thành công')
-  @Post('ai-import/preview')
-  async aiPreviewExam(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('exam', 'POST', '/exams/ai-import/preview', body, headers);
-  }
-
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
-  @ResponseMessage('Trích xuất bảng đáp án đề thi bằng AI thành công')
-  @Post('ai-import/extract-keys')
-  async aiExtractKeys(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('exam', 'POST', '/exams/ai-import/extract-keys', body, headers);
-  }
-
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
-  @ResponseMessage('Nhập hàng loạt đề thi từ thư mục thành công')
-  @Post('ai-import/local-batch')
-  async aiLocalBatchImport(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('exam', 'POST', '/exams/ai-import/local-batch', body, headers);
-  }
-
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo đề thi thành công')
   @Post()
   async createExam(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {

@@ -63,6 +63,36 @@ export class UserProfile {
   @Prop({ required: false, default: '2SKILLS' })
   placement_skills_type?: string;
 
+  @Prop({ required: false, default: 0 })
+  placement_2skills_test_score?: number;
+
+  @Prop({ required: false, default: 0 })
+  placement_2skills_listening_score?: number;
+
+  @Prop({ required: false, default: 0 })
+  placement_2skills_reading_score?: number;
+
+  @Prop({ required: false, default: null })
+  target_toeic_2skills_score?: number;
+
+  @Prop({ required: false, default: 0 })
+  placement_4skills_test_score?: number;
+
+  @Prop({ required: false, default: 0 })
+  placement_4skills_listening_score?: number;
+
+  @Prop({ required: false, default: 0 })
+  placement_4skills_reading_score?: number;
+
+  @Prop({ required: false, default: 0 })
+  placement_4skills_speaking_score?: number;
+
+  @Prop({ required: false, default: 0 })
+  placement_4skills_writing_score?: number;
+
+  @Prop({ required: false, default: null })
+  target_toeic_4skills_score?: number;
+
   @Prop({ required: false })
   placement_tested_at?: Date;
 

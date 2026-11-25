@@ -13,7 +13,6 @@ import { ExamAttemptService } from '@apps/exam-service/src/services/exam-attempt
 import { ExamProfileService } from '@apps/exam-service/src/services/exam-profile.service';
 import { ExamAnalyticsService } from '@apps/exam-service/src/services/exam-analytics.service';
 import { ExamAutoSubmitCron } from '@apps/exam-service/src/services/exam-auto-submit.cron';
-import { ToeicAiImporterService } from '@apps/exam-service/src/services/toeic-ai-importer.service';
 import { configOptions } from '@libs/config/configuration';
 import { EXAM_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -33,10 +32,6 @@ import {
   ToeicProfilePart,
   ToeicProfilePartSchema,
 } from '@apps/exam-service/src/schemas/toeic-learning-profile.schema';
-import {
-  ToeicImportBatch,
-  ToeicImportBatchSchema,
-} from '@apps/exam-service/src/schemas/toeic-import-batch.schema';
 
 @Module({
   imports: [
@@ -67,7 +62,6 @@ import {
       { name: ToeicPartAnalysis.name, schema: ToeicPartAnalysisSchema },
       { name: ToeicLearningProfile.name, schema: ToeicLearningProfileSchema },
       { name: ToeicProfilePart.name, schema: ToeicProfilePartSchema },
-      { name: ToeicImportBatch.name, schema: ToeicImportBatchSchema },
     ]),
     RedisModule,
     RabbitMQModule,
@@ -82,7 +76,6 @@ import {
     ExamProfileService,
     ExamAnalyticsService,
     ExamServiceService,
-    ToeicAiImporterService,
     ExamAutoSubmitCron,
     {
       provide: APP_GUARD,
@@ -101,7 +94,6 @@ import {
     ExamProfileService,
     ExamAnalyticsService,
     ExamServiceService,
-    ToeicAiImporterService,
   ],
 })
 export class ExamServiceModule {}
