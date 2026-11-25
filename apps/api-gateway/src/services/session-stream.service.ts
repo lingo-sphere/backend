@@ -1,8 +1,9 @@
 // Service điều phối SSE stream và xử lý kết thúc phiên đăng nhập đa thiết bị
 import { RabbitMQService } from '@libs/common/src/rabbitmq/rabbitmq.service';
 import { RedisService } from '@libs/common/src/redis/redis.service';
-import { Injectable, Logger, MessageEvent, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, MessageEvent, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Observable, Subject } from 'rxjs';
+import Redis from 'ioredis';
 
 interface SessionStreamConnection {
   userId: string;
@@ -12,9 +13,11 @@ interface SessionStreamConnection {
 }
 
 @Injectable()
-export class SessionStreamService implements OnModuleInit {
+export class SessionStreamService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SessionStreamService.name);
   private readonly connections = new Map<string, SessionStreamConnection>();
+  private subscriberClient: Redis | null = null;
+  private readonly KICKOUT_CHANNEL = 'lingo_session_kickout';
 
   constructor(
     private readonly rabbitMQService: RabbitMQService,
@@ -22,6 +25,8 @@ export class SessionStreamService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
+    await this.initRedisSubscriber();
+
     await this.rabbitMQService.consume<{ event?: string; user_id?: string; new_session_id?: string; role?: string }>(
       'auth_session_queue',
       async (data) => {
@@ -30,6 +35,35 @@ export class SessionStreamService implements OnModuleInit {
         }
       },
     );
+  }
+
+  async onModuleDestroy() {
+    if (this.subscriberClient) {
+      await this.subscriberClient.quit().catch(() => null);
+      this.subscriberClient = null;
+    }
+  }
+
+  private async initRedisSubscriber() {
+    try {
+      this.subscriberClient = this.redisService.getClient().duplicate();
+      await this.subscriberClient.subscribe(this.KICKOUT_CHANNEL);
+
+      this.subscriberClient.on('message', async (channel, message) => {
+        if (channel === this.KICKOUT_CHANNEL) {
+          try {
+            const data = JSON.parse(message) as { user_id?: string; new_session_id?: string; role?: string };
+            if (data?.user_id && data?.new_session_id) {
+              await this.terminateLocalSessions(data.user_id, data.new_session_id, data.role);
+            }
+          } catch {
+          }
+        }
+      });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`[Redis Subscriber Error]: ${msg}`);
+    }
   }
 
   createStream(userId: string, sessionId: string, role?: string): Observable<MessageEvent> {
@@ -45,9 +79,20 @@ export class SessionStreamService implements OnModuleInit {
         data: JSON.stringify({ type: 'CONNECTED', session_id: sessionId, timestamp: Date.now() }),
       });
 
+      const heartbeat = setInterval(() => {
+        try {
+          observer.next({
+            data: JSON.stringify({ type: 'PING', timestamp: Date.now() }),
+          });
+        } catch {
+          clearInterval(heartbeat);
+        }
+      }, 15000);
+
       const subscription = subject.subscribe(observer);
 
       return () => {
+        clearInterval(heartbeat);
         subscription.unsubscribe();
         this.connections.delete(connectionKey);
         this.logger.log(`[SSE] Đã ngắt kết nối Stream cho User [${userId}]`);
@@ -56,6 +101,17 @@ export class SessionStreamService implements OnModuleInit {
   }
 
   async terminateUserOldSessions(userId: string, newSessionId: string, role?: string): Promise<void> {
+    try {
+      await this.redisService.getClient().publish(
+        this.KICKOUT_CHANNEL,
+        JSON.stringify({ user_id: userId, new_session_id: newSessionId, role }),
+      );
+    } catch {
+    }
+    await this.terminateLocalSessions(userId, newSessionId, role);
+  }
+
+  private async terminateLocalSessions(userId: string, newSessionId: string, role?: string): Promise<void> {
     let terminatedCount = 0;
     const targetUserId = String(userId);
     const targetNewSession = String(newSessionId);

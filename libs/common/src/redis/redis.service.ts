@@ -9,6 +9,10 @@ export class RedisService {
 
   constructor(@Inject('REDIS_CLIENT') private readonly client: Redis) {}
 
+  getClient(): Redis {
+    return this.client;
+  }
+
   async ping(): Promise<boolean> {
     try {
       if (this.client.status !== 'ready' && this.client.status !== 'connecting') return false;
