@@ -12,6 +12,7 @@ import { UserAchievementService } from '@apps/user-service/src/services/user-ach
 import { UserSubscriptionService } from '@apps/user-service/src/services/user-subscription.service';
 import { SubscriptionPlanService } from '@apps/user-service/src/services/subscription-plan.service';
 import { PaymentOrderService } from '@apps/user-service/src/services/payment-order.service';
+import { UserVoucherService } from '@apps/user-service/src/services/user-voucher.service';
 import { UserNoteService } from '@apps/user-service/src/services/user-note.service';
 import { configOptions } from '@libs/config/configuration';
 import { USER_SERVICE_CONFIG } from '@libs/config/ports.config';
@@ -34,6 +35,7 @@ import { SubscriptionEvent, SubscriptionEventSchema } from '@apps/user-service/s
 import { UserNote, UserNoteSchema } from '@apps/user-service/src/schemas/user-note.schema';
 import { ScheduleModule } from '@nestjs/schedule';
 import { PaymentOrder, PaymentOrderSchema } from '@apps/user-service/src/schemas/payment-order.schema';
+import { UserVoucher, UserVoucherSchema } from '@apps/user-service/src/schemas/user-voucher.schema';
 
 @Module({
   imports: [
@@ -70,6 +72,7 @@ import { PaymentOrder, PaymentOrderSchema } from '@apps/user-service/src/schemas
       { name: SubscriptionEvent.name, schema: SubscriptionEventSchema },
       { name: UserNote.name, schema: UserNoteSchema },
       { name: PaymentOrder.name, schema: PaymentOrderSchema },
+      { name: UserVoucher.name, schema: UserVoucherSchema },
     ]),
     RedisModule,
     RabbitMQModule,
@@ -83,6 +86,7 @@ import { PaymentOrder, PaymentOrderSchema } from '@apps/user-service/src/schemas
     UserAchievementService,
     SubscriptionPlanService,
     PaymentOrderService,
+    UserVoucherService,
     UserSubscriptionService,
     UserNoteService,
     UserServiceService,
@@ -102,6 +106,7 @@ import { PaymentOrder, PaymentOrderSchema } from '@apps/user-service/src/schemas
     UserAchievementService,
     SubscriptionPlanService,
     PaymentOrderService,
+    UserVoucherService,
     UserSubscriptionService,
     UserNoteService,
     UserServiceService,
