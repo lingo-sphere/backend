@@ -16,7 +16,7 @@ import { CreateSpeakingExerciseDto, SubmitSpeakingAttemptDto } from '../dto/spea
 import { UserPracticeProfileService } from './user-practice-profile.service';
 import { UserSpeakingProfileService } from './user-speaking-profile.service';
 import { v4 as uuidv4 } from 'uuid';
-import { SpeakingAdminService } from './speaking-admin.service';
+import { SpeakingAdminService, SpeakingTargetLookupContext } from './speaking-admin.service';
 import { speakingPolicy, applySpeakingRubric, assessedDialogueTurns, validateDialogueInput, speakingAudio } from './speaking-policy';
 import { DIALOGUE_ASSESSMENT_VERSION, dialogueRubric, validatedDialogueAssessment } from '@libs/common/src/utils/speaking-dialogue-grading.util';
 import { SpeakingSessionDto, SpeakingTakeDto } from '../dto/speaking-session.dto';
@@ -134,11 +134,27 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     if (cefrLevel) filter.cefr_level = cefrLevel;
     if (difficultyLevel) filter.difficulty_level = difficultyLevel;
     const rows = await this.speakingModel.find(filter).sort({ created_at: -1 }).lean();
-    return Promise.all(rows.map(async row => {
-      const ids = row.target_phonetics_knowledge_ids || [];
-      const options = ids.length ? await this.speakingAdminService.targetOptions('phonetics', { ids: ids.join(',') }) : { items: [] };
-      return { ...row, target_phonetics_labels: options.items.filter(option => ids.includes(option.value) && !option.unavailable).map(option => option.label_en || option.label_vi) };
-    }));
+    // Reuse identical lookups within this response and bound concurrent MongoDB
+    // work. No cache survives the request, so edits remain visible immediately.
+    const lookups = new Map<string, ReturnType<SpeakingAdminService['targetOptions']>>();
+    const lookupContext: SpeakingTargetLookupContext = {};
+    const output: Array<(typeof rows)[number] & { target_phonetics_labels: string[] }> = new Array(rows.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < rows.length) {
+        const index = next++;
+        const row = rows[index];
+        const ids = row.target_phonetics_knowledge_ids || [];
+        const key = ids.join(',');
+        if (ids.length && !lookups.has(key)) {
+          lookups.set(key, this.speakingAdminService.targetOptions('phonetics', { ids: key }, lookupContext));
+        }
+        const options = ids.length ? await lookups.get(key)! : { items: [] };
+        output[index] = { ...row, target_phonetics_labels: options.items.filter(option => ids.includes(option.value) && !option.unavailable).map(option => option.label_en || option.label_vi) };
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, rows.length) }, () => worker()));
+    return output;
   }
 
   @ValidateObjectId()

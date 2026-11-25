@@ -261,7 +261,7 @@ export class PracticeAnalyticsService {
         const { level: evidenceLevel } = calculateEvidenceLevel(stats.attempts, stats.total);
 
         // Get history for trend calculation
-        const history = await this.getAccuracyHistory(userId, skill, dimensionId, dateRange);
+        const history = await this.getAccuracyHistory(attempts, skill, dimensionId);
         const historyValues = history.map(h => h.accuracy);
         const trendScore = this.calculateTrendScore(historyValues);
         const dates = history.map(h => h.date);
@@ -290,10 +290,7 @@ export class PracticeAnalyticsService {
         let grammarKnowledge = undefined;
         let dimensionDisplayName = stats.name || dimensionId;
         if (skill === 'grammar' && dimensionId !== 'general') {
-          const isObjectId = /^[0-9a-fA-F]{24}$/.test(dimensionId);
-          const grammar = await this.grammarModel
-            .findOne(isObjectId ? { _id: new Types.ObjectId(dimensionId) } : { code: dimensionId })
-            .lean();
+          const grammar = stats.grammar;
 
           if (grammar) {
             dimensionDisplayName = (grammar as any).name_vi || (grammar as any).name_en || dimensionDisplayName;
@@ -469,7 +466,7 @@ export class PracticeAnalyticsService {
     const evidence = this.calculateEvidenceWeight(attemptCount, totalQuestions);
 
     // Calculate trend
-    const history = await this.getOverallAccuracyHistory(userId, skill, dateRange);
+    const history = await this.getOverallAccuracyHistory(attempts, skill);
     const trendScore = this.calculateTrendScore(history);
 
     let trend: 'IMPROVING' | 'STABLE' | 'DECLINING' | 'INSUFFICIENT_DATA';
@@ -743,8 +740,8 @@ export class PracticeAnalyticsService {
     return { correct, total, byDimension };
   }
 
-  private async groupByDimension(attempts: any[], skill: SkillType): Promise<Record<string, { attempts: number; correct: number; total: number; name?: string }>> {
-    const dimensions: Record<string, { attempts: number; correct: number; total: number; name?: string }> = {};
+  private async groupByDimension(attempts: any[], skill: SkillType): Promise<Record<string, { attempts: number; correct: number; total: number; name?: string; grammar?: any }>> {
+    const dimensions: Record<string, { attempts: number; correct: number; total: number; name?: string; grammar?: any }> = {};
 
     for (const attempt of attempts) {
       const stats = this.extractAttemptStats(attempt, skill);
@@ -775,12 +772,20 @@ export class PracticeAnalyticsService {
           })
           .lean();
 
+        const grammarById = new Map<string, any>();
+        const grammarByCode = new Map<string, any>();
         for (const g of grammars) {
           const idStr = (g as any)._id.toString();
           const codeStr = (g as any).code;
           const name = (g as any).name_vi || (g as any).name_en;
           if (dimensions[idStr]) dimensions[idStr].name = name;
           if (codeStr && dimensions[codeStr]) dimensions[codeStr].name = name;
+          if (!grammarById.has(idStr)) grammarById.set(idStr, g);
+          if (codeStr && !grammarByCode.has(codeStr)) grammarByCode.set(codeStr, g);
+        }
+        for (const key of dimKeys) {
+          dimensions[key].grammar = /^[0-9a-fA-F]{24}$/.test(key)
+            ? grammarById.get(key.toLowerCase()) : grammarByCode.get(key);
         }
       }
     }
@@ -885,12 +890,10 @@ export class PracticeAnalyticsService {
   }
 
   private async getAccuracyHistory(
-    userId: string,
+    attempts: any[],
     skill: SkillType,
     dimensionId: string,
-    dateRange: { gte: Date; lte: Date },
   ): Promise<Array<{ accuracy: number; date: Date }>> {
-    const attempts = await this.getAttemptsForSkill(userId, skill, dateRange);
     const days = new Map<string, { correct: number; total: number }>();
     for (const attempt of attempts) {
       const date = attempt.completed_at || attempt.evaluated_at || attempt.created_at;
@@ -905,11 +908,9 @@ export class PracticeAnalyticsService {
   }
 
   private async getOverallAccuracyHistory(
-    userId: string,
+    attempts: any[],
     skill: SkillType,
-    dateRange: { gte: Date; lte: Date },
   ): Promise<number[]> {
-    const attempts = await this.getAttemptsForSkill(userId, skill, dateRange);
     const days = new Map<string, { correct: number; total: number }>();
     for (const attempt of attempts) {
       const date = attempt.completed_at || attempt.evaluated_at || attempt.created_at;

@@ -68,7 +68,7 @@ export class ReadingPracticeService {
     ]);
 
     const ids = passages.map(row => String(row._id));
-    const counts = await this.questionModel.aggregate([{ $match: { domain: 'READING', passage_id: { $in: ids }, status: 'PUBLISHED', isDeleted: { $ne: true } } }, { $group: { _id: '$passage_id', count: { $sum: 1 } } }]);
+    const counts = ids.length ? await this.questionModel.aggregate([{ $match: { domain: 'READING', passage_id: { $in: ids }, status: 'PUBLISHED', isDeleted: { $ne: true } } }, { $group: { _id: '$passage_id', count: { $sum: 1 } } }]) : [];
     const countMap = new Map(counts.map(row => [String(row._id), row.count]));
     return {
       passages: passages.map(row => ({ ...row.toObject(), question_count: countMap.get(String(row._id)) || 0 })),
