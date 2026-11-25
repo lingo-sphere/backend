@@ -404,7 +404,22 @@ export class AuthServiceService {
       this.getRolePermissions(account.role_id || account.role),
       this.redisService.get(`user:premium:${userId}`).catch(() => null),
     ]);
-    const isPremium = isPremiumCached === 'true' || isPremiumCached === '1';
+    let isPremium = false;
+    if (isPremiumCached) {
+      if (typeof isPremiumCached === 'object' && isPremiumCached !== null) {
+        const obj = isPremiumCached as Record<string, unknown>;
+        isPremium = Boolean(obj.is_premium || obj.tier === 'PREMIUM');
+      } else if (typeof isPremiumCached === 'string') {
+        try {
+          const parsed = JSON.parse(isPremiumCached);
+          isPremium = Boolean(parsed?.is_premium || parsed?.tier === 'PREMIUM');
+        } catch {
+          isPremium = isPremiumCached === 'true' || isPremiumCached === '1';
+        }
+      } else if (isPremiumCached === true) {
+        isPremium = true;
+      }
+    }
     return {
       ...account.toObject(),
       is_premium: isPremium,
