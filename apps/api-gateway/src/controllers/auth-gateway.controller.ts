@@ -224,6 +224,16 @@ export class AuthGatewayController {
     return this.apiGatewayService.forwardRequest('auth', 'POST', `/auth/change-password/${userId}`, body, headers);
   }
 
+  @ResponseMessage('Kiểm tra trạng thái phiên thành công')
+  @Get('session-status')
+  async getSessionStatus(@User() user: IUser) {
+    return {
+      active: true,
+      user_id: user.user_id,
+      session_id: user.session_id,
+    };
+  }
+
   @ResponseMessage('Lấy thông tin tài khoản thành công')
   @Get('me')
   async getMe(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {

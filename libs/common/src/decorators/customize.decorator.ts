@@ -14,6 +14,8 @@ export interface IUser {
   email: string;
   name?: string;
   role: UserRole | string;
+  role_id?: string;
+  session_id?: string;
 }
 
 export const IS_PUBLIC_KEY = 'isPublic';
