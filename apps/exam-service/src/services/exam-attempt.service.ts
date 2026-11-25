@@ -75,9 +75,19 @@ export class ExamAttemptService {
       status: AttemptStatus.IN_PROGRESS,
     });
 
+    const is4Skills =
+      exam.skills_enabled === 'ALL' ||
+      exam.placement_type === '4SKILLS' ||
+      examId.includes('4skills');
+    const is2Skills =
+      exam.skills_enabled === 'LR' ||
+      exam.placement_type === '2SKILLS' ||
+      examId.includes('2skills');
+
+    const defaultDuration = is4Skills ? 60 : is2Skills ? 40 : 120;
     const durationMinutes = (typeof exam.duration_minutes === 'number' && exam.duration_minutes > 0)
       ? exam.duration_minutes
-      : 120;
+      : defaultDuration;
 
     let attempt = existingAttempt;
     if (attempt) {

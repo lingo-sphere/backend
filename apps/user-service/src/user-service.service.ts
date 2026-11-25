@@ -169,7 +169,8 @@ export class UserServiceService implements OnModuleInit {
             placement_skills_type?: string;
             placement_tested_at?: string;
           };
-          await this.profileService.updateProfile(userId, {
+          const is4Skills = placementPayload.placement_skills_type === '4SKILLS';
+          const updateData: Record<string, unknown> = {
             placement_test_score: placementPayload.placement_test_score,
             placement_listening_score: placementPayload.placement_listening_score,
             placement_reading_score: placementPayload.placement_reading_score,
@@ -178,7 +179,21 @@ export class UserServiceService implements OnModuleInit {
             placement_skills_type: placementPayload.placement_skills_type,
             placement_tested_at: placementPayload.placement_tested_at,
             current_estimated_score: placementPayload.placement_test_score,
-          });
+          };
+
+          if (is4Skills) {
+            updateData.placement_4skills_test_score = placementPayload.placement_test_score;
+            updateData.placement_4skills_listening_score = placementPayload.placement_listening_score;
+            updateData.placement_4skills_reading_score = placementPayload.placement_reading_score;
+            updateData.placement_4skills_speaking_score = placementPayload.placement_speaking_score;
+            updateData.placement_4skills_writing_score = placementPayload.placement_writing_score;
+          } else {
+            updateData.placement_2skills_test_score = placementPayload.placement_test_score;
+            updateData.placement_2skills_listening_score = placementPayload.placement_listening_score;
+            updateData.placement_2skills_reading_score = placementPayload.placement_reading_score;
+          }
+
+          await this.profileService.updateProfile(userId, updateData);
         }
 
         await this.achievementService.checkAndUnlockAchievements(userId);

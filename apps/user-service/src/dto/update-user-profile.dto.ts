@@ -26,9 +26,53 @@ export class UpdateUserProfileDto {
 
   @IsInt({ message: 'Điểm TOEIC mục tiêu phải là số nguyên' })
   @Min(0, { message: 'Điểm TOEIC mục tiêu tối thiểu là 0' })
-  @Max(990, { message: 'Điểm TOEIC mục tiêu tối đa là 990' })
+  @Max(1390, { message: 'Điểm TOEIC mục tiêu tối đa là 1390' })
   @IsOptional()
   target_toeic_score?: number;
+
+  @IsInt({ message: 'Điểm TOEIC 2 kỹ năng mục tiêu phải là số nguyên' })
+  @Min(0, { message: 'Điểm TOEIC mục tiêu tối thiểu là 0' })
+  @Max(990, { message: 'Điểm TOEIC 2 kỹ năng mục tiêu tối đa là 990' })
+  @IsOptional()
+  target_toeic_2skills_score?: number;
+
+  @IsInt({ message: 'Điểm TOEIC 4 kỹ năng mục tiêu phải là số nguyên' })
+  @Min(0, { message: 'Điểm TOEIC mục tiêu tối thiểu là 0' })
+  @Max(1390, { message: 'Điểm TOEIC 4 kỹ năng mục tiêu tối đa là 1390' })
+  @IsOptional()
+  target_toeic_4skills_score?: number;
+
+  @IsNumber({}, { message: 'Điểm 2 kỹ năng phải là số' })
+  @IsOptional()
+  placement_2skills_test_score?: number;
+
+  @IsNumber({}, { message: 'Điểm nghe 2 kỹ năng phải là số' })
+  @IsOptional()
+  placement_2skills_listening_score?: number;
+
+  @IsNumber({}, { message: 'Điểm đọc 2 kỹ năng phải là số' })
+  @IsOptional()
+  placement_2skills_reading_score?: number;
+
+  @IsNumber({}, { message: 'Điểm 4 kỹ năng phải là số' })
+  @IsOptional()
+  placement_4skills_test_score?: number;
+
+  @IsNumber({}, { message: 'Điểm nghe 4 kỹ năng phải là số' })
+  @IsOptional()
+  placement_4skills_listening_score?: number;
+
+  @IsNumber({}, { message: 'Điểm đọc 4 kỹ năng phải là số' })
+  @IsOptional()
+  placement_4skills_reading_score?: number;
+
+  @IsNumber({}, { message: 'Điểm nói 4 kỹ năng phải là số' })
+  @IsOptional()
+  placement_4skills_speaking_score?: number;
+
+  @IsNumber({}, { message: 'Điểm viết 4 kỹ năng phải là số' })
+  @IsOptional()
+  placement_4skills_writing_score?: number;
 
   @IsInt({ message: 'Mục tiêu học tập hàng ngày phải là số nguyên' })
   @Min(1, { message: 'Mục tiêu học tập tối thiểu là 1 phút/ngày' })
