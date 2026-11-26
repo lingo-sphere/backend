@@ -1,3 +1,5 @@
+// DTO định nghĩa tham số truy vấn và cập nhật phúc khảo bài luyện tập.
+
 import { TeacherGradingInput } from '@libs/common/src/utils/teacher-grading.util';
 import { Type } from 'class-transformer';
 import {
@@ -32,4 +34,6 @@ export class PracticeReviewQueryDto {
   @IsOptional() @IsString() @MaxLength(120) search?: string;
   @IsOptional() @IsString() @MaxLength(100) exercise_type?: string;
   @IsOptional() @IsIn(['PRACTICAL', 'TOEIC']) standard?: string;
+  @IsOptional() @IsString() from_date?: string;
+  @IsOptional() @IsString() to_date?: string;
 }
