@@ -406,7 +406,6 @@ export class UserServiceService implements OnModuleInit {
     await Promise.all([
       this.profileService.resetUserProfile(userId),
       this.subscriptionService.resetUserSubscriptions(userId),
-      this.subscriptionService.resetUserOrders(userId),
       this.gamificationService.resetUserGamification(userId),
       this.achievementService.resetUserAchievements(userId),
       this.noteService.resetUserNotesAndBehavior(userId),

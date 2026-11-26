@@ -1,7 +1,9 @@
-// Facade Service điều phối thông báo trong ứng dụng, chiến dịch gửi tin và tiến trình quét lịch định kỳ.
+// Service điều phối thông báo trong ứng dụng, chiến dịch gửi tin và tiến trình quét lịch định kỳ.
 
-import { Injectable, Logger } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { InjectModel, InjectConnection } from '@nestjs/mongoose';
+import { Connection } from 'mongoose';
+import { RedisService } from '@libs/common/src';
 import { Cron } from '@nestjs/schedule';
 import { CreateNotificationDto } from '@apps/notification-service/src/dto/notification.dto';
 import { UpdateUserPreferenceDto } from '@apps/notification-service/src/dto/user-preference.dto';
@@ -21,6 +23,8 @@ export class NotificationServiceService {
     private readonly campaignService: NotificationCampaignService,
     @InjectModel(NotificationDeliveryLog.name) private readonly deliveryLogModel: NotificationDeliveryLogModel,
     @InjectModel(Notification.name) private readonly notificationModel: NotificationModel,
+    @InjectConnection() private readonly connection: Connection,
+    @Optional() private readonly redisService?: RedisService,
   ) {}
 
   getHello(): string {
@@ -156,5 +160,26 @@ export class NotificationServiceService {
 
     timeline.sort((a, b) => new Date(b.sent_at).getTime() - new Date(a.sent_at).getTime());
     return timeline;
+  }
+
+  async resetUserData(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+
+    await Promise.all([
+      this.notificationModel.deleteMany({ recipient_id: userId }).exec(),
+      this.deliveryLogModel.deleteMany({ user_id: userId }).exec(),
+      this.connection.collection('user_notification_preferences').deleteMany({ user_id: userId }),
+      this.connection.collection('device_registrations').deleteMany({ user_id: userId }),
+    ]);
+
+    if (this.redisService) {
+      try {
+        await this.redisService.delByPattern(`*notification*${userId}*`);
+      } catch {}
+    }
+
+    return { success: true, message: 'Đã xóa toàn bộ thông báo của học viên thành công' };
   }
 }

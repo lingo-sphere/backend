@@ -1,13 +1,16 @@
 // Controller tiếp nhận và chuyển tiếp các API liên quan đến người dùng và thanh toán tại API Gateway.
 
-import { Body, Controller, Delete, ForbiddenException, Get, Headers, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Headers, HttpException, HttpStatus, Optional, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { Public, ResponseMessage, Roles, User, IUser, UserRole } from '@libs/common/src';
+import { Public, ResponseMessage, Roles, User, IUser, UserRole, RedisService } from '@libs/common/src';
 
 @Controller('users')
 export class UserGatewayController {
-  constructor(private readonly apiGatewayService: ApiGatewayService) {}
+  constructor(
+    private readonly apiGatewayService: ApiGatewayService,
+    @Optional() private readonly redisService?: RedisService,
+  ) {}
 
   @Public()
   @ResponseMessage('Test Hello World từ User Service qua Gateway')
@@ -287,22 +290,82 @@ export class UserGatewayController {
     @Param('userId') userId: string,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    if (!userId || !userId.trim()) {
+      throw new BadRequestException('Mã học viên (userId) không hợp lệ');
+    }
+
+    try {
+      const profile = await this.apiGatewayService.forwardRequest(
+        'user',
+        'GET',
+        `/users/profile/${userId}`,
+        undefined,
+        headers,
+      ) as { role?: string } | null;
+      const role = (profile?.role || '').toUpperCase();
+      if (role === 'ADMIN') {
+        throw new BadRequestException('Không thể reset dữ liệu của tài khoản Quản trị viên (ADMIN)');
+      }
+    } catch (err: unknown) {
+      if (err instanceof BadRequestException) {
+        throw err;
+      }
+    }
+
     const results = await Promise.allSettled([
+      this.apiGatewayService.forwardRequest('user', 'POST', `/users/admin/${userId}/reset-data`, undefined, headers),
       this.apiGatewayService.forwardRequest('course', 'POST', `/courses/admin/users/${userId}/reset`, undefined, headers),
       this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/admin/users/${userId}/reset`, undefined, headers),
-      this.apiGatewayService.forwardRequest('user', 'POST', `/users/admin/${userId}/reset-data`, undefined, headers),
       this.apiGatewayService.forwardRequest('exam', 'POST', `/exams/admin/users/${userId}/reset`, undefined, headers),
+      this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/admin/users/${userId}/reset`, undefined, headers),
+      this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/admin/users/${userId}/reset`, undefined, headers),
+      this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/admin/users/${userId}/reset`, undefined, headers),
+      this.apiGatewayService.forwardRequest('notification', 'POST', `/notifications/admin/users/${userId}/reset`, undefined, headers),
     ]);
+
+    const serviceNames = ['user', 'course', 'progress', 'exam', 'practice', 'vocabulary', 'ai', 'notification'] as const;
+    const details: Record<string, unknown> = {};
+    const failedServices: string[] = [];
+
+    results.forEach((res, index) => {
+      const svc = serviceNames[index];
+      if (res.status === 'fulfilled') {
+        details[svc] = res.value;
+      } else {
+        const errorMsg = res.reason?.message || res.reason?.response?.message || 'Lỗi kết nối hoặc xử lý dịch vụ';
+        details[svc] = { success: false, error: errorMsg };
+        failedServices.push(svc);
+      }
+    });
+
+    if (this.redisService) {
+      try {
+        await Promise.all([
+          this.redisService.del(`active_session:${userId}:client`),
+          this.redisService.del(`active_session:${userId}`),
+          this.redisService.del(`user:profile:${userId}`),
+          this.redisService.del(`user:premium:${userId}`),
+          this.redisService.del(`user:quota:${userId}`),
+        ]);
+        await this.redisService.delByPattern(`*${userId}*`);
+      } catch {}
+    }
+
+    if (failedServices.length > 0) {
+      throw new HttpException(
+        {
+          success: false,
+          message: `Khởi tạo lại dữ liệu học viên chưa hoàn tất. Dịch vụ gặp lỗi: ${failedServices.join(', ')}`,
+          details,
+        },
+        HttpStatus.BAD_GATEWAY,
+      );
+    }
 
     return {
       success: true,
-      message: 'Khởi tạo lại dữ liệu học viên thành công',
-      details: {
-        course: results[0].status === 'fulfilled' ? results[0].value : null,
-        progress: results[1].status === 'fulfilled' ? results[1].value : null,
-        user: results[2].status === 'fulfilled' ? results[2].value : null,
-        exam: results[3].status === 'fulfilled' ? results[3].value : null,
-      },
+      message: 'Khởi tạo lại toàn bộ dữ liệu học tập của học viên thành công trên tất cả dịch vụ',
+      details,
     };
   }
 }

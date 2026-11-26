@@ -1,10 +1,9 @@
-/**
- * @file practice-service.service.ts
- * @description Facade Service điều phối các dịch vụ luyện tập
- */
+// Service điều phối luyện tập 4 kỹ năng, SRS và hồ sơ luyện tập học viên.
 
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
+import { Injectable, Optional } from '@nestjs/common';
+import { InjectModel, InjectConnection } from '@nestjs/mongoose';
+import { Connection } from 'mongoose';
+import { RedisService } from '@libs/common/src';
 import { SrsService } from './modules/srs/services/srs.service';
 import { ListeningPracticeService } from './modules/core/services/listening-practice.service';
 import { SpeakingPracticeService } from './modules/core/services/speaking-practice.service';
@@ -23,6 +22,8 @@ export class PracticeServiceService {
     private readonly speakingService: SpeakingPracticeService,
     private readonly writingService: WritingPracticeService,
     @InjectModel(UserPracticeProfile.name) private readonly profileModel: UserPracticeProfileModel,
+    @InjectConnection() private readonly connection: Connection,
+    @Optional() private readonly redisService?: RedisService,
   ) { }
 
   getHello(): string {
@@ -105,13 +106,9 @@ export class PracticeServiceService {
     return this.writingService.submitWritingSubmission(userId, dto);
   }
 
-  // ============================================================================
-  // User Practice Profile
-  // ============================================================================
   async getUserPracticeProfile(userId: string): Promise<Record<string, unknown>> {
     let profile = await this.profileModel.findOne({ user_id: userId, isDeleted: false }).lean().exec();
     if (!profile) {
-      // Create default profile if not exists
       profile = await this.profileModel.create({
         user_id: userId,
         total_xp: 0,
@@ -124,5 +121,53 @@ export class PracticeServiceService {
       });
     }
     return profile;
+  }
+
+  async resetUserData(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+
+    const collections = [
+      'dictation_attempts',
+      'listening_attempts',
+      'listening_part_attempts',
+      'practice_attempts',
+      'practice_sessions',
+      'reading_ai_explanations',
+      'reading_attempts',
+      'speaking_analyses',
+      'speaking_attempts',
+      'speaking_grading_requests',
+      'user_practice_profiles',
+      'user_skill_dailies',
+      'user_speaking_profiles',
+      'user_weaknesses',
+      'writing_grading_requests',
+      'writing_learnings',
+      'writing_submissions',
+      'user_mistakes',
+      'pronunciation_attempts',
+      'spaced_repetition_schedules',
+    ];
+
+    const tasks = collections.map(async (colName) => {
+      try {
+        const col = this.connection.collection(colName);
+        return await col.deleteMany({ user_id: userId });
+      } catch {
+        return null;
+      }
+    });
+
+    await Promise.all(tasks);
+
+    if (this.redisService) {
+      try {
+        await this.redisService.delByPattern(`*practice*${userId}*`);
+      } catch {}
+    }
+
+    return { success: true, message: 'Đã xóa toàn bộ dữ liệu luyện tập của học viên thành công' };
   }
 }
