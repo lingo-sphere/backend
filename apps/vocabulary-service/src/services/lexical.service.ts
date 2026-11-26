@@ -493,7 +493,7 @@ export class LexicalService {
     const effectiveLevel = dto.l || dto.cefr_level;
     const effectiveType = dto.t || dto.lexical_type;
     const page = Math.max(1, Number(dto.page) || 1);
-    const limit = Math.max(1, Number(dto.limit) || 20);
+    const limit = Math.max(1, Number(dto.limit) || 10);
     const sort_order = dto.sort_order || 'asc';
     const view = dto.view || 'full';
     const cursor = dto.cursor;

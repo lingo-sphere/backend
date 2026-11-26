@@ -1,4 +1,3 @@
-import { CourseMeasurementService } from './course-measurement.service';
 // Service quản lý tiến độ học tập khóa học, baseline, biểu đồ tăng trưởng và bài học.
 
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
@@ -6,10 +5,12 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { OutboxService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
+import { CourseMeasurementService } from './course-measurement.service';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserModuleProgress, UserModuleProgressModel, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { UserLessonRecord, UserLessonRecordModel } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
 import { UserSkillSubmission, UserSkillSubmissionModel } from '@apps/progress-service/src/schemas/user-skill-submission.schema';
+import { CourseTestSession, CourseTestSessionModel } from '@apps/progress-service/src/schemas/course-test-session.schema';
 import { EnrollCourseDto } from '@apps/progress-service/src/dto/enroll-course.dto';
 import { CompleteLessonDto } from '@apps/progress-service/src/dto/complete-lesson.dto';
 import { EstablishBaselineDto } from '@apps/progress-service/src/dto/establish-baseline.dto';
@@ -37,6 +38,7 @@ export class CourseProgressService {
     @InjectModel(UserModuleProgress.name) private readonly moduleProgressModel: UserModuleProgressModel,
     @InjectModel(UserLessonRecord.name) private readonly lessonRecordModel: UserLessonRecordModel,
     @InjectModel(UserSkillSubmission.name) private readonly skillSubmissionModel: UserSkillSubmissionModel,
+    @InjectModel(CourseTestSession.name) private readonly sessionModel: CourseTestSessionModel,
     private readonly outboxService: OutboxService,
     private readonly discoveryClientService: DiscoveryClientService,
     private readonly measurements: CourseMeasurementService,
@@ -757,6 +759,7 @@ export class CourseProgressService {
       this.moduleProgressModel.deleteMany({ user_id: userId }).exec(),
       this.lessonRecordModel.deleteMany({ user_id: userId }).exec(),
       this.skillSubmissionModel.deleteMany({ user_id: userId }).exec(),
+      this.sessionModel.deleteMany({ user_id: userId }).exec(),
     ]);
     return { success: true, message: 'Đã xóa toàn bộ tiến độ học tập của người dùng thành công' };
   }

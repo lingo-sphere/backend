@@ -1,3 +1,5 @@
+// Service xử lý nghiệp vụ phúc khảo và chấm điểm bài nộp luyện tập.
+
 import { availableTeacherRubric, gradeByTeacher } from '@libs/common/src/utils/teacher-grading.util';
 import {
   BadRequestException,
@@ -253,6 +255,15 @@ export class PracticeSubmissionReviewService {
     if (query.standard === 'TOEIC') filter.grading_standard = 'TOEIC';
     if (query.standard === 'PRACTICAL')
       filter.grading_standard = { $in: ['PRACTICAL', null] };
+    if (query.from_date || query.to_date) {
+      filter.created_at = {};
+      if (query.from_date) {
+        filter.created_at.$gte = new Date(query.from_date);
+      }
+      if (query.to_date) {
+        filter.created_at.$lte = new Date(query.to_date);
+      }
+    }
     if (query.search?.trim()) {
       const escaped = query.search
         .trim()
@@ -340,6 +351,15 @@ export class PracticeSubmissionReviewService {
     const requests =
       skill === 'SPEAKING' ? this.speakingRequests : this.writingRequests;
     const filter: any = { status: { $in: ['FAILED', 'PENDING', 'PROCESSING'] } };
+    if (query.from_date || query.to_date) {
+      filter.createdAt = {};
+      if (query.from_date) {
+        filter.createdAt.$gte = new Date(query.from_date);
+      }
+      if (query.to_date) {
+        filter.createdAt.$lte = new Date(query.to_date);
+      }
+    }
     if (query.search?.trim()) {
       const escaped = query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const exercises = skill === 'SPEAKING' ? this.speakingExercises : this.writingExercises;

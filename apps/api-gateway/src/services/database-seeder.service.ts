@@ -1,9 +1,10 @@
 // Service xử lý kiểm tra và nạp dữ liệu mẫu ban đầu cho hệ thống.
 
-import { Injectable, OnApplicationBootstrap, Logger } from '@nestjs/common';
+import { Injectable, OnApplicationBootstrap, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import mongoose from 'mongoose';
 import * as bcrypt from 'bcrypt';
+import { RedisService } from '@libs/common/src';
 import {
   INIT_PERMISSIONS,
   INIT_ROLES,
@@ -18,7 +19,10 @@ import { seedVocabularyTopics } from 'db/seeds/vocabulary-topics.seed';
 export class DatabaseSeederService implements OnApplicationBootstrap {
   private readonly logger = new Logger('DatabaseSeeder');
 
-  constructor(private readonly configService: ConfigService) {}
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional() private readonly redisService?: RedisService,
+  ) {}
 
   async onApplicationBootstrap() {
     try {
@@ -152,19 +156,27 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
       this.logger.log('🔄 [DatabaseSeeder] Khởi tạo RBAC Roles & Permissions...');
 
       for (const p of INIT_PERMISSIONS) {
+        const permId = new mongoose.Types.ObjectId(p._id);
+        await authConn.collection('permissions').deleteOne({
+          _id: { $ne: permId },
+          api_path: p.api_path,
+          method: p.method,
+        });
+
         await authConn.collection('permissions').updateOne(
-          { api_path: p.api_path, method: p.method },
+          { _id: permId },
           {
             $set: {
               name: p.name,
+              api_path: p.api_path,
+              method: p.method,
               module: p.module,
               description: p.description,
               is_active: p.is_active,
-              created_at: new Date(),
               updated_at: new Date(),
             },
             $setOnInsert: {
-              _id: new mongoose.Types.ObjectId(p._id),
+              created_at: new Date(),
             },
           },
           { upsert: true },
@@ -180,11 +192,11 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
               description: r.description,
               is_active: r.is_active,
               permissions: permIds,
-              created_at: new Date(),
               updated_at: new Date(),
             },
             $setOnInsert: {
               _id: new mongoose.Types.ObjectId(r._id),
+              created_at: new Date(),
             },
           },
           { upsert: true },
@@ -195,6 +207,20 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
         { created_at: { $exists: false } },
         { $set: { created_at: new Date(), updated_at: new Date() } },
       );
+
+      if (this.redisService) {
+        try {
+          await Promise.all([
+            this.redisService.del('role:permissions:ADMIN'),
+            this.redisService.del('role:permissions:INSTRUCTOR'),
+            this.redisService.del('role:permissions:STUDENT'),
+            this.redisService.del('role:permissions:660000000000000000000201'),
+            this.redisService.del('role:permissions:660000000000000000000202'),
+            this.redisService.del('role:permissions:660000000000000000000203'),
+          ]);
+        } catch {
+        }
+      }
 
       this.logger.log('✅ [DatabaseSeeder] Đã nạp và cập nhật ma trận Roles & Permissions thành công!');
 

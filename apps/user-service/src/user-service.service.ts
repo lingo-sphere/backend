@@ -407,6 +407,7 @@ export class UserServiceService implements OnModuleInit {
       this.profileService.resetUserProfile(userId),
       this.subscriptionService.resetUserSubscriptions(userId),
       this.subscriptionService.resetUserOrders(userId),
+      this.voucherService.resetUserVouchers(userId),
       this.gamificationService.resetUserGamification(userId),
       this.achievementService.resetUserAchievements(userId),
       this.noteService.resetUserNotesAndBehavior(userId),

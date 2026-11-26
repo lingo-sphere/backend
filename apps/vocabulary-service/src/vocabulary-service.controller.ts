@@ -1087,4 +1087,9 @@ export class VocabularyServiceController {
   ) {
     return this.toeicTipService.uploadTipImage(id, file);
   }
+
+  @Post('admin/users/:userId/reset')
+  async resetUserData(@Param('userId') userId: string) {
+    return this.vocabularyService.resetUserData(userId);
+  }
 }

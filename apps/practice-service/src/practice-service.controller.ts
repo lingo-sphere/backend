@@ -1299,4 +1299,9 @@ export class PracticeServiceController {
     await this.vocabularyStats.apply(body);
     return { success: true };
   }
+
+  @Post('admin/users/:userId/reset')
+  async resetUserData(@Param('userId') userId: string) {
+    return this.practiceService.resetUserData(userId);
+  }
 }

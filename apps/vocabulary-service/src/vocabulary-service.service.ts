@@ -1,8 +1,9 @@
-// Facade Service - điều phối vocabulary, grammar, flashcards và học tập
+// Service điều phối từ vựng, ngữ pháp, flashcards và tiến độ học tập học viên.
 
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Injectable, NotFoundException, Optional } from '@nestjs/common';
+import { InjectModel, InjectConnection } from '@nestjs/mongoose';
+import { Model, Connection } from 'mongoose';
+import { RedisService } from '@libs/common/src';
 import { LexicalService } from '@apps/vocabulary-service/src/services/lexical.service';
 import { GrammarService } from '@apps/vocabulary-service/src/services/grammar.service';
 import { FlashcardService } from '@apps/vocabulary-service/src/services/flashcard.service';
@@ -21,6 +22,8 @@ export class VocabularyServiceService {
     private readonly ipaService: IpaService,
     @InjectModel(Topic.name) private readonly topicModel: Model<TopicDocument>,
     @InjectModel(FlashcardDeck.name) private readonly deckModel: Model<FlashcardDeckDocument>,
+    @InjectConnection() private readonly connection: Connection,
+    @Optional() private readonly redisService?: RedisService,
   ) { }
 
   getHello(): string {
@@ -466,5 +469,40 @@ export class VocabularyServiceService {
 
   async clearSearchHistory(userId: string) {
     return this.lexicalService.clearSearchHistory(userId);
+  }
+
+  async resetUserData(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+
+    const collections = [
+      'flashcard_deck_enrollments',
+      'review_sessions',
+      'user_learning_settings',
+      'user_vocabulary_items',
+      'user_vocabulary_progresses',
+      'user_wrong_words',
+      'vocabulary_search_histories',
+    ];
+
+    const tasks = collections.map(async (colName) => {
+      try {
+        const col = this.connection.collection(colName);
+        return await col.deleteMany({ user_id: userId });
+      } catch {
+        return null;
+      }
+    });
+
+    await Promise.all(tasks);
+
+    if (this.redisService) {
+      try {
+        await this.redisService.delByPattern(`*vocab*${userId}*`);
+      } catch {}
+    }
+
+    return { success: true, message: 'Đã xóa toàn bộ dữ liệu từ vựng của học viên thành công' };
   }
 }

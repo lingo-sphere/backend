@@ -1,7 +1,8 @@
 // Service xử lý các logic nghiệp vụ chính cho dịch vụ ai-service
-import { Injectable } from '@nestjs/common';
-import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Injectable, Optional } from '@nestjs/common';
+import { InjectModel, InjectConnection } from '@nestjs/mongoose';
+import { Model, Connection } from 'mongoose';
+import { RedisService } from '@libs/common/src';
 import { AiModel, AiModelDocument } from '@apps/ai-service/src/schemas/ai-model.schema';
 import { AiPrompt, AiPromptDocument } from '@apps/ai-service/src/schemas/ai-prompt.schema';
 import { AiResponseFeedback, AiResponseFeedbackDocument } from '@apps/ai-service/src/schemas/ai-response-feedback.schema';
@@ -22,6 +23,8 @@ export class AiServiceService {
     @InjectModel(AiEvaluationResult.name) private readonly aiEvaluationResultModel: Model<AiEvaluationResultDocument>,
     private readonly aiEngineService: AiEngineService,
     private readonly aiQuotaService: AiQuotaService,
+    @InjectConnection() private readonly connection: Connection,
+    @Optional() private readonly redisService?: RedisService,
   ) {}
 
   getHello(): string {
@@ -284,6 +287,45 @@ NGUYÊN TẮC BẮT BUỘC KHÔNG ĐƯỢC PHÁ VỠ:
 
   async updateProviderConfig(provider: 'gemini' | 'groq', adminId?: string) {
     return this.aiEngineService.setActiveProvider(provider, adminId);
+  }
+
+  async resetUserData(userId: string) {
+    if (!userId) {
+      return { success: false, message: 'Thiếu userId' };
+    }
+
+    await this.aiQuotaService.resetUserQuota(userId);
+
+    const collections = [
+      'ai_chat_sessions',
+      'ai_chat_messages',
+      'ai_evaluation_results',
+      'ai_recommendations',
+      'ai_translations',
+      'ai_writing_requests',
+      'user_conversation_contexts',
+      'user_learning_profiles',
+    ];
+
+    const tasks = collections.map(async (colName) => {
+      try {
+        const col = this.connection.collection(colName);
+        return await col.deleteMany({ user_id: userId });
+      } catch {
+        return null;
+      }
+    });
+
+    await Promise.all(tasks);
+
+    if (this.redisService) {
+      try {
+        await this.redisService.del(`user:quota:${userId}`);
+        await this.redisService.delByPattern(`*ai*${userId}*`);
+      } catch {}
+    }
+
+    return { success: true, message: 'Đã đặt lại hạn mức và dữ liệu AI của học viên thành công' };
   }
 }
 

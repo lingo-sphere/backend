@@ -116,4 +116,9 @@ export class NotificationServiceController {
   ) {
     return this.notificationServiceService.getLearnerReminderTimeline(userId, courseId);
   }
+
+  @Post('admin/users/:userId/reset')
+  async resetUserData(@Param('userId') userId: string) {
+    return this.notificationServiceService.resetUserData(userId);
+  }
 }

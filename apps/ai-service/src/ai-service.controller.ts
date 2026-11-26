@@ -257,6 +257,11 @@ export class AiServiceController {
     return this.quotaService.resetUserQuota(userId);
   }
 
+  @Post('admin/users/:userId/reset')
+  async resetUserData(@Param('userId') userId: string) {
+    return this.aiServiceService.resetUserData(userId);
+  }
+
   @Post('admin/quotas/reset-all')
   async resetAllQuotas() {
     return this.quotaService.resetAllUsersQuota();

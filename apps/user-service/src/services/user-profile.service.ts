@@ -290,6 +290,18 @@ export class UserProfileService {
 
   @ValidateObjectId()
   async resetUserProfile(userId: string) {
+    await this.userSettingModel.findOneAndUpdate(
+      { user_id: userId },
+      {
+        $set: {
+          is_reminder_enabled: false,
+          reminder_time: null,
+          reminder_days: [],
+        },
+      },
+      { upsert: true },
+    );
+
     return this.userProfileModel.findOneAndUpdate(
       { user_id: userId },
       {
@@ -314,6 +326,13 @@ export class UserProfileService {
           placement_tested_at: null,
           is_score_manually_edited: false,
           estimated_level: 'BEGINNER',
+          streak_count: 0,
+          learning_goal_minutes_per_day: 20,
+          is_premium: false,
+          current_plan_slug: 'free',
+          current_subscription_id: undefined,
+          subscription_expires_at: null,
+          subscription_plan: undefined,
         },
       },
       { new: true },

@@ -208,4 +208,9 @@ export class UserVoucherService {
       },
     });
   }
+
+  async resetUserVouchers(userId: string): Promise<void> {
+    if (!userId) return;
+    await this.userVoucherModel.deleteMany({ user_id: userId }).exec();
+  }
 }
