@@ -174,10 +174,21 @@ export class PaymentOrderService {
       };
     }
 
+    const cycleSlugMap: Record<string, string> = {
+      MONTHLY: 'vip-1-month',
+      QUARTERLY: 'vip-3-month',
+      YEARLY: 'vip-1-year',
+      LIFETIME: 'vip-lifetime',
+    };
+
     const order = await this.paymentOrderModel.create({
       order_code: orderCode,
       user_id: userId,
-      plan_slug: dto.plan_slug || (isCourseOrder ? 'course' : 'premium'),
+      plan_slug: isCourseOrder
+        ? 'course'
+        : dto.plan_slug && dto.plan_slug !== 'premium' && dto.plan_slug !== 'vip'
+        ? dto.plan_slug
+        : cycleSlugMap[billingCycle] || 'vip-1-month',
       billing_cycle: billingCycle,
       order_type: isCourseOrder ? 'COURSE' : 'SUBSCRIPTION',
       course_ids: dto.course_ids || [],

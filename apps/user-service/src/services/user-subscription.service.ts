@@ -75,19 +75,30 @@ export class UserSubscriptionService {
 
   async subscribePlan(userId: string, dto: SubscribePlanDto) {
     const { plan_slug, billing_cycle, payment_method, payment_id } = dto;
-    const plan = await this.planModel.findOne({ slug: plan_slug.toLowerCase(), is_active: true });
-    if (!plan) {
-      throw new NotFoundException(`Không tìm thấy gói dịch vụ hoặc gói dịch vụ đã ngừng kích hoạt: ${plan_slug}`);
-    }
-
+    const cleanSlug = (plan_slug || '').toLowerCase();
     const cycleSlugMap: Record<string, string> = {
       MONTHLY: 'vip-1-month',
       QUARTERLY: 'vip-3-month',
       YEARLY: 'vip-1-year',
       LIFETIME: 'vip-lifetime',
     };
-    const targetCycleSlug = cycleSlugMap[billing_cycle] || (plan_slug !== 'free' ? plan_slug : 'vip-1-year');
-    const cycleDbPlan = await this.planModel.findOne({ slug: targetCycleSlug });
+    const targetCycleSlug = cycleSlugMap[billing_cycle] || (cleanSlug !== 'free' && cleanSlug !== 'premium' && cleanSlug !== 'vip' ? cleanSlug : 'vip-1-month');
+
+    let plan = await this.planModel.findOne({ slug: cleanSlug, is_active: true });
+    if (!plan) {
+      plan = await this.planModel.findOne({ slug: targetCycleSlug, is_active: true });
+    }
+    if (!plan && (cleanSlug === 'premium' || cleanSlug === 'vip')) {
+      plan = await this.planModel.findOne({ slug: cycleSlugMap[billing_cycle] || 'vip-1-month', is_active: true });
+    }
+    if (!plan) {
+      plan = await this.planModel.findOne({ plan_type: PlanType.PREMIUM, is_active: true });
+    }
+    if (!plan) {
+      throw new NotFoundException(`Không tìm thấy gói dịch vụ hoặc gói dịch vụ đã ngừng kích hoạt: ${plan_slug}`);
+    }
+
+    const cycleDbPlan = (await this.planModel.findOne({ slug: targetCycleSlug })) || plan;
 
     const price = cycleDbPlan?.price || (billing_cycle === 'QUARTERLY' ? 169000 : billing_cycle === 'YEARLY' ? 499000 : billing_cycle === 'LIFETIME' ? 1849000 : 79000);
     const durationDays = cycleDbPlan?.duration_days || (billing_cycle === 'QUARTERLY' ? 90 : billing_cycle === 'YEARLY' ? 365 : billing_cycle === 'LIFETIME' ? 36500 : 30);
