@@ -12,6 +12,15 @@ export type CourseModuleModel = SoftDeleteModel<CourseModuleDocument>;
 
 @Schema({ _id: false })
 export class ModuleTestQuestion {
+  @Prop({ required: false })
+  id?: string;
+
+  @Prop({ required: false })
+  exercise_type?: string;
+
+  @Prop({ required: false })
+  grammar_knowledge_id?: string;
+
   @Prop({ required: true })
   question_text: string;
 

@@ -321,6 +321,24 @@ export class CourseAssessmentService {
         grading_version: snapshot.version,
         score_label: 'Điểm đánh giá nội bộ khóa học',
       };
+      const mistakes = grading.gradedQuestions.flatMap((graded: any, index: number) => {
+        if (graded.is_correct) return [];
+        const question = snapshot.questions[index];
+        if (!question) return [];
+        const options = Array.isArray(question.options) ? question.options : [];
+        const correctText = graded.correct_index >= 0 && options[graded.correct_index] !== undefined
+          ? String(options[graded.correct_index]) : String(graded.correct_answer || '');
+        return [{
+          question_id: `course:${courseId}:${moduleId || 'final'}:${testType}:${question.id || question._id || index}`,
+          question_text: String(question.question_text || `Câu ${index + 1}`),
+          options: options.map((text: unknown, i: number) => ({ key: String.fromCharCode(65 + i), text: String(text) })),
+          user_answer: String(graded.selected_option || 'Chưa làm'), correct_answer: correctText,
+          explanation: String(question.explanation || ''), domain: graded.skill_type || 'GENERAL',
+          context_id: question.context_id, grammar_knowledge_id: question.grammar_knowledge_id,
+          exercise_type: question.exercise_type,
+          question_data: { course_review: { media_url: question.media_url, audio_url: graded.skill_type === 'LISTENING' ? (question.audio_url || (/\.(mp3|wav|ogg|m4a|aac|webm)(?:[?#].*)?$/i.test(String(question.media_url || '')) ? question.media_url : snapshot.quiz_audio)) : undefined, image_url: question.image_url, part_number: question.part_number } },
+        }];
+      });
       await this.sessions.updateOne(
         { _id: session._id },
         {
@@ -329,6 +347,7 @@ export class CourseAssessmentService {
             score: aggregate.score,
             is_passed: aggregate.is_passed,
             result: response,
+            mistake_sync: { status: mistakes.length ? 'PENDING' : 'COMPLETE', event_id: `course-test:${session._id}`, user_id: userId, course_id: courseId, test_type: testType, mistakes },
           },
         },
       );

@@ -21,7 +21,7 @@
  * =============================================================================
  */
 
-import { Injectable, NotFoundException, Logger, Inject, forwardRef } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Logger, Inject, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Types } from 'mongoose';
 import { ValidateObjectId, OutboxService } from '@libs/common/src';
@@ -298,6 +298,37 @@ export class MistakeService {
       { upsert: true, new: true, session, setDefaultsOnInsert: true },
     );
     await this.mistakeModel.collection.updateOne({ _id: new Types.ObjectId(mistakeId) }, { $set: { srs_schedule_id: String(schedule._id) } }, { session });
+  }
+
+  /** Server-to-server delivery; receipt and SRS changes commit together. */
+  async syncCourseMistakes(payload: { event_id: string; user_id: string; course_id: string; test_type: string; mistakes: any[] }) {
+    if (!payload || !/^course-test:[a-f\d]{24}$/i.test(payload.event_id || '') || !payload.user_id || !payload.course_id || !['challenge', 'post-mini', 'final-test'].includes(payload.test_type) || !Array.isArray(payload.mistakes)) {
+      throw new BadRequestException('Dữ liệu đồng bộ câu sai không hợp lệ');
+    }
+    const receipts = this.mistakeModel.db.collection<any>('course_mistake_receipts');
+    const session = await this.mistakeModel.db.startSession();
+    try {
+      await session.withTransaction(async () => {
+        if (await receipts.findOne({ _id: payload.event_id }, { session })) return;
+        await receipts.insertOne({ _id: payload.event_id, user_id: payload.user_id, created_at: new Date() }, { session });
+        for (const item of payload.mistakes) {
+          if (!item.question_id?.startsWith(`course:${payload.course_id}:`) || !item.question_text || !item.correct_answer) throw new BadRequestException('Câu sai không hợp lệ');
+          const domain = ['LISTENING', 'READING', 'GRAMMAR'].includes(item.domain) ? item.domain : 'GENERAL';
+          await this.createMistake({
+            user_id: payload.user_id, question_id: item.question_id,
+            source_type: payload.test_type === 'final-test' ? 'COURSE_FINAL_TEST' : 'COURSE_CHAPTER_TEST',
+            source_id: payload.course_id, source_title: 'Bài kiểm tra khóa học',
+            question_text: item.question_text, options: item.options,
+            user_answer: item.user_answer || 'Chưa làm', correct_answer: item.correct_answer,
+            explanation: item.explanation || '', question_data: item.question_data,
+            classification_snapshot: { domain, context_id: item.context_id, grammar_knowledge_id: item.grammar_knowledge_id, exercise_type: item.exercise_type },
+          }, session);
+        }
+      });
+    } catch (error) {
+      if (error?.code !== 11000 || !(await receipts.findOne({ _id: payload.event_id }))) throw error;
+    } finally { await session.endSession(); }
+    return { accepted: true, event_id: payload.event_id };
   }
 
   /**
@@ -884,6 +915,15 @@ export class MistakeService {
       throw new NotFoundException(`Không tìm thấy câu hỏi sai cho ID: ${mistakeId}`);
     }
 
+    // Course snapshots store the server-resolved answer text. Do not trust a
+    // client-supplied correctness flag for those records.
+    let isCorrect = dto.is_correct;
+    if (mistake.question_id?.startsWith('course:')) {
+      if (typeof dto.user_answer !== 'string' || !dto.user_answer.trim()) throw new BadRequestException('Vui lòng chọn đáp án');
+      const normalize = (value: string) => value.trim().toLowerCase().replace(/[.,!?;:'"()]/g, '').replace(/\s+/g, ' ');
+      isCorrect = normalize(dto.user_answer) === normalize(mistake.correct_answer || '');
+    }
+
     // Record review event into practice profile & daily stats
     try {
       if (this.profileService) {
@@ -895,7 +935,7 @@ export class MistakeService {
             grammar_knowledge_id: (mistake as any).classification_snapshot?.grammar_knowledge_id,
             context_id: (mistake as any).classification_snapshot?.context_id,
           },
-          is_correct: dto.is_correct,
+          is_correct: isCorrect,
         });
       }
     } catch (err) {
@@ -909,9 +949,9 @@ export class MistakeService {
         session_id: mistakeId,
         exercise_id: mistake.question_id,
         domain: (mistake as any).classification_snapshot?.domain || 'MISTAKE_REVIEW',
-        xp_earned: dto.is_correct ? 5 : 1,
+        xp_earned: isCorrect ? 5 : 1,
         duration_seconds: 30,
-        correct_count: dto.is_correct ? 1 : 0,
+        correct_count: isCorrect ? 1 : 0,
         total_questions: 1,
         timestamp: new Date().toISOString(),
       });
@@ -919,7 +959,7 @@ export class MistakeService {
       this.logger.warn(`[MistakeService] Không thể gửi event sang user_queue: ${outboxErr}`);
     }
 
-    return this.updateMistakeProgress(mistakeId, dto.is_correct, dto.user_answer);
+    return this.updateMistakeProgress(mistakeId, isCorrect, dto.user_answer);
   }
 
   /**

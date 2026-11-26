@@ -11,6 +11,7 @@ export interface CourseAssessmentSnapshot {
   version: string;
   required: CourseSkill[];
   questions: Array<Record<string, any>>;
+  quiz_audio?: string;
   speaking: Record<string, any>;
   writing: Record<string, any>;
   passing_score: number;
@@ -123,6 +124,7 @@ export function courseAssessmentSnapshot(
     version: 'course-assessment-v2',
     required,
     questions,
+    quiz_audio: final ? source.final_test_audio_url : (source.test_audio_url || source.challenge_audio_url || source.audio_url),
     speaking,
     writing,
     weights,

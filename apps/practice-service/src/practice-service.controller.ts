@@ -451,6 +451,11 @@ export class PracticeServiceController {
     return this.contextService.getPhoneticsByIpa(symbol);
   }
 
+  @Post('internal/course-mistakes/sync')
+  async syncCourseMistakes(@Body() body: any) {
+    return this.mistakeService.syncCourseMistakes(body);
+  }
+
   @Post('mistakes/record-batch/:userId')
   async recordBatchMistakes(
     @Param('userId') userId: string,
