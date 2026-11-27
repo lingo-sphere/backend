@@ -235,6 +235,11 @@ export class CourseService {
   }
 
   async getAllCourses(query?: Record<string, unknown> | string) {
+    const queryKey = typeof query === 'string' ? query : JSON.stringify(query || {});
+    const cacheKey = `course:cache:list:${queryKey}`;
+    const cached = await this.redisService.get<any>(cacheKey);
+    if (cached) return cached;
+
     const result = await paginateWithAqp<CourseDocument, CourseDocument>(this.courseModel, query, {
       defaultLimit: 20,
       defaultSort: { created_at: -1 },
@@ -242,14 +247,18 @@ export class CourseService {
 
     if (result && Array.isArray(result.result)) {
       const courseIds = result.result.map((c) => c._id.toString());
-      const enrollmentCounts = await this.enrollmentModel.aggregate<{ _id: Types.ObjectId | string; count: number }>([
-        { $match: { course_id: { $in: courseIds }, isDeleted: false } },
-        { $group: { _id: '$course_id', count: { $sum: 1 } } },
+      const [enrollmentCounts, bestsellerIds] = await Promise.all([
+        courseIds.length
+          ? this.enrollmentModel.aggregate<{ _id: Types.ObjectId | string; count: number }>([
+              { $match: { course_id: { $in: courseIds }, isDeleted: false } },
+              { $group: { _id: '$course_id', count: { $sum: 1 } } },
+            ])
+          : Promise.resolve([]),
+        this.getBestsellerCourseIds(),
       ]);
       const countMap = new Map<string, number>(
         enrollmentCounts.map((ec) => [ec._id.toString(), ec.count])
       );
-      const bestsellerIds = await this.getBestsellerCourseIds();
       result.result = result.result.map((c) => {
         const idStr = c._id.toString();
         const actualCount = countMap.get(idStr) || 0;
@@ -259,10 +268,15 @@ export class CourseService {
       });
     }
 
+    await this.redisService.set(cacheKey, result, 60);
     return result;
   }
 
   async getBestsellerCourseIds(category?: string): Promise<Set<string>> {
+    const cacheKey = `course:cache:bestsellers:${category || 'all'}`;
+    const cached = await this.redisService.get<string[]>(cacheKey);
+    if (Array.isArray(cached)) return new Set(cached);
+
     const filter: Record<string, unknown> = {
       is_published: true,
       isDeleted: { $ne: true },
@@ -303,6 +317,7 @@ export class CourseService {
         }
       }
     }
+    await this.redisService.set(cacheKey, [...bestsellerIds], 120);
     return bestsellerIds;
   }
 

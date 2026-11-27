@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ValidateObjectId } from '@libs/common/src';
+import { RedisService, ValidateObjectId } from '@libs/common/src';
 import { ReadingPassage, ReadingPassageModel } from '../schemas/reading-passage.schema';
 import { PracticeItem, PracticeItemModel } from '../schemas/practice-item.schema';
 import { CreateReadingPassageDto, SubmitReadingAttemptDto } from '../dto/reading.dto';
@@ -19,6 +19,7 @@ export class ReadingPracticeService {
     private readonly contextService: ContextService,
     private readonly sessionsService: ReadingSessionsService,
     private readonly explanationsService: ReadingExplanationService,
+    private readonly redisService: RedisService,
   ) {}
 
   async createPassage(dto: CreateReadingPassageDto, creatorId?: string) {
@@ -43,6 +44,12 @@ export class ReadingPracticeService {
       page = 1,
     } = options || {};
 
+    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
+    const safePage = Math.max(1, Number(page) || 1);
+    const cacheKey = `practice:cache:reading:list:${context_id || ''}:${reading_type || ''}:${difficulty_level || ''}:${cefr_level || ''}:${safeLimit}:${safePage}`;
+    const cached = await this.redisService.get<any>(cacheKey);
+    if (cached) return cached;
+
     const filter: Record<string, unknown> = { status: 'PUBLISHED' };
     if (context_id) {
       const context = /^[a-f\d]{24}$/i.test(context_id) ? await this.contextService.getContextById(context_id) : await this.contextService.getContextByCode(context_id);
@@ -53,8 +60,6 @@ export class ReadingPracticeService {
     if (difficulty_level) filter.difficulty_level = difficulty_level;
     if (cefr_level) filter.cefr_level = cefr_level;
 
-    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
-    const safePage = Math.max(1, Number(page) || 1);
     const skip = (safePage - 1) * safeLimit;
 
     const [passages, total] = await Promise.all([
@@ -63,6 +68,7 @@ export class ReadingPracticeService {
         .skip(skip)
         .limit(safeLimit)
         .sort({ created_at: -1, _id: -1 })
+        .lean()
         .exec(),
       this.passageModel.countDocuments(filter).exec(),
     ]);
@@ -70,8 +76,8 @@ export class ReadingPracticeService {
     const ids = passages.map(row => String(row._id));
     const counts = ids.length ? await this.questionModel.aggregate([{ $match: { domain: 'READING', passage_id: { $in: ids }, status: 'PUBLISHED', isDeleted: { $ne: true } } }, { $group: { _id: '$passage_id', count: { $sum: 1 } } }]) : [];
     const countMap = new Map(counts.map(row => [String(row._id), row.count]));
-    return {
-      passages: passages.map(row => ({ ...row.toObject(), question_count: countMap.get(String(row._id)) || 0 })),
+    const result = {
+      passages: passages.map(row => ({ ...row, question_count: countMap.get(String(row._id)) || 0 })),
       pagination: {
         total,
         page: safePage,
@@ -79,6 +85,8 @@ export class ReadingPracticeService {
         total_pages: Math.ceil(total / safeLimit),
       },
     };
+    await this.redisService.set(cacheKey, result, 120);
+    return result;
   }
 
   @ValidateObjectId()

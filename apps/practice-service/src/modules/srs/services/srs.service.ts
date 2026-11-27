@@ -39,7 +39,7 @@ export class SrsService {
   async getDueSrsItems(userId: string, contentType?: string) {
     const filter: Record<string, unknown> = { user_id: userId, due_at: { $lte: new Date() }, status: 'PENDING', isDeleted: false };
     if (contentType) filter.content_type = contentType;
-    return this.srsModel.find(filter).sort({ due_at: 1, priority: -1 }).limit(30).exec();
+    return this.srsModel.find(filter).sort({ due_at: 1, priority: -1 }).limit(30).lean().exec();
   }
 
   async getDueSrsItemsByContext(userId: string, contextId: string, limit = 20) {

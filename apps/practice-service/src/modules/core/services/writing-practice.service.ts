@@ -12,7 +12,7 @@ import { WritingAdminService } from './writing-admin.service';
 import { SaveWritingAdminDto } from '../dto/writing-admin.dto';
 import { Injectable, Logger, NotFoundException, ServiceUnavailableException, BadRequestException, ConflictException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { OutboxService, ValidateObjectId } from '@libs/common/src';
+import { OutboxService, RedisService, ValidateObjectId } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { WritingExercise, WritingExerciseModel } from '../schemas/writing-exercise.schema';
 import { WritingSubmission, WritingSubmissionModel } from '../schemas/writing-submission.schema';
@@ -32,6 +32,7 @@ export class WritingPracticeService {
     private readonly adminService: WritingAdminService,
     private readonly writingSrs: WritingSrsService,
     @InjectModel(WritingGradingRequest.name) private readonly gradingRequests: WritingGradingRequestModel,
+    private readonly redisService: RedisService,
   ) { }
 
   async createWritingExercise(dto: CreateWritingExerciseDto, creatorId?: string) {
@@ -40,11 +41,17 @@ export class WritingPracticeService {
   }
 
   async getAllWritingExercises(writingLevel?: string, exerciseType?: string, contextId?: string) {
+    const cacheKey = `practice:cache:writing:list:${writingLevel || ''}:${exerciseType || ''}:${contextId || ''}`;
+    const cached = await this.redisService.get<any[]>(cacheKey);
+    if (cached) return cached;
+
     const filter: Record<string, unknown> = { status: 'PUBLISHED' };
     if (writingLevel) filter.cefr_level = writingLevel;
     if (exerciseType) filter.exercise_type = exerciseType;
     if (contextId) filter.context_id = contextId;
-    return this.exerciseModel.find(filter).sort({ created_at: -1 }).exec();
+    const rows = await this.exerciseModel.find(filter).sort({ created_at: -1 }).lean().exec();
+    await this.redisService.set(cacheKey, rows, 120);
+    return rows;
   }
 
   @ValidateObjectId()

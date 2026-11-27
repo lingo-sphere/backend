@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { IpaAdminQueryDto, IpaFilterKind, ipaListQuery, ipaMediaKey, revisionFilter, validatedInput } from '@libs/common/src/utils/ipa-admin.util';
+import { RedisService } from '@libs/common/src';
 import { ContextService } from '../../taxonomy/services/context.service';
 import { ListeningExercise } from '../schemas/listening-exercise.schema';
 import { ListeningQuestionResponse } from '../schemas/listening-question-response.schema';
@@ -30,6 +31,7 @@ export class ListeningAdminService {
     @InjectModel(DictationSegment.name) private readonly segments: Model<any>,
     @InjectModel(PracticeItem.name) private readonly items: Model<any>,
     private readonly contexts: ContextService,
+    private readonly redisService: RedisService,
   ) {}
 
   private model(type: string): Model<any> {
@@ -188,6 +190,9 @@ export class ListeningAdminService {
       if (type === 'dictation') await this.syncSegments(objectId, normalizedSegments, data.status, data.difficulty_settings, session);
       else await this.syncItems(type, objectId.toString(), { ...previous, ...data }, session);
       return this.detail(type, objectId.toString(), false, session);
+    }).then(async res => {
+      await this.redisService.delByPattern('practice:cache:dictation:*');
+      return res;
     });
   }
 
@@ -292,6 +297,9 @@ export class ListeningAdminService {
       } else if (restore) await this.syncItems(type, id, { ...previous, status: 'DRAFT' }, session);
       else await this.items.collection.updateMany(this.childScope(type, id), { $set: values }, { session });
       return this.detail(type, id, !restore, session);
+    }).then(async res => {
+      await this.redisService.delByPattern('practice:cache:dictation:*');
+      return res;
     });
   }
 }
