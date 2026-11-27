@@ -26,7 +26,7 @@ import { practiceMediaPayload } from '@libs/common/src/utils/practice-media.util
 
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { OutboxService, ValidateObjectId } from '@libs/common/src';
+import { OutboxService, RedisService, ValidateObjectId } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 
 import {
@@ -70,6 +70,7 @@ export class ListeningPracticeService {
     private readonly outboxService: OutboxService,
     private readonly discoveryClient: DiscoveryClientService,
     private readonly profileService: UserPracticeProfileService,
+    private readonly redisService: RedisService,
   ) {}
 
   // ==========================================================================
@@ -138,6 +139,10 @@ export class ListeningPracticeService {
     page: number = 1,
     limit: number = 10,
   ) {
+    const cacheKey = `practice:cache:dictation:list:${difficulty || ''}:${contextId || ''}:${page}:${limit}`;
+    const cached = await this.redisService.get<any>(cacheKey);
+    if (cached) return cached;
+
     const filter: Record<string, unknown> = { status: 'PUBLISHED' };
     if (difficulty) filter.difficulty_level = difficulty;
     if (contextId) filter.context_id = contextId;
@@ -149,11 +154,12 @@ export class ListeningPracticeService {
         .sort({ created_at: -1 })
         .skip(skip)
         .limit(limit)
+        .lean()
         .exec(),
       this.exerciseModel.countDocuments(filter).exec(),
     ]);
 
-    return {
+    const result = {
       items,
       pagination: {
         page,
@@ -162,6 +168,8 @@ export class ListeningPracticeService {
         totalPages: Math.ceil(total / limit),
       },
     };
+    await this.redisService.set(cacheKey, result, 120);
+    return result;
   }
 
   /**

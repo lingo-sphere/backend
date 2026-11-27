@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Types } from 'mongoose';
 import { DiscoveryClientService } from '@libs/config/src';
+import { RedisService } from '@libs/common/src';
 import { IpaAdminQueryDto, ipaListQuery, ipaMediaKey, revisionFilter, validatedInput } from '@libs/common/src/utils/ipa-admin.util';
 import { ReadingPassage, ReadingPassageModel } from '../schemas/reading-passage.schema';
 import { PracticeItem, PracticeItemModel } from '../schemas/practice-item.schema';
@@ -12,7 +13,7 @@ type Row = Record<string, any>;
 const passageFields = ['title', 'title_vi', 'reading_type', 'content', 'content_summary', 'source', 'source_url', 'author', 'published_date', 'context_id', 'status', 'cefr_level', 'difficulty_level', 'tags', 'media_id', 'media_type', 'passage_metadata'];
 @Injectable()
 export class ReadingAdminService {
-  constructor(@InjectConnection() private readonly connection: Connection, @InjectModel(ReadingPassage.name) private readonly passages: ReadingPassageModel, @InjectModel(PracticeItem.name) private readonly items: PracticeItemModel, private readonly contexts: ContextService, private readonly discovery: DiscoveryClientService) {}
+  constructor(@InjectConnection() private readonly connection: Connection, @InjectModel(ReadingPassage.name) private readonly passages: ReadingPassageModel, @InjectModel(PracticeItem.name) private readonly items: PracticeItemModel, private readonly contexts: ContextService, private readonly discovery: DiscoveryClientService, private readonly redisService: RedisService) {}
   private id(id: string) { if (!/^[a-f\d]{24}$/i.test(id)) throw new BadRequestException('ID không hợp lệ'); return new Types.ObjectId(id); }
   private children(id: string) { return { domain: 'READING', passage_id: { $in: [id, this.id(id)] } }; }
   async grammarOptions() { return (await this.contexts.getAllGrammarKnowledge()).map(row => ({ _id: String(row._id), code: row.code, name_en: row.name_en, name_vi: row.name_vi })); }
@@ -137,6 +138,9 @@ export class ReadingAdminService {
       }
       await this.items.collection.updateMany({ ...this.children(parentString), isDeleted: { $ne: true }, _id: { $nin: kept } }, { $set: { isDeleted: true, deletedAt: new Date(), status: 'ARCHIVED', updated_at: new Date() } }, { session });
       return this.detail(parentString, false, session);
+    }).then(async res => {
+      await this.redisService.delByPattern('practice:cache:reading:*');
+      return res;
     });
   }
   async removeOrRestore(id: string, revision: number, restore: boolean) {
@@ -150,6 +154,9 @@ export class ReadingAdminService {
       // Parent gates access. Removed questions retain their own deletion state across parent restoration.
       await this.items.collection.updateMany({ ...this.children(id), isDeleted: { $ne: true } }, { $set: { status, updated_at: new Date() } }, { session });
       return this.detail(id, !restore, session);
+    }).then(async res => {
+      await this.redisService.delByPattern('practice:cache:reading:*');
+      return res;
     });
   }
   async addLegacyQuestion(input: Row, creatorId?: string) {

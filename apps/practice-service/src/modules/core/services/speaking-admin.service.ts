@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { DiscoveryClientService } from '@libs/config/src';
+import { RedisService } from '@libs/common/src';
 import { IpaAdminQueryDto, ipaListQuery, ipaMediaKey, revisionFilter, validatedInput } from '@libs/common/src/utils/ipa-admin.util';
 import { SPEAKING_TTS_VOICES, speakingTtsHash, speakingTtsKey, speakingTtsText } from '@libs/common/src/utils/speaking-tts.util';
 import { SpeakingTtsDto } from '@libs/common/src/dto/speaking-tts.dto';
@@ -18,7 +19,7 @@ export type SpeakingTargetLookupContext = {
 };
 @Injectable()
 export class SpeakingAdminService {
-  constructor(@InjectModel(SpeakingExercise.name) private readonly model: SpeakingExerciseModel, private readonly contexts: ContextService, private readonly discovery: DiscoveryClientService) {}
+  constructor(@InjectModel(SpeakingExercise.name) private readonly model: SpeakingExerciseModel, private readonly contexts: ContextService, private readonly discovery: DiscoveryClientService, private readonly redisService: RedisService) {}
   private id(id: string) { if (!/^[a-f\d]{24}$/i.test(id)) throw new BadRequestException('ID không hợp lệ'); return new Types.ObjectId(id); }
   private targetCollection(kind: string) {
     if (!['lexical', 'phonetics', 'grammar'].includes(kind)) throw new BadRequestException('Loại mục tiêu không hợp lệ');
@@ -181,9 +182,14 @@ export class SpeakingAdminService {
     }
     const { expected_revision, ...data } = dto;
     data.title = data.title.trim();
-    if (!id) return this.model.create({ ...data, context_path: contextPath, creator_id: creatorId, domain: 'SPEAKING', revision: 0 });
+    if (!id) {
+      const created = await this.model.create({ ...data, context_path: contextPath, creator_id: creatorId, domain: 'SPEAKING', revision: 0 });
+      await this.redisService.delByPattern('practice:cache:speaking:*');
+      return created;
+    }
     const row = await this.model.findOneAndUpdate({ _id: this.id(id), isDeleted: false, ...revisionFilter(expected_revision) }, { $set: { ...data, context_path: contextPath }, $inc: { revision: 1 } }, { new: true, runValidators: true }).lean().exec();
     if (!row) throw new ConflictException('Bài Speaking đã đổi hoặc bị xóa. Hãy tải lại.');
+    await this.redisService.delByPattern('practice:cache:speaking:*');
     return row;
   }
   async removeOrRestore(id: string, revision: number, restore: boolean) {
@@ -191,6 +197,7 @@ export class SpeakingAdminService {
     if (!Number.isInteger(revision) || revision < 0) throw new BadRequestException('Thiếu phiên bản bài Speaking');
     const result = await this.model.collection.updateOne({ _id: this.id(id), isDeleted: restore, ...revisionFilter(revision) }, { $set: { isDeleted: !restore, deletedAt: restore ? null : new Date(), status: restore ? 'DRAFT' : 'ARCHIVED', updated_at: new Date() }, $inc: { revision: 1 } });
     if (!result.modifiedCount) throw new ConflictException('Bài Speaking đã đổi. Hãy tải lại.');
+    await this.redisService.delByPattern('practice:cache:speaking:*');
     return this.detail(id, !restore);
   }
 }

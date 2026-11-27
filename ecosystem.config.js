@@ -45,11 +45,12 @@ module.exports = {
     {
       name: 'practice-service',
       script: 'dist/apps/practice-service/apps/practice-service/src/main.js',
-      instances: 1,
+      instances: process.env.PM2_PRACTICE_INSTANCES ? Number(process.env.PM2_PRACTICE_INSTANCES) : 2,
+      exec_mode: 'cluster',
       autorestart: true,
       wait_ready: true,
       listen_timeout: 60000,
-      max_memory_restart: '512M',
+      max_memory_restart: '1G',
       env: {
         NODE_ENV: 'production',
       },
@@ -61,7 +62,7 @@ module.exports = {
       autorestart: true,
       wait_ready: true,
       listen_timeout: 60000,
-      max_memory_restart: '512M',
+      max_memory_restart: '1G',
       env: {
         NODE_ENV: 'production',
       },
@@ -131,9 +132,10 @@ module.exports = {
     {
       name: 'api-gateway',
       script: 'dist/apps/api-gateway/apps/api-gateway/src/main.js',
-      instances: 1,
+      instances: process.env.PM2_GATEWAY_INSTANCES ? Number(process.env.PM2_GATEWAY_INSTANCES) : 2,
+      exec_mode: 'cluster',
       autorestart: true,
-      max_memory_restart: '512M',
+      max_memory_restart: '1G',
       env: {
         NODE_ENV: 'production',
       },

@@ -5,6 +5,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { DiscoveryClientService } from '@libs/config/src';
+import { RedisService } from '@libs/common/src';
 import { IpaAdminQueryDto, ipaListQuery, ipaMediaKey, revisionFilter, validatedInput } from '@libs/common/src/utils/ipa-admin.util';
 import { WritingExercise, WritingExerciseModel } from '../schemas/writing-exercise.schema';
 import { ContextService } from '../../taxonomy/services/context.service';
@@ -13,7 +14,7 @@ import { SaveWritingAdminDto, WRITING_ADMIN_TYPES } from '../dto/writing-admin.d
 type Row = Record<string, any>;
 @Injectable()
 export class WritingAdminService {
-  constructor(@InjectModel(WritingExercise.name) private readonly model: WritingExerciseModel, private readonly contexts: ContextService, private readonly discovery: DiscoveryClientService) {}
+  constructor(@InjectModel(WritingExercise.name) private readonly model: WritingExerciseModel, private readonly contexts: ContextService, private readonly discovery: DiscoveryClientService, private readonly redisService: RedisService) {}
   private rubricForRead(row: Row) {
     try { const normalized = normalizeWritingRubric(row.rubric, row.exercise_type); return { rubric: normalized.rubric, rubric_policy: normalized.policy }; }
     catch { return { rubric: row.rubric || {}, rubric_error: 'Rubric chưa hợp lệ; hãy rà soát trước khi xuất bản hoặc chấm bài mới.' }; }
@@ -85,9 +86,14 @@ export class WritingAdminService {
     const { expected_revision, ...data } = dto;
     data.title = data.title.trim();
     const stored = { ...data, rubric: sum === 0 ? {} : data.rubric };
-    if (!id) return this.model.create({ ...stored, creator_id: creatorId, domain: 'WRITING', revision: 0 });
+    if (!id) {
+      const created = await this.model.create({ ...stored, creator_id: creatorId, domain: 'WRITING', revision: 0 });
+      await this.redisService.delByPattern('practice:cache:writing:*');
+      return created;
+    }
     const row = await this.model.findOneAndUpdate({ _id: this.id(id), isDeleted: false, ...revisionFilter(expected_revision) }, { $set: stored, $inc: { revision: 1 } }, { new: true, runValidators: true }).lean().exec();
     if (!row) throw new ConflictException('Bài Writing đã đổi hoặc bị xóa. Hãy tải lại.');
+    await this.redisService.delByPattern('practice:cache:writing:*');
     return row;
   }
   async removeOrRestore(id: string, revision: number, restore: boolean) {
@@ -95,6 +101,7 @@ export class WritingAdminService {
     if (!Number.isInteger(revision) || revision < 0) throw new BadRequestException('Thiếu phiên bản bài Writing');
     const result = await this.model.collection.updateOne({ _id: this.id(id), isDeleted: restore, ...revisionFilter(revision) }, { $set: { isDeleted: !restore, deletedAt: restore ? null : new Date(), status: restore ? 'DRAFT' : 'ARCHIVED', updated_at: new Date() }, $inc: { revision: 1 } });
     if (!result.modifiedCount) throw new ConflictException('Bài Writing đã đổi. Hãy tải lại.');
+    await this.redisService.delByPattern('practice:cache:writing:*');
     return this.detail(id, !restore);
   }
 }

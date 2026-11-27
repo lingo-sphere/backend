@@ -63,6 +63,7 @@ export const SpacedRepetitionScheduleSchema = SchemaFactory.createForClass(Space
 SpacedRepetitionScheduleSchema.plugin(softDeletePlugin);
 SpacedRepetitionScheduleSchema.index({ user_id: 1, due_at: 1 });
 SpacedRepetitionScheduleSchema.index({ user_id: 1, status: 1 });
+SpacedRepetitionScheduleSchema.index({ user_id: 1, status: 1, isDeleted: 1, due_at: 1, priority: -1 });
 SpacedRepetitionScheduleSchema.index({ user_id: 1, content_type: 1, content_id: 1 });
 SpacedRepetitionScheduleSchema.index({ user_id: 1, grammar_knowledge_id: 1 });
 SpacedRepetitionScheduleSchema.index({ user_id: 1, phonetics_knowledge_id: 1 });
