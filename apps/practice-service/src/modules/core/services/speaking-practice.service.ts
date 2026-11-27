@@ -6,8 +6,9 @@ import { validatedSpeakingResult, SPEAKING_UNAVAILABLE_MESSAGE, SPEAKING_QUOTA_E
 
 import { Injectable, Logger, NotFoundException, Inject, forwardRef, ServiceUnavailableException, BadRequestException, ConflictException, OnModuleInit, OnModuleDestroy, ForbiddenException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
 import { ConfigService } from '@nestjs/config';
-import { OutboxService, ValidateObjectId, normalizeToRelativePath } from '@libs/common/src';
+import { OutboxService, RedisService, ValidateObjectId, normalizeToRelativePath } from '@libs/common/src';
 import { DiscoveryClientService, DiscoveryHttpError } from '@libs/config/src';
 import { SpeakingExercise, SpeakingExerciseModel } from '../schemas/speaking-exercise.schema';
 import { SpeakingAttempt, SpeakingAttemptModel } from '../schemas/speaking-attempt.schema';
@@ -67,6 +68,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     @Inject(forwardRef(() => SrsService))
     private readonly srsService: SrsService,
     @InjectModel(SpeakingGradingRequest.name) private readonly gradingRequests: SpeakingGradingRequestModel,
+    private readonly redisService: RedisService,
   ) { }
 
   private recordingSessions() { return this.gradingRequests.db.collection<any>('speaking_recording_sessions'); }
@@ -128,32 +130,44 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
   }
 
   async getAllSpeakingExercises(exerciseType?: string, contextId?: string, cefrLevel?: string, difficultyLevel?: string) {
+    const cacheKey = `practice:cache:speaking:list:${exerciseType || ''}:${contextId || ''}:${cefrLevel || ''}:${difficultyLevel || ''}`;
+    const cached = await this.redisService.get<any[]>(cacheKey);
+    if (cached) return cached;
+
     const filter: Record<string, unknown> = { status: 'PUBLISHED' };
     if (exerciseType) filter.exercise_type = exerciseType;
     if (contextId) filter.context_id = contextId;
     if (cefrLevel) filter.cefr_level = cefrLevel;
     if (difficultyLevel) filter.difficulty_level = difficultyLevel;
     const rows = await this.speakingModel.find(filter).sort({ created_at: -1 }).lean();
-    // Reuse identical lookups within this response and bound concurrent MongoDB
-    // work. No cache survives the request, so edits remain visible immediately.
-    const lookups = new Map<string, ReturnType<SpeakingAdminService['targetOptions']>>();
-    const lookupContext: SpeakingTargetLookupContext = {};
-    const output: Array<(typeof rows)[number] & { target_phonetics_labels: string[] }> = new Array(rows.length);
-    let next = 0;
-    const worker = async () => {
-      while (next < rows.length) {
-        const index = next++;
-        const row = rows[index];
-        const ids = row.target_phonetics_knowledge_ids || [];
-        const key = ids.join(',');
-        if (ids.length && !lookups.has(key)) {
-          lookups.set(key, this.speakingAdminService.targetOptions('phonetics', { ids: key }, lookupContext));
-        }
-        const options = ids.length ? await lookups.get(key)! : { items: [] };
-        output[index] = { ...row, target_phonetics_labels: options.items.filter(option => ids.includes(option.value) && !option.unavailable).map(option => option.label_en || option.label_vi) };
+
+    const uniqueIds = [...new Set(rows.flatMap(row => row.target_phonetics_knowledge_ids || []).filter(Boolean))];
+    const labelMap = new Map<string, string>();
+    if (uniqueIds.length > 0) {
+      const validObjectIds = uniqueIds.filter(id => /^[a-f\d]{24}$/i.test(id)).map(id => new Types.ObjectId(id));
+      const orClauses: Record<string, unknown>[] = [{ ipa_symbol: { $in: uniqueIds } }, { code: { $in: uniqueIds } }];
+      if (validObjectIds.length > 0) orClauses.unshift({ _id: { $in: validObjectIds } });
+      const phoneticsDocs = await this.speakingModel.db
+        .collection('phonetics_knowledge')
+        .find({ isDeleted: { $ne: true }, status: 'ACTIVE', $or: orClauses }, { projection: { name_en: 1, name_vi: 1, code: 1, ipa_symbol: 1 } })
+        .toArray();
+      for (const doc of phoneticsDocs) {
+        const label = doc.name_en || doc.name_vi || doc.ipa_symbol || doc.code;
+        if (!label) continue;
+        if (doc._id) labelMap.set(String(doc._id), label);
+        if (doc.code) labelMap.set(String(doc.code), label);
+        if (doc.ipa_symbol) labelMap.set(String(doc.ipa_symbol), label);
       }
-    };
-    await Promise.all(Array.from({ length: Math.min(4, rows.length) }, () => worker()));
+    }
+
+    const output = rows.map(row => {
+      const ids = row.target_phonetics_knowledge_ids || [];
+      return {
+        ...row,
+        target_phonetics_labels: ids.map(id => labelMap.get(id)).filter((v): v is string => Boolean(v)),
+      };
+    });
+    await this.redisService.set(cacheKey, output, 120);
     return output;
   }
 
