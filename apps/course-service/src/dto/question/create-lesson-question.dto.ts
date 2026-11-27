@@ -51,4 +51,24 @@ export class CreateLessonQuestionDto {
   @IsOptional()
   @IsNumber()
   order_index?: number;
+  @IsOptional()
+  @IsString()
+  domain?: string;
+
+  @IsOptional()
+  @IsString()
+  skill_type?: string;
+
+  @IsOptional()
+  @IsString()
+  context_id?: string;
+
+  @IsOptional()
+  @IsString()
+  grammar_knowledge_id?: string;
+
+  @IsOptional()
+  @IsString()
+  exercise_type?: string;
+
 }

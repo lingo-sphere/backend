@@ -29,6 +29,10 @@ export class CourseTestSession {
   @Prop({ type: Object })
   result?: Record<string, any>;
 
+  // Stored atomically with the result so an interrupted delivery can be retried.
+  @Prop({ type: Object, select: false })
+  mistake_sync?: Record<string, any>;
+
   @Prop({ required: true, index: true })
   user_id: string;
 

@@ -18,4 +18,14 @@ export class ProgressAutoSubmitCron {
       this.logger.error('Lỗi khi tự động nộp bài thi khóa học hết hạn:', error);
     }
   }
+
+  @Cron('*/1 * * * *', { name: 'course-mistakes-sync-cron' })
+  async handleCourseMistakeSync() {
+    try {
+      await this.assessmentProgressService.syncPendingCourseMistakes();
+    } catch (error) {
+      this.logger.error('Không thể đồng bộ câu sai khóa học; sẽ thử lại.', error);
+    }
+  }
+
 }
