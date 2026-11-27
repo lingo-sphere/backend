@@ -57,8 +57,17 @@ export class LessonQuestion {
   @Prop({ required: false })
   domain?: string;
 
+  @Prop({ required: false, enum: ['LISTENING', 'READING', 'SPEAKING', 'WRITING'] })
+  skill_type?: string;
+
   @Prop({ required: false })
   context_id?: string;
+
+  @Prop({ required: false })
+  grammar_knowledge_id?: string;
+
+  @Prop({ required: false })
+  exercise_type?: string;
 
   @Prop({ default: 1 })
   order_index: number;

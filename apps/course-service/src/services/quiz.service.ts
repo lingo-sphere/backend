@@ -18,7 +18,7 @@ export class QuizService {
 
   @ValidateObjectId()
   async createQuestion(lessonId: string, dto: CreateLessonQuestionDto) {
-    const { question_type, audio_url, image_url, prompt, options, correct_option, explanation, order_index } = dto;
+    const { question_type, audio_url, image_url, prompt, options, correct_option, explanation, order_index, domain, skill_type, context_id, grammar_knowledge_id, exercise_type } = dto;
     const lesson = await this.courseLessonModel.findById(lessonId);
     if (!lesson) {
       throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
@@ -28,6 +28,11 @@ export class QuizService {
     return this.questionModel.create({
       lesson_id: lessonId,
       question_type,
+      domain,
+      skill_type,
+      context_id,
+      grammar_knowledge_id,
+      exercise_type,
       audio_url: normalizeToRelativePath(audio_url) || undefined,
       image_url: normalizeToRelativePath(image_url) || undefined,
       prompt,
@@ -50,6 +55,11 @@ export class QuizService {
       _id: q._id,
       lesson_id: q.lesson_id,
       question_type: q.question_type,
+      domain: q.domain,
+      skill_type: q.skill_type,
+      context_id: q.context_id,
+      grammar_knowledge_id: q.grammar_knowledge_id,
+      exercise_type: q.exercise_type,
       audio_url: q.audio_url,
       image_url: q.image_url,
       prompt: q.prompt,

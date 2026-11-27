@@ -226,6 +226,13 @@ export class AssessmentProgressService {
       category?: string;
       skill_type?: string;
       domain?: string;
+      question_id?: string;
+      context_id?: string;
+      grammar_knowledge_id?: string;
+      exercise_type?: string;
+      part_number?: number;
+      media_url?: string;
+      image_url?: string;
     }> = [];
     const gradedQuestions: Array<{
       question_index: number;
@@ -242,7 +249,7 @@ export class AssessmentProgressService {
 
     rawQuestions.forEach((q, idx) => {
       const submitted = submittedAnswers.find(
-        (a) => a.question_index === idx || (a.question_id && a.question_id === String(q._id))
+        (a) => a.question_index === idx || (a.question_id && a.question_id === String(q._id ?? q.id))
       );
       const options = Array.isArray(q.options) ? (q.options as string[]) : [];
       let isCorrect = false;
@@ -300,7 +307,7 @@ export class AssessmentProgressService {
       gradedQuestions.push({
         skill_type: skill, domain: skill,
         question_index: idx,
-        question_id: String(q._id ?? idx),
+        question_id: String(q._id ?? q.id ?? idx),
         is_correct: isCorrect,
         selected_index: optIndex,
         selected_option: userSelectedText,
@@ -314,6 +321,13 @@ export class AssessmentProgressService {
       } else {
         wrongs.push({
           skill_type: skill, domain: skill,
+          question_id: String(q._id ?? q.id ?? idx),
+          context_id: typeof q.context_id === 'string' ? q.context_id : undefined,
+          grammar_knowledge_id: typeof q.grammar_knowledge_id === 'string' ? q.grammar_knowledge_id : undefined,
+          exercise_type: typeof q.exercise_type === 'string' ? q.exercise_type : undefined,
+          part_number: typeof q.part_number === 'number' ? q.part_number : undefined,
+          media_url: typeof q.media_url === 'string' ? q.media_url : undefined,
+          image_url: typeof q.image_url === 'string' ? q.image_url : undefined,
           question_number: idx + 1,
           question_text: String(q.question_text || `Câu hỏi ${idx + 1}`),
           user_selected_answer: userSelectedText || 'Chưa làm',
@@ -344,9 +358,11 @@ export class AssessmentProgressService {
       if (snapshot.required.length === 4) throw new ForbiddenException('Bài thi 4 kỹ năng cần phiên thi hợp lệ. Vui lòng mở lại bài kiểm tra.');
       return this.submitModuleChallengeInternal(userId, targetId, moduleId, dto);
     }
-    return this.assessmentService.finalize(userId, targetId, moduleId, 'challenge', dto,
-      (questions, answers) => this.gradeTestQuestions(questions, answers),
-      data => this.submitModuleChallengeInternal(userId, targetId, moduleId, data));
+    return this.finalizeAndSyncMistakes(() =>
+      this.assessmentService.finalize(userId, targetId, moduleId, 'challenge', dto,
+        (questions, answers) => this.gradeTestQuestions(questions, answers),
+        data => this.submitModuleChallengeInternal(userId, targetId, moduleId, data)),
+    );
   }
 
   private async submitModuleChallengeInternal(userId: string, courseId: string, moduleId: string, dto: SubmitChallengeDto & { assessment?: any }) {
@@ -582,9 +598,11 @@ export class AssessmentProgressService {
       if (snapshot.required.length === 4) throw new ForbiddenException('Bài thi 4 kỹ năng cần phiên thi hợp lệ. Vui lòng mở lại bài kiểm tra.');
       return this.submitModulePostMiniInternal(userId, targetId, moduleId, dto);
     }
-    return this.assessmentService.finalize(userId, targetId, moduleId, 'post-mini', dto,
-      (questions, answers) => this.gradeTestQuestions(questions, answers),
-      data => this.submitModulePostMiniInternal(userId, targetId, moduleId, data));
+    return this.finalizeAndSyncMistakes(() =>
+      this.assessmentService.finalize(userId, targetId, moduleId, 'post-mini', dto,
+        (questions, answers) => this.gradeTestQuestions(questions, answers),
+        data => this.submitModulePostMiniInternal(userId, targetId, moduleId, data)),
+    );
   }
 
   private async submitModulePostMiniInternal(userId: string, courseId: string, moduleId: string, dto: SubmitPostMiniDto & { assessment?: any }) {
@@ -786,9 +804,11 @@ export class AssessmentProgressService {
       if (snapshot.required.length === 4) throw new ForbiddenException('Bài thi 4 kỹ năng cần phiên thi hợp lệ. Vui lòng mở lại bài kiểm tra.');
       return this.submitCourseFinalTestInternal(userId, targetId, dto);
     }
-    return this.assessmentService.finalize(userId, targetId, 'final', 'final-test', dto,
-      (questions, answers) => this.gradeTestQuestions(questions, answers),
-      data => this.submitCourseFinalTestInternal(userId, targetId, data));
+    return this.finalizeAndSyncMistakes(() =>
+      this.assessmentService.finalize(userId, targetId, 'final', 'final-test', dto,
+        (questions, answers) => this.gradeTestQuestions(questions, answers),
+        data => this.submitCourseFinalTestInternal(userId, targetId, data)),
+    );
   }
 
   private async submitCourseFinalTestInternal(userId: string, courseId: string, dto: SubmitFinalTestDto & { assessment?: any }) {
@@ -1129,10 +1149,10 @@ export class AssessmentProgressService {
       }
 
       const graded = savedGraded.find(
-        (g) => Number(g.question_index) === idx || (g.question_id && String(g.question_id) === String(q._id))
+        (g) => Number(g.question_index) === idx || (g.question_id && String(g.question_id) === String(q._id ?? q.id))
       );
       const answer = savedAnswers.find(
-        (a) => Number(a.question_index) === idx || (a.question_id && String(a.question_id) === String(q._id))
+        (a) => Number(a.question_index) === idx || (a.question_id && String(a.question_id) === String(q._id ?? q.id))
       );
 
       let isCorrect: boolean | undefined = undefined;
@@ -1164,6 +1184,10 @@ export class AssessmentProgressService {
         options,
         skill_type: resolveCourseQuestionSkill(q),
         domain: resolveCourseQuestionSkill(q),
+        context_id: typeof q.context_id === 'string' ? q.context_id : undefined,
+        grammar_knowledge_id: typeof q.grammar_knowledge_id === 'string' ? q.grammar_knowledge_id : undefined,
+        exercise_type: typeof q.exercise_type === 'string' ? q.exercise_type : undefined,
+        part_number: typeof q.part_number === 'number' ? q.part_number : undefined,
         correct_answer: qCorrect,
         correct_index: correctIndex,
         selected_index: selectedIndex,
@@ -1337,6 +1361,31 @@ export class AssessmentProgressService {
       interim_answers: session.interim_answers || [],
       status: session.status,
     };
+  }
+
+  private async finalizeAndSyncMistakes<T>(run: () => Promise<T>): Promise<T> {
+    const result = await run();
+    void this.syncPendingCourseMistakes().catch((err) => {
+      this.logger.warn(`Đồng bộ câu sai ngay sau khi nộp chưa hoàn tất; cron sẽ thử lại: ${err?.message || err}`);
+    });
+    return result;
+  }
+
+  /** Retry pending deliveries from the authoritative saved session. */
+  async syncPendingCourseMistakes() {
+    const pending = await this.sessionModel.find({ 'mistake_sync.status': 'PENDING' })
+      .select('+mistake_sync').sort({ submitted_at: 1 }).limit(20).lean();
+    for (const row of pending) {
+      const payload = (row as any).mistake_sync;
+      try {
+        const result = await this.discoveryClientService.callService<{ accepted: boolean; event_id: string }>('practice', '/practice/internal/course-mistakes/sync', { method: 'POST', body: payload, timeout: 15000 });
+        if (result?.accepted && result.event_id === payload.event_id) {
+          await this.sessionModel.updateOne({ _id: row._id, 'mistake_sync.event_id': payload.event_id, 'mistake_sync.status': 'PENDING' }, { $set: { 'mistake_sync.status': 'COMPLETE', 'mistake_sync.completed_at': new Date() } });
+        }
+      } catch (error) {
+        this.logger.warn(`Không thể đồng bộ câu sai phiên ${String(row._id)}; sẽ thử lại.`);
+      }
+    }
   }
 
   async autoSubmitExpiredSessions() {
