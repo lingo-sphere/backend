@@ -88,7 +88,9 @@ export class AuthServiceService {
         user: {
           user_id: existing.user_id,
           email: existing.email,
+          full_name: existing.full_name,
           role: existing.role,
+          status: existing.status,
         },
         ...tokens,
       };
@@ -119,7 +121,9 @@ export class AuthServiceService {
           user: {
             user_id: existing.user_id,
             email: existing.email,
+            full_name: existing.full_name,
             role: existing.role,
+            status: existing.status,
           },
           ...tokens,
         };
@@ -170,7 +174,9 @@ export class AuthServiceService {
       user: {
         user_id: account.user_id,
         email: account.email,
+        full_name: account.full_name,
         role: account.role,
+        status: account.status,
       },
       ...tokens,
     };
