@@ -55,6 +55,7 @@ export interface NotificationEventData {
   locked_chapter_order?: number;
   unlocked_chapter_order?: number;
   retest_required_module_id?: string;
+  skip_in_app?: boolean;
 }
 
 @Injectable()
@@ -189,7 +190,7 @@ export class NotificationEventConsumer implements OnModuleInit {
     if (data.email) {
       await this.emailService.sendWelcomeEmail(data.email, data.full_name ? data.full_name : 'Học Viên Mới', data.app_url);
     }
-    if (data.user_id) {
+    if (data.user_id && !data.skip_in_app) {
       const name = data.full_name ? data.full_name : '';
       await this.inAppNotificationService.createNotification({
         recipient_id: data.user_id,
@@ -237,7 +238,7 @@ export class NotificationEventConsumer implements OnModuleInit {
       data.expire_minutes,
     );
 
-    if (data.user_id) {
+    if (data.user_id && !data.skip_in_app) {
       await this.inAppNotificationService.createNotification({
         recipient_id: data.user_id,
         notification_type: 'SECURITY_ALERT',
@@ -338,7 +339,7 @@ export class NotificationEventConsumer implements OnModuleInit {
       }
     }
 
-    if (data.user_id) {
+    if (data.user_id && !data.skip_in_app) {
       await this.inAppNotificationService.createNotification({
         recipient_id: data.user_id,
         notification_type: 'EXAM_SCORE_UPDATED',
@@ -379,7 +380,7 @@ export class NotificationEventConsumer implements OnModuleInit {
         });
       } catch {}
     }
-    if (data.user_id) {
+    if (data.user_id && !data.skip_in_app) {
       await this.inAppNotificationService.createNotification({
         recipient_id: data.user_id,
         notification_type: 'DAILY_STUDY_REMINDER',
@@ -461,7 +462,7 @@ export class NotificationEventConsumer implements OnModuleInit {
       }
     }
 
-    if (data.user_id) {
+    if (data.user_id && !data.skip_in_app) {
       await this.inAppNotificationService.createNotification({
         recipient_id: data.user_id,
         notification_type: 'COURSE_STUDY_REMINDER',
@@ -577,7 +578,7 @@ export class NotificationEventConsumer implements OnModuleInit {
       : data.billing_cycle === 'YEARLY' ? '1 năm'
       : 'Trọn đời';
 
-    if (data.user_id) {
+    if (data.user_id && !data.skip_in_app) {
       await this.inAppNotificationService.createNotification({
         recipient_id: data.user_id,
         notification_type: 'PAYMENT_SUCCESS',
@@ -636,7 +637,7 @@ export class NotificationEventConsumer implements OnModuleInit {
       );
     }
 
-    if (data.user_id) {
+    if (data.user_id && !data.skip_in_app) {
       await this.inAppNotificationService.createNotification({
         recipient_id: data.user_id,
         notification_type: 'PAYMENT_SUCCESS',

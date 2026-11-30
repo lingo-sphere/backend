@@ -96,8 +96,13 @@ export class NotificationCampaignService {
     });
   }
 
-  async triggerDailyReminders(targetUserIds?: string[], customTitle?: string, customContent?: string) {
+  async triggerDailyReminders(targetUserIds?: string[], customTitle?: string, customContent?: string, channels?: string[]) {
     this.logger.log('Đang gửi thông báo nhắc nhở giữ chuỗi Streak và ôn tập Spaced Repetition...');
+
+    const selectedChannels = channels && channels.length > 0 ? channels : ['IN_APP', 'PUSH', 'EMAIL'];
+    const enableInApp = selectedChannels.includes('IN_APP');
+    const enablePush = selectedChannels.includes('PUSH');
+    const enableEmail = selectedChannels.includes('EMAIL');
 
     let learners: RemoteLearnerUser[] = [];
 
@@ -148,7 +153,12 @@ export class NotificationCampaignService {
 
     const processedUserIds = new Set<string>();
     let inAppSentCount = 0;
+    let pushSentCount = 0;
     let emailSentCount = 0;
+
+    const notifChannels: string[] = [];
+    if (enableInApp) notifChannels.push('IN_APP');
+    if (enablePush) notifChannels.push('PUSH');
 
     for (const learner of learners) {
       if (!learner.user_id) continue;
@@ -161,22 +171,26 @@ export class NotificationCampaignService {
       const reminderTitle = customTitle && customTitle.trim() ? customTitle.trim() : 'Mục tiêu học tiếng Anh hôm nay đang chờ bạn! 🎯';
       const reminderContent = customContent && customContent.trim() ? customContent.trim() : `Dành ra ${duration} phút luyện tập hôm nay để giữ vững phong độ và bảo vệ chuỗi ${streak} ngày Streak nhé!`;
 
-      await this.inAppNotificationService.createNotification({
-        recipient_id: learner.user_id,
-        notification_type: 'DAILY_STUDY_REMINDER',
-        notification_category: NotificationCategory.SYSTEM,
-        title: reminderTitle,
-        title_vi: reminderTitle,
-        content: reminderContent,
-        content_vi: reminderContent,
-        source_service: 'SYSTEM',
-        action_type: 'NAVIGATE',
-        action_url: '/courses',
-        priority: 'MEDIUM',
-      });
-      inAppSentCount++;
+      if (enableInApp || enablePush) {
+        await this.inAppNotificationService.createNotification({
+          recipient_id: learner.user_id,
+          notification_type: 'DAILY_STUDY_REMINDER',
+          notification_category: NotificationCategory.SYSTEM,
+          channels: notifChannels,
+          title: reminderTitle,
+          title_vi: reminderTitle,
+          content: reminderContent,
+          content_vi: reminderContent,
+          source_service: 'SYSTEM',
+          action_type: 'NAVIGATE',
+          action_url: '/courses',
+          priority: 'MEDIUM',
+        });
+        if (enableInApp) inAppSentCount++;
+        if (enablePush) pushSentCount++;
+      }
 
-      if (learner.email) {
+      if (enableEmail && learner.email) {
         await this.rabbitMQService.publish('notification_queue', {
           event: 'STUDY_REMINDER',
           user_id: learner.user_id,
@@ -186,43 +200,54 @@ export class NotificationCampaignService {
           duration_minutes: duration,
           streak_days: streak,
           event_id: `daily-reminder:${learner.user_id}:${new Date().toISOString().slice(0, 10)}`,
+          skip_in_app: true,
         });
         emailSentCount++;
       }
     }
 
-    const activeDevices = await this.deviceModel.find({ is_active: true }).distinct('user_id').exec();
-    for (const devUserId of activeDevices) {
-      if (processedUserIds.has(devUserId)) continue;
-      if (isExcludedStaff({ user_id: devUserId })) continue;
-      if (targetUserIds && targetUserIds.length > 0 && !targetUserIds.includes(devUserId)) continue;
+    if (enableInApp || enablePush) {
+      const activeDevices = await this.deviceModel.find({ is_active: true }).distinct('user_id').exec();
+      for (const devUserId of activeDevices) {
+        if (processedUserIds.has(devUserId)) continue;
+        if (isExcludedStaff({ user_id: devUserId })) continue;
+        if (targetUserIds && targetUserIds.length > 0 && !targetUserIds.includes(devUserId)) continue;
 
-      const reminderTitle = customTitle && customTitle.trim() ? customTitle.trim() : 'Mục tiêu học tiếng Anh hôm nay đang chờ bạn! 🎯';
-      const reminderContent = customContent && customContent.trim() ? customContent.trim() : 'Dành ra 15 phút luyện tập hôm nay để giữ vững phong độ và không bị gián đoạn chuỗi Streak nhé!';
+        const reminderTitle = customTitle && customTitle.trim() ? customTitle.trim() : 'Mục tiêu học tiếng Anh hôm nay đang chờ bạn! 🎯';
+        const reminderContent = customContent && customContent.trim() ? customContent.trim() : 'Dành ra 15 phút luyện tập hôm nay để giữ vững phong độ và không bị gián đoạn chuỗi Streak nhé!';
 
-      await this.inAppNotificationService.createNotification({
-        recipient_id: devUserId,
-        notification_type: 'DAILY_STUDY_REMINDER',
-        notification_category: NotificationCategory.SYSTEM,
-        title: reminderTitle,
-        title_vi: reminderTitle,
-        content: reminderContent,
-        content_vi: reminderContent,
-        source_service: 'SYSTEM',
-        action_type: 'NAVIGATE',
-        action_url: '/courses',
-        priority: 'MEDIUM',
-      });
-      inAppSentCount++;
-      processedUserIds.add(devUserId);
+        await this.inAppNotificationService.createNotification({
+          recipient_id: devUserId,
+          notification_type: 'DAILY_STUDY_REMINDER',
+          notification_category: NotificationCategory.SYSTEM,
+          channels: notifChannels,
+          title: reminderTitle,
+          title_vi: reminderTitle,
+          content: reminderContent,
+          content_vi: reminderContent,
+          source_service: 'SYSTEM',
+          action_type: 'NAVIGATE',
+          action_url: '/courses',
+          priority: 'MEDIUM',
+        });
+        if (enableInApp) inAppSentCount++;
+        if (enablePush) pushSentCount++;
+        processedUserIds.add(devUserId);
+      }
     }
 
-    this.logger.log(`Đã phát thành công ${inAppSentCount} thông báo in-app và ${emailSentCount} email nhắc học.`);
+    this.logger.log(`Đã phát thành công thông báo: Web(${inAppSentCount}), Push(${pushSentCount}), Email(${emailSentCount})`);
     return {
       success: true,
-      message: `Đã gửi thành công ${inAppSentCount} thông báo trong ứng dụng và ${emailSentCount} email nhắc nhở học tập`,
+      message: `Đã gửi thành công ${[
+        enableInApp ? `${inAppSentCount} thông báo web` : null,
+        enablePush ? `${pushSentCount} thông báo đẩy điện thoại` : null,
+        enableEmail ? `${emailSentCount} email` : null,
+      ].filter(Boolean).join(', ')}`,
       sent_count: inAppSentCount,
+      push_sent_count: pushSentCount,
       email_sent_count: emailSentCount,
+      channels: selectedChannels,
       triggered_at: new Date(),
     };
   }
