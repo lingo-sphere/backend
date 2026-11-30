@@ -330,9 +330,11 @@ export class UserProfileService {
           learning_goal_minutes_per_day: 20,
           is_premium: false,
           current_plan_slug: 'free',
-          current_subscription_id: undefined,
           subscription_expires_at: null,
-          subscription_plan: undefined,
+        },
+        $unset: {
+          current_subscription_id: '',
+          subscription_plan: '',
         },
       },
       { new: true },
