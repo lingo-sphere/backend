@@ -156,85 +156,97 @@ export class InAppNotificationService implements OnModuleInit {
     const targetRecipient = recipient_id || 'ALL_USERS';
     const isBroadcast = targetRecipient === 'ALL' || targetRecipient === 'ALL_USERS';
 
-    const notif = await this.notificationModel.create({
-      recipient_id: targetRecipient,
-      recipient_type: recipient_type || (isBroadcast ? 'BROADCAST' : 'USER'),
-      notification_type: notification_type || (isBroadcast ? 'SYSTEM_BROADCAST' : 'SYSTEM_ALERT'),
-      notification_category: notification_category || 'SYSTEM',
-      channels: channels && channels.length > 0 ? channels : ['IN_APP'],
-      title,
-      title_vi: title_vi ? title_vi : title,
-      content,
-      content_vi: content_vi ? content_vi : content,
-      data: data || {},
-      action_type: action_type || 'NAVIGATE',
-      action_url,
-      source_service: source_service || 'ADMIN_CONSOLE',
-      source_type,
-      source_id,
-      priority: priority || 'NORMAL',
-      is_read: false,
-    });
+    const shouldSendInApp = !channels || channels.length === 0 || channels.includes('IN_APP');
+    const shouldSendPush = !channels || channels.length === 0 || channels.includes('PUSH');
 
-    await this.deliveryLogModel.create({
-      notification_id: notif._id,
-      user_id: targetRecipient,
-      channel: 'IN_APP',
-      status: 'DELIVERED',
-    });
+    let notif: any = null;
 
-    const pushTitle = title_vi ? title_vi : title;
-    const pushBody = content_vi ? content_vi : content;
-    const deviceFilter: Record<string, unknown> = {
-      is_active: true,
-      is_token_active: true,
-      notifications_enabled: { $ne: false },
-    };
-    if (!isBroadcast) {
-      deviceFilter.user_id = targetRecipient;
+    if (shouldSendInApp) {
+      notif = await this.notificationModel.create({
+        recipient_id: targetRecipient,
+        recipient_type: recipient_type || (isBroadcast ? 'BROADCAST' : 'USER'),
+        notification_type: notification_type || (isBroadcast ? 'SYSTEM_BROADCAST' : 'SYSTEM_ALERT'),
+        notification_category: notification_category || 'SYSTEM',
+        channels: channels && channels.length > 0 ? channels : ['IN_APP'],
+        title,
+        title_vi: title_vi ? title_vi : title,
+        content,
+        content_vi: content_vi ? content_vi : content,
+        data: data || {},
+        action_type: action_type || 'NAVIGATE',
+        action_url,
+        source_service: source_service || 'ADMIN_CONSOLE',
+        source_type,
+        source_id,
+        priority: priority || 'NORMAL',
+        is_read: false,
+      });
+
+      await this.deliveryLogModel.create({
+        notification_id: notif._id,
+        user_id: targetRecipient,
+        channel: 'IN_APP',
+        status: 'DELIVERED',
+        sent_at: new Date(),
+        title: title_vi || title,
+        content: content_vi || content,
+      });
     }
 
-    try {
-      const devices = await this.deviceModel.find(deviceFilter).lean().exec();
-      if (devices.length > 0) {
-        const messages = devices.map((dev) => ({
-          to: dev.push_token,
-          title: pushTitle,
-          body: pushBody,
-          data: {
-            notification_id: String(notif._id),
-            action_url,
-            action_type: action_type || 'NAVIGATE',
-            source_service,
-            source_id,
-            recipient_id: dev.user_id,
-            ...(data || {}),
-          },
-          sound: 'default',
-          channelId: 'default',
-          priority: (priority === 'URGENT' || priority === 'HIGH' ? 'high' : 'default') as 'default' | 'normal' | 'high',
-        }));
-
-        const pushResult = await this.expoPushService.sendPushNotifications(messages);
-
-        if (pushResult.unregisteredTokens.length > 0) {
-          await this.deviceModel.updateMany(
-            { push_token: { $in: pushResult.unregisteredTokens } },
-            { $set: { is_token_active: false, is_active: false } },
-          );
-        }
-
-        await this.deliveryLogModel.create({
-          notification_id: notif._id,
-          user_id: targetRecipient,
-          channel: 'PUSH',
-          status: pushResult.successfulTokens.length > 0 ? 'DELIVERED' : 'FAILED',
-          sent_at: new Date(),
-          title: pushTitle,
-          content: pushBody,
-        });
+    if (shouldSendPush) {
+      const pushTitle = title_vi ? title_vi : title;
+      const pushBody = content_vi ? content_vi : content;
+      const deviceFilter: Record<string, unknown> = {
+        is_active: true,
+        is_token_active: true,
+        notifications_enabled: { $ne: false },
+      };
+      if (!isBroadcast) {
+        deviceFilter.user_id = targetRecipient;
       }
-    } catch {}
+
+      try {
+        const devices = await this.deviceModel.find(deviceFilter).lean().exec();
+        if (devices.length > 0) {
+          const messages = devices.map((dev) => ({
+            to: dev.push_token,
+            title: pushTitle,
+            body: pushBody,
+            data: {
+              notification_id: notif ? String(notif._id) : undefined,
+              action_url,
+              action_type: action_type || 'NAVIGATE',
+              source_service,
+              source_id,
+              recipient_id: dev.user_id,
+              ...(data || {}),
+            },
+            sound: 'default',
+            channelId: 'default',
+            priority: (priority === 'URGENT' || priority === 'HIGH' ? 'high' : 'default') as 'default' | 'normal' | 'high',
+          }));
+
+          const pushResult = await this.expoPushService.sendPushNotifications(messages);
+
+          if (pushResult.unregisteredTokens.length > 0) {
+            await this.deviceModel.updateMany(
+              { push_token: { $in: pushResult.unregisteredTokens } },
+              { $set: { is_token_active: false, is_active: false } },
+            );
+          }
+
+          await this.deliveryLogModel.create({
+            notification_id: notif ? notif._id : undefined,
+            user_id: targetRecipient,
+            channel: 'PUSH',
+            status: pushResult.successfulTokens.length > 0 ? 'DELIVERED' : 'FAILED',
+            sent_at: new Date(),
+            title: pushTitle,
+            content: pushBody,
+          });
+        }
+      } catch {}
+    }
 
     return notif;
   }

@@ -141,7 +141,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     if (difficultyLevel) filter.difficulty_level = difficultyLevel;
     const rows = await this.speakingModel.find(filter).sort({ created_at: -1 }).lean();
 
-    const uniqueIds = [...new Set(rows.flatMap(row => row.target_phonetics_knowledge_ids || []).filter(Boolean))];
+    const uniqueIds: string[] = Array.from(new Set(rows.flatMap(row => row.target_phonetics_knowledge_ids || []).filter(Boolean))).map((id) => String(id));
     const labelMap = new Map<string, string>();
     if (uniqueIds.length > 0) {
       const validObjectIds = uniqueIds.filter(id => /^[a-f\d]{24}$/i.test(id)).map(id => new Types.ObjectId(id));

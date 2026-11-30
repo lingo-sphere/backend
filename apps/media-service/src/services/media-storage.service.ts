@@ -1,7 +1,7 @@
-import { MediaLibraryDto } from '../dto/media-library.dto';
-import { validatedInput } from '@libs/common/src/utils/ipa-admin.util';
 // Service quản lý lưu trữ Cloudflare R2, upload file trực tiếp, presigned URL, stream và dọn dẹp file tạm.
 
+import { MediaLibraryDto } from '@apps/media-service/src/dto/media-library.dto';
+import { validatedInput } from '@libs/common/src/utils/ipa-admin.util';
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
@@ -30,8 +30,14 @@ export class MediaStorageService {
     if (!file || !['image/jpeg', 'image/png', 'image/webp'].includes(file.mime_type) || file.file_size_bytes > 5 * 1024 * 1024) throw new BadRequestException('Ảnh chấm bài không khả dụng hoặc quá 5MB');
     const object = await this.s3Client.send(new GetObjectCommand({ Bucket: this.bucketName, Key: file.storage_key }));
     if (!object.Body || (object.ContentLength || 0) > 5 * 1024 * 1024) throw new BadRequestException('Không tải được ảnh chấm bài');
-    const chunks: Buffer[] = []; let size = 0;
-    for await (const chunk of object.Body as any) { const bytes = Buffer.from(chunk); size += bytes.length; if (size > 5 * 1024 * 1024) throw new BadRequestException('Ảnh quá 5MB'); chunks.push(bytes); }
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    const bodyStream = object.Body as AsyncIterable<Uint8Array>;
+    for await (const chunk of bodyStream) {
+      size += chunk.byteLength;
+      if (size > 5 * 1024 * 1024) throw new BadRequestException('Ảnh quá 5MB');
+      chunks.push(chunk);
+    }
     if (!size) throw new BadRequestException('Ảnh trống');
     return { mime_type: file.mime_type, data: Buffer.concat(chunks).toString('base64') };
   }
@@ -114,11 +120,14 @@ export class MediaStorageService {
       source_context === 'COMMUNITY_CHAT' ||
       source_context === 'BASELINE_SAMPLE' ||
       source_context === 'PRACTICE_SAMPLE' ||
+      source_context === 'USER_AVATAR' ||
       user_content_type === 'SPEAKING_RECORDING' ||
       dto?.folder === 'comuniti' ||
       folder.startsWith('comuniti') ||
       folder.includes('/speaking/recordings') ||
-      folder.startsWith('users/');
+      folder.startsWith('users/') ||
+      folder.startsWith('avatars') ||
+      folder.startsWith('admin-avatars');
     const initialStatus = isDirectConfirm ? MediaStatus.CONFIRMED : MediaStatus.TEMP;
 
     const extMatch = sanitizedFilename.match(/(\.[^.]+)$/);
