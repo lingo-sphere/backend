@@ -67,11 +67,12 @@ describe('course mistake sync', () => {
   });
   it('updates profile once per review through both review endpoints', async () => {
     const user = 'e'.repeat(24);
-    const row = await service.mistakeModel.create({ user_id: user, question_id: 'course:course4:m:challenge:q1',
-      question_text: 'Choose', user_answer: 'No', correct_answer: 'Yes', source_type: 'COURSE_CHAPTER_TEST',
+    const row = await service.mistakeModel.create({ user_id: user, question_id: 'a'.repeat(24),
+      question_text: 'Choose', user_answer: 'No', correct_answer: 'Yes', source_type: 'PRACTICE_SESSION',
       classification_snapshot: { domain: 'GRAMMAR', grammar_knowledge_id: 'articles' } });
     service.profileService = { updateProfileFromMistake: jest.fn(async () => undefined) };
     service.outboxService = { createEvent: jest.fn() };
+    service.questionModel = {findById:() => ({lean:async () => null})};
     await service.submitMistakeReview(user, String(row._id), 'Yes');
     expect(service.profileService.updateProfileFromMistake).toHaveBeenCalledTimes(1);
     await service.reviewMistake(user, String(row._id), { is_correct: true, user_answer: 'Yes' });

@@ -1,5 +1,5 @@
 import { PracticeMetricsService } from './practice-metrics.service';
-import { practiceDayStart } from '../utils/practice-period';
+import { practiceDay, practiceDayStart } from '../utils/practice-period';
 import { DashboardDiagnosisService } from './dashboard-diagnosis.service';
 import { ClientSession } from 'mongoose';
 /**
@@ -23,7 +23,7 @@ import { ClientSession } from 'mongoose';
  * =============================================================================
  */
 
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import mongoose from 'mongoose';
 import { InjectModel } from '@nestjs/mongoose';
 import { subDays, startOfWeek, endOfWeek } from 'date-fns';
@@ -1041,10 +1041,38 @@ export class UserPracticeProfileService {
     const { enrichedWeaknesses, aiDailySummary } = await this.generateDiagnosticInsights(userId, candidates,
       dashboard.growth_analytics.advanced_insights.confidence_accuracy.blind_spots_count, period,
       { ...snapshot.range, observations: dashboard.growth_analytics.activity_overview.this_week_questions });
-    return { ...dashboard, top_weaknesses: enrichedWeaknesses, ai_daily_summary: aiDailySummary };
+    const insights = new Map(enrichedWeaknesses.filter(w => w.diagnosis_source === 'AI')
+      .map(w => [`${w.skill}:${w.target_id}`,w] as [string,any]));
+    const weaknesses = dashboard.analytics.weaknesses.map(w => {
+      const shared = insights.get(`${w.skill}:${w.dimension_id}`);
+      return shared ? {...w, ai_insights:{root_cause:shared.root_cause,exam_trap:shared.exam_trap,
+        context_hint:shared.context_hint,suggested_fix:shared.next_morning_step}} : w;
+    });
+    return { ...dashboard, analytics:{...dashboard.analytics,weaknesses}, top_weaknesses: enrichedWeaknesses, ai_daily_summary: aiDailySummary };
   }
   getAnalysisStatus(userId: string, period = '7d') {
     return this.dashboardDiagnosis.status(userId,period);
+  }
+  async getCanonicalDailyStats(userId: string, days = 30, skill?: string) {
+    if (!Number.isInteger(days) || days < 1 || days > 3660) throw new BadRequestException('Số ngày thống kê không hợp lệ');
+    const period = days <= 7 ? '7d' : days <= 30 ? '30d' : days <= 90 ? '90d' : 'all';
+    const snapshot = await this.metrics.read(userId,period);
+    if (skill && !snapshot.skills[skill]) throw new BadRequestException('Kỹ năng thống kê không hợp lệ');
+    const endDay = practiceDayStart(practiceDay(snapshot.as_of));
+    const start = new Date(endDay.getTime()-(days-1)*86400000).toISOString();
+    return snapshot.days.filter(d => practiceDayStart(d.date).toISOString() >= start).flatMap(d =>
+      Object.entries<any>(d.by_skill).filter(([s]) => !skill || s === skill).map(([s,row]) => ({
+        user_id:userId,date:d.date,skill:s,attempts:row.questions,correct:row.correct,
+        questions_attempted:row.questions,questions_correct:row.correct,submissions:row.submissions,graded_submissions:row.graded,
+        avg_overall_score:row.graded ? row.score_sum/row.graded : null,time_spent_seconds:Math.round(row.seconds),
+        passages_completed:row.activities,dictation_words:row.words,dictation_correct:row.words_correct,
+        source:snapshot.data_quality.source,as_of:snapshot.as_of,
+      }))).sort((a,b) => b.date.localeCompare(a.date));
+  }
+  async getCanonicalWeaknesses(userId: string, limit = 10, period = '7d') {
+    const snapshot = await this.metrics.read(userId,period);
+    return [...snapshot.weaknesses.filter(w => w.skill === 'grammar'),...snapshot.topic_weaknesses]
+      .sort((a,b) => b.weakness_score-a.weakness_score).slice(0,Number.isFinite(limit) ? Math.min(50,Math.max(1,limit)) : 10);
   }
 
   async getDayDetail(userId: string, date: string): Promise<any> {

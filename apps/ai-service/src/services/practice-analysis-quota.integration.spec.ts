@@ -197,6 +197,10 @@ describe('practice analysis entitlement and quota', () => {
       await db.collection('practice_analysis_daily_quotas').countDocuments(),
     ).toBe(0);
   });
+  it('does not interpret an active Free subscription as VIP', async () => {
+    discovery.callService.mockResolvedValue({status:'ACTIVE',is_premium:true,expires_at:new Date(Date.now()+86400000).toISOString(),plan_id:{slug:'free',plan_type:'FREE'}});
+    expect(await service.status('active-free')).toMatchObject({plan:'FREE',limit:3});
+  });
   it('can retry an expired reservation created before a daily reset', async () => {
     const id = createHash('sha256').update('free:old').digest('hex');
     await db

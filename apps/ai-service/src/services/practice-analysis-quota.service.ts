@@ -48,10 +48,10 @@ export class PracticeAnalysisQuotaService implements OnModuleInit {
     await this.daily.createIndex({ expires_at: 1 }, { expireAfterSeconds: 0 });
   }
 
-  private async entitlement(userId: string) {
+  private async entitlement(userId: string, fresh = false) {
     const cached = this.entitlementCache.get(userId),
       now = Date.now();
-    if (cached && cached.cacheUntil > now && cached.expires > now)
+    if (!fresh && cached && cached.cacheUntil > now && cached.expires > now)
       return cached.premium;
     const sub: any = await this.discovery.callService(
       'user',
@@ -76,7 +76,9 @@ export class PracticeAnalysisQuotaService implements OnModuleInit {
     const expires = sub.expires_at
       ? new Date(sub.expires_at).getTime()
       : Infinity;
-    const premium =
+    const plan = sub.plan_id && typeof sub.plan_id === 'object' ? sub.plan_id : sub.plan;
+    const explicitlyFree = sub.plan_slug === 'free' || sub.plan_type === 'FREE' || plan?.slug === 'free' || plan?.plan_type === 'FREE';
+    const premium = !explicitlyFree &&
       sub.status === 'ACTIVE' &&
       sub.is_premium === true &&
       Number.isFinite(expires) &&
@@ -140,8 +142,8 @@ export class PracticeAnalysisQuotaService implements OnModuleInit {
       });
   }
 
-  async status(userId: string) {
-    const premium = await this.entitlement(userId),
+  async status(userId: string, fresh = false) {
+    const premium = await this.entitlement(userId, fresh),
       day = dayKey();
     await this.releaseExpired(userId, day);
     const row = await this.daily.findOne({ _id: `${userId}:${day}` });
@@ -187,7 +189,7 @@ export class PracticeAnalysisQuotaService implements OnModuleInit {
     ) {
       await this.releaseExpired(userId, existing.day);
     }
-    const quota = await this.status(userId),
+    const quota = await this.status(userId, true),
       owner = randomUUID();
     const reservation: any = await this.transaction(async (session) => {
       const current = await this.requests.findOne({ _id: id }, { session });

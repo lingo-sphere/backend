@@ -1152,13 +1152,8 @@ export class PracticeServiceController {
     if (date) {
       return this.profileService.getDayDetail(userId, date);
     }
-    const daysNum = days ? parseInt(days, 10) : 30;
-    const dailyStats = await this.dailyService.getUserDailyStats(userId, daysNum);
-
-    if (skill) {
-      return dailyStats.filter((s: any) => s.skill === skill);
-    }
-    return dailyStats;
+    const daysNum = days ? Number(days) : 30;
+    return this.profileService.getCanonicalDailyStats(userId,daysNum,skill);
   }
 
   /**
@@ -1168,9 +1163,10 @@ export class PracticeServiceController {
   async getTopWeaknesses(
     @Param('userId') userId: string,
     @Query('limit') limit?: string,
+    @Query('period') period?: string,
   ) {
     const limitNum = limit ? parseInt(limit, 10) : 10;
-    return this.weaknessService.getTopWeaknesses(userId, limitNum);
+    return this.profileService.getCanonicalWeaknesses(userId, limitNum, period || '7d');
   }
 
   // ============================================================================

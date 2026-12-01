@@ -861,6 +861,7 @@ export class MistakeService {
         updated = await this.mistakeModel.findByIdAndUpdate(mistakeId,{$set:{consecutive_correct:streak,status,last_reviewed_at:now,next_due_at:due,
           ...(userAnswer !== undefined ? {user_answer:userAnswer} : {})},$inc:{total_practice_attempts:1,...(isCorrect?{total_practice_correct:1}:{})}},{new:true,session}).lean();
         await this.mistakeModel.db.collection('practice_review_events').insertOne({_id:eventId,user_id:mistake.user_id,
+          source_type:mistake.source_type,
           mistake_id:String(mistake._id),domain:mistake.classification_snapshot?.domain || 'GRAMMAR',is_correct:isCorrect,server_verified:serverVerified,
           classification_snapshot:mistake.classification_snapshot,occurred_at:now,status:'COMPLETED',time_spent_seconds:0},{session});
       });

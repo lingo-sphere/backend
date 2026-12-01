@@ -81,14 +81,19 @@ export class PracticeMetricsService implements OnModuleInit {
     const key = `${userId}:${period}:${practiceDay(now)}`;
     const existing = this.inFlight.get(key);
     if (existing) return existing;
-    const promise = this.load(userId, range).finally(() =>
-      this.inFlight.delete(key),
-    );
+    const promise = (async () => {
+      const session = await this.attempts.db.startSession({ snapshot: true });
+      try {
+        return await this.load(userId, range, session);
+      } finally {
+        await session.endSession();
+      }
+    })().finally(() => this.inFlight.delete(key));
     this.inFlight.set(key, promise);
     return promise;
   }
 
-  private async taxonomy(collection: string, keys: string[]) {
+  private async taxonomy(collection: string, keys: string[], session: any) {
     const ids = keys
       .filter((k) => /^[a-f\d]{24}$/i.test(k))
       .map((k) => new Types.ObjectId(k));
@@ -106,6 +111,7 @@ export class PracticeMetricsService implements OnModuleInit {
       .find(
         { $or: conditions, isDeleted: { $ne: true } },
         {
+          session,
           projection: {
             name_vi: 1,
             name_en: 1,
@@ -124,7 +130,11 @@ export class PracticeMetricsService implements OnModuleInit {
     return map;
   }
 
-  private async load(userId: string, range: ReturnType<typeof practiceRange>) {
+  private async load(
+    userId: string,
+    range: ReturnType<typeof practiceRange>,
+    session: any,
+  ) {
     const fetchStart =
       range.period === 'all'
         ? new Date(0)
@@ -135,47 +145,48 @@ export class PracticeMetricsService implements OnModuleInit {
             ),
           );
     const facets: any[] = [];
-    // Keep reads within the service's small Mongo pool. Reduce data on the server.
-    for (let i = 0; i < METRIC_COLLECTIONS.length; i += 2) {
-      const batch = await Promise.all(
-        METRIC_COLLECTIONS.slice(i, i + 2).map(async (collection) => {
-          const [result] = await this.attempts.db
-            .collection(collection)
-            .aggregate(
-              [
-                ...practiceMetricPipeline(
-                  collection,
-                  userId,
-                  fetchStart,
-                  range.lte,
-                ),
-                ...metricFacets(range.gte, range.lte),
-              ],
-              { allowDiskUse: true, maxTimeMS: 15000 },
-            )
-            .toArray();
-          return result || {};
-        }),
-      );
-      facets.push(...batch);
+    // One read-only Mongo snapshot across all collections; do not parallelize a session.
+    for (const collection of METRIC_COLLECTIONS) {
+      const [result] = await this.attempts.db
+        .collection(collection)
+        .aggregate(
+          [
+            ...practiceMetricPipeline(
+              collection,
+              userId,
+              fetchStart,
+              range.lte,
+            ),
+            ...metricFacets(range.gte, range.lte),
+          ],
+          { allowDiskUse: true, maxTimeMS: 15000, session },
+        )
+        .toArray();
+      facets.push(result || {});
     }
     const flat = (key: string): any[] => facets.flatMap((f) => f[key] || []);
-    const [grammarNames, contextNames, unsupportedVocabularyReceipts] =
-      await Promise.all([
-        this.taxonomy('grammar_knowledge', [
-          ...new Set(
-            flat('dimensions')
-              .filter((r) => r._id.skill === 'grammar')
-              .map((r) => r._id.topic),
-          ),
-        ]),
-        this.taxonomy('practice_contexts', [
-          ...new Set(flat('contexts').map((r) => r._id.context)),
-        ]),
-        this.attempts.db
-          .collection('vocabulary_stats_receipts')
-          .countDocuments({ user_id: userId, event: { $exists: false } }),
-      ]);
+    const grammarNames = await this.taxonomy(
+      'grammar_knowledge',
+      [
+        ...new Set(
+          flat('dimensions')
+            .filter((r) => r._id.skill === 'grammar')
+            .map((r) => r._id.topic),
+        ),
+      ],
+      session,
+    );
+    const contextNames = await this.taxonomy(
+      'practice_contexts',
+      [...new Set(flat('contexts').map((r) => r._id.context))],
+      session,
+    );
+    const unsupportedVocabularyReceipts = await this.attempts.db
+      .collection('vocabulary_stats_receipts')
+      .countDocuments(
+        { user_id: userId, event: { $exists: false } },
+        { session },
+      );
     const totals: Record<string, any> = Object.fromEntries(
       PRACTICE_SKILLS.map((s) => [s, zero()]),
     );
@@ -544,6 +555,7 @@ export class PracticeMetricsService implements OnModuleInit {
         ...quality,
         unsupported_vocabulary_receipts: unsupportedVocabularyReceipts,
         source: 'CANONICAL_PRACTICE_EVIDENCE',
+        consistency: 'SNAPSHOT',
         version: 'practice-metrics-v1',
       },
       behavior: flat('behavior'),

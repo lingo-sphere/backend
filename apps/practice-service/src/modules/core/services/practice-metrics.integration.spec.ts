@@ -1,5 +1,5 @@
 import { createConnection, Connection, Types } from 'mongoose';
-import { MongoMemoryServer } from 'mongodb-memory-server';
+import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { PracticeMetricsService } from './practice-metrics.service';
 import {
   practiceDay,
@@ -8,7 +8,9 @@ import {
 } from '../utils/practice-period';
 
 describe('canonical practice metrics', () => {
-  let mongo: MongoMemoryServer, db: Connection, metrics: PracticeMetricsService;
+  let mongo: MongoMemoryReplSet,
+    db: Connection,
+    metrics: PracticeMetricsService;
   const user = 'learner',
     now = new Date('2026-12-01T10:00:00Z');
   const within = new Date('2026-12-01T08:00:00Z');
@@ -25,7 +27,7 @@ describe('canonical practice metrics', () => {
     ...extra,
   });
   beforeAll(async () => {
-    mongo = await MongoMemoryServer.create();
+    mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
     db = await createConnection(mongo.getUri()).asPromise();
   }, 60000);
   afterAll(async () => {
@@ -37,6 +39,63 @@ describe('canonical practice metrics', () => {
       await db.collection(c.name).deleteMany({});
     metrics = new PracticeMetricsService({ db } as any);
   });
+  it('keeps explicit course and exam evidence outside practice totals', async () => {
+    await db
+      .collection('practice_attempts')
+      .insertMany([
+        row(),
+        row({ source_type: 'COURSE' }),
+        row({ source_type: 'EXAM' }),
+      ]);
+    expect(
+      (await metrics.read(user, '7d', now)).skills.grammar.total_questions,
+    ).toBe(1);
+  });
+  it('preserves legacy listening sentence criteria while separating blank words', async () => {
+    await db.collection('listening_attempts').insertMany([
+      {user_id:user,status:'COMPLETED',completed_at:within,total_correct:999,answers:[{blank_index:0,is_correct:true},{blank_index:1,is_correct:false}]},
+      {user_id:user,status:'COMPLETED',completed_at:within,total_correct:999,full_sentence_answers:[{accuracy_percentage:80},{accuracy_percentage:50}]},
+    ]);
+    const s = await metrics.read(user,'7d',now);
+    expect(s.skills.listening).toMatchObject({total_questions:2,correct_count:1,accuracy:50,dictation_words:2,dictation_accuracy:50});
+  });
+  it('uses one snapshot when a grade is committed while other collections are being read', async () => {
+    await db.collection('practice_attempts').insertOne(row());
+    let inserted = false;
+    const proxy = {
+      startSession: (options: any) => db.startSession(options),
+      collection: (name: string) => {
+        const collection = db.collection(name);
+        if (name !== 'listening_attempts') return collection;
+        return {
+          aggregate: (pipeline: any, options: any) => ({
+            toArray: async () => {
+              if (!inserted) {
+                inserted = true;
+                await db
+                  .collection('writing_submissions')
+                  .insertOne({
+                    user_id: user,
+                    status: 'COMPLETED',
+                    submitted_at: within,
+                    overall_score: 80,
+                    ai_evaluation: { overall_score: 80 },
+                  });
+              }
+              return collection.aggregate(pipeline, options).toArray();
+            },
+          }),
+        };
+      },
+    };
+    const reader = new PracticeMetricsService({ db: proxy } as any);
+    expect(
+      (await reader.read(user, '7d', now)).skills.writing.total_submissions,
+    ).toBe(0);
+    expect(
+      (await metrics.read(user, '7d', now)).skills.writing.total_submissions,
+    ).toBe(1);
+  });
   it('uses seven Vietnam calendar days and validates periods/dates', () => {
     const range = practiceRange('7d', now);
     expect(range.gte.toISOString()).toBe('2026-11-24T17:00:00.000Z');
@@ -46,14 +105,12 @@ describe('canonical practice metrics', () => {
   });
   it('keeps grammar totals, topics, contexts, daily and dashboard identical', async () => {
     const sid = new Types.ObjectId();
-    await db
-      .collection('practice_sessions')
-      .insertOne({
-        _id: sid,
-        user_id: user,
-        status: 'COMPLETED',
-        completed_at: within,
-      });
+    await db.collection('practice_sessions').insertOne({
+      _id: sid,
+      user_id: user,
+      status: 'COMPLETED',
+      completed_at: within,
+    });
     await db
       .collection('practice_attempts')
       .insertMany([
@@ -131,20 +188,18 @@ describe('canonical practice metrics', () => {
     ).toBe(1);
   });
   it('uses real reading answers instead of overlapping derived skill counters', async () => {
-    await db
-      .collection('reading_attempts')
-      .insertOne({
-        user_id: user,
-        status: 'COMPLETED',
-        completed_at: within,
-        skill_scores: {
-          detail: { correct: 100, total: 100 },
-          main_idea: { correct: 100, total: 100 },
-        },
-        total_questions: 999,
-        correct_count: 999,
-        answers: [{ is_correct: true }, { is_correct: false }],
-      });
+    await db.collection('reading_attempts').insertOne({
+      user_id: user,
+      status: 'COMPLETED',
+      completed_at: within,
+      skill_scores: {
+        detail: { correct: 100, total: 100 },
+        main_idea: { correct: 100, total: 100 },
+      },
+      total_questions: 999,
+      correct_count: 999,
+      answers: [{ is_correct: true }, { is_correct: false }],
+    });
     expect((await metrics.read(user, '7d', now)).skills.reading).toMatchObject({
       total_questions: 2,
       correct_count: 1,
@@ -196,37 +251,31 @@ describe('canonical practice metrics', () => {
   });
   it('does not count mirrored listening data or mix dictation words into question accuracy', async () => {
     const sid = new Types.ObjectId();
-    await db
-      .collection('practice_sessions')
-      .insertOne({
-        _id: sid,
-        user_id: user,
-        status: 'COMPLETED',
-        completed_at: within,
-      });
+    await db.collection('practice_sessions').insertOne({
+      _id: sid,
+      user_id: user,
+      status: 'COMPLETED',
+      completed_at: within,
+    });
     await db
       .collection('practice_attempts')
       .insertOne(
         row({ domain: 'LISTENING', session_id: sid, is_correct: true }),
       );
-    await db
-      .collection('listening_attempts')
-      .insertOne({
-        user_id: user,
-        status: 'COMPLETED',
-        session_id: String(sid),
-        completed_at: within,
-        answers: [{ is_correct: true }],
-      });
-    await db
-      .collection('dictation_attempts')
-      .insertOne({
-        user_id: user,
-        status: 'COMPLETED',
-        completed_at: within,
-        total_blanks: 10,
-        correct_blanks: 5,
-      });
+    await db.collection('listening_attempts').insertOne({
+      user_id: user,
+      status: 'COMPLETED',
+      session_id: String(sid),
+      completed_at: within,
+      answers: [{ is_correct: true }],
+    });
+    await db.collection('dictation_attempts').insertOne({
+      user_id: user,
+      status: 'COMPLETED',
+      completed_at: within,
+      total_blanks: 10,
+      correct_blanks: 5,
+    });
     const snapshot = await metrics.read(user, '7d', now);
     expect(snapshot.skills.listening).toMatchObject({
       total_questions: 1,
@@ -238,16 +287,14 @@ describe('canonical practice metrics', () => {
     });
   });
   it('never lets an unrelated high score override a wrong pronunciation choice', async () => {
-    await db
-      .collection('pronunciation_attempts')
-      .insertOne({
-        user_id: user,
-        status: 'COMPLETED',
-        completed_at: within,
-        overall_score: 100,
-        user_selected_option: 'B',
-        is_minimal_pair_correct: false,
-      });
+    await db.collection('pronunciation_attempts').insertOne({
+      user_id: user,
+      status: 'COMPLETED',
+      completed_at: within,
+      overall_score: 100,
+      user_selected_option: 'B',
+      is_minimal_pair_correct: false,
+    });
     expect(
       (await metrics.read(user, '7d', now)).skills.pronunciation,
     ).toMatchObject({ total_questions: 1, correct_count: 0, accuracy: 0 });
@@ -267,17 +314,15 @@ describe('canonical practice metrics', () => {
     expect(snapshot.data_quality.invalid_units).toBe(1);
   });
   it('does not turn a voice transcription into a wrong choice by reading default booleans', async () => {
-    await db
-      .collection('pronunciation_attempts')
-      .insertOne({
-        user_id: user,
-        status: 'COMPLETED',
-        completed_at: within,
-        user_transcription: 'a valid spoken answer',
-        is_transcription_correct: false,
-        ai_evaluation: { overall_score: 85 },
-        overall_score: 85,
-      });
+    await db.collection('pronunciation_attempts').insertOne({
+      user_id: user,
+      status: 'COMPLETED',
+      completed_at: within,
+      user_transcription: 'a valid spoken answer',
+      is_transcription_correct: false,
+      ai_evaluation: { overall_score: 85 },
+      overall_score: 85,
+    });
     expect(
       (await metrics.read(user, '7d', now)).skills.pronunciation.correct_count,
     ).toBe(1);
@@ -287,6 +332,7 @@ describe('canonical practice metrics', () => {
       {
         ...row(),
         status: 'COMPLETED',
+        source_type: 'PRACTICE_SESSION',
         occurred_at: within,
         server_verified: true,
         is_correct: true,
@@ -294,6 +340,7 @@ describe('canonical practice metrics', () => {
       {
         ...row(),
         status: 'COMPLETED',
+        source_type: 'PRACTICE_SESSION',
         occurred_at: within,
         server_verified: false,
         is_correct: true,
@@ -342,16 +389,14 @@ describe('canonical practice metrics', () => {
     expect(s.data_quality.unsupported_vocabulary_receipts).toBe(1);
   });
   it('surfaces a stored reading counter mismatch while using original answers', async () => {
-    await db
-      .collection('reading_attempts')
-      .insertOne({
-        user_id: user,
-        status: 'COMPLETED',
-        completed_at: within,
-        total_questions: 10,
-        correct_count: 10,
-        answers: [{ is_correct: true }, { is_correct: false }],
-      });
+    await db.collection('reading_attempts').insertOne({
+      user_id: user,
+      status: 'COMPLETED',
+      completed_at: within,
+      total_questions: 10,
+      correct_count: 10,
+      answers: [{ is_correct: true }, { is_correct: false }],
+    });
     const s = await metrics.read(user, '7d', now);
     expect(s.data_quality.counter_mismatches).toBe(1);
     expect(s.skills.reading).toMatchObject({

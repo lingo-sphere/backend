@@ -30,6 +30,15 @@ export function practiceMetricPipeline(
       $match: {
         user_id: userId,
         isDeleted: { $ne: true },
+        source_type: {
+          $nin: [
+            'COURSE',
+            'EXAM',
+            'COURSE_LESSON_QUIZ',
+            'COURSE_CHAPTER_TEST',
+            'COURSE_FINAL_TEST',
+          ],
+        },
         ...(!['practice_attempts', 'vocabulary_stats_receipts'].includes(
           collection,
         )
@@ -45,6 +54,7 @@ export function practiceMetricPipeline(
     unit: any = 'QUESTION',
     score: any = null;
   if (collection === 'practice_review_events') {
+    pipeline.push({ $match: { source_type: 'PRACTICE_SESSION' } });
     skill = { $toLower: '$domain' };
     occurred = '$occurred_at';
     seconds = '$time_spent_seconds';
@@ -68,13 +78,14 @@ export function practiceMetricPipeline(
           },
         },
       },
+      { $group: { _id: {$toString:first('$session_id','$_id')}, _rows:{$push:'$$ROOT'} } },
       {
         $lookup: {
           from: 'practice_sessions',
           let: {
             sid: {
               $convert: {
-                input: '$session_id',
+                input: '$_id',
                 to: 'objectId',
                 onError: null,
                 onNull: null,
@@ -99,6 +110,8 @@ export function practiceMetricPipeline(
           ],
         },
       },
+      { $unwind:'$_rows' },
+      { $replaceRoot:{newRoot:{$mergeObjects:['$_rows',{_session:'$_session'}]}} },
     );
     skill = { $toLower: '$domain' };
     items = [{ is_correct: '$is_correct' }];
@@ -175,6 +188,14 @@ export function practiceMetricPipeline(
         ],
       ],
     };
+    if (collection === 'listening_attempts') {
+      const fallback = items;
+      const sentences = { $ifNull: ['$full_sentence_answers', []] };
+      items = {$cond:[{$gt:[{$size:sentences},0]},{$map:{input:sentences,as:'sentence',in:{
+        is_correct:{$cond:[{$and:[{$isNumber:'$$sentence.accuracy_percentage'},{$gte:['$$sentence.accuracy_percentage',0]},{$lte:['$$sentence.accuracy_percentage',100]}]},{$gte:['$$sentence.accuracy_percentage',70]},null]},exercise_type:'dictation_sentence',
+      }}},fallback]};
+      unit = {$cond:[{$gt:[{$size:{$filter:{input:{$ifNull:['$answers',[]]},as:'answer',cond:{$isNumber:'$$answer.blank_index'}}}},0]},'WORD','QUESTION']};
+    }
     occurred = first('$completed_at', '$created_at');
     seconds = first('$time_spent_seconds', '$total_time_seconds');
   } else if (collection === 'dictation_attempts') {

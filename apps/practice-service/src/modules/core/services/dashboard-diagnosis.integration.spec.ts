@@ -53,6 +53,7 @@ describe('dashboard diagnosis workflow', () => {
   });
   const mistake = (extra = {}) => ({
     user_id: user,
+    source_type: 'PRACTICE_SESSION',
     isDeleted: false,
     status: 'NEED_PRACTICE',
     updated_at: new Date(),
@@ -484,5 +485,18 @@ describe('dashboard diagnosis workflow', () => {
     await service.drain();
     expect(generationCalls()[1][2].body.request_id).toBe(requestId);
     expect(generationCalls()[1][2].body.weaknesses[0].total_attempts).toBe(5);
+  });
+  it('polls persisted status without consulting quota or generating another analysis', async () => {
+    await db.collection('user_mistakes').insertOne(mistake());
+    await service.readOrQueue(user,[weakness()],0);
+    const calls = discovery.callService.mock.calls.length;
+    expect(await service.status(user)).toEqual({status:'PENDING'});
+    expect(await service.status(user)).toEqual({status:'PENDING'});
+    expect(discovery.callService.mock.calls.length).toBe(calls);
+  });
+  it('matches exact legacy BSON references and lower-case domains without broadening the topic', async () => {
+    const inserted = await db.collection('user_mistakes').insertOne(mistake());
+    await db.collection('user_mistakes').updateOne({_id:inserted.insertedId},{$set:{classification_snapshot:{domain:'grammar',grammar_knowledge_id:inserted.insertedId}}});
+    expect((await service.evidence(user,weakness({target_id:String(inserted.insertedId)}))).sample_mistakes).toHaveLength(1);
   });
 });

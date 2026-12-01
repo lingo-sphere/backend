@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { createHash, randomUUID } from 'crypto';
+import { Types } from 'mongoose';
 import { DiscoveryClientService } from '@libs/config/src';
 import {
   DASHBOARD_DIAGNOSIS_VERSION,
@@ -62,13 +63,26 @@ export class DashboardDiagnosisService
     if (!w.target_id || !['grammar', 'context'].includes(w.weakness_type))
       return null;
     const domain = w.weakness_type === 'grammar' ? 'grammar' : w.domain;
+    const ids = [
+      ...new Set<string>([
+        String(w.target_id),
+        ...(w.target_aliases || []).map(String),
+      ]),
+    ];
+    const references = [
+      ...ids,
+      ...ids
+        .filter((id) => /^[a-f\d]{24}$/i.test(id))
+        .map((id) => new Types.ObjectId(id)),
+    ];
     const filter: any = {
       user_id: userId,
+      source_type: 'PRACTICE_SESSION',
       isDeleted: { $ne: true },
       status: { $ne: 'MASTERED' },
       [`classification_snapshot.${
         w.weakness_type === 'grammar' ? 'grammar_knowledge_id' : 'context_id'
-      }`]: { $in: [...new Set([w.target_id, ...(w.target_aliases || [])])] },
+      }`]: { $in: references },
     };
     if (range?.start && range?.end)
       filter.$expr = {
@@ -88,7 +102,9 @@ export class DashboardDiagnosisService
         ],
       };
     if (DIAGNOSIS_SKILLS.includes(domain))
-      filter['classification_snapshot.domain'] = domain.toUpperCase();
+      filter['classification_snapshot.domain'] = {
+        $in: [domain.toUpperCase(), domain.toLowerCase()],
+      };
     const rows = await this.attempts.db
       .collection('user_mistakes')
       .find(filter)
