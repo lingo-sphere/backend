@@ -54,4 +54,10 @@ export class ToeicScoringUtil {
       total_scaled: listening_scaled + reading_scaled,
     };
   }
+
+  static calculateSpeakingOrWritingScaled(rawPercentScore: number): number {
+    if (!Number.isFinite(rawPercentScore)) return 0;
+    const clamped = Math.max(0, Math.min(100, rawPercentScore));
+    return Math.min(200, Math.max(0, Math.round((clamped / 100) * 20) * 10));
+  }
 }

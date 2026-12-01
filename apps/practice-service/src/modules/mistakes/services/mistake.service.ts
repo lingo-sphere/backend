@@ -331,6 +331,47 @@ export class MistakeService {
     return { accepted: true, event_id: payload.event_id };
   }
 
+  /** Server-to-server delivery for TOEIC Exam (excluding placement); receipt and SRS changes commit together without touching Practice analytics. */
+  async syncExamMistakes(payload: { event_id: string; user_id: string; exam_id: string; exam_title?: string; mistakes: any[] }) {
+    if (!payload || !/^exam-attempt:[a-f\d]{24}$/i.test(payload.event_id || '') || !payload.user_id || !payload.exam_id || !Array.isArray(payload.mistakes)) {
+      throw new BadRequestException('Dữ liệu đồng bộ câu sai bài thi không hợp lệ');
+    }
+    const receipts = this.mistakeModel.db.collection<any>('exam_mistake_receipts');
+    const session = await this.mistakeModel.db.startSession();
+    try {
+      await session.withTransaction(async () => {
+        if (await receipts.findOne({ _id: payload.event_id }, { session })) return;
+        await receipts.insertOne({ _id: payload.event_id, user_id: payload.user_id, created_at: new Date() }, { session });
+        for (const item of payload.mistakes) {
+          if (!item.question_id || !item.question_text || !item.correct_answer) continue;
+          const domain = ['LISTENING', 'READING', 'GRAMMAR'].includes(item.domain) ? item.domain : 'READING';
+          await this.createMistake({
+            user_id: payload.user_id,
+            question_id: String(item.question_id),
+            source_type: MistakeSourceType.EXAM,
+            source_id: payload.exam_id,
+            source_title: payload.exam_title || 'Bài thi TOEIC',
+            question_text: item.question_text,
+            options: item.options,
+            user_answer: item.user_answer || 'Chưa làm',
+            correct_answer: item.correct_answer,
+            explanation: item.explanation || '',
+            question_data: item.question_data,
+            classification_snapshot: {
+              domain,
+              exercise_type: item.exercise_type || 'TOEIC_EXAM',
+            },
+          }, session);
+        }
+      });
+    } catch (error) {
+      if (error?.code !== 11000 || !(await receipts.findOne({ _id: payload.event_id }))) throw error;
+    } finally {
+      await session.endSession();
+    }
+    return { accepted: true, event_id: payload.event_id };
+  }
+
   /**
    * Record multiple mistakes in batch
    */
@@ -796,112 +837,40 @@ export class MistakeService {
     }
 
     // 3. Update mistake progress
-    return this.updateMistakeProgress(mistakeId, isCorrect, userAnswer);
+    return this.updateMistakeProgress(mistakeId, isCorrect, userAnswer, true);
   }
 
   /**
    * Update mistake progress based on answer result
    * Dùng chung cho cả submitMistakeReview và reviewMistake
    */
-  private async updateMistakeProgress(
-    mistakeId: string,
-    isCorrect: boolean,
-    userAnswer?: string,
-  ): Promise<{
-    is_correct: boolean;
-    consecutive_correct: number;
-    status: string;
-    next_due_at: Date;
-    message: string;
-    mistake: Record<string, unknown> | null;
-  }> {
-    const mistake = await this.mistakeModel.findById(mistakeId);
-    if (!mistake) {
-      throw new NotFoundException(`Không tìm thấy mistake`);
-    }
-
-    let consecutiveCorrect = mistake.consecutive_correct || 0;
-    let newStatus = mistake.status;
-    let nextDueAt: Date;
-
-    if (isCorrect) {
-      consecutiveCorrect += 1;
-      if (consecutiveCorrect >= 3) {
-        newStatus = MistakeStatus.MASTERED;
-        nextDueAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 days
-        // Xóa SRS schedule khi mastered
-        if (mistake.srs_schedule_id) {
-          await this.srsModel.findByIdAndUpdate(mistake.srs_schedule_id, {
-            $set: { status: 'COMPLETED', completed_at: new Date() }
-          });
-        }
-      } else {
-        newStatus = MistakeStatus.PRACTICING;
-        const intervalDays = consecutiveCorrect === 1 ? 3 : 7;
-        nextDueAt = new Date(Date.now() + intervalDays * 24 * 60 * 60 * 1000);
-        // Update SRS interval
-        if (mistake.srs_schedule_id) {
-          await this.srsModel.findByIdAndUpdate(mistake.srs_schedule_id, {
-            $set: {
-              interval_days: intervalDays,
-              repetitions: consecutiveCorrect,
-              due_at: nextDueAt,
-              due_type: 'REVIEW'
-            }
-          });
-        }
-      }
-    } else {
-      consecutiveCorrect = 0;
-      newStatus = MistakeStatus.NEED_PRACTICE;
-      nextDueAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // Tomorrow
-      // Reset SRS
-      if (mistake.srs_schedule_id) {
-        await this.srsModel.findByIdAndUpdate(mistake.srs_schedule_id, {
-          $set: {
-            interval_days: 1,
-            repetitions: 0,
-            due_at: nextDueAt,
-            due_type: 'RELEARNING'
-          }
-        });
-      }
-    }
-
-    const updateFields: Record<string, any> = {
-      consecutive_correct: consecutiveCorrect,
-      status: newStatus,
-      last_reviewed_at: new Date(),
-      next_due_at: nextDueAt,
-      total_practice_attempts: (mistake.total_practice_attempts || 0) + 1,
-    };
-    if (userAnswer !== undefined) {
-      updateFields.user_answer = userAnswer;
-    }
-    if (isCorrect) {
-      updateFields.total_practice_correct = (mistake.total_practice_correct || 0) + 1;
-    }
-
-    const updated = await this.mistakeModel.findByIdAndUpdate(
-      mistakeId,
-      { $set: updateFields },
-      { new: true },
-    ).lean().exec();
-
-    const formattedMistake = updated ? this.formatMistakeItem(updated as Record<string, unknown>) : null;
-
-    return {
-      is_correct: isCorrect,
-      consecutive_correct: consecutiveCorrect,
-      status: newStatus,
-      next_due_at: nextDueAt,
-      message: isCorrect
-        ? newStatus === MistakeStatus.MASTERED
-          ? '🎉 Tuyệt vời! Bạn đã làm chủ hoàn toàn câu hỏi này!'
-          : `✅ Làm đúng! Tiến độ: ${consecutiveCorrect}/3 lần liên tiếp.`
-        : '❌ Chưa chính xác, câu này sẽ được lên lịch ôn lại vào ngày mai.',
-      mistake: formattedMistake,
-    };
+  private async updateMistakeProgress(mistakeId: string, isCorrect: boolean, userAnswer?: string, serverVerified = false): Promise<any> {
+    const session = await this.mistakeModel.db.startSession();
+    const eventId = new Types.ObjectId();
+    let updated: any;
+    try {
+      await session.withTransaction(async () => {
+        const mistake = await this.mistakeModel.findById(mistakeId).session(session);
+        if (!mistake) throw new NotFoundException('Không tìm thấy mistake');
+        const streak = isCorrect ? (mistake.consecutive_correct || 0)+1 : 0;
+        const status = !isCorrect ? MistakeStatus.NEED_PRACTICE : streak >= 3 ? MistakeStatus.MASTERED : MistakeStatus.PRACTICING;
+        const interval = !isCorrect ? 1 : streak >= 3 ? 30 : streak === 1 ? 3 : 7;
+        const now = new Date(), due = new Date(now.getTime()+interval*86400000);
+        if (mistake.srs_schedule_id) await this.srsModel.findByIdAndUpdate(mistake.srs_schedule_id,{$set:status===MistakeStatus.MASTERED
+          ? {status:'COMPLETED',completed_at:now} : {interval_days:interval,repetitions:streak,due_at:due,due_type:isCorrect?'REVIEW':'RELEARNING'}},{session});
+        updated = await this.mistakeModel.findByIdAndUpdate(mistakeId,{$set:{consecutive_correct:streak,status,last_reviewed_at:now,next_due_at:due,
+          ...(userAnswer !== undefined ? {user_answer:userAnswer} : {})},$inc:{total_practice_attempts:1,...(isCorrect?{total_practice_correct:1}:{})}},{new:true,session}).lean();
+        await this.mistakeModel.db.collection('practice_review_events').insertOne({_id:eventId,user_id:mistake.user_id,
+          mistake_id:String(mistake._id),domain:mistake.classification_snapshot?.domain || 'GRAMMAR',is_correct:isCorrect,server_verified:serverVerified,
+          classification_snapshot:mistake.classification_snapshot,occurred_at:now,status:'COMPLETED',time_spent_seconds:0},{session});
+      });
+    } finally {await session.endSession();}
+    try {
+      const isNonPracticeSource = ['COURSE_LESSON_QUIZ', 'COURSE_CHAPTER_TEST', 'COURSE_FINAL_TEST', 'EXAM'].includes(String(updated.source_type || ''));
+      if (this.profileService && !isNonPracticeSource) await this.profileService.updateProfileFromMistake(updated.user_id,{classification_snapshot:updated.classification_snapshot,is_correct:isCorrect});
+    } catch {this.logger.error('Legacy practice aggregate update failed; canonical review evidence was retained');}
+    return {is_correct:isCorrect,consecutive_correct:updated.consecutive_correct,status:updated.status,next_due_at:updated.next_due_at,
+      message:isCorrect?'Đã ghi nhận kết quả ôn tập.':'Câu sai sẽ được lên lịch ôn lại.',mistake:this.formatMistakeItem(updated)};
   }
 
   /**
@@ -924,24 +893,6 @@ export class MistakeService {
       isCorrect = normalize(dto.user_answer) === normalize(mistake.correct_answer || '');
     }
 
-    // Record review event into practice profile & daily stats
-    try {
-      if (this.profileService) {
-        await this.profileService.updateProfileFromMistake(userId, {
-          classification_snapshot: {
-            domain: (mistake as any).classification_snapshot?.domain || (mistake as any).domain || 'GRAMMAR',
-            cefr_level: (mistake as any).cefr_level,
-            exercise_type: (mistake as any).exercise_type || (mistake as any).classification_snapshot?.exercise_type,
-            grammar_knowledge_id: (mistake as any).classification_snapshot?.grammar_knowledge_id,
-            context_id: (mistake as any).classification_snapshot?.context_id,
-          },
-          is_correct: isCorrect,
-        });
-      }
-    } catch (err) {
-      this.logger.error('[MistakeService] Failed to update profile from mistake review:', err);
-    }
-
     try {
       await this.outboxService.createEvent('user_queue', 'PRACTICE_COMPLETED', {
         event: 'PRACTICE_COMPLETED',
@@ -959,7 +910,7 @@ export class MistakeService {
       this.logger.warn(`[MistakeService] Không thể gửi event sang user_queue: ${outboxErr}`);
     }
 
-    return this.updateMistakeProgress(mistakeId, isCorrect, dto.user_answer);
+    return this.updateMistakeProgress(mistakeId, isCorrect, dto.user_answer, Boolean(mistake.question_id?.startsWith('course:')));
   }
 
   /**

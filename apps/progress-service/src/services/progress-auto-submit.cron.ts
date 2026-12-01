@@ -14,6 +14,8 @@ export class ProgressAutoSubmitCron {
   async handleAutoSubmitExpiredCourseTests() {
     try {
       await this.assessmentProgressService.autoSubmitExpiredSessions();
+      await this.assessmentProgressService.finalizeWaitingSessions();
+      await this.assessmentProgressService.notifyReadyResults();
     } catch (error) {
       this.logger.error('Lỗi khi tự động nộp bài thi khóa học hết hạn:', error);
     }

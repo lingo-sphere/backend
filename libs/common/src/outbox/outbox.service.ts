@@ -86,17 +86,17 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
     this.isProcessing = true;
 
     try {
-      const pendingEvents = await this.outboxModel
-        .find({
-          status: { $in: [OutboxStatus.PENDING, OutboxStatus.FAILED] },
+      for (let count = 0; count < 50; count++) {
+        const now = new Date(), token = randomUUID();
+        const event = await this.outboxModel.findOneAndUpdate({
           retry_count: { $lt: 5 },
-        })
-        .sort({ created_at: 1 })
-        .limit(50)
-        .exec();
-
-      for (const event of pendingEvents) {
-        await this.dispatchEvent(event);
+          $or: [
+            { status: { $in: [OutboxStatus.PENDING, OutboxStatus.FAILED] }, $or: [{ next_attempt_at: null }, { next_attempt_at: { $lte: now } }] },
+            { status: OutboxStatus.PROCESSING, $or: [{ lease_expires_at: { $lte: now } }, { lease_expires_at: null, updated_at: { $lte: new Date(Date.now() - 60000) } }] },
+          ],
+        }, { $set: { status: OutboxStatus.PROCESSING, processing_token: token, lease_expires_at: new Date(Date.now() + 30000) } }, { new: true, sort: { created_at: 1 } });
+        if (!event) break;
+        await this.dispatchEvent(event, token);
       }
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Lỗi không xác định';
@@ -106,44 +106,22 @@ export class OutboxService implements OnApplicationBootstrap, OnApplicationShutd
     }
   }
 
-  private async dispatchEvent(event: OutboxEventDocument): Promise<void> {
+  private async dispatchEvent(event: OutboxEventDocument, token: string): Promise<void> {
+    const owned = { _id: event._id, status: OutboxStatus.PROCESSING, processing_token: token };
+    const heartbeat = setInterval(() => { void this.outboxModel.updateOne(owned, { $set: { lease_expires_at: new Date(Date.now() + 30000) } }).catch(() => {}); }, 10000);
     try {
-      event.status = OutboxStatus.PROCESSING;
-      await event.save();
-
       const published = await this.rabbitMQService.publish(event.queue_name, event.payload);
-      if (!published) throw new Error('RabbitMQ publish failed');
-
-      event.status = OutboxStatus.PROCESSED;
-      event.processed_at = new Date();
-      event.error_message = undefined;
-      await event.save();
-
-      this.logger.log(`[Outbox ➔ RabbitMQ] ✅ Gửi thành công: [${event.event_type}] ➔ [${event.queue_name}]`);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Unknown RabbitMQ error';
-      await this.handleDispatchError(event, msg);
-    }
-  }
-
-  private async handleDispatchError(event: OutboxEventDocument, errorMsg: string): Promise<void> {
-    event.retry_count += 1;
-    event.error_message = errorMsg;
-    const isDead = event.retry_count >= event.max_retries;
-    event.status = isDead ? OutboxStatus.FAILED : OutboxStatus.PENDING;
-    await event.save();
-
-    if (isDead) {
-      this.logger.error(`[Outbox DEAD-LETTER] 🚨 Sự kiện [${event.event_type}] THẤT BẠI sau ${event.max_retries} lần thử!`);
-      this.betterStackService?.sendLog({
-        level: 'error',
-        message: `🚨 [OUTBOX DEAD-LETTER] Sự kiện [${event.event_type}] thất bại sau ${event.max_retries} lần thử! Queue: [${event.queue_name}]. Lỗi: ${errorMsg}`,
-        service: 'outbox-processor',
-        context: { event_type: event.event_type, queue: event.queue_name, retries: event.retry_count, error: errorMsg, payload: event.payload },
-      });
-    } else {
-      this.logger.warn(`[Outbox ➔ RabbitMQ] ⚠️ Thử lại ${event.retry_count}/${event.max_retries} cho [${event.event_type}]: ${errorMsg}`);
-    }
+      if (!published) throw new Error('RabbitMQ publish not confirmed');
+      await this.outboxModel.updateOne(owned, { $set: { status: OutboxStatus.PROCESSED, processed_at: new Date() }, $unset: { processing_token: 1, lease_expires_at: 1, error_message: 1, next_attempt_at: 1 } });
+    } catch (error) {
+      const retries = event.retry_count + 1;
+      await this.outboxModel.updateOne(owned, { $set: {
+        status: retries >= event.max_retries ? OutboxStatus.FAILED : OutboxStatus.PENDING,
+        retry_count: retries, error_message: error instanceof Error ? error.message : 'Publish failed',
+        next_attempt_at: new Date(Date.now() + Math.min(30000, 2000 * Math.pow(2, retries - 1))),
+      }, $unset: { processing_token: 1, lease_expires_at: 1 } });
+      this.logger.warn(`Outbox delivery will retry after confirmed-publication failure: ${event.event_type}`);
+    } finally { clearInterval(heartbeat); }
   }
 
   async reconcileFailedEvents(forceImmediate: boolean = false): Promise<void> {

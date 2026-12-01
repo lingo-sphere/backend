@@ -13,6 +13,9 @@ export class SpeakingGradingRequest {
     any
   >;
   @Prop({ default: 'PENDING' }) status: string;
+  @Prop({ default: false }) notification_pending?: boolean;
+  @Prop({ default: 0 }) review_revision?: number;
+  @Prop({ type: Object }) support_review?: Record<string, any>;
   @Prop() started_at?: Date;
   @Prop() processing_token?: string;
   @Prop() content_hash?: string;
@@ -26,8 +29,11 @@ export type SpeakingGradingRequestModel = Model<
 export const SpeakingGradingRequestSchema = SchemaFactory.createForClass(
   SpeakingGradingRequest,
 );
+SpeakingGradingRequestSchema.index({ notification_pending: 1, status: 1 });
 SpeakingGradingRequestSchema.index({ status: 1, 'input.async_grading': 1, started_at: 1, createdAt: 1 });
 SpeakingGradingRequestSchema.index(
   { user_id: 1, request_id: 1 },
   { unique: true },
 );
+
+SpeakingGradingRequestSchema.index({ user_id: 1, createdAt: -1 });

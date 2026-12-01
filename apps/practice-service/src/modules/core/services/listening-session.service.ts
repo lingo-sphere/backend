@@ -574,7 +574,7 @@ export class ListeningSessionService {
       session_id: sessionId,
       total_questions: session.total_questions,
       correct_count: session.correct_answers || 0,
-      incorrect_count: session.total_questions - (session.correct_answers || 0) - (session.answered_questions || 0),
+      incorrect_count: Math.max(0, (session.answered_questions || 0) - (session.correct_answers || 0)),
       skipped_count: session.total_questions - (session.answered_questions || 0),
       score_percent: session.score_percent || 0,
       total_time_seconds: session.time_spent_seconds || 0,

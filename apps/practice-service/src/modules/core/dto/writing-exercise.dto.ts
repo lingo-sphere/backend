@@ -3,7 +3,7 @@
  * @description DTO cho bài tập viết
  */
 
-import { IsArray, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, IsMongoId } from 'class-validator';
+import { IsBoolean, IsArray, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID, IsMongoId } from 'class-validator';
 
 export class CreateWritingExerciseDto {
   @IsOptional() @IsString() grading_standard?: 'PRACTICAL' | 'TOEIC';
@@ -39,6 +39,7 @@ export class CreateWritingExerciseDto {
 }
 
 export class SubmitWritingSubmissionDto {
+  @IsOptional() @IsBoolean() async_grading?: boolean;
   @IsOptional() @IsMongoId() review_session_id?: string;
   @IsOptional() @IsUUID(4) request_id?: string;
   @IsNotEmpty() @IsString() exercise_id: string;

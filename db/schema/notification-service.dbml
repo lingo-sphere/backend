@@ -1,841 +1,217 @@
-// LINGOSPHERE - NOTIFICATION SERVICE
-// Quản lý tất cả thông báo trong hệ thống
-// Cross-service: Auth, User, Vocabulary, Practice, Exam, Course, AI
+// Đồng bộ schema ngày 28/11/2026. Giữ các trường/collection đã chủ động lược theo hai file scope overrides.
+// Đây là phạm vi trình bày nghiệp vụ, không phải bản liệt kê mọi trường dự phòng.
+// Lingo-sphere — notification-service
+// Generated from registered Mongoose schemas and explicitly identified native-driver collections.
+// Table = MongoDB collection. _id is the real BSON key; no synthetic id field.
+// Embedded objects/arrays stay json fields; their shape is documented in field notes.
+// Ref = logical reference only, never a database-enforced foreign key.
+// All links stay within this service. External IDs are retained without cross-DB Ref.
+// Index notes preserve MongoDB keys/options (TTL, partial, sparse, text, direction).
+// Number is represented by double; no integer constraint is invented.
 
-// ============================================================
-// NOTIFICATIONS - Bảng chính lưu notifications
-// ============================================================
-
-Table notifications {
-  id varchar [pk]
-
-  // Recipient
-  recipient_id varchar [not null, note: 'User ID hoac Admin ID']
-  recipient_type varchar [not null, note: 'USER, ADMIN']
-
-  // Notification type (tu notification_templates)
-  notification_type varchar [not null]
-  notification_category varchar [note: 'AUTH, USER, SUBSCRIPTION, VOCABULARY, PRACTICE, EXAM, COURSE, AI, GAMIFICATION, MARKETING, SYSTEM']
-
-  // Channels da gui
-  channels array [not null, note: 'IN_APP, PUSH, EMAIL, SMS']
-
-  // Content
-  title varchar [not null]
-  title_vi varchar
-  content text [not null]
-  content_vi text
-
-  // Additional data (JSON)
-  data json [note: 'Du lieu bo sung: score, streak, quota, etc.']
-
-  // Action
-  action_type varchar [note: 'NAVIGATE, REDIRECT, BUTTON, DISMISS']
-  action_url varchar
-  action_params json
-  action_label varchar
-  action_label_vi varchar
-
-  // Source reference (cross-service)
-  source_service varchar [note: 'AUTH, USER, VOCABULARY, PRACTICE, EXAM, COURSE, AI']
-  source_type varchar [note: 'LESSON, PRACTICE, EXAM, DECK, SUBSCRIPTION, etc.']
-  source_id varchar [note: 'ID cua record nguon']
-
-  // Priority & Status
-  priority varchar [default: 'NORMAL', note: 'LOW, NORMAL, HIGH, URGENT, CRITICAL']
-  is_pinned boolean [default: false]
-
-  // Delivery status per channel
-  delivery_status json [note: 'JSON tracking delivery theo tung channel']
-
-  // Read status
-  is_read boolean [default: false]
-  read_at timestamp
-
-  // Expiration
-  expires_at timestamp
-  is_expired boolean [default: false]
-
-  // Metadata
-  created_at timestamp
-  updated_at timestamp
-
-  Indexes {
-    recipient_id
-    recipient_type
-    notification_type
-    notification_category
-    source_service
-    priority
-    is_read
-    created_at
-    (recipient_id, is_read)
-    (recipient_id, notification_category)
-    (recipient_id, created_at)
-  }
+Project notification_service_db {
+  database_type: 'MongoDB'
+  Note: 'Database riêng của notification-service. Các đường liên kết chỉ mô tả tham chiếu logic. Danh mục phản ánh schema và collection truy cập trực tiếp trong mã nguồn, không phải số collection đã được tạo trên máy chủ.'
 }
 
-// ============================================================
-// NOTIFICATION TEMPLATES - Mau thong bao cho tung loai
-// ============================================================
-
-Table notification_templates {
-  id varchar [pk]
-  name varchar [not null]
-  template_code varchar [not null, unique]
-
-  // Classification
-  notification_type varchar [not null, unique]
-  notification_category varchar [not null]
-  recipient_type varchar [not null, note: 'USER, ADMIN']
-
-  // Content (templates voi bien)
-  title_template_en varchar [not null, note: 'Template: Xin chao {name}!']
-  title_template_vi varchar
-  content_template_en text [not null]
-  content_template_vi text
-
-  // Variables
-  variables array [note: 'Array of bien: name, type, required, default_value']
-  example_data json [note: 'Example: name, streak']
-
-  // Delivery
-  default_channels array [not null, note: 'IN_APP, PUSH, EMAIL, SMS']
-  default_priority varchar [default: 'NORMAL']
-  is_active boolean [default: true]
-
-  // Targeting
-  filter_conditions json [note: 'Conditions de gui: is_premium, streak_days']
-
-  // Scheduling (cho campaign)
-  cron_expression varchar [note: 'Cron expression cho scheduled notifications']
-  schedule_type varchar [note: 'IMMEDIATE, SCHEDULED, RECURRING']
-
-  // A/B Testing
-  ab_test_enabled boolean [default: false]
-  ab_variants array [note: 'Cac bien the A/B testing']
-
-  // Audit
-  created_at timestamp
-  updated_at timestamp
-  created_by varchar
-}
-
-// ============================================================
-// USER NOTIFICATION PREFERENCES - Cai dat thong bao cua user
-// ============================================================
-
-Table user_notification_preferences {
-  id varchar [pk]
-  user_id varchar [not null, unique]
-
-  // Master toggle
-  all_notifications_enabled boolean [default: true]
-  marketing_enabled boolean [default: false]
-
-  // Per-category toggles (JSON)
-  category_settings json [note: 'Toggle theo category: AUTH, SUBSCRIPTION, VOCABULARY, PRACTICE, EXAM, COURSE, AI, GAMIFICATION, MARKETING']
-
-  // Quiet hours
-  quiet_hours_enabled boolean [default: false]
-  quiet_hours_start time
-  quiet_hours_end time
-  timezone varchar [default: 'Asia/Ho_Chi_Minh']
-  disable_weekends boolean [default: false]
-
-  // Language
-  preferred_language varchar [default: 'vi']
-
-  // Push tokens (multiple devices)
-  push_tokens array [note: 'Array of token, device_id, platform']
-  email_enabled boolean [default: true]
-  email_frequency varchar [default: 'INSTANT', note: 'INSTANT, DAILY_DIGEST, WEEKLY_DIGEST']
-  email_verified boolean [default: false]
-  phone_number varchar
-  sms_enabled boolean [default: false]
-  phone_verified boolean [default: false]
-
-  // Notification types toggle (JSON)
-  notification_type_settings json [note: 'Toggle cho tung notification_type cu the']
-
-  // In-app settings (JSON)
-  in_app_settings json [note: 'sound, badge, preview, position, style']
-
-  updated_at timestamp
-
-  Indexes {
-    user_id [unique]
-  }
-}
-
-// ============================================================
-// DEVICE REGISTRATIONS - Dang ky thiet bi cho Push Notification
-// ============================================================
-
+// Source: apps/notification-service/src/schemas/device-registration.schema.ts :: DeviceRegistrationSchema
 Table device_registrations {
-  id varchar [pk]
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
   user_id varchar [not null]
-  device_id varchar [not null, unique]
-
-  // Platform
-  platform varchar [not null, note: 'IOS, ANDROID, WEB, DESKTOP']
+  device_id varchar [not null]
+  platform varchar [not null, default: 'WEB', note: 'Enum: ["DESKTOP","WEB","ANDROID","IOS"]']
   platform_version varchar
-
-  // Push token
   push_token varchar [not null]
-  push_provider varchar [note: 'FCM, APNS, WEB_PUSH']
-  token_expires_at timestamp
-  token_updated_at timestamp
+  push_provider varchar [default: 'FCM']
   is_token_active boolean [default: true]
-
-  // Device info
   device_name varchar
   device_model varchar
-  device_manufacturer varchar
   app_version varchar
-  os_version varchar
-
-  // Status
   notifications_enabled boolean [default: true]
-  do_not_disturb boolean [default: false]
-
-  // Activity
-  last_active_at timestamp
-  last_notification_at timestamp
-  notification_count int [default: 0]
-
+  last_active_at timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
   is_active boolean [default: true]
-  created_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
   updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    user_id
-    push_token
-    platform
-    is_active
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    device_id [unique, note: 'MongoDB keys: {"device_id":1}; options: {"unique":true,"background":true}']
+    platform [note: 'MongoDB keys: {"platform":1}; options: {"background":true}']
+    push_token [note: 'MongoDB keys: {"push_token":1}; options: {"background":true}']
+    is_active [note: 'MongoDB keys: {"is_active":1}; options: {"background":true}']
+    (user_id, is_active) [note: 'MongoDB keys: {"user_id":1,"is_active":1}; options: {"background":true}']
   }
+
+  Note: 'Model: DeviceRegistration. Schema: DeviceRegistrationSchema. Source: apps/notification-service/src/schemas/device-registration.schema.ts. Options: {"collection":"device_registrations","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// NOTIFICATION SCHEDULE - Len lich gui thong bao
-// ============================================================
-
-Table notification_schedule {
-  id varchar [pk]
-  name varchar [not null]
-  schedule_type varchar [not null, note: 'IMMEDIATE, SCHEDULED, RECURRING, TRIGGERED']
-  recipient_type varchar [not null]
-  recipient_filters json [note: 'Filter recipients: is_premium, streak_days, last_active']
-
-  // Template hoac custom notification
-  template_id varchar [ref: > notification_templates.id]
-  custom_notification json [note: 'Custom notification data if not using template']
-
-  // Delivery
-  channels array [not null]
-  priority varchar [default: 'NORMAL']
-
-  // Scheduling
-  scheduled_at timestamp
-  cron_expression varchar
-  start_date date
-  end_date date
-
-  // Conditions
-  conditions json [note: 'Conditions de trigger: action, within_hours']
-
-  // Status
-  status varchar [not null, note: 'DRAFT, ACTIVE, PAUSED, COMPLETED, FAILED']
-  last_run_at timestamp
-  next_run_at timestamp
-
-  // Statistics
-  total_sent int [default: 0]
-  total_delivered int [default: 0]
-  total_failed int [default: 0]
-  total_read int [default: 0]
-
-  // n8n integration
-  n8n_workflow_id varchar
-  n8n_webhook_id varchar
-
-  created_at timestamp
-  updated_at timestamp
-  created_by varchar
-
-  Indexes {
-    status
-    schedule_type
-    next_run_at
-  }
-}
-
-// ============================================================
-// NOTIFICATION CAMPAIGNS - Chien dich thong bao hang loat
-// ============================================================
-
+// Source: apps/notification-service/src/schemas/notification-campaign.schema.ts :: NotificationCampaignSchema
 Table notification_campaigns {
-  id varchar [pk]
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
   name varchar [not null]
-  description text
-  created_by varchar [not null, note: 'Admin ID']
-
-  // Campaign type
-  campaign_type varchar [not null, note: 'BROADCAST, SEGMENT, TRIGGERED, TRANSACTIONAL']
-  notification_category varchar [note: 'MARKETING, ENGAGEMENT, RETENTION']
-
-  // Targeting
-  segment_criteria json [note: 'User segments: is_premium, signup_date, activity_level']
-
-  // Content
-  template_id varchar [ref: > notification_templates.id]
-  custom_content json [note: 'Override template content if needed']
-
-  // Delivery
-  channels array [not null]
-  schedule_type varchar [not null, note: 'IMMEDIATE, SCHEDULED, RECURRING']
-
-  // Scheduling
-  scheduled_at timestamp
-  cron_expression varchar
-
-  // Status
-  status varchar [not null, note: 'DRAFT, READY, SENDING, COMPLETED, CANCELLED, FAILED']
-
-  // Targeting stats
-  target_count int [note: 'So recipients du kien']
-  estimated_recipients int
-
-  // Statistics
-  sent_count int [default: 0]
-  delivered_count int [default: 0]
-  opened_count int [default: 0]
-  clicked_count int [default: 0]
-  failed_count int [default: 0]
-  unsubscribed_count int [default: 0]
-
-  // A/B Testing
-  ab_test_enabled boolean [default: false]
-  ab_test_variants array [note: 'Variants: name, traffic_percent, content']
-  ab_winner varchar [note: 'Variant name that performed better']
-
-  // Timing
-  started_at timestamp
-  completed_at timestamp
-  created_at timestamp
-
-  Indexes {
-    status
-    campaign_type
-    scheduled_at
-  }
-}
-
-// ============================================================
-// REMINDER RULES - Quy tac nhac nho tu dong
-// ============================================================
-
-Table reminder_rules {
-  id varchar [pk]
-  name varchar [not null]
-  reminder_type varchar [not null, note: 'STREAK, PRACTICE, SRS, GOAL, CUSTOM']
-  trigger_type varchar [not null, note: 'TIME, ACTION, CONDITION, SCHEDULE']
-
-  // Trigger conditions (JSON)
-  conditions json [not null, note: 'Trigger conditions: type, time, timezone, days']
-
-  // Notification data (JSON)
-  notification_data json [not null, note: 'Notification data: title, content, priority, action']
-
-  // Targeting (JSON)
-  target_filters json [note: 'Applies to: is_premium, streak_days']
-
-  // Escalation (JSON array)
-  escalation_enabled boolean [default: false]
-  escalation_steps array [note: 'Escalation steps: after_hours, message']
-
-  // Status
-  status varchar [default: 'ACTIVE', note: 'ACTIVE, INACTIVE']
-  max_reminders int [default: 3]
-  reminder_interval_hours int [default: 24]
-
-  // n8n integration
-  n8n_workflow_id varchar
-  n8n_trigger_type varchar
-
+  description varchar
   created_by varchar
-  created_at timestamp
-  updated_at timestamp
+  campaign_type varchar [not null, default: 'BROADCAST']
+  notification_category varchar [default: 'MARKETING']
+  segment_criteria json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  template_id ObjectId [note: 'BSON ObjectId; Mongoose ref: NotificationTemplate']
+  custom_content json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  channels json [note: 'MongoDB Array<String>; Default MongoDB: ["IN_APP"]']
+  schedule_type varchar [not null, default: 'IMMEDIATE']
+  status varchar [not null, default: 'DRAFT']
+  sent_count double [default: 0]
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    reminder_type
-    trigger_type
-    status
+    campaign_type [note: 'MongoDB keys: {"campaign_type":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
   }
+
+  Note: 'Model: NotificationCampaign. Schema: NotificationCampaignSchema. Source: apps/notification-service/src/schemas/notification-campaign.schema.ts. Options: {"collection":"notification_campaigns","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-
-
-// ============================================================
-// ADMIN NOTIFICATIONS - Thong bao cho Admin
-// ============================================================
-
-Table admin_notifications {
-  id varchar [pk]
-  admin_id varchar [not null]
-  admin_role varchar [not null, note: 'ADMIN, CONTENT_ADMIN, SUPPORT_ADMIN, FINANCE_ADMIN']
-
-  // Category
-  category varchar [not null, note: 'USER_REPORT, CONTENT_FLAG, PAYMENT, SYSTEM, SECURITY, ANALYTICS']
-
-  // Content
-  title varchar [not null]
-  content text [not null]
-
-  // Source reference
-  source_type varchar [note: 'USER, CONTENT, PAYMENT, SYSTEM']
-  source_id varchar
-  related_user_id varchar
-  related_content_type varchar
-  related_content_id varchar
-
-  // Action
-  action_url varchar
-  action_label varchar
-  priority varchar [not null, note: 'LOW, NORMAL, HIGH, URGENT, CRITICAL']
-
-  // Status
-  status varchar [not null, note: 'UNREAD, READ, IN_PROGRESS, RESOLVED, DISMISSED']
-  read_at timestamp
-  read_by varchar
-
-  // Resolution
-  action_taken_at timestamp
-  action_taken_by varchar
-  action_notes text
-  resolution_type varchar [note: 'RESOLVED, ESCALATED, DISMISSED, TRACKING']
-
-  // Expiration
-  expires_at timestamp
-
-  created_at timestamp
-
-  Indexes {
-    admin_id
-    admin_role
-    category
-    status
-    priority
-    created_at
-  }
-}
-
-// ============================================================
-// NOTIFICATION DELIVERY LOG - Log giao hang thong bao
-// ============================================================
-
+// Source: apps/notification-service/src/schemas/notification-delivery-log.schema.ts :: NotificationDeliveryLogSchema
 Table notification_delivery_log {
-  id varchar [pk]
-  notification_id varchar [not null]
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  notification_id ObjectId [note: 'BSON ObjectId; Mongoose ref: Notification']
   user_id varchar
-
-  // Channel
-  channel varchar [not null, note: 'PUSH, EMAIL, SMS, IN_APP']
-
-  // Status
-  status varchar [not null, note: 'QUEUED, SENT, DELIVERED, READ, FAILED, BOUNCED, UNSUBSCRIBED']
-
-  // Timing
-  queued_at timestamp
-  sent_at timestamp
-  delivered_at timestamp
-  read_at timestamp
-  clicked_at timestamp
-  failed_at timestamp
-
-  // Provider
-  provider varchar [note: 'FCM, APNS, SENDGRID, TWILIO']
-  provider_message_id varchar
-  provider_response json [note: 'Response tu provider']
-
-  // Error tracking
-  error_code varchar
-  error_message varchar
-  error_details json
-
-  // Retry
-  retry_count int [default: 0]
-  max_retries int [default: 3]
-  next_retry_at timestamp
-
-  // Cost
-  cost_usd float
-
-  created_at timestamp
-
-  Indexes {
-    notification_id
-    user_id
-    channel
-    status
-    created_at
-  }
-}
-
-// ============================================================
-// NOTIFICATION ANALYTICS - Thong ke thong bao
-// ============================================================
-
-Table notification_analytics {
-  id varchar [pk]
-  date date [not null]
-  period_type varchar [not null, note: 'DAILY, HOURLY']
-
-  // Overall stats
-  total_sent int [default: 0]
-  total_delivered int [default: 0]
-  total_read int [default: 0]
-  total_clicked int [default: 0]
-  total_failed int [default: 0]
-  total_bounced int [default: 0]
-  total_unsubscribed int [default: 0]
-
-  // By channel (JSON)
-  by_channel json [note: 'Stats by channel: PUSH, EMAIL, SMS']
-
-  // By category (JSON)
-  by_category json [note: 'Stats by category: AUTH, SUBSCRIPTION, etc.']
-
-  // By notification type (JSON)
-  by_type json [note: 'Stats by type: STREAK_REMINDER, etc.']
-
-  // Rates
-  delivery_rate float [default: 0]
-  open_rate float [default: 0]
-  click_rate float [default: 0]
-  bounce_rate float [default: 0]
-  unsubscribe_rate float [default: 0]
-
-  // Cost
-  total_cost_usd float [default: 0]
-  cost_by_channel json
-
-  // Engagement
-  avg_time_to_read_seconds float
-  top_performing_types array
-  worst_performing_types array
-
-  created_at timestamp
-
-  Indexes {
-    date
-    period_type
-    (date, period_type) [unique]
-  }
-}
-
-// ============================================================
-// EMAIL SUBSCRIPTIONS - Quan ly email subscriptions
-// ============================================================
-
-Table email_subscriptions {
-  id varchar [pk]
-  email varchar [not null, unique]
-  status varchar [not null, note: 'ACTIVE, UNSUBSCRIBED, BOUNCED, COMPLAINED']
-
-  // Categories
-  categories array [note: 'Marketing categories user subscribed to']
-
-  // Consent
-  consent_given_at timestamp
-  consent_method varchar [note: 'CHECKBOX, DOUBLE_OPT_IN, IMPLICIT']
-  ip_address varchar
-  user_agent varchar
-
-  // Unsubscription
-  unsubscribed_at timestamp
-  unsubscribe_reason varchar
-  unsubscribe_source varchar [note: 'EMAIL_LINK, PREFERENCES_PAGE, CAMPAIGN']
-
-  // Bounce
-  bounced_at timestamp
-  bounce_type varchar [note: 'HARD, SOFT']
-  bounce_reason varchar
-
-  // Activity
-  last_sent_at timestamp
-  last_opened_at timestamp
-  last_clicked_at timestamp
-  total_sent int [default: 0]
-  total_opened int [default: 0]
-  total_clicked int [default: 0]
-
-  created_at timestamp
-  updated_at timestamp
-
-  Indexes {
-    email [unique]
-    status
-  }
-}
-
-// ============================================================
-// PUSH TOKEN AUDIT - Log thay doi push tokens
-// ============================================================
-
-
-
-// ============================================================
-// IN-APP SETTINGS - Cai dat hien thi trong app
-// ============================================================
-
-Table in_app_settings {
-  id varchar [pk]
-  user_id varchar [not null, unique]
-
-  // Display settings
-  position varchar [default: 'TOP', note: 'TOP, BOTTOM, MODAL']
-  display_style varchar [default: 'CARD', note: 'CARD, BANNER, TOAST, MODAL']
-  max_visible int [default: 5, note: 'So notification hien thi cung luc']
-  sound_enabled boolean [default: true]
-  sound_type varchar [default: 'DEFAULT']
-  animation_enabled boolean [default: true]
-  badge_count_visible boolean [default: true]
-  show_preview boolean [default: true]
-
-  // Filter
-  filter_categories array [note: 'Chi hien thi notification thuoc categories nay']
-  filter_types array [note: 'Chi hien thi notification types cu the']
-  hide_read_notifications boolean [default: false]
-
-  updated_at timestamp
-
-  Indexes {
-    user_id [unique]
-  }
-}
-
-// ============================================================
-// NOTIFICATION ERRORS - Log loi thong bao
-// ============================================================
-
-
-
-// ============================================================
-// NOTIFICATION QUEUE - Hang doi thong bao
-// ============================================================
-
-Table notification_queue {
-  id varchar [pk]
-  notification_id varchar [not null]
-  user_id varchar [not null]
+  course_id varchar
+  recipient_email varchar
+  event_type varchar
+  title varchar
+  content varchar
+  violation_count double
   channel varchar [not null]
-
-  // Queue status
-  status varchar [not null, note: 'PENDING, PROCESSING, SENT, FAILED, CANCELLED']
-  priority int [default: 0, note: 'Higher = more priority']
-
-  // Processing
-  attempts int [default: 0]
-  last_attempt_at timestamp
-  next_attempt_at timestamp
-  locked_until timestamp
-
-  // Result
-  result json [note: 'Provider response or error details']
-
-  // Schedule
-  scheduled_at timestamp
-  processed_at timestamp
-
-  created_at timestamp
+  status varchar [not null, default: 'DELIVERED']
+  sent_at timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
+  read_at timestamp
+  provider varchar
+  error_message varchar
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    status
-    priority
-    next_attempt_at
-    scheduled_at
-    (status, priority, next_attempt_at)
+    notification_id [note: 'MongoDB keys: {"notification_id":1}; options: {"background":true}']
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    course_id [note: 'MongoDB keys: {"course_id":1}; options: {"background":true}']
+    channel [note: 'MongoDB keys: {"channel":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
   }
+
+  Note: 'Model: NotificationDeliveryLog. Schema: NotificationDeliveryLogSchema. Source: apps/notification-service/src/schemas/notification-delivery-log.schema.ts. Options: {"collection":"notification_delivery_log","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// CROSS-SERVICE REFERENCES
-// ============================================================
+// Source: apps/notification-service/src/schemas/notification-template.schema.ts :: NotificationTemplateSchema
+Table notification_templates {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  code varchar [not null]
+  name varchar [not null]
+  category varchar [not null]
+  description varchar
+  title_template varchar [not null]
+  body_template varchar [not null]
+  variables json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  default_channels json [note: 'MongoDB Array<String>; Default MongoDB: ["IN_APP"]']
+  is_active boolean [default: true]
+  created_by varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
-// -> Auth Service:
-//    notifications.source_id -> auth audit logs
-//    notification_type: LOGIN_SUCCESS, LOGIN_FAILED, PASSWORD_CHANGED, etc.
-//
-// -> User Service:
-//    notifications.recipient_id -> user_profiles.user_id
-//    user_notification_preferences.user_id -> user_profiles.user_id
-//    reminder_instances.user_id -> user_profiles.user_id
-//    notification_type: STREAK_*, ACHIEVEMENT_*, LEVEL_*, etc.
-//
-// -> Vocabulary Service:
-//    notifications.source_id -> review_sessions.id, flashcards.id
-//    notification_type: SRS_DUE, VOCABULARY_*, DECK_*, etc.
-//
-// -> Practice Service:
-//    notifications.source_id -> practice_sessions.id, speaking_attempts.id
-//    notification_type: PRACTICE_*, SPEAKING_EVALUATION_*, WRITING_EVALUATION_*, etc.
-//
-// -> Exam Service:
-//    notifications.source_id -> toeic_exam_attempts.id
-//    notification_type: TOEIC_*, EXAM_*, etc.
-//
-// -> Course Service:
-//    notifications.source_id -> courses.id, course_lessons.id
-//    notification_type: COURSE_*, LESSON_*, etc.
-//
-// -> AI Service:
-//    notifications.source_id -> ai_evaluation_results.id, ai_chat_sessions.id
-//    notification_type: AI_QUOTA_*, AI_RECOMMENDATION_*, etc.
-//
-// -> Subscription:
-//    notifications.source_id -> user_subscriptions.id
-//    notification_type: SUBSCRIPTION_*, PAYMENT_*, etc.
+  Indexes {
+    code [unique, note: 'MongoDB keys: {"code":1}; options: {"unique":true,"background":true}']
+  }
 
-// ============================================================
-// NOTIFICATION TYPES REGISTRY
-// ============================================================
-// Tat ca notification_type duoc dinh nghia trong he thong
+  Note: 'Model: NotificationTemplate. Schema: NotificationTemplateSchema. Source: apps/notification-service/src/schemas/notification-template.schema.ts. Options: {"collection":"notification_templates","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
 
-// AUTH
-// LOGIN_SUCCESS
-// LOGIN_FAILED
-// PASSWORD_CHANGED
-// PASSWORD_RESET_REQUESTED
-// PASSWORD_RESET_COMPLETED
-// EMAIL_VERIFIED
-// TWO_FACTOR_ENABLED
-// TWO_FACTOR_DISABLED
-// ACCOUNT_BLOCKED
-// ACCOUNT_UNBLOCKED
-// NEW_LOGIN_LOCATION
-// NEW_DEVICE_LOGIN
+// Source: apps/notification-service/src/schemas/notification.schema.ts :: NotificationSchema
+Table notifications {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  recipient_id varchar [not null]
+  recipient_type varchar [not null, default: 'USER']
+  notification_type varchar [not null]
+  notification_category varchar [default: 'SYSTEM', note: 'Enum: ["SYSTEM","MARKETING","GAMIFICATION","AI","COURSE","EXAM","PRACTICE","VOCABULARY","SUBSCRIPTION","USER","AUTH"]']
+  channels json [not null, note: 'MongoDB Array<String>; Default MongoDB: ["IN_APP"]']
+  title varchar [not null]
+  title_vi varchar
+  content varchar [not null]
+  content_vi varchar
+  data json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  action_type varchar [default: 'NAVIGATE']
+  action_url varchar
+  source_service varchar
+  source_type varchar
+  source_id varchar
+  priority varchar [default: 'NORMAL']
+  is_pinned boolean [default: false]
+  is_read boolean [default: false]
+  read_at timestamp
+  expires_at timestamp
+  is_expired boolean [default: false]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
-// SUBSCRIPTION & BILLING
-// SUBSCRIPTION_CREATED
-// SUBSCRIPTION_RENEWED
-// SUBSCRIPTION_EXPIRING
-// SUBSCRIPTION_EXPIRED
-// SUBSCRIPTION_CANCELLED
-// SUBSCRIPTION_UPGRADED
-// SUBSCRIPTION_DOWNGRADED
-// PAYMENT_SUCCESS
-// PAYMENT_FAILED
-// PAYMENT_RETRY
-// REFUND_PROCESSED
-// INVOICE_GENERATED
+  Indexes {
+    recipient_id [note: 'MongoDB keys: {"recipient_id":1}; options: {"background":true}']
+    recipient_type [note: 'MongoDB keys: {"recipient_type":1}; options: {"background":true}']
+    notification_type [note: 'MongoDB keys: {"notification_type":1}; options: {"background":true}']
+    notification_category [note: 'MongoDB keys: {"notification_category":1}; options: {"background":true}']
+    source_service [note: 'MongoDB keys: {"source_service":1}; options: {"background":true}']
+    priority [note: 'MongoDB keys: {"priority":1}; options: {"background":true}']
+    is_read [note: 'MongoDB keys: {"is_read":1}; options: {"background":true}']
+    (recipient_id, is_read) [note: 'MongoDB keys: {"recipient_id":1,"is_read":1}; options: {"background":true}']
+    (recipient_id, notification_category) [note: 'MongoDB keys: {"recipient_id":1,"notification_category":1}; options: {"background":true}']
+    (recipient_id, created_at) [note: 'MongoDB keys: {"recipient_id":1,"created_at":-1}; options: {"background":true}']
+  }
 
-// USER & GAMIFICATION
-// STREAK_REMINDER
-// STREAK_BROKEN
-// STREAK_MILESTONE
-// STREAK_7_DAYS
-// STREAK_30_DAYS
-// STREAK_100_DAYS
-// DAILY_GOAL_REMINDER
-// DAILY_GOAL_COMPLETED
-// DAILY_GOAL_MISSED
-// LEVEL_UP
-// XP_MILESTONE
-// ACHIEVEMENT_UNLOCKED
-// MASTERY_LEVEL_HIGH
-// TOP_LEADERBOARD
+  Note: 'Model: Notification. Schema: NotificationSchema. Source: apps/notification-service/src/schemas/notification.schema.ts. Options: {"collection":"notifications","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
 
-// VOCABULARY
-// SRS_DUE
-// SRS_DUE_COUNT
-// SRS_OVERDUE
-// NEW_CARDS_AVAILABLE
-// DECK_COMPLETED
-// DECK_ENROLLED
-// VOCABULARY_MASTERED
-// VOCABULARY_DUE_WARNING
-// VOCABULARY_DROPPED
-// FLASHCARD_DUE
-// REVIEW_COMPLETED
+// Source: apps/notification-service/src/schemas/user-notification-preference.schema.ts :: UserNotificationPreferenceSchema
+Table user_notification_preferences {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  all_notifications_enabled boolean [default: true]
+  marketing_enabled boolean [default: false]
+  category_settings json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  quiet_hours_enabled boolean [default: false]
+  quiet_hours_start varchar [default: '22:00']
+  quiet_hours_end varchar [default: '07:00']
+  timezone varchar [default: 'Asia/Ho_Chi_Minh']
+  disable_weekends boolean [default: false]
+  preferred_language varchar [default: 'vi']
+  email_enabled boolean [default: true]
+  email_frequency varchar [default: 'INSTANT']
+  sms_enabled boolean [default: false]
+  push_enabled boolean [default: true]
+  isDeleted boolean [not null, default: false]
+  updated_at timestamp
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
 
-// PRACTICE
-// PRACTICE_SESSION_REMINDER
-// PRACTICE_STREAK
-// PRACTICE_COMPLETED
-// SPEAKING_EVALUATION_READY
-// WRITING_EVALUATION_READY
-// LISTENING_EVALUATION_READY
-// SPEAKING_IMPROVEMENT
-// WRITING_IMPROVEMENT
-// LISTENING_IMPROVEMENT
-// PRACTICE_ACHIEVEMENT
-// PRONUNCIATION_IMPROVED
-// SPEAKING_STREAK
+  Indexes {
+    user_id [unique, note: 'MongoDB keys: {"user_id":1}; options: {"unique":true,"background":true}']
+  }
 
-// EXAM
-// TOEIC_TEST_SCHEDULED
-// TOEIC_TEST_REMINDER
-// TOEIC_RESULT_READY
-// TOEIC_SCORE_IMPROVED
-// TOEIC_SCORE_DROPPED
-// TOEIC_PART_WEAK
-// TOEIC_RECOMMENDATION
-// TOEIC_NEW_QUESTIONS
-// TOEIC_EXAM_EXPIRED
-// EXAM_INVITATION
-// EXAM_REMINDER
+  Note: 'Model: UserNotificationPreference. Schema: UserNotificationPreferenceSchema. Source: apps/notification-service/src/schemas/user-notification-preference.schema.ts. Options: {"collection":"user_notification_preferences","timestamps":{"createdAt":false,"updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
 
-// COURSE
-// COURSE_ENROLLED
-// COURSE_START_REMINDER
-// LESSON_AVAILABLE
-// LESSON_COMPLETED
-// MODULE_COMPLETED
-// COURSE_COMPLETED
-// COURSE_CERTIFICATE_READY
-// NEW_COURSE_RELEASED
-// COURSE_EXPIRED
-// COURSE_PROGRESS_STALLED
-
-// AI
-// AI_QUOTA_WARNING
-// AI_QUOTA_EXCEEDED
-// AI_RECOMMENDATION_AVAILABLE
-// AI_LEARNING_PROFILE_UPDATED
-// AI_CHAT_SESSION_ENDED
-// AI_TRANSLATION_COMPLETE
-// AI_EVALUATION_COMPLETE
-// AI_ANALYSIS_READY
-
-// MARKETING & ENGAGEMENT
-// DAILY_REMINDER
-// WEEKLY_PROGRESS
-// MONTHLY_REPORT
-// INACTIVITY_REMINDER
-// CAMPAIGN_PROMOTION
-// NEW_CONTENT
-// SALE_ANNOUNCEMENT
-// NEW_FEATURES
-// COMMUNITY_UPDATE
-// FEEDBACK_REQUEST
-
-// ADMIN
-// USER_REPORT
-// CONTENT_FLAGGED
-// PAYMENT_ISSUE
-// API_ERROR_SPIKE
-// SYSTEM_ALERT
-// SECURITY_ALERT
-// USER_SIGNUP
-// SUSPICIOUS_ACTIVITY
-// BULK_IMPORT_COMPLETED
-// BULK_IMPORT_FAILED
-
-// SYSTEM
-// SYSTEM_MAINTENANCE
-// SYSTEM_UPDATE
-// DATA_EXPORT_READY
-// ACCOUNT_VERIFICATION
-// REFERRAL_REWARD
-// CONTEST_ANNOUNCEMENT
+// Logical references inside this service only. MongoDB does not enforce these as FKs.
+// Mongoose ref
+Ref notification_service_ref_1: notification_campaigns.template_id > notification_templates._id
+// Mongoose ref
+Ref notification_service_ref_2: notification_delivery_log.notification_id > notifications._id

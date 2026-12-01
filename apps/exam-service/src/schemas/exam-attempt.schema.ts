@@ -100,6 +100,21 @@ export class ExamAttempt {
   @Prop({ default: 10 })
   total_scaled_score: number;
 
+  @Prop({ required: false })
+  speaking_raw_score?: number;
+
+  @Prop({ required: false })
+  writing_raw_score?: number;
+
+  @Prop({ required: false })
+  speaking_scaled_score?: number;
+
+  @Prop({ required: false })
+  writing_scaled_score?: number;
+
+  @Prop({ required: false })
+  sw_total_scaled_score?: number;
+
   @Prop({ required: false, default: 'ETS_2024' })
   scoring_version: string;
 
@@ -130,6 +145,9 @@ export class ExamAttempt {
   @Prop({ required: false })
   deletedAt?: Date;
 
+  @Prop({ type: Object, required: false, select: false })
+  mistake_sync?: Record<string, any>;
+
   created_at?: Date;
   updated_at?: Date;
 }
@@ -139,3 +157,4 @@ ExamAttemptSchema.plugin(softDeletePlugin);
 ExamAttemptSchema.index({ user_id: 1, exam_id: 1 });
 ExamAttemptSchema.index({ user_id: 1, status: 1 });
 ExamAttemptSchema.index({ expires_at: 1, status: 1 });
+ExamAttemptSchema.index({ 'mistake_sync.status': 1, submitted_at: 1 });

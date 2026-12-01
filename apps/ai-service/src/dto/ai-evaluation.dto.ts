@@ -1,7 +1,8 @@
 import { WritingTask } from '@libs/common/src/utils/writing-grading.util';
 // DTO định nghĩa dữ liệu cho đánh giá AI, giải thích câu sai và sinh câu hỏi trắc nghiệm.
 
-import { IsArray, IsEnum, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Max, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, ValidateNested, IsNumber, MaxLength, IsIn, IsArray, IsEnum, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Max, Min } from 'class-validator';
 import {
   AiEvaluationType,
   AiSourceService,
@@ -156,68 +157,29 @@ export class GenerateTopicQuestionsDto {
 }
 
 export class SampleMistakeItemDto {
-  @IsString()
-  @IsNotEmpty()
-  question: string;
-
-  @IsString()
-  @IsNotEmpty()
-  user_answer: string;
-
-  @IsString()
-  @IsNotEmpty()
-  correct_answer: string;
-
-  @IsOptional()
-  @IsString()
-  explanation?: string;
-
-  @IsOptional()
-  @IsString()
-  context_name?: string;
-
-  @IsOptional()
-  @IsString()
-  domain?: string;
+  @IsString() @IsNotEmpty() @MaxLength(100) id: string;
+  @IsString() @IsNotEmpty() @MaxLength(3000) question: string;
+  @IsString() @MaxLength(2000) user_answer: string;
+  @IsString() @IsNotEmpty() @MaxLength(2000) correct_answer: string;
+  @IsOptional() @IsString() @MaxLength(2000) explanation?: string;
+  @IsOptional() @IsString() @MaxLength(12000) context?: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(12) options?: unknown[];
 }
 
 export class WeaknessToDiagnoseDto {
-  @IsString()
-  @IsNotEmpty()
-  topic_name: string;
-
-  @IsString()
-  @IsNotEmpty()
-  skill: string;
-
-  @IsOptional()
-  accuracy_rate?: number;
-
-  @IsOptional()
-  total_mistakes?: number;
-
-  @IsOptional()
-  total_attempts?: number;
-
-  @IsOptional()
-  @IsString()
-  cefr_level?: string;
-
-  @IsOptional()
-  @IsString()
-  context_name?: string;
-
-  @IsArray()
-  @IsOptional()
-  sample_mistakes?: SampleMistakeItemDto[];
+  @IsString() @IsNotEmpty() @MaxLength(200) topic_id: string;
+  @IsString() @IsNotEmpty() @MaxLength(500) topic_name: string;
+  @IsIn(['grammar', 'reading', 'listening', 'writing', 'speaking', 'vocabulary', 'pronunciation']) skill: string;
+  @IsNumber() @Min(0) @Max(100) accuracy_rate: number;
+  @IsInt() @Min(0) total_mistakes: number;
+  @IsInt() @Min(3) total_attempts: number;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(3) @ValidateNested({ each: true }) @Type(() => SampleMistakeItemDto)
+  sample_mistakes: SampleMistakeItemDto[];
 }
 
 export class DiagnoseWeaknessesDto {
-  @IsArray()
-  @IsNotEmpty({ message: 'Danh sách điểm yếu không được để trống' })
+  @IsString() @IsNotEmpty() @MaxLength(200) request_id: string;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(5) @ValidateNested({ each: true }) @Type(() => WeaknessToDiagnoseDto)
   weaknesses: WeaknessToDiagnoseDto[];
-
-  @IsOptional()
-  @IsInt()
-  blind_spots_count?: number;
+  @IsOptional() @IsInt() @Min(0) blind_spots_count?: number;
 }

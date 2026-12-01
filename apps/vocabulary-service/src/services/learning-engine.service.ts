@@ -1231,6 +1231,7 @@ export class LearningEngineService {
         self_ratings: summary.self_ratings,
         event_id: `vocabulary:${sessionId}`,
         event: 'VOCABULARY_SESSION_COMPLETED',
+        completed_at: new Date().toISOString(),
         user_id: userId,
         session_id: sessionId,
         session_type: row.session_type,

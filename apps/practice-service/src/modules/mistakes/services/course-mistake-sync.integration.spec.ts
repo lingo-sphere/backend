@@ -4,6 +4,8 @@ import { MongoMemoryReplSet } from 'mongodb-memory-server';
 import { UserMistakeSchema } from '../schemas/user-mistake.schema';
 import { SpacedRepetitionScheduleSchema } from '../../srs/schemas/spaced-repetition-schedule.schema';
 import { MistakeService } from './mistake.service';
+import { UserWeaknessSchema } from '../../core/schemas/user-weakness.schema';
+import { UserWeaknessService } from '../../core/services/user-weakness.service';
 
 jest.setTimeout(120000);
 describe('course mistake sync', () => {
@@ -46,5 +48,36 @@ describe('course mistake sync', () => {
     expect(result.consecutive_correct).toBe(0);
   });
 
+  it('keeps concurrent transactional weakness updates without losing attempts', async () => {
+    const model = db.model('ConcurrentWeakness', UserWeaknessSchema);
+    await model.init();
+    const weakness = new UserWeaknessService(model as any);
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      const session = await db.startSession();
+      try {
+        await session.withTransaction(async () => {
+          await weakness.track({ userId: 'transaction-learner', weaknessType: 'grammar',
+            targetId: 'articles', isCorrect: false, domain: 'grammar' }, session);
+        });
+      } finally { await session.endSession(); }
+    }));
+    const row = await model.findOne({ user_id: 'transaction-learner' }).lean();
+    expect(row.total_attempts).toBe(4);
+    expect(row.total_mistakes).toBe(4);
+  });
+  it('updates profile once per review through both review endpoints', async () => {
+    const user = 'e'.repeat(24);
+    const row = await service.mistakeModel.create({ user_id: user, question_id: 'course:course4:m:challenge:q1',
+      question_text: 'Choose', user_answer: 'No', correct_answer: 'Yes', source_type: 'COURSE_CHAPTER_TEST',
+      classification_snapshot: { domain: 'GRAMMAR', grammar_knowledge_id: 'articles' } });
+    service.profileService = { updateProfileFromMistake: jest.fn(async () => undefined) };
+    service.outboxService = { createEvent: jest.fn() };
+    await service.submitMistakeReview(user, String(row._id), 'Yes');
+    expect(service.profileService.updateProfileFromMistake).toHaveBeenCalledTimes(1);
+    await service.reviewMistake(user, String(row._id), { is_correct: true, user_answer: 'Yes' });
+    expect(service.profileService.updateProfileFromMistake).toHaveBeenCalledTimes(2);
+    expect(service.profileService.updateProfileFromMistake).toHaveBeenLastCalledWith(user,
+      expect.objectContaining({ is_correct: true }));
+  });
 });
 

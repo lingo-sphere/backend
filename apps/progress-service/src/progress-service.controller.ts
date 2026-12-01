@@ -34,7 +34,7 @@ export class ProgressServiceController {
   reviewCourseTestSession(
     @Param('courseId') courseId: string,
     @Param('sessionId') sessionId: string,
-    @Body() dto: ReviewCourseTestSessionDto & { teacher_id?: string; teacher_name?: string },
+    @Body() dto: ReviewCourseTestSessionDto & { teacher_id?: string; teacher_name?: string; teacher_role?: string },
   ) {
     const teacherId = dto.teacher_id || 'admin';
     const teacherName = dto.teacher_name || 'Quản trị viên';
@@ -229,6 +229,16 @@ export class ProgressServiceController {
     return this.progressServiceService.submitSpeakingSubmission(userId, courseId, dto);
   }
 
+  @Get('courses/:courseId/skills/:sessionId/:skill/:userId')
+  async getSkillSubmission(
+    @Param('courseId') courseId: string,
+    @Param('sessionId') sessionId: string,
+    @Param('skill') skill: string,
+    @Param('userId') userId: string,
+  ) {
+    return this.progressServiceService.getSkillSubmission(userId, courseId, sessionId, skill);
+  }
+
   @Post('courses/:courseId/writing/:userId')
   async submitWritingSubmission(
     @Param('courseId') courseId: string,
@@ -236,6 +246,18 @@ export class ProgressServiceController {
     @Body() dto: SubmitWritingDto,
   ) {
     return this.progressServiceService.submitWritingSubmission(userId, courseId, dto);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('teacher/courses/:courseId/grading-queue')
+  gradingQueue(@Param('courseId') id: string, @User() actor: IUser) {
+    return this.progressServiceService.gradingQueue(id, actor);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Post('teacher/submissions/:submissionId/claim')
+  claimSubmission(@Param('submissionId') id: string, @User() actor: IUser, @Body() body: { release?: boolean; expected_revision?: number }) {
+    return this.progressServiceService.claimSubmission(id, { ...actor, name: actor.email || actor.user_id }, body.release === true, body.expected_revision);
   }
 
   @Get('teacher/courses/:courseId/submissions')
@@ -247,17 +269,14 @@ export class ProgressServiceController {
     return this.progressServiceService.getCourseSubmissions(courseId, moduleId, userId);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Post('teacher/submissions/:submissionId/review')
   async teacherReviewSubmission(
     @Param('submissionId') submissionId: string,
-    @Body() dto: TeacherReviewSubmissionDto & { teacher_id?: string; teacher_name?: string },
+    @User() actor: IUser,
+    @Body() dto: TeacherReviewSubmissionDto & { teacher_id?: string; teacher_name?: string; teacher_role?: string },
   ) {
-    if (!dto.teacher_id) {
-      throw new BadRequestException('teacher_id không được để trống');
-    }
-    const teacherId = dto.teacher_id;
-    const teacherName = dto.teacher_name || dto.teacher_id;
-    return this.progressServiceService.teacherReviewSubmission(submissionId, teacherId, teacherName, dto);
+    return this.progressServiceService.teacherReviewSubmission(submissionId, actor.user_id, actor.email || actor.user_id, dto, actor.role);
   }
 
   @Post('courses/:courseId/manual-unlock/:userId')

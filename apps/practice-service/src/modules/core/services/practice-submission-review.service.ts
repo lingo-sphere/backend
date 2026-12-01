@@ -1,3 +1,4 @@
+import { gradingComparison } from '@libs/common/src/utils/grading-comparison.util';
 // Service xử lý nghiệp vụ phúc khảo và chấm điểm bài nộp luyện tập.
 
 import { availableTeacherRubric, gradeByTeacher } from '@libs/common/src/utils/teacher-grading.util';
@@ -53,6 +54,59 @@ export class PracticeSubmissionReviewService {
     @Optional() private readonly discovery?: DiscoveryClientService,
   ) {}
 
+  async workQueue(actor: IUser) {
+    // Only metadata is loaded; audio and essays are fetched on opening the review.
+    const groups = await Promise.all(['SPEAKING', 'WRITING'].map(async skill => {
+      const scope = await this.scope(skill, actor);
+      const rows = await this.model(skill).find({ $and: [scope, {
+        isDeleted: { $ne: true }, status: 'COMPLETED', 'practice_review.status': { $in: ['REQUESTED', 'CLAIMED'] },
+      }] }).select('_id user_id user_full_name user_email practice_review review_revision')
+        .sort({ 'practice_review.requested_at': 1, _id: 1 }).lean();
+      return rows.map(row => ({ ...row, skill }));
+    }));
+    const support = await Promise.all(['SPEAKING', 'WRITING'].map(async skill => {
+      await this.scope(skill, actor);
+      const rows = await this.requestModel(skill).find({ status: 'FAILED', 'support_review.status': { $in: ['REQUESTED', 'CLAIMED'] } })
+        .select('_id user_id support_review review_revision').sort({ 'support_review.requested_at': 1 }).lean();
+      return rows.map(row => ({ ...row, skill, practice_review: row.support_review, record_type: 'GRADING_REQUEST' }));
+    }));
+    return [...groups.flat(), ...support.flat()];
+  }
+
+  async claim(skill: string, id: string, actor: IUser, dto: { release?: boolean; expected_revision?: number }) {
+    const model = this.model(skill), scope = await this.scope(skill, actor);
+    let row: any = await model.findOne({ _id: this.id(id), ...scope, isDeleted: { $ne: true } }).lean();
+    const manual = !row;
+    const target = manual ? this.requestModel(skill) : model;
+    if (manual) {
+      row = await target.findById(this.id(id)).lean();
+      if (!row || row.status !== 'FAILED' || !['REQUESTED', 'CLAIMED'].includes(row.support_review?.status))
+        throw new NotFoundException('Không có yêu cầu hỗ trợ chờ nhận chấm');
+    }
+    const key = manual ? 'support_review' : 'practice_review';
+    const review = row[key], revision = row.review_revision || 0;
+    if (!dto.release && review?.status === 'CLAIMED' && review.claimed_by === actor.user_id)
+      return this.detail(skill, id, actor);
+    if (dto.release && (!Number.isSafeInteger(dto.expected_revision) || dto.expected_revision !== revision))
+      throw new ConflictException('Phiếu nhận chấm đã thay đổi. Hãy tải lại trước khi trả bài');
+    if (dto.release && review?.claimed_by !== actor.user_id && actor.role !== 'ADMIN')
+      throw new ForbiddenException('Chỉ người nhận chấm hoặc quản trị viên được trả bài');
+    const updated = await target.findOneAndUpdate({ _id: row._id, isDeleted: { $ne: true },
+      [`${key}.status`]: dto.release ? 'CLAIMED' : 'REQUESTED',
+      ...(dto.release ? { [`${key}.claimed_by`]: review.claimed_by } : {}),
+      $or: [{ review_revision: revision }, ...(revision === 0 ? [{ review_revision: { $exists: false } }] : [])],
+    }, { $set: { [`${key}.status`]: dto.release ? 'REQUESTED' : 'CLAIMED',
+      [`${key}.claimed_by`]: dto.release ? null : actor.user_id,
+      [`${key}.claimed_name`]: dto.release ? null : actor.name || actor.email || actor.user_id,
+      [`${key}.claimed_at`]: dto.release ? null : new Date(),
+    }, $inc: { review_revision: 1 } }, { new: true });
+    if (!updated) throw new ConflictException('Bài đã được nhận hoặc cập nhật ở nơi khác');
+    return this.detail(skill, id, actor);
+  }
+  private assertClaim(review: any, actor: IUser) {
+    if (review?.status !== 'CLAIMED' || review.claimed_by !== actor.user_id)
+      throw new ConflictException('Bạn cần nhận chấm yêu cầu này trước khi lưu kết quả');
+  }
   private async accountProfiles(userIds: string[]) {
     return new Map(await Promise.all([...new Set(userIds)].map(async id => {
       const response: any = await this.discovery?.callService('user-service',
@@ -115,7 +169,7 @@ export class PracticeSubmissionReviewService {
     // A learner's appeal explicitly opens that result to qualified reviewers.
     return {
       $or: [
-        { 'practice_review.status': 'REQUESTED' },
+        { 'practice_review.status': { $in: ['REQUESTED', 'CLAIMED'] } },
         { 'practice_review.reviewer_id': actor.user_id },
         { exercise_id: { $in: authored } },
       ],
@@ -149,6 +203,7 @@ export class PracticeSubmissionReviewService {
       grading_origin: row.grading_origin || 'AI',
       teacher_rubric: availableTeacherRubric(skill, row.task_snapshot),
       review: row.practice_review || null,
+      grading_comparison: row.practice_review?.grading_comparison || null,
       revision: row.review_revision || 0,
       review_history: row.review_history || [],
       can_request:
@@ -291,8 +346,8 @@ export class PracticeSubmissionReviewService {
       ];
     }
     const totals = { ...filter };
-    if (query.status === 'REQUESTED' || query.status === 'RESOLVED')
-      filter['practice_review.status'] = query.status;
+    if (query.status === 'REQUESTED') filter['practice_review.status'] = { $in: ['REQUESTED', 'CLAIMED'] };
+    if (query.status === 'RESOLVED') filter['practice_review.status'] = query.status;
     if (query.status === 'NONE')
       filter['practice_review.status'] = { $exists: false };
     const page = query.page || 1,
@@ -317,7 +372,7 @@ export class PracticeSubmissionReviewService {
       model.countDocuments(filter),
       model.countDocuments({
         ...totals,
-        'practice_review.status': 'REQUESTED',
+        'practice_review.status': { $in: ['REQUESTED', 'CLAIMED'] },
       }),
       model.countDocuments({ ...totals, 'practice_review.status': 'RESOLVED' }),
     ]);
@@ -437,26 +492,27 @@ export class PracticeSubmissionReviewService {
     return { task, content: input.user_content || task?.student_submission, audio, turns: input.dialogue_turns_results || [] };
   }
   private async failedDetail(skill: string, id: string, actor: IUser) {
-    if (actor.role !== 'ADMIN') throw new ForbiddenException('Chỉ quản trị viên được xử lý bài AI chấm lỗi');
+    await this.scope(skill, actor);
     const request: any = await this.requestModel(skill).findById(this.id(id)).lean();
     if (!request) throw new NotFoundException('Không tìm thấy bài nộp');
     if (request.status === 'COMPLETED') {
       const resultId = request.attempt_id || request.submission_id;
       if (resultId) return this.detail(skill, resultId, actor);
     }
+    if (actor.role !== 'ADMIN' && !['REQUESTED', 'CLAIMED'].includes(request.support_review?.status)) throw new ForbiddenException('Bài chưa có yêu cầu giáo viên hỗ trợ');
     const frozen = this.frozenRequest(skill, request);
     const [metadata] = await this.metadata([request], skill);
     return { ...metadata, id, skill, user_id: request.user_id, status: request.status, error: request.error,
-      record_type: 'GRADING_REQUEST', revision: 0, overall_score: null, ai_score: null, original_ai_raw_score: null,
-      review: null, task_snapshot: frozen.task, content: frozen.content, audio_url: frozen.audio,
+      record_type: 'GRADING_REQUEST', revision: request.review_revision || 0, overall_score: null, ai_score: null, original_ai_raw_score: null,
+      review: request.support_review || null, task_snapshot: frozen.task, content: frozen.content, audio_url: frozen.audio,
       dialogue_turns_results: frozen.turns, submitted_at: request.createdAt, grading_origin: 'UNGRADED',
       teacher_rubric: availableTeacherRubric(skill, frozen.task), grading_standard: frozen.task?.grading_standard || 'PRACTICAL',
       max_score: availableTeacherRubric(skill, frozen.task)?.max_score,
     };
   }
   private async manualGrade(skill: string, id: string, actor: IUser, dto: DecidePracticeReviewDto) {
-    if (actor.role !== 'ADMIN') throw new ForbiddenException('Chỉ quản trị viên được xử lý bài AI chấm lỗi');
-    if (dto.decision !== 'ADJUST' || dto.expected_revision !== 0 || !dto.feedback?.trim() || dto.feedback.trim().length < 10 || dto.feedback.length > 5000)
+    await this.scope(skill, actor);
+    if (dto.decision !== 'ADJUST' || !Number.isSafeInteger(dto.expected_revision) || dto.expected_revision < 0 || !dto.feedback?.trim() || dto.feedback.trim().length < 10 || dto.feedback.length > 5000)
       throw new BadRequestException('Cần phiếu chấm mới và nhận xét ít nhất 10 ký tự');
     const model = this.model(skill), requests = this.requestModel(skill);
     let result: any;
@@ -465,11 +521,13 @@ export class PracticeSubmissionReviewService {
       if (!request) throw new NotFoundException('Không tìm thấy bài chờ chấm');
       if (request.status === 'COMPLETED') throw new ConflictException('Bài đã được chấm. Hãy tải lại kết quả');
       if (request.status !== 'FAILED') throw new ConflictException('Chỉ chấm thủ công bài AI đã báo lỗi; không chấm đè bài đang xử lý');
+      this.assertClaim(request.support_review, actor);
+      if ((request.review_revision || 0) !== dto.expected_revision) throw new ConflictException('Phiếu chấm đã thay đổi. Hãy tải lại.');
       const { task, content, audio, turns } = this.frozenRequest(skill, request);
       if (skill === 'WRITING' && !content?.trim()) throw new BadRequestException('Thiếu bài viết gốc');
       if (skill === 'SPEAKING' && !audio && !turns.some(t => t.audio_data || t.audio_url || t.recording_media_id)) throw new BadRequestException('Thiếu audio gốc; không chấm nói từ transcript');
       const grade = gradeByTeacher(skill, { ...task, student_submission: content }, dto.teacher_grading);
-      const review = { status: 'RESOLVED', decision: 'ADJUST', reviewer_id: actor.user_id,
+      const review = { ...request.support_review, grading_comparison: gradingComparison(null, grade.overall_score), status: 'RESOLVED', decision: 'ADJUST', reviewer_id: actor.user_id,
         reviewer_name: actor.name || actor.email || actor.user_id, reviewed_at: new Date(), feedback: dto.feedback.trim(),
         score: grade.overall_score, raw_score: grade.raw_score, max_score: grade.max_score,
         grading_standard: grade.rubric_snapshot.standard, grading_method: 'RUBRIC', teacher_grading: grade };
@@ -486,11 +544,11 @@ export class PracticeSubmissionReviewService {
         word_count: content?.trim().split(/\s+/).length, submitted_at: request.createdAt,
         estimated_cefr: null, keyword_score: null, transcription_confidence: null, is_best_attempt: false,
         recording_duration_seconds: request.input?.recording_duration_seconds,
-        status: 'COMPLETED', practice_review: review, review_revision: 1,
-        review_history: [{ ...review, revision: 1, previous_score: null, previous_raw_score: null, evidence_policy: 'TEACHER_GRADE_NO_AI_EVIDENCE' }],
+        status: 'COMPLETED', practice_review: review, review_revision: dto.expected_revision + 1,
+        review_history: [{ ...review, revision: dto.expected_revision + 1, previous_score: null, previous_raw_score: null, evidence_policy: 'TEACHER_GRADE_NO_AI_EVIDENCE' }],
       }], { session });
       result = created.toObject();
-      const locked = await requests.updateOne({ _id: request._id, status: 'FAILED' }, { $set: { status: 'COMPLETED', [skill === 'SPEAKING' ? 'attempt_id' : 'submission_id']: String(created._id) }, $unset: { error: 1, processing_token: 1 } }, { session });
+      const locked = await requests.updateOne({ _id: request._id, status: 'FAILED', review_revision: dto.expected_revision, 'support_review.status': 'CLAIMED', 'support_review.claimed_by': actor.user_id }, { $inc: { review_revision: 1 }, $set: { status: 'COMPLETED', notification_pending: false, support_review: review, [skill === 'SPEAKING' ? 'attempt_id' : 'submission_id']: String(created._id) }, $unset: { error: 1, processing_token: 1 } }, { session });
       if (!locked.modifiedCount) throw new ConflictException('Bài đang được xử lý ở nơi khác');
       await this.outbox.createEvent('notification_queue', 'PRACTICE_REVIEW_RESOLVED', {
         event: 'PRACTICE_REVIEW_RESOLVED', event_id: `practice-manual:${skill}:${id}`, user_id: request.user_id,
@@ -509,11 +567,13 @@ export class PracticeSubmissionReviewService {
     const model =
       skill === 'SPEAKING' ? this.speakingRequests : this.writingRequests;
     const request: any = await model.findById(this.id(id)).lean();
+    if (['REQUESTED', 'CLAIMED'].includes(request?.support_review?.status)) throw new ConflictException('Bài đã vào luồng giáo viên. Hãy xử lý yêu cầu hỗ trợ.');
     if (!request?.input || request.status === 'COMPLETED')
       throw new BadRequestException('Không có nội dung chờ chấm lại');
-    return skill === 'SPEAKING'
-      ? this.speaker.submitSpeakingAttempt(request.user_id, request.input)
-      : this.writer.submitWritingSubmission(request.user_id, request.input);
+    const queued = await model.findOneAndUpdate({ _id: request._id, status: 'FAILED', 'support_review.status': { $nin: ['REQUESTED', 'CLAIMED'] } },
+      { $set: { status: 'PENDING', 'input.async_grading': true }, $unset: { error: 1, error_code: 1 } }, { new: true });
+    if (!queued) throw new ConflictException('Bài đang được xử lý. Hãy tải lại trạng thái.');
+    return { status: 'PENDING', request_id: queued.request_id };
   }
   async decide(
     skill: string,
@@ -542,6 +602,7 @@ export class PracticeSubmissionReviewService {
         throw new NotFoundException(
           'Không tìm thấy bài hoặc bạn không được phân công',
         );
+      this.assertClaim(row.practice_review, actor);
       if (row.status !== 'COMPLETED' || !Number.isFinite(row.overall_score))
         throw new BadRequestException('Bài chưa có kết quả hợp lệ');
       if (
@@ -576,8 +637,11 @@ export class PracticeSubmissionReviewService {
           `Điểm phải trong thang 0–${max}${toeic ? ' và là số nguyên' : ''}`,
         );
       const score = toeic ? Math.round((raw / max) * 100) : raw;
+      const aiBaseline = row.grading_origin === 'TEACHER' ? null : row.original_ai_score ?? row.ai_evaluation?.overall_score ?? row.overall_score;
+      const comparison = gradingComparison(aiBaseline, score);
       const review = {
         ...row.practice_review,
+        grading_comparison: comparison,
         status: 'RESOLVED',
         reviewer_id: actor.user_id,
         reviewer_name: actor.name || actor.email || actor.user_id,
@@ -594,6 +658,9 @@ export class PracticeSubmissionReviewService {
         .findOneAndUpdate(
           {
             _id: row._id,
+            'practice_review.status': 'CLAIMED',
+            'practice_review.claimed_by': actor.user_id,
+            isDeleted: { $ne: true },
             $or: [
               { review_revision: dto.expected_revision },
               ...(dto.expected_revision === 0

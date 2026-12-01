@@ -183,10 +183,22 @@ export class CourseAssessmentService {
     );
   }
 
+  async assertSessionReviewOwner(sessionId: string, teacherId: string) {
+    // A whole-test score edit must not bypass ownership of the underlying skill grades.
+    const reviewed = await this.submissions.find({
+      session_id: sessionId, isDeleted: { $ne: true }, status: 'TEACHER_REVIEWED',
+    }).select('teacher_claimed_by teacher_id').lean();
+    const conflict = reviewed.some(row => {
+      const owner = row.teacher_claimed_by || row.teacher_id;
+      return owner && String(owner) !== teacherId;
+    });
+    if (conflict) throw new ConflictException('Bài có kỹ năng thuộc quyền chấm của giáo viên khác. Không được sửa điểm qua màn hình kết quả tổng.');
+  }
+
   async savedSkills(userId: string, sessionId: string) {
     return this.submissions
       .find({ user_id: userId, session_id: sessionId })
-      .select('-task_snapshot')
+      .select('-task_snapshot -grading_token -grading_started_at -late_ai_evaluation -late_ai_received_at -teacher_claimed_by')
       .lean();
   }
 
@@ -283,7 +295,7 @@ export class CourseAssessmentService {
         session_id: String(session._id),
         skill_scores: scores,
         message:
-          'Đã nộp bài. Chưa đủ kết quả chấm; vui lòng chấm lại các phần chưa hoàn tất rồi xem kết quả tổng.',
+          'Đã nộp bài. Đang chờ đủ kết quả chấm và xác thực Speaking/Writing; chưa ghi nhận điểm tổng hoặc kết luận đạt.',
       };
     const claimed = await this.sessions.findOneAndUpdate(
       {
@@ -347,6 +359,7 @@ export class CourseAssessmentService {
             score: aggregate.score,
             is_passed: aggregate.is_passed,
             result: response,
+            result_notification_pending: true,
             mistake_sync: { status: mistakes.length ? 'PENDING' : 'COMPLETE', event_id: `course-test:${session._id}`, user_id: userId, course_id: courseId, test_type: testType, mistakes },
           },
         },

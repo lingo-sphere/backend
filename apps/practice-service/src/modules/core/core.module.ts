@@ -1,3 +1,7 @@
+import { PracticeMetricsService } from './services/practice-metrics.service';
+import { DashboardDiagnosisService } from './services/dashboard-diagnosis.service';
+import { PracticeGradingJobsService } from './services/practice-grading-jobs.service';
+import { PracticeGradingJobsController } from './practice-grading-jobs.controller';
 import { VocabularyStatsConsumer } from './services/vocabulary-stats.consumer';
 import { ReadingSessionsService } from './services/reading-sessions.service';
 import { ReadingExplanationService } from './services/reading-explanation.service';
@@ -281,7 +285,7 @@ import { ListeningAdminService } from '@apps/practice-service/src/modules/core/s
     forwardRef(() => MistakesModule),
     forwardRef(() => SrsModule),
   ],
-  controllers: [
+  controllers: [PracticeGradingJobsController,
     PracticeSubmissionReviewController,
     WritingSrsController,
     ListeningProgressController,
@@ -291,7 +295,7 @@ import { ListeningAdminService } from '@apps/practice-service/src/modules/core/s
     ReadingAdminController,
     GrammarAdminController,
   ],
-  providers: [
+  providers: [PracticeMetricsService, DashboardDiagnosisService, PracticeGradingJobsService,
     SpeakingVocabularyService,
     SpeakingGrammarService,
     VocabularyStatsConsumer,
@@ -334,6 +338,7 @@ import { ListeningAdminService } from '@apps/practice-service/src/modules/core/s
     },
   ],
   exports: [
+    PracticeMetricsService,
     SpeakingVocabularyService,
     SpeakingGrammarService,
     MongooseModule,

@@ -1,0 +1,948 @@
+import { Injectable, OnModuleInit } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
+import {
+  PracticeAttempt,
+  PracticeAttemptModel,
+} from '../schemas/practice-attempt.schema';
+import {
+  METRIC_COLLECTIONS,
+  metricFacets,
+  practiceMetricPipeline,
+} from '../utils/practice-metrics.pipeline';
+import {
+  practiceDay,
+  practiceDayStart,
+  practiceRange,
+  percentage,
+} from '../utils/practice-period';
+import { calculateEvidenceLevel } from '../schemas/analytics-common.schema';
+
+export const PRACTICE_SKILLS = [
+  'grammar',
+  'reading',
+  'listening',
+  'speaking',
+  'writing',
+  'pronunciation',
+  'vocabulary',
+];
+const LABELS = {
+  grammar: 'Ngữ pháp',
+  reading: 'Đọc hiểu',
+  listening: 'Nghe hiểu',
+  speaking: 'Nói',
+  writing: 'Viết',
+  pronunciation: 'Ngữ âm',
+  vocabulary: 'Từ vựng',
+};
+const zero = () => ({
+  activities: 0,
+  questions: 0,
+  correct: 0,
+  words: 0,
+  words_correct: 0,
+  score_sum: 0,
+  graded: 0,
+  submissions: 0,
+  seconds: 0,
+});
+const sumInto = (target: any, source: any) => {
+  for (const key of Object.keys(zero()))
+    target[key] = (target[key] || 0) + (source[key] || 0);
+  if (
+    source.occurred_at &&
+    (!target.occurred_at ||
+      new Date(source.occurred_at) > new Date(target.occurred_at))
+  )
+    target.occurred_at = source.occurred_at;
+  return target;
+};
+const secondsText = (seconds: number) =>
+  `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
+
+@Injectable()
+export class PracticeMetricsService implements OnModuleInit {
+  private readonly inFlight = new Map<string, Promise<any>>();
+  constructor(
+    @InjectModel(PracticeAttempt.name)
+    private readonly attempts: PracticeAttemptModel,
+  ) {}
+  async onModuleInit() {
+    await this.attempts.db
+      .collection('practice_review_events')
+      .createIndex({ user_id: 1, occurred_at: -1 });
+    await this.attempts.db
+      .collection('vocabulary_stats_receipts')
+      .createIndex({ user_id: 1, occurred_at: -1 });
+  }
+  read(userId: string, period = '7d', now = new Date()): Promise<any> {
+    const range = practiceRange(period, now);
+    const key = `${userId}:${period}:${practiceDay(now)}`;
+    const existing = this.inFlight.get(key);
+    if (existing) return existing;
+    const promise = this.load(userId, range).finally(() =>
+      this.inFlight.delete(key),
+    );
+    this.inFlight.set(key, promise);
+    return promise;
+  }
+
+  private async taxonomy(collection: string, keys: string[]) {
+    const ids = keys
+      .filter((k) => /^[a-f\d]{24}$/i.test(k))
+      .map((k) => new Types.ObjectId(k));
+    const codes = keys.filter(
+      (k) => k && k !== 'general' && !/^[a-f\d]{24}$/i.test(k),
+    );
+    const conditions = [
+      ...(ids.length ? [{ _id: { $in: ids } }] : []),
+      ...(codes.length ? [{ code: { $in: codes } }] : []),
+    ];
+    const map = new Map<string, any>();
+    if (!conditions.length) return map;
+    const rows = await this.attempts.db
+      .collection(collection)
+      .find(
+        { $or: conditions, isDeleted: { $ne: true } },
+        {
+          projection: {
+            name_vi: 1,
+            name_en: 1,
+            code: 1,
+            cefr_level: 1,
+            category: 1,
+            structure_pattern: 1,
+          },
+        },
+      )
+      .toArray();
+    for (const row of rows) {
+      map.set(String(row._id), row);
+      if (row.code) map.set(String(row.code), row);
+    }
+    return map;
+  }
+
+  private async load(userId: string, range: ReturnType<typeof practiceRange>) {
+    const fetchStart =
+      range.period === 'all'
+        ? new Date(0)
+        : new Date(
+            Math.min(
+              range.previousGte.getTime(),
+              range.today.getTime() - 29 * 86400000,
+            ),
+          );
+    const facets: any[] = [];
+    // Keep reads within the service's small Mongo pool. Reduce data on the server.
+    for (let i = 0; i < METRIC_COLLECTIONS.length; i += 2) {
+      const batch = await Promise.all(
+        METRIC_COLLECTIONS.slice(i, i + 2).map(async (collection) => {
+          const [result] = await this.attempts.db
+            .collection(collection)
+            .aggregate(
+              [
+                ...practiceMetricPipeline(
+                  collection,
+                  userId,
+                  fetchStart,
+                  range.lte,
+                ),
+                ...metricFacets(range.gte, range.lte),
+              ],
+              { allowDiskUse: true, maxTimeMS: 15000 },
+            )
+            .toArray();
+          return result || {};
+        }),
+      );
+      facets.push(...batch);
+    }
+    const flat = (key: string): any[] => facets.flatMap((f) => f[key] || []);
+    const [grammarNames, contextNames, unsupportedVocabularyReceipts] =
+      await Promise.all([
+        this.taxonomy('grammar_knowledge', [
+          ...new Set(
+            flat('dimensions')
+              .filter((r) => r._id.skill === 'grammar')
+              .map((r) => r._id.topic),
+          ),
+        ]),
+        this.taxonomy('practice_contexts', [
+          ...new Set(flat('contexts').map((r) => r._id.context)),
+        ]),
+        this.attempts.db
+          .collection('vocabulary_stats_receipts')
+          .countDocuments({ user_id: userId, event: { $exists: false } }),
+      ]);
+    const totals: Record<string, any> = Object.fromEntries(
+      PRACTICE_SKILLS.map((s) => [s, zero()]),
+    );
+    for (const row of flat('totals'))
+      sumInto((totals[row._id] ||= zero()), row);
+    const skills: Record<string, any> = {};
+    const rawDimensions = new Map<string, any>();
+    for (const row of flat('dimensions')) {
+      const grammar =
+        row._id.skill === 'grammar' ? grammarNames.get(row._id.topic) : null;
+      const key = `${row._id.skill}:${
+        grammar ? String(grammar._id) : row._id.topic
+      }`;
+      const current = rawDimensions.get(key) || {
+        skill: row._id.skill,
+        id: grammar ? String(grammar._id) : row._id.topic,
+        aliases: [],
+        total: 0,
+        correct: 0,
+        attempts: 0,
+        last_5: [],
+        grammar,
+        cefr: row.cefr,
+      };
+      current.activities ||= new Set();
+      for (const id of row.activities || []) current.activities.add(id);
+      current.aliases.push(row._id.topic);
+      current.total += row.total;
+      current.correct += row.correct;
+      current.attempts = current.activities.size;
+      current.last_5.push(...row.last_5);
+      rawDimensions.set(key, current);
+    }
+    const dimensions = [...rawDimensions.values()];
+    for (const skill of PRACTICE_SKILLS) {
+      const t = totals[skill],
+        rubric = ['speaking', 'writing'].includes(skill);
+      const evidence = calculateEvidenceLevel(
+        t.activities,
+        rubric ? t.graded : t.questions,
+      );
+      const byDimension: Record<string, any> = {};
+      for (const d of dimensions.filter((d) => d.skill === skill))
+        byDimension[d.id] = {
+          correct: d.correct,
+          total: d.total,
+          accuracy: percentage(d.correct, d.total),
+          name: d.grammar?.name_vi || d.grammar?.name_en || d.id,
+        };
+      if (t.words)
+        byDimension.dictation = {
+          correct: t.words_correct,
+          total: t.words,
+          accuracy: percentage(t.words_correct, t.words),
+          name: 'Ô chép chính tả',
+          unit: 'WORD',
+        };
+      const avg = t.graded
+        ? Math.round((t.score_sum / t.graded) * 100) / 100
+        : 0;
+      skills[skill] = {
+        skill,
+        total_attempts: t.activities,
+        total_questions: rubric ? t.submissions : t.questions,
+        correct_count: t.correct,
+        total_correct: t.correct,
+        accuracy: rubric ? avg : percentage(t.correct, t.questions),
+        accuracy_rate: rubric ? avg : percentage(t.correct, t.questions),
+        has_data: rubric ? t.graded > 0 : t.questions > 0,
+        total_submissions: t.submissions,
+        graded_attempts: t.graded,
+        avg_score: avg,
+        avg_overall_score: avg,
+        ungraded_submissions: t.submissions - t.graded,
+        dictation_words: t.words,
+        dictation_correct: t.words_correct,
+        dictation_accuracy: percentage(t.words_correct, t.words),
+        time_spent_seconds: Math.round(t.seconds),
+        evidence: {
+          total_attempts: t.activities,
+          total_questions: rubric ? t.graded : t.questions,
+          level: evidence.level,
+          confidence_percent: evidence.confidence,
+          last_updated_at: range.lte,
+        },
+        trend: 'INSUFFICIENT_DATA',
+        trend_score: 0,
+        last_practiced_at: t.occurred_at,
+        by_dimension: byDimension,
+        by_context: {},
+      };
+    }
+    const contextMap = new Map<string, any>();
+    for (const row of flat('contexts')) {
+      const ctx = contextNames.get(row._id.context),
+        id = ctx ? String(ctx._id) : row._id.context;
+      const c = contextMap.get(id) || {
+        context_id: id,
+        aliases: [],
+        context_name:
+          ctx?.name_vi ||
+          ctx?.name_en ||
+          (id === 'general' ? 'Chưa phân loại ngữ cảnh' : id),
+        total_questions: 0,
+        correct_count: 0,
+        domains: [],
+        by_skill: {},
+      };
+      c.aliases.push(row._id.context);
+      c.total_questions += row.total;
+      c.correct_count += row.correct;
+      if (!c.domains.includes(row._id.skill)) c.domains.push(row._id.skill);
+      const s = (c.by_skill[row._id.skill] ||= {
+        total: 0,
+        correct: 0,
+        last_5: [],
+        attempts: 0,
+      });
+      s.total += row.total;
+      s.correct += row.correct;
+      s.attempts += row.attempts;
+      s.last_5.push(...row.last_5);
+      contextMap.set(id, c);
+    }
+    for (const ctx of contextMap.values()) {
+      ctx.accuracy = percentage(ctx.correct_count, ctx.total_questions);
+      for (const [skill, value] of Object.entries<any>(ctx.by_skill))
+        skills[skill].by_context[ctx.context_id] = {
+          total: value.total,
+          correct: value.correct,
+          accuracy: percentage(value.correct, value.total),
+          context_name: ctx.context_name,
+        };
+    }
+    const weak = (
+      id: string,
+      aliases: string[],
+      skill: string,
+      name: string,
+      total: number,
+      correct: number,
+      history: any[],
+      type: string,
+      grammar?: any,
+    ) => {
+      const last = history
+        .filter((h) => typeof h.correct === 'boolean')
+        .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime())
+        .slice(-5)
+        .map((h) => h.correct);
+      const accuracy = percentage(correct, total);
+      return {
+        skill,
+        domain: skill,
+        target_id: id,
+        target_aliases: aliases,
+        dimension_id: id,
+        dimension_name: name,
+        topic_name: name,
+        weakness_type: type,
+        total_attempts: total,
+        attempts: total,
+        questions: total,
+        total_mistakes: total - correct,
+        accuracy,
+        accuracy_rate: accuracy,
+        stats_version: 2,
+        history_version: 2,
+        last_5_attempts: last,
+        grammar_knowledge: grammar,
+        cefr_level: grammar?.cefr_level,
+        trend: 'STABLE',
+        trend_score: 0,
+        evidence_level: calculateEvidenceLevel(total, total).level,
+        weakness_score:
+          Math.round((100 - accuracy) * Math.min(total / 5, 1) * 100) / 100,
+        recommended_actions:
+          total < 5
+            ? ['Làm thêm bài để có đủ bằng chứng']
+            : ['Xem lại câu sai và luyện đúng chủ đề'],
+      };
+    };
+    const weaknesses = dimensions
+      .filter((d) => d.correct < d.total)
+      .map((d) =>
+        weak(
+          d.id,
+          d.aliases,
+          d.skill,
+          d.grammar?.name_vi || d.grammar?.name_en || d.id,
+          d.total,
+          d.correct,
+          d.last_5,
+          d.skill === 'grammar' ? 'grammar' : 'dimension',
+          d.grammar,
+        ),
+      )
+      .sort(
+        (a, b) =>
+          b.weakness_score - a.weakness_score ||
+          a.dimension_id.localeCompare(b.dimension_id),
+      );
+    const topicWeaknesses = [...contextMap.values()]
+      .filter((c) => c.context_id !== 'general')
+      .flatMap((c) =>
+        Object.entries<any>(c.by_skill)
+          .filter(([, s]) => s.correct < s.total)
+          .map(([skill, s]) =>
+            weak(
+              c.context_id,
+              c.aliases,
+              skill,
+              c.context_name,
+              s.total,
+              s.correct,
+              s.last_5,
+              'context',
+            ),
+          ),
+      );
+    const grammarContext = {
+      by_grammar_topic: {} as Record<string, any>,
+      by_context: {} as Record<string, any>,
+    };
+    for (const row of flat('grammar_context')) {
+      const g = grammarNames.get(row._id.topic),
+        c = contextNames.get(row._id.context);
+      const gid = g ? String(g._id) : row._id.topic,
+        cid = c ? String(c._id) : row._id.context;
+      const group = (grammarContext.by_grammar_topic[gid] ||= {
+        name_vi: g?.name_vi || g?.name_en || gid,
+        cefr_level: g?.cefr_level || '',
+        total: 0,
+        correct: 0,
+        by_context: {},
+      });
+      group.total += row.total;
+      group.correct += row.correct;
+      const context = (group.by_context[cid] ||= {
+        context_name: c?.name_vi || c?.name_en || cid,
+        total: 0,
+        correct: 0,
+      });
+      context.total += row.total;
+      context.correct += row.correct;
+      context.accuracy = percentage(context.correct, context.total);
+      group.accuracy = percentage(group.correct, group.total);
+      const byCtx = (grammarContext.by_context[cid] ||= {
+        context_name: context.context_name,
+        total: 0,
+        correct: 0,
+        grammar_topics: [],
+      });
+      byCtx.total += row.total;
+      byCtx.correct += row.correct;
+      byCtx.accuracy = percentage(byCtx.correct, byCtx.total);
+      if (!byCtx.grammar_topics.includes(group.name_vi))
+        byCtx.grammar_topics.push(group.name_vi);
+    }
+    const daily = new Map<string, any>();
+    for (const row of flat('daily')) {
+      const day = daily.get(row._id.day) || {
+        date: row._id.day,
+        by_skill: {},
+        ...zero(),
+      };
+      sumInto(day, row);
+      sumInto((day.by_skill[row._id.skill] ||= zero()), row);
+      daily.set(day.date, day);
+    }
+    const days = [...daily.values()].sort((a, b) =>
+      a.date.localeCompare(b.date),
+    );
+    for (const skill of PRACTICE_SKILLS) {
+      const history = days
+        .filter(
+          (d) =>
+            d.date >= practiceDay(range.gte) &&
+            d.date <= practiceDay(range.lte) &&
+            d.by_skill[skill]?.questions > 0,
+        )
+        .map((d) =>
+          percentage(d.by_skill[skill].correct, d.by_skill[skill].questions),
+        );
+      if (history.length >= 2) {
+        const delta = history[history.length - 1] - history[0];
+        skills[skill].trend_score = delta / 100;
+        skills[skill].trend =
+          delta > 5 ? 'IMPROVING' : delta < -5 ? 'DECLINING' : 'STABLE';
+      }
+    }
+    const rolling = flat('rolling')
+      .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
+      .slice(0, 20);
+    const quality = flat('quality').reduce(
+      (acc, row) => ({
+        invalid_units: acc.invalid_units + row.invalid_units,
+        counter_mismatches:
+          acc.counter_mismatches + (row.counter_mismatches || 0),
+        ungraded_submissions:
+          acc.ungraded_submissions + row.ungraded_submissions,
+      }),
+      { invalid_units: 0, counter_mismatches: 0, ungraded_submissions: 0 },
+    );
+    const levels: Record<string, any> = {};
+    for (const row of flat('levels')) {
+      if (!['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(row._id.level))
+        continue;
+      const target = ((levels[row._id.skill] ||= {})[row._id.level] ||= {
+        attempts: 0,
+        correct: 0,
+        total: 0,
+      });
+      target.attempts += row.attempts;
+      target.total += row.total;
+      target.correct += row.correct;
+    }
+    const measurements = Object.fromEntries(
+      flat('measurements').map((r) => [r._id, r]),
+    );
+    for (const skill of ['speaking', 'writing']) {
+      const m = measurements[skill] || {};
+      skills[skill].radar_chart = Object.entries(m)
+        .filter(
+          ([k, v]) =>
+            ![
+              '_id',
+              'word_count',
+              'word_records',
+              'replays',
+              'replay_records',
+            ].includes(k) && typeof v === 'number',
+        )
+        .map(([key, value]) => ({ axis: key, key, value, fullMark: 100 }));
+      for (const [key, value] of Object.entries(m))
+        if (typeof value === 'number')
+          skills[skill][`avg_${key}_score`] = value;
+    }
+
+    const snapshot = {
+      levels,
+      measurements,
+      period: range.period,
+      as_of: range.lte.toISOString(),
+      range: {
+        start: range.gte.toISOString(),
+        end: range.lte.toISOString(),
+        timezone: range.timezone,
+      },
+      skills,
+      weaknesses,
+      topic_weaknesses: topicWeaknesses,
+      contexts: [...contextMap.values()],
+      grammar_context: grammarContext,
+      totals,
+      days,
+      recent: flat('recent')
+        .sort(
+          (a, b) =>
+            new Date(b.occurred_at).getTime() -
+            new Date(a.occurred_at).getTime(),
+        )
+        .slice(0, 10),
+      rolling,
+      data_quality: {
+        ...quality,
+        unsupported_vocabulary_receipts: unsupportedVocabularyReceipts,
+        source: 'CANONICAL_PRACTICE_EVIDENCE',
+        version: 'practice-metrics-v1',
+      },
+      behavior: flat('behavior'),
+    };
+    return snapshot;
+  }
+
+  dayView(snapshot: any, date: string) {
+    practiceDayStart(date);
+    const day = snapshot.days.find((d) => d.date === date) || {
+      ...zero(),
+      by_skill: {},
+    };
+    const practiced = Object.entries<any>(day.by_skill).map(([skill, s]) => ({
+      skill,
+      skill_name: LABELS[skill],
+      icon: '📚',
+      is_rubric: ['speaking', 'writing'].includes(skill),
+      questions_attempted: s.questions,
+      questions_correct: s.correct,
+      accuracy: percentage(s.correct, s.questions),
+      exercises_completed: s.activities,
+      exercises_count: s.activities,
+      submissions: s.submissions,
+      graded_submissions: s.graded,
+      overall_score: s.graded ? s.score_sum / s.graded : null,
+      avg_overall_score: s.graded ? s.score_sum / s.graded : null,
+      dictation_words: s.words,
+      dictation_correct: s.words_correct,
+      time_spent_seconds: Math.round(s.seconds),
+      avg_time_per_question: s.questions ? s.seconds / s.questions : 0,
+    }));
+    return {
+      date,
+      day_name: ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][
+        new Date(`${date}T12:00:00+07:00`).getUTCDay()
+      ],
+      full_date_label: date,
+      has_activity: day.activities > 0,
+      summary: {
+        practice_time_seconds: Math.round(day.seconds),
+        practice_time_formatted: secondsText(day.seconds),
+        exercises_completed: day.activities,
+        questions_attempted: day.questions,
+        questions_correct: day.correct,
+        accuracy: percentage(day.correct, day.questions),
+      },
+      skills_practiced: practiced,
+      skill_breakdown: Object.fromEntries(
+        practiced.map((s) => [
+          s.skill,
+          { exercises: s.exercises_count, questions: s.questions_attempted },
+        ]),
+      ),
+      source: snapshot.data_quality.source,
+      as_of: snapshot.as_of,
+    };
+  }
+
+  dashboard(snapshot: any) {
+    const now = new Date(snapshot.as_of),
+      range = practiceRange(snapshot.period, now);
+    const aggregate = (start: string, end: string) => {
+      const total: any = { ...zero(), by_skill: {} };
+      for (const day of snapshot.days.filter(
+        (d) => d.date >= start && d.date <= end,
+      )) {
+        sumInto(total, day);
+        for (const [skill, row] of Object.entries(day.by_skill))
+          sumInto((total.by_skill[skill] ||= zero()), row);
+      }
+      return total;
+    };
+    const start = practiceDay(range.gte),
+      end = practiceDay(range.lte);
+    const current = aggregate(start, end),
+      previous = range.previousGte
+        ? aggregate(
+            practiceDay(range.previousGte),
+            practiceDay(range.previousLte),
+          )
+        : { ...zero(), by_skill: {} };
+    const delta = (a: number, b: number) =>
+      b ? Math.round(((a - b) / b) * 10000) / 100 : 0;
+    const currentAccuracy = percentage(current.correct, current.questions),
+      previousAccuracy = percentage(previous.correct, previous.questions);
+    const daily = (days: number) =>
+      Array.from({ length: days }, (_, i) => {
+        const date = practiceDay(
+          new Date(range.today.getTime() - (days - i - 1) * 86400000),
+        );
+        const view = this.dayView(snapshot, date),
+          s = view.summary;
+        return {
+          date,
+          day_name: view.day_name,
+          full_date_label: date,
+          attempts: s.questions_attempted,
+          correct: s.questions_correct,
+          accuracy: s.accuracy,
+          time_spent_seconds: s.practice_time_seconds,
+          time_spent_formatted: s.practice_time_formatted,
+          exercises_count: s.exercises_completed,
+          questions_attempted: s.questions_attempted,
+          questions_correct: s.questions_correct,
+          has_activity: view.has_activity,
+          skills_practiced: view.skills_practiced,
+          skill_breakdown: view.skill_breakdown,
+        };
+      });
+    const week = (offset: number) => {
+      const rows = aggregate(
+        practiceDay(new Date(range.today.getTime() - (offset + 6) * 86400000)),
+        practiceDay(new Date(range.today.getTime() - offset * 86400000)),
+      );
+      return Object.fromEntries(
+        PRACTICE_SKILLS.map((skill) => {
+          const s = rows.by_skill[skill] || zero();
+          return [
+            skill,
+            ['speaking', 'writing'].includes(skill)
+              ? {
+                  submissions: s.submissions,
+                  graded_submissions: s.graded,
+                  avg_score: s.graded ? s.score_sum / s.graded : null,
+                }
+              : {
+                  attempts: s.questions,
+                  correct: s.correct,
+                  accuracy: percentage(s.correct, s.questions),
+                  reviewed: skill === 'vocabulary' ? s.questions : undefined,
+                },
+          ];
+        }),
+      );
+    };
+    const thisWeek = week(0),
+      lastWeek = week(7);
+    const weekly = {
+      this_week: thisWeek,
+      last_week: lastWeek,
+      period: '7d',
+      timezone: range.timezone,
+    };
+    for (const skill of PRACTICE_SKILLS)
+      weekly[`${skill}_improvement`] = ['speaking', 'writing'].includes(skill)
+        ? thisWeek[skill].graded_submissions &&
+          lastWeek[skill].graded_submissions
+          ? thisWeek[skill].avg_score - lastWeek[skill].avg_score
+          : 0
+        : thisWeek[skill].attempts && lastWeek[skill].attempts
+        ? thisWeek[skill].accuracy - lastWeek[skill].accuracy
+        : 0;
+    const rolling = [...snapshot.rolling].reverse();
+    const recentAccuracy = percentage(
+      rolling.reduce((sum, r) => sum + r.correct, 0),
+      rolling.length,
+    );
+    const momentum =
+      rolling.length && current.questions
+        ? recentAccuracy - currentAccuracy
+        : 0;
+    const confidence: any = {
+      high_confidence: { attempts: 0, correct: 0, accuracy: 0 },
+      medium_confidence: { attempts: 0, correct: 0, accuracy: 0 },
+      low_confidence: { attempts: 0, correct: 0, accuracy: 0 },
+      blind_spots_count: 0,
+    };
+    let withHints = 0,
+      withHintsCorrect = 0,
+      withoutHints = 0,
+      withoutHintsCorrect = 0;
+    for (const row of snapshot.behavior) {
+      const key = `${row._id.confidence}_confidence`,
+        c = confidence[key];
+      if (c) {
+        c.attempts += row.total;
+        c.correct += row.correct;
+        c.accuracy = percentage(c.correct, c.attempts);
+      }
+      if (row._id.confidence === 'high')
+        confidence.blind_spots_count += row.total - row.correct;
+      if (row._id.hints) {
+        withHints += row.total;
+        withHintsCorrect += row.correct;
+      } else if (row._id.hints === false) {
+        withoutHints += row.total;
+        withoutHintsCorrect += row.correct;
+      }
+    }
+    const trend =
+      current.questions && previous.questions
+        ? currentAccuracy - previousAccuracy
+        : 0;
+    const behavior = {
+      writing: {
+        avg_word_count: null,
+        avg_writing_time_minutes: snapshot.totals.writing.activities
+          ? snapshot.totals.writing.seconds /
+            snapshot.totals.writing.activities /
+            60
+          : 0,
+        words_per_minute: null,
+        total_submissions: snapshot.totals.writing.submissions,
+      },
+      speaking: {
+        avg_speaking_time_seconds: snapshot.totals.speaking.activities
+          ? snapshot.totals.speaking.seconds /
+            snapshot.totals.speaking.activities
+          : 0,
+        total_recordings: snapshot.totals.speaking.activities,
+      },
+      listening: {
+        avg_replays: null,
+        avg_time_seconds: snapshot.totals.listening.activities
+          ? snapshot.totals.listening.seconds /
+            snapshot.totals.listening.activities
+          : 0,
+        total_completed: snapshot.totals.listening.activities,
+      },
+      reading: {
+        avg_reading_speed_wpm: null,
+        avg_time_per_question_seconds: snapshot.totals.reading.questions
+          ? snapshot.totals.reading.seconds / snapshot.totals.reading.questions
+          : 0,
+        total_passages_completed: snapshot.totals.reading.activities,
+        total_questions_attempted: snapshot.totals.reading.questions,
+        total_reading_time_seconds: snapshot.totals.reading.seconds,
+      },
+    };
+    const writingMeasure = snapshot.measurements.writing;
+    if (writingMeasure?.word_records) {
+      behavior.writing.avg_word_count =
+        writingMeasure.word_count / writingMeasure.word_records;
+      behavior.writing.words_per_minute = snapshot.totals.writing.seconds
+        ? (writingMeasure.word_count / snapshot.totals.writing.seconds) * 60
+        : null;
+    }
+    const listeningMeasure = snapshot.measurements.listening;
+    if (listeningMeasure?.replay_records)
+      behavior.listening.avg_replays =
+        listeningMeasure.replays / listeningMeasure.replay_records;
+    return {
+      skills: snapshot.skills,
+      analytics: {
+        skills: snapshot.skills,
+        weaknesses: snapshot.weaknesses,
+        grammar_context: snapshot.grammar_context,
+      },
+      period: snapshot.period,
+      as_of: snapshot.as_of,
+      range: snapshot.range,
+      data_quality: snapshot.data_quality,
+      weekly_comparison: weekly,
+      today_stats: this.dayView(snapshot, practiceDay(now)).skills_practiced,
+      recent_history: snapshot.recent.map((r) => {
+        const skill = r._id.skill,
+          rubric = ['speaking', 'writing'].includes(skill);
+        const score = rubric
+          ? r.graded
+            ? r.score_sum / r.graded
+            : null
+          : r.questions
+          ? percentage(r.correct, r.questions)
+          : r.words
+          ? percentage(r.words_correct, r.words)
+          : null;
+        const id = r._id.activity.slice(r._id.activity.indexOf(':') + 1);
+        return {
+          id,
+          skill,
+          skill_label: LABELS[skill],
+          title: LABELS[skill],
+          created_at: new Date(r.occurred_at).toISOString(),
+          score_display:
+            score === null
+              ? 'Chưa đủ dữ liệu điểm'
+              : rubric
+              ? `${Math.round(score * 100) / 100}/100 điểm`
+              : `${score}% (${r.questions ? r.correct : r.words_correct}/${
+                  r.questions || r.words
+                })`,
+          is_passed:
+            score === null
+              ? null
+              : score >= (skill === 'pronunciation' ? 70 : 60),
+          time_spent_formatted: secondsText(r.seconds),
+          review_url: skill === 'pronunciation' ? '/ipa' : `/${skill}`,
+        };
+      }),
+      growth_analytics: {
+        rolling_performance: {
+          window_size: 20,
+          recent_accuracy: recentAccuracy,
+          lifetime_accuracy: currentAccuracy,
+          baseline_scope: snapshot.period,
+          momentum_delta: Math.round(momentum * 100) / 100,
+          momentum_status:
+            momentum >= 5
+              ? 'ACCELERATING'
+              : momentum <= -5
+              ? 'DECLINING'
+              : 'STABLE',
+          status_label: rolling.length
+            ? 'So với khoảng thời gian đã chọn'
+            : 'Chưa có câu đã chấm',
+          recent_attempts_count: rolling.length,
+          writing_recent_avg: snapshot.skills.writing.avg_score,
+          speaking_recent_avg: snapshot.skills.speaking.avg_score,
+          recent_scores_sparkline: rolling.map((r) => r.correct * 100),
+          sparkline_details: rolling.map((r, i) => ({
+            order: i + 1,
+            is_correct: r.correct === 1,
+            score: r.correct * 100,
+            skill: r.skill,
+            skill_label: LABELS[r.skill],
+            topic: r.topic,
+            created_at: new Date(r.at).toISOString(),
+            time_spent_seconds: r.seconds,
+          })),
+          skills_recent: Object.fromEntries(
+            PRACTICE_SKILLS.map((s) => [
+              s,
+              {
+                accuracy: snapshot.skills[s].accuracy,
+                avg_score: snapshot.skills[s].avg_score,
+                total: snapshot.skills[s].total_questions,
+                submissions: snapshot.skills[s].graded_attempts,
+                has_data: snapshot.skills[s].has_data,
+              },
+            ]),
+          ),
+        },
+        activity_overview: {
+          this_week_time_seconds: Math.round(current.seconds),
+          this_week_time_formatted: secondsText(current.seconds),
+          last_week_time_seconds: Math.round(previous.seconds),
+          time_growth_pct: delta(current.seconds, previous.seconds),
+          this_week_exercises: current.activities,
+          this_week_questions: current.questions,
+          this_week_correct: current.correct,
+          this_week_accuracy: currentAccuracy,
+        },
+        time_growth: {
+          period_label:
+            snapshot.period === 'all'
+              ? 'Toàn bộ thời gian'
+              : `${range.days} ngày lịch Việt Nam`,
+          this_week_total: current.activities,
+          last_week_total: previous.activities,
+          activity_growth_pct: delta(current.activities, previous.activities),
+          study_velocity:
+            current.activities /
+            (range.days || Math.max(1, snapshot.days.length)),
+          overall_delta_accuracy: trend,
+          has_accuracy_comparison:
+            current.questions > 0 && previous.questions > 0,
+          trend_direction: trend > 0 ? 'UP' : trend < 0 ? 'DOWN' : 'STEADY',
+          trend_label: current.questions
+            ? 'Theo dữ liệu trong khoảng đã chọn'
+            : 'Chưa đủ dữ liệu',
+          skills_delta: Object.fromEntries(
+            PRACTICE_SKILLS.map((s) => {
+              const a = current.by_skill[s] || zero(),
+                b = previous.by_skill[s] || zero();
+              const difference = ['speaking', 'writing'].includes(s)
+                ? a.graded && b.graded
+                  ? a.score_sum / a.graded - b.score_sum / b.graded
+                  : 0
+                : a.questions && b.questions
+                ? percentage(a.correct, a.questions) -
+                  percentage(b.correct, b.questions)
+                : 0;
+              return [s, Math.round(difference * 100) / 100];
+            }),
+          ),
+          daily_breakdown_7d: daily(7),
+          daily_breakdown_14d: daily(14),
+          daily_breakdown_30d: daily(30),
+        },
+        context_performance: snapshot.contexts,
+        advanced_insights: {
+          confidence_accuracy: confidence,
+          hint_analysis: {
+            total_with_hints: withHints,
+            total_without_hints: withoutHints,
+            accuracy_with_hints: percentage(withHintsCorrect, withHints),
+            accuracy_without_hints: percentage(
+              withoutHintsCorrect,
+              withoutHints,
+            ),
+            hint_dependency_pct: percentage(
+              withHints,
+              withHints + withoutHints,
+            ),
+          },
+          behavioral_metrics: behavior,
+        },
+      },
+    };
+  }
+}

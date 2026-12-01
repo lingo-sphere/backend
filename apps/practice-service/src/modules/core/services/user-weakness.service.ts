@@ -19,8 +19,11 @@ import { ClientSession } from 'mongoose';
 
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { differenceInDays } from 'date-fns';
-import { UserWeakness, UserWeaknessModel, WeaknessType } from '../schemas/user-weakness.schema';
+import {
+  UserWeakness,
+  UserWeaknessModel,
+  WeaknessType,
+} from '../schemas/user-weakness.schema';
 
 export interface TrackWeaknessInput {
   userId: string;
@@ -29,6 +32,7 @@ export interface TrackWeaknessInput {
   topicName?: string;
   isCorrect: boolean;
   cefrLevel?: string;
+  domain?: string;
 }
 
 export interface GetWeaknessesResult {
@@ -44,105 +48,266 @@ export class UserWeaknessService {
   constructor(
     @InjectModel(UserWeakness.name)
     private readonly weaknessModel: UserWeaknessModel,
-  ) { }
+  ) {}
 
   /**
    * Track a weakness (create or update)
    */
-  async track(input: TrackWeaknessInput, session?: ClientSession): Promise<void> {
-    const { userId, weaknessType, targetId, topicName, isCorrect, cefrLevel } = input;
+  async track(
+    input: TrackWeaknessInput,
+    session?: ClientSession,
+  ): Promise<void> {
+    await this.record(input, true, session);
+  }
 
-    const existing = await this.weaknessModel.findOne({
-      user_id: userId,
-      weakness_type: weaknessType,
-      target_id: targetId,
-      isDeleted: { $ne: true },
-    }).session(session || null).lean();
+  // A correct answer is also an attempt: update both counters and history.
+  async updateTrend(
+    userId: string,
+    weaknessType: WeaknessType,
+    targetId: string,
+    isCorrect: boolean,
+    domain?: string,
+  ): Promise<void> {
+    await this.record(
+      { userId, weaknessType, targetId, isCorrect, domain },
+      false,
+    );
+  }
 
-    if (existing) {
-      // Update existing weakness
-      const newTotalAttempts = (existing.total_attempts || 0) + 1;
-      const newTotalMistakes = isCorrect
-        ? existing.total_mistakes || 0
-        : (existing.total_mistakes || 0) + 1;
-      const newAccuracy = newTotalAttempts > 0
-        ? Math.round(((newTotalAttempts - newTotalMistakes) / newTotalAttempts) * 100)
-        : 0;
-
-      // Calculate priority
-      const priority = this.calculatePriority(newAccuracy, newTotalMistakes, existing.last_mistake_at);
-
-      // Update last 5 attempts
-      const last5 = [...(existing.last_5_attempts || []), !isCorrect].slice(-5);
-
-      await this.weaknessModel.updateOne(
-        { _id: existing._id },
+  private async record(
+    input: TrackWeaknessInput,
+    upsert: boolean,
+    session?: ClientSession,
+  ) {
+    const {
+      userId,
+      weaknessType,
+      targetId,
+      isCorrect,
+      topicName,
+      cefrLevel,
+      domain,
+    } = input;
+    const now = new Date();
+    // Legacy arrays mix inverted and non-inverted booleans. Never invert them blindly.
+    // Only version 2 history has a defined meaning: true = correct.
+    const last5 = {
+      $slice: [
         {
-          $set: {
-            total_attempts: newTotalAttempts,
-            total_mistakes: newTotalMistakes,
-            accuracy_rate: newAccuracy,
-            priority,
-            trend: this.calculateTrend(last5),
-            last_5_attempts: last5,
-            ...(!isCorrect ? { last_mistake_at: new Date() } : {}),
-            ...(topicName ? { topic_name: topicName } : {}),
-          },
+          $concatArrays: [
+            {
+              $cond: [
+                { $eq: ['$history_version', 2] },
+                { $ifNull: ['$last_5_attempts', []] },
+                [],
+              ],
+            },
+            [isCorrect],
+          ],
         },
-        { session },
-      );
-    } else {
-      // Create new weakness
-      const newWeakness = {
+        -5,
+      ],
+    };
+    const update = (allowUpsert: boolean) => this.weaknessModel.updateOne(
+      {
         user_id: userId,
         weakness_type: weaknessType,
         target_id: targetId,
-        topic_name: topicName,
-        total_attempts: 1,
-        total_mistakes: isCorrect ? 0 : 1,
-        accuracy_rate: isCorrect ? 100 : 0,
-        priority: isCorrect ? 0 : 70,
-        trend: 'STABLE' as const,
-        last_5_attempts: [!isCorrect],
-        first_mistake_at: !isCorrect ? new Date() : undefined,
-        last_mistake_at: !isCorrect ? new Date() : undefined,
-        cefr_level: cefrLevel,
-      };
-
-      await this.weaknessModel.create([newWeakness], { session });
-    }
-  }
-
-  /**
-   * Update trend when user gets correct answer
-   */
-  async updateTrend(userId: string, weaknessType: WeaknessType, targetId: string, isCorrect: boolean): Promise<void> {
-    const existing = await this.weaknessModel.findOne({
-      user_id: userId,
-      weakness_type: weaknessType,
-      target_id: targetId,
-      isDeleted: { $ne: true },
-    }).lean();
-
-    if (!existing) return;
-
-    const last5 = [...(existing.last_5_attempts || []), isCorrect].slice(-5);
-    const priority = this.calculatePriority(
-      existing.accuracy_rate || 0,
-      existing.total_mistakes || 0,
-      existing.last_mistake_at,
-    );
-
-    await this.weaknessModel.updateOne(
-      { _id: existing._id },
-      {
-        $set: {
-          trend: this.calculateTrend(last5),
-          last_5_attempts: last5,
-          priority,
-        },
+        ...(!upsert ? { isDeleted: { $ne: true } } : {}),
       },
+      [
+        {
+          $set: {
+            user_id: { $literal: userId },
+            weakness_type: { $literal: weaknessType },
+            target_id: { $literal: targetId },
+            total_attempts: { $add: [{ $ifNull: ['$total_attempts', 0] }, 1] },
+            total_mistakes: {
+              $add: [{ $ifNull: ['$total_mistakes', 0] }, isCorrect ? 0 : 1],
+            },
+            stats_version: {
+              $ifNull: [
+                '$stats_version',
+                {
+                  $cond: [
+                    { $gt: [{ $ifNull: ['$total_attempts', 0] }, 0] },
+                    1,
+                    2,
+                  ],
+                },
+              ],
+            },
+            last_5_attempts: last5,
+            history_version: 2,
+            isDeleted: false,
+            created_at: { $ifNull: ['$created_at', now] },
+            updated_at: now,
+            ...(!isCorrect
+              ? {
+                  last_mistake_at: now,
+                  first_mistake_at: { $ifNull: ['$first_mistake_at', now] },
+                }
+              : {}),
+            ...(topicName ? { topic_name: { $literal: topicName } } : {}),
+            ...(cefrLevel ? { cefr_level: { $literal: cefrLevel } } : {}),
+            ...(domain
+              ? {
+                  domain: {
+                    $cond: [
+                      {
+                        $or: [
+                          { $eq: [{ $ifNull: ['$domain', domain] }, domain] },
+                          { $eq: ['$total_attempts', 0] },
+                        ],
+                      },
+                      domain,
+                      'mixed',
+                    ],
+                  },
+                }
+              : {}),
+          },
+        },
+        {
+          $set: {
+            accuracy_rate: {
+              $round: [
+                {
+                  $multiply: [
+                    {
+                      $divide: [
+                        { $subtract: ['$total_attempts', '$total_mistakes'] },
+                        '$total_attempts',
+                      ],
+                    },
+                    100,
+                  ],
+                },
+                0,
+              ],
+            },
+          },
+        },
+        {
+          $set: {
+            priority: {
+              $round: [
+                {
+                  $add: [
+                    {
+                      $multiply: [
+                        {
+                          $subtract: [1, { $divide: ['$accuracy_rate', 100] }],
+                        },
+                        50,
+                      ],
+                    },
+                    {
+                      $multiply: [
+                        {
+                          $max: [
+                            0,
+                            {
+                              $subtract: [
+                                1,
+                                {
+                                  $divide: [
+                                    {
+                                      $subtract: [
+                                        now,
+                                        {
+                                          $ifNull: [
+                                            '$last_mistake_at',
+                                            new Date(0),
+                                          ],
+                                        },
+                                      ],
+                                    },
+                                    604800000,
+                                  ],
+                                },
+                              ],
+                            },
+                          ],
+                        },
+                        30,
+                      ],
+                    },
+                    {
+                      $multiply: [
+                        { $min: [{ $divide: ['$total_mistakes', 10] }, 1] },
+                        20,
+                      ],
+                    },
+                  ],
+                },
+                0,
+              ],
+            },
+            trend: {
+              $cond: [
+                { $lt: [{ $size: '$last_5_attempts' }, 5] },
+                'STABLE',
+                {
+                  $let: {
+                    vars: {
+                      recent: {
+                        $avg: {
+                          $map: {
+                            input: { $slice: ['$last_5_attempts', -3] },
+                            as: 'v',
+                            in: { $cond: ['$$v', 1, 0] },
+                          },
+                        },
+                      },
+                      older: {
+                        $avg: {
+                          $map: {
+                            input: { $slice: ['$last_5_attempts', 2] },
+                            as: 'v',
+                            in: { $cond: ['$$v', 1, 0] },
+                          },
+                        },
+                      },
+                    },
+                    in: {
+                      $switch: {
+                        branches: [
+                          {
+                            case: { $gt: ['$$recent', '$$older'] },
+                            then: 'IMPROVING',
+                          },
+                          {
+                            case: { $lt: ['$$recent', '$$older'] },
+                            then: 'DECLINING',
+                          },
+                        ],
+                        default: 'STABLE',
+                      },
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      ],
+      { upsert: allowUpsert, session },
     );
+    try {
+      await update(upsert);
+    } catch (error) {
+      if (!upsert || error?.code !== 11000) throw error;
+      if (session) {
+        // A duplicate-key error aborts the transaction. Retry the whole unit of
+        // work through withTransaction, rather than continuing an aborted session.
+        error.addErrorLabel?.('TransientTransactionError');
+        throw error;
+      }
+      // Another request inserted this exact unique topic first. Its failed
+      // competitor applied no increment, so increment the existing row once.
+      await update(false);
+    }
   }
 
   /**
@@ -156,8 +321,12 @@ export class UserWeaknessService {
       })
       .lean();
 
-    const grammarWeaknesses = weaknesses.filter((w) => w.weakness_type === 'grammar');
-    const contextWeaknesses = weaknesses.filter((w) => w.weakness_type === 'context');
+    const grammarWeaknesses = weaknesses.filter(
+      (w) => w.weakness_type === 'grammar',
+    );
+    const contextWeaknesses = weaknesses.filter(
+      (w) => w.weakness_type === 'context',
+    );
 
     return {
       grammarWeaknesses,
@@ -169,7 +338,10 @@ export class UserWeaknessService {
   /**
    * Get top N weaknesses sorted by priority
    */
-  async getTopWeaknesses(userId: string, limit: number = 10): Promise<UserWeakness[]> {
+  async getTopWeaknesses(
+    userId: string,
+    limit: number = 10,
+  ): Promise<UserWeakness[]> {
     return this.weaknessModel
       .find({
         user_id: userId,
@@ -184,7 +356,11 @@ export class UserWeaknessService {
   /**
    * Remove weakness (when user masters it)
    */
-  async remove(userId: string, weaknessType: WeaknessType, targetId: string): Promise<void> {
+  async remove(
+    userId: string,
+    weaknessType: WeaknessType,
+    targetId: string,
+  ): Promise<void> {
     await this.weaknessModel.updateOne(
       {
         user_id: userId,
@@ -198,46 +374,5 @@ export class UserWeaknessService {
         },
       },
     );
-  }
-
-  /**
-   * Calculate priority for a weakness
-   * Formula: (1 - accuracy) * 50 + recency_bonus * 30 + frequency_bonus * 20
-   */
-  private calculatePriority(
-    accuracyRate: number,
-    totalMistakes: number,
-    lastMistakeAt?: Date,
-  ): number {
-    const accuracyScore = (1 - (accuracyRate || 0) / 100) * 50;
-
-    // Recency bonus: mới sai gần đây = bonus cao hơn
-    let recencyBonus = 0;
-    if (lastMistakeAt) {
-      const daysSince = differenceInDays(new Date(), lastMistakeAt);
-      recencyBonus = Math.max(0, (7 - daysSince) / 7) * 30;
-    }
-
-    // Frequency bonus: sai nhiều = bonus cao hơn
-    const frequencyBonus = Math.min((totalMistakes || 0) / 10, 1) * 20;
-
-    return Math.round(accuracyScore + recencyBonus + frequencyBonus);
-  }
-
-  /**
-   * Calculate trend from last 5 attempts
-   */
-  private calculateTrend(last5Attempts: boolean[]): 'IMPROVING' | 'STABLE' | 'DECLINING' {
-    if (last5Attempts.length < 3) return 'STABLE';
-
-    const recent = last5Attempts.slice(-3);
-    const older = last5Attempts.slice(-5, -3);
-
-    const recentCorrect = recent.filter((a) => a).length;
-    const olderCorrect = older.filter((a) => a).length;
-
-    if (recentCorrect > olderCorrect) return 'IMPROVING';
-    if (recentCorrect < olderCorrect) return 'DECLINING';
-    return 'STABLE';
   }
 }

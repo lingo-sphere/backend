@@ -2,6 +2,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { usesSpeakingTaskPolicy, speakingTaskAssessment, applySpeakingScorePolicy, speakingWeightedScore, SPEAKING_TASK_POLICY } from './speaking-score-policy.util';
 import { SPEAKING_CRITERIA, SPEAKING_TYPES } from './speaking-criteria.constant';
+import { strictCourseGrading, assertCourseSpeakingEvidence } from './course-grading-evidence.util';
 
 export const SPEAKING_GRADING_VERSION = 'speaking-v2';
 export { SPEAKING_CRITERIA, SPEAKING_TYPES };
@@ -43,6 +44,7 @@ export function validatedSpeakingResult(
   };
   if (!row || typeof row !== 'object' || row.audio_evaluated !== true)
     return invalid();
+  if (strictCourseGrading(task)) assertCourseSpeakingEvidence(row, task);
   const score = standard === 'TOEIC' ? row.raw_score : row.overall_score;
   if (
     typeof score !== 'number' ||

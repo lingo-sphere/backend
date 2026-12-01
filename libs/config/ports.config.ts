@@ -1,6 +1,7 @@
 // Cấu hình cổng dịch vụ và môi trường cho các microservices.
 
 import { ConfigService } from '@nestjs/config';
+import { aiAdmissionConfig } from './src/ai-admission.config';
 
 export const ALL_MICROSERVICES = [
   'auth-service',
@@ -279,11 +280,15 @@ export const AI_SERVICE_CONFIG = () => ({
     uri: process.env.MONGODB_URI_AI,
   },
   gemini: {
+    admission: aiAdmissionConfig('gemini'),
     apiKey: process.env.GEMINI_API_KEY,
     model: process.env.GEMINI_MODEL,
     provider: process.env.AI_PROVIDER,
+    verificationModel: process.env.AI_VERIFICATION_MODEL,
+    verificationApiKey: process.env.AI_VERIFICATION_API_KEY,
   },
   groq: {
+    admission: aiAdmissionConfig('groq'),
     apiKey: process.env.GROQ_API_KEY,
     model: process.env.GROQ_MODEL,
   },

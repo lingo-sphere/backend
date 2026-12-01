@@ -22,6 +22,9 @@ export enum SubmissionStatus {
   PENDING = 'PENDING',
   PROCESSING = 'PROCESSING',
   GRADING_FAILED = 'GRADING_FAILED',
+  REVIEW_REQUIRED = 'REVIEW_REQUIRED',
+  WAITING_TEACHER = 'WAITING_TEACHER',
+  TEACHER_GRADING = 'TEACHER_GRADING',
   TEACHER_REVIEWED = 'TEACHER_REVIEWED',
 }
 
@@ -51,7 +54,17 @@ export class SkillAiFeedback {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class UserSkillSubmission {
+  @Prop() ai_deadline_at?: Date;
+  @Prop({ default: 'AI' }) grading_owner?: string;
+  @Prop() teacher_queue_entered_at?: Date;
+  @Prop() teacher_handoff_reason?: string;
+  @Prop() teacher_claimed_by?: string;
+  @Prop() teacher_claimed_name?: string;
+  @Prop() teacher_claimed_at?: Date;
+  @Prop({ type: Object }) late_ai_evaluation?: Record<string, any>;
+  @Prop() late_ai_received_at?: Date;
   @Prop({ default: 0 }) review_revision?: number;
+  @Prop({ type: Object }) grading_comparison?: Record<string, any>;
   @Prop({ type: Object }) teacher_grading?: Record<string, any>;
   @Prop({ index: true })
   session_id?: string;
@@ -76,6 +89,13 @@ export class UserSkillSubmission {
 
   @Prop()
   grading_started_at?: Date;
+
+  @Prop()
+  grading_token?: string;
+
+  @Prop({ default: 0 }) grading_retry_count?: number;
+  @Prop() next_grading_at?: Date;
+  @Prop() grading_error_code?: string;
 
   @Prop({ type: [Object], default: [] })
   review_history?: Array<Record<string, any>>;
@@ -151,4 +171,6 @@ export const UserSkillSubmissionSchema = SchemaFactory.createForClass(UserSkillS
 UserSkillSubmissionSchema.index({ user_id: 1, course_id: 1, skill: 1 });
 UserSkillSubmissionSchema.index({ course_id: 1, is_teacher_reviewed: 1 });
 UserSkillSubmissionSchema.index({ user_id: 1, session_id: 1, skill: 1 }, { unique: true, partialFilterExpression: { session_id: { $type: 'string' } } });
+UserSkillSubmissionSchema.index({ status: 1, ai_deadline_at: 1 });
+UserSkillSubmissionSchema.index({ course_id: 1, status: 1, teacher_queue_entered_at: 1 });
 UserSkillSubmissionSchema.plugin(softDeletePlugin);

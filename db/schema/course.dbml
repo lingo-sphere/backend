@@ -1,344 +1,354 @@
-// LINGOSPHERE - COURSE SERVICE
-// Phục vụ: Quản lý Khóa học, Module, Bài học, Câu hỏi luyện tập trong bài;
-//          Thương mại khóa học: Giỏ hàng (Carts), Yêu thích (Wishlists), Ghi danh (Course Enrollments);
-//          Tương tác học viên: Đánh giá (Course Reviews), Ghi chú video (Course Notes), Diễn đàn hỏi đáp (Course QnA).
+// Đồng bộ schema ngày 28/11/2026. Giữ các trường/collection đã chủ động lược theo hai file scope overrides.
+// Đây là phạm vi trình bày nghiệp vụ, không phải bản liệt kê mọi trường dự phòng.
+// Lingo-sphere — course-service
+// Generated from registered Mongoose schemas and explicitly identified native-driver collections.
+// Table = MongoDB collection. _id is the real BSON key; no synthetic id field.
+// Embedded objects/arrays stay json fields; their shape is documented in field notes.
+// Ref = logical reference only, never a database-enforced foreign key.
+// All links stay within this service. External IDs are retained without cross-DB Ref.
+// Index notes preserve MongoDB keys/options (TTL, partial, sparse, text, direction).
+// Number is represented by double; no integer constraint is invented.
 
-Project Course_Service_DB {
+Project course_service_db {
   database_type: 'MongoDB'
-  Note: 'Database quản lý khóa học E-Learning, bài học đa phương tiện và tương tác học tập'
+  Note: 'Database riêng của course-service. Các đường liên kết chỉ mô tả tham chiếu logic. Danh mục phản ánh schema và collection truy cập trực tiếp trong mã nguồn, không phải số collection đã được tạo trên máy chủ.'
 }
 
-// ============================================================
-// ENUMS
-// ============================================================
+// Source: apps/course-service/src/schemas/cart.schema.ts :: CartSchema
+Table carts {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  items json [note: 'MongoDB Array<EmbeddedDocument>; Default MongoDB: []; Cấu trúc nhúng: {"course_id":{"type":"String","required":true},"title":{"type":"String","required":true},"thumbnail_url":{"type":"String"},"instructor_name":{"type":"String"},"price":{"type":"Number","required":true,"default":0},"discount_price":{"type":"Number","default":0},"category":{"type":"String"},"added_at":{"type":"Date","default":{"function":"function now() { [native code] }"}}}']
+  total_amount double [default: 0]
+  total_items double [default: 0]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
 
-Enum course_category {
-  TOEIC_LISTENING
-  TOEIC_READING
-  GRAMMAR
-  VOCABULARY
-  TOEIC_2_SKILLS
-  TOEIC_4_SKILLS
-  GENERAL
+  Indexes {
+    user_id [unique, note: 'MongoDB keys: {"user_id":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: Cart. Schema: CartSchema. Source: apps/course-service/src/schemas/cart.schema.ts. Options: {"collection":"carts","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Enum course_approval_status {
-  DRAFT
-  PENDING_APPROVAL
-  APPROVED
-  REJECTED
+// Source: apps/course-service/src/schemas/course-enrollment.schema.ts :: CourseEnrollmentSchema
+Table course_enrollments {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  course_id varchar [not null]
+  status varchar [default: 'ACTIVE']
+  enrolled_at timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
+  updated_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    course_id [note: 'MongoDB keys: {"course_id":1}; options: {"background":true}']
+    (user_id, course_id) [unique, note: 'MongoDB keys: {"user_id":1,"course_id":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: CourseEnrollment. Schema: CourseEnrollmentSchema. Source: apps/course-service/src/schemas/course-enrollment.schema.ts. Options: {"collection":"course_enrollments","timestamps":{"createdAt":"enrolled_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Enum course_lesson_type {
-  VIDEO
-  READING
-  FLASHCARD
-  PRACTICE_QUIZ
-  EXAM_TEST
-  DOCUMENT
-}
-
-Enum course_enrollment_status {
-  ACTIVE
-  COMPLETED
-  EXPIRED
-  REFUNDED
-}
-
-Enum lesson_question_type {
-  MULTIPLE_CHOICE
-  FILL_IN_BLANK
-  AUDIO_LISTENING
-  TRUE_FALSE
-}
-
-// ============================================================
-// CORE COURSE STRUCTURE
-// ============================================================
-
-Table courses {
-  _id objectId [pk, note: 'BSON ObjectId']
+// Source: apps/course-service/src/schemas/course-lesson.schema.ts :: CourseLessonSchema
+Table course_lessons {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  module_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: CourseModule']
+  course_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: Course']
   title varchar [not null]
-  slug varchar [not null, unique]
-  description text
-  thumbnail_url varchar
-  document_url varchar [note: 'Tài liệu giáo trình đi kèm khóa học']
-  document_name varchar
-  target_score int [note: '300, 500, 750, 900+']
-  category varchar [not null, default: 'TOEIC_4_SKILLS']
-  skills "varchar[]" [note: 'Các kỹ năng: LISTENING, READING, SPEAKING, WRITING']
-  total_modules int [default: 0]
-  total_lessons int [default: 0]
-  price float [default: 0]
-  discount_price float
-  rating float [default: 5]
-  rating_count int [default: 0]
-  students_count int [default: 0]
-  is_bestseller boolean [default: false]
+  lesson_type varchar [not null, note: 'Enum: ["PRACTICE_QUIZ","FLASHCARD","READING","VIDEO"]']
+  content_html varchar
+  video_url varchar
+  theory_file_url varchar
+  theory_file_name varchar
+  exam_id ObjectId [note: 'BSON ObjectId; Mongoose ref: ToeicExam; Model đích không thuộc phạm vi DBML của service này; không tạo collection giả hoặc liên kết chéo database']
+  duration_seconds double [default: 0]
+  is_free_preview boolean [default: false]
+  order_index double [not null]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  __v double [note: 'Version key do Mongoose quản lý']
 
-  // Giảng viên / Tác giả
-  author_id varchar [note: 'ID Giảng viên, ref: > user_profiles.user_id']
+  Indexes {
+    module_id [note: 'MongoDB keys: {"module_id":1}; options: {"background":true}']
+    course_id [note: 'MongoDB keys: {"course_id":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: CourseLesson. Schema: CourseLessonSchema. Source: apps/course-service/src/schemas/course-lesson.schema.ts. Options: {"collection":"course_lessons","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/course-service/src/schemas/course-module.schema.ts :: CourseModuleSchema
+Table course_modules {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  assessment_config json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  course_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: Course']
+  title varchar [not null]
+  description varchar
+  order_index double [not null]
+  is_free_preview boolean [default: false]
+  theory_file_url varchar
+  theory_file_name varchar
+  challenge_test_exam_id varchar
+  challenge_passing_score double [default: 80]
+  challenge_duration_minutes double [default: 15]
+  challenge_questions json [note: 'MongoDB Array<EmbeddedDocument>; Default MongoDB: []; Cấu trúc nhúng: {"id":{"type":"String"},"exercise_type":{"type":"String"},"grammar_knowledge_id":{"type":"String"},"question_text":{"type":"String","required":true},"options":{"type":"Array","items":"String","default":[]},"correct_answer":{"type":"String","required":true},"explanation":{"type":"String"},"media_url":{"type":"String"},"image_url":{"type":"String"},"skill_type":{"type":"String","enum":["LISTENING","READING","SPEAKING","WRITING"]},"part_number":{"type":"Number"},"context_id":{"type":"String"}}']
+  post_mini_test_exam_id varchar
+  post_mini_passing_score double [default: 60]
+  post_mini_questions json [note: 'MongoDB Array<EmbeddedDocument>; Default MongoDB: []; Cấu trúc nhúng: {"id":{"type":"String"},"exercise_type":{"type":"String"},"grammar_knowledge_id":{"type":"String"},"question_text":{"type":"String","required":true},"options":{"type":"Array","items":"String","default":[]},"correct_answer":{"type":"String","required":true},"explanation":{"type":"String"},"media_url":{"type":"String"},"image_url":{"type":"String"},"skill_type":{"type":"String","enum":["LISTENING","READING","SPEAKING","WRITING"]},"part_number":{"type":"Number"},"context_id":{"type":"String"}}']
+  test_audio_url varchar
+  challenge_audio_url varchar
+  audio_url varchar
+  speaking_prompt varchar
+  speaking_file_url varchar
+  writing_prompt varchar
+  writing_file_url varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    course_id [note: 'MongoDB keys: {"course_id":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: CourseModule. Schema: CourseModuleSchema. Source: apps/course-service/src/schemas/course-module.schema.ts. Options: {"collection":"course_modules","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/course-service/src/schemas/course-note.schema.ts :: CourseNoteSchema
+Table course_notes {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  course_id varchar [not null]
+  lesson_id varchar [not null]
+  user_id varchar [not null]
+  lesson_title varchar [default: '']
+  timestamp double [not null, default: 0]
+  formatted_time varchar [default: '00:00']
+  content varchar [not null]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    course_id [note: 'MongoDB keys: {"course_id":1}; options: {"background":true}']
+    lesson_id [note: 'MongoDB keys: {"lesson_id":1}; options: {"background":true}']
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: CourseNote. Schema: CourseNoteSchema. Source: apps/course-service/src/schemas/course-note.schema.ts. Options: {"collection":"course_notes","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/course-service/src/schemas/course-qna.schema.ts :: CourseQnASchema
+Table course_qna {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  course_id varchar [not null]
+  lesson_id varchar
+  user_id varchar [not null]
+  lesson_title varchar [default: 'Bài học hiện tại']
+  author_name varchar [not null]
+  author_avatar varchar
+  is_anonymous boolean [default: false]
+  title varchar [not null]
+  body varchar [default: '']
+  upvotes double [default: 0]
+  upvoted_user_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  is_answered boolean [default: false]
+  answers json [note: 'MongoDB Array<EmbeddedDocument>; Default MongoDB: []; Cấu trúc nhúng: {"id":{"type":"String","required":true},"user_id":{"type":"String"},"author":{"type":"String","required":true},"author_role":{"type":"String","default":"Học viên"},"author_avatar":{"type":"String"},"body":{"type":"String","required":true},"upvotes":{"type":"Number","default":0},"created_at":{"type":"Date","default":{"function":"() => new Date()"}}}']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    course_id [note: 'MongoDB keys: {"course_id":1}; options: {"background":true}']
+    lesson_id [note: 'MongoDB keys: {"lesson_id":1}; options: {"background":true}']
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: CourseQnA. Schema: CourseQnASchema. Source: apps/course-service/src/schemas/course-qna.schema.ts. Options: {"collection":"course_qna","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/course-service/src/schemas/course-review.schema.ts :: CourseReviewSchema
+Table course_reviews {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  course_id varchar [not null]
+  user_id varchar [not null]
+  user_name varchar [not null]
+  user_avatar varchar
+  rating double [not null, note: 'min: 1; max: 5']
+  content varchar [default: '']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    course_id [note: 'MongoDB keys: {"course_id":1}; options: {"background":true}']
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: CourseReview. Schema: CourseReviewSchema. Source: apps/course-service/src/schemas/course-review.schema.ts. Options: {"collection":"course_reviews","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/course-service/src/schemas/course.schema.ts :: CourseSchema
+Table courses {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  assessment_config json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  title varchar [not null]
+  slug varchar [not null]
+  description varchar
+  thumbnail_url varchar
+  document_url varchar
+  document_name varchar
+  target_score double
+  category varchar [not null, note: 'Enum: ["TOEIC_4_SKILLS","TOEIC_2_SKILLS"]']
+  skills json [note: 'MongoDB Array<String>; Default MongoDB: ["LISTENING","READING"]; Enum: {"LISTENING":"LISTENING","READING":"READING","SPEAKING":"SPEAKING","WRITING":"WRITING"}; Enum phần tử: ["WRITING","SPEAKING","READING","LISTENING"]']
+  total_modules double [default: 0]
+  total_lessons double [default: 0]
+  price double [default: 0]
+  discount_price double [default: 0]
+  rating double [default: 5]
+  rating_count double [default: 0]
+  students_count double [default: 0]
+  is_bestseller boolean [default: false]
+  author_id varchar
   author_name varchar
   author_email varchar
   author_avatar varchar
   author_title varchar
-  author_bio text
-
-  // Xuất bản & Phê duyệt
+  author_bio varchar
   is_published boolean [default: false]
-  approval_status course_approval_status [not null, default: 'DRAFT']
-  rejection_reason text
-
-  // Bài kiểm tra đầu vào & cuối khóa
-  pre_test_exam_id varchar [note: 'ID đề thi Pre-test đầu vào từ Exam Service']
-  final_test_exam_id varchar [note: 'ID đề thi Final-test từ Exam Service']
-  final_test_passing_score float [default: 70]
-  final_test_questions json [note: 'Array of ModuleTestQuestion']
+  approval_status varchar [default: 'PUBLISHED']
+  rejection_reason varchar
+  pre_test_exam_id varchar
+  final_test_exam_id varchar
+  final_test_passing_score double [default: 70]
+  final_test_questions json [note: 'MongoDB Array<EmbeddedDocument>; Default MongoDB: []; Cấu trúc nhúng: {"id":{"type":"String"},"exercise_type":{"type":"String"},"grammar_knowledge_id":{"type":"String"},"question_text":{"type":"String","required":true},"options":{"type":"Array","items":"String","default":[]},"correct_answer":{"type":"String","required":true},"explanation":{"type":"String"},"media_url":{"type":"String"},"image_url":{"type":"String"},"skill_type":{"type":"String","enum":["LISTENING","READING","SPEAKING","WRITING"]},"part_number":{"type":"Number"},"context_id":{"type":"String"}}']
   final_test_audio_url varchar
-  final_test_speaking_prompt text
+  final_test_speaking_prompt varchar
   final_test_speaking_file_url varchar
-  final_test_writing_prompt text
+  final_test_writing_prompt varchar
   final_test_writing_file_url varchar
-  assessment_config json [note: 'Cấu hình khung đánh giá năng lực']
-
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    slug [unique]
-    category
-    target_score
-    author_id
-    is_published
-    approval_status
-  }
-}
-
-Table course_modules {
-  _id objectId [pk, note: 'BSON ObjectId']
-  course_id objectId [not null, ref: > courses._id]
-  title varchar [not null]
-  description text
-  order_index int [not null, default: 1]
-  is_free_preview boolean [default: false]
-  theory_file_url varchar [note: 'Tài liệu lý thuyết đính kèm chương']
-  theory_file_name varchar
-
-  // Challenge Test (Vượt cấp đầu chương)
-  challenge_test_exam_id varchar [note: 'ID đề thi Challenge từ Exam Service']
-  challenge_passing_score int [default: 80]
-  challenge_duration_minutes int [default: 15]
-  challenge_questions json [note: 'Array of ModuleTestQuestion']
-  challenge_audio_url varchar
-
-  // Post-mini Test (Kiểm tra cuối chương)
-  post_mini_test_exam_id varchar [note: 'ID đề thi Post-mini từ Exam Service']
-  post_mini_passing_score int [default: 60]
-  post_mini_questions json [note: 'Array of ModuleTestQuestion']
-  test_audio_url varchar
-
-  // Kỹ năng Speaking & Writing kiểm tra theo module
-  audio_url varchar
-  speaking_prompt text
-  speaking_file_url varchar
-  writing_prompt text
-  writing_file_url varchar
-
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (course_id, order_index)
-    course_id
+    slug [unique, note: 'MongoDB keys: {"slug":1}; options: {"unique":true,"background":true}']
+    category [note: 'MongoDB keys: {"category":1}; options: {"background":true}']
+    approval_status [note: 'MongoDB keys: {"approval_status":1}; options: {"background":true}']
   }
+
+  Note: 'Model: Course. Schema: CourseSchema. Source: apps/course-service/src/schemas/course.schema.ts. Options: {"collection":"courses","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table course_lessons {
-  _id objectId [pk, note: 'BSON ObjectId']
-  module_id objectId [not null, ref: > course_modules._id]
-  course_id objectId [not null, ref: > courses._id]
-  title varchar [not null]
-  lesson_type course_lesson_type [not null, default: 'VIDEO']
-  content_html text
-  video_url varchar
-  theory_file_url varchar
-  theory_file_name varchar
-  exam_id varchar [note: 'ID bài thi/quiz nếu lesson_type = EXAM_TEST']
-  duration_seconds int [default: 0]
-  is_free_preview boolean [default: false]
-  order_index int [not null, default: 1]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    (module_id, order_index)
-    course_id
-  }
-}
-
+// Source: apps/course-service/src/schemas/lesson-question.schema.ts :: LessonQuestionSchema
 Table lesson_questions {
-  _id objectId [pk, note: 'BSON ObjectId']
-  lesson_id objectId [not null, ref: > course_lessons._id]
-  key varchar [not null, note: 'Mã định danh câu hỏi trong bài']
-  text varchar [not null, note: 'Nội dung câu hỏi ngắn']
-  question_type lesson_question_type [not null, default: 'MULTIPLE_CHOICE']
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  lesson_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: CourseLesson']
+  question_type varchar [not null, default: 'MULTIPLE_CHOICE', note: 'Enum: ["AUDIO_LISTENING","FILL_IN_BLANK","MULTIPLE_CHOICE"]']
   audio_url varchar
   image_url varchar
-  prompt text [not null]
-  options json [not null, note: 'Array: [{ key: "A", text: "..." }]']
-  correct_option varchar [not null, note: 'A, B, C, D']
-  explanation text
-  domain varchar [note: 'Lĩnh vực kiến thức: GRAMMAR, VOCABULARY, LISTENING...']
-  context_id varchar [note: 'ID liên kết taxonomy context']
-  order_index int [not null, default: 1]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  prompt varchar [not null]
+  options json [not null, note: 'MongoDB Array<EmbeddedDocument>; Default MongoDB: []; Cấu trúc nhúng: {"key":{"type":"String","required":true},"text":{"type":"String","required":true}}']
+  correct_option varchar [not null]
+  explanation varchar
+  domain varchar
+  skill_type varchar [note: 'Enum: ["LISTENING","READING","SPEAKING","WRITING"]']
+  context_id varchar
+  grammar_knowledge_id varchar
+  exercise_type varchar
+  order_index double [default: 1]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (lesson_id, order_index)
-    lesson_id
+    lesson_id [note: 'MongoDB keys: {"lesson_id":1}; options: {"background":true}']
+    (lesson_id, order_index) [note: 'MongoDB keys: {"lesson_id":1,"order_index":1}; options: {"background":true}']
   }
+
+  Note: 'Model: LessonQuestion. Schema: LessonQuestionSchema. Source: apps/course-service/src/schemas/lesson-question.schema.ts. Options: {"collection":"lesson_questions","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// E-COMMERCE & ENROLLMENT TABLES
-// ============================================================
-
-Table carts {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, unique, note: 'ID người dùng sở hữu giỏ hàng']
-  items json [not null, default: '[]', note: 'Array of { course_id, title, thumbnail_url, instructor_name, price, discount_price, category, added_at }']
-  total_amount float [not null, default: 0]
-  total_items int [not null, default: 0]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+// Source: libs/common/src/outbox/schemas/outbox-event.schema.ts :: OutboxEventSchema
+Table outbox_events {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  event_id varchar
+  queue_name varchar [not null]
+  event_type varchar [not null]
+  payload json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  status varchar [default: 'PENDING', note: 'Enum: ["FAILED","PROCESSED","PROCESSING","PENDING"]']
+  retry_count double [default: 0]
+  max_retries double [default: 5]
+  error_message varchar
+  processed_at timestamp
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    user_id [unique]
+    event_id [note: 'MongoDB keys: {"event_id":1}; options: {"background":true}']
+    queue_name [note: 'MongoDB keys: {"queue_name":1}; options: {"background":true}']
+    event_type [note: 'MongoDB keys: {"event_type":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (status, created_at) [note: 'MongoDB keys: {"status":1,"created_at":1}; options: {"background":true}']
+    processed_at [note: 'MongoDB keys: {"processed_at":1}; options: {"expireAfterSeconds":604800,"partialFilterExpression":{"processed_at":{"$exists":true}},"background":true}']
   }
+
+  Note: 'Model: OutboxEvent. Schema: OutboxEventSchema. Source: libs/common/src/outbox/schemas/outbox-event.schema.ts. Options: {"collection":"outbox_events","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
+// Source: apps/course-service/src/schemas/wishlist.schema.ts :: WishlistSchema
 Table wishlists {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, unique, note: 'ID người dùng']
-  items json [not null, default: '[]', note: 'Array of { course_id, title, thumbnail_url, instructor_name, price, discount_price, category, added_at }']
-  total_items int [not null, default: 0]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  items json [note: 'MongoDB Array<EmbeddedDocument>; Default MongoDB: []; Cấu trúc nhúng: {"course_id":{"type":"String","required":true},"title":{"type":"String","required":true},"thumbnail_url":{"type":"String"},"instructor_name":{"type":"String"},"price":{"type":"Number","required":true,"default":0},"discount_price":{"type":"Number","default":0},"category":{"type":"String"},"added_at":{"type":"Date","default":{"function":"function now() { [native code] }"}}}']
+  total_items double [default: 0]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    user_id [unique]
+    user_id [unique, note: 'MongoDB keys: {"user_id":1}; options: {"unique":true,"background":true}']
   }
+
+  Note: 'Model: Wishlist. Schema: WishlistSchema. Source: apps/course-service/src/schemas/wishlist.schema.ts. Options: {"collection":"wishlists","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table course_enrollments {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ID học viên ghi danh']
-  course_id objectId [not null, ref: > courses._id, note: 'ID khóa học']
-  status course_enrollment_status [not null, default: 'ACTIVE']
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, course_id) [unique]
-    user_id
-    course_id
-    status
-  }
-}
-
-// ============================================================
-// USER LEARNING INTERACTION TABLES
-// ============================================================
-
-Table course_reviews {
-  _id objectId [pk, note: 'BSON ObjectId']
-  course_id objectId [not null, ref: > courses._id]
-  user_id varchar [not null, note: 'ID học viên đánh giá']
-  user_name varchar [not null]
-  user_avatar varchar
-  rating int [not null, note: 'Thang điểm từ 1 đến 5 sao']
-  content text [not null, note: 'Nội dung nhận xét/bình luận']
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    (course_id, user_id)
-    course_id
-    rating
-  }
-}
-
-Table course_notes {
-  _id objectId [pk, note: 'BSON ObjectId']
-  course_id objectId [not null, ref: > courses._id]
-  lesson_id objectId [not null, ref: > course_lessons._id]
-  user_id varchar [not null, note: 'ID học viên ghi chú']
-  lesson_title varchar [not null]
-  timestamp int [not null, note: 'Mốc thời gian video ghi chú (giây)']
-  formatted_time varchar [not null, note: 'Định dạng mm:ss']
-  content text [not null]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, lesson_id)
-    (user_id, course_id)
-    user_id
-  }
-}
-
-Table course_qna {
-  _id objectId [pk, note: 'BSON ObjectId']
-  course_id objectId [not null, ref: > courses._id]
-  lesson_id objectId [ref: > course_lessons._id]
-  user_id varchar [not null, note: 'ID học viên đặt câu hỏi']
-  lesson_title varchar
-  author_name varchar [not null]
-  author_avatar varchar
-  is_anonymous boolean [default: false]
-  title varchar [not null, note: 'Tiêu đề câu hỏi']
-  body text [not null, note: 'Chi tiết câu hỏi thắc mắc']
-  upvotes int [default: 0]
-  upvoted_user_ids "varchar[]" [note: 'Mảng ID người đã upvote']
-  is_answered boolean [default: false]
-  answers json [default: '[]', note: 'Array of QnAAnswer { id, user_id, author, author_role, author_avatar, body, upvotes, created_at }']
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    (course_id, lesson_id)
-    course_id
-    user_id
-    is_answered
-  }
-}
-
-// ============================================================
-// RELATIONSHIPS & REFS
-// ============================================================
-
-Ref: courses._id < course_modules.course_id
-Ref: courses._id < course_lessons.course_id
-Ref: course_modules._id < course_lessons.module_id
-Ref: course_lessons._id < lesson_questions.lesson_id
-Ref: courses._id < course_enrollments.course_id
-Ref: courses._id < course_reviews.course_id
-Ref: courses._id < course_notes.course_id
-Ref: course_lessons._id < course_notes.lesson_id
-Ref: courses._id < course_qna.course_id
-Ref: course_lessons._id < course_qna.lesson_id
+// Logical references inside this service only. MongoDB does not enforce these as FKs.
+// Mongoose ref
+Ref course_service_ref_1: course_lessons.module_id > course_modules._id
+// Mongoose ref
+Ref course_service_ref_2: course_lessons.course_id > courses._id
+// Mongoose ref
+Ref course_service_ref_3: course_modules.course_id > courses._id
+// Mongoose ref
+Ref course_service_ref_4: lesson_questions.lesson_id > course_lessons._id
+// Liên kết logic bằng ID do nghiệp vụ xử lý
+Ref course_service_ref_5: course_enrollments.course_id > courses._id
+// Liên kết logic bằng ID do nghiệp vụ xử lý
+Ref course_service_ref_6: course_notes.course_id > courses._id
+// Liên kết logic bằng ID do nghiệp vụ xử lý
+Ref course_service_ref_7: course_notes.lesson_id > course_lessons._id
+// Liên kết logic bằng ID do nghiệp vụ xử lý
+Ref course_service_ref_8: course_qna.course_id > courses._id
+// Liên kết logic bằng ID do nghiệp vụ xử lý
+Ref course_service_ref_9: course_qna.lesson_id > course_lessons._id
+// Liên kết logic bằng ID do nghiệp vụ xử lý
+Ref course_service_ref_10: course_reviews.course_id > courses._id

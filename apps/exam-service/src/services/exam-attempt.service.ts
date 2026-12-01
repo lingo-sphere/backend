@@ -299,12 +299,19 @@ export class ExamAttemptService {
         if (!q) continue;
 
         const partNum = eq.part_number;
+        const skillType = String((q as unknown as { skill_type?: string }).skill_type || '').toUpperCase();
+        const section =
+          skillType === 'SPEAKING' || skillType === 'WRITING'
+            ? skillType
+            : partNum <= 4
+              ? 'LISTENING'
+              : 'READING';
         if (!partStats[partNum]) {
           partStats[partNum] = {
             total: 0,
             correct: 0,
             skipped: 0,
-            section: partNum <= 4 ? 'LISTENING' : 'READING',
+            section,
           };
         }
         partStats[partNum].total += 1;
@@ -346,15 +353,18 @@ export class ExamAttemptService {
       embeddedQuestions.forEach((q, idx) => {
         const qId = String(q.id ?? q._id ?? `q-${idx + 1}`);
         const qNum = Number(q.question_number ?? idx + 1);
-        const isListening = q.skill_type === 'LISTENING' || (!q.skill_type && (q.media_url || q.audio_url));
+        const skillType = String(q.skill_type || '').toUpperCase();
+        const isListening = skillType === 'LISTENING' || (!skillType && (q.media_url || q.audio_url));
+        const isSpeakingOrWriting = skillType === 'SPEAKING' || skillType === 'WRITING';
         const partNum = typeof q.part_number === 'number' ? q.part_number : (isListening ? 1 : 5);
+        const section = isSpeakingOrWriting ? skillType : (isListening ? 'LISTENING' : 'READING');
 
         if (!partStats[partNum]) {
           partStats[partNum] = {
             total: 0,
             correct: 0,
             skipped: 0,
-            section: isListening ? 'LISTENING' : 'READING',
+            section,
           };
         }
         partStats[partNum].total += 1;
@@ -393,14 +403,18 @@ export class ExamAttemptService {
       });
     }
 
-    for (const ansItem of savedAnswers) {
-      const rawSel = ansItem.selected_option;
-      if (!rawSel) continue;
+    const speakingAiScores: number[] = [];
+    const writingAiScores: number[] = [];
 
-      const isAudio = /^data:audio\//i.test(rawSel) || rawSel.includes('audio/webm') || rawSel.includes('audio/mp3') || rawSel.includes('audio/wav') || rawSel.startsWith('blob:');
-      const isWriting = !isAudio && rawSel.length > 15 && !['A', 'B', 'C', 'D'].includes(rawSel.trim().toUpperCase()) && (ansItem.part_number >= 5 || ansItem.correct_option.length === 0 || ansItem.correct_option === 'WRITING');
+    await Promise.all(
+      savedAnswers.map(async (ansItem) => {
+        const rawSel = ansItem.selected_option;
+        if (!rawSel) return;
 
-      if (isAudio || isWriting) {
+        const isAudio = /^data:audio\//i.test(rawSel) || rawSel.includes('audio/webm') || rawSel.includes('audio/mp3') || rawSel.includes('audio/wav') || rawSel.startsWith('blob:');
+        const isWriting = !isAudio && rawSel.length > 15 && !['A', 'B', 'C', 'D'].includes(rawSel.trim().toUpperCase()) && (ansItem.part_number >= 5 || ansItem.correct_option.length === 0 || ansItem.correct_option === 'WRITING');
+        if (!isAudio && !isWriting) return;
+
         try {
           let promptText = '';
           if (examQuestions.length > 0) {
@@ -412,29 +426,46 @@ export class ExamAttemptService {
             promptText = emb?.question_text || emb?.question_text_vi || '';
           }
 
+          const questionSourceId = `${attemptId}:q:${ansItem.question_number}`;
           if (isAudio) {
-            const evalResult = await this.evaluateSpeakingAnswer(rawSel, promptText, userId, attemptId);
+            if (partStats[ansItem.part_number]?.section === 'LISTENING' || partStats[ansItem.part_number]?.section === 'READING') {
+              partStats[ansItem.part_number].section = 'SPEAKING';
+            }
+            const evalResult = await this.evaluateSpeakingAnswer(rawSel, promptText, userId, questionSourceId);
             if (evalResult) {
               ansItem.whisper_transcript = evalResult.whisper_transcript;
               ansItem.ai_score = evalResult.ai_score;
               ansItem.ai_feedback = evalResult.ai_feedback;
-              if (typeof evalResult.ai_score === 'number' && evalResult.ai_score >= 50) {
-                ansItem.is_correct = true;
+              if (typeof evalResult.ai_score === 'number') {
+                speakingAiScores.push(evalResult.ai_score);
+                if (evalResult.ai_score >= 50) {
+                  ansItem.is_correct = true;
+                  correctCount += 1;
+                  if (partStats[ansItem.part_number]) partStats[ansItem.part_number].correct += 1;
+                }
               }
             }
           } else if (isWriting) {
-            const evalResult = await this.evaluateWritingAnswer(rawSel, promptText, userId, attemptId);
+            if (partStats[ansItem.part_number]?.section === 'LISTENING' || partStats[ansItem.part_number]?.section === 'READING') {
+              partStats[ansItem.part_number].section = 'WRITING';
+            }
+            const evalResult = await this.evaluateWritingAnswer(rawSel, promptText, userId, questionSourceId);
             if (evalResult) {
               ansItem.ai_score = evalResult.ai_score;
               ansItem.ai_feedback = evalResult.ai_feedback;
-              if (typeof evalResult.ai_score === 'number' && evalResult.ai_score >= 50) {
-                ansItem.is_correct = true;
+              if (typeof evalResult.ai_score === 'number') {
+                writingAiScores.push(evalResult.ai_score);
+                if (evalResult.ai_score >= 50) {
+                  ansItem.is_correct = true;
+                  correctCount += 1;
+                  if (partStats[ansItem.part_number]) partStats[ansItem.part_number].correct += 1;
+                }
               }
             }
           }
         } catch {}
-      }
-    }
+      }),
+    );
 
     if (savedAnswers.length > 0) {
       await this.answerModel.insertMany(savedAnswers);
@@ -491,6 +522,20 @@ export class ExamAttemptService {
     attempt.listening_scaled_score = scaledScores.listening_scaled;
     attempt.reading_scaled_score = scaledScores.reading_scaled;
     attempt.total_scaled_score = scaledScores.total_scaled;
+
+    if (speakingAiScores.length > 0) {
+      const spkAvg = Math.round((speakingAiScores.reduce((s, v) => s + v, 0) / speakingAiScores.length) * 100) / 100;
+      attempt.speaking_raw_score = spkAvg;
+      attempt.speaking_scaled_score = ToeicScoringUtil.calculateSpeakingOrWritingScaled(spkAvg);
+    }
+    if (writingAiScores.length > 0) {
+      const wrtAvg = Math.round((writingAiScores.reduce((s, v) => s + v, 0) / writingAiScores.length) * 100) / 100;
+      attempt.writing_raw_score = wrtAvg;
+      attempt.writing_scaled_score = ToeicScoringUtil.calculateSpeakingOrWritingScaled(wrtAvg);
+    }
+    if (speakingAiScores.length > 0 || writingAiScores.length > 0) {
+      attempt.sw_total_scaled_score = (attempt.speaking_scaled_score ?? 0) + (attempt.writing_scaled_score ?? 0);
+    }
 
     if (exam) {
       attempt.exam_title = exam.title;
@@ -563,6 +608,18 @@ export class ExamAttemptService {
     };
 
     await this.outboxService.createEvent('user_queue', 'TOEIC_ATTEMPT_SUBMITTED', eventPayload);
+
+    if (!isPlacement) {
+      void this.syncExamMistakesToSrs(
+        attemptId,
+        userId,
+        attempt.exam_id ? String(attempt.exam_id) : '',
+        exam?.title || attempt.exam_title || 'Bài thi TOEIC',
+        savedAnswers,
+        examQuestions,
+        Array.isArray(exam?.questions) ? (exam.questions as EmbeddedQuestionItem[]) : [],
+      ).catch(() => {});
+    }
 
     if (isPlacement) {
       const placementEventPayload = {
@@ -1224,177 +1281,79 @@ export class ExamAttemptService {
     audioData: string,
     prompt: string,
     userId: string,
-    attemptId: string,
+    sourceId: string,
   ): Promise<{ whisper_transcript?: string; ai_score?: number; ai_feedback?: Record<string, unknown> } | null> {
+    if (!audioData || audioData.length < 100) return null;
     try {
-      let audioBuffer: Buffer | null = null;
-      if (audioData.startsWith('data:audio')) {
-        const commaIdx = audioData.indexOf(',');
-        if (commaIdx !== -1) {
-          audioBuffer = Buffer.from(audioData.substring(commaIdx + 1), 'base64');
-        }
-      }
-
-      if (!audioBuffer || audioBuffer.length < 300) {
-        return null;
-      }
-
-      let whisperTranscript = '';
-      const whisperRawUrl = this.configService.getOrThrow<string>('whisper.url');
-      const whisperEndpoint = whisperRawUrl.endsWith('/inference') ? whisperRawUrl : `${whisperRawUrl.replace(/\/+$/, '')}/inference`;
-
-      try {
-        const formData = new FormData();
-        const audioBlob = new Blob([new Uint8Array(audioBuffer)], { type: 'audio/wav' });
-        formData.append('file', audioBlob, 'speaking_input.wav');
-        formData.append('temperature', '0.0');
-        formData.append('response_format', 'json');
-
-        const res = await fetch(whisperEndpoint, {
+      const aiResponse = await this.discoveryClientService.callService<{
+        status?: string;
+        output_data?: {
+          overall_score?: number;
+          transcript?: string;
+          criteria_scores?: {
+            pronunciation?: number;
+            task_achievement?: number;
+            fluency?: number;
+            grammatical_accuracy?: number;
+            lexical_resource?: number;
+            naturalness?: number;
+          };
+          detailed_feedback?: string;
+          weaknesses?: string[];
+          actionable_tips?: string[];
+          strengths?: string[];
+          grammar_errors?: unknown[];
+          vocabulary_errors?: unknown[];
+          mispronounced_words?: string[];
+        };
+      }>(
+        'ai-service',
+        `/ai/evaluations/evaluate/${userId}`,
+        {
           method: 'POST',
-          body: formData,
-          signal: AbortSignal.timeout(12000),
-        });
-        if (res.ok) {
-          const json: Record<string, unknown> = await res.json() as Record<string, unknown>;
-          if (json?.text) {
-            whisperTranscript = String(json.text).trim();
-          }
-        }
-      } catch {
-        whisperTranscript = '';
-      }
-
-      const extractCleanWords = (str: string): string[] => {
-        return str
-          .toLowerCase()
-          .replace(/[^a-z0-9\s]/g, ' ')
-          .split(/\s+/)
-          .filter((w) => w.length > 0);
-      };
-
-      const promptCleanWords = extractCleanWords(prompt);
-      const transcriptCleanWords = extractCleanWords(whisperTranscript);
-      let matchedWordsCount = 0;
-      if (promptCleanWords.length > 0 && transcriptCleanWords.length > 0) {
-        const transcriptSet = new Set(transcriptCleanWords);
-        matchedWordsCount = promptCleanWords.filter((pw) => transcriptSet.has(pw)).length;
-      }
-      const matchRatio = promptCleanWords.length > 0 ? matchedWordsCount / promptCleanWords.length : 1;
-      const isTooShort = promptCleanWords.length >= 10 && transcriptCleanWords.length <= 4;
-      const isOffTopic = promptCleanWords.length >= 8 && matchRatio < 0.15;
-
-      let aiScore = 75;
-      let aiFeedback: Record<string, unknown> | undefined = undefined;
-      const evalText = whisperTranscript || '[Bản ghi âm bài nói của học viên]';
-
-      try {
-        const aiResponse = await this.discoveryClientService.callService<{
-          output_data?: {
-            overall_score?: number;
-            criteria_scores?: {
-              pronunciation?: number;
-              task_achievement?: number;
-              fluency?: number;
-              coherence_cohesion?: number;
-              grammatical_accuracy?: number;
-              lexical_resource?: number;
-            };
-            detailed_feedback?: string;
-            weaknesses?: string[];
-          };
-        }>(
-          'ai-service',
-          `/ai/evaluations/evaluate/${userId}`,
-          {
-            method: 'POST',
-            body: {
-              source_service: 'EXAM',
-              source_type: 'SPEAKING_ATTEMPT',
-              source_id: attemptId,
-              evaluation_type: 'SPEAKING',
-              input_data: {
-                task_prompt: prompt || 'Read the following text aloud with accurate pronunciation and natural intonation',
-                student_submission: evalText,
-                audio_transcription: whisperTranscript,
-              },
+          body: {
+            source_service: 'EXAM',
+            source_type: 'SPEAKING_ATTEMPT',
+            source_id: sourceId,
+            evaluation_type: 'SPEAKING',
+            input_data: {
+              exercise_type: 'ANSWER_QUESTION',
+              grading_standard: 'PRACTICAL',
+              task_prompt: prompt || 'Answer the question clearly in English.',
+              audio_data: audioData,
             },
-            timeout: 15000,
           },
-        );
+          timeout: 45000,
+        },
+      );
 
-        if (aiResponse?.output_data) {
-          const aiData = aiResponse.output_data;
-          aiScore = typeof aiData.overall_score === 'number' ? aiData.overall_score : 75;
-          aiFeedback = {
-            pronunciation_score: aiData.criteria_scores?.pronunciation || aiData.criteria_scores?.task_achievement || aiScore,
-            fluency_score: aiData.criteria_scores?.fluency || aiData.criteria_scores?.coherence_cohesion || aiScore,
-            grammar_score: aiData.criteria_scores?.grammatical_accuracy || aiScore,
-            vocabulary_score: aiData.criteria_scores?.lexical_resource || aiScore,
-            detailed_comment: aiData.detailed_feedback || `AI đã đánh giá bài nói "${evalText}".`,
-            improvement_tips: Array.isArray(aiData.weaknesses) && aiData.weaknesses.length > 0
-              ? aiData.weaknesses
-              : ['Luyện tập nhấn trọng âm từ khóa và phát âm rõ âm đuôi /s/, /z/, /t/.'],
-          };
-        }
-      } catch {}
-
-      if (isTooShort || isOffTopic) {
-        aiScore = Math.max(5, Math.min(25, Math.round(matchRatio * 100) + 5));
-        aiFeedback = {
-          pronunciation_score: Math.max(5, Math.min(25, Math.round(matchRatio * 100) + 5)),
-          fluency_score: Math.max(5, Math.min(20, Math.round(matchRatio * 100) + 5)),
-          grammar_score: 25,
-          vocabulary_score: 20,
-          detailed_comment: whisperTranscript
-            ? `Nội dung bài nói KHÔNG ĐẠT YÊU CẦU ĐỀ BÀI: Bạn chỉ nói "${whisperTranscript}" (${transcriptCleanWords.length} từ), trong khi đề bài yêu cầu đọc to toàn bộ đoạn văn bản mẫu (${promptCleanWords.length} từ). Độ khớp nội dung: ${Math.round(matchRatio * 100)}%. Điểm số bị trừ nặng do chưa hoàn thành nội dung đề bài.`
-            : 'Nội dung bài nói không đạt yêu cầu: Chưa ghi nhận nội dung khớp với đoạn văn bản của đề bài.',
-          improvement_tips: [
-            'Đọc đầy đủ toàn bộ đoạn văn bản mẫu được cung cấp trong đề bài.',
-            'Luyện tập phát âm chính xác các từ khóa trong đoạn văn trước khi bấm thu âm.',
-            'Nói to, rõ ràng và duy trì tốc độ đều đặn suốt bài đọc.',
-          ],
-        };
-      } else if (!aiFeedback) {
-        const calculatedScore = Math.min(95, Math.max(35, Math.round(matchRatio * 85) + 15));
-        aiScore = calculatedScore;
-        aiFeedback = {
-          pronunciation_score: calculatedScore,
-          fluency_score: Math.max(40, calculatedScore - 5),
-          grammar_score: Math.max(45, calculatedScore),
-          vocabulary_score: Math.max(45, calculatedScore),
-          detailed_comment: whisperTranscript
-            ? `Bản ghi âm đã được đối chiếu với đề bài: "${whisperTranscript}". Độ khớp nội dung đạt ${Math.round(matchRatio * 100)}%. Phát âm đạt mức khá, cần chú ý ngữ điệu tự nhiên và ngắt nghỉ đúng cụm từ khóa.`
-            : 'Bản ghi âm bài nói đã được hệ thống ghi nhận và phân tích. Phát âm cơ bản tốt, cần lưu ý ngữ điệu tự nhiên và phát âm rõ các âm đuôi.',
-          improvement_tips: [
-            'Luyện tập phát âm rõ các âm đuôi /s/, /z/, /t/, /d/.',
-            'Ngắt nghỉ đúng sau các cụm danh từ và cụm giới từ.',
-            'Nhấn mạnh vào các từ khóa mang nội dung thông tin chính.',
-          ],
-        };
-      }
+      const aiData = aiResponse?.output_data;
+      if (!aiData || typeof aiData.overall_score !== 'number') return null;
 
       return {
-        whisper_transcript: whisperTranscript,
-        ai_score: aiScore,
-        ai_feedback: aiFeedback,
-      };
-    } catch {
-      return {
-        whisper_transcript: '',
-        ai_score: 10,
+        whisper_transcript: aiData.transcript || '',
+        ai_score: aiData.overall_score,
         ai_feedback: {
-          pronunciation_score: 10,
-          fluency_score: 10,
-          grammar_score: 15,
-          vocabulary_score: 15,
-          detailed_comment: 'Không thể nhận diện nội dung giọng nói phù hợp với đề bài. Vui lòng kiểm tra micro và thu âm lại bài nói.',
-          improvement_tips: [
-            'Kiểm tra lại quyền truy cập micro trên trình duyệt.',
-            'Nói to, rõ ràng theo đúng nội dung yêu cầu của đề bài.',
-          ],
+          pronunciation_score: aiData.criteria_scores?.pronunciation ?? aiData.overall_score,
+          fluency_score: aiData.criteria_scores?.fluency ?? aiData.overall_score,
+          grammar_score: aiData.criteria_scores?.grammatical_accuracy ?? aiData.overall_score,
+          vocabulary_score: aiData.criteria_scores?.lexical_resource ?? aiData.overall_score,
+          detailed_comment: aiData.detailed_feedback || '',
+          improvement_tips: Array.isArray(aiData.actionable_tips) && aiData.actionable_tips.length > 0
+            ? aiData.actionable_tips
+            : Array.isArray(aiData.weaknesses)
+              ? aiData.weaknesses
+              : [],
+          strengths: aiData.strengths || [],
+          weaknesses: aiData.weaknesses || [],
+          grammar_errors: aiData.grammar_errors || [],
+          vocabulary_errors: aiData.vocabulary_errors || [],
+          mispronounced_words: aiData.mispronounced_words || [],
+          criteria_scores: aiData.criteria_scores,
         },
       };
+    } catch {
+      return null;
     }
   }
 
@@ -1402,8 +1361,9 @@ export class ExamAttemptService {
     textAnswer: string,
     prompt: string,
     userId: string,
-    attemptId: string,
+    sourceId: string,
   ): Promise<{ ai_score?: number; ai_feedback?: Record<string, unknown> } | null> {
+    if (!textAnswer?.trim()) return null;
     try {
       const cleanWords = textAnswer
         .toLowerCase()
@@ -1413,15 +1373,23 @@ export class ExamAttemptService {
       const isTooShort = cleanWords.length < 5;
 
       const aiResponse = await this.discoveryClientService.callService<{
+        status?: string;
         output_data?: {
           overall_score?: number;
+          score_reason?: string;
           criteria_scores?: {
-            coherence_cohesion?: number;
-            grammatical_accuracy?: number;
-            lexical_resource?: number;
+            task_achievement?: number | null;
+            grammatical_accuracy?: number | null;
+            lexical_resource?: number | null;
+            coherence?: number | null;
+            naturalness?: number | null;
+            register?: number | null;
           };
-          detailed_feedback?: string;
+          strengths?: string[];
           weaknesses?: string[];
+          actionable_tips?: string[];
+          grammar_errors?: unknown[];
+          improved_version?: string;
         };
       }>(
         'ai-service',
@@ -1431,80 +1399,203 @@ export class ExamAttemptService {
           body: {
             source_service: 'EXAM',
             source_type: 'WRITING_SUBMISSION',
-            source_id: attemptId,
+            source_id: sourceId,
             evaluation_type: 'WRITING',
             input_data: {
-              task_prompt: prompt || 'Write a response in English',
+              grading_version: 'writing-v4',
+              grading_standard: 'PRACTICAL',
+              exercise_type: 'EXPRESS_OPINION',
+              task_prompt: prompt || 'Write a response in English.',
               student_submission: textAnswer,
             },
           },
-          timeout: 15000,
+          timeout: 45000,
         },
       );
 
-      if (aiResponse?.output_data) {
-        const aiData = aiResponse.output_data;
-        const aiScore = typeof aiData.overall_score === 'number' ? aiData.overall_score : 80;
-        return {
-          ai_score: isTooShort ? Math.min(15, aiScore) : aiScore,
-          ai_feedback: {
-            pronunciation_score: 100,
-            fluency_score: aiData.criteria_scores?.coherence_cohesion || aiScore,
-            grammar_score: aiData.criteria_scores?.grammatical_accuracy || aiScore,
-            vocabulary_score: aiData.criteria_scores?.lexical_resource || aiScore,
-            detailed_comment: isTooShort
-              ? `Bài viết CHƯA ĐẠT YÊU CẦU: Nội dung quá ngắn (${cleanWords.length} từ), chưa đáp ứng yêu cầu của đề bài.`
-              : aiData.detailed_feedback || 'AI đã đánh giá bài viết hoàn chỉnh.',
-            improvement_tips: Array.isArray(aiData.weaknesses) && aiData.weaknesses.length > 0 ? aiData.weaknesses : [],
-          },
-        };
-      }
+      const aiData = aiResponse?.output_data;
+      if (!aiData || !aiData.criteria_scores) return null;
 
-      if (isTooShort) {
-        return {
-          ai_score: 15,
-          ai_feedback: {
-            pronunciation_score: 100,
-            fluency_score: 15,
-            grammar_score: 20,
-            vocabulary_score: 15,
-            detailed_comment: `Bài viết CHƯA ĐẠT YÊU CẦU: Nội dung quá ngắn (${cleanWords.length} từ), chưa đáp ứng yêu cầu câu trả lời của đề bài.`,
-            improvement_tips: [
-              'Viết câu hoàn chỉnh có đầy đủ Chủ ngữ - Vị ngữ.',
-              'Mở rộng ý tưởng và bổ sung các chi tiết liên quan đến đề bài.',
-            ],
-          },
-        };
-      }
+      const c = aiData.criteria_scores;
+      const weighted = Math.round(
+        ((c.task_achievement ?? 0) * 30 +
+          (c.grammatical_accuracy ?? 0) * 20 +
+          (c.lexical_resource ?? 0) * 15 +
+          (c.coherence ?? 0) * 15 +
+          (c.naturalness ?? 0) * 10 +
+          (c.register ?? 0) * 10) /
+          100,
+      );
+      const baseScore = typeof aiData.overall_score === 'number' ? aiData.overall_score : weighted;
+      const finalScore = isTooShort ? Math.min(15, baseScore) : baseScore;
 
       return {
-        ai_score: 75,
+        ai_score: finalScore,
         ai_feedback: {
           pronunciation_score: 100,
-          fluency_score: 75,
-          grammar_score: 75,
-          vocabulary_score: 75,
-          detailed_comment: 'Bài viết đã được ghi nhận. Cấu trúc câu rõ ràng, cần mở rộng vốn từ vựng học thuật và sử dụng linh hoạt các liên từ nối.',
-          improvement_tips: [
-            'Sử dụng thêm các liên từ (Furthermore, However, Consequently) để tăng tính mạch lạc.',
-            'Chú ý chia động từ đúng thì và hòa hợp chủ vị.',
-          ],
+          fluency_score: c.coherence ?? finalScore,
+          grammar_score: c.grammatical_accuracy ?? finalScore,
+          vocabulary_score: c.lexical_resource ?? finalScore,
+          detailed_comment: isTooShort
+            ? `Bài viết CHƯA ĐẠT YÊU CẦU: Nội dung quá ngắn (${cleanWords.length} từ), chưa đáp ứng yêu cầu của đề bài.`
+            : aiData.score_reason || '',
+          improvement_tips: Array.isArray(aiData.actionable_tips) && aiData.actionable_tips.length > 0
+            ? aiData.actionable_tips
+            : Array.isArray(aiData.weaknesses)
+              ? aiData.weaknesses
+              : [],
+          strengths: aiData.strengths || [],
+          weaknesses: aiData.weaknesses || [],
+          grammar_errors: aiData.grammar_errors || [],
+          improved_version: aiData.improved_version,
+          criteria_scores: c,
         },
       };
     } catch {
-      return {
-        ai_score: 15,
-        ai_feedback: {
-          pronunciation_score: 100,
-          fluency_score: 15,
-          grammar_score: 20,
-          vocabulary_score: 15,
-          detailed_comment: 'Bài viết chưa đạt yêu cầu của đề bài.',
-          improvement_tips: [
-            'Viết câu hoàn chỉnh theo yêu cầu của đề bài.',
-          ],
+      return null;
+    }
+  }
+
+  private async syncExamMistakesToSrs(
+    attemptId: string,
+    userId: string,
+    examId: string,
+    examTitle: string,
+    savedAnswers: Array<{
+      question_id: string;
+      part_number: number;
+      question_number: number;
+      selected_option?: string;
+      correct_option?: string;
+      is_correct: boolean;
+    }>,
+    examQuestions: Array<{ question_number: number; question_id: unknown }>,
+    embeddedQuestions: EmbeddedQuestionItem[],
+  ) {
+    if (!attemptId || !examId || !userId) return;
+
+    const eqByNum = new Map<number, ToeicQuestionDocument>();
+    for (const eq of examQuestions) {
+      if (eq?.question_id) {
+        eqByNum.set(Number(eq.question_number), eq.question_id as ToeicQuestionDocument);
+      }
+    }
+    const embByNum = new Map<number, EmbeddedQuestionItem>();
+    embeddedQuestions.forEach((q, idx) => {
+      embByNum.set(Number(q.question_number ?? idx + 1), q);
+    });
+
+    const mistakes = savedAnswers.flatMap((ans) => {
+      if (ans.is_correct) return [];
+      const expectedKey = String(ans.correct_option || '').trim();
+      if (!expectedKey || expectedKey === 'WRITING') return [];
+
+      const qDoc = eqByNum.get(Number(ans.question_number));
+      const emb = embByNum.get(Number(ans.question_number));
+      const rawText = qDoc?.question_text_en || qDoc?.question_text_vi || emb?.question_text || emb?.question_text_vi || `Câu ${ans.question_number}`;
+      const questionText = /^\s*\[/.test(rawText) ? rawText : `[Part ${ans.part_number}] ${rawText}`;
+
+      const rawOptions = qDoc?.options || emb?.options || [];
+      const options = Array.isArray(rawOptions)
+        ? rawOptions.map((opt: any, i: number) => {
+            if (typeof opt === 'string') return { key: String.fromCharCode(65 + i), text: opt };
+            const key = String(opt?.option_key || opt?.key || String.fromCharCode(65 + i));
+            const text = String(opt?.option_text || opt?.text || opt?.textEn || key);
+            return { key, text };
+          })
+        : [];
+
+      const matchedOpt = options.find((o) => o.key.toUpperCase() === expectedKey.toUpperCase());
+      const correctAnswer = matchedOpt ? matchedOpt.text : expectedKey;
+      const selectedOpt = ans.selected_option
+        ? options.find((o) => o.key.toUpperCase() === String(ans.selected_option).trim().toUpperCase())
+        : undefined;
+      const userAnswer = selectedOpt ? selectedOpt.text : (ans.selected_option || 'Chưa làm');
+
+      const domain = ans.part_number <= 4 ? 'LISTENING' : 'READING';
+      const audioUrl = emb?.audio_url || (domain === 'LISTENING' ? emb?.media_url : undefined);
+      const imageUrl = emb?.image_url;
+
+      return [{
+        question_id: `exam:${examId}:q:${ans.question_id || ans.question_number}`,
+        question_text: questionText,
+        options,
+        user_answer: userAnswer,
+        correct_answer: correctAnswer,
+        explanation: qDoc?.explanation_vi || qDoc?.explanation_en || emb?.explanation || '',
+        domain,
+        exercise_type: `TOEIC_PART_${ans.part_number}`,
+        question_data: {
+          part_number: ans.part_number,
+          question_number: ans.question_number,
+          ...(audioUrl ? { audio_url: audioUrl } : {}),
+          ...(imageUrl ? { image_url: imageUrl } : {}),
         },
-      };
+      }];
+    });
+
+    if (mistakes.length === 0) return;
+
+    const payload = {
+      status: 'PENDING',
+      event_id: `exam-attempt:${attemptId}`,
+      user_id: userId,
+      exam_id: examId,
+      exam_title: examTitle,
+      mistakes,
+    };
+
+    await this.attemptModel.updateOne(
+      { _id: attemptId },
+      { $set: { mistake_sync: payload } },
+    );
+
+    try {
+      const result = await this.discoveryClientService.callService<{ accepted: boolean; event_id: string }>(
+        'practice',
+        '/practice/internal/exam-mistakes/sync',
+        {
+          method: 'POST',
+          body: payload,
+          timeout: 10000,
+        },
+      );
+      if (result?.accepted && result.event_id === payload.event_id) {
+        await this.attemptModel.updateOne(
+          { _id: attemptId, 'mistake_sync.event_id': payload.event_id, 'mistake_sync.status': 'PENDING' },
+          { $set: { 'mistake_sync.status': 'COMPLETE', 'mistake_sync.completed_at': new Date() } },
+        );
+      }
+    } catch {
+      // Cron exam-mistake-sync-cron sẽ tự động thử lại từ mistake_sync trên ExamAttempt
+    }
+  }
+
+  async syncPendingExamMistakes() {
+    const pending = await this.attemptModel
+      .find({ 'mistake_sync.status': 'PENDING' })
+      .select('+mistake_sync')
+      .sort({ submitted_at: 1 })
+      .limit(20)
+      .lean();
+    for (const row of pending) {
+      const payload = (row as any).mistake_sync;
+      if (!payload?.event_id) continue;
+      try {
+        const result = await this.discoveryClientService.callService<{ accepted: boolean; event_id: string }>(
+          'practice',
+          '/practice/internal/exam-mistakes/sync',
+          { method: 'POST', body: payload, timeout: 15000 },
+        );
+        if (result?.accepted && result.event_id === payload.event_id) {
+          await this.attemptModel.updateOne(
+            { _id: row._id, 'mistake_sync.event_id': payload.event_id, 'mistake_sync.status': 'PENDING' },
+            { $set: { 'mistake_sync.status': 'COMPLETE', 'mistake_sync.completed_at': new Date() } },
+          );
+        }
+      } catch {
+        // Bỏ qua để lượt cron tiếp theo thử lại
+      }
     }
   }
 }

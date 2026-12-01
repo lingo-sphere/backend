@@ -4,9 +4,10 @@ import { TeacherGradingInput } from '@libs/common/src/utils/teacher-grading.util
  * @description DTO định nghĩa dữ liệu cho bài nộp Speaking, Writing và cập nhật điểm giáo viên
  */
 
-import { IsIn, IsNotEmpty, IsOptional, IsString, IsNumber, IsObject, IsInt, Min, Max } from 'class-validator';
+import { IsIn, IsNotEmpty, IsOptional, IsString, IsNumber, IsObject, IsInt, Min, Max, IsBoolean } from 'class-validator';
 
 export class SubmitSpeakingDto {
+  @IsOptional() @IsBoolean() async_grading?: boolean;
   @IsOptional()
   @IsString()
   session_id?: string;
@@ -41,6 +42,7 @@ export class SubmitSpeakingDto {
 }
 
 export class SubmitWritingDto {
+  @IsOptional() @IsBoolean() async_grading?: boolean;
   @IsOptional()
   @IsString()
   session_id?: string;
@@ -72,7 +74,7 @@ export class SubmitWritingDto {
 
 export class TeacherReviewSubmissionDto {
   @IsOptional() @IsIn(['KEEP_AI', 'ADJUST']) decision?: 'KEEP_AI' | 'ADJUST';
-  @IsOptional() @IsInt() @Min(0) expected_revision?: number;
+  @IsInt() @Min(0) expected_revision: number;
   @IsOptional() @IsObject() teacher_grading?: TeacherGradingInput;
   @IsNotEmpty()
   @IsNumber()

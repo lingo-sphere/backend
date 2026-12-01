@@ -1,114 +1,113 @@
-// LINGOSPHERE - COMMUNITY SERVICE
-// Phục vụ: Kênh thảo luận cộng đồng, phòng chat chung (general lounge),
-//          tin nhắn thời gian thực, quản lý thành viên, danh hiệu & quyền kiểm duyệt (moderator).
+// Đồng bộ schema ngày 28/11/2026. Giữ các trường/collection đã chủ động lược theo hai file scope overrides.
+// Đây là phạm vi trình bày nghiệp vụ, không phải bản liệt kê mọi trường dự phòng.
+// Lingo-sphere — community-service
+// Generated from registered Mongoose schemas and explicitly identified native-driver collections.
+// Table = MongoDB collection. _id is the real BSON key; no synthetic id field.
+// Embedded objects/arrays stay json fields; their shape is documented in field notes.
+// Ref = logical reference only, never a database-enforced foreign key.
+// All links stay within this service. External IDs are retained without cross-DB Ref.
+// Index notes preserve MongoDB keys/options (TTL, partial, sparse, text, direction).
+// Number is represented by double; no integer constraint is invented.
 
-Project Community_Service_DB {
+Project community_service_db {
   database_type: 'MongoDB'
-  Note: 'Database quản lý phòng chat cộng đồng và thành viên trong hệ thống LingoSphere'
+  Note: 'Database riêng của community-service. Các đường liên kết chỉ mô tả tham chiếu logic. Danh mục phản ánh schema và collection truy cập trực tiếp trong mã nguồn, không phải số collection đã được tạo trên máy chủ.'
 }
 
-// ============================================================
-// ENUMS
-// ============================================================
-
-Enum chat_member_role {
-  ADMIN
-  MODERATOR
-  MEMBER
-}
-
-Enum chat_member_badge {
-  ADMIN
-  MODERATOR
-  PRO
-  LEARNER
-}
-
-// ============================================================
-// COLLECTIONS / TABLES
-// ============================================================
-
-Table chat_rooms {
-  _id objectId [pk, note: 'BSON ObjectId']
-  room_code varchar [not null, unique, default: 'general-lounge', note: 'Mã định danh phòng chat']
-  title varchar [not null, default: 'Kênh thảo luận chung LingoSphere', note: 'Tiêu đề phòng chat']
-  is_chat_enabled boolean [default: true, note: 'Trạng thái cho phép chat trong phòng']
-  slow_mode_seconds int [default: 0, note: 'Thời gian chờ giữa các tin nhắn (giây)']
-  pinned_message_ids "objectId[]" [note: 'Danh sách ID tin nhắn được ghim, ref: chat_messages._id']
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-
-  Indexes {
-    room_code [unique]
-  }
-}
-
+// Source: apps/community-service/src/schemas/chat-message.schema.ts :: ChatMessageSchema
 Table chat_messages {
-  _id objectId [pk, note: 'BSON ObjectId']
-  room_code varchar [not null, default: 'general-lounge', note: 'Mã phòng chat liên kết']
-  sender_id varchar [not null, note: 'ID người gửi, ref: user_profiles.user_id']
-  sender_name varchar [not null, note: 'Tên hiển thị người gửi']
-  sender_avatar varchar [note: 'URL ảnh đại diện']
-  sender_role chat_member_role [not null, default: 'MEMBER']
-  sender_badge chat_member_badge [not null, default: 'LEARNER']
-  sender_level int [default: 1, note: 'Cấp độ học viên']
-  content text [default: '', note: 'Nội dung tin nhắn']
-  attachments "varchar[]" [note: 'Mảng URL tệp đính kèm']
-  reply_to json [note: '{ message_id: string, sender_name: string, content: string }']
-  is_pinned boolean [default: false, note: 'Tin nhắn có đang được ghim không']
-  reactions json [note: 'Array of { emoji, count, user_ids: string[], users: [{ user_id, user_name, user_avatar, count }] }']
-  is_deleted boolean [default: false, note: 'Đánh dấu tin nhắn đã bị thu hồi/xóa']
-  deleted_by varchar [note: 'ID người xóa (người gửi hoặc moderator)']
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  room_code varchar [not null, default: 'general-lounge']
+  sender_id varchar [not null]
+  sender_name varchar [not null]
+  sender_avatar varchar
+  sender_role varchar [not null, default: 'MEMBER', note: 'Enum: ["MEMBER","MODERATOR","ADMIN"]']
+  sender_badge varchar [not null, default: 'LEARNER', note: 'Enum: ["LEARNER","PRO","MODERATOR","ADMIN"]']
+  sender_level double [default: 1]
+  content varchar [default: '']
+  attachments json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  reply_to json [note: 'Document nhúng, không phải collection riêng; Cấu trúc nhúng: {"message_id":{"type":"String","required":true},"sender_name":{"type":"String","required":true},"content":{"type":"String","required":true},"_id":{"type":"ObjectId"}}']
+  is_pinned boolean [default: false]
+  reactions json [note: 'MongoDB Array<EmbeddedDocument>; Default MongoDB: []; Cấu trúc nhúng: {"emoji":{"type":"String","required":true},"count":{"type":"Number","required":true,"default":1},"user_ids":{"type":"Array","items":"String","required":true,"default":[]},"users":{"type":"Array","default":[],"shape":{"user_id":{"type":"String","required":true},"user_name":{"type":"String","required":true},"user_avatar":{"type":"String"},"count":{"type":"Number","default":1},"_id":{"type":"ObjectId"}}},"_id":{"type":"ObjectId"}}']
+  is_deleted boolean [default: false]
+  deleted_by varchar
   deleted_at timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    room_code
-    sender_id
-    is_deleted
-    (room_code, created_at)
+    room_code [note: 'MongoDB keys: {"room_code":1}; options: {"background":true}']
+    sender_id [note: 'MongoDB keys: {"sender_id":1}; options: {"background":true}']
+    is_deleted [note: 'MongoDB keys: {"is_deleted":1}; options: {"background":true}']
+    (room_code, created_at) [note: 'MongoDB keys: {"room_code":1,"created_at":-1}; options: {"background":true}']
   }
+
+  Note: 'Model: ChatMessage. Schema: ChatMessageSchema. Source: apps/community-service/src/schemas/chat-message.schema.ts. Options: {"collection":"chat_messages","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
+// Source: apps/community-service/src/schemas/chat-room.schema.ts :: ChatRoomSchema
+Table chat_rooms {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  room_code varchar [not null, default: 'general-lounge']
+  title varchar [not null, default: 'Kênh thảo luận chung LingoSphere']
+  is_chat_enabled boolean [default: true]
+  slow_mode_seconds double [default: 0]
+  pinned_message_ids json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    room_code [unique, note: 'MongoDB keys: {"room_code":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: ChatRoom. Schema: ChatRoomSchema. Source: apps/community-service/src/schemas/chat-room.schema.ts. Options: {"collection":"chat_rooms","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/community-service/src/schemas/community-member.schema.ts :: CommunityMemberSchema
 Table community_members {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, unique, note: 'ID người dùng từ User Service, ref: user_profiles.user_id']
-  user_name varchar [not null, note: 'Tên người dùng']
-  user_avatar varchar [note: 'URL avatar người dùng']
-  role varchar [not null, default: 'MEMBER', note: 'MEMBER, MODERATOR, ADMIN']
-  badge varchar [not null, default: 'LEARNER', note: 'LEARNER, PRO, MODERATOR, ADMIN']
-  level int [not null, default: 1, note: 'Cấp độ học viên']
-  moderator_permissions json [note: '{ can_delete_messages: bool, can_mute_members: bool, can_kick_members: bool, can_ban_members: bool, can_toggle_room_chat: bool, can_pin_messages: bool }']
-  is_banned boolean [default: false, note: 'Có bị cấm vĩnh viễn khỏi phòng chat không']
-  banned_reason text [note: 'Lý do bị ban']
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  user_name varchar [not null]
+  user_avatar varchar
+  role varchar [not null, default: 'MEMBER']
+  badge varchar [not null, default: 'LEARNER']
+  level double [not null, default: 1]
+  moderator_permissions json [note: 'Document nhúng, không phải collection riêng; Default Mongoose: () => ({ can_delete_messages: false, can_mute_members: false, can_kick_members: false, can_ban_members: false, can_toggle_room_chat: false, can_pin_messages: false, }); Cấu trúc nhúng: {"can_delete_messages":{"type":"Boolean","default":false},"can_mute_members":{"type":"Boolean","default":false},"can_kick_members":{"type":"Boolean","default":false},"can_ban_members":{"type":"Boolean","default":false},"can_toggle_room_chat":{"type":"Boolean","default":false},"can_pin_messages":{"type":"Boolean","default":false},"_id":{"type":"ObjectId"}}']
+  is_banned boolean [default: false]
+  banned_reason varchar
   banned_at timestamp
-  banned_by varchar [note: 'ID người thực hiện ban']
-  muted_until timestamp [note: 'Thời điểm hết hạn cấm chat tạm thời']
-  kicked_cooldown_until timestamp [note: 'Thời điểm hết hạn cấm vào lại sau khi bị kick']
-  qualification_type varchar [note: 'Bằng cấp/chứng chỉ xác thực nếu là trợ giảng/moderator']
-  joined_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
+  banned_by varchar
+  muted_until timestamp
+  kicked_cooldown_until timestamp
+  qualification_type varchar
+  joined_at timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
+  updated_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    user_id [unique]
-    role
-    is_banned
-    muted_until
-    kicked_cooldown_until
+    user_id [unique, note: 'MongoDB keys: {"user_id":1}; options: {"unique":true,"background":true}']
+    role [note: 'MongoDB keys: {"role":1}; options: {"background":true}']
+    is_banned [note: 'MongoDB keys: {"is_banned":1}; options: {"background":true}']
+    muted_until [note: 'MongoDB keys: {"muted_until":1}; options: {"background":true}']
+    kicked_cooldown_until [note: 'MongoDB keys: {"kicked_cooldown_until":1}; options: {"background":true}']
   }
+
+  Note: 'Model: CommunityMember. Schema: CommunityMemberSchema. Source: apps/community-service/src/schemas/community-member.schema.ts. Options: {"collection":"community_members","timestamps":{"createdAt":"joined_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// RELATIONSHIPS & REFS
-// ============================================================
+// Logical references inside this service only. MongoDB does not enforce these as FKs.
+// Liên kết logic bằng ID do nghiệp vụ xử lý
+Ref community_service_ref_1: chat_messages.room_code > chat_rooms.room_code
+// Liên kết logic bằng ID do nghiệp vụ xử lý
+Ref community_service_ref_2: chat_messages.sender_id > community_members.user_id
 
-Ref: chat_rooms.room_code < chat_messages.room_code
-Ref: community_members.user_id < chat_messages.sender_id
-
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_1: chat_rooms.pinned_message_ids <> chat_messages._id

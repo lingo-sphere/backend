@@ -55,6 +55,9 @@ export class PracticeSubmissionReviewController {
   ) {
     return this.reviews.ownerSubmission(skill, id, actor.user_id);
   }
+  @Get('admin/work-queue')
+  workQueue(@User() actor: IUser) { return this.reviews.workQueue(actor); }
+
   @Get('admin/submissions/:skill')
   list(
     @Param('skill') skill: string,
@@ -71,6 +74,9 @@ export class PracticeSubmissionReviewController {
   ) {
     return this.reviews.detail(skill, id, actor);
   }
+  @Post('admin/submissions/:skill/:id/claim')
+  claim(@Param('skill') skill: string, @Param('id') id: string, @User() actor: IUser,
+    @Body() body: { release?: boolean; expected_revision?: number }) { return this.reviews.claim(skill, id, actor, body); }
   @Post('admin/submissions/:skill/:id/review')
   review(
     @Param('skill') skill: string,

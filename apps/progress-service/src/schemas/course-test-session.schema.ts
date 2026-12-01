@@ -21,6 +21,8 @@ export enum CourseSessionStatus {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class CourseTestSession {
+  @Prop({ default: false }) result_notification_pending?: boolean;
+  @Prop() last_finalize_check_at?: Date;
   @Prop()
   finalizing_at?: Date;
   @Prop({ type: Object })

@@ -1,298 +1,283 @@
-// LINGOSPHERE - PROGRESS SERVICE
-// Phục vụ: Theo dõi tiến độ học tập, ghi danh khóa học, quản lý Baseline, Challenge Test vượt chương,
-//          Post-mini Test so sánh cuốn chiếu từng giai đoạn, Final Test, đo lường năng lực chuẩn hóa
-//          và phiên làm bài thi khóa học (Course Test Sessions).
+// Đồng bộ schema ngày 28/11/2026. Giữ các trường/collection đã chủ động lược theo hai file scope overrides.
+// Đây là phạm vi trình bày nghiệp vụ, không phải bản liệt kê mọi trường dự phòng.
+// Lingo-sphere — progress-service
+// Generated from registered Mongoose schemas and explicitly identified native-driver collections.
+// Table = MongoDB collection. _id is the real BSON key; no synthetic id field.
+// Embedded objects/arrays stay json fields; their shape is documented in field notes.
+// Ref = logical reference only, never a database-enforced foreign key.
+// All links stay within this service. External IDs are retained without cross-DB Ref.
+// Index notes preserve MongoDB keys/options (TTL, partial, sparse, text, direction).
+// Number is represented by double; no integer constraint is invented.
 
-Project Progress_Service_DB {
+Project progress_service_db {
   database_type: 'MongoDB'
-  Note: 'Database quản lý tiến độ học tập, bài thi định kỳ trong khóa học và đo lường năng lực học viên'
+  Note: 'Database riêng của progress-service. Các đường liên kết chỉ mô tả tham chiếu logic. Danh mục phản ánh schema và collection truy cập trực tiếp trong mã nguồn, không phải số collection đã được tạo trên máy chủ.'
 }
 
-// ============================================================
-// ENUMS
-// ============================================================
-
-Enum progress_status {
-  IN_PROGRESS
-  COMPLETED
-  ARCHIVED
-}
-
-Enum baseline_source {
-  PRE_TEST_4K
-  PRE_TEST_2K
-  SELF_DECLARED
-  POST_MINI_CH1
-  NONE
-}
-
-Enum course_session_status {
-  IN_PROGRESS
-  SUBMITTED
-  EXPIRED
-  AWAITING_GRADING
-  FINALIZING
-}
-
-// ============================================================
-// CORE PROGRESS TABLES
-// ============================================================
-
-Table user_course_progress {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ID người dùng từ User Service, ref: > user_profiles.user_id']
-  course_id varchar [not null, note: 'ID khóa học từ Course Service, ref: > courses._id']
-  enrolled_at timestamp [default: `now()`, note: 'Thời điểm ghi danh vào khóa học']
-
-  // Baseline Assessment (Mốc đánh giá ban đầu)
-  baseline_source baseline_source [not null, default: 'NONE', note: 'Nguồn điểm đầu vào']
-  baseline_score int [default: 0, note: 'Điểm tổng khởi điểm']
-  baseline_skills json [note: '{ listening: 400, reading: 450, speaking: 380, writing: 420 }']
-  baseline_evidence json [note: 'Bằng chứng/dữ liệu chi tiết xác thực baseline']
-  is_baseline_established boolean [default: false, note: 'Đã xác lập điểm nền tảng ban đầu chưa']
-
-  // Course Level Stats
-  completed_lessons_count int [default: 0]
-  total_lessons_count int [not null]
-  completed_modules_count int [default: 0]
-  total_modules_count int [default: 0]
-  progress_percentage int [default: 0, note: 'Tỷ lệ % hoàn thành toàn bộ khóa học']
-  status progress_status [not null, default: 'IN_PROGRESS']
-
-  // Final Test
-  final_test_attempt_id varchar [note: 'ID phiên kiểm tra cuối khóa']
-  final_test_score int [default: 0]
-  final_test_attempts json [note: 'Array of { attempt_id, score, correct_count, total_questions, is_passed, submitted_at, answers, graded_questions, skill_scores, grading_version }']
-
-  // Growth Tracking (Biểu đồ tăng trưởng năng lực)
-  total_score_growth int [default: 0, note: 'Điểm số gia tăng so với ban đầu']
-  total_growth_percentage float [default: 0, note: '% tăng trưởng']
-  growth_chart_data json [note: 'Array of { stage, score, timestamp }']
-
-  // Study Schedule & Reminder
-  study_schedule json [note: '{ is_reminder_enabled, reminder_time, reminder_days, study_duration_minutes, is_email_notification_enabled, last_step1_sent_date, last_step2_sent_date }']
-
-  // Chapter Lock State (Khóa chương / học tuần tự)
-  chapter_lock json [note: '{ violation_count, is_locked, current_chapter_order, locked_chapter_order, locked_module_id, retest_required_module_id, retest_module_id, retest_passing_score, locked_at, unlocked_at, reason }']
-
-  // Activity Tracking
-  last_video_watched_at timestamp
-  last_accessed_at timestamp [default: `now()`]
-  completed_at timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
+// Source: apps/progress-service/src/schemas/course-measurement-profile.schema.ts :: CourseMeasurementProfileSchema
+Table course_measurement_profiles {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  name varchar [not null]
+  version varchar [not null]
+  comparison_group varchar [not null]
+  blueprint json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  validation json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  curves json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  approved_by varchar [not null]
+  approved_at timestamp [not null]
+  createdAt timestamp [note: 'immutable: true']
+  updatedAt timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (user_id, course_id) [unique]
-    user_id
-    course_id
-    status
-    baseline_source
+    (name, version) [unique, note: 'MongoDB keys: {"name":1,"version":1}; options: {"unique":true,"background":true}']
   }
+
+  Note: 'Model: CourseMeasurementProfile. Schema: CourseMeasurementProfileSchema. Source: apps/progress-service/src/schemas/course-measurement-profile.schema.ts. Options: {"collection":"course_measurement_profiles","timestamps":true,"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table user_module_progress {
-  _id objectId [pk, note: 'BSON ObjectId']
+// Source: apps/progress-service/src/schemas/course-test-session.schema.ts :: CourseTestSessionSchema
+Table course_test_sessions {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  finalizing_at timestamp
+  assessment_snapshot json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  result json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  mistake_sync json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; select: false']
   user_id varchar [not null]
   course_id varchar [not null]
-  module_id varchar [not null]
-  order_index int [not null, default: 1]
-  status varchar [default: 'LOCKED', note: 'LOCKED, IN_PROGRESS, COMPLETED, SKIPPED_BY_CHALLENGE']
-
-  // Chapter Lock
-  is_locked_by_reminder boolean [default: false]
-
-  // Challenge Test (Vượt cấp đầu chương)
-  challenge_attempt_id varchar
-  challenge_score int [default: 0]
-  challenge_taken boolean [default: false]
-  is_passed_by_challenge boolean [default: false]
-
-  // Post-mini Test (Kiểm tra cuối chương)
-  post_mini_attempt_id varchar
-  post_mini_score int [default: 0]
-
-  // All Test Attempts (Challenge + Post-mini)
-  attempts json [note: 'Array of { attempt_id, test_type, score, correct_count, total_questions, is_passed, submitted_at, answers, graded_questions }']
-
-  // Progression Comparison (So Sánh Cuốn Chiếu)
-  progression_comparison json [note: '{ previous_stage, previous_score, current_score, score_diff, percentage_improvement, comparison_note }']
-
-  completed_at timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
+  module_id varchar [default: '']
+  test_type varchar [not null, default: 'challenge']
+  started_at timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
+  expires_at timestamp [not null]
+  duration_minutes double [default: 15]
+  passing_score double [default: 80]
+  order_index double [default: 1]
+  status varchar [not null, default: 'IN_PROGRESS', note: 'Enum: ["FINALIZING","AWAITING_GRADING","EXPIRED","SUBMITTED","IN_PROGRESS"]']
+  interim_answers json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  raw_questions json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  submitted_at timestamp
+  score double [default: null]
+  is_passed boolean [default: null]
+  teacher_score double [default: null]
+  teacher_feedback varchar [default: '']
+  teacher_id varchar [default: null]
+  teacher_name varchar [default: null]
+  reviewed_at timestamp [default: null]
+  question_reviews json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (user_id, module_id) [unique]
-    (user_id, course_id, order_index)
-    user_id
-    course_id
-    status
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    course_id [note: 'MongoDB keys: {"course_id":1}; options: {"background":true}']
+    expires_at [note: 'MongoDB keys: {"expires_at":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, course_id, module_id, test_type, status) [note: 'MongoDB keys: {"user_id":1,"course_id":1,"module_id":1,"test_type":1,"status":1}; options: {"background":true}']
+    (expires_at, status) [note: 'MongoDB keys: {"expires_at":1,"status":1}; options: {"background":true}']
+    (user_id, course_id, status, submitted_at) [note: 'MongoDB keys: {"user_id":1,"course_id":1,"status":1,"submitted_at":1}; options: {"background":true}']
   }
+
+  Note: 'Model: CourseTestSession. Schema: CourseTestSessionSchema. Source: apps/progress-service/src/schemas/course-test-session.schema.ts. Options: {"collection":"course_test_sessions","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
+// Source: libs/common/src/outbox/schemas/outbox-event.schema.ts :: OutboxEventSchema
+Table outbox_events {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  event_id varchar
+  queue_name varchar [not null]
+  event_type varchar [not null]
+  payload json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  status varchar [default: 'PENDING', note: 'Enum: ["FAILED","PROCESSED","PROCESSING","PENDING"]']
+  retry_count double [default: 0]
+  max_retries double [default: 5]
+  error_message varchar
+  processed_at timestamp
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    event_id [note: 'MongoDB keys: {"event_id":1}; options: {"background":true}']
+    queue_name [note: 'MongoDB keys: {"queue_name":1}; options: {"background":true}']
+    event_type [note: 'MongoDB keys: {"event_type":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (status, created_at) [note: 'MongoDB keys: {"status":1,"created_at":1}; options: {"background":true}']
+    processed_at [note: 'MongoDB keys: {"processed_at":1}; options: {"expireAfterSeconds":604800,"partialFilterExpression":{"processed_at":{"$exists":true}},"background":true}']
+  }
+
+  Note: 'Model: OutboxEvent. Schema: OutboxEventSchema. Source: libs/common/src/outbox/schemas/outbox-event.schema.ts. Options: {"collection":"outbox_events","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/progress-service/src/schemas/user-course-progress.schema.ts :: UserCourseProgressSchema
+Table user_course_progress {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  course_id varchar [not null]
+  enrolled_at timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
+  baseline_source varchar [not null, default: 'NONE', note: 'Enum: ["NONE","POST_MINI_CH1","SELF_DECLARED","PRE_TEST_2K","PRE_TEST_4K"]']
+  baseline_score double [default: 0]
+  baseline_skills json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  baseline_evidence json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  is_baseline_established boolean [default: false]
+  completed_lessons_count double [default: 0]
+  total_lessons_count double [not null]
+  completed_modules_count double [default: 0]
+  total_modules_count double [default: 0]
+  progress_percentage double [default: 0]
+  status varchar [default: 'IN_PROGRESS']
+  final_test_attempt_id varchar
+  final_test_score double [default: 0]
+  final_test_attempts json [note: 'MongoDB Array<EmbeddedDocument>; Default MongoDB: []; Cấu trúc nhúng: {"attempt_id":{"type":"String","required":true},"score":{"type":"Number","required":true,"default":0},"correct_count":{"type":"Number","default":0},"total_questions":{"type":"Number","default":0},"is_passed":{"type":"Boolean","required":true,"default":false},"submitted_at":{"type":"Date","default":{"function":"() => new Date()"}},"answers":{"type":"Array","items":"Mixed","default":[]},"graded_questions":{"type":"Array","items":"Mixed","default":[]},"skill_scores":{"type":"Mixed"},"grading_version":{"type":"String"}}']
+  total_score_growth double [default: null]
+  total_growth_percentage double [default: null]
+  growth_chart_data json [note: 'MongoDB Array<EmbeddedDocument>; Default MongoDB: []; Cấu trúc nhúng: {"stage":{"type":"String","required":true},"score":{"type":"Number","required":true},"timestamp":{"type":"Date","default":{"function":"() => new Date()"}}}']
+  study_schedule json [note: 'Document nhúng, không phải collection riêng; Default Mongoose: () => ({}); Cấu trúc nhúng: {"is_reminder_enabled":{"type":"Boolean","default":false},"reminder_time":{"type":"String","default":"20:00"},"reminder_days":{"type":"Array","items":"String","default":["T2","T4","T6"]},"study_duration_minutes":{"type":"Number","default":30},"is_email_notification_enabled":{"type":"Boolean","default":true},"last_step1_sent_date":{"type":"String"},"last_step2_sent_date":{"type":"String"}}']
+  chapter_lock json [note: 'Document nhúng, không phải collection riêng; Default Mongoose: () => ({}); Cấu trúc nhúng: {"violation_count":{"type":"Number","default":0},"is_locked":{"type":"Boolean","default":false},"current_chapter_order":{"type":"Number","default":1},"locked_chapter_order":{"type":"Number"},"locked_module_id":{"type":"String"},"retest_required_module_id":{"type":"String"},"retest_module_id":{"type":"String"},"retest_passing_score":{"type":"Number","default":70},"locked_at":{"type":"Date"},"unlocked_at":{"type":"Date"},"reason":{"type":"String"}}']
+  last_video_watched_at timestamp
+  last_accessed_at timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
+  completed_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    course_id [note: 'MongoDB keys: {"course_id":1}; options: {"background":true}']
+    baseline_source [note: 'MongoDB keys: {"baseline_source":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, course_id) [unique, note: 'MongoDB keys: {"user_id":1,"course_id":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: UserCourseProgress. Schema: UserCourseProgressSchema. Source: apps/progress-service/src/schemas/user-course-progress.schema.ts. Options: {"collection":"user_course_progress","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/progress-service/src/schemas/user-lesson-record.schema.ts :: UserLessonRecordSchema
 Table user_lesson_records {
-  _id objectId [pk, note: 'BSON ObjectId']
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
   user_id varchar [not null]
   course_id varchar [not null]
   lesson_id varchar [not null]
   is_completed boolean [default: false]
-  score int [default: 0]
-  time_spent_seconds int [default: 0]
+  score double [default: 0]
+  time_spent_seconds double [default: 0]
   completed_at timestamp
-  isDeleted boolean [default: false]
-  deletedAt timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (user_id, lesson_id) [unique]
-    (user_id, course_id)
-    user_id
-    lesson_id
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    course_id [note: 'MongoDB keys: {"course_id":1}; options: {"background":true}']
+    lesson_id [note: 'MongoDB keys: {"lesson_id":1}; options: {"background":true}']
+    (user_id, lesson_id) [unique, note: 'MongoDB keys: {"user_id":1,"lesson_id":1}; options: {"unique":true,"background":true}']
   }
+
+  Note: 'Model: UserLessonRecord. Schema: UserLessonRecordSchema. Source: apps/progress-service/src/schemas/user-lesson-record.schema.ts. Options: {"collection":"user_lesson_records","timestamps":{"createdAt":false,"updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// COURSE TEST SESSIONS (NEW)
-// Quản lý phiên làm bài thi kiểm tra trong khóa học (Challenge, Post-mini, Final Test)
-// ============================================================
-
-Table course_test_sessions {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ID người làm bài']
-  course_id varchar [not null, note: 'ID khóa học']
-  module_id varchar [default: '', note: 'ID module (nếu là Challenge/Post-mini)']
-  test_type varchar [not null, default: 'challenge', note: 'challenge, post_mini, final']
-  started_at timestamp [default: `now()`]
-  expires_at timestamp [not null, note: 'Thời hạn hoàn thành bài thi']
-  duration_minutes int [default: 15, note: 'Thời lượng làm bài']
-  passing_score int [default: 80, note: 'Điểm sàn qua bài']
-  order_index int [default: 1]
-  status course_session_status [not null, default: 'IN_PROGRESS']
-  interim_answers json [note: 'Array of { question_index, question_id, selected_index, selected_option, updated_at }']
-  raw_questions json [note: 'Snapshot danh sách câu hỏi đề thi']
-  submitted_at timestamp
-  score int [note: 'Điểm thi đạt được']
-  is_passed boolean [note: 'Đã vượt qua bài thi chưa']
-  assessment_snapshot json [note: 'Ảnh chụp kết quả đánh giá phân tích']
-  result json [note: 'Chi tiết phân tích câu đúng/sai và điểm kỹ năng']
-  finalizing_at timestamp [note: 'Thời điểm bắt đầu hoàn tất tính điểm']
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-
-  Indexes {
-    (user_id, course_id, module_id, test_type, status)
-    (expires_at, status)
-    (user_id, course_id, status, submitted_at)
-    user_id
-    course_id
-  }
-}
-
-// ============================================================
-// COURSE MEASUREMENT PROFILES (NEW)
-// Hồ sơ khung đo lường & chuẩn hóa đánh giá chất lượng khóa học
-// ============================================================
-
-Table course_measurement_profiles {
-  _id objectId [pk, note: 'BSON ObjectId']
-  name varchar [not null, note: 'Tên cấu hình đo lường']
-  version varchar [not null, note: 'Phiên bản (vd: v1.0.0, 2026.Q1)']
-  comparison_group varchar [not null, note: 'Nhóm đối chuẩn so sánh']
-  blueprint json [not null, note: 'Ma trận kỹ năng và tỷ trọng phân bổ']
-  validation json [not null, note: 'Tiêu chuẩn kiểm định độ tin cậy']
-  curves json [not null, note: 'Đường cong phân phối điểm chuẩn hóa (Percentile curves)']
-  approved_by varchar [not null, note: 'Người phê duyệt hồ sơ đo lường']
-  approved_at timestamp [not null]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    (name, version) [unique]
-  }
-}
-
-// ============================================================
-// SKILL SUBMISSIONS
-// Bài nộp kỹ năng Speaking, Writing, Listening, Reading
-// ============================================================
-
-Table user_skill_submissions {
-  _id objectId [pk, note: 'BSON ObjectId']
+// Source: apps/progress-service/src/schemas/user-module-progress.schema.ts :: UserModuleProgressSchema
+Table user_module_progress {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
   user_id varchar [not null]
-  user_name varchar [default: 'Học viên']
-  user_email varchar
+  course_id varchar [not null]
+  module_id varchar [not null]
+  order_index double [not null, default: 1]
+  status varchar [not null, default: 'LOCKED', note: 'Enum: ["SKIPPED_BY_CHALLENGE","COMPLETED","IN_PROGRESS","LOCKED"]']
+  is_locked_by_reminder boolean [default: false]
+  challenge_attempt_id varchar
+  challenge_score double [default: 0]
+  challenge_taken boolean [default: false]
+  is_passed_by_challenge boolean [default: false]
+  post_mini_attempt_id varchar
+  post_mini_score double [default: 0]
+  progression_comparison json [note: 'Document nhúng, không phải collection riêng; Cấu trúc nhúng: {"previous_stage":{"type":"String"},"previous_score":{"type":"Number","default":0},"current_score":{"type":"Number","required":true,"default":0},"score_diff":{"type":"Number","required":true,"default":0},"percentage_improvement":{"type":"Number","default":0},"comparison_note":{"type":"String"}}']
+  attempts json [note: 'MongoDB Array<EmbeddedDocument>; Default MongoDB: []; Cấu trúc nhúng: {"attempt_id":{"type":"String","required":true},"test_type":{"type":"String","required":true},"score":{"type":"Number","required":true,"default":0},"correct_count":{"type":"Number","default":0},"total_questions":{"type":"Number","default":0},"is_passed":{"type":"Boolean","required":true,"default":false},"submitted_at":{"type":"Date","default":{"function":"() => new Date()"}},"answers":{"type":"Array","items":"Mixed","default":[]},"graded_questions":{"type":"Array","items":"Mixed","default":[]},"skill_scores":{"type":"Mixed"},"grading_version":{"type":"String"}}']
+  completed_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
-  // Context
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    course_id [note: 'MongoDB keys: {"course_id":1}; options: {"background":true}']
+    module_id [note: 'MongoDB keys: {"module_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, module_id) [unique, note: 'MongoDB keys: {"user_id":1,"module_id":1}; options: {"unique":true,"background":true}']
+    (user_id, course_id, order_index) [note: 'MongoDB keys: {"user_id":1,"course_id":1,"order_index":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: UserModuleProgress. Schema: UserModuleProgressSchema. Source: apps/progress-service/src/schemas/user-module-progress.schema.ts. Options: {"collection":"user_module_progress","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/progress-service/src/schemas/user-skill-submission.schema.ts :: UserSkillSubmissionSchema
+Table user_skill_submissions {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  review_revision double [default: 0]
+  teacher_grading json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  session_id varchar
+  task_snapshot json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  ai_evaluation json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  grading_version varchar
+  evaluation_id varchar
+  grading_model varchar
+  grading_error varchar
+  grading_started_at timestamp
+  review_history json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  user_id varchar [not null]
+  user_name varchar
+  user_email varchar
   course_id varchar [not null]
   module_id varchar
-  test_type varchar [not null, default: 'POST_MINI', note: 'POST_MINI, BASELINE, FINAL']
-  skill varchar [not null, note: 'SPEAKING, WRITING, LISTENING, READING']
-
-  // Content
-  audio_url varchar [note: 'File audio cho Speaking']
-  essay_text text [note: 'Bài viết cho Writing']
-  whisper_transcript text [note: 'Bản ghi STT từ Whisper']
-
-  // AI Evaluation
-  ai_score int [default: 0]
-  ai_feedback json [note: '{ pronunciation_score, fluency_score, grammar_score, vocabulary_score, detailed_comment, improvement_tips }']
-
-  // Teacher Review
-  teacher_score int
-  teacher_feedback text
+  test_type varchar [not null, default: 'POST_MINI']
+  skill varchar [not null, note: 'Enum: ["READING","LISTENING","WRITING","SPEAKING"]']
+  audio_url varchar
+  essay_text varchar
+  whisper_transcript varchar
+  ai_score double [default: null]
+  ai_feedback json [note: 'Document nhúng, không phải collection riêng; Cấu trúc nhúng: {"pronunciation_score":{"type":"Number","default":null},"fluency_score":{"type":"Number","default":null},"grammar_score":{"type":"Number","default":0},"vocabulary_score":{"type":"Number","default":0},"detailed_comment":{"type":"String"},"improvement_tips":{"type":"Array","items":"String","default":[]}}']
+  teacher_score double
+  teacher_feedback varchar
   teacher_id varchar
   teacher_name varchar
   is_teacher_reviewed boolean [default: false]
-
-  // Final
-  final_score int [not null, default: 0]
-  status varchar [default: 'AI_GRADED', note: 'AI_GRADED, TEACHER_REVIEWED']
-
+  final_score double [default: null]
+  status varchar [not null, default: 'PENDING', note: 'Enum: ["TEACHER_REVIEWED","GRADING_FAILED","PROCESSING","PENDING","AI_GRADED"]']
   submitted_at timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    user_id
-    course_id
-    skill
-    is_teacher_reviewed
-    (user_id, course_id, skill)
+    session_id [note: 'MongoDB keys: {"session_id":1}; options: {"background":true}']
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    course_id [note: 'MongoDB keys: {"course_id":1}; options: {"background":true}']
+    module_id [note: 'MongoDB keys: {"module_id":1}; options: {"background":true}']
+    skill [note: 'MongoDB keys: {"skill":1}; options: {"background":true}']
+    is_teacher_reviewed [note: 'MongoDB keys: {"is_teacher_reviewed":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, course_id, skill) [note: 'MongoDB keys: {"user_id":1,"course_id":1,"skill":1}; options: {"background":true}']
+    (course_id, is_teacher_reviewed) [note: 'MongoDB keys: {"course_id":1,"is_teacher_reviewed":1}; options: {"background":true}']
+    (user_id, session_id, skill) [note: 'MongoDB keys: {"user_id":1,"session_id":1,"skill":1}; options: {"unique":true,"partialFilterExpression":{"session_id":{"$type":"string"}},"background":true}']
   }
+
+  Note: 'Model: UserSkillSubmission. Schema: UserSkillSubmissionSchema. Source: apps/progress-service/src/schemas/user-skill-submission.schema.ts. Options: {"collection":"user_skill_submissions","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// INTERNAL REFERENCES
-// ============================================================
-
-Ref: user_course_progress.user_id < user_module_progress.user_id
-Ref: user_course_progress.user_id < user_lesson_records.user_id
-Ref: user_course_progress.user_id < user_skill_submissions.user_id
-Ref: user_course_progress.user_id < course_test_sessions.user_id
-
-// ============================================================
-// CROSS-SERVICE REFERENCES (Documentation)
-// ============================================================
-
-// -> User Service:
-//    user_course_progress.user_id -> user_profiles.user_id
-//
-// -> Course Service:
-//    user_course_progress.course_id -> courses._id
-//    user_module_progress.module_id -> course_modules._id
-//    user_lesson_records.lesson_id -> course_lessons._id
-//
-// -> Practice Service:
-//    user_skill_submissions.audio_url -> media_files._id
-//
-// -> AI Service:
-//    - AI chấm Speaking (Whisper STT + pronunciation scoring)
-//    - AI chấm Writing (grammar, vocabulary, coherence analysis)
+// Logical references inside this service only. MongoDB does not enforce these as FKs.
+// Liên kết logic bằng ID do nghiệp vụ xử lý
+Ref progress_service_ref_1: user_lesson_records.(user_id, course_id) > user_course_progress.(user_id, course_id)
+// Liên kết logic bằng ID do nghiệp vụ xử lý
+Ref progress_service_ref_2: user_module_progress.(user_id, course_id) > user_course_progress.(user_id, course_id)
+// Liên kết logic bằng ID do nghiệp vụ xử lý
+Ref progress_service_ref_3: course_test_sessions.(user_id, course_id) > user_course_progress.(user_id, course_id)
+// Liên kết logic bằng ID do nghiệp vụ xử lý
+Ref progress_service_ref_4: user_skill_submissions.session_id > course_test_sessions._id

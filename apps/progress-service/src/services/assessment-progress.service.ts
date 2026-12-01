@@ -1,10 +1,11 @@
+import { publicCourseSkillProfile } from './course-assessment.util';
 import { resolveCourseQuestionSkill } from '@libs/common/src/utils/course-question-skill.util';
 import { CourseMeasurementService } from './course-measurement.service';
 import { CourseAssessmentService } from './course-assessment.service';
 import { courseAssessmentSnapshot } from './course-assessment.util';
 // Service quản lý kết quả bài thi thử thách, kiểm tra chương, thi tốt nghiệp và phân tích câu sai.
 
-import { Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -59,6 +60,12 @@ export class AssessmentProgressService {
     if (!/^[a-f\d]{24}$/i.test(sessionId)) throw new NotFoundException('Không tìm thấy phiên kiểm tra khóa học.');
     const session = await this.sessionModel.findOne({ _id: sessionId, course_id: courseId });
     if (!session) throw new NotFoundException('Không tìm thấy phiên kiểm tra khóa học.');
+
+    if (['IN_PROGRESS', 'AWAITING_GRADING', 'FINALIZING'].includes(session.status))
+      throw new BadRequestException('Bài chưa có đủ điểm. Hãy chấm Speaking/Writing trong hàng đợi Cần xử lý trước khi phúc khảo kết quả tổng.');
+
+    if (dto.score !== undefined || dto.question_reviews?.length)
+      await this.assessmentService.assertSessionReviewOwner(String(session._id), teacherId);
 
     session.teacher_id = teacherId;
     session.teacher_name = teacherName;
@@ -1268,7 +1275,7 @@ export class AssessmentProgressService {
     return {
       session_id: existing._id,
       skill_submissions: await this.assessmentService.savedSkills(userId, String(existing._id)),
-      skill_profiles: { speaking: { task_prompt: existing.assessment_snapshot?.speaking?.task_prompt, exercise_type: existing.assessment_snapshot?.speaking?.exercise_type }, writing: { task_prompt: existing.assessment_snapshot?.writing?.task_prompt, exercise_type: existing.assessment_snapshot?.writing?.exercise_type } },
+      skill_profiles: { speaking: publicCourseSkillProfile(existing.assessment_snapshot?.speaking), writing: publicCourseSkillProfile(existing.assessment_snapshot?.writing) },
       questions: (existing.assessment_snapshot?.questions || []).map(({ correct_answer, explanation, ...question }) => question),
       started_at: existing.started_at,
       expires_at: existing.expires_at,
@@ -1385,6 +1392,50 @@ export class AssessmentProgressService {
       } catch (error) {
         this.logger.warn(`Không thể đồng bộ câu sai phiên ${String(row._id)}; sẽ thử lại.`);
       }
+    }
+  }
+
+  async finalizeReadySession(sessionId: string) {
+    const session = await this.sessionModel.findOne({ _id: sessionId,
+      $or: [{ status: 'AWAITING_GRADING' }, { status: 'FINALIZING', finalizing_at: { $lt: new Date(Date.now() - 180000) } }],
+    });
+    if (!session) return;
+    const dto = {
+      session_id: String(session._id), score: 0, correct_count: 0,
+      total_questions: session.raw_questions?.length || 0,
+      answers: session.interim_answers || [], passing_score: session.passing_score, order_index: session.order_index,
+    };
+    // The existing finalizer recomputes authoritative scores and atomically claims the session.
+    if (session.test_type === 'challenge' && session.module_id)
+      return this.submitModuleChallenge(session.user_id, session.course_id, session.module_id, dto);
+    if (session.test_type === 'post-mini' && session.module_id)
+      return this.submitModulePostMini(session.user_id, session.course_id, session.module_id, dto);
+    if (session.test_type === 'final-test')
+      return this.submitCourseFinalTest(session.user_id, session.course_id, dto);
+  }
+
+  async notifyReadyResults() {
+    const rows = await this.sessionModel.find({ status: 'SUBMITTED', result_notification_pending: true })
+      .select('_id user_id course_id score').sort({ submitted_at: 1 }).limit(50).lean();
+    for (const row of rows) {
+      const key = `course-result:${row._id}`;
+      await this.outboxService.createEvent('notification_queue', 'COURSE_TEST_GRADED', {
+        event: 'COURSE_TEST_GRADED', event_id: key, idempotency_key: key,
+        user_id: row.user_id, course_id: row.course_id, score: row.score,
+      });
+      await this.sessionModel.updateOne({ _id: row._id }, { $set: { result_notification_pending: false } });
+    }
+  }
+
+  async finalizeWaitingSessions() {
+    const rows = await this.sessionModel.find({ $or: [
+      { status: 'AWAITING_GRADING' },
+      { status: 'FINALIZING', finalizing_at: { $lt: new Date(Date.now() - 180000) } },
+    ] }).sort({ last_finalize_check_at: 1, submitted_at: 1 }).limit(50).select('_id').lean();
+    for (const row of rows) {
+      await this.sessionModel.updateOne({ _id: row._id }, { $set: { last_finalize_check_at: new Date() } });
+      try { await this.finalizeReadySession(String(row._id)); }
+      catch (error) { this.logger.warn(`Finalizing course session will retry: ${String(row._id)}`); }
     }
   }
 
