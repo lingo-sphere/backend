@@ -88,13 +88,15 @@ export class FlashcardService {
       (!userId || String(deck.creator_id) !== userId)
     ) {
       const retained =
-        deck.creator_type === 'COMMUNITY_ORPHAN' &&
-        userId &&
-        (await this.enrollmentModel.exists({
-          user_id: userId,
-          deck_id: id,
-          status: 'ACTIVE',
-        }));
+        !deck.isDeleted &&
+        Boolean(userId) &&
+        Boolean(
+          await this.enrollmentModel.exists({
+            user_id: userId,
+            deck_id: id,
+            status: 'ACTIVE',
+          }),
+        );
       if (!retained)
         throw new NotFoundException('Không tìm thấy bộ thẻ bạn được phép xem');
     }
@@ -535,13 +537,7 @@ export class FlashcardService {
     const enrolledDeckIdSet = new Set<string>();
 
     const enrolledList = enrollments
-      .filter(
-        (e: any) =>
-          e.deck_id &&
-          (e.deck_id.visibility === 'PUBLIC' ||
-            String(e.deck_id.creator_id) === userId ||
-            e.deck_id.creator_type === 'COMMUNITY_ORPHAN'),
-      )
+      .filter((e: any) => Boolean(e.deck_id && e.deck_id.isDeleted !== true))
       .map((e: any) => {
         const deckDoc = e.deck_id;
         const deckObj =
