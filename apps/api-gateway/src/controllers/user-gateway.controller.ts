@@ -257,6 +257,31 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'POST', `/users/behavior/track/${user.user_id}`, body, headers);
   }
 
+  @Public()
+  @ResponseMessage('Lấy thống kê đánh giá câu hỏi thường gặp thành công')
+  @Get('support/faqs/votes')
+  async getSupportFaqVotes(@User() user: IUser | undefined, @Headers() headers: IncomingHttpHeaders) {
+    const query = user?.user_id ? `?userId=${encodeURIComponent(user.user_id)}` : '';
+    return this.apiGatewayService.forwardRequest('user', 'GET', `/users/support/faqs/votes${query}`, undefined, headers);
+  }
+
+  @ResponseMessage('Cập nhật đánh giá câu hỏi thường gặp thành công')
+  @Post('support/faqs/:faqId/vote')
+  async voteSupportFaq(
+    @Param('faqId') faqId: string,
+    @User() user: IUser,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest(
+      'user',
+      'POST',
+      `/users/support/faqs/${encodeURIComponent(faqId)}/vote/${encodeURIComponent(user.user_id)}`,
+      body,
+      headers,
+    );
+  }
+
   @Roles(UserRole.ADMIN)
   @ResponseMessage('Cập nhật trạng thái tài khoản người dùng thành công')
   @Patch('admin/:userId/status')

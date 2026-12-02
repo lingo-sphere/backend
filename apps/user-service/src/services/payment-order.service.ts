@@ -258,6 +258,7 @@ export class PaymentOrderService {
       order_type: order.order_type,
       course_ids: order.course_ids,
       paid_at: order.paid_at,
+      expires_at: order.expires_at,
     };
   }
 

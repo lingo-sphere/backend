@@ -14,6 +14,7 @@ import { SubscriptionPlanService } from '@apps/user-service/src/services/subscri
 import { PaymentOrderService } from '@apps/user-service/src/services/payment-order.service';
 import { UserVoucherService } from '@apps/user-service/src/services/user-voucher.service';
 import { UserNoteService } from '@apps/user-service/src/services/user-note.service';
+import { SupportFaqVoteService } from '@apps/user-service/src/services/support-faq-vote.service';
 import { configOptions } from '@libs/config/configuration';
 import { USER_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -36,6 +37,7 @@ import { UserNote, UserNoteSchema } from '@apps/user-service/src/schemas/user-no
 import { ScheduleModule } from '@nestjs/schedule';
 import { PaymentOrder, PaymentOrderSchema } from '@apps/user-service/src/schemas/payment-order.schema';
 import { UserVoucher, UserVoucherSchema } from '@apps/user-service/src/schemas/user-voucher.schema';
+import { SupportFaqVote, SupportFaqVoteSchema } from '@apps/user-service/src/schemas/support-faq-vote.schema';
 
 @Module({
   imports: [
@@ -73,6 +75,7 @@ import { UserVoucher, UserVoucherSchema } from '@apps/user-service/src/schemas/u
       { name: UserNote.name, schema: UserNoteSchema },
       { name: PaymentOrder.name, schema: PaymentOrderSchema },
       { name: UserVoucher.name, schema: UserVoucherSchema },
+      { name: SupportFaqVote.name, schema: SupportFaqVoteSchema },
     ]),
     RedisModule,
     RabbitMQModule,
@@ -89,6 +92,7 @@ import { UserVoucher, UserVoucherSchema } from '@apps/user-service/src/schemas/u
     UserVoucherService,
     UserSubscriptionService,
     UserNoteService,
+    SupportFaqVoteService,
     UserServiceService,
     {
       provide: APP_GUARD,
@@ -109,6 +113,7 @@ import { UserVoucher, UserVoucherSchema } from '@apps/user-service/src/schemas/u
     UserVoucherService,
     UserSubscriptionService,
     UserNoteService,
+    SupportFaqVoteService,
     UserServiceService,
   ],
 })
