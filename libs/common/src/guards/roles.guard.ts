@@ -34,6 +34,7 @@ const PERMITTED_PREFIXES = [
   '/users/subscriptions',
   '/users/achievements',
   '/users/behavior',
+  '/users/support',
   '/community/eligibility',
   '/community/room',
   '/community/messages',

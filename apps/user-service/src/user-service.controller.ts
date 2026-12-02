@@ -13,6 +13,7 @@ import { CancelSubscriptionDto, SubscribePlanDto } from '@apps/user-service/src/
 import { CreatePaymentOrderDto, SePayWebhookDto } from '@apps/user-service/src/dto/payment-order.dto';
 import { SetDailyGoalDto } from '@apps/user-service/src/dto/user-daily-goal.dto';
 import { CreateUserNoteDto, UpdateUserNoteDto } from '@apps/user-service/src/dto/user-note.dto';
+import { VoteSupportFaqDto } from '@apps/user-service/src/dto/support-faq-vote.dto';
 
 @Controller('users')
 export class UserServiceController {
@@ -222,6 +223,20 @@ export class UserServiceController {
   @Delete('notes/:userId/:noteId')
   async deleteUserNote(@Param('userId') userId: string, @Param('noteId') noteId: string) {
     return this.userServiceService.deleteUserNote(userId, noteId);
+  }
+
+  @Get('support/faqs/votes')
+  async getSupportFaqVotes(@Query('userId') userId?: string) {
+    return this.userServiceService.getSupportFaqVotes(userId);
+  }
+
+  @Post('support/faqs/:faqId/vote/:userId')
+  async voteSupportFaq(
+    @Param('faqId') faqId: string,
+    @Param('userId') userId: string,
+    @Body() dto: VoteSupportFaqDto,
+  ) {
+    return this.userServiceService.voteSupportFaq(userId, faqId, dto);
   }
 
   @Post('behavior/track/:userId')

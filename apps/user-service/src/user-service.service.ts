@@ -13,6 +13,7 @@ import { CancelSubscriptionDto, SubscribePlanDto } from '@apps/user-service/src/
 import { CreatePaymentOrderDto, SePayWebhookDto } from '@apps/user-service/src/dto/payment-order.dto';
 import { SetDailyGoalDto } from '@apps/user-service/src/dto/user-daily-goal.dto';
 import { CreateUserNoteDto, UpdateUserNoteDto } from '@apps/user-service/src/dto/user-note.dto';
+import { VoteSupportFaqDto } from '@apps/user-service/src/dto/support-faq-vote.dto';
 
 import { UserProfileService } from '@apps/user-service/src/services/user-profile.service';
 import { UserGamificationService } from '@apps/user-service/src/services/user-gamification.service';
@@ -20,6 +21,7 @@ import { UserAchievementService } from '@apps/user-service/src/services/user-ach
 import { UserSubscriptionService } from '@apps/user-service/src/services/user-subscription.service';
 import { UserNoteService } from '@apps/user-service/src/services/user-note.service';
 import { UserVoucherService } from '@apps/user-service/src/services/user-voucher.service';
+import { SupportFaqVoteService } from '@apps/user-service/src/services/support-faq-vote.service';
 
 interface UserProfileQueueData {
   event_id?: string;
@@ -60,6 +62,7 @@ export class UserServiceService implements OnModuleInit {
     private readonly subscriptionService: UserSubscriptionService,
     private readonly noteService: UserNoteService,
     private readonly voucherService: UserVoucherService,
+    private readonly supportFaqVoteService: SupportFaqVoteService,
     private readonly rabbitMQService: RabbitMQService,
     private readonly outboxService: OutboxService,
     private readonly idempotencyService: IdempotencyService,
@@ -400,6 +403,14 @@ export class UserServiceService implements OnModuleInit {
 
   validateVoucher(userId: string, voucherCode: string, orderType: 'COURSE' | 'SUBSCRIPTION', originalAmount: number) {
     return this.voucherService.validateAndApplyVoucher(userId, voucherCode, orderType, originalAmount);
+  }
+
+  getSupportFaqVotes(userId?: string) {
+    return this.supportFaqVoteService.getFaqVoteSummaries(userId);
+  }
+
+  voteSupportFaq(userId: string, faqId: string, dto: VoteSupportFaqDto) {
+    return this.supportFaqVoteService.toggleFaqVote(userId, faqId, dto.vote_type);
   }
 
   async resetUserData(userId: string) {
