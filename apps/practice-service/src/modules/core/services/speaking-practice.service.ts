@@ -27,18 +27,37 @@ import { SrsService } from '../../srs/services/srs.service';
 @Injectable()
 export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
   private gradingTimer?: ReturnType<typeof setInterval>;
-  private gradingWorkerBusy = false;
+  private gradingWorkers = 0;
+  private stopping = false;
+  private readonly activeJobIds = new Set<string>();
+  private readonly maxGradingWorkers = 6;
   onModuleInit() { this.gradingTimer = setInterval(() => { void this.processQueuedSpeaking().catch(() => this.logger.warn('Speaking queue temporarily unavailable')); }, 2000); this.gradingTimer.unref(); }
-  onModuleDestroy() { if (this.gradingTimer) clearInterval(this.gradingTimer); }
+  onModuleDestroy() { this.stopping = true; if (this.gradingTimer) clearInterval(this.gradingTimer); }
 
   async processQueuedSpeaking() {
-    if (this.gradingWorkerBusy) return;
-    this.gradingWorkerBusy = true;
-    try {
-      const job = await this.gradingRequests.findOne({ 'input.async_grading': true, $or: [{ status: 'PENDING' }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 900000) } }] }).sort({ createdAt: 1 });
-      if (job) await this.submitSpeakingAttempt(job.user_id, { ...job.input, async_grading: false } as SubmitSpeakingAttemptDto);
-    } catch { this.logger.warn('Speaking job did not complete; recording retained for retry'); }
-    finally { this.gradingWorkerBusy = false; }
+    while (!this.stopping && this.gradingWorkers < this.maxGradingWorkers) {
+      let job: any = null;
+      try {
+        job = await this.gradingRequests.findOne({
+          _id: { $nin: Array.from(this.activeJobIds) },
+          'input.async_grading': true,
+          $or: [{ status: 'PENDING' }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 180000) } }],
+        }).sort({ createdAt: 1 }).lean();
+      } catch {
+        return;
+      }
+      if (this.stopping || !job) return;
+      const jobId = String(job._id);
+      this.activeJobIds.add(jobId);
+      this.gradingWorkers++;
+      void this.submitSpeakingAttempt(job.user_id, { ...job.input, async_grading: false } as SubmitSpeakingAttemptDto)
+        .catch(() => { this.logger.warn('Speaking job did not complete; recording retained for retry'); })
+        .finally(() => {
+          this.activeJobIds.delete(jobId);
+          this.gradingWorkers--;
+          void this.processQueuedSpeaking();
+        });
+    }
   }
 
   async speakingGradingStatus(userId: string, requestId: string) {
@@ -141,7 +160,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     if (difficultyLevel) filter.difficulty_level = difficultyLevel;
     const rows = await this.speakingModel.find(filter).sort({ created_at: -1 }).lean();
 
-    const uniqueIds: string[] = Array.from(new Set(rows.flatMap(row => row.target_phonetics_knowledge_ids || []).filter(Boolean))).map((id) => String(id));
+    const uniqueIds = [...new Set<string>(rows.flatMap(row => row.target_phonetics_knowledge_ids || []).filter(Boolean).map(String))];
     const labelMap = new Map<string, string>();
     if (uniqueIds.length > 0) {
       const validObjectIds = uniqueIds.filter(id => /^[a-f\d]{24}$/i.test(id)).map(id => new Types.ObjectId(id));
@@ -317,29 +336,29 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     }
     const savedAttempt = await this.speakingAttemptModel.findOne(filter);
     if (savedAttempt) {
-      await this.gradingRequests.updateOne(filter, { $set: { status: 'COMPLETED', attempt_id: String(savedAttempt._id) }, $unset: { input: 1, error: 1 } });
+      await this.gradingRequests.updateOne({ ...filter, status: { $ne: 'COMPLETED' } }, { $set: { status: 'COMPLETED', notification_pending: true, attempt_id: String(savedAttempt._id) }, $unset: { input: 1, error: 1 } });
       return { attempt: savedAttempt, analysis: await this.speakingAnalysisModel.findById(savedAttempt.analysis_id) };
     }
     if (request?.content_hash && request.content_hash !== contentHash) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
     if (dto.async_grading) {
-      await this.gradingRequests.updateOne({ ...filter, status: 'FAILED' }, { $set: { status: 'PENDING', 'input.async_grading': true }, $unset: { error: 1, error_code: 1 } });
+      void this.processQueuedSpeaking();
       return this.speakingGradingStatus(userId, requestId);
     }
     const token = uuidv4();
-    const locked = await this.gradingRequests.findOneAndUpdate({ ...filter, $or: [{ status: { $in: ['PENDING', 'FAILED'] } }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 900000) } }] }, { $set: { status: 'PROCESSING', started_at: new Date(), processing_token: token } }, { new: true });
+    const locked = await this.gradingRequests.findOneAndUpdate({ ...filter, $or: [{ status: { $in: ['PENDING', 'FAILED'] }, 'support_review.status': { $nin: ['REQUESTED', 'CLAIMED'] } }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 180000) } }] }, { $set: { status: 'PROCESSING', started_at: new Date(), processing_token: token } }, { new: true });
     if (!locked) throw new ConflictException('Bài đang được chấm. Vui lòng thử lại sau.');
     const heartbeat = setInterval(() => { void this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { started_at: new Date() } }).catch(() => {}); }, 30000);
     try {
       const result = await this.gradeSpeakingAttempt(userId, locked.input as SubmitSpeakingAttemptDto, undefined, locked.exercise_snapshot, async () => {
         if (!await this.gradingRequests.exists({ ...filter, processing_token: token, status: 'PROCESSING' })) throw new ConflictException('Lượt chấm đã được thay thế');
       });
-      await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', attempt_id: String(result.attempt._id) }, $unset: { input: 1, error: 1, error_code: 1 } });
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', notification_pending: true, attempt_id: String(result.attempt._id) }, $unset: { input: 1, error: 1, error_code: 1 } });
       return result;
     } catch (error) {
       const response = error instanceof ForbiddenException ? error.getResponse() as Record<string, any> : null;
       const code = response?.error_code;
       const publicMessage = code === 'AI_QUOTA_EXCEEDED' ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : code === 'AI_ACCESS_DENIED' ? SPEAKING_ACCESS_DENIED_MESSAGE : SPEAKING_UNAVAILABLE_MESSAGE;
-      await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { status: 'FAILED', error: publicMessage, error_code: code || 'SPEAKING_GRADING_UNAVAILABLE' } });
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { status: 'FAILED', notification_pending: true, error: publicMessage, error_code: code || 'SPEAKING_GRADING_UNAVAILABLE' } });
       throw error;
     } finally { clearInterval(heartbeat); }
   }
@@ -456,7 +475,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
               words_per_minute: exercise.exercise_type === 'SHORT_DIALOGUE' ? undefined : calculatedWpm,
             },
           },
-          timeout: 600000,
+          timeout: 155000, deadlineAt: Date.now() + 150000,
           throwOnHttpError: true,
         },
       );

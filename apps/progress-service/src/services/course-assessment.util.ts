@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { resolveCourseQuestionSkill } from '@libs/common/src/utils/course-question-skill.util';
 import { speakingProfile } from '@libs/common/src/utils/speaking-grading.util';
 import {
-  writingProfile,
+  validateWritingTask,
   WritingTask,
 } from '@libs/common/src/utils/writing-grading.util';
 
@@ -46,6 +46,9 @@ export function courseAssessmentSnapshot(
     grading_standard: 'PRACTICAL',
     cefr_level: 'B1',
     ...config.speaking,
+    course_grading_policy: 'course-evidence-v1',
+    task_policy_version: 'speaking-task-gate-v1',
+    prompt_file_url: source[`${prefix}speaking_file_url`] || source[`${prefix}speaking_prompt_file_url`] || config.speaking?.prompt_file_url,
     task_prompt: source[`${prefix}speaking_prompt`] || '',
   };
   const writing = {
@@ -53,6 +56,9 @@ export function courseAssessmentSnapshot(
     grading_standard: 'PRACTICAL',
     writing_level: 'B1',
     ...config.writing,
+    course_grading_policy: 'course-evidence-v1',
+    grading_version: 'writing-v4',
+    prompt_file_url: source[`${prefix}writing_file_url`] || source[`${prefix}writing_prompt_file_url`] || config.writing?.prompt_file_url,
     task_prompt: source[`${prefix}writing_prompt`] || '',
   };
   const four =
@@ -83,7 +89,7 @@ export function courseAssessmentSnapshot(
         'Bài kiểm tra 4 kỹ năng thiếu đề Nói hoặc Viết. Vui lòng liên hệ giáo viên.',
       );
     speakingProfile(speaking.exercise_type, speaking.grading_standard);
-    writingProfile(writing as WritingTask);
+    validateWritingTask({ ...writing, student_submission: 'Validate task configuration.' } as WritingTask);
     for (const skill of ['LISTENING', 'READING'])
       if (!questions.some((q: any) => q.skill_type === skill))
         throw new BadRequestException(
@@ -133,6 +139,13 @@ export function courseAssessmentSnapshot(
     duration_minutes: duration,
     order_index: final ? 0 : Number(source.order_index || 1),
   };
+}
+
+/** Only learner-visible task context; reference answers and marking rubrics stay server-side. */
+export function publicCourseSkillProfile(task: Record<string, any> = {}) {
+  return Object.fromEntries(['task_prompt', 'exercise_type', 'grading_standard', 'instruction', 'source_text',
+    'reference_text', 'task_requirements', 'keywords', 'min_words', 'max_words', 'prompt_file_url',
+  ].filter(key => task[key] !== undefined).map(key => [key, task[key]]));
 }
 
 export function aggregateCourseScores(

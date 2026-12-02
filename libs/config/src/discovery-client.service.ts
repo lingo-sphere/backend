@@ -1,3 +1,4 @@
+import { budgetSignal } from '@libs/common/src/utils/request-budget.util';
 // Cấu hình cổng dịch vụ và môi trường cho các microservices với tính năng gọi liên dịch vụ tổng quát.
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -16,6 +17,8 @@ export interface CallServiceOptions {
   body?: unknown;
   headers?: Record<string, string>;
   timeout?: number;
+  deadlineAt?: number;
+  signal?: AbortSignal;
   user?: { user_id?: string; email?: string; role?: string };
 }
 
@@ -134,7 +137,7 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
     }
   }
 
-  async resolveService(targetServiceName: string): Promise<DiscoveredInstance | null> {
+  async resolveService(targetServiceName: string, signal?: AbortSignal): Promise<DiscoveredInstance | null> {
     const namesToTry = targetServiceName.endsWith('-service')
       ? [targetServiceName, targetServiceName.replace(/-service$/, '')]
       : [`${targetServiceName}-service`, targetServiceName];
@@ -147,7 +150,7 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
       }
 
       try {
-        const response = await fetch(`${this.discoveryUrl}/services/${name}`);
+        const response = await fetch(`${this.discoveryUrl}/services/${name}`, { signal });
         if (response.ok) {
           const instances: DiscoveredInstance[] = await response.json();
           if (Array.isArray(instances) && instances.length > 0) {
@@ -198,12 +201,14 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
       }
     }
 
+    const requestBudget = budgetSignal(timeout, options?.signal);
+    try {
     const path = endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`;
 
     let host: string | null = null;
     let port: number | null = null;
 
-    const discovered = await this.resolveService(targetServiceName);
+    const discovered = await this.resolveService(targetServiceName, requestBudget.signal);
     if (discovered !== null) {
       host = discovered.host === '0.0.0.0' ? '127.0.0.1' : discovered.host;
       port = discovered.port;
@@ -230,6 +235,7 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
     const url = `http://${host}:${port}${path}`;
     const internalSecret = this.configService.getOrThrow<string>('INTERNAL_GATEWAY_SECRET');
     const requestHeaders: Record<string, string> = {
+      'x-ai-deadline-at': String(Math.min(requestBudget.deadlineAt, options?.deadlineAt ?? Infinity)),
       'x-internal-secret': internalSecret,
       authorization: `Bearer internal_${internalSecret}`,
     };
@@ -253,13 +259,11 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
     }
 
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), timeout);
 
       const fetchOptions: RequestInit = {
         method,
         headers: requestHeaders,
-        signal: controller.signal,
+        signal: requestBudget.signal,
       };
 
       if (options && options.body !== undefined && method !== 'GET') {
@@ -271,7 +275,6 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
       }
 
       const response = await fetch(url, fetchOptions);
-      clearTimeout(timer);
 
       if (!response.ok) {
         this.logger.warn(`Inter-service call to [${url}] returned status ${response.status}`);
@@ -290,5 +293,6 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
       this.logger.warn(`Inter-service call to [${url}] failed: ${msg}`);
       return null;
     }
+    } finally { requestBudget.dispose(); }
   }
 }

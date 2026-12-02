@@ -1,504 +1,652 @@
-// LINGOSPHERE - VOCABULARY SERVICE
-// ARCHITECTURE:
-//   - Vocabulary = Content + Card Progress (KHÔNG có SRS)
-//   - Vocabulary = Linguistic Content + Audio Metadata
-//   - Speaking/Pronunciation Practice chuyển sang Practice Service
-//   - SRS chuyển sang Practice Service
+// Đồng bộ schema ngày 28/11/2026. Giữ các trường/collection đã chủ động lược theo hai file scope overrides.
+// Đây là phạm vi trình bày nghiệp vụ, không phải bản liệt kê mọi trường dự phòng.
+// Lingo-sphere — vocabulary-service
+// Generated from registered Mongoose schemas and explicitly identified native-driver collections.
+// Table = MongoDB collection. _id is the real BSON key; no synthetic id field.
+// Embedded objects/arrays stay json fields; their shape is documented in field notes.
+// Ref = logical reference only, never a database-enforced foreign key.
+// All links stay within this service. External IDs are retained without cross-DB Ref.
+// Index notes preserve MongoDB keys/options (TTL, partial, sparse, text, direction).
+// Number is represented by double; no integer constraint is invented.
 
-// ============================================================
-// CORE VOCABULARY - GỘP (lexical_items + meanings + examples)
-// ============================================================
+Project vocabulary_service_db {
+  database_type: 'MongoDB'
+  Note: 'Database riêng của vocabulary-service. Các đường liên kết chỉ mô tả tham chiếu logic. Danh mục phản ánh schema và collection truy cập trực tiếp trong mã nguồn, không phải số collection đã được tạo trên máy chủ.'
+}
 
-Table vocabularies {
-  id varchar [pk]
-
-  // Core fields
-  w varchar [not null, note: 'word - từ gốc']
-  wl varchar [not null, note: 'word_lowercase']
-  s varchar [note: 'slug']
-  t varchar [note: 'lexical_type - word, phrase, idiom']
-
-  // Pronunciation
-  p varchar [note: 'pronunciation - IPA phonetic']
-
-  // CEFR & Level
-  l varchar [note: 'cefr_level - A1, A2, B1, B2, C1, C2']
-
-  // Flags
-  r boolean [default: true, note: 'is_root_word']
-  v boolean [default: true, note: 'is_verified']
-  a boolean [default: true, note: 'is_active']
-
-  // Source
-  src varchar [note: 'source - nguồn từ vựng']
-
-  // Audio paths (RELATIVE) - VD: audio/vocabulary/us/A1/c/computer.mp3
-  us varchar [note: 'audio_us_path - đường dẫn tương đối tới file US audio trên R2']
-  uk varchar [note: 'audio_uk_path - đường dẫn tương đối tới file UK audio trên R2']
-
-  // Meanings (EMBEDDED ARRAY)
-  // Mỗi meaning chứa: order, part_of_speech, definition, synonyms, antonyms, collocations, examples
-  m array [note: 'Embedded meanings array - xem chi tiết bên dưới']
-
-  // Metadata
-  created_at timestamp
+// Source: apps/vocabulary-service/src/schemas/flashcard-deck-enrollment.schema.ts :: FlashcardDeckEnrollmentSchema
+Table flashcard_deck_enrollments {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  deck_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: FlashcardDeck']
+  status varchar [not null, default: 'ACTIVE']
+  total_cards double [default: 0]
+  learning_count double [default: 0]
+  reviewing_count double [default: 0]
+  mastered_count double [default: 0]
+  progress_percent double [default: 0]
+  accuracy_percent double [default: 0]
+  total_reviews double [default: 0]
+  last_review_at timestamp
+  completed_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  enrolled_at timestamp [note: 'immutable: true']
   updated_at timestamp
-  isDeleted boolean [default: false]
-  deletedAt timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (wl) [unique]
-    l
-    a
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    deck_id [note: 'MongoDB keys: {"deck_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, deck_id) [unique, note: 'MongoDB keys: {"user_id":1,"deck_id":1}; options: {"unique":true,"background":true}']
   }
 
-  Note: '''
-  Meanings structure (embedded):
-  {
-    "o": 1,           // meaning_order
-    "p": "noun",       // part_of_speech
-    "d": "máy điện toán", // definition_vi
-    "sm": "máy tính", // short_meaning
-    "syn": [],         // synonyms
-    "ant": [],         // antonyms
-    "col": [],         // collocations
-    "pri": true,       // is_primary
-    "lvl": "B1",      // cefr_level
-    "dom": "Tech",    // domain
-    "ex": [            // examples (embedded)
-      {
-        "e": "I use my computer",
-        "v": "Tôi dùng máy tính"
-      }
-    ]
-  }
-  '''
+  Note: 'Model: FlashcardDeckEnrollment. Schema: FlashcardDeckEnrollmentSchema. Source: apps/vocabulary-service/src/schemas/flashcard-deck-enrollment.schema.ts. Options: {"collection":"flashcard_deck_enrollments","timestamps":{"createdAt":"enrolled_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// DEPRECATED - ĐÃ GỘP VÀO vocabularies
-// ============================================================
-
-// Table lexical_items - DEPRECATED, gộp vào vocabularies
-// Table meanings - DEPRECATED, gộp vào vocabularies.m
-// Table example_sentences - DEPRECATED, gộp vào vocabularies.m[].ex
-
-// ============================================================
-// IPA SYMBOLS
-// ============================================================
-
-Table ipa_symbols {
-  id varchar [pk]
-  symbol varchar [not null]
-  symbol_type varchar [not null, note: 'VOWEL, CONSONANT, DIPHTHONG']
-  description_en text
-  description_vi text
-  example_word varchar [note: 'VD: "cat" cho /æ/']
-  example_word_ipa varchar [note: 'VD: /kæt/']
-  audio_media_id varchar [note: 'Reference tới Media Service']
-  audio_url varchar
-  example_audio_media_id varchar
-  example_audio_url varchar
-  related_symbols array
-  cefr_min_level varchar
-  status varchar [default: 'ACTIVE']
-  created_at timestamp
-}
-
-// ============================================================
-// TOPICS & CATEGORIES
-// ============================================================
-
-Table topics {
-  id varchar [pk]
-  name_en varchar [not null]
-  name_vi varchar [not null]
-  slug varchar
-  description_en text
-  description_vi text
-  parent_topic_id varchar
-  topic_type varchar
-  cefr_level varchar
-  icon_url varchar
-  cover_image_url varchar
-  is_featured boolean [default: false]
-  display_order int
-  lexical_count int [default: 0]
-  status varchar [default: 'ACTIVE']
-  created_at timestamp
-}
-
-Table lexical_item_topics {
-  id varchar [pk]
-  lexical_item_id varchar [not null, note: 'Reference tới vocabularies.id']
-  topic_id varchar [not null]
-  relevance_score float
-  is_primary boolean [default: false]
-  created_at timestamp
-}
-
-// ============================================================
-// GRAMMAR POINTS
-// ============================================================
-
-Table grammar_points {
-  id varchar [pk]
-  name_en varchar [not null]
-  name_vi varchar [not null]
-  slug varchar
-  grammar_type varchar [not null, note: 'TENSE, VOICE, CONDITIONAL, ETC.']
-  category varchar
-  cefr_level varchar [not null]
-  description_en text
-  description_vi text
-  rule_en text
-  rule_vi text
-  structure_form text
-  usage_notes text
-  common_mistakes text
-  examples json
-  related_grammar_ids array
-  toeic_relevance float
-  practice_count int [default: 0]
-  is_featured boolean [default: false]
-  display_order int
-  status varchar [default: 'ACTIVE']
-  created_at timestamp
-}
-
-Table grammar_examples {
-  id varchar [pk]
-  grammar_point_id varchar [not null]
-  example_en text [not null]
-  example_vi text
-  example_type varchar
-  difficulty_level varchar
-  usage_context varchar
-  audio_media_id varchar
-  audio_url varchar
-  is_verified boolean [default: false]
-  status varchar [default: 'ACTIVE']
-  created_at timestamp
-}
-
-// ============================================================
-// FLASHCARD TABLES
-// ============================================================
-
+// Source: apps/vocabulary-service/src/schemas/flashcard-deck.schema.ts :: FlashcardDeckSchema
 Table flashcard_decks {
-  id varchar [pk]
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
   name varchar [not null]
   name_vi varchar
-  description text
-  description_vi text
+  description varchar
+  description_vi varchar
   creator_id varchar
   creator_type varchar [default: 'SYSTEM']
-  topic_id varchar
-  cefr_level varchar
-  tags array
-  tags_vi array
-  settings json
+  topic_id ObjectId [note: 'BSON ObjectId; Mongoose ref: Topic']
+  cefr_level varchar [default: 'A1']
+  tags json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  tags_vi json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  settings json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
   visibility varchar [default: 'PUBLIC']
-  share_type varchar
-  share_count int [default: 0]
-  allow_copy boolean [default: true]
-  card_count int [default: 0]
-  total_studied int [default: 0]
-  total_users int [default: 0]
-  avg_mastery_percent float
-  save_count int [default: 0]
-  source_type varchar
-  source_id varchar
-  source_url varchar
+  card_count double [default: 0]
+  total_users double [default: 0]
+  save_count double [default: 0]
   is_featured boolean [default: false]
   is_premium boolean [default: false]
-  rating_average float
-  rating_count int [default: 0]
-  created_at timestamp
+  rating_average double [default: 5]
+  rating_count double [default: 0]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
   updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    creator_id [note: 'MongoDB keys: {"creator_id":1}; options: {"background":true}']
+    topic_id [note: 'MongoDB keys: {"topic_id":1}; options: {"background":true}']
+    cefr_level [note: 'MongoDB keys: {"cefr_level":1}; options: {"background":true}']
+    visibility [note: 'MongoDB keys: {"visibility":1}; options: {"background":true}']
+    (visibility, is_featured) [note: 'MongoDB keys: {"visibility":1,"is_featured":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: FlashcardDeck. Schema: FlashcardDeckSchema. Source: apps/vocabulary-service/src/schemas/flashcard-deck.schema.ts. Options: {"collection":"flashcard_decks","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
+// Source: apps/vocabulary-service/src/schemas/flashcard.schema.ts :: FlashcardSchema
 Table flashcards {
-  id varchar [pk]
-  deck_id varchar [not null]
-  lexical_item_id varchar [not null, note: 'Reference tới vocabularies.id']
-  meaning_index int [default: 0]
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  deck_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: FlashcardDeck']
+  lexical_item_id varchar [note: 'Mongoose ref: Vocabulary']
+  meaning_index double [default: 0]
   front_text varchar
   back_text varchar
   front_media_id varchar
   back_media_id varchar
-  user_notes text
+  user_notes varchar
   audio_media_id varchar
   audio_url varchar
   image_media_id varchar
   audio_autoplay boolean [default: false]
-  order_index int
-  difficulty_level varchar
+  order_index double [default: 1]
+  difficulty_level varchar [default: 'MEDIUM']
   status varchar [default: 'ACTIVE']
-  created_at timestamp
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    deck_id [note: 'MongoDB keys: {"deck_id":1}; options: {"background":true}']
+    lexical_item_id [note: 'MongoDB keys: {"lexical_item_id":1}; options: {"background":true}']
+    (deck_id, lexical_item_id) [note: 'MongoDB keys: {"deck_id":1,"lexical_item_id":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: Flashcard. Schema: FlashcardSchema. Source: apps/vocabulary-service/src/schemas/flashcard.schema.ts. Options: {"collection":"flashcards","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table flashcard_deck_categories {
-  id varchar [pk]
-  category_name varchar [not null]
-  category_name_vi varchar
+// Source: apps/vocabulary-service/src/schemas/grammar-example.schema.ts :: GrammarExampleSchema
+Table grammar_examples {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  grammar_point_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: GrammarPoint']
+  example_en varchar [not null]
+  example_vi varchar
+  difficulty_level varchar [default: 'MEDIUM']
+  audio_media_id varchar
+  audio_url varchar
+  is_verified boolean [default: true]
+  status varchar [default: 'ACTIVE']
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    grammar_point_id [note: 'MongoDB keys: {"grammar_point_id":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: GrammarExample. Schema: GrammarExampleSchema. Source: apps/vocabulary-service/src/schemas/grammar-example.schema.ts. Options: {"collection":"grammar_examples","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/vocabulary-service/src/schemas/grammar-point.schema.ts :: GrammarPointSchema
+Table grammar_points {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  title_en varchar [not null]
+  title_vi varchar [not null]
+  slug varchar [not null]
+  category varchar [not null, note: 'Enum: ["OTHER","CONTRAST_CONCESSION","CAUSE_EFFECT","EMPHASIS","SENTENCE_STRUCTURE","QUESTIONS","REPORTED_SPEECH","SUBJUNCTIVE","INVERSION","QUANTIFIERS","ARTICLES","PREPOSITIONS","CONNECTORS","CONJUNCTIONS","AGREEMENT","PARTICIPLES","GERUNDS_INFINITIVES","VERB_FORMS","VERB_PATTERNS","CLAUSES","RELATIVE_CLAUSES","CONDITIONALS","PASSIVE_VOICE","PASSIVE","MODAL_VERBS","MODALS","COMPARISON","COMPARISONS","WORD_CLASSES","PARTS_OF_SPEECH","TENSES"]']
+  cefr_level varchar [default: 'B1']
+  description_en varchar
+  description_vi varchar
+  rule_en varchar
+  rule_vi varchar
+  structure_form varchar
+  image_url varchar
+  formula_details json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  usage_notes varchar
+  common_mistakes varchar
+  examples json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  practice_links json [note: 'MongoDB Array<EmbeddedDocument>; Default MongoDB: []; Cấu trúc nhúng: {"topic_code":{"type":"String","required":true},"scope_vi":{"type":"String"},"scope_en":{"type":"String"}}']
+  toeic_relevance double [default: 0.8]
+  practice_count double [default: 0]
+  is_featured boolean [default: false]
+  is_published boolean [default: true]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    slug [unique, note: 'MongoDB keys: {"slug":1}; options: {"unique":true,"background":true}']
+    category [note: 'MongoDB keys: {"category":1}; options: {"background":true}']
+    cefr_level [note: 'MongoDB keys: {"cefr_level":1}; options: {"background":true}']
+    is_published [note: 'MongoDB keys: {"is_published":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: GrammarPoint. Schema: GrammarPointSchema. Source: apps/vocabulary-service/src/schemas/grammar-point.schema.ts. Options: {"collection":"grammar_points","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/vocabulary-service/src/schemas/ipa-symbol.schema.ts :: IpaSymbolSchema
+Table ipa_symbols {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  symbol varchar [not null, note: 'immutable: true']
+  revision double [default: 0]
+  symbol_type varchar [not null, default: 'VOWEL', note: 'Enum: ["DIPHTHONG","CONSONANT","VOWEL"]']
+  description_en varchar
+  description_vi varchar
+  example_word varchar [not null]
+  example_word_ipa varchar [not null]
+  audio_url varchar
+  audio_url_us varchar
+  audio_url_uk varchar
+  example_audio_url varchar
+  example_audio_url_us varchar
+  example_audio_url_uk varchar
+  related_symbols json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  cefr_min_level varchar [default: 'A1']
+  status varchar [default: 'ACTIVE']
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    symbol [unique, note: 'MongoDB keys: {"symbol":1}; options: {"unique":true,"background":true}']
+    symbol_type [note: 'MongoDB keys: {"symbol_type":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: IpaSymbol. Schema: IpaSymbolSchema. Source: apps/vocabulary-service/src/schemas/ipa-symbol.schema.ts. Options: {"collection":"ipa_symbols","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/vocabulary-service/src/schemas/lexical-item-relation.schema.ts :: LexicalItemRelationSchema
+Table lexical_item_relations {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  lexical_item_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: LexicalItem; Model đích không thuộc phạm vi DBML của service này; không tạo collection giả hoặc liên kết chéo database']
+  related_item_id ObjectId [note: 'BSON ObjectId; Mongoose ref: LexicalItem; Model đích không thuộc phạm vi DBML của service này; không tạo collection giả hoặc liên kết chéo database']
+  relation_type varchar [not null, default: 'SYNONYM', note: 'Enum: ["COLLOCATION","ANTONYM","SYNONYM"]']
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    lexical_item_id [note: 'MongoDB keys: {"lexical_item_id":1}; options: {"background":true}']
+    related_item_id [note: 'MongoDB keys: {"related_item_id":1}; options: {"background":true}']
+    relation_type [note: 'MongoDB keys: {"relation_type":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: LexicalItemRelation. Schema: LexicalItemRelationSchema. Source: apps/vocabulary-service/src/schemas/lexical-item-relation.schema.ts. Options: {"collection":"lexical_item_relations","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/vocabulary-service/src/schemas/lexical-item-topic.schema.ts :: LexicalItemTopicSchema
+Table lexical_item_topics {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  lexical_item_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: LexicalItem; Model đích không thuộc phạm vi DBML của service này; không tạo collection giả hoặc liên kết chéo database']
+  topic_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: Topic']
+  relevance_score double [default: 1]
+  is_primary boolean [default: false]
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    lexical_item_id [note: 'MongoDB keys: {"lexical_item_id":1}; options: {"background":true}']
+    topic_id [note: 'MongoDB keys: {"topic_id":1}; options: {"background":true}']
+    (lexical_item_id, topic_id) [unique, note: 'MongoDB keys: {"lexical_item_id":1,"topic_id":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: LexicalItemTopic. Schema: LexicalItemTopicSchema. Source: apps/vocabulary-service/src/schemas/lexical-item-topic.schema.ts. Options: {"collection":"lexical_item_topics","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: libs/common/src/outbox/schemas/outbox-event.schema.ts :: OutboxEventSchema
+Table outbox_events {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  event_id varchar
+  queue_name varchar [not null]
+  event_type varchar [not null]
+  payload json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  status varchar [default: 'PENDING', note: 'Enum: ["FAILED","PROCESSED","PROCESSING","PENDING"]']
+  retry_count double [default: 0]
+  max_retries double [default: 5]
+  error_message varchar
+  processed_at timestamp
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    event_id [note: 'MongoDB keys: {"event_id":1}; options: {"background":true}']
+    queue_name [note: 'MongoDB keys: {"queue_name":1}; options: {"background":true}']
+    event_type [note: 'MongoDB keys: {"event_type":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (status, created_at) [note: 'MongoDB keys: {"status":1,"created_at":1}; options: {"background":true}']
+    processed_at [note: 'MongoDB keys: {"processed_at":1}; options: {"expireAfterSeconds":604800,"partialFilterExpression":{"processed_at":{"$exists":true}},"background":true}']
+  }
+
+  Note: 'Model: OutboxEvent. Schema: OutboxEventSchema. Source: libs/common/src/outbox/schemas/outbox-event.schema.ts. Options: {"collection":"outbox_events","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/vocabulary-service/src/schemas/review-session-item.schema.ts :: ReviewSessionItemSchema
+Table review_session_items {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  question_id varchar
+  queue_item_id varchar
+  meaning_index double [default: 0]
+  feedback json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  review_session_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: ReviewSession']
+  lexical_item_id varchar [not null, note: 'Mongoose ref: Vocabulary']
+  card_id ObjectId [note: 'BSON ObjectId; Mongoose ref: Flashcard']
+  question_order double [default: 1]
+  review_mode varchar [default: 'FLASHCARD']
+  user_answer varchar
+  correct_answer varchar
+  is_correct boolean [default: true]
+  result varchar [not null, default: 'CORRECT', note: 'Enum: ["INCORRECT","NEAR_CORRECT","CORRECT"]']
+  mistake_type varchar [not null, default: 'NONE', note: 'Enum: ["GRAMMAR","HEARING","MEANING","SPELLING","NONE"]']
+  edit_distance double [default: 0]
+  evidence_weight double [default: 1]
+  direction varchar [default: 'EN_TO_VI']
+  srs_grade double [default: 3]
+  hints_used double [default: 0]
+  time_spent_seconds double [default: 0]
+  isDeleted boolean [not null, default: false]
+  reviewed_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    review_session_id [note: 'MongoDB keys: {"review_session_id":1}; options: {"background":true}']
+    lexical_item_id [note: 'MongoDB keys: {"lexical_item_id":1}; options: {"background":true}']
+    review_mode [note: 'MongoDB keys: {"review_mode":1}; options: {"background":true}']
+    result [note: 'MongoDB keys: {"result":1}; options: {"background":true}']
+    mistake_type [note: 'MongoDB keys: {"mistake_type":1}; options: {"background":true}']
+    (review_session_id, question_order) [note: 'MongoDB keys: {"review_session_id":1,"question_order":1}; options: {"background":true}']
+    (lexical_item_id, review_mode) [note: 'MongoDB keys: {"lexical_item_id":1,"review_mode":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: ReviewSessionItem. Schema: ReviewSessionItemSchema. Source: apps/vocabulary-service/src/schemas/review-session-item.schema.ts. Options: {"collection":"review_session_items","timestamps":{"createdAt":"reviewed_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/vocabulary-service/src/schemas/review-session.schema.ts :: ReviewSessionSchema
+Table review_sessions {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  learning_state json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  session_key varchar
+  user_id varchar [not null]
+  deck_id ObjectId [note: 'BSON ObjectId; Mongoose ref: FlashcardDeck']
+  topic_id ObjectId [note: 'BSON ObjectId; Mongoose ref: Topic']
+  session_type varchar [not null, default: 'REVIEW', note: 'Enum: ["REVIEW","LEARN_NEW"]']
+  session_mode varchar [not null, default: 'SMART_ADAPTIVE']
+  review_type varchar [not null, default: 'ALL']
+  source_lexical_items json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  queue_items json [note: 'MongoDB Array<EmbeddedDocument>; Default MongoDB: []; Cấu trúc nhúng: {"lexical_item_id":{"type":"String","required":true,"ref":"Vocabulary"},"stage":{"type":"String","default":"NEW"},"consecutive_correct":{"type":"Number","default":0},"is_resolved":{"type":"Boolean","default":false},"incorrect_attempts":{"type":"Number","default":0},"last_asked_at":{"type":"Date"}}']
+  started_at timestamp [not null, default: `now()`, note: 'Default Mongoose: () => new Date()']
+  ended_at timestamp
+  duration_seconds double [default: 0]
+  learning_time_seconds double [default: 0]
+  review_time_seconds double [default: 0]
+  total_cards double [default: 0]
+  cards_reviewed double [default: 0]
+  correct_count double [default: 0]
+  incorrect_count double [default: 0]
+  near_correct_count double [default: 0]
+  skipped_count double [default: 0]
+  accuracy_percent double [default: 0]
+  xp_earned double [default: 0]
+  status varchar [not null, default: 'IN_PROGRESS']
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    deck_id [note: 'MongoDB keys: {"deck_id":1}; options: {"background":true}']
+    topic_id [note: 'MongoDB keys: {"topic_id":1}; options: {"background":true}']
+    session_type [note: 'MongoDB keys: {"session_type":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, created_at) [note: 'MongoDB keys: {"user_id":1,"created_at":-1}; options: {"background":true}']
+    (user_id, session_type) [note: 'MongoDB keys: {"user_id":1,"session_type":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: ReviewSession. Schema: ReviewSessionSchema. Source: apps/vocabulary-service/src/schemas/review-session.schema.ts. Options: {"collection":"review_sessions","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/vocabulary-service/src/schemas/toeic-tip.schema.ts :: ToeicTipSchema
+Table toeic_tips {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  title varchar [not null]
+  skill varchar [not null]
+  part varchar
+  summary varchar [not null]
+  content_markdown varchar [not null]
+  traps json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  key_takeaways json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  examples json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  image_url varchar
+  order double [default: 0]
+  is_published boolean [default: true]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    skill [note: 'MongoDB keys: {"skill":1}; options: {"background":true}']
+    part [note: 'MongoDB keys: {"part":1}; options: {"background":true}']
+    is_published [note: 'MongoDB keys: {"is_published":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: ToeicTip. Schema: ToeicTipSchema. Source: apps/vocabulary-service/src/schemas/toeic-tip.schema.ts. Options: {"collection":"toeic_tips","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/vocabulary-service/src/schemas/topic.schema.ts :: TopicSchema
+Table topics {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  name_en varchar [not null]
+  name_vi varchar [not null]
   slug varchar
-  parent_category_id varchar
+  description_en varchar
+  description_vi varchar
+  parent_topic_id ObjectId [note: 'BSON ObjectId; Mongoose ref: Topic']
+  topic_type varchar [default: 'VOCABULARY']
+  cefr_level varchar [default: 'A1']
   icon_url varchar
   cover_image_url varchar
-  display_order int
   is_featured boolean [default: false]
-  is_premium boolean [default: false]
-  total_decks int [default: 0]
-  created_at timestamp
-}
-
-Table flashcard_deck_enrollments {
-  id varchar [pk]
-  user_id varchar [not null]
-  deck_id varchar [not null]
+  display_order double [default: 0]
+  lexical_count double [default: 0]
   status varchar [default: 'ACTIVE']
-  enrolled_at timestamp
-  total_cards int
-  learning_count int [default: 0]
-  reviewing_count int [default: 0]
-  mastered_count int [default: 0]
-  progress_percent float [default: 0]
-  accuracy_percent float [default: 0]
-  total_reviews int [default: 0]
-  last_review_at timestamp
-  completed_at timestamp
-  updated_at timestamp
-}
-
-// ============================================================
-// VOCABULARY PROGRESS
-// ============================================================
-
-Table user_vocabulary_progress {
-  id varchar [pk]
-  user_id varchar [not null]
-  lexical_item_id varchar [not null, note: 'Reference tới vocabularies.id']
-  deck_id varchar
-  meaning_index int [default: 0]
-  status varchar [default: 'NEW', note: 'NEW, LEARNING, MASTERED']
-  total_reviews int [default: 0]
-  total_correct int [default: 0]
-  total_incorrect int [default: 0]
-  accuracy_percent float [default: 0]
-  last_reviewed_at timestamp
-  learning_started_at timestamp
-  reviewing_started_at timestamp
-  mastered_at timestamp
-  created_at timestamp
-  updated_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (user_id, lexical_item_id) [unique]
-  }
-}
-
-// ============================================================
-// SAVED VOCABULARY (Saved by Meaning)
-// ============================================================
-
-Table user_vocabulary_items {
-  id varchar [pk]
-  user_id varchar [not null, note: 'Reference tới users.user_id']
-  lexical_item_id varchar [not null, note: 'Reference tới vocabularies.id']
-  meaning_index int [not null, note: 'Index của meaning trong mảng vocabularies.m[]']
-  saved_at timestamp [default: 'now()']
-
-  Indexes {
-    (user_id, lexical_item_id, meaning_index) [unique, note: 'Mỗi user chỉ lưu 1 meaning 1 lần']
-    (user_id, saved_at) [note: 'Fetch saved items sorted by saved_at desc']
-    (user_id, lexical_item_id) [note: 'Check/lookup saved meanings for a word']
+    slug [unique, note: 'MongoDB keys: {"slug":1}; options: {"unique":true,"sparse":true,"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
   }
 
-  Note: '''
-  Lưu từ vựng theo từng meaning riêng biệt.
-  VD: Từ "see" có 3 meanings, user có thể lưu:
-  - see (meaning 0) = nhìn thấy
-  - see (meaning 1) = xem (phim)
-  - see (meaning 2) = hiểu
-  '''
+  Note: 'Model: Topic. Schema: TopicSchema. Source: apps/vocabulary-service/src/schemas/topic.schema.ts. Options: {"collection":"topics","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// REVIEW SESSIONS
-// ============================================================
-
-Table review_sessions {
-  id varchar [pk]
-  user_id varchar [not null]
-  deck_id varchar
-  session_mode varchar [not null]
-  review_type varchar [not null]
-  source_lexical_items array
-  started_at timestamp [not null]
-  ended_at timestamp
-  duration_seconds int
-  total_cards int
-  cards_reviewed int [default: 0]
-  correct_count int [default: 0]
-  incorrect_count int [default: 0]
-  skipped_count int [default: 0]
-  accuracy_percent float [default: 0]
-  hints_used_total int [default: 0]
-  audio_plays_total int [default: 0]
-  device_type varchar
-  status varchar [default: 'COMPLETED']
-  created_at timestamp
-}
-
-Table review_session_items {
-  id varchar [pk]
-  review_session_id varchar [not null]
-  lexical_item_id varchar [not null]
-  card_id varchar
-  question_order int
-  review_mode varchar
-  user_answer text
-  correct_answer text
-  is_correct boolean
-  was_skipped boolean [default: false]
-  hints_used int [default: 0]
-  time_spent_seconds int
-  audio_replays int [default: 0]
-  reviewed_at timestamp
-}
-
-// ============================================================
-// SEARCH & ANALYTICS
-// ============================================================
-
-Table vocabulary_search_history {
-  id varchar [pk]
-  user_id varchar
-  search_query varchar [not null]
-  results_count int
-  clicked_item_id varchar
-  search_type varchar
-  device_type varchar
-  created_at timestamp
-}
-
-Table lexical_item_relations {
-  id varchar [pk]
-  lexical_item_id varchar [not null, note: 'Reference tới vocabularies.id']
-  relation_type varchar [not null, note: 'SYNONYM, ANTONYM, COLLOCATION']
-  related_word varchar [not null]
-  created_at timestamp
-}
-
-// ============================================================
-// USER SETTINGS
-// ============================================================
-
+// Source: apps/vocabulary-service/src/schemas/user-learning-setting.schema.ts :: UserLearningSettingSchema
 Table user_learning_settings {
-  id varchar [pk]
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
   user_id varchar [not null]
-  daily_new_cards_limit int [default: 20]
-  daily_review_limit int [default: 100]
-  cards_per_session int [default: 20]
-  session_duration_minutes int [default: 15]
-  preferred_review_modes array
+  daily_new_cards_limit double [default: 20]
+  daily_review_limit double [default: 100]
+  cards_per_session double [default: 20]
   show_examples_first boolean [default: true]
   auto_play_audio boolean [default: false]
-  enable_shadowing boolean [default: true]
-  enable_speaking_practice boolean [default: true]
-  enable_writing_practice boolean [default: true]
-  notification_enabled boolean [default: true]
   preferred_voice varchar [default: 'us']
-  speech_rate float [default: 1.0]
-  show_pronunciation_first boolean [default: true]
-  show_definition_first boolean [default: true]
-  show_example_first boolean [default: false]
+  isDeleted boolean [not null, default: false]
   updated_at timestamp
-}
-
-// ============================================================
-
-// ============================================================
-// TOEIC TIPS & WRONG WORDS (NEW)
-// ============================================================
-
-Table toeic_tips {
-  _id objectId [pk, note: 'BSON ObjectId']
-  title varchar [not null, note: 'Tiêu đề mẹo làm bài']
-  skill varchar [not null, note: 'LISTENING, READING, SPEAKING, WRITING']
-  part varchar [note: 'PART_1, PART_2, PART_3, PART_4, PART_5, PART_6, PART_7']
-  summary text [not null, note: 'Tóm tắt mẹo ngắn gọn']
-  content_markdown text [not null, note: 'Nội dung phân tích chi tiết, ví dụ và cách áp dụng']
-  traps "text[]" [note: 'Các bẫy đề thi hay gài học viên']
-  key_takeaways "text[]" [note: 'Các điểm mấu chốt cần ghi nhớ']
-  examples json [note: 'Array of ToeicTipExample: { question, options, correct_answer, explanation }']
-  image_url varchar
-  order int [not null, default: 1]
-  is_published boolean [default: true]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    skill
-    part
-    order
+    user_id [unique, note: 'MongoDB keys: {"user_id":1}; options: {"unique":true,"background":true}']
   }
+
+  Note: 'Model: UserLearningSetting. Schema: UserLearningSettingSchema. Source: apps/vocabulary-service/src/schemas/user-learning-setting.schema.ts. Options: {"collection":"user_learning_settings","timestamps":{"createdAt":false,"updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table user_wrong_words {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ID người học, ref: > user_profiles.user_id']
-  lexical_item_id varchar [not null, note: 'ID từ vựng làm sai, ref: > vocabularies.id']
-  wrong_count int [not null, default: 1, note: 'Số lần chọn sai hoặc gõ sai']
-  consecutive_correct int [not null, default: 0, note: 'Số lần trả lời đúng liên tiếp để xét master']
-  last_mode varchar [note: 'Chế độ luyện tập: FLASHCARD, QUIZ, DICTATION']
+// Source: apps/vocabulary-service/src/schemas/user-vocabulary-item.schema.ts :: UserVocabularyItemSchema
+Table user_vocabulary_items {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  lexical_item_id varchar [not null, note: 'Mongoose ref: Vocabulary']
+  meaning_index double [not null, note: 'min: 0']
+  saved_at timestamp [default: `now()`, note: 'Default Mongoose: function now() { [native code] }']
+  speaking_sources json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    lexical_item_id [note: 'MongoDB keys: {"lexical_item_id":1}; options: {"background":true}']
+    (user_id, lexical_item_id, meaning_index) [unique, note: 'MongoDB keys: {"user_id":1,"lexical_item_id":1,"meaning_index":1}; options: {"unique":true,"background":true}']
+    (user_id, saved_at) [note: 'MongoDB keys: {"user_id":1,"saved_at":-1}; options: {"background":true}']
+    (user_id, `speaking_sources.source_key`) [note: 'MongoDB keys: {"user_id":1,"speaking_sources.source_key":1}; options: {"background":true}']
+    (user_id, lexical_item_id) [note: 'MongoDB keys: {"user_id":1,"lexical_item_id":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: UserVocabularyItem. Schema: UserVocabularyItemSchema. Source: apps/vocabulary-service/src/schemas/user-vocabulary-item.schema.ts. Options: {"collection":"user_vocabulary_items","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/vocabulary-service/src/schemas/user-vocabulary-progress.schema.ts :: UserVocabularyProgressSchema
+Table user_vocabulary_progress {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  total_quiz_attempts double [default: 0]
+  total_quiz_correct double [default: 0]
+  total_self_ratings double [default: 0]
+  custom_snapshot json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  user_id varchar [not null]
+  lexical_item_id varchar [not null, note: 'Mongoose ref: Vocabulary']
+  deck_id ObjectId [note: 'BSON ObjectId; Mongoose ref: FlashcardDeck']
+  meaning_index double [default: 0]
+  status varchar [not null, default: 'NEW', note: 'Enum: ["MASTERED","LEARNING","NEW"]']
+  total_reviews double [default: 0]
+  total_correct double [default: 0]
+  total_incorrect double [default: 0]
+  accuracy_percent double [default: 0]
+  interval_days double [default: 0]
+  repetitions double [default: 0]
+  ease_factor double [default: 2.5]
+  lapses double [default: 0]
+  due_at timestamp
+  due_type varchar [not null, default: 'NEW', note: 'Enum: ["RELEARNING","REVIEW","LEARNING","NEW"]']
+  stability double [default: 1]
+  difficulty double [default: 5]
   last_mistake_type varchar
-  status varchar [not null, default: 'LEARNING', note: 'LEARNING, MASTERED']
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  weakness_tags json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  last_reviewed_at timestamp
+  mastered_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (user_id, lexical_item_id) [unique]
-    user_id
-    status
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    lexical_item_id [note: 'MongoDB keys: {"lexical_item_id":1}; options: {"background":true}']
+    deck_id [note: 'MongoDB keys: {"deck_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    due_at [note: 'MongoDB keys: {"due_at":1}; options: {"background":true}']
+    due_type [note: 'MongoDB keys: {"due_type":1}; options: {"background":true}']
+    (user_id, lexical_item_id, meaning_index) [unique, note: 'MongoDB keys: {"user_id":1,"lexical_item_id":1,"meaning_index":1}; options: {"unique":true,"background":true}']
+    (user_id, due_at) [note: 'MongoDB keys: {"user_id":1,"due_at":1}; options: {"background":true}']
+    (user_id, status) [note: 'MongoDB keys: {"user_id":1,"status":1}; options: {"background":true}']
   }
+
+  Note: 'Model: UserVocabularyProgress. Schema: UserVocabularyProgressSchema. Source: apps/vocabulary-service/src/schemas/user-vocabulary-progress.schema.ts. Options: {"collection":"user_vocabulary_progress","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// CROSS-SERVICE REFERENCES
-// ============================================================
+// Source: apps/vocabulary-service/src/schemas/user-wrong-word.schema.ts :: UserWrongWordSchema
+Table user_wrong_words {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  meaning_index double [default: 0]
+  user_id varchar [not null]
+  lexical_item_id varchar [not null, note: 'Mongoose ref: Vocabulary']
+  wrong_count double [default: 1]
+  consecutive_correct double [default: 0]
+  last_mode varchar
+  last_mistake_type varchar
+  status varchar [not null, default: 'ACTIVE', note: 'Enum: ["RECOVERED","ACTIVE"]']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  first_wrong_at timestamp [note: 'immutable: true']
+  last_wrong_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
-// -> Media Service:
-//    vocabularies.us -> R2 Storage (URL: {R2_PUBLIC_URL}/{us})
-//    vocabularies.uk -> R2 Storage (URL: {R2_PUBLIC_URL}/{uk})
-//
-//    Audio paths là RELATIVE:
-//    VD: audio/vocabulary/us/A1/c/computer.mp3
-//    Full URL: https://{R2_PUBLIC_URL}/audio/vocabulary/us/A1/c/computer.mp3
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    lexical_item_id [note: 'MongoDB keys: {"lexical_item_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, lexical_item_id, meaning_index) [unique, note: 'MongoDB keys: {"user_id":1,"lexical_item_id":1,"meaning_index":1}; options: {"unique":true,"background":true}']
+    (user_id, status, `updatedAt`) [note: 'MongoDB keys: {"user_id":1,"status":1,"updatedAt":-1}; options: {"background":true}']
+    (user_id, wrong_count) [note: 'MongoDB keys: {"user_id":1,"wrong_count":-1}; options: {"background":true}']
+  }
 
-// -> User Service (external):
-//    user_id columns -> user_profiles.user_id
+  Note: 'Model: UserWrongWord. Schema: UserWrongWordSchema. Source: apps/vocabulary-service/src/schemas/user-wrong-word.schema.ts. Options: {"collection":"user_wrong_words","timestamps":{"createdAt":"first_wrong_at","updatedAt":"last_wrong_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
 
-// ============================================================
-// REFERENCES
-// ============================================================
+// Source: apps/vocabulary-service/src/schemas/vocabulary.schema.ts :: VocabularySchema
+Table vocabularies {
+  _id varchar [pk, note: 'Khóa _id theo schema']
+  w varchar [not null]
+  wl varchar [not null, note: 'lowercase: true']
+  s varchar
+  t varchar [default: 'word']
+  p varchar
+  l varchar [default: 'A1']
+  r boolean [default: true]
+  v boolean [default: true]
+  a boolean [default: true]
+  src varchar
+  us varchar
+  uk varchar
+  m json [note: 'MongoDB Array<EmbeddedDocument>; Default MongoDB: []; Cấu trúc nhúng: {"o":{"type":"Number","default":1},"p":{"type":"String","default":"noun"},"d":{"type":"String","required":true},"sm":{"type":"String"},"syn":{"type":"Array","items":"String","default":[]},"ant":{"type":"Array","items":"String","default":[]},"col":{"type":"Array","items":"String","default":[]},"pri":{"type":"Boolean","default":true},"lvl":{"type":"String","default":"A1"},"dom":{"type":"String"},"ex":{"type":"Array","default":[],"shape":{"e":{"type":"String","required":true},"v":{"type":"String","required":true}}}}']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
-Ref: vocabularies.id < lexical_item_topics.lexical_item_id
-Ref: vocabularies.id < flashcards.lexical_item_id
-Ref: vocabularies.id < user_vocabulary_progress.lexical_item_id
-Ref: vocabularies.id < user_vocabulary_items.lexical_item_id
+  Indexes {
+    s [note: 'MongoDB keys: {"s":1}; options: {"background":true}']
+    l [note: 'MongoDB keys: {"l":1}; options: {"background":true}']
+    a [note: 'MongoDB keys: {"a":1}; options: {"background":true}']
+    (wl, `m.d`) [name: 'idx_text_search', note: 'MongoDB keys: {"wl":"text","m.d":"text"}; options: {"weights":{"wl":10,"m.d":5},"name":"idx_text_search","background":true}']
+    (l, `m.p`) [name: 'idx_cefr_pos', note: 'MongoDB keys: {"l":1,"m.p":1}; options: {"name":"idx_cefr_pos","background":true}']
+    wl [name: 'idx_word', note: 'MongoDB keys: {"wl":1}; options: {"name":"idx_word","background":true}']
+  }
 
-Ref: topics.id < lexical_item_topics.topic_id
-Ref: topics.id < topics.parent_topic_id
-Ref: topics.id < flashcard_decks.topic_id
+  Note: 'Model: Vocabulary. Schema: VocabularySchema. Source: apps/vocabulary-service/src/schemas/vocabulary.schema.ts. Options: {"collection":"vocabularies","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
 
-Ref: grammar_points.id < grammar_examples.grammar_point_id
+// Source: apps/vocabulary-service/src/schemas/vocabulary-search-history.schema.ts :: VocabularySearchHistorySchema
+Table vocabulary_search_history {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  search_query varchar [not null]
+  results_count double [default: 0]
+  clicked_item_id ObjectId [note: 'BSON ObjectId; Mongoose ref: LexicalItem; Model đích không thuộc phạm vi DBML của service này; không tạo collection giả hoặc liên kết chéo database']
+  search_type varchar [default: 'EXACT']
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
 
-Ref: flashcard_decks.id < flashcards.deck_id
-Ref: flashcard_decks.id < flashcard_deck_enrollments.deck_id
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    search_query [note: 'MongoDB keys: {"search_query":1}; options: {"background":true}']
+    (user_id, created_at) [note: 'MongoDB keys: {"user_id":1,"created_at":-1}; options: {"background":true}']
+  }
 
-Ref: vocabularies.id < user_wrong_words.lexical_item_id
+  Note: 'Model: VocabularySearchHistory. Schema: VocabularySearchHistorySchema. Source: apps/vocabulary-service/src/schemas/vocabulary-search-history.schema.ts. Options: {"collection":"vocabulary_search_history","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Logical references inside this service only. MongoDB does not enforce these as FKs.
+// Mongoose ref
+Ref vocabulary_service_ref_1: flashcard_deck_enrollments.deck_id > flashcard_decks._id
+// Mongoose ref
+Ref vocabulary_service_ref_2: flashcard_decks.topic_id > topics._id
+// Mongoose ref
+Ref vocabulary_service_ref_3: flashcards.deck_id > flashcard_decks._id
+// Mongoose ref
+Ref vocabulary_service_ref_4: flashcards.lexical_item_id > vocabularies._id
+// Mongoose ref
+Ref vocabulary_service_ref_5: grammar_examples.grammar_point_id > grammar_points._id
+// Mongoose ref
+Ref vocabulary_service_ref_6: lexical_item_topics.topic_id > topics._id
+// Mongoose ref
+Ref vocabulary_service_ref_7: review_session_items.review_session_id > review_sessions._id
+// Mongoose ref
+Ref vocabulary_service_ref_8: review_session_items.lexical_item_id > vocabularies._id
+// Mongoose ref
+Ref vocabulary_service_ref_9: review_session_items.card_id > flashcards._id
+// Mongoose ref
+Ref vocabulary_service_ref_10: review_sessions.deck_id > flashcard_decks._id
+// Mongoose ref
+Ref vocabulary_service_ref_11: review_sessions.topic_id > topics._id
+// Mongoose ref
+Ref vocabulary_service_ref_12: topics.parent_topic_id > topics._id
+// Mongoose ref
+Ref vocabulary_service_ref_13: user_vocabulary_items.lexical_item_id > vocabularies._id
+// Mongoose ref
+Ref vocabulary_service_ref_14: user_vocabulary_progress.lexical_item_id > vocabularies._id
+// Mongoose ref
+Ref vocabulary_service_ref_15: user_vocabulary_progress.deck_id > flashcard_decks._id
+// Mongoose ref
+Ref vocabulary_service_ref_16: user_wrong_words.lexical_item_id > vocabularies._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_1: lexical_item_topics.lexical_item_id > vocabularies._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_2: lexical_item_relations.lexical_item_id > vocabularies._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_3: lexical_item_relations.related_item_id > vocabularies._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_4: vocabulary_search_history.clicked_item_id > vocabularies._id

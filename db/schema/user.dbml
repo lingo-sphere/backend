@@ -1,662 +1,638 @@
-Project User_Service_DB {
+// Đồng bộ schema ngày 28/11/2026. Giữ các trường/collection đã chủ động lược theo hai file scope overrides.
+// Đây là phạm vi trình bày nghiệp vụ, không phải bản liệt kê mọi trường dự phòng.
+// Lingo-sphere — user-service
+// Generated from registered Mongoose schemas and explicitly identified native-driver collections.
+// Table = MongoDB collection. _id is the real BSON key; no synthetic id field.
+// Embedded objects/arrays stay json fields; their shape is documented in field notes.
+// Ref = logical reference only, never a database-enforced foreign key.
+// All links stay within this service. External IDs are retained without cross-DB Ref.
+// Index notes preserve MongoDB keys/options (TTL, partial, sparse, text, direction).
+// Number is represented by double; no integer constraint is invented.
+
+Project user_service_db {
   database_type: 'MongoDB'
+  Note: 'Database riêng của user-service. Các đường liên kết chỉ mô tả tham chiếu logic. Danh mục phản ánh schema và collection truy cập trực tiếp trong mã nguồn, không phải số collection đã được tạo trên máy chủ.'
 }
 
-// ============================================================
-// CORE USER TABLES
-// ============================================================
+// Source: apps/user-service/src/schemas/achievement.schema.ts :: AchievementSchema
+Table achievements {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  code varchar [not null]
+  name_en varchar [not null]
+  name_vi varchar [not null]
+  description_en varchar
+  description_vi varchar
+  achievement_type varchar [not null, default: 'PRACTICE', note: 'Enum: ["PRACTICE","SCORE","COMPLETION","MASTERY","STREAK"]']
+  icon_url varchar
+  badge_color varchar
+  xp_reward double [default: 0]
+  rarity varchar [not null, default: 'COMMON', note: 'Enum: ["LEGENDARY","EPIC","RARE","COMMON"]']
+  display_order double [default: 0]
+  criteria json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  is_active boolean [default: true]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
+  Indexes {
+    code [unique, note: 'MongoDB keys: {"code":1}; options: {"unique":true,"background":true}']
+    achievement_type [note: 'MongoDB keys: {"achievement_type":1}; options: {"background":true}']
+    is_active [note: 'MongoDB keys: {"is_active":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: Achievement. Schema: AchievementSchema. Source: apps/user-service/src/schemas/achievement.schema.ts. Options: {"collection":"achievements","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: libs/common/src/outbox/schemas/outbox-event.schema.ts :: OutboxEventSchema
+Table outbox_events {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  event_id varchar
+  queue_name varchar [not null]
+  event_type varchar [not null]
+  payload json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  status varchar [default: 'PENDING', note: 'Enum: ["FAILED","PROCESSED","PROCESSING","PENDING"]']
+  retry_count double [default: 0]
+  max_retries double [default: 5]
+  error_message varchar
+  processed_at timestamp
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    event_id [note: 'MongoDB keys: {"event_id":1}; options: {"background":true}']
+    queue_name [note: 'MongoDB keys: {"queue_name":1}; options: {"background":true}']
+    event_type [note: 'MongoDB keys: {"event_type":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (status, created_at) [note: 'MongoDB keys: {"status":1,"created_at":1}; options: {"background":true}']
+    processed_at [note: 'MongoDB keys: {"processed_at":1}; options: {"expireAfterSeconds":604800,"partialFilterExpression":{"processed_at":{"$exists":true}},"background":true}']
+  }
+
+  Note: 'Model: OutboxEvent. Schema: OutboxEventSchema. Source: libs/common/src/outbox/schemas/outbox-event.schema.ts. Options: {"collection":"outbox_events","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/user-service/src/schemas/payment-order.schema.ts :: PaymentOrderSchema
+Table payment_orders {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  order_code varchar [not null]
+  user_id varchar [not null]
+  plan_slug varchar [not null, default: 'premium']
+  billing_cycle varchar [not null, default: 'YEARLY']
+  order_type varchar [not null, default: 'SUBSCRIPTION']
+  course_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  amount double [not null]
+  original_amount double
+  discount_amount double [default: 0]
+  voucher_id varchar
+  voucher_code varchar
+  received_amount double [default: 0]
+  remaining_amount double
+  status varchar [not null, default: 'PENDING', note: 'Enum: ["CANCELLED","EXPIRED","UNDERPAID","PAID","PENDING"]']
+  qr_url varchar [not null]
+  bank_info json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  transaction_id varchar
+  paid_at timestamp
+  expires_at timestamp [not null]
+  raw_payload json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    order_code [unique, note: 'MongoDB keys: {"order_code":1}; options: {"unique":true,"background":true}']
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: PaymentOrder. Schema: PaymentOrderSchema. Source: apps/user-service/src/schemas/payment-order.schema.ts. Options: {"collection":"payment_orders","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/user-service/src/schemas/subscription-event.schema.ts :: SubscriptionEventSchema
+Table subscription_events {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  subscription_id varchar
+  event_type varchar [not null]
+  plan_id varchar
+  plan_slug varchar
+  plan_type varchar
+  is_premium boolean [not null, default: false]
+  ai_quotas_snapshot json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  effective_at timestamp [not null, default: `now()`, note: 'Default Mongoose: () => new Date()']
+  expires_at timestamp
+  synced_to_ai_service boolean [default: false]
+  synced_to_ai_at timestamp
+  metadata json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    event_type [note: 'MongoDB keys: {"event_type":1}; options: {"background":true}']
+    synced_to_ai_service [note: 'MongoDB keys: {"synced_to_ai_service":1}; options: {"background":true}']
+    (user_id, created_at) [note: 'MongoDB keys: {"user_id":1,"created_at":-1}; options: {"background":true}']
+    (synced_to_ai_service, created_at) [note: 'MongoDB keys: {"synced_to_ai_service":1,"created_at":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: SubscriptionEvent. Schema: SubscriptionEventSchema. Source: apps/user-service/src/schemas/subscription-event.schema.ts. Options: {"collection":"subscription_events","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/user-service/src/schemas/subscription-history.schema.ts :: SubscriptionHistorySchema
+Table subscription_history {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  subscription_id ObjectId [note: 'BSON ObjectId; Mongoose ref: UserSubscription']
+  action_type varchar [not null, note: 'Enum: ["EXPIRE","RENEW","CANCEL","DOWNGRADE","UPGRADE","START"]']
+  to_plan_id varchar
+  to_plan_type varchar
+  price_paid double [default: 0]
+  billing_cycle varchar
+  quota_after json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  reason varchar
+  payment_id varchar
+  payment_status varchar
+  metadata json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    action_type [note: 'MongoDB keys: {"action_type":1}; options: {"background":true}']
+    (user_id, created_at) [note: 'MongoDB keys: {"user_id":1,"created_at":-1}; options: {"background":true}']
+  }
+
+  Note: 'Model: SubscriptionHistory. Schema: SubscriptionHistorySchema. Source: apps/user-service/src/schemas/subscription-history.schema.ts. Options: {"collection":"subscription_history","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/user-service/src/schemas/subscription-plan.schema.ts :: SubscriptionPlanSchema
+Table subscription_plans {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  name_en varchar [not null]
+  name_vi varchar [not null]
+  slug varchar [not null]
+  plan_type varchar [not null, default: 'FREE', note: 'Enum: ["PREMIUM","FREE"]']
+  tier double [default: 0]
+  price double [default: 0]
+  original_price double [default: 0]
+  discount varchar [default: '']
+  duration_days double [default: 30]
+  billing_cycle varchar [default: 'MONTHLY']
+  features json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  is_popular boolean [default: false]
+  price_monthly double [default: 0]
+  price_quarterly double [default: 0]
+  price_yearly double [default: 0]
+  price_lifetime double [default: 0]
+  currency varchar [default: 'VND']
+  ai_evaluation_quota_monthly double [default: 0]
+  ai_evaluation_unlimited boolean [default: false]
+  ai_translation_quota_monthly double [default: 0]
+  ai_translation_unlimited boolean [default: false]
+  ai_chat_quota_monthly double [default: 0]
+  ai_chat_unlimited boolean [default: false]
+  is_premium boolean [default: false]
+  has_ai_evaluation boolean [default: false]
+  has_ai_translation boolean [default: false]
+  has_ai_chat boolean [default: false]
+  has_ai_tutor boolean [default: false]
+  has_full_toeic_access boolean [default: false]
+  has_full_grammar_access boolean [default: false]
+  has_priority_support boolean [default: false]
+  has_ad_free boolean [default: false]
+  is_active boolean [default: true]
+  is_featured boolean [default: false]
+  display_order double [default: 0]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    slug [unique, note: 'MongoDB keys: {"slug":1}; options: {"unique":true,"background":true}']
+    plan_type [note: 'MongoDB keys: {"plan_type":1}; options: {"background":true}']
+    tier [note: 'MongoDB keys: {"tier":1}; options: {"background":true}']
+    is_premium [note: 'MongoDB keys: {"is_premium":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: SubscriptionPlan. Schema: SubscriptionPlanSchema. Source: apps/user-service/src/schemas/subscription-plan.schema.ts. Options: {"collection":"subscription_plans","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/user-service/src/schemas/user-achievement.schema.ts :: UserAchievementSchema
+Table user_achievements {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  achievement_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: Achievement']
+  progress_current double [default: 0]
+  progress_target double
+  progress_percent double [default: 0]
+  status varchar [not null, default: 'IN_PROGRESS']
+  xp_earned double [default: 0]
+  unlocked_at timestamp
+  is_claimed boolean [default: false]
+  claimed_at timestamp
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    achievement_id [note: 'MongoDB keys: {"achievement_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, achievement_id) [unique, note: 'MongoDB keys: {"user_id":1,"achievement_id":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: UserAchievement. Schema: UserAchievementSchema. Source: apps/user-service/src/schemas/user-achievement.schema.ts. Options: {"collection":"user_achievements","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/user-service/src/schemas/user-behavior-tracking.schema.ts :: UserBehaviorTrackingSchema
+Table user_behavior_tracking {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  event_type varchar [not null]
+  event_data json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  session_duration_seconds double [default: 0]
+  platform varchar [default: 'WEB']
+  device_type varchar
+  ip_address varchar
+  user_agent varchar
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    event_type [note: 'MongoDB keys: {"event_type":1}; options: {"background":true}']
+    (user_id, event_type) [note: 'MongoDB keys: {"user_id":1,"event_type":1}; options: {"background":true}']
+    (user_id, created_at) [note: 'MongoDB keys: {"user_id":1,"created_at":-1}; options: {"background":true}']
+  }
+
+  Note: 'Model: UserBehaviorTracking. Schema: UserBehaviorTrackingSchema. Source: apps/user-service/src/schemas/user-behavior-tracking.schema.ts. Options: {"collection":"user_behavior_tracking","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/user-service/src/schemas/user-daily-activity.schema.ts :: UserDailyActivitySchema
+Table user_daily_activities {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  activity_date varchar [not null]
+  xp_gained double [default: 0]
+  minutes_spent double [default: 0]
+  lessons_completed_count double [default: 0]
+  practice_questions_count double [default: 0]
+  vocabulary_reviewed_count double [default: 0]
+  exams_completed_count double [default: 0]
+  streak_updated boolean [default: false]
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    activity_date [note: 'MongoDB keys: {"activity_date":1}; options: {"background":true}']
+    (user_id, activity_date) [unique, note: 'MongoDB keys: {"user_id":1,"activity_date":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: UserDailyActivity. Schema: UserDailyActivitySchema. Source: apps/user-service/src/schemas/user-daily-activity.schema.ts. Options: {"collection":"user_daily_activities","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/user-service/src/schemas/user-daily-goal.schema.ts :: UserDailyGoalSchema
+Table user_daily_goals {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  date varchar [not null]
+  goal_type varchar [not null, default: 'TIME', note: 'Enum: ["CUSTOM","STREAK","PRACTICE","TIME","XP"]']
+  target_value double [not null]
+  current_value double [default: 0]
+  progress_percent double [default: 0]
+  status varchar [not null, default: 'IN_PROGRESS']
+  completed_at timestamp
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    date [note: 'MongoDB keys: {"date":1}; options: {"background":true}']
+    goal_type [note: 'MongoDB keys: {"goal_type":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, date, goal_type) [unique, note: 'MongoDB keys: {"user_id":1,"date":1,"goal_type":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: UserDailyGoal. Schema: UserDailyGoalSchema. Source: apps/user-service/src/schemas/user-daily-goal.schema.ts. Options: {"collection":"user_daily_goals","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/user-service/src/schemas/user-gamification.schema.ts :: UserGamificationSchema
+Table user_gamifications {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  total_xp double [default: 0]
+  weekly_xp double [default: 0]
+  monthly_xp double [default: 0]
+  level double [default: 1]
+  current_streak double [default: 0]
+  longest_streak double [default: 0]
+  streak_freezes_left double [default: 2]
+  last_active_date timestamp
+  last_streak_date varchar
+  league varchar [default: 'BRONZE']
+  unlocked_badges json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [unique, note: 'MongoDB keys: {"user_id":1}; options: {"unique":true,"background":true}']
+    total_xp [note: 'MongoDB keys: {"total_xp":-1}; options: {"background":true}']
+    current_streak [note: 'MongoDB keys: {"current_streak":-1}; options: {"background":true}']
+    weekly_xp [note: 'MongoDB keys: {"weekly_xp":-1}; options: {"background":true}']
+  }
+
+  Note: 'Model: UserGamification. Schema: UserGamificationSchema. Source: apps/user-service/src/schemas/user-gamification.schema.ts. Options: {"collection":"user_gamifications","timestamps":{"createdAt":false,"updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/user-service/src/schemas/user-note.schema.ts :: UserNoteSchema
+Table user_notes {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  title varchar
+  content varchar [not null]
+  target_type varchar [not null, note: 'Enum: ["WRITING_EXERCISE","SPEAKING_EXERCISE","LISTENING_SEGMENT","PRACTICE_QUESTION","IPA","GRAMMAR","VOCABULARY"]']
+  target_id varchar [not null]
+  is_pinned boolean [default: false]
+  status varchar [not null, default: 'ACTIVE']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    target_type [note: 'MongoDB keys: {"target_type":1}; options: {"background":true}']
+    target_id [note: 'MongoDB keys: {"target_id":1}; options: {"background":true}']
+    is_pinned [note: 'MongoDB keys: {"is_pinned":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, target_type, target_id) [note: 'MongoDB keys: {"user_id":1,"target_type":1,"target_id":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: UserNote. Schema: UserNoteSchema. Source: apps/user-service/src/schemas/user-note.schema.ts. Options: {"collection":"user_notes","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/user-service/src/schemas/user-profile.schema.ts :: UserProfileSchema
 Table user_profiles {
-  user_id varchar [pk, note: 'ID của User, đồng bộ từ Auth Service']
-  email varchar [not null, unique]
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  email varchar [not null, note: 'lowercase: true; trim: true']
   full_name varchar [not null]
   avatar_url varchar
   phone_number varchar
-  gender varchar [note: 'MALE, FEMALE, OTHER']
-  date_of_birth date
-  target_toeic_score int [default: 650, note: 'Mục tiêu: 450, 650, 750, 990']
-  current_estimated_score int [default: 0]
-
-  // Placement Test Scores (Đánh giá năng lực đầu vào)
-  placement_test_score int [default: 0]
-  placement_listening_score int [default: 0]
-  placement_reading_score int [default: 0]
-  placement_speaking_score int [default: 0]
-  placement_writing_score int [default: 0]
-  placement_skills_type varchar [default: '2SKILLS', note: '2SKILLS, 4SKILLS']
+  gender varchar [note: 'Enum: ["OTHER","FEMALE","MALE"]']
+  date_of_birth timestamp
+  target_toeic_score double [default: null]
+  current_estimated_score double [default: 0]
+  placement_test_score double [default: 0]
+  placement_listening_score double [default: 0]
+  placement_reading_score double [default: 0]
+  placement_speaking_score double [default: 0]
+  placement_writing_score double [default: 0]
+  placement_skills_type varchar [default: '2SKILLS']
+  placement_2skills_test_score double [default: 0]
+  placement_2skills_listening_score double [default: 0]
+  placement_2skills_reading_score double [default: 0]
+  target_toeic_2skills_score double [default: null]
+  placement_4skills_test_score double [default: 0]
+  placement_4skills_listening_score double [default: 0]
+  placement_4skills_reading_score double [default: 0]
+  placement_4skills_speaking_score double [default: 0]
+  placement_4skills_writing_score double [default: 0]
+  target_toeic_4skills_score double [default: null]
   placement_tested_at timestamp
   is_score_manually_edited boolean [default: false]
-  estimated_level varchar [default: 'BEGINNER', note: 'BEGINNER, INTERMEDIATE, ADVANCED']
-
-  learning_goal_minutes_per_day int [default: 20]
-  bio text
-  status varchar [default: 'ACTIVE', note: 'ACTIVE, INACTIVE, BLOCKED']
-  role varchar [default: 'STUDENT', note: 'STUDENT, INSTRUCTOR, ADMIN']
-
-  // Subscription shortcuts (denormalized for quick access)
+  estimated_level varchar [default: 'BEGINNER']
+  learning_goal_minutes_per_day double [default: 20]
+  bio varchar
+  status varchar [default: 'ACTIVE']
+  role varchar [default: 'STUDENT']
   is_premium boolean [default: false]
   current_subscription_id varchar
-  current_plan_slug varchar [default: 'free', note: 'Sync với AI Service - ví dụ: free, premium, premium_plus']
+  current_plan_slug varchar [default: 'free']
   subscription_expires_at timestamp
   subscription_plan varchar
-
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-}
-
-// ============================================================
-// GAMIFICATION (ISSUE 1: GỘP STREAK TỪ MỌI NGUỒN)
-// ============================================================
-
-Table user_gamifications {
-  user_id varchar [pk, ref: - user_profiles.user_id]
-  total_xp int [default: 0]
-  level int [default: 1]
-  current_streak int [default: 0, note: 'Số ngày học liên tiếp - TẬP TRUNG từ Vocabulary + Practice']
-  longest_streak int [default: 0]
-  last_active_date date
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    total_xp
-    current_streak
-  }
-}
-
-// ============================================================
-// ACHIEVEMENTS (ISSUE 2: CHUYỂN TỪ PRACTICE SERVICE)
-// ============================================================
-
-Table achievements {
-  id varchar [pk]
-  name_en varchar [not null]
-  name_vi varchar [not null]
-  description_en text
-  description_vi text
-  achievement_type varchar [not null, note: 'STREAK, MASTERY, COMPLETION, SCORE, PRACTICE']
-  icon_url varchar
-  badge_color varchar
-  xp_reward int [default: 0]
-  rarity varchar [note: 'COMMON, RARE, EPIC, LEGENDARY']
-  display_order int
-  criteria json [not null, note: '{ type: "streak", value: 7 }']
-  is_active boolean [default: true]
+  streak_count double [default: 0]
   created_at timestamp
   updated_at timestamp
-}
-
-Table user_achievements {
-  id varchar [pk]
-  user_id varchar [not null]
-  achievement_id varchar [not null, ref: > achievements.id]
-  progress_current int [default: 0]
-  progress_target int
-  progress_percent float [default: 0]
-  status varchar [not null, note: 'IN_PROGRESS, UNLOCKED']
-  xp_earned int [default: 0]
-  unlocked_at timestamp
-  created_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (user_id, achievement_id) [unique]
-    user_id
-    achievement_id
+    user_id [unique, note: 'MongoDB keys: {"user_id":1}; options: {"unique":true,"background":true}']
+    email [unique, note: 'MongoDB keys: {"email":1}; options: {"unique":true,"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    role [note: 'MongoDB keys: {"role":1}; options: {"background":true}']
+    is_premium [note: 'MongoDB keys: {"is_premium":1}; options: {"background":true}']
+    current_subscription_id [note: 'MongoDB keys: {"current_subscription_id":1}; options: {"background":true}']
+    current_plan_slug [note: 'MongoDB keys: {"current_plan_slug":1}; options: {"background":true}']
+    subscription_expires_at [note: 'MongoDB keys: {"subscription_expires_at":1}; options: {"background":true}']
   }
+
+  Note: 'Model: UserProfile. Schema: UserProfileSchema. Source: apps/user-service/src/schemas/user-profile.schema.ts. Options: {"collection":"user_profiles","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// DAILY GOALS (ISSUE 5: TẬP TRUNG TẠI USER SERVICE)
-// ============================================================
-
-Table user_daily_goals {
-  id varchar [pk]
-  user_id varchar [not null]
-  date date [not null]
-  goal_type varchar [not null, note: 'XP, TIME, PRACTICE, STREAK, CUSTOM']
-  target_value int [not null]
-  current_value int [default: 0]
-  progress_percent float [default: 0]
-  status varchar [default: 'IN_PROGRESS', note: 'IN_PROGRESS, COMPLETED, SKIPPED']
-  completed_at timestamp
-  created_at timestamp
-
-  Indexes {
-    (user_id, date, goal_type) [unique]
-    user_id
-    date
-  }
-}
-
-// ============================================================
-// DAILY ACTIVITIES (ISSUE 5: CHUYỂN TỪ PROGRESS SERVICE)
-// ============================================================
-
-Table user_daily_activities {
-  id varchar [pk]
-  user_id varchar [not null]
-  activity_date date [not null]
-  xp_gained int [default: 0]
-  minutes_spent int [default: 0]
-  lessons_completed_count int [default: 0]
-  practice_questions_count int [default: 0]
-  vocabulary_reviewed_count int [default: 0]
-  exams_completed_count int [default: 0]
-  streak_updated boolean [default: false]
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, activity_date) [unique]
-    activity_date
-  }
-}
-
-// ============================================================
-// XP LOGS (ISSUE 5: CHUYỂN TỪ PROGRESS SERVICE)
-// ============================================================
-
-Table user_xp_logs {
-  id varchar [pk]
-  user_id varchar [not null]
-  amount int [not null]
-  source varchar [not null, note: 'LESSON_COMPLETE, PRACTICE_COMPLETE, DAILY_STREAK, ACHIEVEMENT, EXAM_PASS']
-  source_id varchar [note: 'lesson_id, practice_id, exam_id, achievement_id']
-  description varchar
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    user_id
-    created_at
-    source
-  }
-}
-
-// ============================================================
-// USER SETTINGS
-// ============================================================
-
+// Source: apps/user-service/src/schemas/user-setting.schema.ts :: UserSettingSchema
 Table user_settings {
-  user_id varchar [pk, ref: - user_profiles.user_id]
-  reminder_time varchar [default: '20:00']
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  reminder_time varchar [default: null]
+  reminder_days json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  is_reminder_enabled boolean [default: false]
+  study_duration_minutes double [default: 30]
   is_email_notification_enabled boolean [default: true]
   is_push_notification_enabled boolean [default: true]
   sound_effects_enabled boolean [default: true]
   dark_mode_enabled boolean [default: false]
-  updated_at timestamp [default: `now()`]
-}
-
-// ============================================================
-// SUBSCRIPTION & BILLING
-// ============================================================
-
-Table subscription_plans {
-  id varchar [pk]
-  name_en varchar [not null, note: 'Free, Basic, Premium, Premium Plus']
-  name_vi varchar [not null, note: 'Miễn phí, Cơ bản, Trả phí, Premium Plus']
-  slug varchar [not null, unique, note: 'free, basic, premium, premium_plus']
-
-  // Plan type (cho AI Service sync)
-  plan_type varchar [not null, note: 'FREE, BASIC, PREMIUM, PREMIUM_PLUS, ENTERPRISE']
-  tier int [default: 0, note: 'Thứ tự ưu tiên: 0=free, 1=basic, 2=premium, 3=premium_plus']
-
-  // Pricing - chi phí theo thời hạn
-  price_monthly float [note: 'Giá 1 tháng']
-  price_quarterly float [note: 'Giá 3 tháng']
-  price_semi_annual float [note: 'Giá 6 tháng']
-  price_yearly float [note: 'Giá 1 năm']
-  price_lifetime float [note: 'Giá vĩnh viễn']
-
-  currency varchar [default: 'VND']
-
-  // ========== AI EVALUATION QUOTAS ==========
-  ai_evaluation_quota_monthly int [default: 0, note: 'Số lượt AI đánh giá Speaking/Writing mỗi tháng']
-  ai_evaluation_quota_total int [default: 0, note: 'Lifetime AI evaluation quota (0 = unlimited)']
-  ai_evaluation_unlimited boolean [default: false, note: 'True = không giới hạn evaluation']
-
-  // ========== AI TRANSLATION QUOTAS ==========
-  ai_translation_quota_monthly int [default: 0, note: 'Số lượt dịch thuật mỗi tháng']
-  ai_translation_quota_total int [default: 0, note: '0 = unlimited']
-  ai_translation_unlimited boolean [default: false]
-
-  // ========== AI CHAT/TUTOR QUOTAS ==========
-  ai_chat_quota_monthly int [default: 0, note: 'Số messages chat/tutor mỗi tháng']
-  ai_chat_messages_per_session int [default: 20, note: 'Giới hạn messages trong 1 session']
-  ai_chat_unlimited boolean [default: false]
-
-  // ========== AI RAG QUOTAS ==========
-  ai_rag_quota_monthly int [default: 0]
-  ai_rag_unlimited boolean [default: false]
-
-  // ========== CONTENT ACCESS LIMITS ==========
-  max_flashcard_decks int [default: 3, note: 'Số deck flashcard tối đa được tạo']
-  max_notes_limit int [default: 50, note: 'Giới hạn số ghi chú']
-  max_custom_vocabulary int [default: 100, note: 'Số từ vựng tự thêm tối đa']
-
-  // ========== PREMIUM FEATURES (boolean flags) ==========
-  is_premium boolean [default: false]
-
-  // AI Features
-  has_ai_learning_tracking boolean [default: false, note: 'Theo dõi & cá nhân hóa học tập bằng AI']
-  has_ai_evaluation boolean [default: false, note: 'AI đánh giá Speaking/Writing']
-  has_ai_translation boolean [default: false, note: 'AI dịch thuật nâng cao']
-  has_ai_chat boolean [default: false, note: 'AI Chat/Tutor']
-  has_ai_tutor boolean [default: false, note: 'AI Tutor cá nhân']
-  has_ai_rag boolean [default: false, note: 'AI RAG - tìm kiếm ngữ cảnh']
-
-  // Content Access
-  has_full_toeic_access boolean [default: false, note: 'Mở khóa toàn bộ đề thi TOEIC']
-  has_full_topic_access boolean [default: false, note: 'Mở khóa toàn bộ topic']
-  has_full_deck_access boolean [default: false, note: 'Mở khóa toàn bộ deck từ vựng có sẵn']
-  has_full_grammar_access boolean [default: false, note: 'Mở khóa toàn bộ ngữ pháp nâng cao']
-
-  // Support & Experience
-  has_priority_support boolean [default: false, note: 'Hỗ trợ ưu tiên']
-  has_ad_free boolean [default: false, note: 'Không quảng cáo']
-  has_offline_mode boolean [default: false, note: 'Chế độ offline']
-  has_export_data boolean [default: false, note: 'Xuất dữ liệu học tập']
-
-  // Subscription Duration Options (available durations for this plan)
-  allow_monthly boolean [default: true]
-  allow_quarterly boolean [default: true]
-  allow_semi_annual boolean [default: true]
-  allow_yearly boolean [default: true]
-  allow_lifetime boolean [default: false]
-
-  // Cost limits
-  monthly_ai_cost_limit_usd float [default: 0, note: 'Giới hạn chi phí AI USD/tháng (0 = unlimited)']
-  allow_ai_overage boolean [default: false, note: 'Cho phép vượt quá giới hạn AI cost']
-  ai_overage_rate_usd_per_token float [default: 0]
-
-  // Plan metadata
-  is_active boolean [default: true]
-  is_featured boolean [default: false]
-  display_order int [default: 0]
-  created_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
   updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    slug [unique]
-    is_premium
-    plan_type
-    tier
+    user_id [unique, note: 'MongoDB keys: {"user_id":1}; options: {"unique":true,"background":true}']
   }
+
+  Note: 'Model: UserSetting. Schema: UserSettingSchema. Source: apps/user-service/src/schemas/user-setting.schema.ts. Options: {"collection":"user_settings","timestamps":{"createdAt":false,"updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
+// Source: apps/user-service/src/schemas/user-subscription.schema.ts :: UserSubscriptionSchema
 Table user_subscriptions {
-  id varchar [pk]
-  user_id varchar [not null, ref: - user_profiles.user_id]
-
-  // Current subscription
-  plan_id varchar [not null, ref: > subscription_plans.id]
-  billing_cycle varchar [not null, note: 'MONTHLY, QUARTERLY, SEMI_ANNUAL, YEARLY, LIFETIME']
-
-  // Pricing
-  price_paid float [not null]
-
-  // Status & Duration
-  status varchar [not null, default: 'ACTIVE', note: 'ACTIVE, CANCELLED, EXPIRED, PAUSED, PENDING']
-  started_at timestamp [not null]
-  expires_at timestamp [note: 'NULL nếu LIFETIME']
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  plan_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: SubscriptionPlan']
+  billing_cycle varchar [not null, default: 'MONTHLY', note: 'Enum: ["LIFETIME","YEARLY","SEMI_ANNUAL","QUARTERLY","MONTHLY"]']
+  price_paid double [not null, default: 0]
+  status varchar [not null, default: 'ACTIVE', note: 'Enum: ["PENDING","PAUSED","EXPIRED","CANCELLED","ACTIVE"]']
+  started_at timestamp [not null, default: `now()`, note: 'Default Mongoose: () => new Date()']
+  expires_at timestamp
   cancelled_at timestamp
-
-  // Auto-renew
   auto_renew boolean [default: true]
-
-  // Payment
   payment_method varchar
   payment_id varchar
-
-  // ========== AI Usage tracking ==========
-  // Sync với AI Service ai_user_quotas
-  ai_evaluations_used_this_period int [default: 0]
-  ai_evaluations_used_total int [default: 0]
-  ai_translations_used_this_period int [default: 0]
-  ai_translations_used_total int [default: 0]
-  ai_chat_messages_used_this_period int [default: 0]
-
-  // AI Quota limits (snapshot from plan at subscription time)
-  ai_evaluation_quota_period int [default: 0]
-  ai_evaluation_quota_total int [default: 0]
-  ai_translation_quota_period int [default: 0]
-  ai_translation_quota_total int [default: 0]
-  ai_chat_quota_period int [default: 0]
+  ai_evaluation_quota_period double [default: 0]
+  ai_translation_quota_period double [default: 0]
+  ai_chat_quota_period double [default: 0]
   ai_chat_unlimited boolean [default: false]
   ai_evaluation_unlimited boolean [default: false]
   ai_translation_unlimited boolean [default: false]
-
-  // Quota snapshot at subscription time
-  quota_snapshot json [note: 'Lưu đầy đủ quota limits tại thời điểm subscribe']
-
-  // Next billing
-  next_billing_at timestamp
-  next_billing_amount float
-
-  // Metadata
-  metadata json
-  created_at timestamp
+  quota_snapshot json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  metadata json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
   updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    user_id [unique]
-    status
-    expires_at
-    plan_id
+    user_id [unique, note: 'MongoDB keys: {"user_id":1}; options: {"unique":true,"background":true}']
+    plan_id [note: 'MongoDB keys: {"plan_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    expires_at [note: 'MongoDB keys: {"expires_at":1}; options: {"background":true}']
   }
+
+  Note: 'Model: UserSubscription. Schema: UserSubscriptionSchema. Source: apps/user-service/src/schemas/user-subscription.schema.ts. Options: {"collection":"user_subscriptions","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table subscription_history {
-  id varchar [pk]
+// Source: apps/user-service/src/schemas/user-voucher.schema.ts :: UserVoucherSchema
+Table user_vouchers {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
   user_id varchar [not null]
-  subscription_id varchar [ref: > user_subscriptions.id]
-
-  // Action
-  action_type varchar [not null, note: 'START, UPGRADE, DOWNGRADE, CANCEL, RENEW, EXPIRE']
-
-  // Plan changes
-  from_plan_id varchar
-  to_plan_id varchar
-  from_plan_type varchar
-  to_plan_type varchar
-
-  // Billing
-  price_paid float
-  billing_cycle varchar
-
-  // Quota changes (AI quotas)
-  quota_before json [note: 'AI quotas trước thay đổi']
-  quota_after json [note: 'AI quotas sau thay đổi']
-  evaluation_quota_before int
-  evaluation_quota_after int
-  translation_quota_before int
-  translation_quota_after int
-  chat_quota_before int
-  chat_quota_after int
-
-  // Payment
-  reason varchar
-  payment_id varchar
-  payment_status varchar
-
-  metadata json
-  created_at timestamp
+  code varchar [not null]
+  title varchar [not null]
+  description varchar [not null]
+  discount_percent double [not null, note: 'min: 1; max: 100']
+  status varchar [not null, default: 'AVAILABLE', note: 'Enum: ["EXPIRED","USED","AVAILABLE"]']
+  applicable_to json [note: 'MongoDB Array<String>; Default MongoDB: ["COURSE","SUBSCRIPTION"]']
+  source varchar [not null, default: 'REGISTRATION', note: 'Enum: ["ADMIN","STREAK","REGISTRATION"]']
+  milestone_streak double
+  expires_at timestamp [not null]
+  used_at timestamp
+  used_in_order_code varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    user_id
-    created_at
-    action_type
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    code [unique, note: 'MongoDB keys: {"code":1}; options: {"unique":true,"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    expires_at [note: 'MongoDB keys: {"expires_at":1}; options: {"background":true}']
+    (user_id, status) [note: 'MongoDB keys: {"user_id":1,"status":1}; options: {"background":true}']
+    (user_id, source, milestone_streak) [note: 'MongoDB keys: {"user_id":1,"source":1,"milestone_streak":1}; options: {"background":true}']
   }
+
+  Note: 'Model: UserVoucher. Schema: UserVoucherSchema. Source: apps/user-service/src/schemas/user-voucher.schema.ts. Options: {"collection":"user_vouchers","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// SUBSCRIPTION EVENTS (FOR AI SERVICE SYNC)
-// ============================================================
-
-Table subscription_events {
-  id varchar [pk]
+// Source: apps/user-service/src/schemas/user-xp-log.schema.ts :: UserXpLogSchema
+Table user_xp_logs {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
   user_id varchar [not null]
-  subscription_id varchar
-
-  // Event type
-  event_type varchar [not null, note: 'CREATED, RENEWED, UPGRADED, DOWNGRADED, CANCELLED, EXPIRED, PAUSED, RESUMED']
-
-  // Plan info
-  plan_id varchar
-  plan_slug varchar
-  plan_type varchar [note: 'FREE, BASIC, PREMIUM, PREMIUM_PLUS']
-
-  // Previous plan (for upgrades/downgrades)
-  previous_plan_id varchar
-  previous_plan_slug varchar
-  previous_plan_type varchar
-
-  // Status
-  is_premium boolean [not null]
-
-  // AI Quota snapshot at event time
-  ai_quotas_snapshot json [note: 'Snapshot JSON chứa: evaluation_quota_monthly, evaluation_quota_total, translation_quota_monthly, translation_quota_total, chat_quota_monthly, has_ai_evaluation, has_ai_translation, has_ai_chat, has_ai_tutor']
-
-  // Effective dates
-  effective_at timestamp [not null]
-  expires_at timestamp
-
-  // Sync status
-  synced_to_ai_service boolean [default: false]
-  synced_to_ai_at timestamp
-  sync_error varchar
-
-  // Event data
-  triggered_by varchar [note: 'USER, SYSTEM, ADMIN, PAYMENT_GATEWAY']
-  metadata json
-
-  created_at timestamp [default: `now()`]
+  amount double [not null]
+  source varchar [not null, default: 'PRACTICE_COMPLETE', note: 'Enum: ["CHALLENGE_PASSED","COURSE_COMPLETE","MODULE_COMPLETE","ADMIN_ADJUST","DAILY_LOGIN","EXAM_PASS","ACHIEVEMENT","DAILY_STREAK","PRACTICE_COMPLETE","LESSON_COMPLETE"]']
+  source_id varchar
+  description varchar
+  balance_after double [default: 0]
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    user_id
-    event_type
-    plan_type
-    is_premium
-    synced_to_ai_service
-    created_at
-    (user_id, created_at)
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    source [note: 'MongoDB keys: {"source":1}; options: {"background":true}']
+    source_id [note: 'MongoDB keys: {"source_id":1}; options: {"background":true}']
+    (user_id, created_at) [note: 'MongoDB keys: {"user_id":1,"created_at":-1}; options: {"background":true}']
+    (user_id, source) [note: 'MongoDB keys: {"user_id":1,"source":1}; options: {"background":true}']
   }
+
+  Note: 'Model: UserXpLog. Schema: UserXpLogSchema. Source: apps/user-service/src/schemas/user-xp-log.schema.ts. Options: {"collection":"user_xp_logs","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// USER NOTES
-// ============================================================
-// Lưu trữ các ghi chú cá nhân của người dùng trong quá trình học tập
-// Mỗi ghi chú có thể liên kết đến một đối tượng học tập cụ thể
-// target_type xác định loại nội dung được ghi chú
-// target_id lưu ID của đối tượng tương ứng tại Service sở hữu dữ liệu
-// Do các đối tượng thuộc nhiều Service khác nhau nên không tạo khóa ngoại trực tiếp
+// Logical references inside this service only. MongoDB does not enforce these as FKs.
+// Mongoose ref
+Ref user_service_ref_1: subscription_history.subscription_id > user_subscriptions._id
+// Mongoose ref
+Ref user_service_ref_2: user_achievements.achievement_id > achievements._id
+// Mongoose ref
+Ref user_service_ref_3: user_subscriptions.plan_id > subscription_plans._id
 
-Table user_notes {
-  id varchar [pk]
-  user_id varchar [not null]
-  title varchar
-  content text [not null]
-  target_type varchar [not null, note: 'VOCABULARY, GRAMMAR, IPA, PRACTICE_QUESTION, LISTENING_SEGMENT, SPEAKING_EXERCISE, WRITING_EXERCISE']
-  target_id varchar [not null]
-  is_pinned boolean [default: false]
-  status varchar [default: 'ACTIVE', note: 'ACTIVE, ARCHIVED, DELETED']
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_1: payment_orders.user_id > user_profiles.user_id
 
-  Indexes {
-    user_id
-    target_type
-    target_id
-    (user_id, target_type)
-    (user_id, target_type, target_id)
-  }
-}
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_2: subscription_events.user_id > user_profiles.user_id
 
-// ============================================================
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_3: subscription_history.user_id > user_profiles.user_id
 
-// ============================================================
-// PAYMENT ORDERS (SEPAY PAYMENT GATEWAY)
-// ============================================================
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_4: user_achievements.user_id > user_profiles.user_id
 
-Enum payment_order_status {
-  PENDING
-  PAID
-  UNDERPAID
-  EXPIRED
-  CANCELLED
-}
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_5: user_behavior_tracking.user_id > user_profiles.user_id
 
-Table payment_orders {
-  _id objectId [pk, note: 'BSON ObjectId']
-  order_code varchar [not null, unique, note: 'Mã đơn hàng SePay tạo tự động']
-  user_id varchar [not null, ref: > user_profiles.user_id, note: 'ID người thanh toán']
-  plan_slug varchar [not null, default: 'premium', note: 'Gói đăng ký hoặc định danh dịch vụ']
-  billing_cycle varchar [not null, default: 'YEARLY', note: 'MONTHLY, QUARTERLY, YEARLY']
-  order_type varchar [not null, default: 'SUBSCRIPTION', note: 'SUBSCRIPTION hoặc COURSE']
-  course_ids "varchar[]" [note: 'Mảng ID khóa học nếu mua khóa học lẻ']
-  amount float [not null, note: 'Số tiền thanh toán dự kiến (VND)']
-  received_amount float [default: 0, note: 'Số tiền thực tế nhận được qua webhook']
-  remaining_amount float [note: 'Số tiền còn thiếu nếu underpaid']
-  status payment_order_status [not null, default: 'PENDING']
-  qr_url text [not null, note: 'URL hình ảnh mã QR VietQR / SePay']
-  bank_info json [not null, note: '{ bank_name, bank_code, account_number, account_name }']
-  transaction_id varchar [note: 'Mã giao dịch từ ngân hàng hoặc SePay']
-  paid_at timestamp [note: 'Thời điểm thanh toán thành công']
-  expires_at timestamp [not null, note: 'Thời điểm hết hạn hiệu lực mã QR']
-  raw_payload json [note: 'Payload chi tiết từ SePay webhook']
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_6: user_daily_activities.user_id > user_profiles.user_id
 
-  Indexes {
-    order_code [unique]
-    user_id
-    status
-    expires_at
-  }
-}
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_7: user_daily_goals.user_id > user_profiles.user_id
 
-// ============================================================
-// USER BEHAVIOR TRACKING (ANALYTICS & AUDIT)
-// ============================================================
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_8: user_gamifications.user_id > user_profiles.user_id
 
-Table user_behavior_tracking {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, ref: > user_profiles.user_id, note: 'ID người dùng']
-  event_type varchar [not null, note: 'Tên loại sự kiện (PAGE_VIEW, BUTTON_CLICK, LESSON_PAUSE, etc.)']
-  event_data json [note: 'Dữ liệu ngữ cảnh đi kèm (URL, feature, action details)']
-  session_duration_seconds int [default: 0, note: 'Thời gian tương tác của phiên (giây)']
-  platform varchar [default: 'WEB', note: 'Nền tảng: WEB, MOBILE, TABLET']
-  device_type varchar [note: 'Loại thiết bị: iOS, Android, MacOS, Windows']
-  ip_address varchar [note: 'Địa chỉ IP']
-  user_agent varchar [note: 'Chuỗi thông tin trình duyệt']
-  isDeleted boolean [default: false]
-  created_at timestamp [default: `now()`]
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_9: user_notes.user_id > user_profiles.user_id
 
-  Indexes {
-    user_id
-    event_type
-    (user_id, event_type)
-    (user_id, created_at)
-  }
-}
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_10: user_settings.user_id > user_profiles.user_id
 
-// INTERNAL REFERENCES
-// ============================================================
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_11: user_subscriptions.user_id > user_profiles.user_id
 
-// Note: Foreign key references đã được định nghĩa trong table definitions
-// - user_gamifications.user_id -> user_profiles.user_id
-// - user_settings.user_id -> user_profiles.user_id
-// - user_achievements.achievement_id -> achievements.id
-// - user_subscriptions.user_id -> user_profiles.user_id
-// - user_subscriptions.plan_id -> subscription_plans.id
-// - subscription_history.subscription_id -> user_subscriptions.id
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_12: user_xp_logs.user_id > user_profiles.user_id
 
-// ============================================================
-// CROSS-SERVICE REFERENCES (documentation only)
-// ============================================================
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_13: user_profiles.current_subscription_id > user_subscriptions._id
 
-// -> Auth Service:
-//    user_profiles.user_id -> auth_accounts.user_id
-//
-// -> Course Service:
-//    user_xp_logs.source_id -> course_lessons.id (LESSON_COMPLETE)
-//
-// -> Practice Service:
-//    user_xp_logs.source_id -> practice_sessions.id (PRACTICE_COMPLETE)
-//
-// -> Exam Service:
-//    user_xp_logs.source_id -> exam_attempts.id (EXAM_PASS)
-//    Kiểm tra has_full_toeic_access để mở khóa đề thi
-//
-// -> Vocabulary Service:
-//    Gửi event về đây khi hoàn thành vocabulary review để cập nhật streak/XP
-//    Kiểm tra has_full_topic_access, has_full_deck_access để mở khóa content
-//
-// -> Media Service:
-//    Audio files, video files cho các nội dung học tập
-//    KHÔNG còn quản lý subscription (đã chuyển về User Service)
-//
-// -> AI Service:
-//    subscription_events - Event bus để sync với AI Service
-//    subscription_plans - AI Service sync plan quotas từ đây
-//    user_subscriptions - AI Service tham chiếu expires_at để check active subscription
-//
-//    AI Service sync mechanism:
-//      1. User Service emit event -> subscription_events khi có thay đổi
-//      2. AI Service nhận event và update ai_user_quotas
-//      3. Hoặc AI Service polling subscription_events định kỳ
-//
-//    Các trường sync cần thiết:
-//      - subscription_plans: Tất cả ai_*_quota fields
-//      - user_subscriptions: ai_*_used_* fields, expires_at
-//      - subscription_events: ai_quotas_snapshot, plan_type
-//
-// -> Notification Service:
-//    Khi có các sự kiện sau, gửi notification:
-//      - STREAK_REMINDER: Nhắc nhở streak hàng ngày
-//      - STREAK_BROKEN: Streak bị gián đoạn
-//      - STREAK_MILESTONE: Đạt streak 7, 30, 100 ngày
-//      - DAILY_GOAL_REMINDER: Nhắc nhở mục tiêu hàng ngày
-//      - DAILY_GOAL_COMPLETED: Hoàn thành mục tiêu hàng ngày
-//      - LEVEL_UP: Lên level mới
-//      - XP_MILESTONE: Đạt mốc XP
-//      - ACHIEVEMENT_UNLOCKED: Mở khóa thành tựu
-//      - SUBSCRIPTION_CREATED/RENEWED/EXPIRED: Subscription thay đổi
-//      - PAYMENT_SUCCESS/FAILED: Thanh toán
-//
-//    Notification types:
-//      notification_category = USER, GAMIFICATION, SUBSCRIPTION
-//
-// -> User Notes References:
-//    user_notes.target_type & target_id có thể tham chiếu tới:
-//      - Vocabulary Service: VOCABULARY -> lexical_items.id
-//      - Vocabulary Service: GRAMMAR -> grammar_points.id
-//      - Vocabulary Service: IPA -> ipa_symbols.id
-//      - Practice Service: PRACTICE_QUESTION -> practice_questions.id
-//      - Listening Service: LISTENING_SEGMENT -> listening_segments.id
-//      - Practice Service: SPEAKING_EXERCISE -> speaking_exercises.id
-//      - Practice Service: WRITING_EXERCISE -> writing_exercises.id
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_14: subscription_events.subscription_id > user_subscriptions._id
 
-// ============================================================
-// ĐÃ THÊM MỚI:
-// ============================================================
-/*
-1. subscription_plans - MỞ RỘNG:
-   - Thêm plan_type, tier (cho AI Service sync)
-   - Thêm đầy đủ AI quotas: evaluation, translation, chat, rag
-   - Thêm feature flags: has_ai_evaluation, has_ai_translation, has_ai_chat, has_ai_tutor, has_ai_rag
-   - Thêm content access flags: has_full_grammar_access
-   - Thêm cost limits: monthly_ai_cost_limit_usd, allow_ai_overage, ai_overage_rate_usd_per_token
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_15: subscription_events.plan_id > subscription_plans._id
 
-2. user_subscriptions - MỞ RỘNG:
-   - Thêm AI usage tracking: ai_translations_used_*, ai_chat_messages_used_this_period
-   - Thêm AI quota limits snapshot: ai_*_quota_* fields
-   - Thêm unlimited flags: ai_*_unlimited
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_16: subscription_history.to_plan_id > subscription_plans._id
 
-3. subscription_history - MỞ RỘNG:
-   - Thêm plan_type fields: from_plan_type, to_plan_type
-   - Thêm quota changes: quota_before, quota_after
-   - Thêm AI quota specific fields: evaluation_quota_*, translation_quota_*, chat_quota_*
+// Tham chiếu logic trong luồng nghiệp vụ hiện tại; không phải khóa ngoại
+Ref sync_verified_17: user_vouchers.user_id > user_profiles.user_id
 
-4. subscription_events - MỚI:
-   - Event bus cho AI Service sync
-   - Chứa ai_quotas_snapshot
-   - Track sync status với AI Service
+// Tham chiếu logic trong luồng nghiệp vụ hiện tại; không phải khóa ngoại
+Ref sync_verified_18: payment_orders.voucher_id > user_vouchers._id
 
-5. user_profiles - MỞ RỘNG:
-   - Thêm current_plan_slug (denormalized cho quick access)
-*/
-
-// ============================================================
-// AI SERVICE SYNC ARCHITECTURE
-// ============================================================
-// AI Service Sync Flow:
-// 1. User Service emit event -> subscription_events khi co thay doi subscription
-// 2. AI Service nhan event va cap nhat ai_user_quotas
-// 3. Hoac AI Service polling subscription_events dinh ky
-//
-// Key Tables for Sync:
-// - User Service: subscription_plans, user_subscriptions, subscription_events
-// - AI Service: ai_user_quotas, ai_premium_access_logs, ai_quota_alerts
+// Tham chiếu logic trong luồng nghiệp vụ hiện tại; không phải khóa ngoại
+Ref sync_verified_19: user_vouchers.used_in_order_code > payment_orders.order_code

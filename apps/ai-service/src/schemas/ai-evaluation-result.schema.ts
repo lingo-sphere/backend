@@ -136,5 +136,7 @@ export const AiEvaluationResultSchema = SchemaFactory.createForClass(AiEvaluatio
 AiEvaluationResultSchema.plugin(softDeletePlugin);
 
 AiEvaluationResultSchema.index({ user_id: 1, source_service: 1, source_type: 1 });
+AiEvaluationResultSchema.index({ user_id: 1, source_service: 1, source_id: 1, evaluation_type: 1, created_at: -1 });
+AiEvaluationResultSchema.index({ user_id: 1, created_at: -1 });
 AiEvaluationResultSchema.index({ user_id: 1, is_premium_at_time: 1 });
 AiEvaluationResultSchema.index({ status: 1, evaluation_type: 1 });

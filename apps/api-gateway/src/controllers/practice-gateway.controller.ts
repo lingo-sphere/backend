@@ -458,6 +458,11 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/speaking/attempts/submit/${user.user_id}`, body, headers);
   }
 
+  @Get('writing/grading/:requestId')
+  writingGradingStatus(@Param('requestId') requestId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/writing/grading/${encodeURIComponent(requestId)}/user/${user.user_id}`, undefined, headers);
+  }
+
   @Get('speaking/grading/:requestId')
   speakingGradingStatus(@Param('requestId') requestId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/speaking/grading/${encodeURIComponent(requestId)}/user/${user.user_id}`, undefined, headers);

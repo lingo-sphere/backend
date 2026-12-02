@@ -88,7 +88,7 @@ export class VocabularyDashboardService {
     requestedPeriod = '30d',
   ): Promise<DashboardOverviewResponse> {
     const now = new Date();
-    const period = ['7d', '30d', '90d', 'all'].includes(requestedPeriod) ? requestedPeriod : '30d';
+    const period = ['today', '7d', '30d', '90d', 'all'].includes(requestedPeriod) ? requestedPeriod : '30d';
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
     const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
@@ -201,7 +201,7 @@ export class VocabularyDashboardService {
       );
       dailyMap[key] = { reviews: 0, tested: 0, correct: 0 };
     }
-    const days = period === '7d' ? 7 : period === '90d' ? 90 : 30;
+    const days = period === 'today' ? 1 : period === '7d' ? 7 : period === '90d' ? 90 : 30;
     const periodStart = period === 'all' ? null : new Date(Date.now() - (days - 1) * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
     const periodEnd = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
     const activityStart = periodStart === null ? null :

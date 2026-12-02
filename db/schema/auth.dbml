@@ -1,145 +1,164 @@
-// LINGOSPHERE - AUTH SERVICE
-// Phục vụ: Quản lý tài khoản người dùng, xác thực đăng nhập (Local, Google OAuth, Facebook),
-//          quản lý phiên JWT (Refresh Token), phân quyền dựa trên vai trò (RBAC - Roles & Permissions),
-//          và ghi nhật ký kiểm toán bảo mật (Audit Logs).
+// Đồng bộ schema ngày 28/11/2026. Giữ các trường/collection đã chủ động lược theo hai file scope overrides.
+// Đây là phạm vi trình bày nghiệp vụ, không phải bản liệt kê mọi trường dự phòng.
+// Lingo-sphere — auth-service
+// Generated from registered Mongoose schemas and explicitly identified native-driver collections.
+// Table = MongoDB collection. _id is the real BSON key; no synthetic id field.
+// Embedded objects/arrays stay json fields; their shape is documented in field notes.
+// Ref = logical reference only, never a database-enforced foreign key.
+// All links stay within this service. External IDs are retained without cross-DB Ref.
+// Index notes preserve MongoDB keys/options (TTL, partial, sparse, text, direction).
+// Number is represented by double; no integer constraint is invented.
 
-Project Auth_Service_DB {
+Project auth_service_db {
   database_type: 'MongoDB'
-  Note: 'Database xác thực, phân quyền RBAC và ghi vết bảo mật tài khoản người dùng'
+  Note: 'Database riêng của auth-service. Các đường liên kết chỉ mô tả tham chiếu logic. Danh mục phản ánh schema và collection truy cập trực tiếp trong mã nguồn, không phải số collection đã được tạo trên máy chủ.'
 }
 
-// ============================================================
-// ENUMS
-// ============================================================
-
-Enum auth_provider {
-  LOCAL
-  GOOGLE
-  FACEBOOK
-}
-
-Enum user_role_legacy {
-  STUDENT
-  INSTRUCTOR
-  ADMIN
-}
-
-Enum account_status {
-  ACTIVE
-  BLOCKED
-}
-
-Enum auth_audit_action {
-  REGISTER
-  LOGIN_SUCCESS
-  LOGIN_FAILED
-  PASSWORD_CHANGE
-  FORGOT_PASSWORD_REQUEST
-  PASSWORD_RESET_SUCCESS
-  LOGOUT
-}
-
-// ============================================================
-// COLLECTIONS / TABLES
-// ============================================================
-
+// Source: apps/auth-service/src/schemas/auth-account.schema.ts :: AuthAccountSchema
 Table auth_accounts {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, unique, note: 'ID liên kết User Profile trong User Service']
-  email varchar [not null, note: 'Email tài khoản, lowercase']
-  full_name varchar [note: 'Họ và tên người dùng']
-  password_hash varchar [note: 'Mật khẩu đã băm (Bcrypt)']
-  provider auth_provider [not null, default: 'LOCAL', note: 'Nhà cung cấp xác thực']
-  provider_id varchar [note: 'ID định danh từ OAuth provider (Google sub, FB id)']
-  role varchar [not null, default: 'STUDENT', note: 'STUDENT, INSTRUCTOR, ADMIN']
-  role_id varchar [note: 'ID vai trò liên kết từ bảng roles, ref: > roles._id']
-  status account_status [not null, default: 'ACTIVE']
-  is_two_factor_enabled boolean [default: false]
-  two_factor_secret varchar [note: 'Khóa bí mật 2FA TOTP']
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  email varchar [not null, note: 'lowercase: true; trim: true']
+  full_name varchar
+  password_hash varchar
+  provider varchar [not null, default: 'LOCAL', note: 'Enum: ["FACEBOOK","GOOGLE","LOCAL"]']
+  provider_id varchar
+  role varchar [not null, default: 'STUDENT']
+  role_id varchar
+  status varchar [not null, default: 'ACTIVE', note: 'Enum: ["BLOCKED","ACTIVE"]']
   last_login_at timestamp
   last_login_ip varchar
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (email, provider) [unique]
-    user_id [unique]
-    role
-    role_id
-    provider_id
+    user_id [unique, note: 'MongoDB keys: {"user_id":1}; options: {"unique":true,"background":true}']
+    email [unique, note: 'MongoDB keys: {"email":1}; options: {"unique":true,"background":true}']
+    role [note: 'MongoDB keys: {"role":1}; options: {"background":true}']
+    role_id [note: 'MongoDB keys: {"role_id":1}; options: {"background":true}']
+    (email, provider) [unique, note: 'MongoDB keys: {"email":1,"provider":1}; options: {"unique":true,"background":true}']
   }
+
+  Note: 'Model: AuthAccount. Schema: AuthAccountSchema. Source: apps/auth-service/src/schemas/auth-account.schema.ts. Options: {"collection":"auth_accounts","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table roles {
-  _id objectId [pk, note: 'BSON ObjectId']
-  name varchar [not null, unique, note: 'Tên vai trò (ADMIN, STUDENT, INSTRUCTOR, CONTENT_CREATOR...)']
-  description text [note: 'Mô tả vai trò']
-  is_active boolean [default: true, note: 'Trạng thái hoạt động của vai trò']
-  permissions "objectId[]" [note: 'Danh sách ID quyền hạn thuộc vai trò, ref: permissions._id']
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    name [unique]
-    is_active
-  }
-}
-
-Table permissions {
-  _id objectId [pk, note: 'BSON ObjectId']
-  name varchar [not null, note: 'Tên quyền hạn (vd: Tạo khóa học, Xóa người dùng)']
-  api_path varchar [not null, note: 'Đường dẫn endpoint API']
-  method varchar [not null, note: 'Phương thức HTTP: GET, POST, PUT, DELETE, PATCH']
-  module varchar [not null, note: 'Tên module nghiệp vụ: COURSES, EXAMS, USERS, PRACTICE...']
-  description text [note: 'Mô tả chi tiết quyền hạn']
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    (api_path, method) [unique]
-    module
-  }
-}
-
-Table auth_refresh_tokens {
-  _id objectId [pk, note: 'BSON ObjectId']
-  account_id objectId [not null, ref: > auth_accounts._id, note: 'ID tài khoản sở hữu token']
-  token_hash varchar [not null, note: 'Chuỗi refresh token hoặc hash bảo mật']
-  device_info varchar [note: 'Thông tin thiết bị, user-agent']
-  ip_address varchar [note: 'Địa chỉ IP cấp phát token']
-  is_revoked boolean [default: false, note: 'Token đã bị thu hồi chưa']
-  expires_at timestamp [not null, note: 'Thời điểm token hết hạn']
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    account_id
-    expires_at
-    token_hash
-  }
-}
-
+// Source: apps/auth-service/src/schemas/auth-audit-log.schema.ts :: AuthAuditLogSchema
 Table auth_audit_logs {
-  _id objectId [pk, note: 'BSON ObjectId']
-  account_id objectId [not null, ref: > auth_accounts._id, note: 'ID tài khoản liên quan']
-  action auth_audit_action [not null, note: 'Hành động đăng nhập/đăng xuất/đổi mật khẩu']
-  ip_address varchar [note: 'IP thực hiện hành động']
-  user_agent varchar [note: 'Trình duyệt/thiết bị']
-  created_at timestamp [default: `now()`]
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  account_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: AuthAccount']
+  action varchar [not null, note: 'Enum: ["LOGOUT","PASSWORD_RESET_SUCCESS","FORGOT_PASSWORD_REQUEST","PASSWORD_CHANGE","LOGIN_FAILED","LOGIN_SUCCESS","REGISTER"]']
+  ip_address varchar
+  user_agent varchar
+  created_at timestamp [note: 'immutable: true']
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    account_id
-    created_at
+    account_id [note: 'MongoDB keys: {"account_id":1}; options: {"background":true}']
   }
+
+  Note: 'Model: AuthAuditLog. Schema: AuthAuditLogSchema. Source: apps/auth-service/src/schemas/auth-audit-log.schema.ts. Options: {"collection":"auth_audit_logs","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// RELATIONSHIPS & REFS
-// ============================================================
+// Source: apps/auth-service/src/schemas/auth-refresh-token.schema.ts :: AuthRefreshTokenSchema
+Table auth_refresh_tokens {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  account_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: AuthAccount']
+  token_hash varchar [not null]
+  is_revoked boolean [default: false]
+  expires_at timestamp [not null]
+  created_at timestamp [note: 'immutable: true']
+  __v double [note: 'Version key do Mongoose quản lý']
 
-Ref: roles._id < auth_accounts.role_id
-Ref: auth_accounts._id < auth_refresh_tokens.account_id
-Ref: auth_accounts._id < auth_audit_logs.account_id
+  Indexes {
+    account_id [note: 'MongoDB keys: {"account_id":1}; options: {"background":true}']
+    expires_at [note: 'MongoDB keys: {"expires_at":1}; options: {"background":true}']
+    expires_at [note: 'MongoDB keys: {"expires_at":1}; options: {"expireAfterSeconds":86400,"background":true}']
+  }
+
+  Note: 'Model: AuthRefreshToken. Schema: AuthRefreshTokenSchema. Source: apps/auth-service/src/schemas/auth-refresh-token.schema.ts. Options: {"collection":"auth_refresh_tokens","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: libs/common/src/outbox/schemas/outbox-event.schema.ts :: OutboxEventSchema
+Table outbox_events {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  event_id varchar
+  queue_name varchar [not null]
+  event_type varchar [not null]
+  payload json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  status varchar [default: 'PENDING', note: 'Enum: ["FAILED","PROCESSED","PROCESSING","PENDING"]']
+  retry_count double [default: 0]
+  max_retries double [default: 5]
+  error_message varchar
+  processed_at timestamp
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    event_id [note: 'MongoDB keys: {"event_id":1}; options: {"background":true}']
+    queue_name [note: 'MongoDB keys: {"queue_name":1}; options: {"background":true}']
+    event_type [note: 'MongoDB keys: {"event_type":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (status, created_at) [note: 'MongoDB keys: {"status":1,"created_at":1}; options: {"background":true}']
+    processed_at [note: 'MongoDB keys: {"processed_at":1}; options: {"expireAfterSeconds":604800,"partialFilterExpression":{"processed_at":{"$exists":true}},"background":true}']
+  }
+
+  Note: 'Model: OutboxEvent. Schema: OutboxEventSchema. Source: libs/common/src/outbox/schemas/outbox-event.schema.ts. Options: {"collection":"outbox_events","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/auth-service/src/schemas/permission.schema.ts :: PermissionSchema
+Table permissions {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  name varchar [not null, note: 'trim: true']
+  api_path varchar [not null, note: 'trim: true']
+  method varchar [not null, note: 'uppercase: true; trim: true']
+  module varchar [not null, note: 'uppercase: true; trim: true']
+  description varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    module [note: 'MongoDB keys: {"module":1}; options: {"background":true}']
+    (api_path, method) [unique, note: 'MongoDB keys: {"api_path":1,"method":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: Permission. Schema: PermissionSchema. Source: apps/auth-service/src/schemas/permission.schema.ts. Options: {"collection":"permissions","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/auth-service/src/schemas/role.schema.ts :: RoleSchema
+Table roles {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  name varchar [not null, note: 'uppercase: true; trim: true']
+  description varchar
+  is_active boolean [default: true]
+  permissions json [note: 'MongoDB Array<ObjectId>; Default MongoDB: []; Mongoose ref: Permission; Mảng tham chiếu; không biến thành một khóa ngoại đơn trị']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    name [unique, note: 'MongoDB keys: {"name":1}; options: {"unique":true,"background":true}']
+    is_active [note: 'MongoDB keys: {"is_active":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: Role. Schema: RoleSchema. Source: apps/auth-service/src/schemas/role.schema.ts. Options: {"collection":"roles","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Logical references inside this service only. MongoDB does not enforce these as FKs.
+// Mongoose ref
+Ref auth_service_ref_1: auth_audit_logs.account_id > auth_accounts._id
+// Mongoose ref
+Ref auth_service_ref_2: auth_refresh_tokens.account_id > auth_accounts._id
+// Array ref: roles.permissions[] -> Permission (xem ghi chú trường)
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_1: auth_accounts.role_id > roles._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_2: roles.permissions <> permissions._id

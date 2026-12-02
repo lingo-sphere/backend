@@ -1,9 +1,11 @@
 // Cấu hình kiểm tra tính hợp lệ của các biến môi trường cho các microservices.
+import { AI_ADMISSION_ENV_VARS } from './ai-admission.config';
 
 export interface EnvVar {
   name: string;
   description?: string;
   required: boolean;
+  validate?: (value: string) => boolean;
 }
 
 export interface ServiceEnvConfig {
@@ -13,6 +15,7 @@ export interface ServiceEnvConfig {
 
 const createValidator = (serviceName: string, variables: EnvVar[]) => {
   const missing: string[] = [];
+  const invalid: string[] = [];
 
   for (const variable of variables) {
     const value = process.env[variable.name];
@@ -20,6 +23,12 @@ const createValidator = (serviceName: string, variables: EnvVar[]) => {
     if (variable.required && !value) {
       missing.push(variable.name);
     }
+    if (value?.trim() && variable.validate && !variable.validate(value)) invalid.push(variable.name);
+  }
+
+  if (invalid.length > 0) {
+    console.error(`Configuration error in ${serviceName}: invalid environment variables: ${invalid.join(', ')}`);
+    process.exit(1);
   }
 
   if (missing.length > 0) {
@@ -194,6 +203,7 @@ export const NOTIFICATION_SERVICE_ENV: ServiceEnvConfig = {
 export const AI_SERVICE_ENV: ServiceEnvConfig = {
   serviceName: 'ai-service',
   variables: [
+    ...AI_ADMISSION_ENV_VARS,
     { name: 'AI_SERVICE_PORT', required: true, description: 'Service port' },
     { name: 'AI_SERVICE_HOST', required: true, description: 'Service host' },
     { name: 'MONGODB_URI_AI', required: true, description: 'MongoDB connection URI' },
@@ -204,6 +214,8 @@ export const AI_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'AI_PROVIDER', required: false, description: 'AI provider choice (gemini or groq)' },
     { name: 'GEMINI_API_KEY', required: false, description: 'Gemini Cloud API Key' },
     { name: 'GEMINI_MODEL', required: false, description: 'Gemini Model' },
+    { name: 'AI_VERIFICATION_MODEL', required: false, description: 'Gemini Verification Model for secondary passes' },
+    { name: 'AI_VERIFICATION_API_KEY', required: false, description: 'Gemini Verification API Key for secondary passes' },
     { name: 'GROQ_API_KEY', required: false, description: 'Groq Cloud API Key' },
     { name: 'GROQ_MODEL', required: false, description: 'Groq Model' },
     { name: 'AZURE_SPEECH_ENABLED', required: false, description: 'Enable Azure Speech Services for pronunciation scoring' },

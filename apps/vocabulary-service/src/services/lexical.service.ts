@@ -308,7 +308,9 @@ export class LexicalService {
    * Tìm vocabulary theo word
    */
   async findByWord(word: string) {
-    const vocab = await this.vocabularyModel.findOne({ wl: word.toLowerCase() });
+    const query = word.trim().toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
+    const vocab = await this.vocabularyModel.findOne({ wl: query })
+      || await this.vocabularyModel.findOne({ search_aliases: query, a: true, isDeleted: { $ne: true } }).sort({ wl: -1 });
     if (!vocab) {
       throw new NotFoundException(`Không tìm thấy từ "${word}"`);
     }
@@ -501,8 +503,9 @@ export class LexicalService {
     const filter: any = { isDeleted: { $ne: true }, a: true };
 
     if (rawSearch && rawSearch.trim()) {
-      const searchTerm = rawSearch.trim().toLowerCase();
-      filter.wl = { $regex: `^${searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, $options: 'i' };
+      const searchTerm = rawSearch.trim().toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
+      const prefix = { $regex: `^${this.escapeRegex(searchTerm)}`, $options: 'i' };
+      filter.$or = [{ wl: prefix }, { search_aliases: prefix }];
     }
     if (effectiveLevel && effectiveLevel !== 'ALL') {
       filter.l = effectiveLevel.toUpperCase();
@@ -744,6 +747,9 @@ export class LexicalService {
       is_verified: vocab.v,
       is_active: vocab.a,
       source: vocab.src,
+      base_word: vocab.base_word,
+      search_aliases: vocab.search_aliases || [],
+      usage_patterns: vocab.usage_patterns || [],
       audio_url_us: vocab.us,
       audio_url_uk: vocab.uk,
       meanings: (vocab.m || []).map((m: any) => ({
@@ -754,6 +760,7 @@ export class LexicalService {
         short_meaning_vi: m.sm,
         synonyms: m.syn || [],
         antonyms: m.ant || [],
+        collocations: m.col || [],
         is_primary: m.pri,
         cefr_level: m.lvl,
         domain: m.dom,
@@ -780,7 +787,7 @@ export class LexicalService {
    */
   async lookup(query: string, limit: number = 8) {
     // Normalize query
-    const normalizedQuery = query.trim().toLowerCase();
+    const normalizedQuery = query.trim().toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
 
     if (!normalizedQuery || normalizedQuery.length < 2) {
       return { query: normalizedQuery, results: [], total: 0 };
@@ -794,7 +801,11 @@ export class LexicalService {
       wl: normalizedQuery,
       a: true,
       isDeleted: { $ne: true },
-    });
+    }) || await this.vocabularyModel.findOne({
+      search_aliases: normalizedQuery,
+      a: true,
+      isDeleted: { $ne: true },
+    }).sort({ wl: -1 });
 
     if (exactMatch) {
       results.push(this.formatLookupResult(exactMatch, 'exact'));
@@ -814,6 +825,28 @@ export class LexicalService {
         .exec();
 
       for (const vocab of prefixMatches) {
+        if (!seen.has(vocab.wl)) {
+          results.push(this.formatLookupResult(vocab, 'prefix'));
+          seen.add(vocab.wl);
+        }
+      }
+    }
+
+    // Usage patterns and their aliases may place an object between the verb
+    // and particle: "put someone up to something" -> "put up to".
+    // Keep canonical prefix matches ahead of alias suggestions.
+    if (results.length < limit) {
+      const aliasMatches = await this.vocabularyModel
+        .find({
+          search_aliases: { $regex: `^${this.escapeRegex(normalizedQuery)}`, $options: 'i' },
+          wl: { $nin: [...seen] },
+          a: true,
+          isDeleted: { $ne: true },
+        })
+        .sort({ wl: 1 })
+        .limit(limit - results.length)
+        .exec();
+      for (const vocab of aliasMatches) {
         if (!seen.has(vocab.wl)) {
           results.push(this.formatLookupResult(vocab, 'prefix'));
           seen.add(vocab.wl);

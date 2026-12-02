@@ -1,3 +1,5 @@
+import { practiceRange } from '../../core/utils/practice-period';
+import { pronunciationCorrect } from '../../core/utils/pronunciation-correctness';
 /**
  * @file pronunciation-practice.service.ts
  * @description Service quản lý bài tập phát âm/IPA
@@ -426,8 +428,9 @@ export class PronunciationPracticeService {
    * 3. Lịch sử làm bài phát âm gần đây
    */
   async getPhonemeAnalytics(userId: string, period = 'all') {
-    const days = period === '7d' ? 7 : period === '30d' ? 30 : period === '90d' ? 90 : null;
-    const filter = { user_id: userId, status: 'COMPLETED', isDeleted: { $ne: true }, ...(days ? { completed_at: { $gte: new Date(Date.now() - days * 86400000), $lte: new Date() } } : {}) };
+    const range = practiceRange(period);
+    const filter = { user_id: userId, status: 'COMPLETED', isDeleted: { $ne: true },
+      $expr: { $and: [{ $gte: [{ $ifNull: ['$completed_at', '$created_at'] }, range.gte] }, { $lte: [{ $ifNull: ['$completed_at', '$created_at'] }, range.lte] }] } };
     const recentAttempts = await this.attemptModel
         .find(filter)
         .sort({ completed_at: -1, created_at: -1 })
@@ -452,7 +455,7 @@ export class PronunciationPracticeService {
     for (const att of allRecentAttempts) {
       const replays = Math.max(1, Number(att.audio_replays_count) || 1);
       const timeSpent = Math.max(1, Number(att.time_spent_seconds) || Number(att.preparation_time_seconds) || 5);
-      const isCorrect = (att.overall_score || 0) >= 70 || att.is_minimal_pair_correct === true || att.is_transcription_correct === true;
+      const isCorrect = pronunciationCorrect(att);
 
       totalReplays += replays;
       totalTimeSpent += timeSpent;
@@ -491,7 +494,7 @@ export class PronunciationPracticeService {
     const confusionMap = new Map<string, { expected: string; actual: string; frequency: number; last_occurred_at: Date }>();
 
     for (const att of allRecentAttempts) {
-      const isCorrect = (att.overall_score || 0) >= 70 || att.is_minimal_pair_correct === true || att.is_transcription_correct === true;
+      const isCorrect = pronunciationCorrect(att);
       if (!isCorrect && att.actual_phoneme) {
         const expected = att.classification_snapshot?.target_phonemes?.[0] || '';
         const actual = att.actual_phoneme;
@@ -519,7 +522,7 @@ export class PronunciationPracticeService {
     // 3. Lịch sử bài tập gần đây
     const recentHistory = recentAttempts.map((att: any) => {
       const ex = att.exercise_id || {};
-      const isCorrect = (att.overall_score || 0) >= 70 || att.is_minimal_pair_correct === true || att.is_transcription_correct === true;
+      const isCorrect = pronunciationCorrect(att);
       return {
         _id: String(att._id),
         exercise_id: String(ex._id || att.exercise_id),

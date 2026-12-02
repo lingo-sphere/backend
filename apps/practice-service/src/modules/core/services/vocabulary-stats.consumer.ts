@@ -6,6 +6,7 @@ import {
   UserPracticeProfileModel,
 } from '../schemas/user-practice-profile.schema';
 import { UserPracticeProfileService } from './user-practice-profile.service';
+import { vocabularyReceiptEvidence } from '../utils/vocabulary-receipt-evidence';
 
 /** A completion receipt and all practice aggregates commit together. */
 @Injectable()
@@ -57,6 +58,7 @@ export class VocabularyStatsConsumer implements OnModuleInit {
             _id: event.event_id,
             user_id: event.user_id,
             received_at: new Date(),
+            ...vocabularyReceiptEvidence(event),
           },
           { session },
         );

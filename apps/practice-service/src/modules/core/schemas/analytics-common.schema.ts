@@ -1,3 +1,4 @@
+import { practiceRange } from '../utils/practice-period';
 /**
  * @file analytics-common.schema.ts
  * =============================================================================
@@ -126,25 +127,12 @@ export const CEFREstimationSchema = SchemaFactory.createForClass(CEFREstimation)
 /**
  * Time Period enum
  */
-export type TimePeriod = '7d' | '30d' | '90d' | 'all';
+export type TimePeriod = 'today' | '7d' | '30d' | '90d' | 'all';
 
 /**
  * Helper function để calculate date range từ period
  */
 export function getDateRangeFromPeriod(period: TimePeriod): { gte: Date; lte: Date } {
-  const now = new Date();
-  const lte = now;
-
-  switch (period) {
-    case '7d':
-      return { gte: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000), lte };
-    case '30d':
-      return { gte: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000), lte };
-    case '90d':
-      return { gte: new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000), lte };
-    case 'all':
-      return { gte: new Date(0), lte };
-    default:
-      return { gte: new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000), lte };
-  }
+  const range = practiceRange(period);
+  return { gte: range.gte, lte: range.lte };
 }

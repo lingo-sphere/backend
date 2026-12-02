@@ -65,7 +65,7 @@ export class AiCacheService {
             request_hash: requestHash,
             request_data: requestPayload,
             response_data: responseData,
-            ttl_seconds: ttlSeconds,
+            ttl_seconds: safeTtlSeconds,
             expires_at: expiresAt,
             is_active: true,
             last_hit_at: new Date(),

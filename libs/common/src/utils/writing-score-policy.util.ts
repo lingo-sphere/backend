@@ -51,7 +51,7 @@ export function validateWritingTaskAssessment(value: unknown, task: TaskContext,
   return { outcome: row.outcome, reason: row.reason.trim(), requirements: checked };
 }
 /** PRACTICAL has a hard task gate. TOEIC retains its task-specific holistic bands. */
-export function applyWritingScorePolicy(standard: string, exerciseType: string, raw: number, assessment: WritingTaskAssessment) {
+export function applyWritingScorePolicy(standard: string, exerciseType: string, raw: number, assessment: WritingTaskAssessment, strictCourse = false) {
   if (!Number.isFinite(raw)) throw new WritingTaskAssessmentError();
   const gate = assessment.outcome === 'OFF_TOPIC' || assessment.outcome === 'UNGRADABLE';
   if (standard === 'TOEIC' && gate) {
@@ -59,8 +59,11 @@ export function applyWritingScorePolicy(standard: string, exerciseType: string, 
     const ceiling = exerciseType === 'DESCRIBE_PICTURE' && assessment.outcome === 'OFF_TOPIC' ? 1 : 0;
     if (raw > ceiling) throw new WritingTaskAssessmentError('Điểm tác vụ TOEIC không khớp kết luận đáp ứng đề');
   }
-  const final = standard === 'PRACTICAL' && gate ? 0 : raw;
+  const partial = strictCourse && assessment.outcome === 'PARTIAL';
+  if (partial && standard === 'TOEIC' && raw === (exerciseType === 'DESCRIBE_PICTURE' ? 3 : exerciseType === 'WRITE_EMAIL' ? 4 : 5)) throw new WritingTaskAssessmentError('Bài chưa hoàn thành yêu cầu không được nhận mức điểm tối đa');
+  const cap = standard === 'PRACTICAL' ? gate ? 0 : partial ? 79 : null : null;
+  const final = cap === null ? raw : Math.min(raw, cap);
   return { version: WRITING_SCORE_POLICY, pre_policy_score: raw, final_score: final,
-    applied_cap: standard === 'PRACTICAL' && gate ? 0 : null,
-    reason_code: gate ? assessment.outcome : 'RUBRIC', partial_caps_enabled: false };
+    applied_cap: cap,
+    reason_code: gate ? assessment.outcome : partial ? 'PARTIAL_TASK' : 'RUBRIC', partial_caps_enabled: strictCourse };
 }

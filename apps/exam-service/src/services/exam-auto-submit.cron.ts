@@ -18,4 +18,13 @@ export class ExamAutoSubmitCron {
       this.logger.error('Lỗi khi tự động nộp bài thi TOEIC hết hạn:', error);
     }
   }
+
+  @Cron('*/1 * * * *', { name: 'exam-mistake-sync-cron' })
+  async handleExamMistakeSync() {
+    try {
+      await this.examAttemptService.syncPendingExamMistakes();
+    } catch (error) {
+      this.logger.error('Không thể đồng bộ câu sai bài thi TOEIC; sẽ thử lại.', error);
+    }
+  }
 }

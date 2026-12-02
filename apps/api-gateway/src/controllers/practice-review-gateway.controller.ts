@@ -27,6 +27,16 @@ export class PracticeReviewGatewayController {
       'x-user-role': actor.role,
     };
   }
+  @Get('grading-jobs/:skill')
+  gradingJobs(@Param('skill') skill: string, @Headers() headers: IncomingHttpHeaders, @User() actor: IUser) {
+    return this.gateway.forwardRequest('practice', 'GET', `/practice/grading-jobs/${encodeURIComponent(skill)}`, undefined, this.actorHeaders(headers, actor));
+  }
+  @Post('grading-jobs/:skill/:id/:action')
+  gradingJobAction(@Param('skill') skill: string, @Param('id') id: string, @Param('action') action: string,
+    @Headers() headers: IncomingHttpHeaders, @User() actor: IUser) {
+    if (!['retry', 'support'].includes(action)) throw new UnauthorizedException();
+    return this.gateway.forwardRequest('practice', 'POST', `/practice/grading-jobs/${encodeURIComponent(skill)}/${encodeURIComponent(id)}/${action}`, {}, this.actorHeaders(headers, actor));
+  }
   @Get('review-results/:skill/:id')
   own(
     @Param('skill') skill: string,
@@ -79,6 +89,19 @@ export class PracticeReviewGatewayController {
       this.actorHeaders(headers, actor),
     );
   }
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @Post('admin/submissions/:skill/:id/claim')
+  claim(@Param('skill') skill: string, @Param('id') id: string, @Headers() headers: IncomingHttpHeaders,
+    @User() actor: IUser, @Body() body: { release?: boolean; expected_revision?: number }) {
+    return this.gateway.forwardRequest('practice', 'POST', `/practice/admin/submissions/${encodeURIComponent(skill)}/${encodeURIComponent(id)}/claim`,
+      { release: body.release === true, expected_revision: body.expected_revision }, this.actorHeaders(headers, actor));
+  }
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @Get('admin/work-queue')
+  workQueue(@Headers() headers: IncomingHttpHeaders, @User() actor: IUser) {
+    return this.gateway.forwardRequest('practice', 'GET', '/practice/admin/work-queue', undefined, this.actorHeaders(headers, actor));
+  }
+
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('admin/grading-preview')
   preview(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders, @User() actor: IUser) {

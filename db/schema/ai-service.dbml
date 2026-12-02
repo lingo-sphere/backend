@@ -1,363 +1,631 @@
-// LINGOSPHERE - AI SERVICE
-// Phục vụ: Cung cấp trợ lý học tập AI thông minh, đánh giá năng lực tự động (Speaking/Writing),
-//          Trợ giảng AI Chatbot, Dịch thuật thông minh, Gợi ý học tập cá nhân hóa,
-//          Quản lý hạn ngạch (AI Quotas), Bộ nhớ đệm (AI Cache) và Cấu hình mô hình LLM.
+// Đồng bộ schema ngày 28/11/2026. Giữ các trường/collection đã chủ động lược theo hai file scope overrides.
+// Đây là phạm vi trình bày nghiệp vụ, không phải bản liệt kê mọi trường dự phòng.
+// Lingo-sphere — ai-service
+// Generated from registered Mongoose schemas and explicitly identified native-driver collections.
+// Table = MongoDB collection. _id is the real BSON key; no synthetic id field.
+// Embedded objects/arrays stay json fields; their shape is documented in field notes.
+// Ref = logical reference only, never a database-enforced foreign key.
+// All links stay within this service. External IDs are retained without cross-DB Ref.
+// Index notes preserve MongoDB keys/options (TTL, partial, sparse, text, direction).
+// Number is represented by double; no integer constraint is invented.
 
-Project AI_Service_DB {
+Project ai_service_db {
   database_type: 'MongoDB'
-  Note: 'Database quản lý dịch vụ Trí tuệ nhân tạo (Gemini, Groq, Whisper, Piper TTS)'
+  Note: 'Database riêng của ai-service. Các đường liên kết chỉ mô tả tham chiếu logic. Danh mục phản ánh schema và collection truy cập trực tiếp trong mã nguồn, không phải số collection đã được tạo trên máy chủ.'
 }
 
-// ============================================================
-// ENUMS
-// ============================================================
-
-Enum ai_model_type {
-  LLM
-  SPEECH_TO_TEXT
-  TEXT_TO_SPEECH
-  EMBEDDING
-  MODERATION
-}
-
-Enum ai_provider_name {
-  GEMINI
-  GROQ
-  OPENAI
-  WHISPER_LOCAL
-  PIPER_LOCAL
-}
-
-Enum ai_evaluation_type {
-  SPEAKING_PRONUNCIATION
-  SPEAKING_FLUENCY
-  WRITING_ESSAY
-  DIAGNOSTIC_ASSESSMENT
-  CHAT_TUTOR
-}
-
-// ============================================================
-// 1. AI MODELS & PROMPTS
-// ============================================================
-
-Table ai_models {
-  _id objectId [pk, note: 'BSON ObjectId']
-  name varchar [not null, unique, note: 'Tên model, vd: gemini-1.5-pro, groq-llama-3']
-  provider ai_provider_name [not null]
-  model_type ai_model_type [not null, default: 'LLM']
-  version varchar
-  context_window int [default: 8192]
-  max_output_tokens int [default: 2048]
-  input_token_cost_per_million float [default: 0]
-  output_token_cost_per_million float [default: 0]
-  is_active boolean [default: true]
-  is_default boolean [default: false]
-  parameters json [note: '{ temperature: 0.7, top_p: 0.9, top_k: 40 }']
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    name [unique]
-    provider
-    is_active
-  }
-}
-
-Table ai_prompts {
-  _id objectId [pk, note: 'BSON ObjectId']
-  prompt_key varchar [not null, unique, note: 'Khóa định danh prompt, vd: SPEAKING_EVALUATION, WRITING_CORRECTION']
-  title varchar [not null]
-  description text
-  system_instruction text [not null, note: 'System prompt chỉ thị vai trò cho AI']
-  template text [not null, note: 'Nội dung prompt kèm placeholder {{variable}}']
-  variables "varchar[]" [note: 'Danh sách biến truyền vào prompt']
-  category varchar [not null, default: 'EVALUATION']
-  is_active boolean [default: true]
-  version int [default: 1]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    prompt_key [unique]
-    category
-  }
-}
-
-Table ai_settings {
-  _id objectId [pk, note: 'BSON ObjectId']
-  key varchar [not null, unique, note: 'Khóa cấu hình: DEFAULT_MODEL, RATE_LIMIT, FALLBACK_PROVIDER']
-  value varchar [not null, note: 'Giá trị cấu hình']
-  description text
-  updated_by varchar
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    key [unique]
-  }
-}
-
-// ============================================================
-// 2. EVALUATION & RECOMMENDATIONS
-// ============================================================
-
-Table ai_evaluation_results {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ID người học, ref: > user_profiles.user_id']
-  evaluation_type ai_evaluation_type [not null]
-  submission_id varchar [note: 'ID bài nộp bên Practice hoặc Progress service']
-  overall_score float [not null, default: 0]
-  skill_breakdown json [note: '{ pronunciation: 80, fluency: 75, grammar: 85, vocabulary: 90 }']
-  detailed_feedback text [not null]
-  improvement_suggestions "text[]"
-  raw_response json [note: 'Phản hồi gốc từ LLM']
-  tokens_used int [default: 0]
-  processing_time_ms int [default: 0]
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, evaluation_type)
-    user_id
-    created_at
-  }
-}
-
-Table ai_response_feedback {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null]
-  evaluation_id objectId [ref: > ai_evaluation_results._id]
-  rating int [not null, note: '1 đến 5 sao']
-  is_helpful boolean [default: true]
-  comment text
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    user_id
-    evaluation_id
-  }
-}
-
-Table ai_recommendations {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
-  recommendation_type varchar [not null, note: 'NEXT_LESSON, WEAKNESS_PRACTICE, VOCABULARY_DECK, EXAM_RETAKE']
-  title varchar [not null]
-  reason text [not null, note: 'Lý do AI đề xuất']
-  action_target_type varchar [note: 'COURSE, LESSON, PRACTICE_CONTEXT, EXAM']
-  action_target_id varchar
-  confidence_score float [default: 0.9]
-  is_applied boolean [default: false]
+// Source: apps/ai-service/src/schemas/ai-cache.schema.ts :: AiCacheSchema
+Table ai_cache {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  cache_key varchar [not null]
+  cache_type varchar [not null, note: 'Enum: ["RECOMMENDATION","CONTEXT","EXPLANATION","EVALUATION","TRANSLATION"]']
+  request_hash varchar [not null]
+  request_data json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  response_data json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  ttl_seconds double [not null, default: 86400]
   expires_at timestamp
-  created_at timestamp [default: `now()`]
+  hit_count double [default: 1]
+  last_hit_at timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
+  is_active boolean [default: true]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (user_id, is_applied)
-    user_id
+    cache_key [unique, note: 'MongoDB keys: {"cache_key":1}; options: {"unique":true,"background":true}']
+    cache_type [note: 'MongoDB keys: {"cache_type":1}; options: {"background":true}']
+    request_hash [note: 'MongoDB keys: {"request_hash":1}; options: {"background":true}']
+    expires_at [note: 'MongoDB keys: {"expires_at":1}; options: {"background":true}']
+    (cache_type, expires_at) [note: 'MongoDB keys: {"cache_type":1,"expires_at":1}; options: {"background":true}']
   }
+
+  Note: 'Model: AiCache. Schema: AiCacheSchema. Source: apps/ai-service/src/schemas/ai-cache.schema.ts. Options: {"collection":"ai_cache","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// 3. AI TRANSLATION & CHATBOT
-// ============================================================
+// Source: apps/ai-service/src/schemas/ai-chat-message.schema.ts :: AiChatMessageSchema
+Table ai_chat_messages {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  session_id varchar [not null]
+  user_id varchar
+  is_premium_at_time boolean [default: false]
+  plan_type_at_time varchar
+  sender_type varchar [not null, note: 'Enum: ["AI","USER"]']
+  message varchar [not null]
+  message_type varchar [not null, default: 'TEXT', note: 'Enum: ["AUDIO","IMAGE","TEXT"]']
+  ai_metadata json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
-Table ai_translation_sessions {
-  _id objectId [pk, note: 'BSON ObjectId']
+  Indexes {
+    session_id [note: 'MongoDB keys: {"session_id":1}; options: {"background":true}']
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    is_premium_at_time [note: 'MongoDB keys: {"is_premium_at_time":1}; options: {"background":true}']
+    sender_type [note: 'MongoDB keys: {"sender_type":1}; options: {"background":true}']
+    (session_id, created_at) [note: 'MongoDB keys: {"session_id":1,"created_at":1}; options: {"background":true}']
+    (user_id, created_at) [note: 'MongoDB keys: {"user_id":1,"created_at":-1}; options: {"background":true}']
+  }
+
+  Note: 'Model: AiChatMessage. Schema: AiChatMessageSchema. Source: apps/ai-service/src/schemas/ai-chat-message.schema.ts. Options: {"collection":"ai_chat_messages","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/ai-service/src/schemas/ai-chat-session.schema.ts :: AiChatSessionSchema
+Table ai_chat_sessions {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
   user_id varchar [not null]
+  is_premium_at_time boolean [default: false]
+  plan_type_at_time varchar
+  title varchar [default: 'Cuộc trò chuyện với Gia sư AI']
+  session_type varchar [not null, default: 'TUTOR', note: 'Enum: ["GENERAL","TOEIC","VOCABULARY","GRAMMAR","TUTOR"]']
+  context json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  total_messages double [default: 0]
+  total_tokens double [default: 0]
+  total_cost_usd double [default: 0]
+  status varchar [not null, default: 'ACTIVE', note: 'Enum: ["ENDED","ACTIVE"]']
+  started_at timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
+  last_message_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    is_premium_at_time [note: 'MongoDB keys: {"is_premium_at_time":1}; options: {"background":true}']
+    session_type [note: 'MongoDB keys: {"session_type":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, session_type, status) [note: 'MongoDB keys: {"user_id":1,"session_type":1,"status":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: AiChatSession. Schema: AiChatSessionSchema. Source: apps/ai-service/src/schemas/ai-chat-session.schema.ts. Options: {"collection":"ai_chat_sessions","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/ai-service/src/schemas/ai-evaluation-result.schema.ts :: AiEvaluationResultSchema
+Table ai_evaluation_results {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  provider_metrics json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  recovered_at timestamp
+  recovery_reason varchar
+  user_id varchar [not null]
+  is_premium_at_time boolean [default: false]
+  plan_type_at_time varchar
+  source_service varchar [not null, note: 'Enum: ["COURSE","VOCABULARY","EXAM","PRACTICE"]']
+  source_type varchar [not null, note: 'Enum: ["GRAMMAR_ATTEMPT","TOEIC_ATTEMPT","VOCABULARY_ATTEMPT","LISTENING_BLANK_ATTEMPT","LISTENING_ATTEMPT","WRITING_SUBMISSION","SPEAKING_ATTEMPT"]']
+  source_id varchar [not null]
+  evaluation_type varchar [not null, note: 'Enum: ["TOEIC_ANALYSIS","GRAMMAR","VOCABULARY","LISTENING","WRITING","PRONUNCIATION","SPEAKING"]']
+  input_data json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  output_data json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  model_id varchar
+  tokens_used double [default: 0]
+  input_tokens double [default: 0]
+  output_tokens double [default: 0]
+  cost_usd double [default: 0]
+  processing_time_ms double [default: 0]
+  is_cached boolean [default: false]
+  learner_quota_log_id varchar
+  status varchar [not null, default: 'PENDING', note: 'Enum: ["FAILED","COMPLETED","PROCESSING","PENDING"]']
+  error_message varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    is_premium_at_time [note: 'MongoDB keys: {"is_premium_at_time":1}; options: {"background":true}']
+    plan_type_at_time [note: 'MongoDB keys: {"plan_type_at_time":1}; options: {"background":true}']
+    source_service [note: 'MongoDB keys: {"source_service":1}; options: {"background":true}']
+    source_type [note: 'MongoDB keys: {"source_type":1}; options: {"background":true}']
+    source_id [note: 'MongoDB keys: {"source_id":1}; options: {"background":true}']
+    evaluation_type [note: 'MongoDB keys: {"evaluation_type":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, source_service, source_type) [note: 'MongoDB keys: {"user_id":1,"source_service":1,"source_type":1}; options: {"background":true}']
+    (user_id, is_premium_at_time) [note: 'MongoDB keys: {"user_id":1,"is_premium_at_time":1}; options: {"background":true}']
+    (status, evaluation_type) [note: 'MongoDB keys: {"status":1,"evaluation_type":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: AiEvaluationResult. Schema: AiEvaluationResultSchema. Source: apps/ai-service/src/schemas/ai-evaluation-result.schema.ts. Options: {"collection":"ai_evaluation_results","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/ai-service/src/schemas/ai-model.schema.ts :: AiModelSchema
+Table ai_models {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  model_name varchar [not null]
+  provider varchar [not null]
+  capabilities json [not null, note: 'MongoDB Array<String>; Default MongoDB: ["TEXT"]']
+  pricing json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  default_settings json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  rate_limit_per_minute double [default: 60]
+  is_active boolean [default: true]
+  is_primary boolean [default: false]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Note: 'Model: AiModel. Schema: AiModelSchema. Source: apps/ai-service/src/schemas/ai-model.schema.ts. Options: {"collection":"ai_models","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/ai-service/src/schemas/ai-user-quota.schema.ts :: AiPremiumAccessLogSchema
+Table ai_premium_access_logs {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  audit_version double
+  quota_deducted double
+  quota_before double
+  quota_limit double
+  quota_unlimited boolean
+  quota_period varchar
+  exercise_context json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  execution json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  user_id varchar [not null]
+  is_premium boolean [not null]
+  plan_type varchar [not null]
+  subscription_plan_id varchar
+  feature_type varchar [not null]
+  feature_name varchar [not null]
+  access_granted boolean [not null, default: true]
+  denial_reason varchar
+  quota_remaining double [default: 0]
+  quota_used double [default: 0]
+  source_service varchar
+  source_id varchar
+  estimated_cost_usd double [default: 0]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    is_premium [note: 'MongoDB keys: {"is_premium":1}; options: {"background":true}']
+    feature_type [note: 'MongoDB keys: {"feature_type":1}; options: {"background":true}']
+    (user_id, created_at) [note: 'MongoDB keys: {"user_id":1,"created_at":-1}; options: {"background":true}']
+    (created_at, _id) [note: 'MongoDB keys: {"created_at":-1,"_id":-1}; options: {"background":true}']
+  }
+
+  Note: 'Model: AiPremiumAccessLog. Schema: AiPremiumAccessLogSchema. Source: apps/ai-service/src/schemas/ai-user-quota.schema.ts. Options: {"collection":"ai_premium_access_logs","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/ai-service/src/schemas/ai-prompt.schema.ts :: AiPromptSchema
+Table ai_prompts {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  name varchar [not null]
+  prompt_code varchar [not null]
+  category varchar [not null, default: 'EVALUATION', note: 'Enum: ["TUTOR","CHAT","ANALYSIS","TRANSLATION","RECOMMENDATION","EVALUATION"]']
+  system_prompt varchar
+  user_template varchar
+  example_input varchar
+  example_output varchar
+  variables json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  model_id varchar
+  version double [default: 1]
+  is_active boolean [default: true]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    prompt_code [unique, note: 'MongoDB keys: {"prompt_code":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: AiPrompt. Schema: AiPromptSchema. Source: apps/ai-service/src/schemas/ai-prompt.schema.ts. Options: {"collection":"ai_prompts","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/ai-service/src/schemas/ai-recommendation.schema.ts :: AiRecommendationSchema
+Table ai_recommendations {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  is_premium_at_time boolean [default: false]
+  plan_type_at_time varchar
+  recommendation_type varchar [not null, note: 'Enum: ["LISTENING","WRITING","SPEAKING","GENERAL","TOEIC","COURSE","PRACTICE","GRAMMAR","VOCABULARY"]']
+  title varchar [not null]
+  title_vi varchar
+  content varchar [not null]
+  content_vi varchar
+  target_content_type varchar
+  target_content_id varchar
+  reason_code varchar
+  reason_detail varchar
+  priority double [default: 5, note: 'min: 1; max: 10']
+  estimated_minutes double [default: 15]
+  ai_confidence double [default: 0.9]
+  status varchar [not null, default: 'PENDING', note: 'Enum: ["EXPIRED","DISMISSED","COMPLETED","SHOWN","PENDING"]']
+  shown_at timestamp
+  completed_at timestamp
+  user_feedback varchar
+  expires_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    is_premium_at_time [note: 'MongoDB keys: {"is_premium_at_time":1}; options: {"background":true}']
+    recommendation_type [note: 'MongoDB keys: {"recommendation_type":1}; options: {"background":true}']
+    target_content_type [note: 'MongoDB keys: {"target_content_type":1}; options: {"background":true}']
+    target_content_id [note: 'MongoDB keys: {"target_content_id":1}; options: {"background":true}']
+    priority [note: 'MongoDB keys: {"priority":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, status) [note: 'MongoDB keys: {"user_id":1,"status":1}; options: {"background":true}']
+    (user_id, recommendation_type) [note: 'MongoDB keys: {"user_id":1,"recommendation_type":1}; options: {"background":true}']
+    (user_id, priority) [note: 'MongoDB keys: {"user_id":1,"priority":-1}; options: {"background":true}']
+  }
+
+  Note: 'Model: AiRecommendation. Schema: AiRecommendationSchema. Source: apps/ai-service/src/schemas/ai-recommendation.schema.ts. Options: {"collection":"ai_recommendations","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/ai-service/src/schemas/ai-response-feedback.schema.ts :: AiResponseFeedbackSchema
+Table ai_response_feedback {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  is_premium_at_time boolean [default: false]
+  plan_type_at_time varchar
+  source_service varchar
+  source_type varchar
+  source_id varchar
+  feedback_type varchar [not null, note: 'Enum: ["NOT_HELPFUL","HELPFUL"]']
+  rating double [note: 'min: 1; max: 5']
+  comment varchar
+  improvement_suggestion varchar
+  admin_status varchar [not null, default: 'PENDING', note: 'Enum: ["RESOLVED","REVIEWED","PENDING"]']
+  reviewed_at timestamp
+  response_quality_tags json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    is_premium_at_time [note: 'MongoDB keys: {"is_premium_at_time":1}; options: {"background":true}']
+    source_service [note: 'MongoDB keys: {"source_service":1}; options: {"background":true}']
+    source_type [note: 'MongoDB keys: {"source_type":1}; options: {"background":true}']
+    source_id [note: 'MongoDB keys: {"source_id":1}; options: {"background":true}']
+    feedback_type [note: 'MongoDB keys: {"feedback_type":1}; options: {"background":true}']
+    admin_status [note: 'MongoDB keys: {"admin_status":1}; options: {"background":true}']
+    (source_service, source_type, source_id) [note: 'MongoDB keys: {"source_service":1,"source_type":1,"source_id":1}; options: {"background":true}']
+    (user_id, created_at) [note: 'MongoDB keys: {"user_id":1,"created_at":-1}; options: {"background":true}']
+  }
+
+  Note: 'Model: AiResponseFeedback. Schema: AiResponseFeedbackSchema. Source: apps/ai-service/src/schemas/ai-response-feedback.schema.ts. Options: {"collection":"ai_response_feedback","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/ai-service/src/schemas/ai-setting.schema.ts :: AiSettingSchema
+Table ai_settings {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  key varchar [not null]
+  value varchar [not null]
+  description varchar
+  updated_by varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    key [unique, note: 'MongoDB keys: {"key":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: AiSetting. Schema: AiSettingSchema. Source: apps/ai-service/src/schemas/ai-setting.schema.ts. Options: {"collection":"ai_settings","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/ai-service/src/schemas/ai-translation.schema.ts :: AiTranslationMemorySchema
+Table ai_translation_memory {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar
+  source_text varchar [not null]
+  source_language varchar [not null, default: 'en']
+  translated_text varchar [not null]
+  target_language varchar [not null, default: 'vi']
+  context_category varchar
+  is_verified boolean [default: false]
+  usage_count double [default: 1]
+  last_used_at timestamp
+  is_public boolean [default: false]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    source_language [note: 'MongoDB keys: {"source_language":1}; options: {"background":true}']
+    target_language [note: 'MongoDB keys: {"target_language":1}; options: {"background":true}']
+    is_verified [note: 'MongoDB keys: {"is_verified":1}; options: {"background":true}']
+    (source_language, target_language, is_verified) [note: 'MongoDB keys: {"source_language":1,"target_language":1,"is_verified":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: AiTranslationMemory. Schema: AiTranslationMemorySchema. Source: apps/ai-service/src/schemas/ai-translation.schema.ts. Options: {"collection":"ai_translation_memory","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/ai-service/src/schemas/ai-translation.schema.ts :: AiTranslationSessionSchema
+Table ai_translation_sessions {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  is_premium_at_time boolean [default: false]
+  plan_type_at_time varchar
+  source_text varchar [not null]
   source_language varchar [not null, default: 'en']
   target_language varchar [not null, default: 'vi']
-  source_text text [not null]
-  translated_text text [not null]
-  grammar_analysis text
-  vocabulary_breakdown json [note: 'Array of { word, part_of_speech, meaning }']
-  tokens_used int [default: 0]
-  created_at timestamp [default: `now()`]
+  translated_text varchar
+  context_explanation varchar
+  requested_tone varchar
+  word_count double [default: 0]
+  character_count double [default: 0]
+  tokens_used double [default: 0]
+  cost_usd double [default: 0]
+  status varchar [not null, default: 'PENDING', note: 'Enum: ["FAILED","COMPLETED","PROCESSING","PENDING"]']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    user_id
-    created_at
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    is_premium_at_time [note: 'MongoDB keys: {"is_premium_at_time":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, created_at) [note: 'MongoDB keys: {"user_id":1,"created_at":-1}; options: {"background":true}']
   }
+
+  Note: 'Model: AiTranslationSession. Schema: AiTranslationSessionSchema. Source: apps/ai-service/src/schemas/ai-translation.schema.ts. Options: {"collection":"ai_translation_sessions","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table ai_chat_conversations {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
-  title varchar [not null, default: 'Cuộc trò chuyện mới']
-  session_type varchar [not null, default: 'TUTOR', note: 'TUTOR, FREE_CHAT, ROLEPLAY, EXAM_ASSISTANT']
-  context json [note: 'Ngữ cảnh bài học hoặc khóa học liên quan']
-  total_messages int [default: 0]
-  total_tokens int [default: 0]
-  status varchar [default: 'ACTIVE', note: 'ACTIVE, ARCHIVED, DELETED']
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    user_id
-    status
-    (user_id, created_at)
-  }
-}
-
-Table ai_chat_sessions {
-  _id objectId [pk, note: 'BSON ObjectId']
-  conversation_id objectId [ref: > ai_chat_conversations._id]
-  user_id varchar [not null]
-  scenario_id varchar [note: 'Kịch bản luyện nói/chat nếu có']
-  topic varchar
-  started_at timestamp [default: `now()`]
-  ended_at timestamp
-  duration_seconds int [default: 0]
-  message_count int [default: 0]
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    conversation_id
-    user_id
-  }
-}
-
-Table ai_chat_messages {
-  _id objectId [pk, note: 'BSON ObjectId']
-  conversation_id objectId [not null, ref: > ai_chat_conversations._id]
-  session_id objectId [ref: > ai_chat_sessions._id]
-  role varchar [not null, note: 'user, model, system']
-  content text [not null]
-  audio_url varchar [note: 'TTS audio file nếu có']
-  grammar_corrections json [note: 'Sửa lỗi ngữ pháp ngay trong câu nói']
-  tokens_used int [default: 0]
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    conversation_id
-    (conversation_id, created_at)
-  }
-}
-
-Table user_conversation_contexts {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, unique, note: 'ref: > user_profiles.user_id']
-  long_term_memory json [note: 'Bộ nhớ dài hạn: sở thích, mục tiêu TOEIC, điểm yếu']
-  recent_topics "varchar[]"
-  last_interaction_at timestamp
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    user_id [unique]
-  }
-}
-
-Table user_learning_profiles {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, unique, note: 'ref: > user_profiles.user_id']
-  learning_style varchar [default: 'VISUAL', note: 'VISUAL, AUDITORY, READING, KINESTHETIC']
-  proficiency_level varchar [default: 'INTERMEDIATE']
-  strengths "varchar[]"
-  growth_areas "varchar[]"
-  optimal_practice_duration_minutes int [default: 20]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    user_id [unique]
-  }
-}
-
-// ============================================================
-// 4. INFRASTRUCTURE, CACHE, RAG & QUOTA
-// ============================================================
-
-Table qdrant_collections {
-  _id objectId [pk, note: 'BSON ObjectId']
-  collection_name varchar [not null, unique, note: 'Tên collection vector Qdrant']
-  vector_size int [not null, default: 768]
-  distance_metric varchar [not null, default: 'Cosine']
-  total_vectors int [default: 0]
-  last_indexed_at timestamp
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    collection_name [unique]
-  }
-}
-
-Table ai_cache {
-  _id objectId [pk, note: 'BSON ObjectId']
-  cache_key varchar [not null, unique, note: 'MD5 / SHA256 hash của prompt + model parameters']
-  prompt_preview varchar
-  response_text text [not null]
-  response_metadata json
-  model_name varchar [not null]
-  hit_count int [default: 1]
-  expires_at timestamp [not null]
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    cache_key [unique]
-    expires_at
-  }
-}
-
+// Source: apps/ai-service/src/schemas/ai-usage.schema.ts :: AiUsageLogSchema
 Table ai_usage_logs {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ID người học']
-  feature_name varchar [not null, note: 'SPEAKING_EVAL, WRITING_EVAL, CHAT_TUTOR, TRANSLATION']
-  model_name varchar [not null]
-  prompt_tokens int [not null, default: 0]
-  completion_tokens int [not null, default: 0]
-  total_tokens int [not null, default: 0]
-  latency_ms int [default: 0]
-  cost_usd float [default: 0]
-  is_success boolean [default: true]
-  error_message text
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, feature_name)
-    user_id
-    created_at
-  }
-}
-
-Table ai_user_quotas {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, unique, note: 'ref: > user_profiles.user_id']
-  plan_type varchar [not null, default: 'FREE', note: 'FREE, PRO, VIP']
-  daily_chat_limit int [default: 10]
-  daily_chats_used int [default: 0]
-  monthly_eval_limit int [default: 5]
-  monthly_evals_used int [default: 0]
-  reset_date date [not null]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    user_id [unique]
-    reset_date
-  }
-}
-
-Table user_ai_interactions {
-  _id objectId [pk, note: 'BSON ObjectId']
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
   user_id varchar [not null]
-  interaction_type varchar [not null]
-  user_input text [not null]
-  ai_output text [not null]
-  is_flagged boolean [default: false, note: 'Vi phạm kiểm duyệt an toàn nội dung']
-  flag_reason varchar
-  created_at timestamp [default: `now()`]
+  request_id varchar [not null]
+  is_premium_at_time boolean [default: false]
+  plan_type_at_time varchar
+  service_type varchar [not null]
+  model_id varchar
+  provider varchar
+  request_prompt varchar
+  request_tokens double [default: 0]
+  response_text varchar
+  response_tokens double [default: 0]
+  cost_usd double [default: 0]
+  cost_vnd double [default: 0]
+  processing_time_ms double [default: 0]
+  status varchar [not null, default: 'SUCCESS']
+  error_message varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    user_id
-    is_flagged
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    is_premium_at_time [note: 'MongoDB keys: {"is_premium_at_time":1}; options: {"background":true}']
+    service_type [note: 'MongoDB keys: {"service_type":1}; options: {"background":true}']
+    (user_id, service_type, created_at) [note: 'MongoDB keys: {"user_id":1,"service_type":1,"created_at":-1}; options: {"background":true}']
   }
+
+  Note: 'Model: AiUsageLog. Schema: AiUsageLogSchema. Source: apps/ai-service/src/schemas/ai-usage.schema.ts. Options: {"collection":"ai_usage_logs","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// RELATIONSHIPS & REFS
-// ============================================================
+// Source: apps/ai-service/src/schemas/ai-user-quota.schema.ts :: AiUserQuotaSchema
+Table ai_user_quotas {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  subscription_plan_id varchar
+  plan_name varchar [default: 'Gói Miễn Phí']
+  is_premium boolean [default: false]
+  plan_type varchar [default: 'FREE']
+  has_ai_evaluation boolean [default: true]
+  has_ai_translation boolean [default: true]
+  has_ai_chat boolean [default: true]
+  has_ai_tutor boolean [default: false]
+  evaluation_quota_monthly double [default: 10]
+  evaluation_used_monthly double [default: 0]
+  evaluation_used_total double [default: 0]
+  evaluation_unlimited boolean [default: false]
+  translation_quota_monthly double [default: 5]
+  translation_used_monthly double [default: 0]
+  translation_used_total double [default: 0]
+  translation_unlimited boolean [default: false]
+  chat_quota_monthly double [default: 5]
+  chat_messages_limit double [default: 5]
+  chat_used_monthly double [default: 0]
+  chat_used_today double [default: 0]
+  last_chat_date timestamp
+  chat_unlimited boolean [default: false]
+  context_token_limit double [default: 1000]
+  monthly_cost_limit_usd double [default: 5]
+  monthly_cost_used double [default: 0]
+  is_suspended boolean [default: false]
+  last_reset_at timestamp
+  last_synced_at timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
+  subscription_expires_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
-Ref: ai_chat_conversations._id < ai_chat_sessions.conversation_id
-Ref: ai_chat_conversations._id < ai_chat_messages.conversation_id
-Ref: ai_evaluation_results._id < ai_response_feedback.evaluation_id
+  Indexes {
+    user_id [unique, note: 'MongoDB keys: {"user_id":1}; options: {"unique":true,"background":true}']
+    is_premium [note: 'MongoDB keys: {"is_premium":1}; options: {"background":true}']
+    plan_type [note: 'MongoDB keys: {"plan_type":1}; options: {"background":true}']
+    (user_id, plan_type) [note: 'MongoDB keys: {"user_id":1,"plan_type":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: AiUserQuota. Schema: AiUserQuotaSchema. Source: apps/ai-service/src/schemas/ai-user-quota.schema.ts. Options: {"collection":"ai_user_quotas","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/ai-service/src/schemas/ai-writing-request.schema.ts :: AiWritingRequestSchema
+Table ai_writing_requests {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  source_service varchar [not null]
+  source_type varchar [not null]
+  source_id varchar [not null]
+  input_hash varchar [not null]
+  status varchar [not null]
+  owner_token varchar
+  lease_expires_at timestamp
+  attempts double [default: 1]
+  provider_attempts double [default: 0]
+  evaluation_id varchar
+  quota_state varchar
+  quota_receipt json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  createdAt timestamp [note: 'immutable: true']
+  updatedAt timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    (user_id, source_service, source_type, source_id) [unique, note: 'MongoDB keys: {"user_id":1,"source_service":1,"source_type":1,"source_id":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: AiWritingRequest. Schema: AiWritingRequestSchema. Source: apps/ai-service/src/schemas/ai-writing-request.schema.ts. Options: {"collection":"ai_writing_requests","timestamps":true,"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/ai-service/src/schemas/azure-speech-usage.schema.ts :: AzureSpeechUsageSchema
+Table azure_speech_usage_logs {
+  _id varchar [pk, note: 'Khóa _id theo schema']
+  user_id varchar [not null]
+  request_id varchar [not null]
+  attempt_id varchar
+  learner_quota_log_id varchar
+  exercise_id varchar [not null]
+  exercise_title varchar
+  exercise_type varchar [not null]
+  turn_number double [not null]
+  call_index double [not null]
+  audio_sha256 varchar [not null]
+  region varchar [not null]
+  locale varchar [not null]
+  mode varchar [not null, note: 'Enum: ["SCRIPTED","UNSCRIPTED"]']
+  prosody_enabled boolean [default: false]
+  assessment_version varchar
+  provider_dispatched boolean [default: false]
+  audio_duration_seconds double [default: null]
+  audio_seconds_submitted double [default: null]
+  estimated_rate_usd_per_hour double [default: null]
+  cost_usd_estimate double [default: null]
+  cost_is_estimate boolean [default: true]
+  status varchar [default: 'STARTED', note: 'Enum: ["STARTED","SENT","SUCCESS","FAILED","TIMED_OUT","CANCELLED","CACHE_HIT"]']
+  provider_result_id varchar
+  error_code varchar
+  dispatched_at timestamp
+  completed_at timestamp
+  processing_time_ms double [default: null]
+  created_at timestamp
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    request_id [note: 'MongoDB keys: {"request_id":1}; options: {"background":true}']
+    attempt_id [note: 'MongoDB keys: {"attempt_id":1}; options: {"background":true}']
+    learner_quota_log_id [note: 'MongoDB keys: {"learner_quota_log_id":1}; options: {"background":true}']
+    exercise_id [note: 'MongoDB keys: {"exercise_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, request_id, turn_number, call_index) [unique, note: 'MongoDB keys: {"user_id":1,"request_id":1,"turn_number":1,"call_index":1}; options: {"unique":true,"background":true}']
+    (created_at, _id) [note: 'MongoDB keys: {"created_at":-1,"_id":-1}; options: {"background":true}']
+  }
+
+  Note: 'Model: AzureSpeechUsage. Schema: AzureSpeechUsageSchema. Source: apps/ai-service/src/schemas/azure-speech-usage.schema.ts. Options: {"collection":"azure_speech_usage_logs","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/ai-service/src/schemas/user-conversation-context.schema.ts :: UserConversationContextSchema
+Table user_conversation_contexts {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  session_id varchar [not null]
+  conversation_type varchar [not null, default: 'TUTOR']
+  topic_context json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  last_updated timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
+  expires_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    session_id [note: 'MongoDB keys: {"session_id":1}; options: {"background":true}']
+    (user_id, session_id) [note: 'MongoDB keys: {"user_id":1,"session_id":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: UserConversationContext. Schema: UserConversationContextSchema. Source: apps/ai-service/src/schemas/user-conversation-context.schema.ts. Options: {"collection":"user_conversation_contexts","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/ai-service/src/schemas/user-learning-profile.schema.ts :: UserLearningProfileSchema
+Table user_learning_profiles {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  estimated_level varchar [default: 'B1']
+  vocabulary_range varchar [default: '1500-2500 words']
+  strong_topics json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  weak_topics json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  preferred_learning_style varchar [default: 'VISUAL_AND_PRACTICAL']
+  goals json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default MongoDB: {"target_toeic":750,"daily_minutes":30}']
+  last_profile_update timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [unique, note: 'MongoDB keys: {"user_id":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: UserLearningProfile. Schema: UserLearningProfileSchema. Source: apps/ai-service/src/schemas/user-learning-profile.schema.ts. Options: {"collection":"user_learning_profiles","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Logical references inside this service only. MongoDB does not enforce these as FKs.
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_1: ai_chat_messages.session_id > ai_chat_sessions._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_2: user_conversation_contexts.session_id > ai_chat_sessions._id
+
+// Tham chiếu logic trong luồng nghiệp vụ hiện tại; không phải khóa ngoại
+Ref sync_verified_3: ai_writing_requests.evaluation_id > ai_evaluation_results._id
+
+// Tham chiếu logic trong luồng nghiệp vụ hiện tại; không phải khóa ngoại
+Ref sync_verified_4: ai_evaluation_results.learner_quota_log_id > ai_premium_access_logs._id
+
+// Tham chiếu logic trong luồng nghiệp vụ hiện tại; không phải khóa ngoại
+Ref sync_verified_5: azure_speech_usage_logs.learner_quota_log_id > ai_premium_access_logs._id

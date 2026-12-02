@@ -1,371 +1,424 @@
-// LINGOSPHERE - EXAM SERVICE
-// Phục vụ: Ngân hàng đề thi TOEIC chuẩn hóa (Full Test 200 câu Listening & Reading),
-//          Đề thi TOEIC kỹ năng (Speaking & Writing), Chấm điểm & Phân tích kết quả thi,
-//          Hồ sơ năng lực TOEIC (Learning Profile), Lịch sử phiên bản & Import đề hàng loạt.
+// Đồng bộ schema ngày 28/11/2026. Giữ các trường/collection đã chủ động lược theo hai file scope overrides.
+// Đây là phạm vi trình bày nghiệp vụ, không phải bản liệt kê mọi trường dự phòng.
+// Lingo-sphere — exam-service
+// Generated from registered Mongoose schemas and explicitly identified native-driver collections.
+// Table = MongoDB collection. _id is the real BSON key; no synthetic id field.
+// Embedded objects/arrays stay json fields; their shape is documented in field notes.
+// Ref = logical reference only, never a database-enforced foreign key.
+// All links stay within this service. External IDs are retained without cross-DB Ref.
+// Index notes preserve MongoDB keys/options (TTL, partial, sparse, text, direction).
+// Number is represented by double; no integer constraint is invented.
 
-Project Exam_Service_DB {
+Project exam_service_db {
   database_type: 'MongoDB'
-  Note: 'Database quản lý đề thi và phiên thi thử TOEIC chuẩn quốc tế'
+  Note: 'Database riêng của exam-service. Các đường liên kết chỉ mô tả tham chiếu logic. Danh mục phản ánh schema và collection truy cập trực tiếp trong mã nguồn, không phải số collection đã được tạo trên máy chủ.'
 }
 
-// ============================================================
-// ENUMS
-// ============================================================
-
-Enum toeic_exam_type {
-  FULL_TEST
-  MINI_TEST
-  PART_PRACTICE
-  SKILLS_SPEAKING_WRITING
-}
-
-Enum toeic_part_enum {
-  PART_1
-  PART_2
-  PART_3
-  PART_4
-  PART_5
-  PART_6
-  PART_7
-}
-
-Enum exam_attempt_status {
-  IN_PROGRESS
-  SUBMITTED
-  EVALUATED
-  EXPIRED
-  CANCELLED
-}
-
-// ============================================================
-// 1. QUESTION BANK & STRUCTURE
-// ============================================================
-
-Table toeic_parts {
-  _id objectId [pk, note: 'BSON ObjectId']
-  part_number int [not null, unique, note: '1, 2, 3, 4, 5, 6, 7']
-  name varchar [not null, note: 'Tên part, vd: Photographs, Question-Response...']
-  skill varchar [not null, note: 'LISTENING, READING']
-  total_questions int [not null, default: 30]
-  time_limit_minutes int
-  description text
-  instruction text
-  created_at timestamp [default: `now()`]
+// Source: libs/common/src/outbox/schemas/outbox-event.schema.ts :: OutboxEventSchema
+Table outbox_events {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  event_id varchar
+  queue_name varchar [not null]
+  event_type varchar [not null]
+  payload json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  status varchar [default: 'PENDING', note: 'Enum: ["FAILED","PROCESSED","PROCESSING","PENDING"]']
+  retry_count double [default: 0]
+  max_retries double [default: 5]
+  error_message varchar
+  processed_at timestamp
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    part_number [unique]
-    skill
+    event_id [note: 'MongoDB keys: {"event_id":1}; options: {"background":true}']
+    queue_name [note: 'MongoDB keys: {"queue_name":1}; options: {"background":true}']
+    event_type [note: 'MongoDB keys: {"event_type":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (status, created_at) [note: 'MongoDB keys: {"status":1,"created_at":1}; options: {"background":true}']
+    processed_at [note: 'MongoDB keys: {"processed_at":1}; options: {"expireAfterSeconds":604800,"partialFilterExpression":{"processed_at":{"$exists":true}},"background":true}']
   }
+
+  Note: 'Model: OutboxEvent. Schema: OutboxEventSchema. Source: libs/common/src/outbox/schemas/outbox-event.schema.ts. Options: {"collection":"outbox_events","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table toeic_passages {
-  _id objectId [pk, note: 'BSON ObjectId']
-  passage_code varchar [unique]
-  part_number int [not null, note: 'Thường là Part 3, 4, 6, 7']
-  title varchar
-  content text [note: 'Đoạn văn đọc hiểu hoặc transcript audio']
-  content_vi text
-  audio_url varchar [note: 'File audio đối với Part 3, 4']
-  image_url varchar [note: 'Hình ảnh đối với Part 1 hoặc tài liệu đọc']
-  word_count int
-  question_ids "varchar[]" [note: 'Danh sách ID câu hỏi thuộc đoạn']
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    part_number
-  }
-}
-
-Table toeic_questions {
-  _id objectId [pk, note: 'BSON ObjectId']
-  question_code varchar [unique]
-  part_number int [not null]
-  passage_id objectId [ref: > toeic_passages._id]
-  prompt text [not null, note: 'Nội dung câu hỏi']
-  audio_url varchar
-  image_url varchar
-  options json [not null, note: 'Array: [{ key: "A", text: "..." }]']
-  correct_answer varchar [not null, note: 'A, B, C, D']
-  explanation text
-  explanation_vi text
-  difficulty_level varchar [default: 'MEDIUM']
-  tags "varchar[]"
-  is_active boolean [default: true]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    part_number
-    passage_id
-  }
-}
-
-Table exam_questions {
-  _id objectId [pk, note: 'BSON ObjectId']
-  title varchar [not null]
-  question_type varchar [not null, default: 'MULTIPLE_CHOICE']
-  options json [not null, note: 'Array of OptionItem']
-  correct_option varchar [not null]
-  explanation text
-  created_at timestamp [default: `now()`]
-}
-
-// ============================================================
-// 2. EXAM DEFINITION
-// ============================================================
-
-Table toeic_exams {
-  _id objectId [pk, note: 'BSON ObjectId']
-  title varchar [not null]
-  slug varchar [not null, unique]
-  exam_type toeic_exam_type [not null, default: 'FULL_TEST']
-  description text
-  thumbnail_url varchar
-  total_questions int [not null, default: 200]
-  time_limit_minutes int [not null, default: 120]
-  audio_url varchar [note: 'Audio tổng bài thi Listening (Part 1 - 4)']
-  total_attempts int [default: 0]
-  avg_score float [default: 0]
-  is_published boolean [default: true]
-  is_premium boolean [default: false]
-  creator_id varchar
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    slug [unique]
-    exam_type
-    is_published
-  }
-}
-
-Table toeic_exam_questions {
-  _id objectId [pk, note: 'BSON ObjectId']
-  exam_id objectId [not null, ref: > toeic_exams._id]
-  question_id objectId [not null, ref: > toeic_questions._id]
-  part_number int [not null]
-  question_order int [not null, note: 'Số thứ tự từ 1 đến 200']
-  passage_id objectId [ref: > toeic_passages._id]
-
-  Indexes {
-    (exam_id, question_order) [unique]
-    exam_id
-    question_id
-  }
-}
-
-// ============================================================
-// 3. ATTEMPTS & ANSWERS
-// ============================================================
-
-Table toeic_exam_attempts {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
-  exam_id objectId [not null, ref: > toeic_exams._id]
-  exam_type toeic_exam_type [not null, default: 'FULL_TEST']
-  total_score int [default: 0, note: 'Tổng điểm quy đổi TOEIC (10 - 990)']
-  listening_score int [default: 0, note: 'Điểm Nghe (5 - 495)']
-  reading_score int [default: 0, note: 'Điểm Đọc (5 - 495)']
-  speaking_score int [note: 'Điểm Nói (0 - 200)']
-  writing_score int [note: 'Điểm Viết (0 - 200)']
-  total_correct int [default: 0]
-  listening_correct int [default: 0]
-  reading_correct int [default: 0]
-  time_spent_seconds int [default: 0]
-  status exam_attempt_status [not null, default: 'IN_PROGRESS']
-  started_at timestamp [default: `now()`]
-  submitted_at timestamp
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, exam_id)
-    user_id
-    status
-    created_at
-  }
-}
-
+// Source: apps/exam-service/src/schemas/exam-answer.schema.ts :: ExamAnswerSchema
 Table toeic_exam_answers {
-  _id objectId [pk, note: 'BSON ObjectId']
-  attempt_id objectId [not null, ref: > toeic_exam_attempts._id]
-  question_id objectId [not null, ref: > toeic_questions._id]
-  question_order int [not null]
-  part_number int [not null]
-  user_answer varchar [note: 'A, B, C, D']
-  correct_answer varchar [not null]
-  is_correct boolean [not null]
-  time_spent_seconds int [default: 0]
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  attempt_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: ExamAttempt']
+  question_id json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  exam_question_id varchar
+  part_number double [not null]
+  question_number double [not null]
+  group_index double
+  selected_option varchar
+  correct_option varchar [not null]
+  is_correct boolean [default: false]
+  is_skipped boolean [default: false]
+  confidence_level double [default: 3, note: 'min: 1; max: 5']
+  answer_time_seconds double [default: 0]
+  whisper_transcript varchar
+  ai_score double
+  ai_feedback json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (attempt_id, question_id) [unique]
-    attempt_id
-    is_correct
+    attempt_id [note: 'MongoDB keys: {"attempt_id":1}; options: {"background":true}']
+    question_id [note: 'MongoDB keys: {"question_id":1}; options: {"background":true}']
+    part_number [note: 'MongoDB keys: {"part_number":1}; options: {"background":true}']
+    (attempt_id, question_id) [unique, note: 'MongoDB keys: {"attempt_id":1,"question_id":1}; options: {"unique":true,"background":true}']
+    (attempt_id, part_number) [note: 'MongoDB keys: {"attempt_id":1,"part_number":1}; options: {"background":true}']
   }
+
+  Note: 'Model: ExamAnswer. Schema: ExamAnswerSchema. Source: apps/exam-service/src/schemas/exam-answer.schema.ts. Options: {"collection":"toeic_exam_answers","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// 4. ANALYTICS & LEARNING PROFILE
-// ============================================================
-
-Table toeic_part_analysis {
-  _id objectId [pk, note: 'BSON ObjectId']
-  attempt_id objectId [not null, ref: > toeic_exam_attempts._id]
-  part_number int [not null]
-  total_questions int [not null]
-  correct_count int [not null]
-  accuracy_rate float [not null]
-  avg_time_per_question float
+// Source: apps/exam-service/src/schemas/exam-attempt.schema.ts :: ExamAttemptSchema
+Table toeic_exam_attempts {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  exam_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: ToeicExam']
+  exam_title varchar
+  exam_code varchar
+  exam_type varchar
+  attempt_type varchar [not null, default: 'FULL_TEST', note: 'Enum: ["PLACEMENT","SECTION_PRACTICE","PART_PRACTICE","FULL_TEST"]']
+  target_part double
+  target_parts json [note: 'MongoDB Array<Number>; Default MongoDB: []']
+  started_at timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
+  expires_at timestamp
+  interim_answers json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  submitted_at timestamp
+  total_time_seconds double [default: 0]
+  total_questions double [default: 0]
+  answered_questions double [default: 0]
+  skipped_questions double [default: 0]
+  correct_questions double [default: 0]
+  incorrect_questions double [default: 0]
+  listening_raw_score double [default: 0]
+  reading_raw_score double [default: 0]
+  listening_scaled_score double [default: 5]
+  reading_scaled_score double [default: 5]
+  total_scaled_score double [default: 10]
+  status varchar [not null, default: 'IN_PROGRESS', note: 'Enum: ["CANCELLED","EXPIRED","SUBMITTED","IN_PROGRESS"]']
+  is_best_attempt boolean [default: false]
+  teacher_feedback varchar
+  is_score_manually_edited boolean [default: false]
+  score_edited_by varchar
+  score_edited_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (attempt_id, part_number) [unique]
-    attempt_id
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    exam_id [note: 'MongoDB keys: {"exam_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    is_best_attempt [note: 'MongoDB keys: {"is_best_attempt":1}; options: {"background":true}']
+    (user_id, exam_id) [note: 'MongoDB keys: {"user_id":1,"exam_id":1}; options: {"background":true}']
+    (user_id, status) [note: 'MongoDB keys: {"user_id":1,"status":1}; options: {"background":true}']
+    (expires_at, status) [note: 'MongoDB keys: {"expires_at":1,"status":1}; options: {"background":true}']
   }
+
+  Note: 'Model: ExamAttempt. Schema: ExamAttemptSchema. Source: apps/exam-service/src/schemas/exam-attempt.schema.ts. Options: {"collection":"toeic_exam_attempts","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table toeic_answer_analyses {
-  _id objectId [pk, note: 'BSON ObjectId']
-  question_id objectId [not null, ref: > toeic_questions._id]
-  total_attempts int [default: 0]
-  correct_rate float [default: 0]
-  option_selection_distribution json [note: '{ A: 10, B: 75, C: 5, D: 10 }']
-  common_misconception text
-  trap_explanation text
-  updated_at timestamp [default: `now()`]
+// Source: apps/exam-service/src/schemas/toeic-exam-question.schema.ts :: ToeicExamQuestionSchema
+Table toeic_exam_questions {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  exam_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: ToeicExam']
+  question_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: ToeicQuestion']
+  order_index double [not null]
+  question_number double [not null]
+  part_number double [not null]
+  group_index double
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    question_id [unique]
+    exam_id [note: 'MongoDB keys: {"exam_id":1}; options: {"background":true}']
+    question_id [note: 'MongoDB keys: {"question_id":1}; options: {"background":true}']
+    part_number [note: 'MongoDB keys: {"part_number":1}; options: {"background":true}']
+    (exam_id, order_index) [unique, note: 'MongoDB keys: {"exam_id":1,"order_index":1}; options: {"unique":true,"background":true}']
+    (exam_id, question_number) [unique, note: 'MongoDB keys: {"exam_id":1,"question_number":1}; options: {"unique":true,"background":true}']
+    (exam_id, part_number) [note: 'MongoDB keys: {"exam_id":1,"part_number":1}; options: {"background":true}']
   }
+
+  Note: 'Model: ToeicExamQuestion. Schema: ToeicExamQuestionSchema. Source: apps/exam-service/src/schemas/toeic-exam-question.schema.ts. Options: {"collection":"toeic_exam_questions","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
 }
 
+// Source: apps/exam-service/src/schemas/toeic-exam.schema.ts :: ToeicExamSchema
+Table toeic_exams {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  title varchar [not null]
+  code varchar [not null]
+  description varchar
+  exam_type varchar [not null, default: 'FULL_TEST', note: 'Enum: ["FULL_SKILLS","DIAGNOSTIC_TEST","MOCK_TEST","PRACTICE_TEST","FULL_TEST"]']
+  skills_enabled varchar [not null, default: 'LR']
+  release_year double [default: 2024]
+  exam_series varchar [default: 'ETS']
+  is_official boolean [default: true]
+  is_system_placement boolean [default: false]
+  listening_question_count double [default: 100]
+  listening_duration_minutes double [default: 45]
+  reading_question_count double [default: 100]
+  reading_duration_minutes double [default: 75]
+  total_questions double [default: 200]
+  duration_minutes double [default: 120]
+  difficulty_level varchar [default: 'MEDIUM']
+  target_score double [default: 750]
+  passing_score double [default: 500]
+  thumbnail_url varchar
+  status varchar [not null, default: 'PUBLISHED']
+  is_published boolean [default: false]
+  total_attempts double [default: 0]
+  avg_score double [default: 0]
+  questions json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function Array() { [native code] }']
+  audio_url varchar
+  course_id varchar
+  course_title varchar
+  module_id varchar
+  module_title varchar
+  author_id varchar
+  placement_type varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    code [unique, note: 'MongoDB keys: {"code":1}; options: {"unique":true,"background":true}']
+    exam_type [note: 'MongoDB keys: {"exam_type":1}; options: {"background":true}']
+    skills_enabled [note: 'MongoDB keys: {"skills_enabled":1}; options: {"background":true}']
+    release_year [note: 'MongoDB keys: {"release_year":1}; options: {"background":true}']
+    exam_series [note: 'MongoDB keys: {"exam_series":1}; options: {"background":true}']
+    is_official [note: 'MongoDB keys: {"is_official":1}; options: {"background":true}']
+    is_system_placement [note: 'MongoDB keys: {"is_system_placement":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (exam_type, status) [note: 'MongoDB keys: {"exam_type":1,"status":1}; options: {"background":true}']
+    (exam_series, is_official) [note: 'MongoDB keys: {"exam_series":1,"is_official":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: ToeicExam. Schema: ToeicExamSchema. Source: apps/exam-service/src/schemas/toeic-exam.schema.ts. Options: {"collection":"toeic_exams","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/exam-service/src/schemas/toeic-learning-profile.schema.ts :: ToeicLearningProfileSchema
 Table toeic_learning_profile {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, unique, note: 'ref: > user_profiles.user_id']
-  estimated_toeic_score int [default: 0]
-  estimated_listening_score int [default: 0]
-  estimated_reading_score int [default: 0]
-  estimated_speaking_score int [default: 0]
-  estimated_writing_score int [default: 0]
-  total_exams_taken int [default: 0]
-  parts_performance json [note: 'Hiệu suất từng Part 1 - 7']
-  weak_parts "int[]" [note: 'Các Part làm sai nhiều nhất']
-  last_exam_date timestamp
-  updated_at timestamp [default: `now()`]
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  total_tests_taken double [default: 0]
+  best_score double [default: 0]
+  best_listening_score double [default: 0]
+  best_reading_score double [default: 0]
+  avg_score double [default: 0]
+  avg_listening_score double [default: 0]
+  avg_reading_score double [default: 0]
+  last_test_date timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    user_id [unique]
+    user_id [unique, note: 'MongoDB keys: {"user_id":1}; options: {"unique":true,"background":true}']
   }
+
+  Note: 'Model: ToeicLearningProfile. Schema: ToeicLearningProfileSchema. Source: apps/exam-service/src/schemas/toeic-learning-profile.schema.ts. Options: {"collection":"toeic_learning_profile","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table toeic_recommendations {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
-  weak_part int [not null]
-  recommended_action varchar [not null, note: 'PRACTICE_PART, REVIEW_GRAMMAR, FLASHCARD_TOPIC']
-  target_id varchar
-  title varchar [not null]
-  reason text [not null]
-  is_completed boolean [default: false]
-  created_at timestamp [default: `now()`]
+// Source: apps/exam-service/src/schemas/toeic-part-analysis.schema.ts :: ToeicPartAnalysisSchema
+Table toeic_part_analysis {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  attempt_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: ExamAttempt']
+  user_id varchar [not null]
+  part_number double [not null]
+  section varchar [not null]
+  total_questions double [default: 0]
+  correct_count double [default: 0]
+  incorrect_count double [default: 0]
+  skipped_count double [default: 0]
+  raw_score double [default: 0]
+  accuracy_percent double [default: 0]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    user_id
-    is_completed
+    attempt_id [note: 'MongoDB keys: {"attempt_id":1}; options: {"background":true}']
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    part_number [note: 'MongoDB keys: {"part_number":1}; options: {"background":true}']
+    (attempt_id, part_number) [note: 'MongoDB keys: {"attempt_id":1,"part_number":1}; options: {"background":true}']
+    (user_id, part_number) [note: 'MongoDB keys: {"user_id":1,"part_number":1}; options: {"background":true}']
   }
+
+  Note: 'Model: ToeicPartAnalysis. Schema: ToeicPartAnalysisSchema. Source: apps/exam-service/src/schemas/toeic-part-analysis.schema.ts. Options: {"collection":"toeic_part_analysis","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// 5. TOEIC SKILLS (SPEAKING & WRITING)
-// ============================================================
-
-Table toeic_skills_exams {
-  _id objectId [pk, note: 'BSON ObjectId']
-  title varchar [not null]
-  skills "varchar[]" [not null, note: 'SPEAKING, WRITING']
-  description text
-  total_questions int [not null, default: 19]
-  time_limit_minutes int [default: 80]
-  is_published boolean [default: true]
-  questions json [note: 'Array of embedded questions']
-  created_at timestamp [default: `now()`]
-}
-
-Table toeic_speaking_questions {
-  _id objectId [pk, note: 'BSON ObjectId']
-  question_number int [not null, note: 'Câu 1 đến 11']
-  question_type varchar [not null, note: 'READ_ALOUD, DESCRIBE_PICTURE, RESPOND_QUESTIONS, PROPOSE_SOLUTION, EXPRESS_OPINION']
-  prompt text [not null]
-  image_url varchar
-  preparation_time_seconds int [default: 45]
-  response_time_seconds int [default: 60]
-  created_at timestamp [default: `now()`]
+// Source: apps/exam-service/src/schemas/toeic-part.schema.ts :: ToeicPartSchema
+Table toeic_parts {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  part_number double [not null]
+  section varchar [not null, note: 'Enum: ["WRITING","SPEAKING","READING","LISTENING"]']
+  skill_type varchar
+  name_en varchar [not null]
+  name_vi varchar [not null]
+  description_en varchar
+  description_vi varchar
+  question_type varchar [not null]
+  standard_question_count double [default: 30]
+  has_audio boolean [default: false]
+  has_image boolean [default: false]
+  has_passage boolean [default: false]
+  passage_type varchar
+  speaking_duration_seconds double [default: 0]
+  display_order double [default: 1]
+  is_active boolean [default: true]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    question_number
+    part_number [unique, note: 'MongoDB keys: {"part_number":1}; options: {"unique":true,"background":true}']
+    section [note: 'MongoDB keys: {"section":1}; options: {"background":true}']
+    skill_type [note: 'MongoDB keys: {"skill_type":1}; options: {"background":true}']
+    (section, display_order) [note: 'MongoDB keys: {"section":1,"display_order":1}; options: {"background":true}']
   }
+
+  Note: 'Model: ToeicPart. Schema: ToeicPartSchema. Source: apps/exam-service/src/schemas/toeic-part.schema.ts. Options: {"collection":"toeic_parts","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table toeic_writing_questions {
-  _id objectId [pk, note: 'BSON ObjectId']
-  question_number int [not null, note: 'Câu 1 đến 8']
-  question_type varchar [not null, note: 'WRITE_SENTENCE_FROM_PICTURE, RESPOND_WRITTEN_REQUEST, WRITE_OPINION_ESSAY']
-  prompt text [not null]
-  image_url varchar
-  words_limit int
-  time_limit_minutes int [default: 30]
-  created_at timestamp [default: `now()`]
+// Source: apps/exam-service/src/schemas/toeic-passage.schema.ts :: ToeicPassageSchema
+Table toeic_passages {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  part_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: ToeicPart']
+  passage_type varchar [not null, note: 'Enum: ["TRIPLE_PASSAGE","DOUBLE_PASSAGE","SINGLE_PASSAGE","TALK","CONVERSATION"]']
+  title varchar
+  content_en varchar [not null]
+  content_vi varchar
+  transcript_en varchar
+  transcript_vi varchar
+  audio_media_id varchar
+  image_media_id varchar
+  question_count double [default: 3]
+  difficulty_level varchar [default: 'MEDIUM']
+  metadata json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  status varchar [not null, default: 'PUBLISHED']
+  creator_id varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    question_number
+    part_id [note: 'MongoDB keys: {"part_id":1}; options: {"background":true}']
+    passage_type [note: 'MongoDB keys: {"passage_type":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (part_id, passage_type) [note: 'MongoDB keys: {"part_id":1,"passage_type":1}; options: {"background":true}']
   }
+
+  Note: 'Model: ToeicPassage. Schema: ToeicPassageSchema. Source: apps/exam-service/src/schemas/toeic-passage.schema.ts. Options: {"collection":"toeic_passages","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// 6. AUDIT & IMPORT BATCH
-// ============================================================
-
-Table toeic_import_batches {
-  _id objectId [pk, note: 'BSON ObjectId']
-  file_name varchar [not null]
-  imported_by varchar [not null]
-  total_rows int [not null, default: 0]
-  success_count int [not null, default: 0]
-  error_count int [not null, default: 0]
-  status varchar [not null, default: 'PROCESSING', note: 'PROCESSING, COMPLETED, FAILED']
-  errors json [note: 'Array of { row, error_message }']
-  created_at timestamp [default: `now()`]
+// Source: apps/exam-service/src/schemas/toeic-learning-profile.schema.ts :: ToeicProfilePartSchema
+Table toeic_profile_parts {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  profile_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: ToeicLearningProfile']
+  user_id varchar [not null]
+  part_number double [not null]
+  total_attempts double [default: 0]
+  best_score double [default: 0]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    status
-    created_at
+    profile_id [note: 'MongoDB keys: {"profile_id":1}; options: {"background":true}']
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    part_number [note: 'MongoDB keys: {"part_number":1}; options: {"background":true}']
+    (user_id, part_number) [unique, note: 'MongoDB keys: {"user_id":1,"part_number":1}; options: {"unique":true,"background":true}']
   }
+
+  Note: 'Model: ToeicProfilePart. Schema: ToeicProfilePartSchema. Source: apps/exam-service/src/schemas/toeic-learning-profile.schema.ts. Options: {"collection":"toeic_profile_parts","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table toeic_question_versions {
-  _id objectId [pk, note: 'BSON ObjectId']
-  question_id objectId [not null, ref: > toeic_questions._id]
-  version int [not null, default: 1]
-  changes json [not null, note: 'Snapshot các thay đổi']
-  modified_by varchar [not null]
-  reason text
-  created_at timestamp [default: `now()`]
+// Source: apps/exam-service/src/schemas/toeic-question.schema.ts :: ToeicQuestionSchema
+Table toeic_questions {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  part_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: ToeicPart']
+  part_number double [not null, default: 1]
+  question_type varchar [not null, default: 'MULTIPLE_CHOICE']
+  question_text_en varchar
+  question_text_vi varchar
+  instruction_en varchar
+  instruction_vi varchar
+  options json [not null, note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  correct_option varchar [not null]
+  explanation_en varchar
+  explanation_vi varchar
+  difficulty_level varchar [default: 'MEDIUM']
+  skill_type varchar
+  topic_id varchar
+  grammar_point_id varchar
+  lexical_item_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  audio_media_id varchar
+  image_media_id varchar
+  passage_id ObjectId [note: 'BSON ObjectId; Mongoose ref: ToeicPassage']
+  status varchar [not null, default: 'PUBLISHED']
+  total_attempts double [default: 0]
+  correct_count double [default: 0]
+  accuracy_rate double [default: 0]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (question_id, version)
+    part_id [note: 'MongoDB keys: {"part_id":1}; options: {"background":true}']
+    part_number [note: 'MongoDB keys: {"part_number":1}; options: {"background":true}']
+    difficulty_level [note: 'MongoDB keys: {"difficulty_level":1}; options: {"background":true}']
+    skill_type [note: 'MongoDB keys: {"skill_type":1}; options: {"background":true}']
+    passage_id [note: 'MongoDB keys: {"passage_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (part_id, status) [note: 'MongoDB keys: {"part_id":1,"status":1}; options: {"background":true}']
+    (part_number, difficulty_level) [note: 'MongoDB keys: {"part_number":1,"difficulty_level":1}; options: {"background":true}']
   }
+
+  Note: 'Model: ToeicQuestion. Schema: ToeicQuestionSchema. Source: apps/exam-service/src/schemas/toeic-question.schema.ts. Options: {"collection":"toeic_questions","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// RELATIONSHIPS & REFS
-// ============================================================
-
-Ref: toeic_passages._id < toeic_questions.passage_id
-Ref: toeic_exams._id < toeic_exam_questions.exam_id
-Ref: toeic_questions._id < toeic_exam_questions.question_id
-Ref: toeic_exams._id < toeic_exam_attempts.exam_id
-Ref: toeic_exam_attempts._id < toeic_exam_answers.attempt_id
-Ref: toeic_questions._id < toeic_exam_answers.question_id
-Ref: toeic_exam_attempts._id < toeic_part_analysis.attempt_id
-Ref: toeic_questions._id < toeic_answer_analyses.question_id
-Ref: toeic_questions._id < toeic_question_versions.question_id
+// Logical references inside this service only. MongoDB does not enforce these as FKs.
+// Mongoose ref
+Ref exam_service_ref_1: toeic_exam_answers.attempt_id > toeic_exam_attempts._id
+// Mongoose ref
+Ref exam_service_ref_2: toeic_exam_attempts.exam_id > toeic_exams._id
+// Mongoose ref
+Ref exam_service_ref_3: toeic_exam_questions.exam_id > toeic_exams._id
+// Mongoose ref
+Ref exam_service_ref_4: toeic_exam_questions.question_id > toeic_questions._id
+// Mongoose ref
+Ref exam_service_ref_5: toeic_part_analysis.attempt_id > toeic_exam_attempts._id
+// Mongoose ref
+Ref exam_service_ref_6: toeic_passages.part_id > toeic_parts._id
+// Mongoose ref
+Ref exam_service_ref_7: toeic_profile_parts.profile_id > toeic_learning_profile._id
+// Mongoose ref
+Ref exam_service_ref_8: toeic_questions.part_id > toeic_parts._id
+// Mongoose ref
+Ref exam_service_ref_9: toeic_questions.passage_id > toeic_passages._id

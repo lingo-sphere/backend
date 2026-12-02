@@ -74,6 +74,15 @@ export class UserWeakness {
   @Prop({ type: [Boolean], default: [] })
   last_5_attempts: boolean[];
 
+  @Prop()
+  history_version?: number;
+
+  @Prop()
+  stats_version?: number;
+
+  @Prop()
+  domain?: string;
+
   // Timestamps
   @Prop()
   first_mistake_at?: Date;
