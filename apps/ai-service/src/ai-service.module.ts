@@ -1,3 +1,4 @@
+import { AiProviderLimiterService } from './services/ai-provider-limiter.service';
 import { AiWritingRequest, AiWritingRequestSchema } from './schemas/ai-writing-request.schema';
 // Module cấu hình các thành phần controllers, providers và consumers cho dịch vụ ai-service.
 
@@ -53,6 +54,7 @@ import { VocabularyGenerationService } from '@apps/ai-service/src/services/vocab
 import { AiAuditService } from './services/ai-audit.service';
 import { AzureSpeechUsage, AzureSpeechUsageSchema } from './schemas/azure-speech-usage.schema';
 import { AzureSpeechUsageService } from './services/azure-speech-usage.service';
+import { PracticeAnalysisQuotaService } from './services/practice-analysis-quota.service';
 import { AzureSpeechService } from './services/azure-speech.service';
 import { AzureSpeakingGraderService } from './services/azure-speaking-grader.service';
 import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/vocabulary-generation.consumer';
@@ -103,6 +105,8 @@ import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/voca
   ],
   controllers: [AiServiceController],
   providers: [
+    PracticeAnalysisQuotaService,
+    AiProviderLimiterService,
     AzureSpeechService,
     AzureSpeakingGraderService,
     AzureSpeechUsageService,

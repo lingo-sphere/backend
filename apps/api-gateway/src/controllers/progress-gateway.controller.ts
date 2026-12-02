@@ -295,6 +295,18 @@ export class ProgressGatewayController {
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/speaking/${userId}`, payload, headers);
   }
 
+  @Get('courses/:courseId/skills/:sessionId/:skill')
+  async getSkillSubmission(
+    @Param('courseId') courseId: string,
+    @Param('sessionId') sessionId: string,
+    @Param('skill') skill: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest('progress', 'GET',
+      `/progress/courses/${encodeURIComponent(courseId)}/skills/${encodeURIComponent(sessionId)}/${encodeURIComponent(skill)}/${encodeURIComponent(user.user_id)}`, undefined, headers);
+  }
+
   @ResponseMessage('Nộp bài kiểm tra Viết (Writing) thành công')
   @Post('courses/:courseId/writing')
   async submitWritingSubmission(
@@ -310,6 +322,25 @@ export class ProgressGatewayController {
       user_email: user.email,
     };
     return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/courses/${courseId}/writing/${userId}`, payload, headers);
+  }
+
+  @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
+  @Get('teacher/courses/:courseId/grading-queue')
+  gradingQueue(@Param('courseId') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('progress', 'POST',
+      `/progress/teacher/courses/${encodeURIComponent(id)}/grading-queue`,
+      {}, { ...headers, 'x-user-id': user.user_id, 'x-user-role': user.role, 'x-user-email': user.email || '' });
+  }
+
+  @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
+  @Post('teacher/submissions/:submissionId/claim')
+  claimSubmission(@Param('submissionId') id: string, @User() user: IUser,
+    @Body() body: { release?: boolean; expected_revision?: number }, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('progress', 'POST',
+      `/progress/teacher/submissions/${encodeURIComponent(id)}/claim`, {
+        release: body.release === true,
+        expected_revision: body.expected_revision,
+      }, { ...headers, 'x-user-id': user.user_id, 'x-user-role': user.role, 'x-user-email': user.email || '' });
   }
 
   @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
@@ -361,6 +392,7 @@ export class ProgressGatewayController {
     const payload = {
       ...body,
       teacher_id: user.user_id,
+      teacher_role: user.role,
       teacher_name: user.email ? user.email.split('@')[0] : user.user_id,
     };
     return this.apiGatewayService.forwardRequest(
@@ -384,9 +416,10 @@ export class ProgressGatewayController {
     const payload = {
       ...body,
       teacher_id: user.user_id,
+      teacher_role: user.role,
       teacher_name: user.email ? user.email.split('@')[0] : user.user_id,
     };
-    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/teacher/submissions/${submissionId}/review`, payload, headers);
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/teacher/submissions/${submissionId}/review`, payload, { ...headers, 'x-user-id': user.user_id, 'x-user-role': user.role, 'x-user-email': user.email || '' });
   }
 
   @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)

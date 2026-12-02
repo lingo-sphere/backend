@@ -1,813 +1,1907 @@
-// LINGOSPHERE - PRACTICE SERVICE
-// Phục vụ: Luyện tập 4 kỹ năng tiếng Anh (Nghe, Nói, Đọc, Viết), Luyện phát âm (Pronunciation),
-//          Nghe chép chính tả (Dictation), Ôn tập ngắt quãng (SRS), Quản lý lỗi sai (Mistakes),
-//          và Cây tri thức ngôn ngữ học (Taxonomy: Grammar & Phonetics Knowledge).
+// Đồng bộ schema ngày 28/11/2026. Giữ các trường/collection đã chủ động lược theo hai file scope overrides.
+// Đây là phạm vi trình bày nghiệp vụ, không phải bản liệt kê mọi trường dự phòng.
+// Lingo-sphere — practice-service
+// Generated from registered Mongoose schemas and explicitly identified native-driver collections.
+// Table = MongoDB collection. _id is the real BSON key; no synthetic id field.
+// Embedded objects/arrays stay json fields; their shape is documented in field notes.
+// Ref = logical reference only, never a database-enforced foreign key.
+// All links stay within this service. External IDs are retained without cross-DB Ref.
+// Index notes preserve MongoDB keys/options (TTL, partial, sparse, text, direction).
+// Number is represented by double; no integer constraint is invented.
 
-Project Practice_Service_DB {
+Project practice_service_db {
   database_type: 'MongoDB'
-  Note: 'Database luyện tập kỹ năng ngôn ngữ chuyên sâu và hệ thống SRS cá nhân hóa'
+  Note: 'Database riêng của practice-service. Các đường liên kết chỉ mô tả tham chiếu logic. Danh mục phản ánh schema và collection truy cập trực tiếp trong mã nguồn, không phải số collection đã được tạo trên máy chủ.'
 }
 
-// ============================================================
-// ENUMS
-// ============================================================
-
-Enum practice_domain {
-  LISTENING
-  READING
-  SPEAKING
-  WRITING
-  PRONUNCIATION
-  GRAMMAR
-  VOCABULARY
-}
-
-Enum practice_session_mode {
-  RANDOM
-  CONTEXT
-  MISTAKE_REVIEW
-  DAILY_CHALLENGE
-  TOPIC
-}
-
-Enum practice_session_status {
-  IN_PROGRESS
-  COMPLETED
-  ABANDONED
-}
-
-Enum mistake_status {
-  NEW
-  IN_PROGRESS
-  MASTERED
-  IGNORED
-}
-
-Enum difficulty_level {
-  EASY
-  MEDIUM
-  HARD
-  ADVANCED
-}
-
-// ============================================================
-// 1. CORE PRACTICE COLLECTIONS
-// ============================================================
-
-Table practice_sessions {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ID người luyện tập, ref: > user_profiles.user_id']
-  practice_mode practice_session_mode [not null, default: 'RANDOM']
-  domain practice_domain [not null, default: 'GRAMMAR']
-  exercise_type varchar
-  context_id varchar [note: 'ID ngữ cảnh liên kết, ref: practice_contexts._id']
-  grammar_knowledge_id varchar [note: 'ref: grammar_knowledge._id']
-  cefr_level varchar [note: 'A1, A2, B1, B2, C1']
-  deck_id varchar
-  item_ids "varchar[]" [note: 'Mảng ID các câu hỏi trong phiên']
-  total_items int [default: 0]
-  answered_items int [default: 0]
-  correct_answers int [default: 0]
-  score_percent float [default: 0]
-  time_spent_seconds int [default: 0]
-  xp_earned int [default: 0]
-  started_at timestamp [default: `now()`]
-  completed_at timestamp
-  status practice_session_status [not null, default: 'IN_PROGRESS']
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    user_id
-    status
-    domain
-    (user_id, status)
-  }
-}
-
-Table practice_items {
-  _id objectId [pk, note: 'BSON ObjectId']
-  domain practice_domain [not null]
-  question_type varchar [not null, note: 'MULTIPLE_CHOICE, FILL_BLANK, TRUE_FALSE, ORDERING']
-  exercise_type varchar
-  context_id varchar [note: 'ref: practice_contexts._id']
-  grammar_knowledge_id varchar [note: 'ref: grammar_knowledge._id']
-  grammar_structure varchar
-  vocabulary_ids "varchar[]"
-  phonetics_knowledge_id varchar [note: 'ref: phonetics_knowledge._id']
-  prompt text [not null]
-  prompt_vi text
-  instruction text
-  media_url varchar
-  media_type varchar [note: 'AUDIO, IMAGE, VIDEO']
-  options json [note: 'Array of { key, text, explanation }']
-  correct_answer text [not null]
-  explanation text
-  explanation_vi text
-  difficulty_level difficulty_level [default: 'MEDIUM']
-  cefr_level varchar [default: 'B1']
-  total_attempts int [default: 0]
-  correct_count int [default: 0]
-  avg_time_seconds float [default: 0]
-  status varchar [default: 'PUBLISHED']
-  creator_id varchar
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    domain
-    question_type
-    context_id
-    grammar_knowledge_id
-    difficulty_level
-  }
-}
-
-Table practice_attempts {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
-  session_id objectId [ref: > practice_sessions._id]
-  item_id objectId [not null, ref: > practice_items._id]
-  user_answer text [not null]
-  correct_answer text [not null]
-  is_correct boolean [not null]
-  classification_snapshot json [note: 'Lưu trữ phân loại lỗi sai nếu có']
-  item_order int [default: 1]
-  time_spent_seconds int [default: 0]
-  attempt_number int [default: 1]
-  hints_used int [default: 0]
-  was_skipped boolean [default: false]
-  ai_feedback json [note: 'Nhận xét từ AI']
-  domain practice_domain [not null, default: 'GRAMMAR']
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, item_id)
-    session_id
-    user_id
-    is_correct
-  }
-}
-
-Table user_practice_profiles {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, unique, note: 'ref: > user_profiles.user_id']
-  overall_accuracy float [default: 0]
-  total_questions_answered int [default: 0]
-  total_time_spent_seconds int [default: 0]
-  skill_accuracies json [note: '{ listening: 0.8, reading: 0.75, ... }']
-  grammar_skill_summaries json [note: 'Array of grammar performance summaries']
-  strengths "varchar[]" [note: 'Danh sách mảng chủ đề/ngữ pháp mạnh']
-  weaknesses "varchar[]" [note: 'Danh sách mảng chủ đề/ngữ pháp cần cải thiện']
-  last_practice_at timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    user_id [unique]
-  }
-}
-
-Table user_skill_daily {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null]
-  date date [not null]
-  skill practice_domain [not null]
-  items_practiced int [default: 0]
-  correct_count int [default: 0]
-  accuracy float [default: 0]
-  time_spent_seconds int [default: 0]
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, date, skill) [unique]
-    user_id
-    date
-  }
-}
-
-Table user_weaknesses {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null]
-  domain practice_domain [not null]
-  context_id varchar [note: 'ref: practice_contexts._id']
-  knowledge_id varchar [note: 'ref: grammar_knowledge._id hoặc phonetics_knowledge._id']
-  knowledge_name varchar
-  error_frequency int [default: 1]
-  total_attempts int [default: 1]
-  severity varchar [default: 'MEDIUM', note: 'LOW, MEDIUM, HIGH, CRITICAL']
-  last_failed_at timestamp [default: `now()`]
-  is_resolved boolean [default: false]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, domain, knowledge_id) [unique]
-    user_id
-    is_resolved
-  }
-}
-
-Table user_generated_content {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null]
-  content_type varchar [not null, note: 'NOTE, CUSTOM_QUESTION, VOCABULARY_LIST']
-  title varchar [not null]
-  content json [not null]
-  is_public boolean [default: false]
-  upvotes int [default: 0]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    user_id
-    content_type
-  }
-}
-
-Table evidenceweights {
-  _id objectId [pk, note: 'BSON ObjectId']
-  skill practice_domain [not null]
-  dimension varchar [not null, note: 'FLUENCY, ACCURACY, COHERENCE, PRONUNCIATION...']
-  weight float [not null, default: 1.0]
-  description text
-  created_at timestamp [default: `now()`]
-}
-
-// ============================================================
-// 2. LISTENING & DICTATION COLLECTIONS
-// ============================================================
-
-Table listening_exercises {
-  _id objectId [pk, note: 'BSON ObjectId']
-  title varchar [not null]
-  audio_url varchar [not null]
-  audio_duration_seconds int [default: 0]
-  exercise_type varchar [not null, note: 'CONVERSATION, SHORT_TALK, DICTATION, BLANK_FILLING']
-  difficulty_level difficulty_level [default: 'MEDIUM']
-  transcript text
-  is_published boolean [default: true]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    exercise_type
-    difficulty_level
-  }
-}
-
-Table listening_conversations {
-  _id objectId [pk, note: 'BSON ObjectId']
-  exercise_id objectId [ref: > listening_exercises._id]
-  title varchar [not null]
-  speakers json [note: 'Array of { speaker_id, name, gender, accent }']
-  dialogue json [note: 'Array of { speaker_id, text, start_time, end_time }']
-  audio_url varchar [not null]
-  created_at timestamp [default: `now()`]
-}
-
-Table listening_talks {
-  _id objectId [pk, note: 'BSON ObjectId']
-  exercise_id objectId [ref: > listening_exercises._id]
-  title varchar [not null]
-  speaker_name varchar
-  topic varchar
-  audio_url varchar [not null]
-  transcript text
-  created_at timestamp [default: `now()`]
-}
-
-Table listening_question_responses {
-  _id objectId [pk, note: 'BSON ObjectId']
-  prompt_audio_url varchar [not null]
-  prompt_text varchar
-  options json [not null, note: 'Array: [{ key: "A", audio_url: "...", text: "..." }]']
-  correct_option varchar [not null]
-  explanation text
-  created_at timestamp [default: `now()`]
-}
-
-Table transcript_segments {
-  _id objectId [pk, note: 'BSON ObjectId']
-  exercise_id objectId [not null, ref: > listening_exercises._id]
-  segment_index int [not null]
-  start_time float [not null, note: 'Thời điểm bắt đầu (giây)']
-  end_time float [not null, note: 'Thời điểm kết thúc (giây)']
-  text text [not null, note: 'Nội dung thoại']
-  speaker varchar
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    (exercise_id, segment_index)
-  }
-}
-
-Table blank_configurations {
-  _id objectId [pk, note: 'BSON ObjectId']
-  exercise_id objectId [not null, ref: > listening_exercises._id]
-  mode varchar [not null, default: 'PERCENTAGE', note: 'PERCENTAGE, MANUAL, PART_OF_SPEECH']
-  blank_percentage int [default: 30]
-  blanks json [note: 'Array of BlankDefinition']
-  created_at timestamp [default: `now()`]
-}
-
+// Source: apps/practice-service/src/modules/core/schemas/blank-definition.schema.ts :: BlankDefinitionSchema
 Table blank_definitions {
-  _id objectId [pk, note: 'BSON ObjectId']
-  config_id objectId [ref: > blank_configurations._id]
-  blank_index int [not null]
-  segment_id objectId [ref: > transcript_segments._id]
-  word text [not null]
-  hint varchar
-  acceptable_answers "text[]"
-  created_at timestamp [default: `now()`]
-}
-
-Table listening_attempts {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
-  exercise_id objectId [not null, ref: > listening_exercises._id]
-  score float [not null, default: 0]
-  total_blanks int [default: 0]
-  correct_blanks int [default: 0]
-  time_spent_seconds int [default: 0]
-  is_completed boolean [default: false]
-  created_at timestamp [default: `now()`]
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  config_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: BlankConfiguration; Model đích không thuộc phạm vi DBML của service này; không tạo collection giả hoặc liên kết chéo database']
+  segment_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: TranscriptSegment']
+  blank_index double [not null]
+  blank_type varchar [not null, default: 'WORD']
+  correct_answer varchar [not null]
+  alternative_answers json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  lexical_item_id varchar
+  grammar_knowledge_id varchar
+  phonetics_knowledge_id varchar
+  difficulty_weight double [default: 1]
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (user_id, exercise_id)
-    user_id
+    config_id [note: 'MongoDB keys: {"config_id":1}; options: {"background":true}']
+    segment_id [note: 'MongoDB keys: {"segment_id":1}; options: {"background":true}']
+    lexical_item_id [note: 'MongoDB keys: {"lexical_item_id":1}; options: {"background":true}']
+    grammar_knowledge_id [note: 'MongoDB keys: {"grammar_knowledge_id":1}; options: {"background":true}']
+    (config_id, blank_index) [note: 'MongoDB keys: {"config_id":1,"blank_index":1}; options: {"background":true}']
   }
+
+  Note: 'Model: BlankDefinition. Schema: BlankDefinitionSchema. Source: apps/practice-service/src/modules/core/schemas/blank-definition.schema.ts. Options: {"collection":"blank_definitions","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table listening_part_attempts {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null]
-  part_number int [not null, note: 'TOEIC Listening Part 1, 2, 3, 4']
-  total_questions int [not null]
-  correct_count int [not null]
-  accuracy float [not null]
-  time_spent_seconds int [default: 0]
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, part_number)
-    user_id
-  }
-}
-
-Table listening_blank_attempts {
-  _id objectId [pk, note: 'BSON ObjectId']
-  attempt_id objectId [not null, ref: > listening_attempts._id]
-  blank_index int [not null]
-  user_input text [not null]
-  is_correct boolean [not null]
-  created_at timestamp [default: `now()`]
-}
-
-Table listening_dictations {
-  _id objectId [pk, note: 'BSON ObjectId']
-  title varchar [not null]
-  audio_url varchar [not null]
-  duration_seconds int [default: 0]
-  difficulty_level difficulty_level [default: 'MEDIUM']
-  full_transcript text [not null]
-  total_segments int [default: 0]
-  is_published boolean [default: true]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    difficulty_level
-  }
-}
-
-Table dictation_segments {
-  _id objectId [pk, note: 'BSON ObjectId']
-  dictation_id objectId [not null, ref: > listening_dictations._id]
-  segment_order int [not null]
-  start_time float [not null]
-  end_time float [not null]
-  audio_url varchar
-  text text [not null]
-  normalized_text text [not null, note: 'Văn bản chuẩn hóa bỏ dấu câu để chấm']
-  word_count int [not null]
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    (dictation_id, segment_order)
-  }
-}
-
+// Source: apps/practice-service/src/modules/core/schemas/dictation-attempt.schema.ts :: DictationAttemptSchema
 Table dictation_attempts {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
-  dictation_id objectId [not null, ref: > listening_dictations._id]
-  accuracy_percentage float [not null, default: 0]
-  total_words int [not null]
-  correct_words int [not null]
-  wrong_words json [note: 'Array of { expected, typed, status }']
-  time_spent_seconds int [default: 0]
-  replay_count int [default: 1]
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, dictation_id)
-    user_id
-  }
-}
-
-// ============================================================
-// 3. READING COLLECTIONS
-// ============================================================
-
-Table reading_passages {
-  _id objectId [pk, note: 'BSON ObjectId']
-  title varchar [not null]
-  content text [not null]
-  content_summary text
-  source varchar
-  word_count int
-  estimated_reading_time_minutes int [default: 5]
-  context_id varchar [note: 'ref: practice_contexts._id']
-  difficulty_level difficulty_level [default: 'MEDIUM']
-  cefr_level varchar [default: 'B1']
-  questions json [not null, note: 'Array of embedded questions: { question_number, prompt, options, correct_answer, explanation }']
-  total_attempts int [default: 0]
-  avg_score float [default: 0]
-  is_published boolean [default: true]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    context_id
-    difficulty_level
-  }
-}
-
-Table reading_attempts {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
-  passage_id objectId [not null, ref: > reading_passages._id]
-  answers json [not null, note: 'Array of { question_number, user_answer, is_correct }']
-  score float [not null, default: 0]
-  correct_count int [default: 0]
-  total_questions int [default: 0]
-  time_spent_seconds int [default: 0]
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, passage_id)
-    user_id
-  }
-}
-
-Table reading_ai_explanations {
-  _id objectId [pk, note: 'BSON ObjectId']
-  passage_id objectId [not null, ref: > reading_passages._id]
-  question_number int [not null]
-  translation_vi text [not null, note: 'Bản dịch tiếng Việt câu hỏi và đoạn trích']
-  key_clues "text[]" [note: 'Dấu hiệu / từ khóa nhận biết đáp án']
-  grammar_breakdown text [note: 'Phân tích cấu trúc ngữ pháp then chốt']
-  vocabulary_highlights json [note: 'Array of { word, phonetic, meaning }']
-  model_name varchar [default: 'gemini-1.5-pro']
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    (passage_id, question_number) [unique]
-  }
-}
-
-// ============================================================
-// 4. SPEAKING COLLECTIONS
-// ============================================================
-
-Table speaking_exercises {
-  _id objectId [pk, note: 'BSON ObjectId']
-  title varchar [not null]
-  exercise_type varchar [not null, note: 'READ_ALOUD, DESCRIBE_IMAGE, RESPOND_TO_QUESTIONS, EXPRESS_OPINION']
-  prompt text [not null]
-  image_url varchar
-  sample_audio_url varchar
-  sample_transcript text
-  preparation_time_seconds int [default: 45]
-  response_time_seconds int [default: 60]
-  difficulty_level difficulty_level [default: 'MEDIUM']
-  is_published boolean [default: true]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    exercise_type
-    difficulty_level
-  }
-}
-
-Table speaking_attempts {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
-  exercise_id objectId [not null, ref: > speaking_exercises._id]
-  audio_url varchar [not null, note: 'URL file ghi âm bài nói trên R2']
-  duration_seconds float [default: 0]
-  stt_transcript text [note: 'Văn bản chuyển đổi giọng nói Whisper STT']
-  overall_score float [default: 0]
-  pronunciation_score float [default: 0]
-  fluency_score float [default: 0]
-  grammar_score float [default: 0]
-  vocabulary_score float [default: 0]
-  ai_feedback text
-  status varchar [default: 'EVALUATED', note: 'PENDING, EVALUATED, FAILED']
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, exercise_id)
-    user_id
-  }
-}
-
-Table speaking_analyses {
-  _id objectId [pk, note: 'BSON ObjectId']
-  attempt_id objectId [not null, ref: > speaking_attempts._id]
-  fluency_metrics json [note: '{ speech_rate_wpm, pause_count, hesitation_ratio }']
-  pronunciation_metrics json [note: '{ word_accuracy, phoneme_errors: [] }']
-  grammar_errors json [note: 'Array of { error_type, text_segment, correction }']
-  vocabulary_richness json [note: '{ lexical_diversity, advanced_words: [] }']
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    attempt_id [unique]
-  }
-}
-
-Table user_speaking_profiles {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, unique, note: 'ref: > user_profiles.user_id']
-  avg_pronunciation_score float [default: 0]
-  avg_fluency_score float [default: 0]
-  avg_grammar_score float [default: 0]
-  avg_vocabulary_score float [default: 0]
-  common_phoneme_mistakes "varchar[]" [note: 'Các âm IPA hay phát âm sai']
-  total_speaking_sessions int [default: 0]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    user_id [unique]
-  }
-}
-
-// ============================================================
-// 5. WRITING COLLECTIONS
-// ============================================================
-
-Table writing_exercises {
-  _id objectId [pk, note: 'BSON ObjectId']
-  title varchar [not null]
-  exercise_type varchar [not null, note: 'WRITE_SENTENCE_FROM_PICTURE, RESPOND_TO_EMAIL, WRITE_OPINION_ESSAY']
-  prompt text [not null]
-  image_url varchar
-  sample_essay text
-  min_words int [default: 0]
-  max_words int
-  time_limit_minutes int [default: 30]
-  difficulty_level difficulty_level [default: 'MEDIUM']
-  is_published boolean [default: true]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    exercise_type
-    difficulty_level
-  }
-}
-
-Table writing_submissions {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
-  exercise_id objectId [not null, ref: > writing_exercises._id]
-  essay_text text [not null]
-  word_count int [not null]
-  overall_score float [default: 0]
-  grammar_score float [default: 0]
-  vocabulary_score float [default: 0]
-  coherence_score float [default: 0]
-  task_achievement_score float [default: 0]
-  detailed_feedback json [note: 'Phân tích chi tiết câu, lỗi ngữ pháp & từ vựng']
-  corrected_essay text [note: 'Bản viết lại tối ưu của AI']
-  teacher_id varchar
-  teacher_score float
-  teacher_comment text
-  status varchar [default: 'AI_GRADED', note: 'SUBMITTED, AI_GRADED, TEACHER_REVIEWED']
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, exercise_id)
-    user_id
-    status
-  }
-}
-
-Table writing_learning_evidence {
-  _id objectId [pk, note: 'BSON ObjectId']
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  practice_state json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  dictation_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: ListeningDictation']
   user_id varchar [not null]
-  submission_id objectId [not null, ref: > writing_submissions._id]
-  evidence_type varchar [not null, note: 'GRAMMAR_GROWTH, LEXICAL_VARIETY, SENTENCE_COMPLEXITY']
-  indicators json [not null, note: 'Chỉ số đo lường tiến bộ viết']
-  recorded_at timestamp [default: `now()`]
+  session_id varchar
+  difficulty varchar [not null, note: 'Enum: ["HARD","MEDIUM","EASY"]']
+  total_segments double [not null, default: 0]
+  completed_segments double [not null, default: 0]
+  total_blanks double [not null, default: 0]
+  correct_blanks double [not null, default: 0]
+  incorrect_blanks double [not null, default: 0]
+  skipped_blanks double [not null, default: 0]
+  score_percent double [not null, default: 0]
+  weighted_score double [default: 0]
+  segment_attempts json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  current_segment_index double [default: 0]
+  hint_usage json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  total_hints_used double [not null, default: 0]
+  total_time_seconds double [not null, default: 0]
+  started_at timestamp
+  completed_at timestamp
+  status varchar [not null, default: 'IN_PROGRESS', note: 'Enum: ["IN_PROGRESS","COMPLETED","ABANDONED"]']
+  context_id varchar
+  cefr_level varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updatedAt timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (user_id, evidence_type)
-    user_id
+    dictation_id [note: 'MongoDB keys: {"dictation_id":1}; options: {"background":true}']
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (dictation_id, user_id, status) [note: 'MongoDB keys: {"dictation_id":1,"user_id":1,"status":1}; options: {"background":true}']
+    (user_id, status, created_at) [note: 'MongoDB keys: {"user_id":1,"status":1,"created_at":-1}; options: {"background":true}']
+    (dictation_id, difficulty, score_percent) [note: 'MongoDB keys: {"dictation_id":1,"difficulty":1,"score_percent":-1}; options: {"background":true}']
   }
+
+  Note: 'Model: DictationAttempt. Schema: DictationAttemptSchema. Source: apps/practice-service/src/modules/core/schemas/dictation-attempt.schema.ts. Options: {"collection":"dictation_attempts","timestamps":{"createdAt":"created_at","updatedAt":"updatedAt"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// 6. PRONUNCIATION (IPA) COLLECTIONS
-// ============================================================
-
-Table pronunciation_exercises {
-  _id objectId [pk, note: 'BSON ObjectId']
-  target_ipa varchar [not null, note: 'Ký tự âm chuẩn IPA, vd: /iː/, /θ/']
-  word_en varchar [not null, note: 'Từ vựng luyện phát âm']
-  phonetic varchar [not null]
-  sample_audio_url varchar [not null]
-  difficulty_level difficulty_level [default: 'EASY']
-  context_id varchar [note: 'ref: practice_contexts._id']
-  is_published boolean [default: true]
-  isDeleted boolean [default: false]
-  deletedAt timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+// Source: apps/practice-service/src/modules/core/schemas/dictation-segment.schema.ts :: DictationSegmentSchema
+Table dictation_segments {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  dictation_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: ListeningDictation']
+  segment_index double [not null]
+  start_time double [not null]
+  end_time double [not null]
+  duration_seconds double [not null]
+  text varchar [not null]
+  text_vi varchar
+  word_count double [not null, default: 0]
+  blanks json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  total_blanks double [not null, default: 0]
+  difficulty_preview json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  audio_segment_url varchar
+  audio_segment_media_id varchar
+  status varchar [not null, default: 'PUBLISHED']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    target_ipa
-    difficulty_level
+    dictation_id [note: 'MongoDB keys: {"dictation_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (dictation_id, segment_index) [unique, note: 'MongoDB keys: {"dictation_id":1,"segment_index":1}; options: {"unique":true,"background":true}']
+    (dictation_id, status) [note: 'MongoDB keys: {"dictation_id":1,"status":1}; options: {"background":true}']
   }
+
+  Note: 'Model: DictationSegment. Schema: DictationSegmentSchema. Source: apps/practice-service/src/modules/core/schemas/dictation-segment.schema.ts. Options: {"collection":"dictation_segments","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table pronunciation_attempts {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
-  exercise_id objectId [not null, ref: > pronunciation_exercises._id]
-  audio_url varchar [not null, note: 'File ghi âm học viên']
-  accuracy_score float [not null, default: 0, note: 'Thang điểm 0 - 100']
-  detected_phonemes "varchar[]" [note: 'Chuỗi âm nhận diện từ âm thanh']
-  phoneme_scores json [note: 'Điểm số từng âm chi tiết']
-  feedback text [note: 'Hướng dẫn uốn lưỡi, bật hơi']
-  created_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, exercise_id)
-    user_id
-  }
-}
-
-// ============================================================
-// 7. SRS & MISTAKES COLLECTIONS
-// ============================================================
-
-Table user_mistakes {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
-  item_type varchar [not null, note: 'PRACTICE_ITEM, VOCABULARY, READING, LISTENING, DICTATION']
-  item_id varchar [not null, note: 'ID câu hỏi hoặc từ vựng bị làm sai']
-  context_id varchar [note: 'ref: practice_contexts._id']
-  knowledge_id varchar [note: 'ref: grammar_knowledge._id']
-  user_answer text [not null]
-  correct_answer text [not null]
-  explanation text
-  mistake_count int [not null, default: 1, note: 'Số lần làm sai câu này']
-  status mistake_status [not null, default: 'NEW']
-  last_mistake_at timestamp [default: `now()`]
-  resolved_at timestamp
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, item_id) [unique]
-    user_id
-    status
-    item_type
-  }
-}
-
-Table spaced_repetition_schedule {
-  _id objectId [pk, note: 'BSON ObjectId']
-  user_id varchar [not null, note: 'ref: > user_profiles.user_id']
-  item_id varchar [not null, note: 'ID đối tượng ôn tập (Vocabulary, Grammar, Mistake)']
-  item_type varchar [not null, note: 'VOCABULARY, GRAMMAR, MISTAKE']
-  interval int [not null, default: 1, note: 'Khoảng cách ngày tới lần ôn tiếp']
-  repetition int [not null, default: 0, note: 'Số lần ôn thành công liên tiếp']
-  ease_factor float [not null, default: 2.5, note: 'Hệ số độ dễ SM-2']
-  last_review_at timestamp [default: `now()`]
-  next_review_at timestamp [not null, note: 'Thời điểm cần ôn tập tiếp theo']
-  status varchar [not null, default: 'LEARNING', note: 'LEARNING, REVIEWING, MASTERED']
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    (user_id, item_id, item_type) [unique]
-    (user_id, next_review_at)
-    user_id
-    status
-  }
-}
-
-// ============================================================
-// 8. TAXONOMY (KNOWLEDGE BASE) COLLECTIONS
-// ============================================================
-
-Table practice_contexts {
-  _id objectId [pk, note: 'BSON ObjectId']
-  name varchar [not null, unique, note: 'Tên ngữ cảnh, vd: Business, Travel, Workplace']
-  code varchar [not null, unique, note: 'Mã định danh ngữ cảnh']
-  domain practice_domain [not null]
-  description text
-  parent_id varchar [note: 'ID ngữ cảnh cha (cấu trúc phân cấp tree)']
-  order_index int [default: 1]
-  is_active boolean [default: true]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
-
-  Indexes {
-    code [unique]
-    domain
-    parent_id
-  }
-}
-
+// Source: apps/practice-service/src/modules/taxonomy/schemas/grammar-knowledge.schema.ts :: GrammarKnowledgeSchema
 Table grammar_knowledge {
-  _id objectId [pk, note: 'BSON ObjectId']
-  title varchar [not null, note: 'Tên điểm ngữ pháp (vd: Present Perfect, Passive Voice)']
-  code varchar [not null, unique, note: 'Mã định danh điểm ngữ pháp']
-  structure text [not null, note: 'Công thức ngữ pháp']
-  usage_rules text [not null, note: 'Cách dùng và nguyên tắc']
-  common_traps "text[]" [note: 'Các bẫy ngữ pháp thường gặp']
-  examples json [note: 'Array of { en, vi, explanation }']
-  difficulty_level difficulty_level [default: 'MEDIUM']
-  cefr_level varchar [default: 'B1']
-  context_id varchar [note: 'ref: practice_contexts._id']
-  is_active boolean [default: true]
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  revision double [default: 0]
+  code varchar [not null]
+  name_en varchar [not null]
+  name_vi varchar
+  category varchar [not null, note: 'Enum: ["VERB_PATTERNS","PREPOSITIONS","DETERMINERS","ADVANCED_SYNTAX","ADVANCED_CLAUSES","CONTRAST_CONCESSION","CAUSE_EFFECT","EMPHATIC_STRUCTURES","EMPHASIS","INVERSION","SUBJUNCTIVE_STRUCTURES","SUBJUNCTIVE","CONNECTORS","GERUNDS_INFINITIVES","COMPARISON","RELATIVE_CLAUSES","QUESTIONS","REPORTED_STRUCTURES","REPORTED_SPEECH","PASSIVE_VOICE","CONDITIONALS","MODAL_VERBS","MODALS","VERB_FORMS","TENSES","SENTENCE_STRUCTURE","WORD_CLASSES"]']
+  parent_id varchar
+  parent_code varchar
+  level double [default: 0]
+  path json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  path_string varchar [not null]
+  description varchar
+  description_vi varchar
+  structure_pattern varchar
+  example_sentences json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  common_mistakes json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  cefr_level varchar
+  usage_count double [default: 0]
+  status varchar [not null, default: 'ACTIVE']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    code [unique]
-    context_id
-    difficulty_level
+    code [unique, note: 'MongoDB keys: {"code":1}; options: {"unique":true,"background":true}']
+    category [note: 'MongoDB keys: {"category":1}; options: {"background":true}']
+    parent_id [note: 'MongoDB keys: {"parent_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (category, parent_id) [note: 'MongoDB keys: {"category":1,"parent_id":1}; options: {"background":true}']
+    parent_code [note: 'MongoDB keys: {"parent_code":1}; options: {"background":true}']
+    path [note: 'MongoDB keys: {"path":1}; options: {"background":true}']
+    cefr_level [note: 'MongoDB keys: {"cefr_level":1}; options: {"background":true}']
   }
+
+  Note: 'Model: GrammarKnowledge. Schema: GrammarKnowledgeSchema. Source: apps/practice-service/src/modules/taxonomy/schemas/grammar-knowledge.schema.ts. Options: {"collection":"grammar_knowledge","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table phonetics_knowledge {
-  _id objectId [pk, note: 'BSON ObjectId']
-  symbol varchar [not null, unique, note: 'Ký tự phiên âm IPA']
-  phonetic_type varchar [not null, note: 'MONOPHTHONG, DIPHTHONG, VOICED_CONSONANT, VOICELESS_CONSONANT']
-  description text [not null]
+// Source: apps/practice-service/src/modules/core/schemas/listening-attempt.schema.ts :: ListeningAttemptSchema
+Table listening_attempts {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  exercise_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: ListeningExercise']
+  mode varchar [not null]
+  total_correct double [default: 0]
+  total_incorrect double [default: 0]
+  total_skipped double [default: 0]
+  score_percent double [default: 0]
+  total_time_seconds double [default: 0]
+  answers json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  full_sentence_answers json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  domain varchar [not null, default: 'LISTENING']
+  status varchar [not null, default: 'COMPLETED']
+  started_at timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
+  completed_at timestamp
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    exercise_id [note: 'MongoDB keys: {"exercise_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: ListeningAttempt. Schema: ListeningAttemptSchema. Source: apps/practice-service/src/modules/core/schemas/listening-attempt.schema.ts. Options: {"collection":"listening_attempts","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/listening-conversation.schema.ts :: ListeningConversationSchema
+Table listening_conversations {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  revision double [default: 0]
+  title varchar [not null]
+  title_vi varchar
+  domain varchar [not null, default: 'LISTENING']
+  exercise_type varchar [not null, default: 'SHORT_CONVERSATION']
+  toeic_part double [not null, default: 3]
+  conversation_type varchar [not null, note: 'Enum: ["GENERAL","TECHNICAL","SERVICE","SOCIAL","BUSINESS"]']
   audio_url varchar [not null]
-  video_url varchar [note: 'Video khẩu hình miệng']
-  mouth_shape_guide text
-  common_words json [note: 'Array of { word, phonetic, audio_url }']
-  created_at timestamp [default: `now()`]
-  updated_at timestamp [default: `now()`]
+  duration_seconds double [not null]
+  speaker_1 varchar [not null, note: 'Enum: ["FEMALE","MALE"]']
+  speaker_2 varchar [not null, note: 'Enum: ["FEMALE","MALE"]']
+  speaker_1_name varchar
+  speaker_2_name varchar
+  transcript varchar [not null]
+  transcript_vi varchar
+  segments json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  image_url varchar
+  image_media_id varchar
+  context_id varchar [not null]
+  context_path json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  questions json [not null, note: 'MongoDB Array<Mixed>']
+  target_grammar_knowledge_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  difficulty_level varchar [default: 'MEDIUM']
+  cefr_level varchar [default: 'B1']
+  settings json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  total_attempts double [default: 0]
+  avg_score_percent double [default: 0]
+  status varchar [not null, default: 'PUBLISHED']
+  creator_id varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    symbol [unique]
-    phonetic_type
+    context_id [note: 'MongoDB keys: {"context_id":1}; options: {"background":true}']
+    target_grammar_knowledge_ids [note: 'MongoDB keys: {"target_grammar_knowledge_ids":1}; options: {"background":true}']
+    difficulty_level [note: 'MongoDB keys: {"difficulty_level":1}; options: {"background":true}']
+    cefr_level [note: 'MongoDB keys: {"cefr_level":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (toeic_part, conversation_type, status) [note: 'MongoDB keys: {"toeic_part":1,"conversation_type":1,"status":1}; options: {"background":true}']
+    (context_id, status) [note: 'MongoDB keys: {"context_id":1,"status":1}; options: {"background":true}']
+    (cefr_level, difficulty_level, status) [note: 'MongoDB keys: {"cefr_level":1,"difficulty_level":1,"status":1}; options: {"background":true}']
+    total_attempts [note: 'MongoDB keys: {"total_attempts":-1}; options: {"background":true}']
+    avg_score_percent [note: 'MongoDB keys: {"avg_score_percent":-1}; options: {"background":true}']
   }
+
+  Note: 'Model: ListeningConversation. Schema: ListeningConversationSchema. Source: apps/practice-service/src/modules/core/schemas/listening-conversation.schema.ts. Options: {"collection":"listening_conversations","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// RELATIONSHIPS & REFS
-// ============================================================
+// Source: apps/practice-service/src/modules/core/schemas/dictation.schema.ts :: ListeningDictationSchema
+Table listening_dictations {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  revision double [default: 0]
+  title varchar [not null]
+  title_vi varchar
+  description varchar
+  description_vi varchar
+  domain varchar [not null, default: 'LISTENING']
+  exercise_type varchar [not null, default: 'DICTATION']
+  audio_media_id varchar [not null]
+  audio_url varchar
+  duration_seconds double [not null, default: 0]
+  transcript varchar
+  transcript_vi varchar
+  total_segments double [not null, default: 0]
+  total_words double [not null, default: 0]
+  difficulty_settings json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  settings json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  context_id varchar
+  context_path json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  difficulty_level varchar [default: 'MEDIUM']
+  cefr_level varchar [default: 'B1']
+  target_lexical_item_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  target_grammar_knowledge_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  total_attempts double [default: 0]
+  avg_score double [default: 0]
+  status varchar [not null, default: 'PUBLISHED']
+  creator_id varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
-Ref: practice_sessions._id < practice_attempts.session_id
-Ref: practice_items._id < practice_attempts.item_id
-Ref: listening_exercises._id < transcript_segments.exercise_id
-Ref: listening_exercises._id < blank_configurations.exercise_id
-Ref: blank_configurations._id < blank_definitions.config_id
-Ref: listening_exercises._id < listening_attempts.exercise_id
-Ref: listening_attempts._id < listening_blank_attempts.attempt_id
-Ref: listening_dictations._id < dictation_segments.dictation_id
-Ref: listening_dictations._id < dictation_attempts.dictation_id
-Ref: reading_passages._id < reading_attempts.passage_id
-Ref: reading_passages._id < reading_ai_explanations.passage_id
-Ref: speaking_exercises._id < speaking_attempts.exercise_id
-Ref: speaking_attempts._id < speaking_analyses.attempt_id
-Ref: writing_exercises._id < writing_submissions.exercise_id
-Ref: writing_submissions._id < writing_learning_evidence.submission_id
-Ref: pronunciation_exercises._id < pronunciation_attempts.exercise_id
+  Indexes {
+    audio_media_id [note: 'MongoDB keys: {"audio_media_id":1}; options: {"background":true}']
+    context_id [note: 'MongoDB keys: {"context_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (domain, exercise_type, status) [note: 'MongoDB keys: {"domain":1,"exercise_type":1,"status":1}; options: {"background":true}']
+    (context_id, status) [note: 'MongoDB keys: {"context_id":1,"status":1}; options: {"background":true}']
+    (cefr_level, difficulty_level) [note: 'MongoDB keys: {"cefr_level":1,"difficulty_level":1}; options: {"background":true}']
+    (status, total_segments) [note: 'MongoDB keys: {"status":1,"total_segments":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: ListeningDictation. Schema: ListeningDictationSchema. Source: apps/practice-service/src/modules/core/schemas/dictation.schema.ts. Options: {"collection":"listening_dictations","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/listening-exercise.schema.ts :: ListeningExerciseSchema
+Table listening_exercises {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  revision double [default: 0]
+  title varchar [not null]
+  title_vi varchar
+  description varchar
+  description_vi varchar
+  domain varchar [not null, default: 'LISTENING']
+  exercise_type varchar
+  toeic_part double [not null, default: 1]
+  media_id varchar [not null]
+  audio_url varchar
+  duration_seconds double [default: 0]
+  transcript varchar
+  transcript_vi varchar
+  image_media_id varchar
+  image_url varchar
+  picture_type varchar [note: 'Enum: ["SCENE","OBJECT","MULTIPLE_PEOPLE","SINGLE_PERSON"]']
+  options json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  correct_answer varchar
+  explanation varchar
+  explanation_vi varchar
+  target_lexical_item_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  target_grammar_knowledge_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  target_phonetics_knowledge_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  context_id varchar
+  context_path json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  difficulty_level varchar [default: 'MEDIUM']
+  cefr_level varchar [default: 'B1']
+  settings json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  total_attempts double [default: 0]
+  avg_score double [default: 0]
+  status varchar [not null, default: 'PUBLISHED']
+  creator_id varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    domain [note: 'MongoDB keys: {"domain":1}; options: {"background":true}']
+    exercise_type [note: 'MongoDB keys: {"exercise_type":1}; options: {"background":true}']
+    media_id [note: 'MongoDB keys: {"media_id":1}; options: {"background":true}']
+    context_id [note: 'MongoDB keys: {"context_id":1}; options: {"background":true}']
+    difficulty_level [note: 'MongoDB keys: {"difficulty_level":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (domain, exercise_type, toeic_part, status) [note: 'MongoDB keys: {"domain":1,"exercise_type":1,"toeic_part":1,"status":1}; options: {"background":true}']
+    (toeic_part, context_id, status) [note: 'MongoDB keys: {"toeic_part":1,"context_id":1,"status":1}; options: {"background":true}']
+    (cefr_level, difficulty_level) [note: 'MongoDB keys: {"cefr_level":1,"difficulty_level":1}; options: {"background":true}']
+    (context_id, status) [note: 'MongoDB keys: {"context_id":1,"status":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: ListeningExercise. Schema: ListeningExerciseSchema. Source: apps/practice-service/src/modules/core/schemas/listening-exercise.schema.ts. Options: {"collection":"listening_exercises","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/listening-part-attempt.schema.ts :: ListeningPartAttemptSchema
+Table listening_part_attempts {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  session_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: PracticeSession']
+  part_number double [not null, note: 'Enum: [1,2,3,4]']
+  answers json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  total_questions double [default: 0]
+  correct_count double [default: 0]
+  incorrect_count double [default: 0]
+  skipped_count double [default: 0]
+  score_percent double [default: 0]
+  total_time_seconds double [default: 0]
+  avg_time_per_question double [default: 0]
+  question_type_breakdown json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  scaled_score double [default: 0]
+  status varchar [not null, default: 'COMPLETED']
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    session_id [note: 'MongoDB keys: {"session_id":1}; options: {"background":true}']
+    (user_id, part_number, created_at) [note: 'MongoDB keys: {"user_id":1,"part_number":1,"created_at":-1}; options: {"background":true}']
+    (user_id, score_percent) [note: 'MongoDB keys: {"user_id":1,"score_percent":-1}; options: {"background":true}']
+    (part_number, score_percent) [note: 'MongoDB keys: {"part_number":1,"score_percent":-1}; options: {"background":true}']
+  }
+
+  Note: 'Model: ListeningPartAttempt. Schema: ListeningPartAttemptSchema. Source: apps/practice-service/src/modules/core/schemas/listening-part-attempt.schema.ts. Options: {"collection":"listening_part_attempts","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/listening-question-response.schema.ts :: ListeningQuestionResponseSchema
+Table listening_question_responses {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  revision double [default: 0]
+  title varchar [not null]
+  title_vi varchar
+  domain varchar [not null, default: 'LISTENING']
+  exercise_type varchar [not null, default: 'QUESTION_RESPONSE']
+  toeic_part double [not null, default: 2]
+  question_type varchar [not null, note: 'Enum: ["SUGGEST","REQUEST","TAG","CHOICE","YES_NO","WH"]']
+  audio_url varchar [not null]
+  audio_duration_seconds double [not null]
+  transcript varchar [not null]
+  transcript_vi varchar
+  context_id varchar
+  context_path json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  options json [not null, note: 'MongoDB Array<Mixed>']
+  correct_answer varchar [not null]
+  distractors json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  explanation varchar
+  explanation_vi varchar
+  target_grammar_knowledge_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  grammar_point_title varchar
+  grammar_point_title_vi varchar
+  difficulty_level varchar [default: 'MEDIUM']
+  cefr_level varchar [default: 'B1']
+  settings json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  total_attempts double [default: 0]
+  correct_count double [default: 0]
+  avg_time_seconds double [default: 0]
+  status varchar [not null, default: 'PUBLISHED']
+  creator_id varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    context_id [note: 'MongoDB keys: {"context_id":1}; options: {"background":true}']
+    target_grammar_knowledge_ids [note: 'MongoDB keys: {"target_grammar_knowledge_ids":1}; options: {"background":true}']
+    difficulty_level [note: 'MongoDB keys: {"difficulty_level":1}; options: {"background":true}']
+    cefr_level [note: 'MongoDB keys: {"cefr_level":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (toeic_part, question_type, status) [note: 'MongoDB keys: {"toeic_part":1,"question_type":1,"status":1}; options: {"background":true}']
+    (context_id, status) [note: 'MongoDB keys: {"context_id":1,"status":1}; options: {"background":true}']
+    (cefr_level, difficulty_level, status) [note: 'MongoDB keys: {"cefr_level":1,"difficulty_level":1,"status":1}; options: {"background":true}']
+    total_attempts [note: 'MongoDB keys: {"total_attempts":-1}; options: {"background":true}']
+    correct_count [note: 'MongoDB keys: {"correct_count":-1}; options: {"background":true}']
+  }
+
+  Note: 'Model: ListeningQuestionResponse. Schema: ListeningQuestionResponseSchema. Source: apps/practice-service/src/modules/core/schemas/listening-question-response.schema.ts. Options: {"collection":"listening_question_responses","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/listening-talk.schema.ts :: ListeningTalkSchema
+Table listening_talks {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  revision double [default: 0]
+  title varchar [not null]
+  title_vi varchar
+  domain varchar [not null, default: 'LISTENING']
+  exercise_type varchar [not null, default: 'SHORT_TALK']
+  toeic_part double [not null, default: 4]
+  talk_type varchar [not null, note: 'Enum: ["INSTRUCTION","ADVERTISEMENT","TALK_SPEECH","NEWS_REPORT","ANNOUNCEMENT"]']
+  audio_url varchar [not null]
+  duration_seconds double [not null]
+  speaker_gender varchar [not null, note: 'Enum: ["FEMALE","MALE"]']
+  speaker_name varchar
+  speaker_role varchar
+  transcript varchar [not null]
+  transcript_vi varchar
+  image_url varchar
+  image_media_id varchar
+  context_id varchar [not null]
+  context_path json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  questions json [not null, note: 'MongoDB Array<Mixed>']
+  target_grammar_knowledge_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  difficulty_level varchar [default: 'MEDIUM']
+  cefr_level varchar [default: 'B1']
+  settings json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  total_attempts double [default: 0]
+  avg_score_percent double [default: 0]
+  status varchar [not null, default: 'PUBLISHED']
+  creator_id varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    context_id [note: 'MongoDB keys: {"context_id":1}; options: {"background":true}']
+    target_grammar_knowledge_ids [note: 'MongoDB keys: {"target_grammar_knowledge_ids":1}; options: {"background":true}']
+    difficulty_level [note: 'MongoDB keys: {"difficulty_level":1}; options: {"background":true}']
+    cefr_level [note: 'MongoDB keys: {"cefr_level":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (toeic_part, talk_type, status) [note: 'MongoDB keys: {"toeic_part":1,"talk_type":1,"status":1}; options: {"background":true}']
+    (context_id, status) [note: 'MongoDB keys: {"context_id":1,"status":1}; options: {"background":true}']
+    (cefr_level, difficulty_level, status) [note: 'MongoDB keys: {"cefr_level":1,"difficulty_level":1,"status":1}; options: {"background":true}']
+    total_attempts [note: 'MongoDB keys: {"total_attempts":-1}; options: {"background":true}']
+    avg_score_percent [note: 'MongoDB keys: {"avg_score_percent":-1}; options: {"background":true}']
+  }
+
+  Note: 'Model: ListeningTalk. Schema: ListeningTalkSchema. Source: apps/practice-service/src/modules/core/schemas/listening-talk.schema.ts. Options: {"collection":"listening_talks","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: libs/common/src/outbox/schemas/outbox-event.schema.ts :: OutboxEventSchema
+Table outbox_events {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  event_id varchar
+  queue_name varchar [not null]
+  event_type varchar [not null]
+  payload json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  status varchar [default: 'PENDING', note: 'Enum: ["FAILED","PROCESSED","PROCESSING","PENDING"]']
+  retry_count double [default: 0]
+  max_retries double [default: 5]
+  error_message varchar
+  processed_at timestamp
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    event_id [note: 'MongoDB keys: {"event_id":1}; options: {"background":true}']
+    queue_name [note: 'MongoDB keys: {"queue_name":1}; options: {"background":true}']
+    event_type [note: 'MongoDB keys: {"event_type":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (status, created_at) [note: 'MongoDB keys: {"status":1,"created_at":1}; options: {"background":true}']
+    processed_at [note: 'MongoDB keys: {"processed_at":1}; options: {"expireAfterSeconds":604800,"partialFilterExpression":{"processed_at":{"$exists":true}},"background":true}']
+  }
+
+  Note: 'Model: OutboxEvent. Schema: OutboxEventSchema. Source: libs/common/src/outbox/schemas/outbox-event.schema.ts. Options: {"collection":"outbox_events","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/taxonomy/schemas/phonetics-knowledge.schema.ts :: PhoneticsKnowledgeSchema
+Table phonetics_knowledge {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  code varchar [not null]
+  name_en varchar [not null]
+  name_vi varchar
+  category varchar [not null, note: 'Enum: ["RHYTHM","MINIMAL_PAIRS","INTONATION","CONNECTED_SPEECH","SOUND_SPELLING","STRESS_PATTERNS","CONSONANT_SYMBOLS","VOWEL_SYMBOLS"]']
+  sub_category varchar
+  parent_id varchar
+  parent_code varchar
+  level double [default: 0]
+  path json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  path_string varchar [not null]
+  description varchar
+  description_vi varchar
+  ipa_symbol varchar
+  ipa_symbol_uk varchar
+  examples json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  minimal_pairs json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  common_mistakes json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  spelling_patterns json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  stress_type varchar
+  stress_example varchar
+  cefr_level varchar
+  usage_count double [default: 0]
+  status varchar [not null, default: 'ACTIVE']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    code [unique, note: 'MongoDB keys: {"code":1}; options: {"unique":true,"background":true}']
+    category [note: 'MongoDB keys: {"category":1}; options: {"background":true}']
+    parent_id [note: 'MongoDB keys: {"parent_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (category, sub_category) [note: 'MongoDB keys: {"category":1,"sub_category":1}; options: {"background":true}']
+    parent_code [note: 'MongoDB keys: {"parent_code":1}; options: {"background":true}']
+    path [note: 'MongoDB keys: {"path":1}; options: {"background":true}']
+    ipa_symbol [note: 'MongoDB keys: {"ipa_symbol":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: PhoneticsKnowledge. Schema: PhoneticsKnowledgeSchema. Source: apps/practice-service/src/modules/taxonomy/schemas/phonetics-knowledge.schema.ts. Options: {"collection":"phonetics_knowledge","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/practice-attempt.schema.ts :: PracticeAttemptSchema
+Table practice_attempts {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  session_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: PracticeSession']
+  question_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: PracticeItem']
+  exercise_id varchar
+  user_answer varchar [default: '']
+  correct_answer varchar [not null]
+  is_correct boolean [not null]
+  classification_snapshot json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  question_index double [default: 0]
+  time_spent_seconds double [default: 0]
+  attempt_number double [default: 1]
+  hints_used double [default: 0]
+  was_skipped boolean [default: false]
+  confidence_level double [default: 3]
+  ai_feedback json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  source_type varchar
+  source_id varchar
+  source_mistake_id ObjectId [note: 'BSON ObjectId; Mongoose ref: UserMistake']
+  domain varchar [not null, default: 'GRAMMAR']
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    session_id [note: 'MongoDB keys: {"session_id":1}; options: {"background":true}']
+    question_id [note: 'MongoDB keys: {"question_id":1}; options: {"background":true}']
+    exercise_id [note: 'MongoDB keys: {"exercise_id":1}; options: {"background":true}']
+    is_correct [note: 'MongoDB keys: {"is_correct":1}; options: {"background":true}']
+    source_mistake_id [note: 'MongoDB keys: {"source_mistake_id":1}; options: {"background":true}']
+    domain [note: 'MongoDB keys: {"domain":1}; options: {"background":true}']
+    (user_id, session_id) [note: 'MongoDB keys: {"user_id":1,"session_id":1}; options: {"background":true}']
+    (user_id, is_correct, created_at) [note: 'MongoDB keys: {"user_id":1,"is_correct":1,"created_at":-1}; options: {"background":true}']
+    (user_id, `classification_snapshot.domain`) [note: 'MongoDB keys: {"user_id":1,"classification_snapshot.domain":1}; options: {"background":true}']
+    (user_id, `classification_snapshot.exercise_type`) [note: 'MongoDB keys: {"user_id":1,"classification_snapshot.exercise_type":1}; options: {"background":true}']
+    (user_id, `classification_snapshot.grammar_knowledge_id`) [note: 'MongoDB keys: {"user_id":1,"classification_snapshot.grammar_knowledge_id":1}; options: {"background":true}']
+    (user_id, `classification_snapshot.context_id`) [note: 'MongoDB keys: {"user_id":1,"classification_snapshot.context_id":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: PracticeAttempt. Schema: PracticeAttemptSchema. Source: apps/practice-service/src/modules/core/schemas/practice-attempt.schema.ts. Options: {"collection":"practice_attempts","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/taxonomy/schemas/practice-context.schema.ts :: PracticeContextSchema
+Table practice_contexts {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  code varchar [not null]
+  name_en varchar [not null]
+  name_vi varchar
+  description varchar
+  description_vi varchar
+  parent_id varchar
+  level double [not null, default: 0]
+  path json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  path_string varchar [not null]
+  domains json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  cefr_level varchar
+  target_level varchar
+  tags json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  icon varchar
+  media_id varchar
+  is_selectable boolean [default: true]
+  sort_order double [default: 0]
+  usage_count double [default: 0]
+  total_questions double [default: 0]
+  total_exercises double [default: 0]
+  avg_accuracy double [default: 0]
+  status varchar [not null, default: 'ACTIVE']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    code [unique, note: 'MongoDB keys: {"code":1}; options: {"unique":true,"background":true}']
+    parent_id [note: 'MongoDB keys: {"parent_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (parent_id, sort_order) [note: 'MongoDB keys: {"parent_id":1,"sort_order":1}; options: {"background":true}']
+    (level, is_selectable) [note: 'MongoDB keys: {"level":1,"is_selectable":1}; options: {"background":true}']
+    path [note: 'MongoDB keys: {"path":1}; options: {"background":true}']
+    (domains, status) [note: 'MongoDB keys: {"domains":1,"status":1}; options: {"background":true}']
+    (cefr_level, status) [note: 'MongoDB keys: {"cefr_level":1,"status":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: PracticeContext. Schema: PracticeContextSchema. Source: apps/practice-service/src/modules/taxonomy/schemas/practice-context.schema.ts. Options: {"collection":"practice_contexts","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/practice-item.schema.ts :: PracticeItemSchema
+Table practice_items {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  revision double [default: 0]
+  domain varchar [not null]
+  question_type varchar [not null, note: 'Enum: ["SHORT_ANSWER","ORDERING","MATCHING","FILL_BLANK","TRUE_FALSE","MULTIPLE_CHOICE"]']
+  exercise_type varchar [not null]
+  question_text_en varchar [not null]
+  question_text_vi varchar
+  instruction_en varchar
+  instruction_vi varchar
+  question_data json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  context_id varchar
+  grammar_knowledge_id varchar
+  passage_id varchar
+  question_number double
+  line_start double
+  line_end double
+  paragraph_index double
+  listening_exercise_id varchar
+  difficulty_level varchar [default: 'MEDIUM']
+  cefr_level varchar [default: 'B1']
+  vocabulary_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  target_vocabularies json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  media_id varchar
+  total_attempts double [default: 0]
+  correct_count double [default: 0]
+  avg_time_seconds double [default: 0]
+  status varchar [not null, default: 'PUBLISHED']
+  creator_id varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    domain [note: 'MongoDB keys: {"domain":1}; options: {"background":true}']
+    exercise_type [note: 'MongoDB keys: {"exercise_type":1}; options: {"background":true}']
+    context_id [note: 'MongoDB keys: {"context_id":1}; options: {"background":true}']
+    grammar_knowledge_id [note: 'MongoDB keys: {"grammar_knowledge_id":1}; options: {"background":true}']
+    passage_id [note: 'MongoDB keys: {"passage_id":1}; options: {"background":true}']
+    listening_exercise_id [note: 'MongoDB keys: {"listening_exercise_id":1}; options: {"background":true}']
+    difficulty_level [note: 'MongoDB keys: {"difficulty_level":1}; options: {"background":true}']
+    cefr_level [note: 'MongoDB keys: {"cefr_level":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (domain, exercise_type, status) [note: 'MongoDB keys: {"domain":1,"exercise_type":1,"status":1}; options: {"background":true}']
+    (context_id, status) [note: 'MongoDB keys: {"context_id":1,"status":1}; options: {"background":true}']
+    (grammar_knowledge_id, status) [note: 'MongoDB keys: {"grammar_knowledge_id":1,"status":1}; options: {"background":true}']
+    (passage_id, question_number) [note: 'MongoDB keys: {"passage_id":1,"question_number":1}; options: {"background":true}']
+    (listening_exercise_id, status) [note: 'MongoDB keys: {"listening_exercise_id":1,"status":1}; options: {"background":true}']
+    (cefr_level, difficulty_level, status) [note: 'MongoDB keys: {"cefr_level":1,"difficulty_level":1,"status":1}; options: {"background":true}']
+    total_attempts [note: 'MongoDB keys: {"total_attempts":-1}; options: {"background":true}']
+    correct_count [note: 'MongoDB keys: {"correct_count":-1}; options: {"background":true}']
+  }
+
+  Note: 'Model: PracticeItem. Schema: PracticeItemSchema. Source: apps/practice-service/src/modules/core/schemas/practice-item.schema.ts. Options: {"collection":"practice_items","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/practice-session.schema.ts :: PracticeSessionSchema
+Table practice_sessions {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  grammar_snapshot json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  grammar_result json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  grammar_checked json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  grammar_revision double [default: 0]
+  grammar_session_key varchar
+  grammar_current_index double [default: 0]
+  user_id varchar [not null]
+  practice_mode varchar [not null, default: 'RANDOM']
+  domain varchar [not null, default: 'GRAMMAR']
+  exercise_type varchar
+  context_id varchar
+  context_path json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  grammar_knowledge_id varchar
+  cefr_level varchar
+  deck_id varchar
+  exercise_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  question_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  answers json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  total_questions double [default: 0]
+  answered_questions double [default: 0]
+  correct_answers double [default: 0]
+  score_percent double [default: 0]
+  time_spent_seconds double [default: 0]
+  xp_earned double [default: 0]
+  started_at timestamp
+  completed_at timestamp
+  status varchar [not null, default: 'IN_PROGRESS']
+  metadata json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  speaking_grammar_source json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    practice_mode [note: 'MongoDB keys: {"practice_mode":1}; options: {"background":true}']
+    domain [note: 'MongoDB keys: {"domain":1}; options: {"background":true}']
+    exercise_type [note: 'MongoDB keys: {"exercise_type":1}; options: {"background":true}']
+    context_id [note: 'MongoDB keys: {"context_id":1}; options: {"background":true}']
+    grammar_knowledge_id [note: 'MongoDB keys: {"grammar_knowledge_id":1}; options: {"background":true}']
+    cefr_level [note: 'MongoDB keys: {"cefr_level":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, grammar_session_key) [note: 'MongoDB keys: {"user_id":1,"grammar_session_key":1}; options: {"unique":true,"partialFilterExpression":{"domain":"GRAMMAR","grammar_session_key":{"$type":"string"}},"background":true}']
+    (user_id, status) [note: 'MongoDB keys: {"user_id":1,"status":1}; options: {"background":true}']
+    (user_id, domain, created_at) [note: 'MongoDB keys: {"user_id":1,"domain":1,"created_at":-1}; options: {"background":true}']
+    (practice_mode, status) [note: 'MongoDB keys: {"practice_mode":1,"status":1}; options: {"background":true}']
+    (context_id, status) [note: 'MongoDB keys: {"context_id":1,"status":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: PracticeSession. Schema: PracticeSessionSchema. Source: apps/practice-service/src/modules/core/schemas/practice-session.schema.ts. Options: {"collection":"practice_sessions","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/pronunciation/schemas/pronunciation-attempt.schema.ts :: PronunciationAttemptSchema
+Table pronunciation_attempts {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  exercise_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: PronunciationExercise']
+  session_id ObjectId [note: 'BSON ObjectId; Mongoose ref: PracticeSession']
+  domain varchar [not null, default: 'PRONUNCIATION']
+  recording_media_id varchar
+  recording_duration_seconds double [default: 0]
+  user_transcription varchar
+  transcription_confidence double [default: 0]
+  ai_evaluation json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  pronunciation_score double [default: 0]
+  rhythm_score double [default: 0]
+  intonation_score double [default: 0]
+  clarity_score double [default: 0]
+  overall_score double [default: 0]
+  target_ipa varchar
+  ipa_accuracy_percentage double [default: 0]
+  target_stress varchar
+  stress_accuracy_percentage double [default: 0]
+  user_guess varchar
+  is_transcription_correct boolean [default: false]
+  user_selected_option varchar
+  is_minimal_pair_correct boolean [default: false]
+  audio_replays_count double [default: 1]
+  time_spent_seconds double [default: 0]
+  actual_phoneme varchar
+  preparation_time_seconds double [default: 0]
+  recording_time_seconds double [default: 0]
+  attempt_number double [default: 1]
+  is_best_attempt boolean [default: true]
+  classification_snapshot json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  status varchar [not null, default: 'IN_PROGRESS']
+  started_at timestamp
+  completed_at timestamp
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    exercise_id [note: 'MongoDB keys: {"exercise_id":1}; options: {"background":true}']
+    is_best_attempt [note: 'MongoDB keys: {"is_best_attempt":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, exercise_id) [note: 'MongoDB keys: {"user_id":1,"exercise_id":1}; options: {"background":true}']
+    (user_id, completed_at) [note: 'MongoDB keys: {"user_id":1,"completed_at":-1}; options: {"background":true}']
+    `classification_snapshot.phonetics_knowledge_id` [note: 'MongoDB keys: {"classification_snapshot.phonetics_knowledge_id":1}; options: {"background":true}']
+    (exercise_id, status) [note: 'MongoDB keys: {"exercise_id":1,"status":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: PronunciationAttempt. Schema: PronunciationAttemptSchema. Source: apps/practice-service/src/modules/pronunciation/schemas/pronunciation-attempt.schema.ts. Options: {"collection":"pronunciation_attempts","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/pronunciation/schemas/pronunciation-exercise.schema.ts :: PronunciationExerciseSchema
+Table pronunciation_exercises {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  revision double [default: 0]
+  title varchar [not null]
+  title_vi varchar
+  domain varchar [not null, default: 'PRONUNCIATION']
+  exercise_type varchar [not null, note: 'Enum: ["CONTRACTION_PRACTICE","LINKING_PRACTICE","QUESTION_INTONATION","INTONATION_PRACTICE","RHYTHM_PATTERN","SENTENCE_STRESS","WORD_STRESS","SOUND_TO_SPELLING","SPELLING_TO_SOUND","DICTATION","SENTENCE_TRANSCRIPTION","WORD_TRANSCRIPTION","SHADOW_SPEAKING","SENTENCE_RECORD","WORD_RECORD","PHONEME_RECORD","SOUND_IN_CONTEXT","MINIMAL_PAIR_LISTEN","PHONEME_LISTEN"]']
+  prompt_text varchar
+  prompt_text_vi varchar
+  instruction varchar
+  instruction_vi varchar
+  target_phonemes json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  target_words json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  target_ipa varchar
+  target_ipa_uk varchar
+  stress_pattern varchar
+  word_with_stress varchar
+  audio_id varchar
+  audio_type varchar
+  options json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  correct_answer varchar
+  minimal_pair json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  lexical_item_id varchar
+  phonetics_knowledge_id varchar
+  context_id varchar
+  difficulty_level varchar [default: 'MEDIUM']
+  cefr_level varchar [default: 'B1']
+  rubric json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  target_sentence varchar
+  target_sentence_vi varchar
+  total_attempts double [default: 0]
+  avg_score double [default: 0]
+  status varchar [not null, default: 'PUBLISHED']
+  creator_id varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    domain [note: 'MongoDB keys: {"domain":1}; options: {"background":true}']
+    lexical_item_id [note: 'MongoDB keys: {"lexical_item_id":1}; options: {"background":true}']
+    phonetics_knowledge_id [note: 'MongoDB keys: {"phonetics_knowledge_id":1}; options: {"background":true}']
+    context_id [note: 'MongoDB keys: {"context_id":1}; options: {"background":true}']
+    difficulty_level [note: 'MongoDB keys: {"difficulty_level":1}; options: {"background":true}']
+    cefr_level [note: 'MongoDB keys: {"cefr_level":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (exercise_type, status) [note: 'MongoDB keys: {"exercise_type":1,"status":1}; options: {"background":true}']
+    (phonetics_knowledge_id, status) [note: 'MongoDB keys: {"phonetics_knowledge_id":1,"status":1}; options: {"background":true}']
+    (context_id, status) [note: 'MongoDB keys: {"context_id":1,"status":1}; options: {"background":true}']
+    (cefr_level, difficulty_level) [note: 'MongoDB keys: {"cefr_level":1,"difficulty_level":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: PronunciationExercise. Schema: PronunciationExerciseSchema. Source: apps/practice-service/src/modules/pronunciation/schemas/pronunciation-exercise.schema.ts. Options: {"collection":"pronunciation_exercises","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/reading-ai-explanation.schema.ts :: ReadingAIExplanationSchema
+Table reading_ai_explanations {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  started_at timestamp
+  processing_token varchar
+  user_id varchar [not null]
+  attempt_id varchar [not null]
+  passage_id varchar [not null]
+  passage_title varchar [not null]
+  passage_title_vi varchar
+  reading_type varchar
+  ai_result json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  status varchar [not null, default: 'PENDING', note: 'Enum: ["FAILED","COMPLETED","PROCESSING","PENDING"]']
+  error_message varchar
+  retry_count double
+  processed_at timestamp
+  priority varchar [default: 'NORMAL']
+  model_id varchar
+  processing_time_ms double
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    attempt_id [note: 'MongoDB keys: {"attempt_id":1}; options: {"background":true}']
+    passage_id [note: 'MongoDB keys: {"passage_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, attempt_id) [unique, note: 'MongoDB keys: {"user_id":1,"attempt_id":1}; options: {"unique":true,"background":true}']
+    (user_id, status, created_at) [note: 'MongoDB keys: {"user_id":1,"status":1,"created_at":-1}; options: {"background":true}']
+    (status, priority, created_at) [note: 'MongoDB keys: {"status":1,"priority":1,"created_at":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: ReadingAIExplanation. Schema: ReadingAIExplanationSchema. Source: apps/practice-service/src/modules/core/schemas/reading-ai-explanation.schema.ts. Options: {"collection":"reading_ai_explanations","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/reading-attempt.schema.ts :: ReadingAttemptSchema
+Table reading_attempts {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  reading_session_id varchar
+  passage_snapshot json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  user_id varchar [not null]
+  passage_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: ReadingPassage']
+  session_id ObjectId [note: 'BSON ObjectId; Mongoose ref: PracticeSession']
+  domain varchar [not null, default: 'READING']
+  answers json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  skill_scores json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  total_questions double [default: 0]
+  correct_count double [default: 0]
+  score_percent double [default: 0]
+  time_spent_seconds double [default: 0]
+  ai_feedback json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  classification_snapshot json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  started_at timestamp
+  completed_at timestamp
+  status varchar [not null, default: 'COMPLETED']
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    passage_id [note: 'MongoDB keys: {"passage_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, passage_id) [note: 'MongoDB keys: {"user_id":1,"passage_id":1}; options: {"background":true}']
+    (user_id, completed_at) [note: 'MongoDB keys: {"user_id":1,"completed_at":-1}; options: {"background":true}']
+    (passage_id, status) [note: 'MongoDB keys: {"passage_id":1,"status":1}; options: {"background":true}']
+    session_id [note: 'MongoDB keys: {"session_id":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: ReadingAttempt. Schema: ReadingAttemptSchema. Source: apps/practice-service/src/modules/core/schemas/reading-attempt.schema.ts. Options: {"collection":"reading_attempts","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/reading-passage.schema.ts :: ReadingPassageSchema
+Table reading_passages {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  revision double [default: 0]
+  title varchar [not null]
+  title_vi varchar
+  content varchar [default: '']
+  content_summary varchar
+  source varchar
+  source_url varchar
+  author varchar
+  published_date timestamp
+  word_count double [default: 0]
+  estimated_reading_time_minutes double [default: 5]
+  context_id varchar
+  reading_type varchar [default: 'PART_7']
+  passage_metadata json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  difficulty_level varchar [default: 'MEDIUM']
+  cefr_level varchar [default: 'B1']
+  tags json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  media_id varchar
+  media_type varchar
+  total_attempts double [default: 0]
+  avg_score double [default: 0]
+  status varchar [not null, default: 'PUBLISHED']
+  creator_id varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    context_id [note: 'MongoDB keys: {"context_id":1}; options: {"background":true}']
+    reading_type [note: 'MongoDB keys: {"reading_type":1}; options: {"background":true}']
+    difficulty_level [note: 'MongoDB keys: {"difficulty_level":1}; options: {"background":true}']
+    cefr_level [note: 'MongoDB keys: {"cefr_level":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (context_id, difficulty_level, status) [note: 'MongoDB keys: {"context_id":1,"difficulty_level":1,"status":1}; options: {"background":true}']
+    (cefr_level, word_count) [note: 'MongoDB keys: {"cefr_level":1,"word_count":1}; options: {"background":true}']
+    (status, created_at) [note: 'MongoDB keys: {"status":1,"created_at":-1}; options: {"background":true}']
+  }
+
+  Note: 'Model: ReadingPassage. Schema: ReadingPassageSchema. Source: apps/practice-service/src/modules/core/schemas/reading-passage.schema.ts. Options: {"collection":"reading_passages","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/srs/schemas/spaced-repetition-schedule.schema.ts :: SpacedRepetitionScheduleSchema
+Table spaced_repetition_schedule {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  writing json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  user_id varchar [not null]
+  content_type varchar [not null, default: 'VOCABULARY', note: 'Enum: ["WRITING","SPEAKING","MISTAKE","QUESTION","IPA","GRAMMAR","VOCABULARY"]']
+  content_id varchar [not null]
+  deck_id varchar
+  context_id varchar
+  context_path json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  grammar_knowledge_id varchar
+  phonetics_knowledge_id varchar
+  vocabulary_id varchar
+  question_id varchar
+  mistake_id varchar
+  meaning_index double [default: 0]
+  due_at timestamp [not null]
+  due_type varchar [not null, default: 'NEW', note: 'Enum: ["RELEARNING","REVIEW","LEARNING","NEW"]']
+  interval_days double [default: 0]
+  repetitions double [default: 0]
+  ease_factor double [default: 2.5]
+  lapses double [default: 0]
+  priority double [default: 0]
+  estimated_minutes double [default: 1]
+  total_reviews double [default: 0]
+  correct_reviews double [default: 0]
+  last_interval_days double [default: 0]
+  classification_snapshot json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  status varchar [not null, default: 'PENDING']
+  completed_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    content_type [note: 'MongoDB keys: {"content_type":1}; options: {"background":true}']
+    content_id [note: 'MongoDB keys: {"content_id":1}; options: {"background":true}']
+    deck_id [note: 'MongoDB keys: {"deck_id":1}; options: {"background":true}']
+    context_id [note: 'MongoDB keys: {"context_id":1}; options: {"background":true}']
+    grammar_knowledge_id [note: 'MongoDB keys: {"grammar_knowledge_id":1}; options: {"background":true}']
+    phonetics_knowledge_id [note: 'MongoDB keys: {"phonetics_knowledge_id":1}; options: {"background":true}']
+    due_at [note: 'MongoDB keys: {"due_at":1}; options: {"background":true}']
+    due_type [note: 'MongoDB keys: {"due_type":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, due_at) [note: 'MongoDB keys: {"user_id":1,"due_at":1}; options: {"background":true}']
+    (user_id, status) [note: 'MongoDB keys: {"user_id":1,"status":1}; options: {"background":true}']
+    (user_id, status, isDeleted, due_at, priority) [note: 'MongoDB keys: {"user_id":1,"status":1,"isDeleted":1,"due_at":1,"priority":-1}; options: {"background":true}']
+    (user_id, content_type, content_id) [note: 'MongoDB keys: {"user_id":1,"content_type":1,"content_id":1}; options: {"background":true}']
+    (user_id, grammar_knowledge_id) [note: 'MongoDB keys: {"user_id":1,"grammar_knowledge_id":1}; options: {"background":true}']
+    (user_id, phonetics_knowledge_id) [note: 'MongoDB keys: {"user_id":1,"phonetics_knowledge_id":1}; options: {"background":true}']
+    (user_id, context_id) [note: 'MongoDB keys: {"user_id":1,"context_id":1}; options: {"background":true}']
+    (due_type, status) [note: 'MongoDB keys: {"due_type":1,"status":1}; options: {"background":true}']
+    (user_id, content_type, content_id) [name: 'writing_target_unique', note: 'MongoDB keys: {"user_id":1,"content_type":1,"content_id":1}; options: {"unique":true,"name":"writing_target_unique","partialFilterExpression":{"content_type":"WRITING","writing":{"$exists":true},"isDeleted":false},"background":true}']
+  }
+
+  Note: 'Model: SpacedRepetitionSchedule. Schema: SpacedRepetitionScheduleSchema. Source: apps/practice-service/src/modules/srs/schemas/spaced-repetition-schedule.schema.ts. Options: {"collection":"spaced_repetition_schedule","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/speaking-analysis.schema.ts :: SpeakingAnalysisSchema
+Table speaking_analyses {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  learning_issues json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function Array() { [native code] }']
+  azure_assessments json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function Array() { [native code] }']
+  attempt_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: SpeakingAttempt']
+  user_id varchar [not null]
+  exercise_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: SpeakingExercise']
+  exercise_type varchar [not null]
+  context_id varchar
+  difficulty_chosen varchar [default: 'MEDIUM']
+  transcript_clean varchar [default: '']
+  transcript_raw varchar
+  pronunciation_analysis json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  fluency_analysis json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  grammar_analysis json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  vocabulary_analysis json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  task_achievement_analysis json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  naturalness_analysis json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  pedagogical_feedback json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default MongoDB: {"strengths":[],"priority_improvements":[],"actionable_tips":[]}']
+  context_evaluation json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  grammar_target_evaluation json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function Array() { [native code] }']
+  turn_evaluations json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function Array() { [native code] }']
+  ai_metadata json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  raw_model_response json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    attempt_id [unique, note: 'MongoDB keys: {"attempt_id":1}; options: {"unique":true,"background":true}']
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    exercise_id [note: 'MongoDB keys: {"exercise_id":1}; options: {"background":true}']
+    exercise_type [note: 'MongoDB keys: {"exercise_type":1}; options: {"background":true}']
+    context_id [note: 'MongoDB keys: {"context_id":1}; options: {"background":true}']
+    (user_id, created_at) [note: 'MongoDB keys: {"user_id":1,"created_at":-1}; options: {"background":true}']
+    (user_id, exercise_type) [note: 'MongoDB keys: {"user_id":1,"exercise_type":1}; options: {"background":true}']
+    (user_id, context_id) [note: 'MongoDB keys: {"user_id":1,"context_id":1}; options: {"background":true}']
+    `pronunciation_analysis.phoneme_errors.expected_phoneme` [note: 'MongoDB keys: {"pronunciation_analysis.phoneme_errors.expected_phoneme":1}; options: {"background":true}']
+    `grammar_analysis.error_breakdown.error_category` [note: 'MongoDB keys: {"grammar_analysis.error_breakdown.error_category":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: SpeakingAnalysis. Schema: SpeakingAnalysisSchema. Source: apps/practice-service/src/modules/core/schemas/speaking-analysis.schema.ts. Options: {"collection":"speaking_analyses","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/speaking-attempt.schema.ts :: SpeakingAttemptSchema
+Table speaking_attempts {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  request_id varchar
+  grading_version varchar
+  user_id varchar [not null]
+  exercise_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: SpeakingExercise']
+  session_id ObjectId [note: 'BSON ObjectId; Mongoose ref: PracticeSession']
+  exercise_type varchar
+  context_id varchar
+  classification_snapshot json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  recording_media_id varchar
+  audio_url varchar
+  recording_storage_key varchar
+  recording_duration_seconds double [default: 0]
+  transcription varchar
+  transcription_confidence double [default: 0]
+  audio_retention_until timestamp
+  analysis_id ObjectId [note: 'BSON ObjectId; Mongoose ref: SpeakingAnalysis']
+  ai_evaluation json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  pronunciation_score double [default: 0]
+  fluency_score double [default: 0]
+  grammar_score double [default: 0]
+  vocabulary_score double [default: 0]
+  coherence_score double [default: 0]
+  content_score double [default: 0]
+  overall_score double [default: 0]
+  preparation_time_seconds double [default: 0]
+  speaking_time_seconds double [default: 0]
+  attempt_number double [default: 1]
+  is_best_attempt boolean [default: true]
+  difficulty_chosen varchar [default: 'MEDIUM']
+  dialogue_turns_results json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  domain varchar [not null, default: 'SPEAKING']
+  status varchar [not null, default: 'COMPLETED']
+  completed_at timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  raw_score double [default: null]
+  max_score double [default: 100]
+  grading_standard varchar [default: 'PRACTICAL', note: 'Enum: ["PRACTICAL","TOEIC"]']
+  grading_origin varchar
+  task_snapshot json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  original_ai_score double [default: null]
+  original_ai_raw_score double [default: null]
+  final_score double [default: null]
+  review_revision double [default: 0]
+  review_priority double [default: 0]
+  practice_review json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  review_history json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    exercise_id [note: 'MongoDB keys: {"exercise_id":1}; options: {"background":true}']
+    exercise_type [note: 'MongoDB keys: {"exercise_type":1}; options: {"background":true}']
+    context_id [note: 'MongoDB keys: {"context_id":1}; options: {"background":true}']
+    recording_media_id [note: 'MongoDB keys: {"recording_media_id":1}; options: {"background":true}']
+    audio_retention_until [note: 'MongoDB keys: {"audio_retention_until":1}; options: {"background":true}']
+    analysis_id [note: 'MongoDB keys: {"analysis_id":1}; options: {"background":true}']
+    is_best_attempt [note: 'MongoDB keys: {"is_best_attempt":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (review_priority, `practice_review.requested_at`, created_at) [note: 'MongoDB keys: {"review_priority":-1,"practice_review.requested_at":1,"created_at":-1}; options: {"background":true}']
+    (user_id, exercise_id) [note: 'MongoDB keys: {"user_id":1,"exercise_id":1}; options: {"background":true}']
+    (user_id, context_id) [note: 'MongoDB keys: {"user_id":1,"context_id":1}; options: {"background":true}']
+    (user_id, exercise_type) [note: 'MongoDB keys: {"user_id":1,"exercise_type":1}; options: {"background":true}']
+    classification_snapshot [note: 'MongoDB keys: {"classification_snapshot":1}; options: {"background":true}']
+    (user_id, request_id) [note: 'MongoDB keys: {"user_id":1,"request_id":1}; options: {"unique":true,"partialFilterExpression":{"request_id":{"$type":"string"}},"background":true}']
+  }
+
+  Note: 'Model: SpeakingAttempt. Schema: SpeakingAttemptSchema. Source: apps/practice-service/src/modules/core/schemas/speaking-attempt.schema.ts. Options: {"collection":"speaking_attempts","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/speaking-exercise.schema.ts :: SpeakingExerciseSchema
+Table speaking_exercises {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  revision double [default: 0]
+  title varchar [not null]
+  title_vi varchar
+  description varchar
+  description_vi varchar
+  domain varchar [not null, default: 'SPEAKING']
+  exercise_type varchar [not null, default: 'READ_ALOUD', note: 'Enum: ["DISCUSSION","OPINION_RESPONSE","SUMMARIZE","STORY_RETELLING","SITUATION_RESPONSE","ROLE_PLAY","PERSONAL_RESPONSE","SHORT_DIALOGUE","ANSWER_QUESTION","DESCRIBE_PICTURE","SHADOW_SPEAKING","REPEAT_AFTER_AUDIO","READ_ALOUD"]']
+  context_id varchar
+  context_path json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  prompt_text_en varchar
+  prompt_text_vi varchar
+  prompt_media_id varchar
+  reference_media_id varchar
+  source_text varchar
+  source_text_vi varchar
+  dialogue_scenario json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  tiered_time_limits json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  target_lexical_item_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  target_phonetics_knowledge_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  target_grammar_knowledge_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  expected_keywords json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  expected_structure json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  rubric json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  max_score double [default: 5]
+  preparation_time_seconds double [default: 30]
+  response_time_seconds double [default: 45]
+  difficulty_level varchar [default: 'MEDIUM']
+  cefr_level varchar [default: 'B1']
+  estimated_minutes double [default: 5]
+  total_attempts double [default: 0]
+  avg_score double [default: 0]
+  status varchar [not null, default: 'PUBLISHED']
+  creator_id varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    domain [note: 'MongoDB keys: {"domain":1}; options: {"background":true}']
+    exercise_type [note: 'MongoDB keys: {"exercise_type":1}; options: {"background":true}']
+    context_id [note: 'MongoDB keys: {"context_id":1}; options: {"background":true}']
+    difficulty_level [note: 'MongoDB keys: {"difficulty_level":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (exercise_type, status) [note: 'MongoDB keys: {"exercise_type":1,"status":1}; options: {"background":true}']
+    (context_id, status) [note: 'MongoDB keys: {"context_id":1,"status":1}; options: {"background":true}']
+    (cefr_level, difficulty_level) [note: 'MongoDB keys: {"cefr_level":1,"difficulty_level":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: SpeakingExercise. Schema: SpeakingExerciseSchema. Source: apps/practice-service/src/modules/core/schemas/speaking-exercise.schema.ts. Options: {"collection":"speaking_exercises","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/speaking-grading-request.schema.ts :: SpeakingGradingRequestSchema
+Table speaking_grading_requests {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  request_id varchar [not null]
+  exercise_id varchar [not null]
+  input json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  exercise_snapshot json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  status varchar [default: 'PENDING']
+  started_at timestamp
+  processing_token varchar
+  content_hash varchar
+  attempt_id varchar
+  error varchar
+  error_code varchar
+  createdAt timestamp [note: 'immutable: true']
+  updatedAt timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    (status, `input.async_grading`, started_at, createdAt) [note: 'MongoDB keys: {"status":1,"input.async_grading":1,"started_at":1,"createdAt":1}; options: {"background":true}']
+    (user_id, request_id) [unique, note: 'MongoDB keys: {"user_id":1,"request_id":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: SpeakingGradingRequest. Schema: SpeakingGradingRequestSchema. Source: apps/practice-service/src/modules/core/schemas/speaking-grading-request.schema.ts. Options: {"collection":"speaking_grading_requests","timestamps":true,"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/transcript-segment.schema.ts :: TranscriptSegmentSchema
+Table transcript_segments {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  exercise_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: ListeningExercise']
+  segment_index double [not null]
+  start_time double [not null]
+  end_time double [not null]
+  text_en varchar [not null]
+  text_vi varchar
+  speaker varchar [default: 'SPEAKER_A']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    exercise_id [note: 'MongoDB keys: {"exercise_id":1}; options: {"background":true}']
+    (exercise_id, segment_index) [unique, note: 'MongoDB keys: {"exercise_id":1,"segment_index":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: TranscriptSegment. Schema: TranscriptSegmentSchema. Source: apps/practice-service/src/modules/core/schemas/transcript-segment.schema.ts. Options: {"collection":"transcript_segments","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/mistakes/schemas/user-mistake.schema.ts :: UserMistakeSchema
+Table user_mistakes {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  question_id varchar [not null]
+  source_type varchar [not null, note: 'Enum: ["PRACTICE_SESSION","EXAM","COURSE_FINAL_TEST","COURSE_CHAPTER_TEST","COURSE_LESSON_QUIZ"]']
+  source_id varchar
+  source_title varchar
+  question_text varchar [not null]
+  question_text_vi varchar
+  options json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  user_answer varchar [not null]
+  correct_answer varchar [not null]
+  explanation varchar
+  question_type varchar
+  ordering_items json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  question_data json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  classification_snapshot json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  topic_tags json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  topic_name_vi varchar
+  difficulty_level varchar
+  cefr_level varchar
+  srs_schedule_id varchar
+  total_practice_attempts double [default: 0]
+  consecutive_correct double [default: 0]
+  best_streak double [default: 0]
+  status varchar [not null, default: 'NEED_PRACTICE']
+  first_mistake_at timestamp
+  last_reviewed_at timestamp
+  next_due_at timestamp
+  total_practice_correct double [default: 0]
+  accuracy_rate double [default: 0]
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    question_id [note: 'MongoDB keys: {"question_id":1}; options: {"background":true}']
+    srs_schedule_id [note: 'MongoDB keys: {"srs_schedule_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    last_reviewed_at [note: 'MongoDB keys: {"last_reviewed_at":1}; options: {"background":true}']
+    next_due_at [note: 'MongoDB keys: {"next_due_at":1}; options: {"background":true}']
+    (user_id, status) [note: 'MongoDB keys: {"user_id":1,"status":1}; options: {"background":true}']
+    (user_id, next_due_at) [note: 'MongoDB keys: {"user_id":1,"next_due_at":1}; options: {"background":true}']
+    (user_id, `classification_snapshot.domain`) [note: 'MongoDB keys: {"user_id":1,"classification_snapshot.domain":1}; options: {"background":true}']
+    (user_id, `classification_snapshot.grammar_knowledge_id`) [note: 'MongoDB keys: {"user_id":1,"classification_snapshot.grammar_knowledge_id":1}; options: {"background":true}']
+    (user_id, `classification_snapshot.context_id`) [note: 'MongoDB keys: {"user_id":1,"classification_snapshot.context_id":1}; options: {"background":true}']
+    (user_id, question_id) [unique, note: 'MongoDB keys: {"user_id":1,"question_id":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: UserMistake. Schema: UserMistakeSchema. Source: apps/practice-service/src/modules/mistakes/schemas/user-mistake.schema.ts. Options: {"collection":"user_mistakes","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/user-practice-profile.schema.ts :: UserPracticeProfileSchema
+Table user_practice_profiles {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  skills json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  weekly_comparison json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  last_practice_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [unique, note: 'MongoDB keys: {"user_id":1}; options: {"unique":true,"background":true}']
+    last_practice_at [note: 'MongoDB keys: {"last_practice_at":-1}; options: {"background":true}']
+  }
+
+  Note: 'Model: UserPracticeProfile. Schema: UserPracticeProfileSchema. Source: apps/practice-service/src/modules/core/schemas/user-practice-profile.schema.ts. Options: {"collection":"user_practice_profiles","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/user-skill-daily.schema.ts :: UserSkillDailySchema
+Table user_skill_daily {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  skill varchar [not null, note: 'Enum: ["grammar","reading","listening","speaking","writing","vocabulary","pronunciation"]']
+  date varchar [not null]
+  attempts double [default: 0]
+  correct double [default: 0]
+  time_spent_seconds double [default: 0]
+  learning_time_seconds double [default: 0]
+  review_time_seconds double [default: 0]
+  learning_sessions_count double [default: 0]
+  review_sessions_count double [default: 0]
+  words_learned double [default: 0]
+  words_reviewed double [default: 0]
+  passages_completed double [default: 0]
+  questions_attempted double [default: 0]
+  questions_correct double [default: 0]
+  avg_score_percent double [default: 0]
+  submissions double [default: 0]
+  avg_overall_score double [default: 0]
+  avg_pronunciation_score double [default: 0]
+  avg_fluency_score double [default: 0]
+  avg_grammar_score double [default: 0]
+  avg_vocabulary_score double [default: 0]
+  avg_coherence_score double [default: 0]
+  avg_content_score double [default: 0]
+  avg_task_achievement_score double [default: 0]
+  avg_lexical_resource_score double [default: 0]
+  avg_grammatical_accuracy_score double [default: 0]
+  avg_naturalness_score double [default: 0]
+  avg_register_score double [default: 0]
+  xp_earned double [default: 0]
+  isDeleted boolean [not null, default: false]
+  updated_at timestamp
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    skill [note: 'MongoDB keys: {"skill":1}; options: {"background":true}']
+    date [note: 'MongoDB keys: {"date":1}; options: {"background":true}']
+    (user_id, skill, date) [unique, note: 'MongoDB keys: {"user_id":1,"skill":1,"date":1}; options: {"unique":true,"background":true}']
+    (user_id, date) [note: 'MongoDB keys: {"user_id":1,"date":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: UserSkillDaily. Schema: UserSkillDailySchema. Source: apps/practice-service/src/modules/core/schemas/user-skill-daily.schema.ts. Options: {"collection":"user_skill_daily","timestamps":{"createdAt":false,"updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/user-speaking-profile.schema.ts :: UserSpeakingProfileSchema
+Table user_speaking_profiles {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  total_practice_sessions double [default: 0]
+  total_speaking_seconds double [default: 0]
+  overall_speaking_score double [default: 0]
+  radar_skills json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default MongoDB: {"pronunciation":0,"fluency":0,"grammar":0,"vocabulary":0,"task_achievement":0,"naturalness":0}']
+  exercise_type_stats json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  context_stats json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  grammar_target_stats json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  phoneme_skills json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  chronic_weaknesses json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default MongoDB: {"top_phoneme_errors":[],"top_grammar_errors":[],"average_wpm":0,"is_frequent_pauser":false}']
+  insights json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default MongoDB: {"strongest_area":"Chưa đủ dữ liệu","weakest_area":"Chưa đủ dữ liệu","recommended_focus_vi":"Hãy bắt đầu làm các bài tập Read Aloud hoặc Short Dialogue"}']
+  best_sample_audio_url varchar
+  best_sample_score double [default: 0]
+  best_sample_exercise_title varchar
+  last_calculated_at timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [unique, note: 'MongoDB keys: {"user_id":1}; options: {"unique":true,"background":true}']
+    overall_speaking_score [note: 'MongoDB keys: {"overall_speaking_score":-1}; options: {"background":true}']
+    `radar_skills.pronunciation` [note: 'MongoDB keys: {"radar_skills.pronunciation":1}; options: {"background":true}']
+    `chronic_weaknesses.top_phoneme_errors.expected_phoneme` [note: 'MongoDB keys: {"chronic_weaknesses.top_phoneme_errors.expected_phoneme":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: UserSpeakingProfile. Schema: UserSpeakingProfileSchema. Source: apps/practice-service/src/modules/core/schemas/user-speaking-profile.schema.ts. Options: {"collection":"user_speaking_profiles","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/user-weakness.schema.ts :: UserWeaknessSchema
+Table user_weaknesses {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  weakness_type varchar [not null, note: 'Enum: ["grammar","context"]']
+  target_id varchar [not null]
+  topic_name varchar
+  total_attempts double [default: 0]
+  total_mistakes double [default: 0]
+  accuracy_rate double [default: 0]
+  priority double [default: 0]
+  trend varchar [default: 'STABLE', note: 'Enum: ["IMPROVING","STABLE","DECLINING"]']
+  last_5_attempts json [note: 'MongoDB Array<Boolean>; Default MongoDB: []']
+  first_mistake_at timestamp
+  last_mistake_at timestamp
+  cefr_level varchar
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    weakness_type [note: 'MongoDB keys: {"weakness_type":1}; options: {"background":true}']
+    target_id [note: 'MongoDB keys: {"target_id":1}; options: {"background":true}']
+    (user_id, weakness_type, target_id) [unique, note: 'MongoDB keys: {"user_id":1,"weakness_type":1,"target_id":1}; options: {"unique":true,"background":true}']
+    (user_id, priority) [note: 'MongoDB keys: {"user_id":1,"priority":-1}; options: {"background":true}']
+    (user_id, weakness_type, last_mistake_at) [note: 'MongoDB keys: {"user_id":1,"weakness_type":1,"last_mistake_at":-1}; options: {"background":true}']
+  }
+
+  Note: 'Model: UserWeakness. Schema: UserWeaknessSchema. Source: apps/practice-service/src/modules/core/schemas/user-weakness.schema.ts. Options: {"collection":"user_weaknesses","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/writing-exercise.schema.ts :: WritingExerciseSchema
+Table writing_exercises {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  grading_standard varchar [default: 'PRACTICAL', note: 'Enum: ["PRACTICAL","TOEIC"]']
+  task_requirements json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  image_description varchar [default: '']
+  revision double [default: 0]
+  title varchar [not null]
+  title_vi varchar
+  description varchar
+  description_vi varchar
+  domain varchar [not null, default: 'WRITING']
+  exercise_type varchar [not null, default: 'SENTENCE_COMPLETION', note: 'Enum: ["GUIDED_WRITING","EXPRESS_OPINION","SUMMARIZE_TEXT","WRITE_STORY","WRITE_REVIEW","WRITE_EMAIL","WRITE_MESSAGE","DESCRIBE_PICTURE","PARAGRAPH_WRITING","PARAGRAPH_COMPLETION","SENTENCE_TRANSFORMATION","SENTENCE_REWRITING","SENTENCE_COMPLETION","WORD_REORDERING"]']
+  context_id varchar
+  grammar_knowledge_id varchar
+  instruction_en varchar
+  instruction_vi varchar
+  prompt_text varchar
+  prompt_text_vi varchar
+  prompt_image_id varchar
+  source_text varchar
+  source_text_vi varchar
+  word_pool json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  word_pool_instruction varchar
+  reference_answer varchar
+  alternative_answers json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  keywords json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  target_grammar_structures json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  rubric json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  min_words double [default: 0]
+  max_words double [default: 0]
+  difficulty_level varchar [default: 'MEDIUM']
+  cefr_level varchar [default: 'B1']
+  total_attempts double [default: 0]
+  avg_score double [default: 0]
+  status varchar [not null, default: 'PUBLISHED']
+  creator_id varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    domain [note: 'MongoDB keys: {"domain":1}; options: {"background":true}']
+    exercise_type [note: 'MongoDB keys: {"exercise_type":1}; options: {"background":true}']
+    context_id [note: 'MongoDB keys: {"context_id":1}; options: {"background":true}']
+    grammar_knowledge_id [note: 'MongoDB keys: {"grammar_knowledge_id":1}; options: {"background":true}']
+    difficulty_level [note: 'MongoDB keys: {"difficulty_level":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (exercise_type, status) [note: 'MongoDB keys: {"exercise_type":1,"status":1}; options: {"background":true}']
+    (context_id, status) [note: 'MongoDB keys: {"context_id":1,"status":1}; options: {"background":true}']
+    (grammar_knowledge_id, status) [note: 'MongoDB keys: {"grammar_knowledge_id":1,"status":1}; options: {"background":true}']
+    (cefr_level, difficulty_level) [note: 'MongoDB keys: {"cefr_level":1,"difficulty_level":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: WritingExercise. Schema: WritingExerciseSchema. Source: apps/practice-service/src/modules/core/schemas/writing-exercise.schema.ts. Options: {"collection":"writing_exercises","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/writing-grading-request.schema.ts :: WritingGradingRequestSchema
+Table writing_grading_requests {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar [not null]
+  request_id varchar [not null]
+  exercise_id varchar [not null]
+  input json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  context json [not null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  status varchar [default: 'PENDING']
+  started_at timestamp
+  processing_token varchar
+  submission_id varchar
+  error varchar
+  createdAt timestamp [note: 'immutable: true']
+  updatedAt timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    (user_id, request_id) [unique, note: 'MongoDB keys: {"user_id":1,"request_id":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: WritingGradingRequest. Schema: WritingGradingRequestSchema. Source: apps/practice-service/src/modules/core/schemas/writing-grading-request.schema.ts. Options: {"collection":"writing_grading_requests","timestamps":true,"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/writing-learning.schema.ts :: WritingLearningEvidenceSchema
+Table writing_learning_evidence {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  observed_at timestamp [not null]
+  user_id varchar [not null]
+  submission_id varchar [not null]
+  exercise_id varchar [not null]
+  context_id varchar
+  review_session_id varchar
+  observations json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  created_at timestamp [note: 'immutable: true']
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    submission_id [unique, note: 'MongoDB keys: {"submission_id":1}; options: {"unique":true,"background":true}']
+    (user_id, observed_at) [note: 'MongoDB keys: {"user_id":1,"observed_at":-1}; options: {"background":true}']
+    (user_id, `observations.key`, observed_at) [note: 'MongoDB keys: {"user_id":1,"observations.key":1,"observed_at":-1}; options: {"background":true}']
+  }
+
+  Note: 'Model: WritingLearningEvidence. Schema: WritingLearningEvidenceSchema. Source: apps/practice-service/src/modules/core/schemas/writing-learning.schema.ts. Options: {"collection":"writing_learning_evidence","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/writing-learning.schema.ts :: WritingReviewSessionSchema
+Table writing_review_sessions {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  exercise_revision double [default: 0]
+  user_id varchar [not null]
+  exercise_id varchar [not null]
+  target_ids json [not null, note: 'MongoDB Array<String>']
+  mode varchar [not null, note: 'Enum: ["REWRITE","TRANSFER"]']
+  assisted boolean [default: false]
+  submission_id varchar
+  expires_at timestamp [not null]
+  created_at timestamp [note: 'immutable: true']
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    expires_at [note: 'MongoDB keys: {"expires_at":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: WritingReviewSession. Schema: WritingReviewSessionSchema. Source: apps/practice-service/src/modules/core/schemas/writing-learning.schema.ts. Options: {"collection":"writing_review_sessions","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/schemas/writing-submission.schema.ts :: WritingSubmissionSchema
+Table writing_submissions {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  review_session_id varchar
+  writing_srs_version double
+  writing_srs_summary json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  writing_source json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  request_id varchar
+  grading_standard varchar [note: 'Enum: ["PRACTICAL","TOEIC"]']
+  raw_score double
+  max_score double
+  grading_version varchar
+  evaluation_id varchar
+  grading_model varchar
+  user_id varchar [not null]
+  exercise_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: WritingExercise']
+  session_id ObjectId [note: 'BSON ObjectId; Mongoose ref: PracticeSession']
+  parent_submission_id ObjectId [note: 'BSON ObjectId; Mongoose ref: WritingSubmission']
+  exercise_type varchar
+  context_id varchar
+  classification_snapshot json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  content varchar [not null]
+  word_count double [default: 0]
+  version_number double [default: 1]
+  is_draft boolean [default: false]
+  ai_evaluation json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  overall_score double [default: 0]
+  task_achievement_score double [default: 0]
+  coherence_score double [default: 0]
+  lexical_resource_score double [default: 0]
+  grammatical_accuracy_score double [default: 0]
+  naturalness_score double [default: 0]
+  register_score double [default: 0]
+  scaffold_blocks json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function Array() { [native code] }']
+  is_correct boolean
+  correct_answer varchar
+  writing_time_seconds double [default: 0]
+  estimated_cefr varchar [default: 'B1']
+  domain varchar [not null, default: 'WRITING']
+  status varchar [not null, default: 'COMPLETED']
+  submitted_at timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  grading_origin varchar
+  task_snapshot json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  original_ai_score double [default: null]
+  original_ai_raw_score double [default: null]
+  final_score double [default: null]
+  review_revision double [default: 0]
+  review_priority double [default: 0]
+  practice_review json [default: null, note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong']
+  review_history json [note: 'MongoDB Array<Mixed>; Default MongoDB: []']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    exercise_id [note: 'MongoDB keys: {"exercise_id":1}; options: {"background":true}']
+    exercise_type [note: 'MongoDB keys: {"exercise_type":1}; options: {"background":true}']
+    context_id [note: 'MongoDB keys: {"context_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (review_priority, `practice_review.requested_at`, created_at) [note: 'MongoDB keys: {"review_priority":-1,"practice_review.requested_at":1,"created_at":-1}; options: {"background":true}']
+    (user_id, exercise_id) [note: 'MongoDB keys: {"user_id":1,"exercise_id":1}; options: {"background":true}']
+    (user_id, context_id) [note: 'MongoDB keys: {"user_id":1,"context_id":1}; options: {"background":true}']
+    (user_id, exercise_type) [note: 'MongoDB keys: {"user_id":1,"exercise_type":1}; options: {"background":true}']
+    classification_snapshot [note: 'MongoDB keys: {"classification_snapshot":1}; options: {"background":true}']
+    (user_id, request_id) [note: 'MongoDB keys: {"user_id":1,"request_id":1}; options: {"unique":true,"partialFilterExpression":{"request_id":{"$type":"string"}},"background":true}']
+    (user_id, review_session_id) [note: 'MongoDB keys: {"user_id":1,"review_session_id":1}; options: {"unique":true,"partialFilterExpression":{"review_session_id":{"$type":"string"}},"background":true}']
+    (user_id, writing_srs_version, created_at) [note: 'MongoDB keys: {"user_id":1,"writing_srs_version":1,"created_at":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: WritingSubmission. Schema: WritingSubmissionSchema. Source: apps/practice-service/src/modules/core/schemas/writing-submission.schema.ts. Options: {"collection":"writing_submissions","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/practice-service/src/modules/core/services/grammar-admin.service.ts :: None
+Table practice_admin_locks {
+  _id varchar [pk, note: 'Khóa _id theo schema; Service uses the fixed _id \'grammar-taxonomy\'.']
+  version double [note: 'Set to 0 on insert, incremented by 1 inside the admin transaction; no schema validator.']
+
+  Note: 'Model: None. Schema: None. Source: apps/practice-service/src/modules/core/services/grammar-admin.service.ts. Options: {"note":"Native MongoDB driver; no Mongoose schema, timestamps or version key."}'
+}
+
+// Logical references inside this service only. MongoDB does not enforce these as FKs.
+// Mongoose ref
+Ref practice_service_ref_1: blank_definitions.segment_id > transcript_segments._id
+// Mongoose ref
+Ref practice_service_ref_2: dictation_attempts.dictation_id > listening_dictations._id
+// Mongoose ref
+Ref practice_service_ref_3: dictation_segments.dictation_id > listening_dictations._id
+// Mongoose ref
+Ref practice_service_ref_4: listening_attempts.exercise_id > listening_exercises._id
+// Mongoose ref
+Ref practice_service_ref_5: listening_part_attempts.session_id > practice_sessions._id
+// Mongoose ref
+Ref practice_service_ref_6: practice_attempts.session_id > practice_sessions._id
+// Mongoose ref
+Ref practice_service_ref_7: practice_attempts.question_id > practice_items._id
+// Mongoose ref
+Ref practice_service_ref_8: practice_attempts.source_mistake_id > user_mistakes._id
+// Mongoose ref
+Ref practice_service_ref_9: pronunciation_attempts.exercise_id > pronunciation_exercises._id
+// Mongoose ref
+Ref practice_service_ref_10: pronunciation_attempts.session_id > practice_sessions._id
+// Mongoose ref
+Ref practice_service_ref_11: reading_attempts.passage_id > reading_passages._id
+// Mongoose ref
+Ref practice_service_ref_12: reading_attempts.session_id > practice_sessions._id
+// Mongoose ref
+Ref practice_service_ref_13: speaking_analyses.attempt_id > speaking_attempts._id
+// Mongoose ref
+Ref practice_service_ref_14: speaking_analyses.exercise_id > speaking_exercises._id
+// Mongoose ref
+Ref practice_service_ref_15: speaking_attempts.exercise_id > speaking_exercises._id
+// Mongoose ref
+Ref practice_service_ref_16: speaking_attempts.session_id > practice_sessions._id
+// Mongoose ref
+Ref practice_service_ref_17: speaking_attempts.analysis_id > speaking_analyses._id
+// Mongoose ref
+Ref practice_service_ref_18: transcript_segments.exercise_id > listening_exercises._id
+// Mongoose ref
+Ref practice_service_ref_19: writing_submissions.exercise_id > writing_exercises._id
+// Mongoose ref
+Ref practice_service_ref_20: writing_submissions.session_id > practice_sessions._id
+// Mongoose ref
+Ref practice_service_ref_21: writing_submissions.parent_submission_id > writing_submissions._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_1: practice_items.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_2: practice_sessions.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_3: reading_passages.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_4: listening_exercises.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_5: listening_question_responses.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_6: listening_conversations.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_7: listening_talks.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_8: listening_dictations.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_9: dictation_attempts.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_10: speaking_exercises.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_11: speaking_attempts.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_12: speaking_analyses.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_13: writing_exercises.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_14: writing_submissions.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_15: writing_learning_evidence.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_16: pronunciation_exercises.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_17: spaced_repetition_schedule.context_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_18: practice_contexts.parent_id > practice_contexts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_19: grammar_knowledge.parent_id > grammar_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_20: phonetics_knowledge.parent_id > phonetics_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_21: practice_items.grammar_knowledge_id > grammar_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_22: practice_items.passage_id > reading_passages._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_23: practice_items.listening_exercise_id > listening_exercises._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_24: practice_sessions.grammar_knowledge_id > grammar_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_25: blank_definitions.grammar_knowledge_id > grammar_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_26: blank_definitions.phonetics_knowledge_id > phonetics_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_27: dictation_attempts.session_id > practice_sessions._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_28: reading_ai_explanations.attempt_id > reading_attempts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_29: reading_ai_explanations.passage_id > reading_passages._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_30: pronunciation_exercises.phonetics_knowledge_id > phonetics_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_31: writing_exercises.grammar_knowledge_id > grammar_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_32: spaced_repetition_schedule.grammar_knowledge_id > grammar_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_33: spaced_repetition_schedule.phonetics_knowledge_id > phonetics_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_34: spaced_repetition_schedule.mistake_id > user_mistakes._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_35: user_mistakes.srs_schedule_id > spaced_repetition_schedule._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_36: speaking_grading_requests.exercise_id > speaking_exercises._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_37: speaking_grading_requests.attempt_id > speaking_attempts._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_38: writing_grading_requests.exercise_id > writing_exercises._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_39: writing_grading_requests.submission_id > writing_submissions._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_40: writing_learning_evidence.submission_id > writing_submissions._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_41: writing_learning_evidence.exercise_id > writing_exercises._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_42: writing_learning_evidence.review_session_id > writing_review_sessions._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_43: writing_review_sessions.exercise_id > writing_exercises._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_44: writing_review_sessions.submission_id > writing_submissions._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_45: writing_submissions.review_session_id > writing_review_sessions._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_46: practice_sessions.question_ids <> practice_items._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_47: listening_exercises.target_grammar_knowledge_ids <> grammar_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_48: listening_exercises.target_phonetics_knowledge_ids <> phonetics_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_49: listening_question_responses.target_grammar_knowledge_ids <> grammar_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_50: listening_conversations.target_grammar_knowledge_ids <> grammar_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_51: listening_talks.target_grammar_knowledge_ids <> grammar_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_52: listening_dictations.target_grammar_knowledge_ids <> grammar_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_53: speaking_exercises.target_grammar_knowledge_ids <> grammar_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_54: speaking_exercises.target_phonetics_knowledge_ids <> phonetics_knowledge._id
+
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_55: writing_review_sessions.target_ids <> spaced_repetition_schedule._id

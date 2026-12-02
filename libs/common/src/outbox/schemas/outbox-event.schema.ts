@@ -46,6 +46,10 @@ export class OutboxEvent {
   @Prop({ required: false })
   error_message?: string;
 
+  @Prop() processing_token?: string;
+  @Prop() lease_expires_at?: Date;
+  @Prop() next_attempt_at?: Date;
+
   @Prop({ required: false })
   processed_at?: Date;
 }
@@ -53,6 +57,7 @@ export class OutboxEvent {
 export const OutboxEventSchema = SchemaFactory.createForClass(OutboxEvent);
 
 OutboxEventSchema.index({ status: 1, created_at: 1 });
+OutboxEventSchema.index({ status: 1, lease_expires_at: 1, next_attempt_at: 1, created_at: 1 });
 
 OutboxEventSchema.index(
   { processed_at: 1 },

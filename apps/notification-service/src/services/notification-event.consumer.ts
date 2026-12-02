@@ -95,6 +95,16 @@ export class NotificationEventConsumer implements OnModuleInit {
 
       try {
         switch (data.event) {
+          case 'PRACTICE_GRADING_FAILED':
+          case 'PRACTICE_GRADING_COMPLETED':
+            if (data.user_id) await this.inAppNotificationService.createNotification({
+              recipient_id: data.user_id, notification_type: data.event, notification_category: NotificationCategory.PRACTICE,
+              title: data.event === 'PRACTICE_GRADING_FAILED' ? 'Your submission is saved; grading needs another try' : `Your ${data.skill || ''} practice result is ready`, title_vi: data.event === 'PRACTICE_GRADING_FAILED' ? 'Bài đã lưu nhưng chưa chấm được' : `Bài luyện ${data.skill || ''} đã có kết quả`,
+              content: data.event === 'PRACTICE_GRADING_FAILED' ? 'No score was recorded. Open your history to retry or request teacher support.' : 'Open your saved submission to see the grade and feedback.',
+              content_vi: data.event === 'PRACTICE_GRADING_FAILED' ? 'Nội dung vẫn được giữ, chưa ghi điểm. Mở lịch sử để thử chấm lại hoặc yêu cầu giáo viên hỗ trợ.' : 'Bài đã chấm xong. Mở bài nộp để xem điểm và góp ý cải thiện.',
+              source_service: 'PRACTICE', source_id: data.submission_id, action_type: 'NAVIGATE', action_url: data.action_url,
+            });
+            break;
           case 'PRACTICE_REVIEW_RESOLVED':
             if (data.user_id) await this.inAppNotificationService.createNotification({
               recipient_id: data.user_id,
@@ -138,6 +148,10 @@ export class NotificationEventConsumer implements OnModuleInit {
 
           case 'COURSE_STUDY_REMINDER':
             await this.handleCourseStudyReminder(data);
+            break;
+
+          case 'COURSE_TEST_GRADED':
+            await this.handleCourseTestGraded(data);
             break;
 
           case 'COURSE_CHAPTER_UNLOCKED':
@@ -478,6 +492,19 @@ export class NotificationEventConsumer implements OnModuleInit {
         priority,
       });
     }
+  }
+
+  private async handleCourseTestGraded(data: NotificationEventData) {
+    if (!data.user_id) return;
+    await this.inAppNotificationService.createNotification({
+      recipient_id: data.user_id, notification_type: 'COURSE_TEST_GRADED',
+      notification_category: NotificationCategory.COURSE,
+      title: 'Your course test has been graded', title_vi: 'Bài kiểm tra đã chấm xong',
+      content: `Your course test result is ready: ${data.score}/100.`,
+      content_vi: `Bài kiểm tra đã có đầy đủ điểm: ${data.score}/100. Bạn có thể mở khóa học để xem nhận xét.`,
+      source_service: 'PROGRESS', action_type: 'NAVIGATE',
+      action_url: data.course_id ? `/course/${data.course_id}` : '/courses', priority: 'HIGH',
+    });
   }
 
   private async handleCourseChapterUnlocked(data: NotificationEventData) {

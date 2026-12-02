@@ -1,5 +1,13 @@
-import { WRITING_TASK_REVIEW_MESSAGE } from '@libs/common/src/utils/writing-score-policy.util';
-import { availableTeacherRubric, gradeByTeacher } from '@libs/common/src/utils/teacher-grading.util';
+import { gradingComparison } from '@libs/common/src/utils/grading-comparison.util';
+import { AssessmentProgressService } from './assessment-progress.service';
+import { randomUUID } from 'crypto';
+import { COURSE_GRADING_POLICY } from '@libs/common/src/utils/course-grading-evidence.util';
+import { courseGradingRetry } from '@libs/common/src/utils/course-grading-retry.util';
+import { speakingAudio } from '@libs/common/src/utils/speaking-audio.util';
+import {
+  availableTeacherRubric,
+  gradeByTeacher,
+} from '@libs/common/src/utils/teacher-grading.util';
 // Course submissions retain their input on failure; only validated AI output becomes a grade.
 import {
   BadRequestException,
@@ -7,6 +15,10 @@ import {
   Injectable,
   NotFoundException,
   ForbiddenException,
+  Logger,
+  Optional,
+  OnModuleInit,
+  OnModuleDestroy,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { HttpService } from '@nestjs/axios';
@@ -16,7 +28,6 @@ import { OutboxService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import {
   validatedSpeakingResult,
-  SPEAKING_UNAVAILABLE_MESSAGE,
 } from '@libs/common/src/utils/speaking-grading.util';
 import {
   validatedWritingResult,
@@ -36,8 +47,130 @@ import {
 import { CourseAssessmentService } from './course-assessment.service';
 import { CourseProgressService } from './course-progress.service';
 
+const COURSE_AI_GRADING_LIMIT_MS = 5 * 60 * 1000;
+
 @Injectable()
-export class SkillSubmissionService {
+export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(SkillSubmissionService.name);
+  private readonly running = new Set<string>();
+  private recoveryTimer?: ReturnType<typeof setInterval>;
+  private stopping = false;
+
+  onModuleInit() {
+    this.recoveryTimer = setInterval(() => void this.recoverPending(), 10000);
+    this.recoveryTimer.unref();
+    void this.recoverPending();
+  }
+
+  onModuleDestroy() {
+    this.stopping = true;
+    if (this.recoveryTimer) clearInterval(this.recoveryTimer);
+  }
+
+  private enqueue(id: string) {
+    if (this.stopping || this.running.has(id) || this.running.size >= 3) return;
+    this.running.add(id);
+    void Promise.resolve()
+      .then(() => this.gradeSubmission(id))
+      .catch((error) =>
+        this.logger.warn(
+          `Course grading interrupted: ${error?.message || 'unknown'}`,
+        ),
+      )
+      .finally(() => this.running.delete(id));
+  }
+
+  private async recoverPending() {
+    if (this.stopping) return;
+    try {
+      // Revoke overdue AI work even when all worker slots are occupied.
+      await this.skillSubmissionModel.updateMany({ status: 'REVIEW_REQUIRED', session_id: { $type: 'string' }, isDeleted: { $ne: true } },
+        { $set: this.teacherHandoff('EVIDENCE_REVIEW') });
+      await this.skillSubmissionModel.updateMany({
+        session_id: { $type: 'string' }, isDeleted: { $ne: true },
+        status: { $in: ['PENDING', 'PROCESSING', 'GRADING_FAILED', 'REVIEW_REQUIRED'] },
+        $or: [
+          { ai_deadline_at: { $lte: new Date() } },
+          { ai_deadline_at: null, submitted_at: { $lte: new Date(Date.now() - COURSE_AI_GRADING_LIMIT_MS) } },
+          { ai_deadline_at: null, submitted_at: null, created_at: { $lte: new Date(Date.now() - COURSE_AI_GRADING_LIMIT_MS) } },
+        ],
+      }, { $set: this.teacherHandoff('AI_TIMEOUT') });
+      if (this.running.size >= 3) return;
+      const rows = await this.skillSubmissionModel
+        .find({
+          $or: [
+            { status: 'PENDING' },
+            {
+              status: 'PROCESSING',
+              grading_started_at: { $lt: new Date(Date.now() - 120000) },
+            },
+          ],
+          session_id: { $type: 'string' },
+          $and: [{ $or: [{ next_grading_at: null }, { next_grading_at: { $lte: new Date() } }] }],
+          isDeleted: { $ne: true },
+        })
+        .select('_id')
+        .limit(3 - this.running.size)
+        .lean();
+      for (const row of rows) this.enqueue(String(row._id));
+    } catch (error) {
+      this.logger.warn(
+        'Course grading recovery will retry on the next interval',
+      );
+    }
+  }
+
+  async getSkillSubmission(
+    userId: string,
+    courseId: string,
+    sessionId: string,
+    skill: string,
+  ) {
+    if (!['SPEAKING', 'WRITING'].includes(skill))
+      throw new BadRequestException('Kỹ năng không hợp lệ');
+    const targetId = await this.courseProgressService.resolveCourseIdForUser(
+      userId,
+      courseId,
+    );
+    await this.assessmentService.getSession(userId, targetId, sessionId);
+    let result = await this.skillSubmissionModel.findOne({
+      user_id: userId,
+      course_id: targetId,
+      session_id: sessionId,
+      skill,
+    });
+    if (!result) throw new NotFoundException('Chưa nộp bài cho kỹ năng này');
+    if (['PENDING', 'PROCESSING', 'GRADING_FAILED', 'REVIEW_REQUIRED'].includes(result.status)) {
+      const deadline = result.ai_deadline_at || new Date(new Date(result.submitted_at || (result as any).created_at || 0).getTime() + COURSE_AI_GRADING_LIMIT_MS);
+      if (result.status === 'REVIEW_REQUIRED' || deadline.getTime() <= Date.now()) {
+        result = await this.handoffToTeacher(String(result._id), result.status === 'REVIEW_REQUIRED' ? 'EVIDENCE_REVIEW' : 'AI_TIMEOUT');
+      }
+    }
+    if (
+      (result.status === 'PENDING' && (!result.next_grading_at || result.next_grading_at.getTime() <= Date.now())) ||
+      (result.status === 'PROCESSING' &&
+        result.grading_started_at?.getTime() < Date.now() - 120000)
+    )
+      this.enqueue(String(result._id));
+    return this.learnerSubmission(result);
+  }
+
+  private learnerSubmission(value: any) {
+    if (!value) return value;
+    const row = value.toObject ? value.toObject() : { ...value };
+    delete row.task_snapshot;
+    delete row.grading_token;
+    delete row.grading_started_at;
+    delete row.late_ai_evaluation;
+    delete row.teacher_claimed_by;
+    if (['PENDING', 'PROCESSING', 'WAITING_TEACHER', 'TEACHER_GRADING'].includes(row.status)) {
+      // Status polling must not retransmit a multi-megabyte recording every few seconds.
+      delete row.audio_url;
+      delete row.essay_text;
+    }
+    return row;
+  }
+
   constructor(
     @InjectModel(UserSkillSubmission.name)
     private readonly skillSubmissionModel: UserSkillSubmissionModel,
@@ -47,6 +180,7 @@ export class SkillSubmissionService {
     private readonly discoveryClientService: DiscoveryClientService,
     private readonly assessmentService: CourseAssessmentService,
     private readonly courseProgressService: CourseProgressService,
+    @Optional() private readonly assessmentProgress?: AssessmentProgressService,
   ) {}
 
   async submitSpeakingSubmission(
@@ -54,7 +188,9 @@ export class SkillSubmissionService {
     courseId: string,
     dto: SubmitSpeakingDto,
   ) {
-    return this.submitSkill(userId, courseId, 'SPEAKING', dto);
+    return this.learnerSubmission(
+      await this.submitSkill(userId, courseId, 'SPEAKING', dto),
+    );
   }
 
   async submitWritingSubmission(
@@ -62,7 +198,9 @@ export class SkillSubmissionService {
     courseId: string,
     dto: SubmitWritingDto,
   ) {
-    return this.submitSkill(userId, courseId, 'WRITING', dto);
+    return this.learnerSubmission(
+      await this.submitSkill(userId, courseId, 'WRITING', dto),
+    );
   }
 
   private async submitSkill(
@@ -94,7 +232,7 @@ export class SkillSubmissionService {
     let submission = await this.skillSubmissionModel.findOne(filter);
     if (
       submission &&
-      ['AI_GRADED', 'TEACHER_REVIEWED'].includes(submission.status)
+      ['AI_GRADED', 'TEACHER_REVIEWED', 'REVIEW_REQUIRED', 'WAITING_TEACHER', 'TEACHER_GRADING'].includes(submission.status)
     )
       return submission;
     if (!submission) {
@@ -117,6 +255,13 @@ export class SkillSubmissionService {
           ...task,
           student_submission: (dto as SubmitWritingDto).essay_text,
         } as WritingTask);
+      const audio =
+        skill === 'SPEAKING'
+          ? await this.readAudio(
+              (dto as SubmitSpeakingDto).audio_url,
+              (dto as SubmitSpeakingDto).audio_mime_type,
+            )
+          : null;
       try {
         submission = await this.skillSubmissionModel.create({
           ...filter,
@@ -124,13 +269,16 @@ export class SkillSubmissionService {
           test_type: session.test_type,
           task_snapshot: {
             ...task,
+            course_grading_policy: COURSE_GRADING_POLICY,
             ...(skill === 'WRITING' ? { grading_version: 'writing-v4' } : {}),
-            ...(skill === 'SPEAKING' ? { task_policy_version: 'speaking-task-gate-v1' } : {}),
+            ...(skill === 'SPEAKING'
+              ? { task_policy_version: 'speaking-task-gate-v1' }
+              : {}),
             audio_mime_type: (dto as SubmitSpeakingDto).audio_mime_type,
           },
           audio_url:
             skill === 'SPEAKING'
-              ? (dto as SubmitSpeakingDto).audio_url
+              ? `data:${audio.mime};base64,${audio.data}`
               : undefined,
           essay_text:
             skill === 'WRITING'
@@ -139,6 +287,8 @@ export class SkillSubmissionService {
           user_name: dto.user_name,
           user_email: dto.user_email,
           submitted_at: new Date(),
+          ai_deadline_at: new Date(Date.now() + COURSE_AI_GRADING_LIMIT_MS),
+          grading_owner: 'AI',
           status: SubmissionStatus.PENDING,
           ai_score: null,
           final_score: null,
@@ -149,14 +299,33 @@ export class SkillSubmissionService {
           error === null ||
           !('code' in error) ||
           error.code !== 11000
-        ) throw error;
+        )
+          throw error;
         submission = await this.skillSubmissionModel.findOne(filter);
       }
     }
+    if (dto.async_grading) {
+      if (submission.status === 'GRADING_FAILED') {
+        await this.skillSubmissionModel.updateOne(
+          { _id: submission._id, status: 'GRADING_FAILED' },
+          { $set: { status: 'PENDING', grading_error: null, next_grading_at: null } },
+        );
+        submission = await this.skillSubmissionModel.findById(submission._id);
+      }
+      this.enqueue(String(submission._id));
+      return submission;
+    }
+    return this.gradeSubmission(String(submission._id));
+  }
+
+  private async gradeSubmission(submissionId: string) {
+    const token = randomUUID();
+    // The lease permits recovery after a restart; only its current owner may write a grade.
     // Retries use the frozen submission, never the new request's content or prompt.
     const locked = await this.skillSubmissionModel.findOneAndUpdate(
       {
-        _id: submission._id,
+        _id: submissionId,
+        $and: [{ $or: [{ next_grading_at: null }, { next_grading_at: { $lte: new Date() } }] }],
         $or: [
           { status: { $in: ['PENDING', 'GRADING_FAILED'] } },
           {
@@ -165,125 +334,301 @@ export class SkillSubmissionService {
           },
         ],
       },
-      { $set: { status: 'PROCESSING', grading_started_at: new Date() } },
-      { new: true },
-    );
-    if (!locked)
-      throw new ConflictException(
-        'Bài đang được chấm. Vui lòng đợi và thử lại.',
-      );
-    let evaluation: any;
-    let output: any;
-    try {
-      const frozenTask = locked.task_snapshot;
-      let input: any = { ...frozenTask, ...(skill === 'WRITING' ? { grading_version: frozenTask.grading_version || 'writing-v2' } : {}), student_submission: locked.essay_text };
-      if (skill === 'SPEAKING') {
-        const audio = await this.readAudio(locked.audio_url);
-        input = {
-          ...frozenTask,
-          student_submission: '',
-          audio_data: audio.data,
-          audio_mime_type: frozenTask.audio_mime_type || audio.mime,
-          reference_text: frozenTask.reference_text || frozenTask.source_text || (['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(frozenTask.exercise_type) ? frozenTask.task_prompt : ''),
-        };
-      }
-      evaluation = await this.discoveryClientService.callService<any>(
-        'ai-service',
-        `/ai/evaluations/evaluate/${userId}`,
-        {
-          method: 'POST',
-          timeout: 65000,
-          body: {
-            exercise_id: String(locked.session_id), exercise_title: `Bài kiểm tra khóa học - ${skill}`,
-            source_service: 'COURSE',
-            source_type:
-              skill === 'SPEAKING' ? 'SPEAKING_ATTEMPT' : 'WRITING_SUBMISSION',
-            source_id: String(locked._id),
-            evaluation_type: skill,
-            input_data: input,
-          },
-        },
-      );
-      if (evaluation?.status !== 'COMPLETED')
-        throw new Error('Evaluation did not complete');
-      output =
-        skill === 'SPEAKING'
-          ? validatedSpeakingResult(
-              evaluation.output_data,
-              frozenTask.exercise_type,
-              frozenTask.grading_standard,
-              frozenTask,
-            )
-          : validatedWritingResult(evaluation.output_data, input);
-    } catch {
-      await this.skillSubmissionModel.updateOne(
-        { _id: locked._id, status: 'PROCESSING' },
-        {
-          $set: {
-            status: 'GRADING_FAILED',
-            ai_score: null,
-            final_score: null,
-            grading_error:
-              skill === 'SPEAKING'
-                ? SPEAKING_UNAVAILABLE_MESSAGE
-                : evaluation?.provider_metrics?.failure_code === 'TASK_ASSESSMENT_UNRESOLVED' ? WRITING_TASK_REVIEW_MESSAGE : 'Chưa chấm được bài viết. Nội dung đã được giữ để thử lại; bài chưa được ghi nhận điểm.',
-          },
-        },
-      );
-      return this.skillSubmissionModel.findById(locked._id);
-    }
-    const criteria = output.criteria_scores;
-    const result = await this.skillSubmissionModel.findOneAndUpdate(
-      { _id: locked._id, status: 'PROCESSING' },
       {
         $set: {
-          status: 'AI_GRADED',
-          ai_score: output.overall_score,
-          final_score: output.overall_score,
-          ai_evaluation: output,
-          grading_version: output.grading_version,
-          evaluation_id: String(evaluation._id),
-          grading_model: evaluation.model_id,
-          grading_error: null,
-          whisper_transcript:
-            skill === 'SPEAKING' ? output.transcript : undefined,
-          ai_feedback: {
-            pronunciation_score: criteria.pronunciation,
-            fluency_score: criteria.fluency,
-            grammar_score: criteria.grammatical_accuracy,
-            vocabulary_score: criteria.lexical_resource,
-            detailed_comment: output.detailed_feedback,
-            improvement_tips: output.actionable_tips || output.weaknesses || [],
-          },
+          status: 'PROCESSING',
+          grading_started_at: new Date(),
+          grading_token: token,
         },
       },
       { new: true },
     );
-    await this.outboxService.createEvent('user_queue', `${skill}_SUBMITTED`, {
-      event: `${skill}_SUBMITTED`,
-      user_id: userId,
-      course_id: targetId,
-      submission_id: String(locked._id),
-      session_id: String(session._id),
-      ai_score: output.overall_score,
-      timestamp: new Date().toISOString(),
-    });
-    return result;
+    if (!locked) return this.skillSubmissionModel.findById(submissionId);
+    const deadline = locked.ai_deadline_at || new Date(new Date(locked.submitted_at || (locked as any).created_at || 0).getTime() + COURSE_AI_GRADING_LIMIT_MS);
+    if (!locked.ai_deadline_at) await this.skillSubmissionModel.updateOne(
+      { _id: locked._id, grading_token: token }, { $set: { ai_deadline_at: deadline } });
+    if (deadline.getTime() <= Date.now()) return this.handoffToTeacher(submissionId, 'AI_TIMEOUT');
+    const deadlineTimer = setTimeout(() => {
+      void this.handoffToTeacher(submissionId, 'AI_TIMEOUT').catch(error => this.logger.warn(error?.message));
+    }, deadline.getTime() - Date.now());
+    deadlineTimer.unref();
+    const userId = locked.user_id;
+    const skill = locked.skill;
+    const owner = {
+      _id: locked._id,
+      status: 'PROCESSING',
+      grading_token: token,
+    };
+    const heartbeat = setInterval(() => {
+      void this.skillSubmissionModel
+        .updateOne(owner, { $set: { grading_started_at: new Date() } })
+        .catch(() => {});
+    }, 30000);
+    heartbeat.unref();
+    try {
+      let evaluation: any;
+      let output: any;
+      try {
+        const frozenTask: Record<string, any> = { ...locked.task_snapshot, course_grading_policy: COURSE_GRADING_POLICY };
+        let input: any = {
+          ...frozenTask,
+          ...(skill === 'WRITING'
+            ? { grading_version: frozenTask.grading_version || 'writing-v2' }
+            : {}),
+          student_submission: locked.essay_text,
+        };
+        if (skill === 'SPEAKING') {
+          const audio = await this.readAudio(
+            locked.audio_url,
+            frozenTask.audio_mime_type,
+          );
+          input = {
+            ...frozenTask,
+            student_submission: '',
+            audio_data: audio.data,
+            audio_mime_type: frozenTask.audio_mime_type || audio.mime,
+            reference_text:
+              frozenTask.reference_text ||
+              frozenTask.source_text ||
+              (['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(
+                frozenTask.exercise_type,
+              )
+                ? frozenTask.task_prompt
+                : ''),
+          };
+        }
+        if (
+          skill === 'SPEAKING' &&
+          frozenTask.exercise_type === 'DESCRIBE_PICTURE'
+        ) {
+          const mediaId =
+            frozenTask.prompt_media_id || frozenTask.prompt_image_id;
+          if (mediaId)
+            input.task_image =
+              await this.discoveryClientService.callService<any>(
+                'media',
+                `/media/files/${encodeURIComponent(mediaId)}/assessment-image`,
+                { timeout: 15000 },
+              );
+          else if (!input.task_image?.data && frozenTask.prompt_file_url) {
+            const picture = await this.readHostedMedia(
+              frozenTask.prompt_file_url,
+            );
+            input.task_image = {
+              data: Buffer.from(picture.data).toString('base64'),
+              mime_type: String(picture.headers['content-type'] || '').split(
+                ';',
+              )[0],
+            };
+          }
+          if (
+            !input.task_image?.data ||
+            !/^image\/(jpeg|png|webp)$/.test(input.task_image.mime_type || '')
+          )
+            throw new Error('Missing assessment image');
+        }
+        evaluation = await this.discoveryClientService.callService<any>(
+          'ai-service',
+          `/ai/evaluations/evaluate/${userId}`,
+          {
+            method: 'POST',
+            timeout: Math.max(1, deadline.getTime() - Date.now()),
+            deadlineAt: deadline.getTime(),
+            body: {
+              exercise_id: String(locked.session_id),
+              exercise_title: `Bài kiểm tra khóa học - ${skill}`,
+              source_service: 'COURSE',
+              source_type:
+                skill === 'SPEAKING'
+                  ? 'SPEAKING_ATTEMPT'
+                  : 'WRITING_SUBMISSION',
+              source_id: String(locked._id),
+              evaluation_type: skill,
+              input_data: input,
+            },
+          },
+        );
+        if (evaluation?.status !== 'COMPLETED')
+          throw new Error(evaluation?.error_message || evaluation?.provider_metrics?.failure_code || (typeof evaluation?.message === 'string' ? evaluation.message : 'PROVIDER_UNAVAILABLE'));
+        if (evaluation.output_data?.course_task_verification?.verified !== true) throw new Error('COURSE_ASSESSMENT_UNRESOLVED');
+        output =
+          skill === 'SPEAKING'
+            ? validatedSpeakingResult(
+                evaluation.output_data,
+                frozenTask.exercise_type,
+                frozenTask.grading_standard,
+                frozenTask,
+              )
+            : validatedWritingResult(evaluation.output_data, input);
+      } catch (error) {
+        const message = String(error?.message || '');
+        const code = /^(COURSE_|TASK_ASSESSMENT)[A-Z0-9_]*$/.test(message) ? message
+          : evaluation?.status === 'COMPLETED' ? 'COURSE_ASSESSMENT_UNRESOLVED'
+          : /Mã chấm Writing đã dùng/.test(message) ? 'COURSE_INPUT_CONFLICT' : /giới hạn thử chấm|không trừ thêm quota/i.test(message) ? 'COURSE_ASSESSMENT_UNRESOLVED' : 'PROVIDER_UNAVAILABLE';
+        if (deadline.getTime() <= Date.now()) return this.handoffToTeacher(submissionId, 'AI_TIMEOUT');
+        const retry = courseGradingRetry(code, (locked.grading_retry_count || 0) + 1);
+        if (retry.status === 'REVIEW_REQUIRED') return this.handoffToTeacher(submissionId, code, token);
+        await this.skillSubmissionModel.updateOne(owner, {
+          $set: {
+            ...retry,
+            ai_score: null,
+            final_score: null,
+          },
+        });
+        return this.skillSubmissionModel.findById(locked._id);
+      }
+      output = { ...output, course_task_verification: evaluation.output_data.course_task_verification };
+      if (deadline.getTime() <= Date.now()) {
+        await this.handoffToTeacher(submissionId, 'AI_TIMEOUT');
+        await this.saveLateAdvice(submissionId, output);
+        return this.skillSubmissionModel.findById(locked._id);
+      }
+      const criteria = output.criteria_scores;
+      const result = await this.skillSubmissionModel.findOneAndUpdate(
+        { ...owner, $expr: { $gt: ['$ai_deadline_at', '$$NOW'] } },
+        {
+          $set: {
+            status: 'AI_GRADED',
+            ai_score: output.overall_score,
+            final_score: output.overall_score,
+            ai_evaluation: output,
+            grading_version: output.grading_version,
+            evaluation_id: String(evaluation._id),
+            grading_model: evaluation.model_id,
+            grading_error: null,
+            grading_error_code: null,
+            next_grading_at: null,
+            whisper_transcript:
+              skill === 'SPEAKING' ? output.transcript : undefined,
+            ai_feedback: {
+              pronunciation_score: criteria.pronunciation,
+              fluency_score: criteria.fluency,
+              grammar_score: criteria.grammatical_accuracy,
+              vocabulary_score: criteria.lexical_resource,
+              detailed_comment: output.detailed_feedback,
+              improvement_tips:
+                output.actionable_tips || output.weaknesses || [],
+            },
+          },
+        },
+        { new: true },
+      );
+      if (!result) {
+        // The database clock can expire the budget before this process clock does.
+        // A revoked lease must never take ownership away from a newer AI worker.
+        await this.handoffToTeacher(submissionId, 'AI_TIMEOUT', token);
+        await this.saveLateAdvice(submissionId, output);
+        return this.skillSubmissionModel.findById(locked._id);
+      }
+      await this.finishSession(String(locked.session_id));
+      await this.outboxService.createEvent('user_queue', `${skill}_SUBMITTED`, {
+        event: `${skill}_SUBMITTED`,
+        user_id: userId,
+        course_id: locked.course_id,
+        submission_id: String(locked._id),
+        session_id: String(locked.session_id),
+        ai_score: output.overall_score,
+        timestamp: new Date().toISOString(),
+      });
+      return result;
+    } finally {
+      clearInterval(heartbeat);
+      clearTimeout(deadlineTimer);
+    }
+  }
+
+  private teacherHandoff(reason: string) {
+    return {
+      status: 'WAITING_TEACHER', grading_owner: 'TEACHER',
+      teacher_queue_entered_at: new Date(), teacher_handoff_reason: reason,
+      grading_token: randomUUID(), next_grading_at: null,
+      ai_score: null, final_score: null,
+      grading_error: reason.startsWith('AI_TIMEOUT')
+        ? 'AI chưa hoàn tất trong 5 phút. Bài đã chuyển sang giáo viên chấm.'
+        : 'Bài cần giáo viên xác minh và chấm điểm từ bài làm gốc.',
+    };
+  }
+
+  private async handoffToTeacher(id: string, reason: string, token?: string) {
+    await this.skillSubmissionModel.updateOne({ _id: id, ...(token ? { grading_token: token } : {}),
+      status: { $in: ['PENDING', 'PROCESSING', 'GRADING_FAILED', 'REVIEW_REQUIRED'] },
+    }, { $set: this.teacherHandoff(reason) });
+    return this.skillSubmissionModel.findById(id);
+  }
+
+  private async saveLateAdvice(id: string, output: any) {
+    await this.skillSubmissionModel.updateOne({ _id: id, grading_owner: 'TEACHER' },
+      { $set: { late_ai_evaluation: output, late_ai_received_at: new Date() } });
+  }
+
+  private async finishSession(id: string) {
+    try { await this.assessmentProgress?.finalizeReadySession(id); }
+    catch (error) { this.logger.warn(`Course result will be retried: ${error?.message}`); }
+  }
+
+  private async assertCourseTeacher(courseId: string, actor: { user_id: string; role: string }) {
+    if (actor?.role === 'ADMIN') return;
+    if (actor?.role !== 'INSTRUCTOR') throw new ForbiddenException('Cần quyền giáo viên');
+    const response: any = await this.courseProgressService.getCourseCurriculumFromService(courseId, false);
+    const course = response?.course || response;
+    if (!course || String(course.author_id?._id || course.author_id) !== actor.user_id)
+      throw new ForbiddenException('Bạn không phụ trách khóa học này');
+  }
+
+  async gradingQueue(courseId: string, actor: { user_id: string; role: string }) {
+    await this.assertCourseTeacher(courseId, actor);
+    return this.skillSubmissionModel.find({ course_id: courseId, isDeleted: { $ne: true },
+      status: { $in: ['WAITING_TEACHER', 'TEACHER_GRADING'] },
+    }).select('_id course_id session_id skill user_id user_name user_email status review_revision teacher_queue_entered_at teacher_claimed_by teacher_claimed_name teacher_handoff_reason submitted_at')
+      .sort({ teacher_queue_entered_at: 1, _id: 1 }).lean();
+  }
+
+  async claimSubmission(id: string, actor: { user_id: string; role: string; name?: string }, release = false, expectedRevision?: number) {
+    const row = await this.skillSubmissionModel.findById(id);
+    if (!row || row.isDeleted) throw new NotFoundException('Không tìm thấy bài nộp');
+    await this.assertCourseTeacher(row.course_id, actor);
+    if (release) {
+      if (!Number.isSafeInteger(expectedRevision) || expectedRevision !== (row.review_revision || 0))
+        throw new ConflictException('Phiếu nhận chấm đã thay đổi. Hãy tải lại trước khi trả bài');
+      if (row.status !== 'TEACHER_GRADING' || (row.teacher_claimed_by !== actor.user_id && actor.role !== 'ADMIN'))
+        throw new ConflictException('Chỉ người đang nhận chấm hoặc quản trị viên được trả bài');
+    } else if (row.status === 'TEACHER_GRADING' && row.teacher_claimed_by === actor.user_id) {
+      return { ...row.toObject(), teacher_rubric: availableTeacherRubric(row.skill, row.task_snapshot) };
+    }
+    const updated = await this.skillSubmissionModel.findOneAndUpdate({ _id: id, isDeleted: { $ne: true },
+      status: release ? 'TEACHER_GRADING' : 'WAITING_TEACHER',
+      ...(release ? { teacher_claimed_by: row.teacher_claimed_by, review_revision: row.review_revision || 0 } : {}),
+    }, { $set: release ? {
+      status: 'WAITING_TEACHER', teacher_claimed_by: null, teacher_claimed_name: null, teacher_claimed_at: null,
+    } : {
+      status: 'TEACHER_GRADING', teacher_claimed_by: actor.user_id,
+      teacher_claimed_name: actor.name || actor.user_id, teacher_claimed_at: new Date(),
+    }, $inc: { review_revision: 1 } }, { new: true });
+    if (!updated) throw new ConflictException('Bài đã được giáo viên khác nhận hoặc trạng thái đã thay đổi');
+    return { ...updated.toObject(), teacher_rubric: availableTeacherRubric(updated.skill, updated.task_snapshot) };
   }
 
   private async readAudio(
     url: string,
+    mimeType?: string,
   ): Promise<{ data: string; mime: string }> {
-    const match = url?.match(
-      /^data:(audio\/[a-zA-Z0-9.+-]+)(?:;[^,]*)?;base64,([\s\S]+)$/,
-    );
-    if (match) {
-      const data = Buffer.from(match[2], 'base64');
-      if (data.length < 100 || data.length > 50 * 1024 * 1024)
-        throw new BadRequestException('Audio không hợp lệ');
-      return { data: data.toString('base64'), mime: match[1] };
+    if (url?.startsWith('data:')) {
+      const audio = speakingAudio({ audio_data: url, mime_type: mimeType });
+      if (audio.buffer.length > 8 * 1024 * 1024)
+        throw new BadRequestException('Bản ghi âm tối đa 8MB');
+      return { data: audio.base64, mime: audio.mime };
     }
-    // Only fetch media hosted by this application, never arbitrary client-supplied URLs.
+    const response = await this.readHostedMedia(url);
+    const audio = speakingAudio({
+      audio_data: Buffer.from(response.data).toString('base64'),
+      mime_type:
+        mimeType || String(response.headers['content-type'] || 'audio/webm'),
+    });
+    return { data: audio.base64, mime: audio.mime };
+  }
+
+  private async readHostedMedia(url: string) {
+    // Audio and task images must come from the application's own media hosts.
     const gateway = this.configService
       .getOrThrow<string>('gatewayUrl')
       .replace(/\/+$/, '');
@@ -299,22 +644,14 @@ export class SkillSubmissionService {
       throw new BadRequestException(
         'URL ghi âm không thuộc kho media của ứng dụng',
       );
-    const response = await firstValueFrom(
+    return firstValueFrom(
       this.httpService.get(target.href, {
         responseType: 'arraybuffer',
         timeout: 15000,
-        maxContentLength: 50 * 1024 * 1024,
+        maxContentLength: 8 * 1024 * 1024,
         maxRedirects: 0,
       }),
     );
-    const audio = Buffer.from(response.data);
-    if (audio.length < 100) throw new BadRequestException('Audio không hợp lệ');
-    return {
-      data: audio.toString('base64'),
-      mime: String(response.headers['content-type'] || 'audio/webm').split(
-        ';',
-      )[0],
-    };
   }
 
   async getCourseSubmissions(
@@ -325,8 +662,14 @@ export class SkillSubmissionService {
     const filter: Record<string, unknown> = { course_id: courseId };
     if (moduleId) filter.module_id = moduleId;
     if (userId) filter.user_id = userId;
-    const rows = await this.skillSubmissionModel.find(filter).sort({ created_at: -1 }).lean();
-    return rows.map(row => ({ ...row, teacher_rubric: availableTeacherRubric(row.skill, row.task_snapshot) }));
+    const rows = await this.skillSubmissionModel
+      .find(filter)
+      .sort({ created_at: -1 })
+      .lean();
+    return rows.map((row) => ({
+      ...row,
+      teacher_rubric: availableTeacherRubric(row.skill, row.task_snapshot),
+    }));
   }
 
   async teacherReviewSubmission(
@@ -334,52 +677,133 @@ export class SkillSubmissionService {
     teacherId: string,
     teacherName: string,
     dto: TeacherReviewSubmissionDto,
+    actorRole?: string,
   ) {
     let submission = await this.skillSubmissionModel.findById(submissionId);
-    if (!submission) {
+    if (!submission || submission.isDeleted) {
       throw new NotFoundException('Không tìm thấy bài nộp của học viên.');
     }
 
-    const originalStatus = submission.status, revision = submission.review_revision || 0;
-    if (dto.expected_revision !== undefined && dto.expected_revision !== revision)
-      throw new ConflictException('Bài đã được cập nhật. Hãy tải lại trước khi lưu');
-    const manual = submission.status === 'GRADING_FAILED';
-    if (!['AI_GRADED', 'TEACHER_REVIEWED', 'GRADING_FAILED'].includes(submission.status))
-      throw new BadRequestException('Bài đang xử lý hoặc chưa có bài nộp để chấm');
+    if (actorRole) await this.assertCourseTeacher(submission.course_id, { user_id: teacherId, role: actorRole });
+    const originalStatus = submission.status,
+      revision = submission.review_revision || 0;
+    // Every saved form must refer to its original revision, including legacy submissions.
+    // Never infer the client's revision from a fresh server read.
+    if (!Number.isSafeInteger(dto.expected_revision) || dto.expected_revision < 0)
+      throw new ConflictException('Thiếu phiên bản phiếu chấm. Hãy tải lại bài trước khi lưu');
+    const claimOwner = submission.teacher_claimed_by ||
+      (submission.status === 'TEACHER_REVIEWED' ? submission.teacher_id : undefined);
+    if (claimOwner && claimOwner !== teacherId)
+      throw new ConflictException('Bài đã thuộc quyền chấm của giáo viên khác');
+    if (
+      dto.expected_revision !== undefined &&
+      dto.expected_revision !== revision
+    )
+      throw new ConflictException(
+        'Bài đã được cập nhật. Hãy tải lại trước khi lưu',
+      );
+    if (submission.session_id && ['GRADING_FAILED', 'REVIEW_REQUIRED'].includes(submission.status))
+      throw new ConflictException('Hãy nhận chấm bài trong hàng đợi Cần xử lý trước khi lưu điểm');
+    const manual = ['GRADING_FAILED', 'REVIEW_REQUIRED', 'TEACHER_GRADING'].includes(submission.status);
+    if (submission.status === 'TEACHER_GRADING' && submission.teacher_claimed_by !== teacherId)
+      throw new ConflictException('Bạn cần nhận chấm bài trước khi lưu điểm');
+    if (
+      !['AI_GRADED', 'TEACHER_REVIEWED', 'GRADING_FAILED', 'REVIEW_REQUIRED', 'TEACHER_GRADING'].includes(
+        submission.status,
+      )
+    )
+      throw new BadRequestException(
+        'Bài đang xử lý hoặc chưa có bài nộp để chấm',
+      );
     if (dto.decision === 'KEEP_AI') {
-      if (manual || !Number.isFinite(submission.ai_score)) throw new BadRequestException('Chưa có điểm AI để giữ nguyên');
-      if (submission.task_snapshot?.grading_version === 'writing-v4' || submission.task_snapshot?.task_policy_version === 'speaking-task-gate-v1') {
-        dto.teacher_grading = { criteria_scores: submission.ai_evaluation.criteria_scores, raw_score: submission.ai_evaluation.raw_score, task_assessment: submission.ai_evaluation.task_assessment };
-        dto.teacher_feedback = dto.teacher_feedback?.trim() || 'Giáo viên giữ nguyên kết quả AI và xác nhận đánh giá đáp ứng đề.';
+      if (manual || !Number.isFinite(submission.ai_score))
+        throw new BadRequestException('Chưa có điểm AI để giữ nguyên');
+      if (
+        submission.task_snapshot?.grading_version === 'writing-v4' ||
+        submission.task_snapshot?.task_policy_version ===
+          'speaking-task-gate-v1'
+      ) {
+        dto.teacher_grading = {
+          ...dto.teacher_grading,
+          criteria_scores: submission.ai_evaluation.criteria_scores,
+          raw_score: submission.ai_evaluation.raw_score,
+          task_assessment: submission.ai_evaluation.task_assessment,
+        };
+        dto.teacher_feedback =
+          dto.teacher_feedback?.trim() ||
+          'Giáo viên giữ nguyên kết quả AI và xác nhận đánh giá đáp ứng đề.';
       }
       dto.teacher_score = submission.ai_score;
     }
-    if (manual && !dto.teacher_grading) throw new BadRequestException('Bài AI lỗi cần phiếu chấm theo rubric');
-    if (submission.skill === 'SPEAKING' && !submission.audio_url) throw new BadRequestException('Thiếu audio gốc để chấm bài nói');
-    if (submission.skill === 'WRITING' && !submission.essay_text?.trim()) throw new BadRequestException('Thiếu bài viết gốc');
-    if (dto.teacher_grading && (!dto.teacher_feedback?.trim() || dto.teacher_feedback.trim().length < 10))
-      throw new BadRequestException('Cần nhận xét giải thích điểm ít nhất 10 ký tự');
-    if ((submission.task_snapshot?.grading_version === 'writing-v4' || submission.task_snapshot?.task_policy_version === 'speaking-task-gate-v1') && !dto.teacher_grading)
-      throw new BadRequestException('Bài này cần phiếu chấm và đánh giá đáp ứng đề');
-    const teacherGrade = dto.teacher_grading ? gradeByTeacher(submission.skill, { ...submission.task_snapshot, student_submission: submission.essay_text, transcript: submission.whisper_transcript || submission.ai_evaluation?.transcript }, dto.teacher_grading, dto.decision === 'KEEP_AI' ? 'AI_TRANSCRIPT' : 'TEACHER_AUDIO_REVIEW') : null;
+    if (manual && !dto.teacher_grading)
+      throw new BadRequestException('Bài AI lỗi cần phiếu chấm theo rubric');
+    if (submission.skill === 'SPEAKING' && !submission.audio_url)
+      throw new BadRequestException('Thiếu audio gốc để chấm bài nói');
+    if (submission.skill === 'WRITING' && !submission.essay_text?.trim())
+      throw new BadRequestException('Thiếu bài viết gốc');
+    if (
+      dto.teacher_grading &&
+      (!dto.teacher_feedback?.trim() || dto.teacher_feedback.trim().length < 10)
+    )
+      throw new BadRequestException(
+        'Cần nhận xét giải thích điểm ít nhất 10 ký tự',
+      );
+    if (
+      (submission.task_snapshot?.grading_version === 'writing-v4' ||
+        submission.task_snapshot?.task_policy_version ===
+          'speaking-task-gate-v1') &&
+      !dto.teacher_grading
+    )
+      throw new BadRequestException(
+        'Bài này cần phiếu chấm và đánh giá đáp ứng đề',
+      );
+    const teacherGrade = dto.teacher_grading
+      ? gradeByTeacher(
+          submission.skill,
+          {
+            ...submission.task_snapshot,
+            student_submission: submission.essay_text,
+            transcript:
+              submission.whisper_transcript ||
+              submission.ai_evaluation?.transcript,
+          },
+          dto.teacher_grading,
+          dto.decision === 'KEEP_AI' ? 'AI_TRANSCRIPT' : 'TEACHER_AUDIO_REVIEW',
+        )
+      : null;
     const effectiveScore = teacherGrade?.overall_score ?? dto.teacher_score;
-    if (!Number.isFinite(effectiveScore) || effectiveScore < 0 || effectiveScore > 100) throw new BadRequestException('Điểm giáo viên không hợp lệ');
+    if (
+      !Number.isFinite(effectiveScore) ||
+      effectiveScore < 0 ||
+      effectiveScore > 100
+    )
+      throw new BadRequestException('Điểm giáo viên không hợp lệ');
+    const comparison = gradingComparison(submission.ai_score, effectiveScore);
     submission.review_history = [
       ...(submission.review_history || []),
       {
-        history_version: 1, previous_score: submission.final_score,
-        previous_raw_score: submission.teacher_grading?.raw_score ?? submission.ai_evaluation?.raw_score ?? null,
-        score: effectiveScore, raw_score: teacherGrade?.raw_score ?? null, max_score: teacherGrade?.max_score ?? 100,
+        grading_comparison: comparison,
+        history_version: 1,
+        previous_score: submission.final_score,
+        previous_raw_score:
+          submission.teacher_grading?.raw_score ??
+          submission.ai_evaluation?.raw_score ??
+          null,
+        score: effectiveScore,
+        raw_score: teacherGrade?.raw_score ?? null,
+        max_score: teacherGrade?.max_score ?? 100,
         grading_standard: teacherGrade?.rubric_snapshot.standard || 'PRACTICAL',
         teacher_grading: teacherGrade || null,
         feedback: dto.teacher_feedback,
-        teacher_id: teacherId, reviewer_name: teacherName,
+        teacher_id: teacherId,
+        reviewer_name: teacherName,
         reviewed_at: new Date(),
       },
     ];
     submission.teacher_score = effectiveScore;
     submission.teacher_grading = teacherGrade || null;
-    if (manual) submission.grading_version = `teacher:${teacherGrade.rubric_snapshot.version}`;
+    if (manual)
+      submission.grading_version = `teacher:${teacherGrade.rubric_snapshot.version}`;
     submission.teacher_feedback =
       dto.teacher_feedback || 'Giáo viên đã duyệt bài và chuẩn hóa điểm số.';
     submission.teacher_id = teacherId;
@@ -387,15 +811,46 @@ export class SkillSubmissionService {
     submission.is_teacher_reviewed = true;
     submission.final_score = effectiveScore;
     submission.status = SubmissionStatus.TEACHER_REVIEWED;
-    const saved = await this.skillSubmissionModel.findOneAndUpdate({ _id: submission._id, status: originalStatus,
-      $or: [{ review_revision: revision }, ...(revision === 0 ? [{ review_revision: { $exists: false } }] : [])],
-    }, { $set: { teacher_score: effectiveScore, teacher_feedback: submission.teacher_feedback, teacher_grading: teacherGrade || null,
-      teacher_id: teacherId, teacher_name: teacherName, is_teacher_reviewed: true, final_score: effectiveScore,
-      status: SubmissionStatus.TEACHER_REVIEWED, grading_version: submission.grading_version, review_history: submission.review_history,
-    }, $inc: { review_revision: 1 } }, { new: true });
-    if (!saved) throw new ConflictException('Bài đang được chấm hoặc đã được cập nhật. Hãy tải lại trước khi lưu');
+    const saved = await this.skillSubmissionModel.findOneAndUpdate(
+      {
+        _id: submission._id,
+        isDeleted: { $ne: true },
+        status: originalStatus,
+        ...(originalStatus === 'TEACHER_GRADING' ? { teacher_claimed_by: teacherId } : {}),
+        $or: [
+          { review_revision: revision },
+          ...(revision === 0 ? [{ review_revision: { $exists: false } }] : []),
+        ],
+      },
+      {
+        $set: {
+          grading_comparison: comparison,
+          teacher_score: effectiveScore,
+          teacher_feedback: submission.teacher_feedback,
+          teacher_grading: teacherGrade || null,
+          teacher_id: teacherId,
+          teacher_name: teacherName,
+          grading_owner: 'TEACHER',
+          teacher_claimed_by: teacherId,
+          teacher_claimed_name: teacherName,
+          teacher_claimed_at: submission.teacher_claimed_at || new Date(),
+          is_teacher_reviewed: true,
+          final_score: effectiveScore,
+          status: SubmissionStatus.TEACHER_REVIEWED,
+          grading_version: submission.grading_version,
+          review_history: submission.review_history,
+        },
+        $inc: { review_revision: 1 },
+      },
+      { new: true },
+    );
+    if (!saved)
+      throw new ConflictException(
+        'Bài đang được chấm hoặc đã được cập nhật. Hãy tải lại trước khi lưu',
+      );
     submission = saved;
     await this.assessmentService.refreshReviewedResult(submission);
+    await this.finishSession(String(submission.session_id));
 
     await this.outboxService.createEvent(
       'user_queue',

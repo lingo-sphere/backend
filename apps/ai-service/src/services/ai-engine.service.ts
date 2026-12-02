@@ -1,10 +1,12 @@
+import { AiProviderLimiterService } from './ai-provider-limiter.service';
+import { budgetSignal, currentRequestBudget, runWithRequestBudget, throwIfBudgetExpired } from '@libs/common/src/utils/request-budget.util';
 import { ProviderTextResponse, geminiTextResponse, estimateProviderCost } from '@libs/common/src/utils/ai-provider-usage.util';
 /**
  * @file ai-engine.service.ts
  * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ ai-engine
  */
 
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -37,6 +39,8 @@ export interface AiCompletionResult<T = Record<string, unknown>> {
 export interface AiExecutionOptions {
   response_schema?: Record<string, unknown>;
   model_override?: string;
+  api_key_override?: string;
+  use_verification_model?: boolean;
   temperature?: number;
   max_tokens?: number;
 }
@@ -93,22 +97,30 @@ export class AiEngineService implements OnModuleInit {
   private readonly logger = new Logger(AiEngineService.name);
   private readonly geminiApiKey: string;
   private readonly geminiModel: string;
+  private readonly verificationGeminiModel: string;
+  private readonly verificationGeminiApiKey: string;
   private readonly groqApiKey: string;
   private readonly groqModel: string;
   private aiProvider: string;
+  private providerCache: { value: string; expiresAt: number } | null = null;
+  private providerConfigCache: { value: AiProviderConfigResult; expiresAt: number } | null = null;
+  private readonly geminiCooldownUntil = new Map<string, number>();
 
   constructor(
     private readonly configService: ConfigService,
     private readonly redisService: RedisService,
     @InjectModel(AiSetting.name) private readonly aiSettingModel: Model<AiSettingDocument>,
     @InjectModel(AiModel.name) private readonly aiModelModel: Model<AiModelDocument>,
+    @Optional() private readonly limiter?: AiProviderLimiterService,
   ) {
     this.geminiApiKey = this.configService.getOrThrow<string>('gemini.apiKey');
     this.geminiModel = this.configService.getOrThrow<string>('gemini.model');
+    this.verificationGeminiModel = this.configService.get<string>('AI_VERIFICATION_MODEL')?.trim() || '';
+    this.verificationGeminiApiKey = this.configService.get<string>('AI_VERIFICATION_API_KEY')?.trim() || '';
     this.aiProvider = this.configService.getOrThrow<string>('gemini.provider');
     this.groqApiKey = this.configService.getOrThrow<string>('groq.apiKey');
     this.groqModel = this.configService.getOrThrow<string>('groq.model');
-    this.logger.log(`🤖 2-Tier Cloud AI Engine Initialized: Default [${this.aiProvider}] | Groq [${this.groqModel}] | Gemini [${this.geminiModel}]`);
+    this.logger.log(`🤖 2-Tier Cloud AI Engine Initialized: Default [${this.aiProvider}] | Groq [${this.groqModel}] | Gemini [${this.geminiModel}]${this.verificationGeminiModel ? ` | Verify [${this.verificationGeminiModel}]` : ''}`);
   }
 
   async onModuleInit(): Promise<void> {
@@ -117,10 +129,15 @@ export class AiEngineService implements OnModuleInit {
   }
 
   async getActiveProvider(): Promise<string> {
+    if (this.providerCache && Date.now() < this.providerCache.expiresAt) {
+      return this.providerCache.value;
+    }
+
     try {
       const cached = await this.redisService.get<string>('ai:primary_provider');
       if (cached && (cached === 'gemini' || cached === 'groq')) {
         this.aiProvider = cached;
+        this.providerCache = { value: cached, expiresAt: Date.now() + 30000 };
         return cached;
       }
     } catch (err: unknown) {
@@ -132,6 +149,7 @@ export class AiEngineService implements OnModuleInit {
       const setting = await this.aiSettingModel.findOne({ key: 'PRIMARY_AI_PROVIDER' }).lean();
       if (setting?.value && (setting.value === 'gemini' || setting.value === 'groq')) {
         this.aiProvider = setting.value;
+        this.providerCache = { value: setting.value, expiresAt: Date.now() + 30000 };
         await this.redisService.set('ai:primary_provider', setting.value, 86400).catch(() => {});
         return setting.value;
       }
@@ -140,6 +158,7 @@ export class AiEngineService implements OnModuleInit {
       this.logger.warn(`Failed to read primary provider from MongoDB: ${msg}`);
     }
 
+    this.providerCache = { value: this.aiProvider, expiresAt: Date.now() + 30000 };
     return this.aiProvider;
   }
 
@@ -148,6 +167,8 @@ export class AiEngineService implements OnModuleInit {
     userId?: string,
   ): Promise<{ primary_provider: string; fallback_provider: string; updated_at: string }> {
     this.aiProvider = provider;
+    this.providerCache = { value: provider, expiresAt: Date.now() + 30000 };
+    this.providerConfigCache = null;
 
     try {
       await this.redisService.set('ai:primary_provider', provider, 86400);
@@ -188,11 +209,15 @@ export class AiEngineService implements OnModuleInit {
   }
 
   async getProviderConfig(): Promise<AiProviderConfigResult> {
+    if (this.providerConfigCache && Date.now() < this.providerConfigCache.expiresAt) {
+      return this.providerConfigCache.value;
+    }
+
     const primary = await this.getActiveProvider();
     const fallback = primary === 'gemini' ? 'groq' : 'gemini';
     const setting = await this.aiSettingModel.findOne({ key: 'PRIMARY_AI_PROVIDER' }).lean();
 
-    return {
+    const result: AiProviderConfigResult = {
       primary_provider: primary,
       fallback_provider: fallback,
       gemini_model: this.geminiModel,
@@ -200,6 +225,8 @@ export class AiEngineService implements OnModuleInit {
       updated_at: setting?.updated_at,
       updated_by: setting?.updated_by,
     };
+    this.providerConfigCache = { value: result, expiresAt: Date.now() + 30000 };
+    return result;
   }
 
   interpolatePrompt(template: string, variables: Record<string, unknown>): string {
@@ -226,28 +253,34 @@ export class AiEngineService implements OnModuleInit {
     _modelName?: string,
     options?: AiExecutionOptions,
   ): Promise<AiCompletionResult<T>> {
+    if (!currentRequestBudget()) return runWithRequestBudget(Date.now() + 60000, () => this.generateCompletion<T>(prompt, systemPrompt, _modelName, options));
+    throwIfBudgetExpired();
     const startTime = Date.now();
     const systemPromptText = systemPrompt ? systemPrompt : '';
     const inputTokens = this.estimateTokens(systemPromptText + prompt);
     const fullPrompt = systemPrompt ? `System: ${systemPrompt}\n\nUser: ${prompt}` : prompt;
-    const currentProvider = await this.getActiveProvider();
+    const currentProvider = options?.use_verification_model ? 'gemini' : await this.getActiveProvider();
 
     if (currentProvider === 'groq' && this.groqApiKey) {
       const groqText = await this.executeGroq(prompt, systemPrompt, options);
       if (groqText) {
         return this.buildCompletionResult<T>(groqText, `groq (${this.groqModel})`, inputTokens, startTime);
       }
-      if (this.geminiApiKey) {
-        const geminiText = await this.executeGemini(fullPrompt, options, systemPrompt, prompt);
-        if (geminiText) {
-          return this.buildCompletionResult<T>(geminiText, `gemini (${this.geminiModel})`, inputTokens, startTime);
-        }
+      const geminiResult = await this.executeGeminiCascade(
+        (target) => this.executeGemini(fullPrompt, { ...options, model_override: target.model, api_key_override: target.apiKey }, systemPrompt, prompt),
+        options,
+      );
+      if (geminiResult) {
+        return this.buildCompletionResult<T>(geminiResult.response, `gemini (${geminiResult.model})`, inputTokens, startTime);
       }
     } else {
-      if (this.geminiApiKey && currentProvider === 'gemini') {
-        const geminiText = await this.executeGemini(fullPrompt, options, systemPrompt, prompt);
-        if (geminiText) {
-          return this.buildCompletionResult<T>(geminiText, `gemini (${this.geminiModel})`, inputTokens, startTime);
+      if (currentProvider === 'gemini') {
+        const geminiResult = await this.executeGeminiCascade(
+          (target) => this.executeGemini(fullPrompt, { ...options, model_override: target.model, api_key_override: target.apiKey }, systemPrompt, prompt),
+          options,
+        );
+        if (geminiResult) {
+          return this.buildCompletionResult<T>(geminiResult.response, `gemini (${geminiResult.model})`, inputTokens, startTime);
         }
       }
 
@@ -267,29 +300,32 @@ export class AiEngineService implements OnModuleInit {
     messages: ChatMessagePayload[],
     _modelName?: string,
   ): Promise<AiCompletionResult> {
+    if (!currentRequestBudget()) return runWithRequestBudget(Date.now() + 60000, () => this.generateChatResponse(messages, _modelName));
+    throwIfBudgetExpired();
     const startTime = Date.now();
     const inputText = messages.map((m) => m.content).join(' ');
     const inputTokens = this.estimateTokens(inputText);
     const currentProvider = await this.getActiveProvider();
+    const fullPrompt = messages.map((m) => `${m.role}: ${m.content}`).join('\n');
 
     if (currentProvider === 'groq' && this.groqApiKey) {
       const groqText = await this.executeGroqChat(messages);
       if (groqText) {
         return this.buildCompletionResult(groqText, `groq (${this.groqModel})`, inputTokens, startTime);
       }
-      if (this.geminiApiKey) {
-        const fullPrompt = messages.map((m) => `${m.role}: ${m.content}`).join('\n');
-        const geminiText = await this.executeGemini(fullPrompt);
-        if (geminiText) {
-          return this.buildCompletionResult(geminiText, `gemini (${this.geminiModel})`, inputTokens, startTime);
-        }
+      const geminiResult = await this.executeGeminiCascade(
+        (target) => this.executeGemini(fullPrompt, { model_override: target.model, api_key_override: target.apiKey }),
+      );
+      if (geminiResult) {
+        return this.buildCompletionResult(geminiResult.response, `gemini (${geminiResult.model})`, inputTokens, startTime);
       }
     } else {
-      if (this.geminiApiKey && currentProvider === 'gemini') {
-        const fullPrompt = messages.map((m) => `${m.role}: ${m.content}`).join('\n');
-        const geminiText = await this.executeGemini(fullPrompt);
-        if (geminiText) {
-          return this.buildCompletionResult(geminiText, `gemini (${this.geminiModel})`, inputTokens, startTime);
+      if (currentProvider === 'gemini') {
+        const geminiResult = await this.executeGeminiCascade(
+          (target) => this.executeGemini(fullPrompt, { model_override: target.model, api_key_override: target.apiKey }),
+        );
+        if (geminiResult) {
+          return this.buildCompletionResult(geminiResult.response, `gemini (${geminiResult.model})`, inputTokens, startTime);
         }
       }
       if (this.groqApiKey) {
@@ -309,6 +345,8 @@ export class AiEngineService implements OnModuleInit {
     systemPrompt?: string,
     options?: AiExecutionOptions,
   ): Promise<AiCompletionResult<T>> {
+    if (!currentRequestBudget()) return runWithRequestBudget(Date.now() + 60000, () => this.generateMultimodalCompletion<T>(parts, systemPrompt, options));
+    throwIfBudgetExpired();
     const startTime = Date.now();
     let inputTokens = 0;
     if (systemPrompt) inputTokens += this.estimateTokens(systemPrompt);
@@ -319,11 +357,12 @@ export class AiEngineService implements OnModuleInit {
       }
     }
 
-    if (this.geminiApiKey) {
-      const geminiText = await this.executeGeminiMultimodal(parts, systemPrompt, options);
-      if (geminiText) {
-        return this.buildCompletionResult<T>(geminiText, `gemini-multimodal (${options?.model_override || this.geminiModel})`, inputTokens, startTime);
-      }
+    const geminiResult = await this.executeGeminiCascade(
+      (target) => this.executeGeminiMultimodal(parts, systemPrompt, { ...options, model_override: target.model, api_key_override: target.apiKey }),
+      options,
+    );
+    if (geminiResult) {
+      return this.buildCompletionResult<T>(geminiResult.response, `gemini-multimodal (${geminiResult.model})`, inputTokens, startTime);
     }
 
     return this.buildFailureResult<T>(
@@ -334,15 +373,87 @@ export class AiEngineService implements OnModuleInit {
     );
   }
 
+  private resolveGeminiTargets(options?: AiExecutionOptions): Array<{ model: string; apiKey: string; label: string }> {
+    if (options?.api_key_override) {
+      return [{ model: options.model_override || this.geminiModel, apiKey: options.api_key_override, label: 'override' }];
+    }
+    const baseModel = options?.model_override || this.geminiModel;
+    const verifyModel = options?.model_override || this.verificationGeminiModel || this.geminiModel;
+    const candidates: Array<{ model: string; apiKey: string; label: string }> = [];
+
+    if (options?.use_verification_model) {
+      if (this.verificationGeminiApiKey) candidates.push({ model: verifyModel, apiKey: this.verificationGeminiApiKey, label: 'verification' });
+      if (this.geminiApiKey && this.geminiApiKey !== this.verificationGeminiApiKey) {
+        candidates.push({ model: baseModel, apiKey: this.geminiApiKey, label: 'primary-fallback' });
+      }
+    } else {
+      if (this.geminiApiKey) candidates.push({ model: baseModel, apiKey: this.geminiApiKey, label: 'primary' });
+      if (this.verificationGeminiApiKey && this.verificationGeminiApiKey !== this.geminiApiKey) {
+        candidates.push({ model: baseModel, apiKey: this.verificationGeminiApiKey, label: 'verification-key-fallback' });
+        if (this.verificationGeminiModel && this.verificationGeminiModel !== baseModel) {
+          candidates.push({ model: this.verificationGeminiModel, apiKey: this.verificationGeminiApiKey, label: 'verification-model-fallback' });
+        }
+      }
+    }
+    return candidates;
+  }
+
+  private isGeminiCoolingDown(apiKey: string, model: string): boolean {
+    const until = this.geminiCooldownUntil.get(`${apiKey}:${model}`);
+    if (!until) return false;
+    if (Date.now() >= until) {
+      this.geminiCooldownUntil.delete(`${apiKey}:${model}`);
+      return false;
+    }
+    return true;
+  }
+
+  private markGeminiCooldown(apiKey: string, model: string, status: number, label: string): void {
+    if (status === 429 || status === 503 || status === 529) {
+      this.geminiCooldownUntil.set(`${apiKey}:${model}`, Date.now() + 20000);
+      this.logger.warn(`Gemini [${label}] (${model}) hit HTTP ${status}; cooling down 20s before retry.`);
+    }
+  }
+
+  private async executeGeminiCascade<R>(
+    runner: (target: { model: string; apiKey: string; label: string }) => Promise<{ response: R | null; status?: number }>,
+    options?: AiExecutionOptions,
+  ): Promise<{ response: R; model: string } | null> {
+    const targets = this.resolveGeminiTargets(options);
+    if (!targets.length) return null;
+
+    const ready = targets.filter((t) => !this.isGeminiCoolingDown(t.apiKey, t.model));
+    const ordered = ready.length > 0 ? ready : targets;
+
+    for (const target of ordered) {
+      throwIfBudgetExpired();
+      const outcome = await runner(target);
+      if (outcome.response !== null) {
+        return { response: outcome.response, model: target.model };
+      }
+      if (outcome.status) {
+        this.markGeminiCooldown(target.apiKey, target.model, outcome.status, target.label);
+      }
+    }
+    return null;
+  }
+
+  private resolveGeminiTarget(options?: AiExecutionOptions): { model: string; apiKey: string } {
+    const useVerify = Boolean(options?.use_verification_model);
+    const model = options?.model_override || (useVerify && this.verificationGeminiModel ? this.verificationGeminiModel : this.geminiModel);
+    const apiKey = options?.api_key_override || (useVerify && this.verificationGeminiApiKey ? this.verificationGeminiApiKey : this.geminiApiKey);
+    return { model, apiKey };
+  }
+
   private async executeGeminiMultimodal(
     parts: GeminiPart[],
     systemPrompt?: string,
     options?: AiExecutionOptions,
-  ): Promise<string | null> {
+  ): Promise<{ response: string | ProviderTextResponse | null; status?: number }> {
     try {
-      const model = options?.model_override || this.geminiModel;
+      const { model, apiKey } = this.resolveGeminiTarget(options);
       if (!/^gemini-[a-z0-9.-]+$/.test(model)) throw new Error('Invalid Gemini model identifier');
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${this.geminiApiKey}`;
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
       const payload: Record<string, unknown> = {
         contents: [{ parts }],
         generationConfig: {
@@ -359,32 +470,32 @@ export class AiEngineService implements OnModuleInit {
         };
       }
 
-      const response = await fetch(geminiUrl, {
+      const response = await this.providerFetch(geminiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(45000),
       });
 
       if (!response.ok) {
         const errText = await response.text();
         this.logger.warn(`Google Gemini Multimodal API returned status ${response.status}: ${errText}`);
-        return null;
+        return { response: null, status: response.status };
       }
 
       const geminiData = (await response.json()) as GeminiGenerateResponse;
-      return geminiData.candidates?.[0]?.content?.parts?.[0]?.text ? geminiData.candidates[0].content.parts[0].text : null;
+      return { response: geminiTextResponse(geminiData) };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unknown error';
       this.logger.warn(`Google Gemini Multimodal API failed: ${msg}`);
-      return null;
+      return { response: null };
     }
   }
 
-  private async executeGemini(fullPrompt: string, options?: AiExecutionOptions, systemPrompt?: string, userPrompt?: string): Promise<string | ProviderTextResponse | null> {
+  private async executeGemini(fullPrompt: string, options?: AiExecutionOptions, systemPrompt?: string, userPrompt?: string): Promise<{ response: string | ProviderTextResponse | null; status?: number }> {
     try {
-      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${options?.model_override || this.geminiModel}:generateContent?key=${this.geminiApiKey}`;
-      const response = await fetch(geminiUrl, {
+      const { model, apiKey } = this.resolveGeminiTarget(options);
+      const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+      const response = await this.providerFetch(geminiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -396,22 +507,20 @@ export class AiEngineService implements OnModuleInit {
             ...(options?.response_schema ? { responseMimeType: 'application/json', responseJsonSchema: options.response_schema } : {}),
           },
         }),
-        ...(options?.response_schema ? { signal: AbortSignal.timeout(45000) } : {}),
       });
 
       if (!response.ok) {
         const errText = await response.text();
         this.logger.warn(`Google Gemini API returned status ${response.status}: ${errText}`);
-        return null;
+        return { response: null, status: response.status };
       }
 
       const geminiData = (await response.json()) as GeminiGenerateResponse;
-      if (options?.response_schema) return geminiTextResponse(geminiData);
-      return geminiData.candidates?.[0]?.content?.parts?.[0]?.text ? geminiData.candidates[0].content.parts[0].text : null;
+      return { response: geminiTextResponse(geminiData) };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unknown error';
       this.logger.warn(`Google Gemini API failed: ${msg}`);
-      return null;
+      return { response: null };
     }
   }
 
@@ -421,7 +530,7 @@ export class AiEngineService implements OnModuleInit {
     options?: AiExecutionOptions,
   ): Promise<string | null> {
     try {
-      const groqResponse = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      const groqResponse = await this.providerFetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -437,7 +546,6 @@ export class AiEngineService implements OnModuleInit {
           max_tokens: options?.max_tokens ?? 1024,
           ...(options?.response_schema ? { response_format: { type: 'json_object' } } : {}),
         }),
-        ...(options?.response_schema ? { signal: AbortSignal.timeout(45000) } : {}),
       });
 
       if (!groqResponse.ok) {
@@ -457,7 +565,7 @@ export class AiEngineService implements OnModuleInit {
 
   private async executeGroqChat(messages: ChatMessagePayload[]): Promise<string | null> {
     try {
-      const groqResponse = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      const groqResponse = await this.providerFetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -484,6 +592,37 @@ export class AiEngineService implements OnModuleInit {
       this.logger.warn(`Groq Chat API failed: ${msg}`);
       return null;
     }
+  }
+
+  private async providerFetch(url: string, init: RequestInit): Promise<Response> {
+    const provider = url.includes('generativelanguage.googleapis.com') ? 'gemini' : 'groq';
+    const body = JSON.parse(String(init.body || '{}'));
+    const model = provider === 'gemini' ? /models\/([^:]+):/.exec(url)?.[1] || this.geminiModel : String(body.model);
+    const parts = [...(body.contents || []).flatMap((c: any) => c.parts || []), ...(body.systemInstruction?.parts || [])];
+    const inputTokens = provider === 'gemini' ? parts.reduce((sum: number, part: any) => sum + this.estimateTokens(part.text || '') + (part.inlineData ? Math.max(100, Math.ceil(part.inlineData.data.length / 100)) : 0), 0) : this.estimateTokens(JSON.stringify(body.messages || []));
+    const queued = budgetSignal(60000, init.signal || undefined);
+    let permit: Awaited<ReturnType<AiProviderLimiterService['acquire']>> | undefined;
+    try {
+      permit = await this.limiter?.acquire(provider, model, inputTokens, queued.signal);
+      const admissionContext = currentRequestBudget();
+      if (admissionContext) admissionContext.providerQueueWaitMs += permit?.waitMs || 0;
+      throwIfBudgetExpired();
+      if (queued.signal.aborted) throw new Error('REQUEST_BUDGET_EXHAUSTED');
+      const call = budgetSignal(45000, queued.signal);
+      try {
+        const context = currentRequestBudget();
+        if (context) context.providerAttempts++;
+        const response = await fetch(url, { ...init, signal: call.signal });
+        // Read the response body before releasing the permit or removing the timeout.
+        const text = await response.text();
+        if ([429, 503, 529].includes(response.status)) {
+          const retry = response.headers.get('retry-after');
+          const seconds = retry && /^\d+(\.\d+)?$/.test(retry) ? Number(retry) * 1000 : retry ? Date.parse(retry) - Date.now() : 20000;
+          await this.limiter?.cooldown(provider, model, Math.max(1000, Math.min(300000, Number.isFinite(seconds) ? seconds : 20000)));
+        }
+        return new Response([204, 205, 304].includes(response.status) ? null : text, { status: response.status, statusText: response.statusText, headers: response.headers });
+      } finally { call.dispose(); }
+    } finally { queued.dispose(); await permit?.release().catch(() => this.logger.warn('Provider permit release deferred to lease expiry')); }
   }
 
   private parseJsonSafely<T>(text: string): T | null {

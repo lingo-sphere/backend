@@ -1,3 +1,4 @@
+import { practiceRange } from '../utils/practice-period';
 import { grammarAnswer } from '@libs/common/src/utils/grammar-answer.util';
 import {
   Injectable,
@@ -763,6 +764,7 @@ export class GrammarPracticeService {
               {
                 userId,
                 weaknessType: 'grammar',
+                domain: 'grammar',
                 targetId: classification.grammar_knowledge_id,
                 topicName: snapshot.topic_name_vi,
                 isCorrect: detail.is_correct,
@@ -778,6 +780,7 @@ export class GrammarPracticeService {
               {
                 userId,
                 weaknessType: 'context',
+                domain: 'grammar',
                 targetId: classification.context_id,
                 isCorrect: detail.is_correct,
                 cefrLevel: classification.cefr_level,
@@ -890,7 +893,7 @@ export class GrammarPracticeService {
     }
     return result;
   }
-  async getGrammarSessions(userId?: string, limit = 10, page = 1, status?: string, level?: string) {
+  async getGrammarSessions(userId?: string, limit = 10, page = 1, status?: string, level?: string, period?: string) {
     this.authenticated(userId);
     const count = Math.min(50, Math.max(1, Math.floor(Number(limit) || 10))),
       current = Math.max(1, Math.floor(Number(page) || 1));
@@ -901,6 +904,7 @@ export class GrammarPracticeService {
     const filter = {
       user_id: userId, domain: 'GRAMMAR', isDeleted: { $ne: true },
       ...(status ? { status } : {}), ...(level ? { cefr_level: level } : {}),
+      ...(period ? { completed_at: { $gte: practiceRange(period).gte, $lte: practiceRange(period).lte }, status: 'COMPLETED' } : {}),
     };
     const [total, rows] = await Promise.all([
       this.sessionModel.countDocuments(filter),

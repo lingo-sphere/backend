@@ -1,3 +1,4 @@
+import { budgetSignal, budgetDelay } from '@libs/common/src/utils/request-budget.util';
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
@@ -15,9 +16,12 @@ import { AiCacheService } from './ai-cache.service';
 import { AiCacheType } from '../schemas/ai-cache.schema';
 import { AZURE_SPEAKING_VERSION, AzureAssessment, normalizeAzureAssessment } from '@libs/common/src/utils/azure-speaking.util';
 
+let cachedFfmpegPath: string | null = null;
+
 /** Prefer the configured/system executable; use the installed platform binary
  * for local/PM2 installations where ffmpeg has not been added to PATH. */
 export async function resolveSpeakingFfmpegPath(env: NodeJS.ProcessEnv = process.env): Promise<string> {
+  if (env === process.env && cachedFfmpegPath) return cachedFfmpegPath;
   const executable = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
   const usable = async (path: string) => { try { await access(path, constants.X_OK); return true; } catch { return false; } };
   const fromPath = async (command: string) => {
@@ -34,22 +38,34 @@ export async function resolveSpeakingFfmpegPath(env: NodeJS.ProcessEnv = process
       ? await usable(configured) ? configured : undefined
       : await fromPath(configured);
     if (!resolved) throw new Error('FFMPEG_UNAVAILABLE');
+    if (env === process.env) cachedFfmpegPath = resolved;
     return resolved;
   }
   const system = await fromPath(executable);
-  if (system) return system;
+  if (system) {
+    if (env === process.env) cachedFfmpegPath = system;
+    return system;
+  }
   try {
     const bundled = (require('@ffmpeg-installer/ffmpeg') as { path: string }).path;
-    if (bundled && await usable(bundled)) return bundled;
+    if (bundled && await usable(bundled)) {
+      if (env === process.env) cachedFfmpegPath = bundled;
+      return bundled;
+    }
   } catch { /* Unsupported/missing optional platform package is not a valid executable. */ }
   throw new Error('FFMPEG_UNAVAILABLE');
 }
 
-export async function decodeSpeakingAudio(base64: string): Promise<Buffer> {
+export function speakingAudioBytes(base64: string): Buffer {
   const clean = base64.replace(/^data:[^,]+,/, '').replace(/\s/g, '');
   if (clean.length > 12 * 1024 * 1024 || !/^[A-Za-z0-9+/]+={0,2}$/.test(clean)) throw new Error('AUDIO_INVALID');
   const bytes = Buffer.from(clean, 'base64');
   if (bytes.length < 100 || bytes.length > 8 * 1024 * 1024) throw new Error('AUDIO_SIZE_INVALID');
+  return bytes;
+}
+
+export async function decodeSpeakingAudio(base64: string): Promise<Buffer> {
+  const bytes = speakingAudioBytes(base64);
   const ffmpeg = await resolveSpeakingFfmpegPath();
   const folder = await mkdtemp(join(tmpdir(), 'lingosphere-speech-'));
   try {
@@ -57,8 +73,11 @@ export async function decodeSpeakingAudio(base64: string): Promise<Buffer> {
     return await new Promise<Buffer>((resolve, reject) => {
       const child = spawn(ffmpeg, ['-nostdin', '-hide_banner', '-loglevel', 'error', '-i', input, '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
       const chunks: Buffer[] = []; let length = 0, done = false;
-      const finish = (error?: Error) => { if (done) return; done = true; clearTimeout(timer); if (error) { child.kill(); reject(error); } else resolve(Buffer.concat(chunks)); };
-      const timer = setTimeout(() => finish(new Error('AUDIO_DECODE_TIMEOUT')), 20000);
+      const finish = (error?: Error) => { if (done) return; done = true; budget.signal.removeEventListener('abort', expired); budget.dispose(); if (error) { child.kill(); reject(error); } else resolve(Buffer.concat(chunks)); };
+      const budget = budgetSignal(20000);
+      const expired = () => finish(new Error('AUDIO_DECODE_TIMEOUT'));
+      budget.signal.addEventListener('abort', expired, { once: true });
+      if (budget.signal.aborted) expired();
       child.on('error', () => finish(new Error('FFMPEG_UNAVAILABLE')));
       child.stdout.on('data', (chunk: Buffer) => { length += chunk.length; if (length > 32000 * 600) finish(new Error('AUDIO_TOO_LONG')); else chunks.push(chunk); });
       child.on('close', code => finish(code !== 0 || length < 3200 ? new Error('AUDIO_DECODE_FAILED') : undefined));
@@ -88,13 +107,16 @@ export class AzureSpeechService {
     return new Promise((resolve, reject) => {
       let done = false; const segments: any[] = [], ids: string[] = [];
       const finish = (error?: Error) => {
-        if (done) return; done = true; clearTimeout(timer);
+        if (done) return; done = true; budget.signal.removeEventListener('abort', expired); budget.dispose();
         if (error) reject(error); else resolve({ segments, ids });
         // Settle the caller first; SDK cleanup must not hold a completed/failed job open.
         try { recognizer.close(() => {}, () => {}); } catch {}
         try { audio.close(); } catch {}
       };
-      const timer = setTimeout(() => finish(new Error('AZURE_TIMEOUT')), this.timeout());
+      const budget = budgetSignal(this.timeout());
+      const expired = () => finish(new Error('AZURE_TIMEOUT'));
+      budget.signal.addEventListener('abort', expired, { once: true });
+      if (budget.signal.aborted) { expired(); return; }
       recognizer.recognized = (_, event) => {
         if (event.result.reason !== sdk.ResultReason.RecognizedSpeech) return;
         try { segments.push(JSON.parse(event.result.properties.getProperty(sdk.PropertyId.SpeechServiceResponse_JsonResult))); ids.push(event.result.resultId); } catch { finish(new Error('AZURE_RESULT_INVALID')); }
@@ -105,6 +127,8 @@ export class AzureSpeechService {
       recognizer.startContinuousRecognitionAsync(() => {}, () => finish(new Error('AZURE_START_FAILED')));
     });
   }
+
+  private decodeAudio(base64: string) { return decodeSpeakingAudio(base64); }
 
   private async begin(context: Omit<AzureUsageContext, 'execution_id' | 'call_index'>) {
     for (let tries = 0; tries < 5; tries++) {
@@ -124,28 +148,31 @@ export class AzureSpeechService {
     if (reference.length > 15000) throw new Error('AZURE_REFERENCE_TOO_LONG');
     const expired = await this.logs.db.collection<any>('azure_speech_call_leases').find({ expires_at: { $lt: new Date() } }).limit(100).toArray();
     for (const lease of expired) await this.audit.finish(lease.owner, { status: 'TIMED_OUT', error_code: 'AZURE_WORKER_LEASE_EXPIRED' });
-    const audioHash = createHash('sha256').update(Buffer.from(input.audio_data.replace(/^data:[^,]+,/, ''), 'base64')).digest('hex');
+    const audioHash = createHash('sha256').update(speakingAudioBytes(input.audio_data)).digest('hex');
     const context = { user_id: input.user_id, request_id: input.request_id, exercise_id: input.exercise_id, exercise_title: input.exercise_title, exercise_type: input.exercise_type, turn_number: input.turn_number, learner_quota_log_id: input.learner_quota_log_id,
       audio_sha256: audioHash, region, locale, mode: reference ? 'SCRIPTED' as const : 'UNSCRIPTED' as const, prosody_enabled: prosody, assessment_version: AZURE_SPEAKING_VERSION };
-    let pcm: Buffer;
-    try { pcm = await decodeSpeakingAudio(input.audio_data); } catch (error) { const row = await this.begin(context); await this.audit.finish(row._id, { status: 'FAILED', error_code: error.message }); throw error; }
-    const duration = pcm.length / 32000;
     const configuredRate = this.config.get<string>('AZURE_SPEECH_ESTIMATED_USD_PER_HOUR');
     const rate = configuredRate?.trim() ? Number(configuredRate) : undefined;
-    const row = await this.begin({ ...context, audio_duration_seconds: duration, estimated_rate_usd_per_hour: rate });
     const cacheKey = { provider: 'AZURE', version: AZURE_SPEAKING_VERSION, user: input.user_id, audioHash, reference, region, locale, prosody };
     const cached = await this.cache.getCachedResponse<AzureAssessment>(AiCacheType.EVALUATION, cacheKey);
+    const row = await this.begin({ ...context, ...(cached?.version === AZURE_SPEAKING_VERSION ? { audio_duration_seconds: cached.duration_seconds } : {}), estimated_rate_usd_per_hour: rate });
     if (cached?.version === AZURE_SPEAKING_VERSION) { await this.audit.cacheHit(row._id); return cached; }
-    // A Mongo lease limits calls across workers, not just within one Node process.
     const slots = this.logs.db.collection<any>('azure_speech_call_leases');
     const concurrency = Math.min(10, Math.max(1, Number(this.config.get('AZURE_SPEECH_MAX_CONCURRENT')) || 1));
+    const waiting = budgetSignal(150000);
     let slot: string | undefined;
-    for (let i = 0; i < concurrency; i++) {
-      const slotId = `${region}:${i}`;
-      try { const lock = await slots.updateOne({ _id: slotId, expires_at: { $lt: new Date() } }, { $set: { owner: row._id, expires_at: new Date(Date.now() + this.timeout() + 60000) } }, { upsert: true }); if (lock.modifiedCount || lock.upsertedCount) { slot = slotId; break; } } catch (error) { if (error.code !== 11000) throw error; }
-    }
-    if (!slot) { await this.audit.finish(row._id, { status: 'FAILED', error_code: 'AZURE_BUSY' }); throw new ServiceUnavailableException('AZURE_BUSY'); }
     try {
+      while (!slot && !waiting.signal.aborted) {
+        for (let i = 0; i < concurrency; i++) {
+          const slotId = `${region}:${i}`;
+          try { const lock = await slots.updateOne({ _id: slotId, expires_at: { $lt: new Date() } }, { $set: { owner: row._id, expires_at: new Date(Date.now() + this.timeout() + 60000) } }, { upsert: true }); if (lock.modifiedCount || lock.upsertedCount) { slot = slotId; break; } } catch (error) { if (error.code !== 11000) throw error; }
+        }
+        if (!slot) await budgetDelay(200 + Math.floor(Math.random() * 200), waiting.signal);
+      }
+      if (!slot || waiting.signal.aborted) throw new Error('AZURE_TIMEOUT');
+      const pcm = await this.decodeAudio(input.audio_data);
+      const duration = pcm.length / 32000;
+      await this.logs.updateOne({ _id: row._id, status: 'STARTED' }, { $set: { audio_duration_seconds: duration } });
       if (!await this.audit.dispatched(row._id)) throw new Error('AZURE_ALREADY_DISPATCHED');
       const result = await this.recognize(pcm, reference, region, locale, prosody);
       const output = normalizeAzureAssessment(result.segments, duration, reference, locale, result.ids);
@@ -153,8 +180,8 @@ export class AzureSpeechService {
       await this.cache.setCachedResponse(AiCacheType.EVALUATION, cacheKey, output, 7 * 86400);
       return output;
     } catch (error) {
-      await this.audit.finish(row._id, { status: error.message === 'AZURE_TIMEOUT' ? 'TIMED_OUT' : 'FAILED', error_code: error.message });
+      await this.audit.finish(row._id, { status: ['AZURE_TIMEOUT', 'REQUEST_BUDGET_EXHAUSTED'].includes(error.message) ? 'TIMED_OUT' : 'FAILED', error_code: error.message });
       throw new ServiceUnavailableException('Không chấm được audio bằng Azure; hãy thử lại sau.');
-    } finally { await slots.deleteOne({ _id: slot, owner: row._id }); }
+    } finally { waiting.dispose(); if (slot) await slots.deleteOne({ _id: slot, owner: row._id }).catch(() => {}); }
   }
 }

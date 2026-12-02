@@ -397,10 +397,11 @@ export class PracticeServiceController {
     @Query('page') page?: string,
     @Query('status') status?: string,
     @Query('level') level?: string,
+    @Query('period') period?: string,
   ) {
     const limitNum = limit ? parseInt(limit, 10) : 10;
     const pageNum = page ? parseInt(page, 10) : 1;
-    return this.grammarPracticeService.getGrammarSessions(userId, limitNum, pageNum, status, level);
+    return this.grammarPracticeService.getGrammarSessions(userId, limitNum, pageNum, status, level, period);
   }
 
   @Get('grammar/sessions/:id')
@@ -454,6 +455,11 @@ export class PracticeServiceController {
   @Post('internal/course-mistakes/sync')
   async syncCourseMistakes(@Body() body: any) {
     return this.mistakeService.syncCourseMistakes(body);
+  }
+
+  @Post('internal/exam-mistakes/sync')
+  async syncExamMistakes(@Body() body: any) {
+    return this.mistakeService.syncExamMistakes(body);
   }
 
   @Post('mistakes/record-batch/:userId')
@@ -972,6 +978,11 @@ export class PracticeServiceController {
     return this.speakingService.submitSpeakingAttempt(userId, dto);
   }
 
+  @Get('writing/grading/:requestId/user/:userId')
+  writingGradingStatus(@Param('userId') userId: string, @Param('requestId') requestId: string) {
+    return this.writingService.writingGradingStatus(userId, requestId);
+  }
+
   @Get('speaking/grading/:requestId/user/:userId')
   speakingGradingStatus(@Param('userId') userId: string, @Param('requestId') requestId: string) {
     return this.speakingService.speakingGradingStatus(userId, requestId);
@@ -1123,6 +1134,11 @@ export class PracticeServiceController {
     return this.profileService.getDashboard(userId, period || '7d');
   }
 
+  @Get('dashboard/:userId/analysis-status')
+  getAnalysisStatus(@Param('userId') userId: string, @Query('period') period?: string) {
+    return this.profileService.getAnalysisStatus(userId,period || '7d');
+  }
+
   /**
    * Get daily stats for a skill
    */
@@ -1136,13 +1152,8 @@ export class PracticeServiceController {
     if (date) {
       return this.profileService.getDayDetail(userId, date);
     }
-    const daysNum = days ? parseInt(days, 10) : 30;
-    const dailyStats = await this.dailyService.getUserDailyStats(userId, daysNum);
-
-    if (skill) {
-      return dailyStats.filter((s: any) => s.skill === skill);
-    }
-    return dailyStats;
+    const daysNum = days ? Number(days) : 30;
+    return this.profileService.getCanonicalDailyStats(userId,daysNum,skill);
   }
 
   /**
@@ -1152,9 +1163,10 @@ export class PracticeServiceController {
   async getTopWeaknesses(
     @Param('userId') userId: string,
     @Query('limit') limit?: string,
+    @Query('period') period?: string,
   ) {
     const limitNum = limit ? parseInt(limit, 10) : 10;
-    return this.weaknessService.getTopWeaknesses(userId, limitNum);
+    return this.profileService.getCanonicalWeaknesses(userId, limitNum, period || '7d');
   }
 
   // ============================================================================
@@ -1211,7 +1223,7 @@ export class PracticeServiceController {
     @Param('skill') skill: string,
     @Query('period') period?: string,
   ) {
-    return this.analyticsService.analyzeWeaknesses(userId, skill as any, (period as any) || '30d');
+    return this.analyticsService.analyzeWeaknesses(userId, skill as any, (period as any) || '7d');
   }
 
   /**
@@ -1221,8 +1233,9 @@ export class PracticeServiceController {
   async getSkillCEFR(
     @Param('userId') userId: string,
     @Param('skill') skill: string,
+    @Query('period') period?: string,
   ) {
-    return this.analyticsService.estimateCEFR(userId, skill as any);
+    return this.analyticsService.estimateCEFR(userId, skill as any, (period as any) || '7d');
   }
 
   /**
@@ -1243,9 +1256,10 @@ export class PracticeServiceController {
   async getAllWeaknesses(
     @Param('userId') userId: string,
     @Query('limit') limit?: string,
+    @Query('period') period?: string,
   ) {
     const limitNum = limit ? parseInt(limit, 10) : 10;
-    return this.analyticsService.getAllWeaknesses(userId, limitNum);
+    return this.analyticsService.getAllWeaknesses(userId, limitNum, (period as any) || '7d');
   }
 
   /**
@@ -1256,7 +1270,7 @@ export class PracticeServiceController {
     @Param('userId') userId: string,
     @Query('period') period?: string,
   ) {
-    return this.analyticsService.getGrammarContextBreakdown(userId, (period as any) || '30d');
+    return this.analyticsService.getGrammarContextBreakdown(userId, (period as any) || '7d');
   }
 
   // ============================================================================

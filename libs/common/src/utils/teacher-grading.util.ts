@@ -1,3 +1,4 @@
+import { teacherFeedbackOptions } from './teacher-feedback.util';
 import { BadRequestException } from '@nestjs/common';
 import { speakingProfile } from './speaking-grading.util';
 import { writingProfile } from './writing-grading.util';
@@ -19,7 +20,7 @@ const guidance: Record<string, string> = {
   pronunciation: 'Nghe audio gốc: độ rõ âm, trọng âm và mức người nghe hiểu được; không suy ra lỗi phát âm từ transcript.',
   fluency: 'Nghe audio gốc: tốc độ phù hợp, nhịp nói, ngắt nghỉ và sự gián đoạn; không chấm từ transcript.',
 };
-export interface TeacherGradingInput { criteria_scores: Record<string, number | null>; raw_score?: number; task_assessment?: WritingTaskAssessment }
+export interface TeacherGradingInput { criteria_scores: Record<string, number | null>; raw_score?: number; task_assessment?: WritingTaskAssessment; feedback_tags?: string[]; reviewed_ai_feedback?: Record<string, string>; teacher_notes?: string }
 export function teacherRubric(skill: string, task: Record<string, any>) {
   if (!task || !String(task.task_prompt || task.prompt_text_en || task.prompt_text || '').trim())
     throw new BadRequestException('Thiếu đề gốc đã lưu để chấm theo rubric');
@@ -41,10 +42,11 @@ export function teacherRubric(skill: string, task: Record<string, any>) {
   const sum = Object.values(profile.weights).reduce((a, b) => a + b, 0);
   return {
     ...(skill === 'WRITING' && usesWritingTaskPolicy(task) ? {
-      task_policy: { version: 'writing-task-gate-v1', requirements: writingRequirements(task), partial_caps_enabled: false },
+      task_policy: { version: 'writing-task-gate-v1', requirements: writingRequirements(task), partial_caps_enabled: task.course_grading_policy === 'course-evidence-v1' },
     } : {}),
     ...(skill === 'SPEAKING' && usesSpeakingTaskPolicy(task) ? { task_policy: { version: task.task_policy_version, requirements: speakingRequirements(task), partial_caps_enabled: true } } : {}),
     version: `teacher-rubric-v1:${profile.version}`, standard, exercise_type: task.exercise_type,
+    quick_feedback: teacherFeedbackOptions(profile.applicable),
     max_score: profile.max_score, aggregation: standard === 'TOEIC' ? 'HOLISTIC' : 'WEIGHTED',
     description: standard === 'TOEIC'
       ? 'Chọn điểm tác vụ theo mô tả mức điểm; điểm tiêu chí 0–100 là chẩn đoán riêng, không dùng để tính điểm tác vụ hay điểm thi TOEIC chính thức.'
@@ -74,6 +76,15 @@ export function availableTeacherRubric(skill: string, task?: Record<string, any>
 }
 export function gradeByTeacher(skill: string, task: Record<string, any>, input: TeacherGradingInput, speakingEvidence: 'AI_TRANSCRIPT' | 'TEACHER_AUDIO_REVIEW' = 'TEACHER_AUDIO_REVIEW') {
   const rubric = teacherRubric(skill, task);
+  const feedbackTags = input?.feedback_tags === undefined ? [] : input.feedback_tags;
+  if (!Array.isArray(feedbackTags) || feedbackTags.length > rubric.quick_feedback.length ||
+    new Set(feedbackTags).size !== feedbackTags.length ||
+    feedbackTags.some(code => !rubric.quick_feedback.some(option => option.code === code)))
+    throw new BadRequestException('Nhận định chọn nhanh không thuộc tiêu chí áp dụng của bài');
+  if (input?.teacher_notes !== undefined && (typeof input.teacher_notes !== 'string' || input.teacher_notes.length > 5000)) throw new BadRequestException('Ghi chú giáo viên không hợp lệ');
+  const reviewedAi = input?.reviewed_ai_feedback === undefined ? {} : input.reviewed_ai_feedback;
+  if (!reviewedAi || typeof reviewedAi !== 'object' || Array.isArray(reviewedAi) || Object.entries(reviewedAi).some(([key, comment]) => !rubric.criteria.some(c => c.key === key && c.applicable) || typeof comment !== 'string' || !comment.trim() || comment.length > 3000))
+    throw new BadRequestException('Nhận xét kiểm duyệt AI không thuộc tiêu chí áp dụng hoặc không hợp lệ');
   if (!input || !input.criteria_scores || typeof input.criteria_scores !== 'object' || Array.isArray(input.criteria_scores))
     throw new BadRequestException('Cần phiếu điểm từng tiêu chí của giáo viên');
   const scores: Record<string, number | null> = {};
@@ -94,8 +105,8 @@ export function gradeByTeacher(skill: string, task: Record<string, any>, input: 
     ? validateWritingTaskAssessment(input.task_assessment, task, scores.task_achievement)
     : skill === 'SPEAKING' && usesSpeakingTaskPolicy(task) ? validateSpeakingTaskAssessment(input.task_assessment, task, scores.task_achievement, speakingEvidence) : undefined;
   if (skill === 'SPEAKING' && usesSpeakingTaskPolicy(task) && rubric.standard === 'PRACTICAL') raw = speakingWeightedScore(scores, task);
-  const policy = assessment ? skill === 'WRITING' ? applyWritingScorePolicy(rubric.standard, task.exercise_type, raw, assessment) : applySpeakingScorePolicy(raw, rubric.standard, task, assessment, scores.task_achievement) : undefined;
+  const policy = assessment ? skill === 'WRITING' ? applyWritingScorePolicy(rubric.standard, task.exercise_type, raw, assessment, task.course_grading_policy === 'course-evidence-v1') : applySpeakingScorePolicy(raw, rubric.standard, task, assessment, scores.task_achievement) : undefined;
   if (policy) raw = policy.final_score;
-  return { ...(assessment ? { task_assessment: assessment, score_policy: policy } : {}), raw_score: raw, max_score: rubric.max_score, overall_score: rubric.standard === 'TOEIC' ? Math.round(raw / rubric.max_score * 100) : raw,
+  return { ...(input.teacher_notes !== undefined ? { teacher_notes: input.teacher_notes } : {}), reviewed_ai_feedback: reviewedAi, feedback_tags: feedbackTags, ...(assessment ? { task_assessment: assessment, score_policy: policy } : {}), raw_score: raw, max_score: rubric.max_score, overall_score: rubric.standard === 'TOEIC' ? Math.round(raw / rubric.max_score * 100) : raw,
     criteria_scores: scores, rubric_snapshot: rubric };
 }

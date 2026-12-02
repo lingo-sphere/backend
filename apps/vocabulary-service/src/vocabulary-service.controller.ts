@@ -294,35 +294,31 @@ export class VocabularyServiceController {
       }
       effectiveLevel = (effectiveLevel || 'B1').toUpperCase();
 
-      const mediaService = await this.discoveryClient.resolveService(
+      const result = await this.discoveryClient.callService<{
+        success: boolean;
+        audio_url_us?: string;
+        audio_url_uk?: string;
+        audio_url_au?: string;
+        error?: string;
+      }>(
         'media-service',
+        '/media/vocabulary/audio/generate',
+        {
+          method: 'POST',
+          timeout: 60000,
+          body: {
+            word,
+            accent: (accent || 'us').toLowerCase(),
+            cefr_level: effectiveLevel,
+          },
+        },
       );
-      if (!mediaService) {
+      if (!result) {
         return {
           success: false,
-          message: 'Dịch vụ media-service hiện không khả dụng',
+          message: 'Không tạo được âm thanh. Vui lòng thử lại sau.',
         };
       }
-      const mediaUrl = `http://${mediaService.host}:${mediaService.port}/media/vocabulary/audio/generate`;
-
-      const response = await fetch(mediaUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          word,
-          accent: (accent || 'us').toLowerCase(),
-          cefr_level: effectiveLevel,
-        }),
-      });
-
-      if (!response.ok) {
-        return {
-          success: false,
-          message: `Media service failed: ${response.statusText}`,
-        };
-      }
-
-      const result: any = await response.json();
 
       if (lexical_item_id && result.success) {
         const updateData: any = {};

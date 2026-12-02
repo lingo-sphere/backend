@@ -9,6 +9,9 @@ export class WritingGradingRequest {
   @Prop({ type: Object, required: true }) input: Record<string, any>;
   @Prop({ type: Object, required: true }) context: Record<string, any>;
   @Prop({ default: 'PENDING' }) status: string;
+  @Prop({ default: false }) notification_pending?: boolean;
+  @Prop({ default: 0 }) review_revision?: number;
+  @Prop({ type: Object }) support_review?: Record<string, any>;
   @Prop() started_at?: Date;
   @Prop() processing_token?: string;
   @Prop() submission_id?: string;
@@ -20,7 +23,12 @@ export type WritingGradingRequestModel = Model<
 export const WritingGradingRequestSchema = SchemaFactory.createForClass(
   WritingGradingRequest,
 );
+WritingGradingRequestSchema.index({ notification_pending: 1, status: 1 });
 WritingGradingRequestSchema.index(
   { user_id: 1, request_id: 1 },
   { unique: true },
 );
+
+WritingGradingRequestSchema.index({ status: 1, 'input.async_grading': 1, started_at: 1, createdAt: 1 });
+
+WritingGradingRequestSchema.index({ user_id: 1, createdAt: -1 });

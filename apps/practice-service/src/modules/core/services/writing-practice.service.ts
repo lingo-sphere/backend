@@ -10,7 +10,7 @@ import { WritingTask, validatedWritingResult, validateWritingTask } from '@libs/
 
 import { WritingAdminService } from './writing-admin.service';
 import { SaveWritingAdminDto } from '../dto/writing-admin.dto';
-import { Injectable, Logger, NotFoundException, ServiceUnavailableException, BadRequestException, ConflictException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ServiceUnavailableException, BadRequestException, ConflictException, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService, RedisService, ValidateObjectId } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -20,7 +20,40 @@ import { CreateWritingExerciseDto, SubmitWritingSubmissionDto } from '../dto/wri
 import { UserPracticeProfileService } from './user-practice-profile.service';
 
 @Injectable()
-export class WritingPracticeService {
+export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
+  private gradingTimer?: ReturnType<typeof setInterval>;
+  private gradingWorkers = 0;
+  private stopping = false;
+  private readonly activeJobIds = new Set<string>();
+  private readonly maxGradingWorkers = 6;
+  onModuleInit() { this.gradingTimer = setInterval(() => void this.processQueuedWriting(), 2000); this.gradingTimer.unref(); }
+  onModuleDestroy() { this.stopping = true; if (this.gradingTimer) clearInterval(this.gradingTimer); }
+  async processQueuedWriting() {
+    while (!this.stopping && this.gradingWorkers < this.maxGradingWorkers) {
+      let job: any = null;
+      try {
+        job = await this.gradingRequests.findOne({
+          _id: { $nin: Array.from(this.activeJobIds) },
+          'input.async_grading': true,
+          $or: [{ status: 'PENDING' }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 180000) } }],
+        }).sort({ createdAt: 1 }).lean();
+      } catch {
+        return;
+      }
+      if (this.stopping || !job) return;
+      const jobId = String(job._id);
+      this.activeJobIds.add(jobId);
+      this.gradingWorkers++;
+      void this.submitWritingSubmission(job.user_id, { ...job.input, async_grading: false } as SubmitWritingSubmissionDto)
+        .catch(() => { this.logger.warn('Writing job did not complete; saved text retained for retry'); })
+        .finally(() => {
+          this.activeJobIds.delete(jobId);
+          this.gradingWorkers--;
+          void this.processQueuedWriting();
+        });
+    }
+  }
+
   private readonly logger = new Logger(WritingPracticeService.name);
 
   constructor(
@@ -85,6 +118,17 @@ export class WritingPracticeService {
     return { exercise, parent, task };
   }
 
+  async writingGradingStatus(userId: string, requestId: string) {
+    const request = await this.gradingRequests.findOne({ user_id: userId, request_id: requestId }).select('status request_id error').lean();
+    if (!request) throw new NotFoundException('Không tìm thấy bài nộp của bạn');
+    if (request.status === 'COMPLETED') {
+      const result = await this.submissionModel.findOne({ user_id: userId, request_id: requestId }).lean();
+      if (result) return result;
+    }
+    return { status: request.status === 'COMPLETED' ? 'PROCESSING' : request.status, request_id: requestId,
+      error: request.status === 'FAILED' ? request.error : undefined };
+  }
+
   async submitWritingSubmission(userId: string, dto: SubmitWritingSubmissionDto) {
     const requestId = dto.request_id || randomUUID();
     const filter = { user_id: userId, request_id: requestId };
@@ -96,7 +140,7 @@ export class WritingPracticeService {
     if (previous) {
       if (String(previous.exercise_id) !== dto.exercise_id || previous.content !== dto.user_content) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
       if (previous.get('grading_origin') !== 'TEACHER') await this.writingSrs.recordSafely(String(previous._id), userId);
-      await this.gradingRequests.updateOne(filter, { $set: { status: 'COMPLETED', submission_id: String(previous._id) }, $unset: { error: 1 } });
+      await this.gradingRequests.updateOne({ ...filter, status: { $ne: 'COMPLETED' } }, { $set: { status: 'COMPLETED', notification_pending: true, submission_id: String(previous._id) }, $unset: { error: 1 } });
       return previous;
     }
     if (!request) {
@@ -109,9 +153,13 @@ export class WritingPracticeService {
     }
     if (request.input.user_content !== dto.user_content || request.input.parent_submission_id !== dto.parent_submission_id || request.input.review_session_id !== dto.review_session_id)
       throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
+    if (dto.async_grading) {
+      void this.processQueuedWriting();
+      return { status: request.status, request_id: requestId, error: request.error };
+    }
     const token = randomUUID();
     const locked = await this.gradingRequests.findOneAndUpdate({ ...filter, $or: [
-      { status: { $in: ['PENDING', 'FAILED'] } }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 180000) } },
+      { status: { $in: ['PENDING', 'FAILED'] }, 'support_review.status': { $nin: ['REQUESTED', 'CLAIMED'] } }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 180000) } },
     ] }, { $set: { status: 'PROCESSING', started_at: new Date(), processing_token: token } }, { new: true });
     if (!locked) {
       for (let wait = 0; wait < 40; wait++) {
@@ -126,14 +174,16 @@ export class WritingPracticeService {
     const assertLease = async () => {
       if (!await this.gradingRequests.exists({ ...filter, processing_token: token, status: 'PROCESSING' })) throw new ConflictException('Lượt chấm đã được thay thế');
     };
+    const heartbeat = setInterval(() => { void this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { started_at: new Date() } }).catch(() => {}); }, 30000);
+    heartbeat.unref();
     try {
       const result = await this.gradeWritingSubmission(userId, locked.input as SubmitWritingSubmissionDto, locked.context, assertLease);
-      await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', submission_id: String(result._id) }, $unset: { error: 1 } });
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', notification_pending: true, submission_id: String(result._id) }, $unset: { error: 1 } });
       return result;
     } catch (error) {
-      await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { status: 'FAILED', error: error instanceof ServiceUnavailableException ? error.message : 'Chưa chấm được bài viết. Nội dung đã lưu để thử lại; chưa ghi nhận điểm.' } });
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { status: 'FAILED', notification_pending: true, error: error instanceof ServiceUnavailableException ? error.message : 'Chưa chấm được bài viết. Nội dung đã lưu để thử lại; chưa ghi nhận điểm.' } });
       throw error;
-    }
+    } finally { clearInterval(heartbeat); }
   }
 
   private async gradeWritingSubmission(userId: string, dto: SubmitWritingSubmissionDto, frozen: any, assertLease: () => Promise<void>) {
@@ -146,7 +196,7 @@ export class WritingPracticeService {
     const task: WritingTask = { ...frozen.task, grading_version: frozen.task.grading_version || 'writing-v2' };
     validateWritingTask(task);
     const evaluationResult = await this.discoveryClientService.callService<{ _id: string; status: string; model_id: string; output_data: unknown; provider_metrics?: { failure_code?: string } }>(
-      'ai-service', `/ai/evaluations/evaluate/${userId}`, { method: 'POST', timeout: 65000,
+      'ai-service', `/ai/evaluations/evaluate/${userId}`, { method: 'POST', timeout: 155000, deadlineAt: Date.now() + 150000,
         body: { exercise_id: String(exercise_id), exercise_title: exercise.title, source_service: 'PRACTICE', source_type: 'WRITING_SUBMISSION', source_id: dto.request_id || exercise_id, evaluation_type: 'WRITING', input_data: task } }).catch(() => null);
     if (!evaluationResult || evaluationResult.status !== 'COMPLETED') throw new ServiceUnavailableException(evaluationResult?.provider_metrics?.failure_code === 'TASK_ASSESSMENT_UNRESOLVED' ? WRITING_TASK_REVIEW_MESSAGE : 'Chưa chấm được bài viết. Nội dung đã được lưu để thử lại; bài chưa được tính điểm.');
     let evalOutput: ReturnType<typeof validatedWritingResult>;

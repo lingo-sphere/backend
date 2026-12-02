@@ -1,3 +1,4 @@
+import { aiRequestBudget } from './request-budget.middleware';
 /**
  * @file main.ts
  * @description Điểm khởi động dịch vụ ai-service
@@ -18,6 +19,7 @@ async function bootstrap() {
   validateEnv(AI_SERVICE_ENV);
 
   const app = await NestFactory.create(AiServiceModule);
+  app.use(aiRequestBudget);
   app.use(json({ limit: '50mb' }));
   app.use(urlencoded({ limit: '50mb', extended: true }));
   app.useGlobalPipes(

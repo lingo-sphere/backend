@@ -162,8 +162,15 @@ export class ProgressServiceService {
     return this.skillSubmissionService.submitWritingSubmission(userId, courseId, dto);
   }
 
+  gradingQueue(courseId: string, actor: any) { return this.skillSubmissionService.gradingQueue(courseId, actor); }
+  claimSubmission(id: string, actor: any, release = false, expectedRevision?: number) { return this.skillSubmissionService.claimSubmission(id, actor, release, expectedRevision); }
+
   async getCourseSubmissions(courseId: string, moduleId?: string, userId?: string) {
     return this.skillSubmissionService.getCourseSubmissions(courseId, moduleId, userId);
+  }
+
+  async getSkillSubmission(userId: string, courseId: string, sessionId: string, skill: string) {
+    return this.skillSubmissionService.getSkillSubmission(userId, courseId, sessionId, skill);
   }
 
   async teacherReviewSubmission(
@@ -171,8 +178,9 @@ export class ProgressServiceService {
     teacherId: string,
     teacherName: string,
     dto: TeacherReviewSubmissionDto,
+    actorRole?: string,
   ) {
-    return this.skillSubmissionService.teacherReviewSubmission(submissionId, teacherId, teacherName, dto);
+    return this.skillSubmissionService.teacherReviewSubmission(submissionId, teacherId, teacherName, dto, actorRole);
   }
 
   async manualUnlockChapter(userId: string, courseId: string) {

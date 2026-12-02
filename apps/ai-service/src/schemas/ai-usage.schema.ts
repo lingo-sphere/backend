@@ -80,3 +80,4 @@ export class AiUsageLog {
 export const AiUsageLogSchema = SchemaFactory.createForClass(AiUsageLog);
 AiUsageLogSchema.plugin(softDeletePlugin);
 AiUsageLogSchema.index({ user_id: 1, service_type: 1, created_at: -1 });
+AiUsageLogSchema.index({ user_id: 1, service_type: 1, status: 1, model_id: 1, created_at: 1 });

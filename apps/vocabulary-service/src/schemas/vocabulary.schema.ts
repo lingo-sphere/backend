@@ -83,6 +83,15 @@ export class Vocabulary {
   @Prop({ required: true, lowercase: true })
   wl: string;  // word_lowercase
 
+  @Prop({ type: [String], default: [] })
+  search_aliases: string[];
+
+  @Prop({ type: [String], default: [] })
+  usage_patterns: string[];
+
+  @Prop()
+  base_word: string;
+
   @Prop({ index: true })
   s: string;  // slug
 
@@ -145,3 +154,4 @@ VocabularySchema.index({ wl: 'text', 'm.d': 'text' }, {
 // Compound indexes
 VocabularySchema.index({ l: 1, 'm.p': 1 }, { name: 'idx_cefr_pos' });
 VocabularySchema.index({ wl: 1 }, { name: 'idx_word' });
+VocabularySchema.index({ search_aliases: 1 }, { name: 'idx_search_aliases' });

@@ -1,6 +1,7 @@
 // Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ AI gia sư và đánh giá học tập.
 
 import { AiAuditService } from './services/ai-audit.service';
+import { PracticeAnalysisQuotaService } from './services/practice-analysis-quota.service';
 import { AzureSpeechUsageService } from './services/azure-speech-usage.service';
 import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { AiServiceService } from '@apps/ai-service/src/ai-service.service';
@@ -36,6 +37,7 @@ export class AiServiceController {
     private readonly vocabularyGenerationService: VocabularyGenerationService,
     private readonly auditService: AiAuditService,
     private readonly azureUsage: AzureSpeechUsageService,
+    private readonly practiceAnalysisQuota: PracticeAnalysisQuotaService,
   ) {}
 
   @Get()
@@ -108,7 +110,14 @@ export class AiServiceController {
 
   @Post('evaluations/diagnose-weaknesses/:userId')
   async diagnoseWeaknesses(@Param('userId') userId: string, @Body() dto: DiagnoseWeaknessesDto) {
-    return this.evaluationService.diagnoseUserWeaknesses(dto, userId);
+    return this.practiceAnalysisQuota.analyze(userId, dto.request_id,
+      { weaknesses: dto.weaknesses, blind_spots_count: dto.blind_spots_count },
+      () => this.evaluationService.diagnoseUserWeaknesses(dto, userId));
+  }
+
+  @Get('practice-analysis/quota/:userId')
+  practiceAnalysisStatus(@Param('userId') userId: string) {
+    return this.practiceAnalysisQuota.status(userId);
   }
 
   @Get('writing/daily-prompt')

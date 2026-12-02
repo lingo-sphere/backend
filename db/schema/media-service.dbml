@@ -1,431 +1,272 @@
-// LINGOSPHERE - MEDIA SERVICE
-// ARCHITECTURE: Media Service chỉ quản lý FILE, không phụ thuộc cấu trúc nghiệp vụ
-// Các service khác chỉ lưu media_id để tham chiếu
+// Đồng bộ schema ngày 28/11/2026. Giữ các trường/collection đã chủ động lược theo hai file scope overrides.
+// Đây là phạm vi trình bày nghiệp vụ, không phải bản liệt kê mọi trường dự phòng.
+// Lingo-sphere — media-service
+// Generated from registered Mongoose schemas and explicitly identified native-driver collections.
+// Table = MongoDB collection. _id is the real BSON key; no synthetic id field.
+// Embedded objects/arrays stay json fields; their shape is documented in field notes.
+// Ref = logical reference only, never a database-enforced foreign key.
+// All links stay within this service. External IDs are retained without cross-DB Ref.
+// Index notes preserve MongoDB keys/options (TTL, partial, sparse, text, direction).
+// Number is represented by double; no integer constraint is invented.
 
-// ============================================================
-// CORE MEDIA TABLES
-// ============================================================
+Project media_service_db {
+  database_type: 'MongoDB'
+  Note: 'Database riêng của media-service. Các đường liên kết chỉ mô tả tham chiếu logic. Danh mục phản ánh schema và collection truy cập trực tiếp trong mã nguồn, không phải số collection đã được tạo trên máy chủ.'
+}
 
+// Source: apps/media-service/src/schemas/audio-generation.schema.ts :: AudioGenerationSchema
+Table audio_generations {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  text varchar [not null]
+  language_code varchar [not null, default: 'en-US']
+  voice_id varchar
+  media_file_id ObjectId [note: 'BSON ObjectId; Mongoose ref: MediaFile']
+  status varchar [not null, default: 'PENDING', note: 'Enum: ["FAILED","COMPLETED","PROCESSING","PENDING"]']
+  error_message varchar
+  retry_count double [default: 0]
+  requested_by varchar
+  source_service varchar
+  source_context varchar
+  completed_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    requested_by [note: 'MongoDB keys: {"requested_by":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: AudioGeneration. Schema: AudioGenerationSchema. Source: apps/media-service/src/schemas/audio-generation.schema.ts. Options: {"collection":"audio_generations","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/media-service/src/schemas/audio-pronunciation.schema.ts :: AudioPronunciationSchema
+Table audio_pronunciations {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  source_type varchar [not null, note: 'Enum: ["TOEIC_PASSAGE","LISTENING","SENTENCE","GRAMMAR_EXAMPLE","IPA_SYMBOL","LEXICAL_ITEM"]']
+  source_id varchar [not null]
+  text varchar [not null]
+  ipa_notation varchar
+  language_code varchar [not null, default: 'en-US']
+  voice_id varchar
+  voice_type varchar [default: 'US']
+  speed double [default: 1]
+  pitch double [default: 1]
+  media_file_id ObjectId [note: 'BSON ObjectId; Mongoose ref: MediaFile']
+  duration_ms double [default: 0]
+  file_size_bytes double [default: 0]
+  usage_count double [default: 0]
+  generated_by varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    source_type [note: 'MongoDB keys: {"source_type":1}; options: {"background":true}']
+    source_id [note: 'MongoDB keys: {"source_id":1}; options: {"background":true}']
+    (source_type, source_id, voice_type) [unique, note: 'MongoDB keys: {"source_type":1,"source_id":1,"voice_type":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: AudioPronunciation. Schema: AudioPronunciationSchema. Source: apps/media-service/src/schemas/audio-pronunciation.schema.ts. Options: {"collection":"audio_pronunciations","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/media-service/src/schemas/media-collection-file.schema.ts :: MediaCollectionFileSchema
+Table media_collection_files {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  collection_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: MediaCollection']
+  media_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: MediaFile']
+  order_index double [default: 0]
+  added_by varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  added_at timestamp [note: 'immutable: true']
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    collection_id [note: 'MongoDB keys: {"collection_id":1}; options: {"background":true}']
+    media_id [note: 'MongoDB keys: {"media_id":1}; options: {"background":true}']
+    (collection_id, media_id) [unique, note: 'MongoDB keys: {"collection_id":1,"media_id":1}; options: {"unique":true,"background":true}']
+  }
+
+  Note: 'Model: MediaCollectionFile. Schema: MediaCollectionFileSchema. Source: apps/media-service/src/schemas/media-collection-file.schema.ts. Options: {"collection":"media_collection_files","timestamps":{"createdAt":"added_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/media-service/src/schemas/media-collection.schema.ts :: MediaCollectionSchema
+Table media_collections {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  name varchar [not null]
+  slug varchar
+  description varchar
+  collection_type varchar [not null]
+  reference_id varchar
+  cover_media_id varchar
+  total_files double [default: 0]
+  is_public boolean [default: true]
+  is_active boolean [default: true]
+  tags json [note: 'MongoDB Array<String>; Default MongoDB: []']
+  metadata json [note: 'Mongoose Mixed/Object: schema không ràng buộc cố định các khóa bên trong; Default Mongoose: function() { return {}; }']
+  created_by varchar
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
+  updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
+
+  Indexes {
+    slug [note: 'MongoDB keys: {"slug":1}; options: {"background":true}']
+    collection_type [note: 'MongoDB keys: {"collection_type":1}; options: {"background":true}']
+    reference_id [note: 'MongoDB keys: {"reference_id":1}; options: {"background":true}']
+  }
+
+  Note: 'Model: MediaCollection. Schema: MediaCollectionSchema. Source: apps/media-service/src/schemas/media-collection.schema.ts. Options: {"collection":"media_collections","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
+}
+
+// Source: apps/media-service/src/schemas/media-file.schema.ts :: MediaFileSchema
 Table media_files {
-  id varchar [pk]
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  tts_text_hash varchar
+  tts_voice varchar
   filename varchar [not null]
   storage_key varchar [not null]
   file_path varchar [not null]
   mime_type varchar [not null]
-  file_size_bytes bigint [not null]
-  width int
-  height int
-  duration_seconds float
-  thumbnail_storage_key varchar
-  thumbnail_file_path varchar
-  media_owner_type varchar [not null, note: 'SYSTEM, USER, ADMIN']
-  content_type varchar [note: 'AUDIO, IMAGE, VIDEO, DOCUMENT']
-  user_id varchar [note: 'User upload file này - reference tới User Service']
-  user_content_type varchar [note: 'LOOPBACK, SPEAKING, LISTENING, VOCABULARY, TOEIC']
-  content_id varchar [note: 'ID của content trong service tương ứng']
-  meaning_index int [note: 'Nếu là audio của một meaning cụ thể']
+  file_size_bytes double [not null]
+  width double
+  height double
+  duration_seconds double
+  media_owner_type varchar [not null, default: 'USER']
+  content_type varchar [note: 'Enum: ["DOCUMENT","VIDEO","IMAGE","AUDIO"]']
+  user_id varchar
+  user_content_type varchar
+  content_id varchar
+  meaning_index double
   alt_text_en varchar
   alt_text_vi varchar
-  is_high_quality boolean [default: false]
   is_verified boolean [default: false]
   is_active boolean [default: true]
-  usage_count int [default: 0]
+  status varchar [default: 'TEMP', note: 'Enum: ["CONFIRMED","TEMP"]']
+  usage_count double [default: 0]
   source varchar
-  license varchar
-  uploaded_by varchar [note: 'User hoặc Admin upload']
-  original_uploaded_at timestamp
-  retention_days int
+  original_uploaded_at timestamp [default: `now()`, note: 'Default Mongoose: () => new Date()']
   expires_at timestamp
   is_marked_for_deletion boolean [default: false]
-  created_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
   updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    user_id
-    content_type
-    mime_type
-    (user_content_type, content_id)
+    storage_key [unique, note: 'MongoDB keys: {"storage_key":1}; options: {"unique":true,"background":true}']
+    mime_type [note: 'MongoDB keys: {"mime_type":1}; options: {"background":true}']
+    media_owner_type [note: 'MongoDB keys: {"media_owner_type":1}; options: {"background":true}']
+    content_type [note: 'MongoDB keys: {"content_type":1}; options: {"background":true}']
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    user_content_type [note: 'MongoDB keys: {"user_content_type":1}; options: {"background":true}']
+    content_id [note: 'MongoDB keys: {"content_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_content_type, content_id) [note: 'MongoDB keys: {"user_content_type":1,"content_id":1}; options: {"background":true}']
+    (content_type, is_active) [note: 'MongoDB keys: {"content_type":1,"is_active":1}; options: {"background":true}']
   }
+
+  Note: 'Model: MediaFile. Schema: MediaFileSchema. Source: apps/media-service/src/schemas/media-file.schema.ts. Options: {"collection":"media_files","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table media_collections {
-  id varchar [pk]
-  name varchar [not null]
-  slug varchar
-  description text
-  collection_type varchar [not null, note: 'COURSE, VOCABULARY, TOEIC, PODCAST, etc.']
-  reference_id varchar [note: 'ID của entity sở hữu collection']
-  cover_media_id varchar
-  total_files int [default: 0]
-  total_size_bytes bigint [default: 0]
-  is_public boolean [default: true]
-  is_active boolean [default: true]
-  tags array
-  metadata json
-  created_at timestamp
-  updated_at timestamp
-  created_by varchar
-}
-
-Table media_collection_files {
-  id varchar [pk]
-  collection_id varchar [not null]
-  media_id varchar [not null]
-  order_index int [default: 0]
-  added_at timestamp
-  added_by varchar
-}
-
-// ============================================================
-// AUDIO GENERATION (TTS)
-// ============================================================
-
-Table audio_generations {
-  id varchar [pk]
-  text varchar [not null]
-  language_code varchar [not null]
-  voice_id varchar
-  media_file_id varchar [note: 'File audio đã tạo']
-  status varchar [not null, note: 'PENDING, PROCESSING, COMPLETED, FAILED']
-  tts_provider varchar
-  tts_cost float
-  error_message text
-  retry_count int [default: 0]
-  requested_by varchar
-  source_service varchar [note: 'Vocabulary, Practice, Exam, AI']
-  source_context varchar
-  created_at timestamp
-  completed_at timestamp
-
-  Indexes {
-    status
-    requested_by
-  }
-}
-
-// ============================================================
-// AUDIO PRONUNCIATIONS (ISSUE 12)
-// Tập trung quản lý audio pronunciations cho tất cả nội dung
-// ============================================================
-
-Table audio_pronunciations {
-  id varchar [pk]
-  source_type varchar [not null, note: 'LEXICAL_ITEM, IPA_SYMBOL, GRAMMAR_EXAMPLE, SENTENCE, LISTENING']
-  source_id varchar [note: 'ID của entity nguồn']
-  text varchar [not null]
-  ipa_notation varchar
-  language_code varchar [not null]
-  voice_id varchar
-  voice_type varchar [note: 'US, UK, FEMALE, MALE']
-  speed float [default: 1.0]
-  pitch float [default: 1.0]
-  media_file_id varchar
-  duration_ms int
-  file_size_bytes bigint
-  usage_count int [default: 0]
-  last_used_at timestamp
-  is_generated boolean [default: false]
-  generated_by varchar
-  generation_cost float
-  created_at timestamp
-  updated_at timestamp
-
-  Indexes {
-    (source_type, source_id) [unique]
-    source_id
-  }
-}
-
-// ============================================================
-// UPLOAD & USAGE LOGGING
-// ============================================================
-
-Table upload_logs {
-  id varchar [pk]
-  user_id varchar
-  filename varchar [not null]
-  file_size_bytes bigint
-  mime_type varchar
-  storage_key varchar
-  upload_method varchar
-  source_context varchar
-  media_owner_type varchar
-  status varchar [not null, note: 'SUCCESS, FAILED, REJECTED']
-  rejection_reason varchar
-  upload_duration_ms int
-  ip_address varchar
-  user_agent varchar
-  device_type varchar
-  batch_id varchar
-  created_at timestamp
-
-  Indexes {
-    user_id
-    status
-    created_at
-  }
-}
-
+// Source: apps/media-service/src/schemas/media-usage-log.schema.ts :: MediaUsageLogSchema
 Table media_usage_logs {
-  id varchar [pk]
-  media_id varchar [not null]
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  media_id ObjectId [not null, note: 'BSON ObjectId; Mongoose ref: MediaFile']
   user_id varchar
-  request_type varchar [not null, note: 'STREAM, DOWNLOAD, EMBED']
-  source_service varchar [note: 'Vocabulary, Practice, Exam, Course, AI']
+  request_type varchar [not null, default: 'STREAM', note: 'Enum: ["EMBED","DOWNLOAD","STREAM"]']
+  source_service varchar
   source_context varchar
   content_id varchar
-  status_code int
-  response_time_ms int
   cache_hit boolean [default: false]
-  country_code varchar
   city varchar
-  device_type varchar
-  os varchar
   browser varchar
-  created_at timestamp
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    media_id
-    user_id
-    created_at
+    media_id [note: 'MongoDB keys: {"media_id":1}; options: {"background":true}']
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    (media_id, created_at) [note: 'MongoDB keys: {"media_id":1,"created_at":-1}; options: {"background":true}']
   }
+
+  Note: 'Model: MediaUsageLog. Schema: MediaUsageLogSchema. Source: apps/media-service/src/schemas/media-usage-log.schema.ts. Options: {"collection":"media_usage_logs","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// ============================================================
-// STORAGE MANAGEMENT
-// ============================================================
-
-Table storage_statistics {
-  id varchar [pk]
-  date date [not null]
-  period_type varchar [not null, note: 'DAILY, MONTHLY']
-  total_files int [default: 0]
-  total_size_bytes bigint [default: 0]
-  by_owner_type json
-  by_content_type json
-  by_user_content_type json
-  by_mime_type json
-  by_path_prefix json
-  new_files int [default: 0]
-  new_size_bytes bigint [default: 0]
-  deleted_files int [default: 0]
-  deleted_size_bytes bigint [default: 0]
-  total_requests int [default: 0]
-  total_bandwidth_bytes bigint [default: 0]
-  created_at timestamp
-}
-
-Table cdn_cache_status {
-  id varchar [pk]
-  media_id varchar [not null]
-  storage_key varchar [not null]
-  is_cached boolean [default: false]
-  cache_location varchar
-  cache_tier varchar
-  cached_at timestamp
-  cache_expires_at timestamp
-  last_cache_refresh_at timestamp
-  cache_hit_count int [default: 0]
-  last_accessed_at timestamp
-  is_preloaded boolean [default: false]
-  preload_priority int
-  preload_scheduled_at timestamp
-  preload_completed_at timestamp
-  cache_error varchar
-  updated_at timestamp
-
-  Indexes {
-    media_id [unique]
-    is_cached
-  }
-}
-
-Table media_audits {
-  id varchar [pk]
-  media_id varchar [not null]
-  audit_type varchar [not null, note: 'QUALITY, COPYRIGHT, SAFETY']
-  status varchar [not null, note: 'PENDING, PASSED, FAILED']
-  quality_score float
-  quality_issues array
-  copyright_verified boolean [default: false]
-  copyright_source varchar
-  copyright_confidence float
-  content_safe boolean
-  content_labels array
-  reviewed_by varchar
-  reviewed_at timestamp
-  review_notes text
-  next_review_at timestamp
-  review_frequency varchar
-  created_at timestamp
-
-  Indexes {
-    media_id
-    status
-  }
-}
-
+// Source: apps/media-service/src/schemas/storage-quota.schema.ts :: StorageQuotaSchema
 Table storage_quotas {
-  id varchar [pk]
-  owner_type varchar [not null, note: 'USER, SYSTEM']
-  owner_id varchar [not null, note: 'user_profiles.user_id khi owner_type=USER']
-  subscription_id varchar [note: 'Tham chiếu tới User Service: user_subscriptions.id']
-  subscription_plan_id varchar [note: 'Tham chiếu tới User Service: subscription_plans.id']
-  plan_max_storage_bytes bigint
-  plan_max_files int
-  override_max_storage_bytes bigint
-  override_expires_at timestamp
-  override_reason varchar
-  override_by varchar
-  current_storage_bytes bigint [default: 0]
-  current_files int [default: 0]
-  usage_by_type json
-  warning_threshold_percent int [default: 80]
-  last_warning_sent_at timestamp
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  owner_type varchar [not null, default: 'USER']
+  owner_id varchar [not null]
+  plan_max_storage_bytes double [default: 104857600]
+  plan_max_files double [default: 50]
+  override_max_storage_bytes double
+  current_storage_bytes double [default: 0]
+  current_files double [default: 0]
   is_active boolean [default: true]
   last_synced_at timestamp
-  created_at timestamp
+  isDeleted boolean [not null, default: false]
+  deletedAt timestamp [default: null]
+  created_at timestamp [note: 'immutable: true']
   updated_at timestamp
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    (owner_type, owner_id) [unique]
+    owner_type [note: 'MongoDB keys: {"owner_type":1}; options: {"background":true}']
+    owner_id [note: 'MongoDB keys: {"owner_id":1}; options: {"background":true}']
+    (owner_type, owner_id) [unique, note: 'MongoDB keys: {"owner_type":1,"owner_id":1}; options: {"unique":true,"background":true}']
   }
+
+  Note: 'Model: StorageQuota. Schema: StorageQuotaSchema. Source: apps/media-service/src/schemas/storage-quota.schema.ts. Options: {"collection":"storage_quotas","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table storage_alerts {
-  id varchar [pk]
-  alert_type varchar [not null, note: 'QUOTA_WARNING, QUOTA_EXCEEDED, STORAGE_ERROR']
-  severity varchar [not null, note: 'LOW, MEDIUM, HIGH, CRITICAL']
-  owner_type varchar
-  owner_id varchar
-  threshold_percent float
-  current_percent float
-  message text
-  status varchar [not null, note: 'ACTIVE, ACKNOWLEDGED, RESOLVED']
-  acknowledged_by varchar
-  acknowledged_at timestamp
-  resolved_by varchar
-  resolved_at timestamp
-  resolution_notes text
-  created_at timestamp
+// Source: apps/media-service/src/schemas/media-upload-log.schema.ts :: MediaUploadLogSchema
+Table upload_logs {
+  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
+  user_id varchar
+  filename varchar [not null]
+  file_size_bytes double [default: 0]
+  mime_type varchar
+  storage_key varchar
+  upload_method varchar [default: 'DIRECT']
+  source_context varchar
+  media_owner_type varchar
+  status varchar [not null, default: 'SUCCESS']
+  rejection_reason varchar
+  upload_duration_ms double [default: 0]
+  isDeleted boolean [not null, default: false]
+  created_at timestamp [note: 'immutable: true']
+  deletedAt timestamp [default: null]
+  __v double [note: 'Version key do Mongoose quản lý']
 
   Indexes {
-    owner_id
-    status
+    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
+    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
+    (user_id, status) [note: 'MongoDB keys: {"user_id":1,"status":1}; options: {"background":true}']
   }
+
+  Note: 'Model: MediaUploadLog. Schema: MediaUploadLogSchema. Source: apps/media-service/src/schemas/media-upload-log.schema.ts. Options: {"collection":"upload_logs","timestamps":{"createdAt":"created_at","updatedAt":false},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-Table media_retention_schedule {
-  id varchar [pk]
-  owner_type varchar
-  content_type varchar
-  retention_category varchar
-  retention_days int [not null]
-  batch_size int
-  cron_expression varchar
-  last_run_at timestamp
-  next_run_at timestamp
-  is_active boolean [default: true]
-  dry_run_enabled boolean [default: true]
-  last_dry_run_at timestamp
-  created_at timestamp
-  updated_at timestamp
-}
+// Logical references inside this service only. MongoDB does not enforce these as FKs.
+// Mongoose ref
+Ref media_service_ref_1: audio_generations.media_file_id > media_files._id
+// Mongoose ref
+Ref media_service_ref_2: audio_pronunciations.media_file_id > media_files._id
+// Mongoose ref
+Ref media_service_ref_3: media_collection_files.collection_id > media_collections._id
+// Mongoose ref
+Ref media_service_ref_4: media_collection_files.media_id > media_files._id
+// Mongoose ref
+Ref media_service_ref_5: media_usage_logs.media_id > media_files._id
 
-// ============================================================
-// SUBSCRIPTION & BILLING (CHUYỂN SANG USER SERVICE)
-// ============================================================
-// Xem User Service user.dbml cho:
-// - subscription_plans
-// - subscriptions
-// - subscription_history
-// - billing_alerts (đã xóa ở đây, chỉ giữ trong User Service)
-
-// ============================================================
-// BILLING ALERTS (CHUYỂN SANG USER SERVICE)
-// ============================================================
-
-
-
-// ============================================================
-// ĐÃ CHUYỂN SANG USER SERVICE (Subscription)
-// ============================================================
-// Các bảng sau đã được chuyển sang User Service:
-// - subscription_plans: Định nghĩa gói Free/Premium
-// - subscriptions: Subscription của user
-// - subscription_history: Lịch sử thay đổi subscription
-//
-// Media Service chỉ quản lý:
-// - storage_quotas: Dung lượng lưu trữ (tham chiếu tới User Service subscription)
-// - billing_alerts: Cảnh báo thanh toán (cho hệ thống payment)
-
-// ============================================================
-// INTERNAL REFERENCES
-// ============================================================
-
-Ref: media_collections.id < media_collection_files.collection_id
-Ref: media_files.id < audio_generations.media_file_id
-Ref: media_files.id < cdn_cache_status.media_id
-Ref: media_files.id < media_audits.media_id
-Ref: media_files.id < media_usage_logs.media_id
-Ref: media_files.id < audio_pronunciations.media_file_id
-
-// ============================================================
-// CROSS-SERVICE REFERENCES (documentation only)
-// ============================================================
-
-// -> Vocabulary Service:
-//    audio_pronunciations.source_id -> lexical_items.id (LEXICAL_ITEM)
-//    audio_pronunciations.source_id -> ipa_symbols.id (IPA_SYMBOL)
-//    audio_pronunciations.source_id -> grammar_examples.id (GRAMMAR_EXAMPLE)
-//    media_files.user_content_type='VOCABULARY' -> media_files.content_id=lexical_items.id
-//
-// -> Practice Service:
-//    media_files.user_content_type='PRACTICE' -> media_files.content_id=practice_questions.id
-//    media_files.user_content_type='LISTENING' -> media_files.content_id=listening_exercises.id
-//    media_files.user_content_type='SPEAKING' -> media_files.content_id=speaking_exercises.id
-//    media_files.user_content_type='WRITING' -> media_files.content_id=writing_exercises.id
-//    media_files.user_content_type='FLASHCARD' -> media_files.content_id=flashcards.id
-//
-// -> Exam Service:
-//    media_files.user_content_type='TOEIC' -> media_files.content_id=toeic_questions.id
-//    audio_pronunciations.source_id -> toeic_passages.id (TOEIC)
-//    toeic_questions.audio_media_id -> media_files.id
-//    toeic_questions.image_media_id -> media_files.id
-//    toeic_passages.audio_media_id -> media_files.id
-//    toeic_passages.image_media_id -> media_files.id
-//
-// -> Course Service:
-//    media_files.user_content_type='COURSE' -> media_files.content_id=course_lessons.id
-//    courses.thumbnail_url -> media_files.id
-//    course_lessons.video_url -> media_files.id
-//
-// -> AI Service:
-//    audio_generations.source_service='AI' -> AI Service tạo TTS
-//    audio_pronunciations.generated_by='AI' -> AI Service tạo pronunciation audio
-//
-// -> User Service (external):
-//    media_files.user_id -> user_profiles.user_id
-//    media_files.uploaded_by -> user_profiles.user_id
-//    storage_quotas.owner_id -> user_profiles.user_id (owner_type='USER')
-//    storage_alerts.owner_id -> user_profiles.user_id
-//
-//    Subscription đã chuyển sang User Service:
-//    - user_subscriptions.user_id -> user_profiles.user_id
-//    - subscription_plans.id -> user_subscriptions.plan_id
-
-// ============================================================
-// ĐÃ CẬP NHẬT:
-// ============================================================
-// - Thêm audio_pronunciations để tập trung quản lý pronunciation audio
-// - Chuẩn hóa content_type và user_content_type
-// - Thêm indexes cho performance
-//
-// ĐÃ CHUYỂN SANG USER SERVICE:
-// ============================================================
-// - subscription_plans -> User Service (quản lý Free/Premium)
-// - subscriptions -> User Service (subscription của user)
-// - subscription_history -> User Service (lịch sử thay đổi)
-// - billing_alerts -> User Service (cảnh báo thanh toán)
-// ============================================================
-// ============================================================
+// Tham chiếu logic đã đối chiếu từ bộ trước
+Ref sync_verified_1: media_collections.cover_media_id > media_files._id
