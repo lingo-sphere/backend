@@ -67,7 +67,7 @@ export class UserServiceController {
 
   @Get('gamification/leaderboard/top')
   async getLeaderboard(
-    @Query('timeframe') timeframe?: 'all' | 'weekly' | 'monthly',
+    @Query('timeframe') timeframe?: 'all' | 'weekly' | 'monthly' | 'streak',
     @Query('limit') limit?: number,
   ) {
     return this.userServiceService.getLeaderboard(timeframe, limit ? Number(limit) : 20);
