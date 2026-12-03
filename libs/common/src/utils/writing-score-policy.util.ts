@@ -17,7 +17,18 @@ export function writingRequirements(task: TaskContext) {
   if (!task || typeof task.task_prompt !== 'string' || !task.task_prompt.trim() || task.task_prompt.length > 20000 ||
     (task.task_requirements !== undefined && (!Array.isArray(task.task_requirements) || task.task_requirements.length > 100 || task.task_requirements.some(r => typeof r !== 'string' || !r.trim() || r.length > 20000))))
     throw new BadRequestException('Đề gốc hoặc danh sách yêu cầu Writing không hợp lệ');
-  return [task.task_prompt || '', ...(task.task_requirements || [])].map((text, index) => ({ id: `R${index}`, text }));
+  // Extract explicit numbered directions in legacy prompts, never the student's
+  // answer or an arbitrary list in the incoming email. Keep frozen prompt as R0.
+  let details = task.task_requirements || [];
+  if (!details.length) {
+    const section = task.task_prompt.match(/\[DIRECTIONS\s*\/\s*REQUIREMENTS\]\s*([\s\S]*)$/i)?.[1];
+    if (section) {
+      const numbered = [...section.matchAll(/^\s*\d+[.)]\s+([^\r\n]+(?:\r?\n(?!\s*\d+[.)]\s|\s*\[)[^\r\n]+)*)/gm)]
+        .map(match => match[1].trim()).filter(Boolean);
+      if (numbered.length && numbered.length <= 100) details = numbered;
+    }
+  }
+  return [task.task_prompt || '', ...details].map((text, index) => ({ id: `R${index}`, text }));
 }
 export class WritingTaskAssessmentError extends BadRequestException {
   constructor(message = 'Đánh giá đáp ứng đề chưa nhất quán; cần kiểm tra lại') { super(message); }

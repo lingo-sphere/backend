@@ -45,6 +45,8 @@ export interface DialogueTurnAttemptResult {
   timestamps: { createdAt: 'created_at', updatedAt: false },
 })
 export class SpeakingAttempt {
+  @Prop({ type: [Object], default: undefined }) recording_refs?: Record<string, any>[];
+  @Prop() audio_deleted_at?: Date;
   @Prop()
   request_id?: string;
 
@@ -90,7 +92,7 @@ export class SpeakingAttempt {
   transcription_confidence?: number;
 
   @Prop({ required: false, index: true })
-  audio_retention_until?: Date; // Vòng đời lưu trữ audio (TTL: 7 ngày cho retry, 30 ngày cho best attempt)
+  audio_retention_until?: Date; // 60 days for ordinary submitted recordings; baseline/best are protected.
 
   // AI Evaluation
   @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'SpeakingAnalysis', index: true })

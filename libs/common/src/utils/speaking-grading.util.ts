@@ -1,10 +1,11 @@
 // Tiện ích chuẩn hóa và xác thực điểm đánh giá bài tập Speaking
 import { BadRequestException } from '@nestjs/common';
-import { usesSpeakingTaskPolicy, speakingTaskAssessment, applySpeakingScorePolicy, speakingWeightedScore, SPEAKING_TASK_POLICY } from './speaking-score-policy.util';
+import { speakingTaskAssessment, applySpeakingScorePolicy, speakingWeightedScore, SPEAKING_TASK_POLICY } from './speaking-score-policy.util';
 import { SPEAKING_CRITERIA, SPEAKING_TYPES } from './speaking-criteria.constant';
 import { strictCourseGrading, assertCourseSpeakingEvidence } from './course-grading-evidence.util';
+import { assertSpeakingCalibration, SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION } from './speaking-calibration.util';
 
-export const SPEAKING_GRADING_VERSION = 'speaking-v2';
+export const SPEAKING_GRADING_VERSION = SPEAKING_CALIBRATED_GRADING_VERSION;
 export { SPEAKING_CRITERIA, SPEAKING_TYPES };
 
 export function speakingProfile(type: string, standard = 'PRACTICAL') {
@@ -45,6 +46,7 @@ export function validatedSpeakingResult(
   if (!row || typeof row !== 'object' || row.audio_evaluated !== true)
     return invalid();
   if (strictCourseGrading(task)) assertCourseSpeakingEvidence(row, task);
+  const languageIssues = assertSpeakingCalibration(row, { ...task, exercise_type: type });
   const score = standard === 'TOEIC' ? row.raw_score : row.overall_score;
   if (
     typeof score !== 'number' ||
@@ -107,14 +109,20 @@ export function validatedSpeakingResult(
     )
       return invalid();
   }
-  const assessment = usesSpeakingTaskPolicy(task) ? speakingTaskAssessment(row, { ...task, exercise_type: type }) : undefined;
-  const baseScore = assessment && standard === 'PRACTICAL' ? speakingWeightedScore(criteria, { ...task, exercise_type: type }) : score;
-  const policy = assessment ? applySpeakingScorePolicy(baseScore, standard, { ...task, exercise_type: type }, assessment, criteria.task_achievement) : undefined;
-  const finalScore = policy?.final_score ?? score;
+  const assessment = speakingTaskAssessment(row, { ...task, exercise_type: type });
+  const baseScore = standard === 'PRACTICAL' ? speakingWeightedScore(criteria, { ...task, exercise_type: type }) : score;
+  const policy = applySpeakingScorePolicy(baseScore, standard, { ...task, exercise_type: type }, assessment, criteria.task_achievement);
+  const finalScore = policy.final_score;
   return {
     ...row,
-    ...(assessment ? { task_assessment: assessment, score_policy: policy, task_policy_version: SPEAKING_TASK_POLICY } : {}),
-    grading_version: assessment ? 'speaking-v3' : row.acoustic_provider_version === 'azure-speaking-v1' ? 'azure-speaking-v1' : profile.version,
+    ...(languageIssues ? {
+      grammar_errors: languageIssues.filter(i => i.kind === 'GRAMMAR'),
+      vocabulary_errors: languageIssues.filter(i => i.kind === 'VOCABULARY'),
+      learning_issues: [...(Array.isArray(row.learning_issues) ? row.learning_issues.filter(i => i.kind === 'PRONUNCIATION') : []), ...languageIssues],
+    } : {}),
+    task_assessment: assessment, score_policy: policy, task_policy_version: SPEAKING_TASK_POLICY,
+    speaking_prompt_version: SPEAKING_PROMPT_VERSION,
+    grading_version: SPEAKING_GRADING_VERSION,
     grading_standard: standard,
     exercise_type: type,
     raw_score: finalScore,

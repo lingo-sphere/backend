@@ -1,3 +1,7 @@
+import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
+import { SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION, currentSpeakingTask } from '@libs/common/src/utils/speaking-calibration.util';
+import { createHash } from 'crypto';
+import { archiveSubmittedInput, hydrateSubmittedInput } from '@libs/common/src/utils/submitted-recording.util';
 import { gradingComparison } from '@libs/common/src/utils/grading-comparison.util';
 import { AssessmentProgressService } from './assessment-progress.service';
 import { randomUUID } from 'crypto';
@@ -33,6 +37,7 @@ import {
   validatedWritingResult,
   validateWritingTask,
   WritingTask,
+  WRITING_PROMPT_VERSION,
 } from '@libs/common/src/utils/writing-grading.util';
 import {
   UserSkillSubmission,
@@ -54,15 +59,19 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SkillSubmissionService.name);
   private readonly running = new Set<string>();
   private recoveryTimer?: ReturnType<typeof setInterval>;
+  private archiveTimer?: ReturnType<typeof setInterval>;
+  private archiveRunning = false;
   private stopping = false;
 
   onModuleInit() {
+    this.archiveTimer = setInterval(() => void this.backfillCourseRecordings(), 60000); this.archiveTimer.unref();
     this.recoveryTimer = setInterval(() => void this.recoverPending(), 10000);
     this.recoveryTimer.unref();
     void this.recoverPending();
   }
 
   onModuleDestroy() {
+    if (this.archiveTimer) clearInterval(this.archiveTimer);
     this.stopping = true;
     if (this.recoveryTimer) clearInterval(this.recoveryTimer);
   }
@@ -272,7 +281,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
             course_grading_policy: COURSE_GRADING_POLICY,
             ...(skill === 'WRITING' ? { grading_version: 'writing-v4' } : {}),
             ...(skill === 'SPEAKING'
-              ? { task_policy_version: 'speaking-task-gate-v1' }
+              ? currentSpeakingTask({})
               : {}),
             audio_mime_type: (dto as SubmitSpeakingDto).audio_mime_type,
           },
@@ -304,6 +313,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
         submission = await this.skillSubmissionModel.findOne(filter);
       }
     }
+    if (skill === 'SPEAKING') submission = await this.archiveCourseSubmission(submission);
     if (dto.async_grading) {
       if (submission.status === 'GRADING_FAILED') {
         await this.skillSubmissionModel.updateOne(
@@ -318,6 +328,45 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     return this.gradeSubmission(String(submission._id));
   }
 
+  private async archiveCourseSubmission(value: any) {
+    const row = value.toObject ? value.toObject() : value;
+    if (row.recording_refs?.length) return value;
+    const group = 'course_' + createHash('sha256').update(JSON.stringify({ course: row.course_id, module: row.module_id,
+      type: row.test_type, prompt: row.task_snapshot?.task_prompt })).digest('hex');
+    const archived = await archiveSubmittedInput(this.discoveryClientService, 'COURSE', row.user_id, group, String(row._id),
+      { audio_url: row.audio_url, mime_type: row.task_snapshot?.audio_mime_type });
+    const audioUrl = '/media/stream/' + archived.refs[0].storage_key;
+    await this.skillSubmissionModel.collection.updateOne({ _id: row._id }, { $set: { recording_refs: archived.refs,
+      recording_group: group, audio_archived_at: new Date(), audio_url: audioUrl } });
+    if (value.toObject) { value.recording_refs = archived.refs; value.recording_group = group; value.audio_url = audioUrl; }
+    void this.compactCourseRecording(row).catch(() => {});
+    return value.toObject ? value : { ...row, recording_refs: archived.refs, recording_group: group, audio_url: audioUrl };
+  }
+
+  private async compactCourseRecording(row: any) {
+    const result = await this.discoveryClientService.callService<any>('ai-service', '/ai/internal/submitted-recordings/compact', { method: 'POST', timeout: 10000,
+      body: { user_id: row.user_id, source_service: 'COURSE', source_id: String(row._id) } });
+    if (result?.compacted) await this.skillSubmissionModel.collection.updateOne({ _id: row._id }, { $set: { audio_ai_compacted_at: new Date() } });
+  }
+
+  private async backfillCourseRecordings() {
+    if (this.stopping || this.archiveRunning) return;
+    this.archiveRunning = true;
+    try {
+      const rows = await this.skillSubmissionModel.collection.find({ skill: 'SPEAKING', audio_url: { $type: 'string', $ne: '' },
+        status: { $nin: ['PENDING', 'PROCESSING'] }, $and: [
+          { $or: [{ recording_refs: { $exists: false } }, { audio_ai_compacted_at: { $exists: false } }] },
+          { $or: [{ audio_archive_retry_at: { $exists: false } }, { audio_archive_retry_at: { $lte: new Date() } }] }] })
+        .sort({ submitted_at: 1 }).limit(5).toArray();
+      for (const row of rows) {
+        try { await this.archiveCourseSubmission(row); await this.compactCourseRecording(row); }
+        catch { await this.skillSubmissionModel.collection.updateOne({ _id: row._id }, { $set: { audio_archive_retry_at: new Date(Date.now() + 86400000) } }); }
+      }
+    } catch { this.logger.warn('Course audio migration will retry; original recording retained'); }
+    finally { this.archiveRunning = false; }
+  }
+
+  @AiWorkflow('COURSE', 'UNKNOWN', 'GRADING', a => ({ source_id: a[0] }))
   private async gradeSubmission(submissionId: string) {
     const token = randomUUID();
     // The lease permits recovery after a restart; only its current owner may write a grade.
@@ -344,6 +393,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       { new: true },
     );
     if (!locked) return this.skillSubmissionModel.findById(submissionId);
+    const trace = currentAiTrace(); if (trace) { trace.skill = locked.skill; trace.user_id = locked.user_id; trace.exercise_id = String(locked.session_id); }
     const deadline = locked.ai_deadline_at || new Date(new Date(locked.submitted_at || (locked as any).created_at || 0).getTime() + COURSE_AI_GRADING_LIMIT_MS);
     if (!locked.ai_deadline_at) await this.skillSubmissionModel.updateOne(
       { _id: locked._id, grading_token: token }, { $set: { ai_deadline_at: deadline } });
@@ -354,6 +404,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     deadlineTimer.unref();
     const userId = locked.user_id;
     const skill = locked.skill;
+    const telemetry = currentAiTrace(); if (telemetry) { telemetry.skill = skill; telemetry.user_id = userId; telemetry.exercise_id = String(locked.session_id); }
     const owner = {
       _id: locked._id,
       status: 'PROCESSING',
@@ -369,7 +420,10 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       let evaluation: any;
       let output: any;
       try {
-        const frozenTask: Record<string, any> = { ...locked.task_snapshot, course_grading_policy: COURSE_GRADING_POLICY };
+        const frozenTask: Record<string, any> = skill === 'SPEAKING'
+          ? { ...currentSpeakingTask(locked.task_snapshot), course_grading_policy: COURSE_GRADING_POLICY }
+          : { ...locked.task_snapshot, course_grading_policy: COURSE_GRADING_POLICY };
+        if (skill === 'SPEAKING') await this.skillSubmissionModel.updateOne(owner, { $set: { 'task_snapshot.grading_version': SPEAKING_CALIBRATED_GRADING_VERSION, 'task_snapshot.speaking_prompt_version': SPEAKING_PROMPT_VERSION, 'task_snapshot.task_policy_version': frozenTask.task_policy_version } });
         let input: any = {
           ...frozenTask,
           ...(skill === 'WRITING'
@@ -378,14 +432,14 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
           student_submission: locked.essay_text,
         };
         if (skill === 'SPEAKING') {
-          const audio = await this.readAudio(
-            locked.audio_url,
-            frozenTask.audio_mime_type,
-          );
+          const archived = await this.archiveCourseSubmission(locked);
+          const hydrated = await hydrateSubmittedInput(this.discoveryClientService, userId, {}, archived.recording_refs);
+          const audio = { data: hydrated.audio_data, mime: hydrated.mime_type };
           input = {
             ...frozenTask,
             student_submission: '',
             audio_data: audio.data,
+            audio_recordings: archived.recording_refs,
             audio_mime_type: frozenTask.audio_mime_type || audio.mime,
             reference_text:
               frozenTask.reference_text ||
@@ -397,22 +451,27 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
                 : ''),
           };
         }
+        if (skill === 'WRITING') input.prompt_version = WRITING_PROMPT_VERSION;
+        if (skill === 'WRITING' && frozenTask.exercise_type === 'DESCRIBE_PICTURE') {
+          const mediaId = frozenTask.prompt_image_id || frozenTask.prompt_media_id;
+          if (mediaId) input.task_image_id = String(mediaId);
+        }
         if (
           skill === 'SPEAKING' &&
           frozenTask.exercise_type === 'DESCRIBE_PICTURE'
         ) {
           const mediaId =
             frozenTask.prompt_media_id || frozenTask.prompt_image_id;
-          if (mediaId)
+          if (mediaId && /^[a-f\d]{24}$/i.test(String(mediaId)))
             input.task_image =
               await this.discoveryClientService.callService<any>(
                 'media',
                 `/media/files/${encodeURIComponent(mediaId)}/assessment-image`,
                 { timeout: 15000 },
               );
-          else if (!input.task_image?.data && frozenTask.prompt_file_url) {
+          else if (!input.task_image?.data && (frozenTask.prompt_file_url || /^https?:\/\//i.test(String(mediaId || '')))) {
             const picture = await this.readHostedMedia(
-              frozenTask.prompt_file_url,
+              frozenTask.prompt_file_url || String(mediaId),
             );
             input.task_image = {
               data: Buffer.from(picture.data).toString('base64'),
@@ -450,6 +509,8 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
         );
         if (evaluation?.status !== 'COMPLETED')
           throw new Error(evaluation?.error_message || evaluation?.provider_metrics?.failure_code || (typeof evaluation?.message === 'string' ? evaluation.message : 'PROVIDER_UNAVAILABLE'));
+        if (skill === 'SPEAKING' && (evaluation.output_data?.speaking_prompt_version !== SPEAKING_PROMPT_VERSION || evaluation.output_data?.grading_version !== SPEAKING_CALIBRATED_GRADING_VERSION)) throw new Error('COURSE_SPEAKING_PROMPT_VERSION_MISMATCH');
+        if (skill === 'WRITING' && evaluation.prompt_id !== WRITING_PROMPT_VERSION) throw new Error('COURSE_WRITING_PROMPT_VERSION_MISMATCH');
         if (evaluation.output_data?.course_task_verification?.verified !== true) throw new Error('COURSE_ASSESSMENT_UNRESOLVED');
         output =
           skill === 'SPEAKING'
@@ -672,6 +733,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     }));
   }
 
+  @AiWorkflow('COURSE', 'UNKNOWN', 'TEACHER_REVIEW', a => ({ source_id: a[0] }))
   async teacherReviewSubmission(
     submissionId: string,
     teacherId: string,
@@ -737,6 +799,13 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     }
     if (manual && !dto.teacher_grading)
       throw new BadRequestException('Bài AI lỗi cần phiếu chấm theo rubric');
+    if (submission.skill === 'SPEAKING' && submission.recording_refs?.length) {
+      for (const ref of submission.recording_refs) {
+        const held = await this.discoveryClientService.callService<any>('media', '/media/internal/submitted-recordings/hold', { method: 'POST', timeout: 10000,
+          throwOnHttpError: true, body: { media_id: ref.media_id, user_id: submission.user_id } });
+        if (!held) throw new BadRequestException('Bản thu không còn khả dụng để chấm lại');
+      }
+    }
     if (submission.skill === 'SPEAKING' && !submission.audio_url)
       throw new BadRequestException('Thiếu audio gốc để chấm bài nói');
     if (submission.skill === 'WRITING' && !submission.essay_text?.trim())
@@ -849,6 +918,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
         'Bài đang được chấm hoặc đã được cập nhật. Hãy tải lại trước khi lưu',
       );
     submission = saved;
+    noteAiTeacherPair({ ai_score: submission.ai_score ?? null, teacher_score: effectiveScore, independent: false }, submission.skill, submission.user_id);
     await this.assessmentService.refreshReviewedResult(submission);
     await this.finishSession(String(submission.session_id));
 

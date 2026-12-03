@@ -42,6 +42,41 @@ export class VocabularyGatewayController {
     return this.apiGatewayService.forwardRequest('vocabulary', 'POST', '/vocabulary/lexical-items', body, headers);
   }
 
+  @ResponseMessage('Đóng góp từ vựng mới thành công')
+  @Post('contribute')
+  async contributeVocabulary(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', '/vocabulary/lexical-items/contribute', body, headers);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @ResponseMessage('Lấy danh sách từ vựng chờ duyệt thành công')
+  @Get('contributions')
+  async listPendingContributions(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/lexical-items/contributions${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @ResponseMessage('Duyệt từ vựng vào kho chính thức thành công')
+  @Post('contributions/:id/approve')
+  async approveContribution(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/lexical-items/${id}/approve`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @ResponseMessage('Đã từ chối đưa vào từ điển chung (giữ riêng trong sổ tay người tạo)')
+  @Delete('contributions/:id/reject')
+  async rejectContribution(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'DELETE', `/vocabulary/lexical-items/${id}/reject`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @ResponseMessage('Nhập hàng loạt từ vựng thành công')
+  @Post('bulk-import')
+  async bulkImportVocabulary(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', '/vocabulary/lexical-items/bulk-import', body, headers);
+  }
+
   // ==================== INGESTION ====================
 
   @Roles(UserRole.ADMIN)

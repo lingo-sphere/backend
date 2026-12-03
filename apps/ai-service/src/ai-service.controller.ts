@@ -1,3 +1,4 @@
+import { AiPerformanceService } from './services/ai-performance.service';
 // Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ AI gia sư và đánh giá học tập.
 
 import { AiAuditService } from './services/ai-audit.service';
@@ -13,6 +14,8 @@ import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learn
 import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 import { VocabularyGenerationService } from '@apps/ai-service/src/services/vocabulary-generation.service';
 import { GenerateAiDto } from '@apps/ai-service/src/dto/generate-ai.dto';
+import { WRITING_GRADING_VERSION, WRITING_PROMPT_VERSION } from '@libs/common/src/utils/writing-grading.util';
+import { SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION } from '@libs/common/src/utils/speaking-calibration.util';
 import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto, GenerateTopicQuestionsDto, DiagnoseWeaknessesDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
 import { GenerateRecommendationDto, ActionRecommendationDto } from '@apps/ai-service/src/dto/ai-recommendation.dto';
 import { TranslateTextDto } from '@apps/ai-service/src/dto/ai-translation.dto';
@@ -26,7 +29,26 @@ import {
 
 @Controller('ai')
 export class AiServiceController {
+  @Get('admin/performance-logs')
+  performanceLogs(@Query() query: Record<string, string>) { return this.performanceService.list(query); }
+  @Post('admin/performance-logs/:executionId/review')
+  performanceTeacherReview(@Param('executionId') id: string, @Body() body: any) { return this.performanceService.teacherReview(id, body); }
+  @Post('internal/telemetry/workflow')
+  recordWorkflow(@Body() body: any) { return body?.status === 'RUNNING' ? this.performanceService.start(body) : this.performanceService.save(body); }
+
+  @Post('internal/submitted-recordings/compact')
+  compactSubmittedRecording(@Body() input: any) { return this.evaluationService.compactStoredSpeakingAudio(input); }
+
+  @Get('writing/version')
+  writingVersion() {
+    return { prompt_version: WRITING_PROMPT_VERSION, grading_version: WRITING_GRADING_VERSION };
+  }
+  @Get('speaking/version')
+  speakingVersion() {
+    return { prompt_version: SPEAKING_PROMPT_VERSION, grading_version: SPEAKING_CALIBRATED_GRADING_VERSION };
+  }
   constructor(
+    private readonly performanceService: AiPerformanceService,
     private readonly aiServiceService: AiServiceService,
     private readonly evaluationService: AiEvaluationService,
     private readonly recommendationService: AiRecommendationService,

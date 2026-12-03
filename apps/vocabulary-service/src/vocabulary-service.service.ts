@@ -83,6 +83,26 @@ export class VocabularyServiceService {
     return this.lexicalService.delete(id);
   }
 
+  async contributeLexicalItem(dto: any) {
+    return this.lexicalService.contribute(dto);
+  }
+
+  async listPendingContributions(dto: { q?: string; page?: number; limit?: number }) {
+    return this.lexicalService.listPendingContributions(dto);
+  }
+
+  async approveContribution(id: string) {
+    return this.lexicalService.approveContribution(id);
+  }
+
+  async rejectContribution(id: string) {
+    return this.lexicalService.rejectContribution(id);
+  }
+
+  async bulkImportLexicalItems(items: any[]) {
+    return this.lexicalService.bulkImport(items);
+  }
+
   // Legacy: searchVocabulary
   async searchVocabulary(query: any, userId?: string) {
     const q = query.q || query.search;

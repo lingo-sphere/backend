@@ -126,6 +126,99 @@ export class VocabularyServiceController {
     return this.vocabularyService.searchVocabulary(query, userId);
   }
 
+  @Post('lexical-items/contribute')
+  async contributeLexicalItem(@Body() dto: CreateVocabularyDto) {
+    const created = await this.vocabularyService.contributeLexicalItem(dto);
+    const word = created?.word || dto.w || dto.word || '';
+    const cefr = created?.cefr_level || dto.l || dto.cefr_level || 'B1';
+    if (created?.id && word) {
+      await Promise.allSettled([
+        this.autoGenerateAudio({
+          lexical_item_id: created.id,
+          word,
+          accent: 'us',
+          cefr_level: cefr,
+        }),
+        this.autoGenerateAudio({
+          lexical_item_id: created.id,
+          word,
+          accent: 'uk',
+          cefr_level: cefr,
+        }),
+      ]);
+      return this.vocabularyService.getLexicalItemById(created.id);
+    }
+    return created;
+  }
+
+  @Get('lexical-items/contributions')
+  async listPendingContributions(
+    @Query('q') q?: string,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+  ) {
+    return this.vocabularyService.listPendingContributions({ q, page, limit });
+  }
+
+  @Post('lexical-items/:id/approve')
+  async approveContribution(@Param('id') id: string) {
+    return this.vocabularyService.approveContribution(id);
+  }
+
+  @Delete('lexical-items/:id/reject')
+  async rejectContribution(@Param('id') id: string) {
+    return this.vocabularyService.rejectContribution(id);
+  }
+
+  @Post('lexical-items/bulk-import')
+  async bulkImportLexicalItems(
+    @Body() body: { items: any[]; auto_generate_audio?: boolean },
+  ) {
+    const result = await this.vocabularyService.bulkImportLexicalItems(body?.items || []);
+    const shouldGenerateAudio = body?.auto_generate_audio !== false;
+
+    if (shouldGenerateAudio && result.createdItems.length > 0) {
+      const CONCURRENCY = 3;
+      for (let i = 0; i < result.createdItems.length; i += CONCURRENCY) {
+        const chunk = result.createdItems.slice(i, i + CONCURRENCY);
+        await Promise.allSettled(
+          chunk.flatMap((entry) => {
+            const jobs: Promise<any>[] = [];
+            if (entry.needs_audio_us) {
+              jobs.push(
+                this.autoGenerateAudio({
+                  lexical_item_id: entry.id,
+                  word: entry.word,
+                  accent: 'us',
+                  cefr_level: entry.cefr_level,
+                }),
+              );
+            }
+            if (entry.needs_audio_uk) {
+              jobs.push(
+                this.autoGenerateAudio({
+                  lexical_item_id: entry.id,
+                  word: entry.word,
+                  accent: 'uk',
+                  cefr_level: entry.cefr_level,
+                }),
+              );
+            }
+            return jobs;
+          }),
+        );
+      }
+    }
+
+    return {
+      total: result.total,
+      success: result.success,
+      duplicate: result.duplicate,
+      failed: result.failed,
+      errors: result.errors,
+    };
+  }
+
   // ==================== LOOKUP (Autocomplete) ====================
 
   /**

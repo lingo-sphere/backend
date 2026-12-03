@@ -1,9 +1,11 @@
+import { DiscoveryClientService } from '@libs/config/src';
+import { AiWorkflow } from '@libs/common/src/utils/ai-telemetry.util';
 /**
  * @file listening-session.service.ts
  * @description Service quản lý Listening Practice Session
  */
 
-import { Injectable, Logger, NotFoundException, Inject, forwardRef } from '@nestjs/common';
+import { Injectable, Logger, Optional, NotFoundException, Inject, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { PracticeSession, PracticeSessionModel } from '../schemas/practice-session.schema';
@@ -42,6 +44,7 @@ export class ListeningSessionService {
     private readonly profileService: UserPracticeProfileService,
     @Inject(forwardRef(() => MistakeService)) private readonly mistakeService: MistakeService,
     private readonly outboxService: OutboxService,
+    @Optional() private readonly discoveryClientService?: DiscoveryClientService,
   ) { }
 
   // ============================================================================
@@ -326,6 +329,7 @@ export class ListeningSessionService {
   // SUBMIT SESSION (FINAL)
   // ============================================================================
 
+  @AiWorkflow('PRACTICE', 'LISTENING', 'RULE_GRADING', a => ({ user_id: a[0], source_id: a[1]?.session_id }))
   async submitSession(userId: string | undefined, dto: SubmitListeningSessionDto): Promise<ListeningSessionResultDto> {
     const { session_id, total_time_seconds, skipped_indices } = dto;
 

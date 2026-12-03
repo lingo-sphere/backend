@@ -1,3 +1,4 @@
+import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { publicCourseSkillProfile } from './course-assessment.util';
 import { resolveCourseQuestionSkill } from '@libs/common/src/utils/course-question-skill.util';
 import { CourseMeasurementService } from './course-measurement.service';
@@ -356,6 +357,7 @@ export class AssessmentProgressService {
     };
   }
 
+  @AiWorkflow('COURSE', 'MIXED', 'RULE_GRADING', a => ({ user_id: a[0], exercise_id: a[1] }))
   async submitModuleChallenge(userId: string, courseId: string, moduleId: string, dto: SubmitChallengeDto) {
     const targetId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
     await this.ensureUserEnrolled(userId, targetId);
@@ -519,6 +521,7 @@ export class AssessmentProgressService {
       }
 
       if (!alreadyRecorded) await this.outboxService.createEvent('user_queue', 'CHALLENGE_TEST_PASSED', {
+        event_id: `challenge:${userId}:${targetCourseId}:${moduleId}:${Date.now()}`,
         event: 'CHALLENGE_TEST_PASSED',
         user_id: userId,
         course_id: targetCourseId,
@@ -596,6 +599,7 @@ export class AssessmentProgressService {
     }
   }
 
+  @AiWorkflow('COURSE', 'MIXED', 'RULE_GRADING', a => ({ user_id: a[0], exercise_id: a[1] }))
   async submitModulePostMini(userId: string, courseId: string, moduleId: string, dto: SubmitPostMiniDto) {
     const targetId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
     await this.ensureUserEnrolled(userId, targetId);
@@ -776,6 +780,7 @@ export class AssessmentProgressService {
     }
 
     if (!alreadyRecorded) await this.outboxService.createEvent('user_queue', 'POST_MINI_TEST_COMPLETED', {
+      event_id: `post_mini_test:${userId}:${targetCourseId}:${moduleId}:${Date.now()}`,
       event: 'POST_MINI_TEST_COMPLETED',
       user_id: userId,
       course_id: targetCourseId,
@@ -802,6 +807,7 @@ export class AssessmentProgressService {
     };
   }
 
+  @AiWorkflow('COURSE', 'MIXED', 'RULE_GRADING', a => ({ user_id: a[0], exercise_id: a[1] }))
   async submitCourseFinalTest(userId: string, courseId: string, dto: SubmitFinalTestDto) {
     const targetId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
     await this.ensureUserEnrolled(userId, targetId);
@@ -929,6 +935,7 @@ export class AssessmentProgressService {
 
     if (isPassed) {
       if (!alreadyRecorded) await this.outboxService.createEvent('user_queue', 'COURSE_COMPLETED', {
+        event_id: `course_completed:${userId}:${targetCourseId}:${Date.now()}`,
         event: 'COURSE_COMPLETED',
         user_id: userId,
         course_id: targetCourseId,
@@ -979,6 +986,7 @@ export class AssessmentProgressService {
     };
   }
 
+  @AiWorkflow('COURSE', 'MIXED', 'EXPLANATION', a => ({ user_id: a[0], exercise_id: a[1] }))
   async explainTestMistakes(userId: string, courseId: string, dto: ExplainTestMistakesDto): Promise<AiExplanationResponse> {
     const { test_title, test_type, wrong_questions } = dto || {};
     const safeWrongQuestions = Array.isArray(wrong_questions) ? wrong_questions : [];

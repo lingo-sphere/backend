@@ -78,6 +78,7 @@ export class SrsService {
     // Phát sự kiện outbox sang user_queue để gamification cập nhật streak & XP
     try {
       await this.outboxService.createEvent('user_queue', 'SRS_REVIEW_COMPLETED', {
+        event_id: `srs:${srs_id}:${Date.now()}`,
         event: 'SRS_REVIEW_COMPLETED',
         user_id: userId,
         srs_id,

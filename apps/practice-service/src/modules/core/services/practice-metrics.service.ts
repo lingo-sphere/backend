@@ -750,36 +750,46 @@ export class PracticeMetricsService implements OnModuleInit {
       current.questions && previous.questions
         ? currentAccuracy - previousAccuracy
         : 0;
+    const round1 = (v: number) => Math.round(v * 10) / 10;
     const behavior = {
       writing: {
-        avg_word_count: null,
+        avg_word_count: null as number | null,
         avg_writing_time_minutes: snapshot.totals.writing.activities
-          ? snapshot.totals.writing.seconds /
-            snapshot.totals.writing.activities /
-            60
+          ? round1(
+              snapshot.totals.writing.seconds /
+                snapshot.totals.writing.activities /
+                60,
+            )
           : 0,
-        words_per_minute: null,
+        words_per_minute: null as number | null,
         total_submissions: snapshot.totals.writing.submissions,
       },
       speaking: {
         avg_speaking_time_seconds: snapshot.totals.speaking.activities
-          ? snapshot.totals.speaking.seconds /
-            snapshot.totals.speaking.activities
+          ? Math.round(
+              snapshot.totals.speaking.seconds /
+                snapshot.totals.speaking.activities,
+            )
           : 0,
         total_recordings: snapshot.totals.speaking.activities,
       },
       listening: {
-        avg_replays: null,
+        avg_replays: null as number | null,
         avg_time_seconds: snapshot.totals.listening.activities
-          ? snapshot.totals.listening.seconds /
-            snapshot.totals.listening.activities
+          ? Math.round(
+              snapshot.totals.listening.seconds /
+                snapshot.totals.listening.activities,
+            )
           : 0,
         total_completed: snapshot.totals.listening.activities,
       },
       reading: {
-        avg_reading_speed_wpm: null,
+        avg_reading_speed_wpm: null as number | null,
         avg_time_per_question_seconds: snapshot.totals.reading.questions
-          ? snapshot.totals.reading.seconds / snapshot.totals.reading.questions
+          ? Math.round(
+              snapshot.totals.reading.seconds /
+                snapshot.totals.reading.questions,
+            )
           : 0,
         total_passages_completed: snapshot.totals.reading.activities,
         total_questions_attempted: snapshot.totals.reading.questions,
@@ -788,16 +798,20 @@ export class PracticeMetricsService implements OnModuleInit {
     };
     const writingMeasure = snapshot.measurements.writing;
     if (writingMeasure?.word_records) {
-      behavior.writing.avg_word_count =
-        writingMeasure.word_count / writingMeasure.word_records;
+      behavior.writing.avg_word_count = Math.round(
+        writingMeasure.word_count / writingMeasure.word_records,
+      );
       behavior.writing.words_per_minute = snapshot.totals.writing.seconds
-        ? (writingMeasure.word_count / snapshot.totals.writing.seconds) * 60
+        ? Math.round(
+            (writingMeasure.word_count / snapshot.totals.writing.seconds) * 60,
+          )
         : null;
     }
     const listeningMeasure = snapshot.measurements.listening;
     if (listeningMeasure?.replay_records)
-      behavior.listening.avg_replays =
-        listeningMeasure.replays / listeningMeasure.replay_records;
+      behavior.listening.avg_replays = round1(
+        listeningMeasure.replays / listeningMeasure.replay_records,
+      );
     return {
       skills: snapshot.skills,
       analytics: {

@@ -1,3 +1,4 @@
+import { AiStage, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { AiProviderLimiterService } from './ai-provider-limiter.service';
 import { budgetSignal, currentRequestBudget, runWithRequestBudget, throwIfBudgetExpired } from '@libs/common/src/utils/request-budget.util';
 import { ProviderTextResponse, geminiTextResponse, estimateProviderCost } from '@libs/common/src/utils/ai-provider-usage.util';
@@ -18,6 +19,9 @@ export interface AiCompletionResult<T = Record<string, unknown>> {
   text: string;
   json?: T | null;
   model: string;
+  provider?: string;
+  primary_provider?: string;
+  fallback_used?: boolean;
   metrics_estimated?: boolean;
   tokens_estimated?: boolean;
   cost_estimated?: boolean;
@@ -247,6 +251,7 @@ export class AiEngineService implements OnModuleInit {
     return (inputTokens * 0.0000015) + (outputTokens * 0.000002);
   }
 
+  @AiStage(args => args[3]?.use_verification_model ? 'LLM_VERIFICATION' : 'LLM_GENERATION', 'COMPLETION')
   async generateCompletion<T = Record<string, unknown>>(
     prompt: string,
     systemPrompt?: string,
@@ -264,14 +269,22 @@ export class AiEngineService implements OnModuleInit {
     if (currentProvider === 'groq' && this.groqApiKey) {
       const groqText = await this.executeGroq(prompt, systemPrompt, options);
       if (groqText) {
-        return this.buildCompletionResult<T>(groqText, `groq (${this.groqModel})`, inputTokens, startTime);
+        return this.buildCompletionResult<T>(groqText, `groq (${this.groqModel})`, inputTokens, startTime, {
+          provider: 'groq',
+          primary_provider: currentProvider,
+          fallback_used: false,
+        });
       }
       const geminiResult = await this.executeGeminiCascade(
         (target) => this.executeGemini(fullPrompt, { ...options, model_override: target.model, api_key_override: target.apiKey }, systemPrompt, prompt),
         options,
       );
       if (geminiResult) {
-        return this.buildCompletionResult<T>(geminiResult.response, `gemini (${geminiResult.model})`, inputTokens, startTime);
+        return this.buildCompletionResult<T>(geminiResult.response, `gemini (${geminiResult.model})`, inputTokens, startTime, {
+          provider: 'gemini',
+          primary_provider: currentProvider,
+          fallback_used: true,
+        });
       }
     } else {
       if (currentProvider === 'gemini') {
@@ -280,14 +293,22 @@ export class AiEngineService implements OnModuleInit {
           options,
         );
         if (geminiResult) {
-          return this.buildCompletionResult<T>(geminiResult.response, `gemini (${geminiResult.model})`, inputTokens, startTime);
+          return this.buildCompletionResult<T>(geminiResult.response, `gemini (${geminiResult.model})`, inputTokens, startTime, {
+            provider: 'gemini',
+            primary_provider: currentProvider,
+            fallback_used: false,
+          });
         }
       }
 
       if (this.groqApiKey) {
         const groqText = await this.executeGroq(prompt, systemPrompt, options);
         if (groqText) {
-          return this.buildCompletionResult<T>(groqText, `groq (${this.groqModel})`, inputTokens, startTime);
+          return this.buildCompletionResult<T>(groqText, `groq (${this.groqModel})`, inputTokens, startTime, {
+            provider: 'groq',
+            primary_provider: currentProvider,
+            fallback_used: currentProvider !== 'groq',
+          });
         }
       }
     }
@@ -340,6 +361,7 @@ export class AiEngineService implements OnModuleInit {
     return this.buildFailureResult(fallbackModel, inputTokens, startTime, 'Toàn bộ Cloud AI Chat Providers (Groq, Gemini) đều không phản hồi');
   }
 
+  @AiStage(args => args[2]?.use_verification_model ? 'LLM_VERIFICATION_MULTIMODAL' : 'LLM_MULTIMODAL', 'COMPLETION')
   async generateMultimodalCompletion<T = Record<string, unknown>>(
     parts: GeminiPart[],
     systemPrompt?: string,
@@ -362,14 +384,18 @@ export class AiEngineService implements OnModuleInit {
       options,
     );
     if (geminiResult) {
-      return this.buildCompletionResult<T>(geminiResult.response, `gemini-multimodal (${geminiResult.model})`, inputTokens, startTime);
+      return this.buildCompletionResult<T>(geminiResult.response, `gemini-multimodal (${geminiResult.model})`, inputTokens, startTime, {
+        provider: 'gemini-multimodal',
+        primary_provider: 'gemini-multimodal',
+        fallback_used: false,
+      });
     }
 
     return this.buildFailureResult<T>(
       options?.model_override || this.geminiModel,
       inputTokens,
       startTime,
-      'Gemini Multimodal API không phản hồi hoặc gặp lỗi xử lý âm thanh',
+      'Gemini Multimodal API không phản hồi hoặc gặp lỗi xử lý nội dung media',
     );
   }
 
@@ -460,7 +486,7 @@ export class AiEngineService implements OnModuleInit {
           temperature: options?.temperature ?? 0.3,
           maxOutputTokens: options?.max_tokens ?? 2500,
           responseMimeType: 'application/json',
-          ...(options?.response_schema ? { responseSchema: options.response_schema } : {}),
+          ...(options?.response_schema ? { responseJsonSchema: options.response_schema } : {}),
         },
       };
 
@@ -603,7 +629,7 @@ export class AiEngineService implements OnModuleInit {
     const queued = budgetSignal(60000, init.signal || undefined);
     let permit: Awaited<ReturnType<AiProviderLimiterService['acquire']>> | undefined;
     try {
-      permit = await this.limiter?.acquire(provider, model, inputTokens, queued.signal);
+      permit = await measureAiStage('PROVIDER_QUEUE', async () => this.limiter?.acquire(provider, model, inputTokens, queued.signal), 'QUEUE');
       const admissionContext = currentRequestBudget();
       if (admissionContext) admissionContext.providerQueueWaitMs += permit?.waitMs || 0;
       throwIfBudgetExpired();
@@ -612,8 +638,11 @@ export class AiEngineService implements OnModuleInit {
       try {
         const context = currentRequestBudget();
         if (context) context.providerAttempts++;
-        const response = await fetch(url, { ...init, signal: call.signal });
-        // Read the response body before releasing the permit or removing the timeout.
+        const response = await measureAiStage('PROVIDER_HTTP', async () => {
+          const raw = await fetch(url, { ...init, signal: call.signal });
+          const responseText = await raw.text();
+          return new Response([204, 205, 304].includes(raw.status) ? null : responseText, { status: raw.status, statusText: raw.statusText, headers: raw.headers });
+        }, 'PROVIDER_HTTP', { model, provider });
         const text = await response.text();
         if ([429, 503, 529].includes(response.status)) {
           const retry = response.headers.get('retry-after');
@@ -642,6 +671,7 @@ export class AiEngineService implements OnModuleInit {
     model: string,
     inputTokens: number,
     startTime: number,
+    providerMeta?: { provider: string; primary_provider: string; fallback_used: boolean },
   ): AiCompletionResult<T> {
     const envelope = typeof response === 'string' ? null : response;
     const text = typeof response === 'string' ? response : response.text;
@@ -658,6 +688,7 @@ export class AiEngineService implements OnModuleInit {
       text,
       json,
       model,
+      ...(providerMeta || {}),
       tokens_used: envelope?.usage?.total_tokens ?? inputTokens + outputTokens,
       input_tokens: inputTokens,
       output_tokens: outputTokens,

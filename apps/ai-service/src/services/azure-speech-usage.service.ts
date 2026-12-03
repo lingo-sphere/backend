@@ -45,7 +45,7 @@ export class AzureSpeechUsageService {
   /** Call immediately before the real SDK/provider invocation, after conversion. */
   async dispatched(executionId: string) {
     return this.logs.findOneAndUpdate({ _id: executionId, status: 'STARTED' }, [{ $set: {
-      status: 'SENT', provider_dispatched: true, dispatched_at: '$$NOW',
+      status: 'SENT', provider_dispatched: true, dispatched_at: { $literal: new Date() },
       audio_seconds_submitted: '$audio_duration_seconds',
       cost_usd_estimate: { $cond: [{ $and: [{ $ne: ['$audio_duration_seconds', null] }, { $ne: ['$estimated_rate_usd_per_hour', null] }] }, { $divide: [{ $multiply: ['$audio_duration_seconds', '$estimated_rate_usd_per_hour'] }, 3600] }, null] },
     } }], { new: true });
@@ -108,7 +108,7 @@ export class AzureSpeechUsageService {
     ]);
     const summary = result?.summary?.[0] || { total: 0, provider_calls: 0, cache_hits: 0, failed: 0, audio_seconds_submitted: 0, cost_usd_estimate: 0, unknown_audio_calls: 0, unknown_cost_calls: 0 };
     delete summary._id;
-    return { items: result?.items || [], summary, total: summary.total, page, page_size: pageSize,
+    return { items: (result?.items || []).map(row => ({ ...row, timing_valid: typeof row.processing_time_ms === 'number' && row.processing_time_ms >= 0, timing_warning: row.processing_time_ms < 0 ? 'LEGACY_CLOCK_SKEW' : null, processing_time_ms: row.processing_time_ms >= 0 ? row.processing_time_ms : null })), summary, total: summary.total, page, page_size: pageSize,
       generated_at: new Date().toISOString(), timezone: 'Asia/Ho_Chi_Minh',
       integration_status: 'ADAPTER_IMPLEMENTED',
       azure_enabled: this.config.get<string>('AZURE_SPEECH_ENABLED') === 'true',

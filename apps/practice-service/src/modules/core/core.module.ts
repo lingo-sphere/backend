@@ -1,3 +1,4 @@
+import { SubmittedRecordingsController } from './submitted-recordings.controller';
 import { PracticeMetricsService } from './services/practice-metrics.service';
 import { DashboardDiagnosisService } from './services/dashboard-diagnosis.service';
 import { PracticeGradingJobsService } from './services/practice-grading-jobs.service';
@@ -285,7 +286,7 @@ import { ListeningAdminService } from '@apps/practice-service/src/modules/core/s
     forwardRef(() => MistakesModule),
     forwardRef(() => SrsModule),
   ],
-  controllers: [PracticeGradingJobsController,
+  controllers: [SubmittedRecordingsController, PracticeGradingJobsController,
     PracticeSubmissionReviewController,
     WritingSrsController,
     ListeningProgressController,

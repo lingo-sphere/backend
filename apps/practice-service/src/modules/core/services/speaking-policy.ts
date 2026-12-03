@@ -1,3 +1,4 @@
+import { SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION } from '@libs/common/src/utils/speaking-calibration.util';
 import { BadRequestException } from '@nestjs/common';
 import { dialogueRubric } from '@libs/common/src/utils/speaking-dialogue-grading.util';
 
@@ -34,19 +35,9 @@ export function speakingPolicy(exercise: any, difficulty = 'MEDIUM') {
 }
 
 export function applySpeakingRubric(result: any, exercise: any) {
-  if (exercise.task_policy_version === 'speaking-task-gate-v1') {
-    if (result.score_policy?.version !== exercise.task_policy_version) throw new BadRequestException('Thiếu chính sách đáp ứng đề Speaking');
-    return { ...result, scoring_policy: result.score_policy.version, authored_rubric: exercise.authored_rubric || exercise.rubric || {}, applied_rubric: exercise.exercise_type === 'SHORT_DIALOGUE' ? dialogueRubric(exercise.rubric) : exercise.rubric || {} };
-  }
-  const keys = { pronunciation: 'pronunciation', fluency: 'fluency', grammar: 'grammatical_accuracy', vocabulary: 'lexical_resource', coherence: 'naturalness', content: 'task_achievement' };
-  const rubric = exercise.exercise_type === 'SHORT_DIALOGUE' ? dialogueRubric(exercise.rubric) : exercise.rubric || {};
-  const weighted = Object.entries(keys).map(([name, criterion]) => ({ weight: Number(rubric[name] || 0), score: result.criteria_scores[criterion] }));
-  const active = weighted.filter(row => row.weight > 0 && typeof row.score === 'number');
-  const denominator = active.reduce((sum, row) => sum + row.weight, 0);
-  if (weighted.some(row => row.weight > 0) && !denominator) throw new BadRequestException('Rubric không có tiêu chí có thể đánh giá cho bài này');
-  const percent = denominator ? Math.round(active.reduce((sum, row) => sum + row.score * row.weight, 0) / denominator * 100) / 100 : result.overall_score;
-  const max = exercise.max_score ?? 100;
-  return { ...result, ai_overall_score: result.overall_score, overall_score: percent, raw_score: Math.round(percent * max) / 100, max_score: max, scoring_policy: exercise.exercise_type === 'SHORT_DIALOGUE' ? 'DIALOGUE_EVIDENCE_RUBRIC' : denominator ? 'CUSTOM_RUBRIC' : 'AI_TASK', authored_rubric: exercise.authored_rubric || exercise.rubric || {}, applied_rubric: rubric };
+  if (result.score_policy?.version !== 'speaking-task-gate-v1' || result.grading_version !== SPEAKING_CALIBRATED_GRADING_VERSION || result.speaking_prompt_version !== SPEAKING_PROMPT_VERSION)
+    throw new BadRequestException('Phiên bản chấm Speaking không khớp phiên bản hiện tại');
+  return { ...result, scoring_policy: result.score_policy.version, authored_rubric: exercise.authored_rubric || exercise.rubric || {}, applied_rubric: exercise.exercise_type === 'SHORT_DIALOGUE' ? dialogueRubric(exercise.rubric) : exercise.rubric || {} };
 }
 
 /** Client judgments and transcripts never become graded turn results. */

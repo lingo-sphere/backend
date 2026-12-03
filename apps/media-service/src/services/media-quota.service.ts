@@ -111,6 +111,22 @@ export class MediaQuotaService {
     );
   }
 
+  /** Counter and per-file receipt commit together: retries cannot charge/release twice. */
+  async settleRecordingQuota(mediaId: any, userId: string, release = false) {
+    await this.mediaFileModel.db.transaction(async session => {
+      const files = this.mediaFileModel.collection;
+      const row: any = await files.findOne({ _id: mediaId, user_id: userId, recording_source: { $exists: true } }, { session });
+      if (!row) return;
+      const flag = release ? 'recording_quota_released' : 'recording_quota_counted';
+      if (row[flag]) return;
+      if (release && !row.recording_deleted_at) return;
+      if (!release && (!row.is_active || row.recording_deleted_at)) return;
+      await files.updateOne({ _id: row._id }, { $set: { [flag]: true } }, { session });
+      if (!release || row.recording_quota_counted) await this.storageQuotaModel.collection.updateOne({ owner_type: 'USER', owner_id: userId },
+        { $inc: { current_storage_bytes: (release ? -1 : 1) * row.file_size_bytes, current_files: release ? -1 : 1 } }, { upsert: true, session });
+    });
+  }
+
   async getTotalStorageUsed(): Promise<number> {
     const result = await this.mediaFileModel.aggregate([
       { $match: { isDeleted: { $ne: true } } },
