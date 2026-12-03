@@ -3,7 +3,7 @@ const array = (items: any) => ({ type: 'ARRAY', items });
 const object = (properties: Record<string, any>) => ({ type: 'OBJECT', properties, required: Object.keys(properties) });
 const languageKeys = ['grammatical_accuracy', 'lexical_resource', 'task_achievement', 'naturalness'];
 export function azureSpeakingResponseSchema(dialogue: boolean, controlled: boolean, toeic: boolean) {
-  const scores = object(Object.fromEntries(languageKeys.map(key => [key, controlled && ['grammatical_accuracy', 'lexical_resource'].includes(key) ? { ...number, nullable: true } : number])));
+  const scores = object(Object.fromEntries(languageKeys.map(key => [key, controlled && ['grammatical_accuracy', 'lexical_resource', 'naturalness'].includes(key) ? { ...number, nullable: true } : number])));
   const feedback = object(Object.fromEntries(languageKeys.map(key => [key, object({ comment: text, evidence: array(text) })])));
   const error = (categories: string[]) => array(object({ turn_number: { type: 'INTEGER' }, original: text, corrected: text, category: { type: 'STRING', enum: categories }, explanation: text, practice: text }));
   const control = !controlled ? { language_control: object(Object.fromEntries(['grammatical_accuracy', 'lexical_resource'].map(key => [key, { type: 'STRING', enum: Object.keys(SPEAKING_LANGUAGE_BANDS) }]))) } : {};

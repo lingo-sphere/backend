@@ -33,11 +33,11 @@ export function writingRequirements(task: TaskContext) {
 export class WritingTaskAssessmentError extends BadRequestException {
   constructor(message = 'Đánh giá đáp ứng đề chưa nhất quán; cần kiểm tra lại') { super(message); }
 }
-export function validateWritingTaskAssessment(value: unknown, task: TaskContext, achievement: number | null): WritingTaskAssessment {
+export function validateWritingTaskAssessment(value: unknown, task: TaskContext, achievement: number | null, minimumReasonLength = 10): WritingTaskAssessment {
   const fail = () => { throw new WritingTaskAssessmentError(); };
   if (!value || typeof value !== 'object' || Array.isArray(value)) return fail();
   const row = value as WritingTaskAssessment;
-  if (!TASK_OUTCOMES.includes(row.outcome) || typeof row.reason !== 'string' || row.reason.trim().length < 10 || row.reason.length > 3000 || row.outcome === 'UNCERTAIN') return fail();
+  if (!TASK_OUTCOMES.includes(row.outcome) || typeof row.reason !== 'string' || row.reason.trim().length < minimumReasonLength || row.reason.length > 3000 || row.outcome === 'UNCERTAIN') return fail();
   const requirements = writingRequirements(task);
   if (!Array.isArray(row.requirements) || row.requirements.length !== requirements.length) return fail();
   const source = (task.student_submission || '').normalize('NFC');

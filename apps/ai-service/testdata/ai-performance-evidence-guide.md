@@ -72,3 +72,13 @@ Nhật ký mới không có TTL tự xóa. Hạn chế kích thước từng tra
 ## Kiểm chứng triển khai
 
 Test phần mềm dùng Mongo tạm và provider giả lập; dữ liệu xem thử UI có watermark và chỉ nằm trong adapter trình duyệt, không ghi vào database thật. API đọc local đã trả schema `ai-evidence-v1`; khi chưa có lượt thật, tổng mẫu bằng 0 là đúng. Không gọi nhà cung cấp AI có phí hay nộp bài thay người dùng để tạo số liệu nghiên cứu.
+
+Kiểm tra: TypeScript của AI/Practice/Progress/Exam/Gateway và frontend-admin qua; ESLint các component/helper bị tác động qua. Bộ hồi quy 10 suite có 103 test qua, sau đó các test telemetry mới nhất được chạy riêng: 22 test qua. Năm test xuất CSV/thời gian phía admin qua. UI được kiểm tra bằng fixture trên desktop và viewport 390px: không tràn ngang toàn trang; mở chi tiết và nhập đối chứng hoạt động. Fixture và server xem thử đã được dọn, không thêm dữ liệu mẫu vào DB thật. Các số này là số test phần mềm, không phải số bài được AI/giáo viên đánh giá.
+
+## Ước lượng tải theo cấu hình hiện tại
+
+Đọc cấu hình ngày 03/12/2026: Practice có 6 worker Writing và 6 worker Speaking trên mỗi instance. Limiter Gemini cho 4 HTTP call đồng thời trên mỗi bucket provider/project/model, tối đa 50 request chờ, 15 request/phút và 250.000 input token/phút. Azure cho phép 4 bản thu đồng thời trong bộ kết nối hiện tại; hội thoại có thể gửi nhiều bản thu cho một bài.
+
+Worker đang xử lý không đồng nghĩa mọi bài đều đang được model chấm: worker có thể chờ Azure, provider, media hoặc kiểm chứng. Writing/Speaking dùng cùng model phải chia sẻ 4 suất gọi model; không suy ra 4 Writing + 4 Speaking. Nếu model kiểm chứng là model khác, nó có bucket riêng nhưng vẫn chịu quota dự án/gói nhà cung cấp. Course có thêm bộ worker riêng giới hạn 3 trên mỗi instance, nhưng vẫn dùng chung tài nguyên AI đã giới hạn. Exam không tạo thêm quota provider.
+
+15 request/phút là số lượt gọi, không phải số bài. Nếu mỗi bài dùng 2–3 lượt cùng bucket thì trần lý thuyết từ RPM chỉ khoảng 5–7,5 bài/phút; một lượt/bài là 15 bài/phút. Đây không phải throughput đã đo: latency, token, lượt kiểm chứng, retry, model khác nhau và giới hạn thực của tài khoản nhà cung cấp có thể làm thay đổi kết quả. Không dùng các con số cấu hình này để viết rằng hệ thống đã chứng minh phục vụ một số người dùng đồng thời. Cần load test có kiểm soát, báo số bài duy nhất, tỷ lệ hoàn tất và phân bố thời gian từ log thực.

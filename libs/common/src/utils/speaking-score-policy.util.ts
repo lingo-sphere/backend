@@ -15,7 +15,7 @@ export function speakingTaskWeights(task: Record<string, any>) {
   if (configured.some(v => typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100)) throw new BadRequestException('Trọng số Speaking không hợp lệ');
   const controlled = controlledSpeaking(task.exercise_type);
   const defaults = controlled ? [50, 30, 0, 0, 20, 0] : [25, 20, 15, 15, 20, 5];
-  const weights = Object.fromEntries(keys.map((k, i) => [k, controlled && [2, 3].includes(i) ? 0 : configured.some(Boolean) ? configured[i] : defaults[i]]));
+  const weights = Object.fromEntries(keys.map((k, i) => [k, controlled && [2, 3, 5].includes(i) ? 0 : configured.some(Boolean) ? configured[i] : defaults[i]]));
   if (!Object.values(weights).some(Boolean)) throw new BadRequestException('Rubric Speaking không có tiêu chí áp dụng');
   return weights;
 }
@@ -41,11 +41,11 @@ const normalizePolicyEvidence = (value: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-export function validateSpeakingTaskAssessment(value: unknown, task: Record<string, any>, achievement: number, source: 'AI_TRANSCRIPT' | 'TEACHER_AUDIO_REVIEW' = 'AI_TRANSCRIPT') {
+export function validateSpeakingTaskAssessment(value: unknown, task: Record<string, any>, achievement: number, source: 'AI_TRANSCRIPT' | 'TEACHER_AUDIO_REVIEW' = 'AI_TRANSCRIPT', minimumReasonLength = 10) {
   const fail = (): never => { throw new BadRequestException('Đánh giá đáp ứng nhiệm vụ Speaking chưa nhất quán'); };
   const row = value as WritingTaskAssessment;
   const definitions = speakingRequirements(task);
-  if (!row || !['ON_TASK', 'PARTIAL', 'OFF_TOPIC', 'UNGRADABLE'].includes(row.outcome) || typeof row.reason !== 'string' || row.reason.trim().length < 10 || row.reason.length > 3000 || !Array.isArray(row.requirements) || row.requirements.length !== definitions.length || !Number.isFinite(achievement)) return fail();
+  if (!row || !['ON_TASK', 'PARTIAL', 'OFF_TOPIC', 'UNGRADABLE'].includes(row.outcome) || typeof row.reason !== 'string' || row.reason.trim().length < minimumReasonLength || row.reason.length > 3000 || !Array.isArray(row.requirements) || row.requirements.length !== definitions.length || !Number.isFinite(achievement)) return fail();
   const seen = new Set<string>();
   const requirements = row.requirements.map(r => {
     const definition = definitions.find(d => d.id === r?.requirement_id);

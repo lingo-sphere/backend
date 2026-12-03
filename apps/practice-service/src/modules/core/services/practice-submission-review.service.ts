@@ -93,6 +93,22 @@ export class PracticeSubmissionReviewService {
       throw new ConflictException('Phiếu nhận chấm đã thay đổi. Hãy tải lại trước khi trả bài');
     if (dto.release && review?.claimed_by !== actor.user_id && actor.role !== 'ADMIN')
       throw new ForbiddenException('Chỉ người nhận chấm hoặc quản trị viên được trả bài');
+    if (!dto.release && !manual && !review?.status) {
+      // The initial scoped lookup already restricts instructors to results they may review.
+      if (!['ADMIN', 'INSTRUCTOR'].includes(actor.role)) throw new ForbiddenException('Không có quyền nhận chấm bài này');
+      if (row.status !== 'COMPLETED' || !Number.isFinite(row.overall_score))
+        throw new BadRequestException('Bài chưa có kết quả hợp lệ để nhận chấm');
+      if (skill === 'SPEAKING') await holdSubmittedRecordings(this.discovery, row.user_id, row.recording_refs);
+      // Replace the nullable review atomically; dotted updates cannot create fields inside null.
+      const started = await target.findOneAndUpdate({ _id: row._id, isDeleted: { $ne: true }, status: 'COMPLETED',
+        'practice_review.status': { $exists: false },
+        $or: [{ review_revision: revision }, ...(revision === 0 ? [{ review_revision: { $exists: false } }] : [])],
+      }, { $set: { practice_review: { status: 'CLAIMED', initiated_by: actor.role, requested_at: new Date(),
+        claimed_by: actor.user_id, claimed_name: actor.name || actor.email || actor.user_id, claimed_at: new Date() } },
+        $inc: { review_revision: 1 } }, { new: true });
+      if (!started) throw new ConflictException('Bài đã được nhận hoặc cập nhật ở nơi khác');
+      return this.detail(skill, id, actor);
+    }
     const updated = await target.findOneAndUpdate({ _id: row._id, isDeleted: { $ne: true },
       [`${key}.status`]: dto.release ? 'CLAIMED' : 'REQUESTED',
       ...(dto.release ? { [`${key}.claimed_by`]: review.claimed_by } : {}),
@@ -177,7 +193,7 @@ export class PracticeSubmissionReviewService {
       ],
     };
   }
-  private summary(row: any, skill: string) {
+  private summary(row: any, skill: string, actor?: IUser) {
     const ai = row.grading_origin === 'TEACHER' ? null :
       row.original_ai_score ??
       row.ai_evaluation?.overall_score ??
@@ -204,7 +220,12 @@ export class PracticeSubmissionReviewService {
       grading_version: row.grading_version || 'legacy',
       grading_origin: row.grading_origin || 'AI',
       teacher_rubric: availableTeacherRubric(skill, row.task_snapshot),
+      requires_teacher_grading: row.task_snapshot?.grading_version === 'writing-v4' ||
+        row.task_snapshot?.task_policy_version === 'speaking-task-gate-v1',
       review: row.practice_review || null,
+      can_claim: !!actor && ['ADMIN', 'INSTRUCTOR'].includes(actor.role) &&
+        row.status === 'COMPLETED' && Number.isFinite(row.overall_score) &&
+        (!row.practice_review?.status || row.practice_review.status === 'REQUESTED'),
       grading_comparison: row.practice_review?.grading_comparison || null,
       revision: row.review_revision || 0,
       review_history: row.review_history || [],
@@ -252,8 +273,8 @@ export class PracticeSubmissionReviewService {
     reason: string,
   ) {
     reason = reason?.trim();
-    if (!reason || reason.length < 10 || reason.length > 2000)
-      throw new BadRequestException('Lý do phúc khảo cần từ 10 đến 2000 ký tự');
+    if (!reason || reason.length > 2000)
+      throw new BadRequestException('Lý do phúc khảo không được để trống và tối đa 2000 ký tự');
     const model = this.model(skill);
     const row: any = await model
       .findOne({ _id: this.id(id), user_id: userId, isDeleted: { $ne: true } })
@@ -382,7 +403,7 @@ export class PracticeSubmissionReviewService {
     const metadata = await this.metadata(rows, skill);
     return {
       items: rows.map((row: any, index: number) => ({
-        ...this.summary(row, skill),
+        ...this.summary(row, skill, actor),
         ...metadata[index],
         user_id: row.user_id,
         exercise_id: row.exercise_id,
@@ -480,7 +501,7 @@ export class PracticeSubmissionReviewService {
     const [metadata] = await this.metadata([row], skill);
     return {
       ...row,
-      ...this.summary(row, skill),
+      ...this.summary(row, skill, actor),
       ...metadata,
       snapshot_available: !!row.task_snapshot,
       evidence_policy:
@@ -515,8 +536,8 @@ export class PracticeSubmissionReviewService {
   }
   private async manualGrade(skill: string, id: string, actor: IUser, dto: DecidePracticeReviewDto) {
     await this.scope(skill, actor);
-    if (dto.decision !== 'ADJUST' || !Number.isSafeInteger(dto.expected_revision) || dto.expected_revision < 0 || !dto.feedback?.trim() || dto.feedback.trim().length < 10 || dto.feedback.length > 5000)
-      throw new BadRequestException('Cần phiếu chấm mới và nhận xét ít nhất 10 ký tự');
+    if (dto.decision !== 'ADJUST' || !Number.isSafeInteger(dto.expected_revision) || dto.expected_revision < 0 || !dto.feedback?.trim() || dto.feedback.length > 5000)
+      throw new BadRequestException('Cần phiếu chấm mới và nhận xét không để trống, tối đa 5000 ký tự');
     const model = this.model(skill), requests = this.requestModel(skill);
     let result: any;
     await model.db.transaction(async session => {
@@ -591,7 +612,7 @@ export class PracticeSubmissionReviewService {
     const model = this.model(skill);
     const scope = await this.scope(skill, actor);
     if (!await model.exists({ _id: this.id(id), ...scope, isDeleted: { $ne: true } })) return this.manualGrade(skill, id, actor, dto);
-    if (!dto.feedback?.trim() || dto.feedback.trim().length < 10)
+    if (!dto.feedback?.trim())
       throw new BadRequestException('Cần nhận xét giải thích quyết định');
     if (
       !Number.isInteger(dto.expected_revision) ||

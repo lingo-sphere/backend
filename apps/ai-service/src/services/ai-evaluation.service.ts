@@ -518,11 +518,11 @@ Mỗi lỗi ngôn ngữ có turn_number=0, original là trích liên tiếp nguy
             exercise_title: dto.exercise_title,
             learner_quota_log_id: quota.accessLogId,
           });
+          if (!completion?.success) throw new Error(completion?.error || 'SPEAKING_PROVIDER_UNAVAILABLE');
         } catch (azureErr) {
-          if (strictCourseGrading(input_data)) throw azureErr;
-          azureFallbackToMultimodal = true;
-          this.logger.warn(`Azure speaking grader failed, falling back to AI multimodal and Whisper: ${azureErr}`);
-          completion = null;
+          // Never turn uncertain recognition or rejected evidence into a fresh guessed grade.
+          const response = typeof azureErr?.getResponse === 'function' ? azureErr.getResponse() : null;
+          throw new Error(response?.error_code || azureErr?.message || 'SPEAKING_PROVIDER_UNAVAILABLE');
         }
       }
 
@@ -579,7 +579,10 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
         }
       }
     } catch (error) {
-      completion = { success: false, model: this.azureGrader?.enabled() ? 'azure-speaking-v1' : 'unavailable', tokens_used: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, processing_time_ms: 0, text: '', error: strictCourseGrading(input_data) && /^AUDIO_(INVALID|SIZE_INVALID|DECODE_FAILED|TOO_LONG)$/.test(error?.message || '') ? 'COURSE_AUDIO_REVIEW_REQUIRED' : /^[A-Z0-9_]{1,80}$/.test(error?.message || '') ? error.message : 'SPEAKING_PROVIDER_UNAVAILABLE' };
+      completion = { model: this.azureGrader?.enabled() ? 'azure-speaking-v1' : 'unavailable', tokens_used: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, text: '',
+        ...(completion || {}), success: false, json: null, processing_time_ms: Date.now() - speakingStartedAt,
+        error: strictCourseGrading(input_data) && /^AUDIO_(INVALID|SIZE_INVALID|DECODE_FAILED|TOO_LONG)$/.test(error?.message || '') ? 'COURSE_AUDIO_REVIEW_REQUIRED' : /^[A-Z0-9_]{1,80}$/.test(error?.message || '') ? error.message : 'SPEAKING_PROVIDER_UNAVAILABLE'  };
+
     }
 
     let outputData: ReturnType<typeof validatedSpeakingResult> | null = null;
@@ -635,6 +638,8 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
       picture_input: task_image?.data ? 'IMAGE' : exercise_type === 'DESCRIBE_PICTURE' ? 'DESCRIPTION_ONLY' : 'NONE',
       wall_clock_ms: Date.now() - speakingStartedAt,
       azure_speech_used: Boolean(this.azureGrader?.enabled() && !azureFallbackToMultimodal),
+      assessment_method: (outputData as Record<string, any> | null)?.assessment_method || null,
+      speaking_progress: completion.speaking_progress || null,
       failure_code: outputData ? undefined : completion.error,
       ...speakingConfidence,
     };

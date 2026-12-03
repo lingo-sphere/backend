@@ -187,7 +187,7 @@ export class AzureSpeechService {
       return output;
     } catch (error) {
       await this.audit.finish(row._id, { status: ['AZURE_TIMEOUT', 'REQUEST_BUDGET_EXHAUSTED'].includes(error.message) ? 'TIMED_OUT' : 'FAILED', error_code: error.message });
-      throw new ServiceUnavailableException('Không chấm được audio bằng Azure; hãy thử lại sau.');
+      throw new ServiceUnavailableException({ message: 'Không chấm được audio bằng Azure; hãy thử lại sau.', error_code: /^[A-Z0-9_]{1,80}$/.test(error.message || '') ? error.message : 'AZURE_PROVIDER_UNAVAILABLE' });
     } finally { waiting.dispose(); if (slot) await slots.deleteOne({ _id: slot, owner: row._id }).catch(() => {}); }
   }
 }

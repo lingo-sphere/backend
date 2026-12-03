@@ -16,6 +16,7 @@ import { AiSetting, AiSettingDocument } from '@apps/ai-service/src/schemas/ai-se
 import { AiModel, AiModelDocument } from '@apps/ai-service/src/schemas/ai-model.schema';
 
 export interface AiCompletionResult<T = Record<string, unknown>> {
+  speaking_progress?: { completed_turns: number[]; pending_turns: number[] };
   text: string;
   json?: T | null;
   model: string;

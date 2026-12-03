@@ -24,7 +24,8 @@ const guidance: Record<string, string> = {
 export interface TeacherGradingInput { criteria_scores: Record<string, number | null>; raw_score?: number; task_assessment?: WritingTaskAssessment; feedback_tags?: string[]; reviewed_ai_feedback?: Record<string, string>; teacher_notes?: string }
 export function teacherRubric(skill: string, task: Record<string, any>) {
   if (skill === 'SPEAKING') task = currentSpeakingTask(task);
-  if (!task || !String(task.task_prompt || task.prompt_text_en || task.prompt_text || '').trim())
+  if (skill === 'SPEAKING') speakingRequirements(task);
+  else if (!task || !String(task.task_prompt || task.prompt_text_en || task.prompt_text || '').trim())
     throw new BadRequestException('Thiếu đề gốc đã lưu để chấm theo rubric');
   const standard = task.grading_standard || 'PRACTICAL';
   let profile: { max_score: number; version: string; applicable: readonly string[]; weights: Record<string, number>; bands: readonly string[] };
@@ -35,7 +36,7 @@ export function teacherRubric(skill: string, task: Record<string, any>) {
     const keys = ['pronunciation', 'fluency', 'grammatical_accuracy', 'lexical_resource', 'task_achievement', 'naturalness'];
     const weights = speakingTaskWeights(task);
     profile = { ...base, version: SPEAKING_CALIBRATED_GRADING_VERSION, weights,
-      applicable: keys.filter(key => !(controlled && ['grammatical_accuracy', 'lexical_resource'].includes(key))), bands: [] };
+      applicable: keys.filter(key => !(controlled && ['grammatical_accuracy', 'lexical_resource', 'naturalness'].includes(key))), bands: [] };
   } else throw new BadRequestException('Chỉ hỗ trợ rubric Nói/Viết');
   const sum = Object.values(profile.weights).reduce((a, b) => a + b, 0);
   return {
@@ -101,8 +102,8 @@ export function gradeByTeacher(skill: string, task: Record<string, any>, input: 
   if (typeof raw !== 'number' || !Number.isFinite(raw) || raw < 0 || raw > rubric.max_score || !Number.isInteger(raw))
     throw new BadRequestException(`Điểm tác vụ phải là số nguyên từ 0 đến ${rubric.max_score}`);
   const assessment = skill === 'WRITING' && usesWritingTaskPolicy(task)
-    ? validateWritingTaskAssessment(input.task_assessment, task, scores.task_achievement)
-    : skill === 'SPEAKING' && usesSpeakingTaskPolicy(task) ? validateSpeakingTaskAssessment(input.task_assessment, task, scores.task_achievement, speakingEvidence) : undefined;
+    ? validateWritingTaskAssessment(input.task_assessment, task, scores.task_achievement, 1)
+    : skill === 'SPEAKING' && usesSpeakingTaskPolicy(task) ? validateSpeakingTaskAssessment(input.task_assessment, task, scores.task_achievement, speakingEvidence, 1) : undefined;
   if (skill === 'SPEAKING' && usesSpeakingTaskPolicy(task) && rubric.standard === 'PRACTICAL') raw = speakingWeightedScore(scores, task);
   const policy = assessment ? skill === 'WRITING' ? applyWritingScorePolicy(rubric.standard, task.exercise_type, raw, assessment, task.course_grading_policy === 'course-evidence-v1') : applySpeakingScorePolicy(raw, rubric.standard, task, assessment, scores.task_achievement) : undefined;
   if (policy) raw = policy.final_score;

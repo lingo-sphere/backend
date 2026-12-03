@@ -69,6 +69,24 @@ describe('New Speaking grading contract with providers stubbed', () => {
   const fallbackOutput = () => ({ ...language(), audio_evaluated: true, overall_score: 95, transcript,
     criteria_scores: { ...language().criteria_scores, pronunciation: 90, fluency: 85 },
     criteria_feedback: { ...language().criteria_feedback, pronunciation: { comment: 'Âm thanh rõ.', evidence: ['He'] }, fluency: { comment: 'Có ngắt câu.', evidence: ['He go to work.'] } } });
+  it('does not replace uncertain Azure evidence with a second provider guess', async () => {
+    const service = fallback(fallbackOutput());
+    service.azureGrader = { enabled: () => true, grade: jest.fn(async () => { throw new Error('SPEAKING_AUDIO_REVIEW_REQUIRED'); }) };
+    const result = await service.evaluateSpeaking(dto(), 'learner');
+    expect(result.status).toBe('FAILED');
+    expect(result.output_data).toEqual({});
+    expect(result.error_message).toBe('SPEAKING_AUDIO_REVIEW_REQUIRED');
+    expect(service.aiEngineService.generateMultimodalCompletion).not.toHaveBeenCalled();
+  });
+  it('retains paid execution metrics when a measured grade fails language validation', async () => {
+    const service = fallback(fallbackOutput());
+    service.azureGrader = { enabled: () => true, grade: jest.fn(async () => ({ ...completion(null), success: false, tokens_used: 123, cost_usd: 0.02, error: 'SPEAKING_LANGUAGE_EVIDENCE_INVALID' })) };
+    const result = await service.evaluateSpeaking(dto(), 'learner');
+    expect(result.status).toBe('FAILED');
+    expect(result.error_message).toBe('SPEAKING_LANGUAGE_EVIDENCE_INVALID');
+    expect(service.aiQuotaService.recordExecution.mock.calls[0][1]).toMatchObject({ tokens_used: 123, cost_usd: 0.02 });
+    expect(service.aiEngineService.generateMultimodalCompletion).not.toHaveBeenCalled();
+  });
   it('applies the same strict contract and original-sentence corrections in multimodal fallback', async () => {
     const service = fallback(fallbackOutput()); const result = await service.evaluateSpeaking(dto(), 'learner');
     expect(result.status).toBe('COMPLETED'); expect(result.output_data.grading_version).toBe('speaking-v4');

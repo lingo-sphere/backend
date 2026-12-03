@@ -410,8 +410,15 @@ export class UserProfileService {
       totalSubscriptions,
       recentBehaviors,
     ] = await Promise.all([
-      this.userProfileModel.countDocuments(),
-      this.userProfileModel.countDocuments({ is_premium: true }),
+      this.userProfileModel.countDocuments({
+        role: { $nin: ['ADMIN', 'INSTRUCTOR', 'TEACHER'] },
+        isDeleted: { $ne: true },
+      }),
+      this.userProfileModel.countDocuments({
+        role: { $nin: ['ADMIN', 'INSTRUCTOR', 'TEACHER'] },
+        is_premium: true,
+        isDeleted: { $ne: true },
+      }),
       this.behaviorModel.distinct('user_id', { created_at: { $gte: today } }),
       this.userGamificationModel.aggregate([
         {

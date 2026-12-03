@@ -523,7 +523,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
             : validatedWritingResult(evaluation.output_data, input);
       } catch (error) {
         const message = String(error?.message || '');
-        const code = /^(COURSE_|TASK_ASSESSMENT)[A-Z0-9_]*$/.test(message) ? message
+        const code = /^(COURSE_|TASK_ASSESSMENT|SPEAKING_|AZURE_|AUDIO_)[A-Z0-9_]*$/.test(message) ? message
           : evaluation?.status === 'COMPLETED' ? 'COURSE_ASSESSMENT_UNRESOLVED'
           : /Mã chấm Writing đã dùng/.test(message) ? 'COURSE_INPUT_CONFLICT' : /giới hạn thử chấm|không trừ thêm quota/i.test(message) ? 'COURSE_ASSESSMENT_UNRESOLVED' : 'PROVIDER_UNAVAILABLE';
         if (deadline.getTime() <= Date.now()) return this.handoffToTeacher(submissionId, 'AI_TIMEOUT');
