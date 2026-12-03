@@ -38,8 +38,13 @@ interface UserLearningActivityQueueData {
   xp_earned?: number;
   event?: string;
   session_id?: string;
+  attempt_id?: string;
+  submission_id?: string;
+  srs_id?: string;
   exercise_id?: string;
   lesson_id?: string;
+  module_id?: string;
+  course_id?: string;
   duration_seconds?: number;
 }
 
@@ -112,7 +117,17 @@ export class UserServiceService implements OnModuleInit {
       const userId = data.user_id;
       const xp = typeof data.xp_earned === 'number' ? data.xp_earned : 0;
       const event = data.event ? data.event : 'PRACTICE_COMPLETED';
-      const eventKey = data.event_id || `${event}:${userId}:${data.session_id || data.exercise_id || data.lesson_id || 'single'}`;
+      const fallbackId =
+        data.session_id ||
+        data.attempt_id ||
+        data.submission_id ||
+        data.srs_id ||
+        data.exercise_id ||
+        data.lesson_id ||
+        data.module_id ||
+        data.course_id ||
+        'single';
+      const eventKey = data.event_id || `${event}:${userId}:${fallbackId}`;
 
       const isAllowed = await this.idempotencyService.checkAndLock(`user_queue:${eventKey}`);
       if (!isAllowed) {

@@ -30,8 +30,10 @@ export class EvaluateSubmissionDto {
 
   @IsNotEmpty({ message: 'input_data không được để trống' })
   @IsObject()
-  input_data: Partial<WritingTask> & {
+  input_data: Omit<Partial<WritingTask>, 'grading_version'> & {
+    grading_version?: WritingTask['grading_version'] | 'speaking-v4';
     task_policy_version?: string;
+    speaking_prompt_version?: string;
     student_submission?: string;
     audio_transcription?: string;
     task_prompt?: string;

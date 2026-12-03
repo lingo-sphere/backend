@@ -17,6 +17,18 @@ export class AiGatewayController {
   }
 
   @Roles(UserRole.ADMIN)
+  @Get('admin/performance-logs')
+  performanceLogs(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/admin/performance-logs?${new URLSearchParams(query)}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Post('admin/performance-logs/:executionId/review')
+  performanceTeacherReview(@Param('executionId') id: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/admin/performance-logs/${encodeURIComponent(id)}/review`, { ...body, reviewer_id: user.user_id }, headers);
+  }
+
+  @Roles(UserRole.ADMIN)
   @Get('admin/usage-logs')
   @ResponseMessage('Lấy nhật ký sử dụng AI thành công')
   usageLogs(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
@@ -59,13 +71,13 @@ export class AiGatewayController {
   @ResponseMessage('Đánh giá bài làm bằng AI thành công')
   @Post('evaluations/evaluate')
   async evaluateAiSubmission(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/evaluations/evaluate/${user.user_id}`, body, headers);
+    return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/evaluations/evaluate/${user.user_id}`, body, { ...headers, 'x-ai-source-service': 'DIRECT' });
   }
 
   @ResponseMessage('Giải thích chi tiết câu sai bằng AI thành công')
   @Post('evaluations/explain-test-errors')
   async explainTestErrors(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/evaluations/explain-test-errors/${user.user_id}`, body, headers);
+    return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/evaluations/explain-test-errors/${user.user_id}`, body, { ...headers, 'x-ai-source-service': 'DIRECT' });
   }
 
   @ResponseMessage('Lấy chủ đề gợi ý viết nhật ký hôm nay thành công')

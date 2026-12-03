@@ -1,4 +1,6 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { DiscoveryClientService } from '@libs/config/src';
+import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage, markAiTraceFailure } from '@libs/common/src/utils/ai-telemetry.util';
+import { BadRequestException, Injectable, Optional, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { HttpService } from '@nestjs/axios';
@@ -17,6 +19,7 @@ export class ReadingExplanationService {
     @InjectModel(ReadingAttempt.name) private readonly attempts: ReadingAttemptModel,
     @InjectModel(ReadingAIExplanation.name) private readonly explanations: Model<ReadingAIExplanationDocument>,
     private readonly outbox: OutboxService, private readonly http: HttpService, private readonly config: ConfigService,
+    @Optional() private readonly discoveryClientService?: DiscoveryClientService,
   ) {}
   private async own(userId: string, id: string) {
     if (!userId || !/^[a-f\d]{24}$/i.test(id)) throw new NotFoundException('Không tìm thấy kết quả của bạn');
@@ -47,6 +50,7 @@ export class ReadingExplanationService {
     } finally { await session.endSession(); }
     return this.get(userId, id);
   }
+  @AiWorkflow('PRACTICE', 'READING', 'EXPLANATION', a => ({ user_id: a[0]?.user_id, source_id: a[0]?.attempt_id }))
   async process(job: { explanation_id?: string; user_id: string; attempt_id: string }) {
     // Old queued messages can be restored through the same owned retry path.
     if (!job.explanation_id) { await this.retry(job.user_id, job.attempt_id); return; }
@@ -70,11 +74,12 @@ export class ReadingExplanationService {
       });
       const host = this.config.getOrThrow<string>('ai.host').replace('0.0.0.0', '127.0.0.1'), port = this.config.getOrThrow<number>('ai.port');
       const secret = this.config.getOrThrow<string>('INTERNAL_GATEWAY_SECRET');
-      const response = await this.http.axiosRef.post(`http://${host}:${port}/ai/evaluations/explain-test-errors/${encodeURIComponent(job.user_id)}`, { test_title: snapshot.title, test_type: `Reading - ${snapshot.reading_type}`, reading_context: { content: snapshot.content, metadata: snapshot.passage_metadata, has_media: Boolean(snapshot.media_id) }, wrong_questions: wrongQuestions }, { timeout: 60000, headers: { 'Content-Type': 'application/json', 'x-internal-secret': secret, authorization: `Bearer internal_${secret}` } });
+      const response = await measureAiStage('AI_SERVICE_REQUEST', () => this.http.axiosRef.post(`http://${host}:${port}/ai/evaluations/explain-test-errors/${encodeURIComponent(job.user_id)}`, { test_title: snapshot.title, test_type: `Reading - ${snapshot.reading_type}`, reading_context: { content: snapshot.content, metadata: snapshot.passage_metadata, has_media: Boolean(snapshot.media_id) }, wrong_questions: wrongQuestions }, { timeout: 60000, headers: { 'Content-Type': 'application/json', 'x-internal-secret': secret, authorization: `Bearer internal_${secret}`, 'x-ai-trace-id': currentAiTrace()?.trace_id || randomUUID(), 'x-ai-source-service': 'PRACTICE' } }), 'AI_CLIENT');
       const result = response.data?.data || response.data;
       if (!this.validResult(result, wrongQuestions.map(q => q.question_number))) throw new Error('AI chưa trả về giải thích đầy đủ');
       await this.explanations.updateOne({ _id: row._id, processing_token: token }, { $set: { status: 'COMPLETED', ai_result: result, processed_at: new Date() }, $unset: { processing_token: 1, error_message: 1 } });
     } catch (error) {
+      markAiTraceFailure(error);
       await this.explanations.updateOne({ _id: row._id, processing_token: token }, { $set: { status: 'FAILED', error_message: error instanceof Error ? error.message : 'Chưa phân tích được bài' }, $unset: { processing_token: 1 } });
     }
   }

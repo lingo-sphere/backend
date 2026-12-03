@@ -6,6 +6,7 @@
 
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
+import { RedisModule } from '@libs/common/src';
 
 import { PracticeContext, PracticeContextSchema } from './schemas/practice-context.schema';
 import { GrammarKnowledge, GrammarKnowledgeSchema } from './schemas/grammar-knowledge.schema';
@@ -16,6 +17,7 @@ import { ContextSeederService } from './services/context-seeder.service';
 
 @Module({
   imports: [
+    RedisModule,
     MongooseModule.forFeature([
       { name: PracticeContext.name, schema: PracticeContextSchema },
       { name: GrammarKnowledge.name, schema: GrammarKnowledgeSchema },

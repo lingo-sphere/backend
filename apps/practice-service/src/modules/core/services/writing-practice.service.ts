@@ -1,8 +1,9 @@
+import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { randomUUID } from 'crypto';
 import { WRITING_TASK_REVIEW_MESSAGE } from '@libs/common/src/utils/writing-score-policy.util';
 import { WritingGradingRequest, WritingGradingRequestModel } from '../schemas/writing-grading-request.schema';
 import { WritingSrsService } from './writing-srs.service';
-import { WritingTask, validatedWritingResult, validateWritingTask } from '@libs/common/src/utils/writing-grading.util';
+import { WritingTask, validatedWritingResult, validateWritingTask, WRITING_PROMPT_VERSION } from '@libs/common/src/utils/writing-grading.util';
 /**
  * @file writing-practice.service.ts
  * @description Service quản lý bài tập luyện viết
@@ -105,6 +106,7 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     const learning_targets = await this.writingSrs.learningTargets(userId, exercise, dto.review_session_id);
     const task: WritingTask = {
       grading_version: 'writing-v4',
+      prompt_version: WRITING_PROMPT_VERSION,
       learning_targets,
       grading_standard: exercise.grading_standard || 'PRACTICAL', exercise_type: exercise.exercise_type,
       student_submission: user_content, task_prompt: exercise.prompt_text || exercise.title,
@@ -112,6 +114,7 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
       source_text: exercise.source_text || '', reference_answer: exercise.reference_answer || '', alternative_answers: exercise.alternative_answers || [],
       keywords: exercise.keywords || [], target_grammar_structures: exercise.target_grammar_structures || [],
       task_requirements: exercise.task_requirements || [], image_description: exercise.image_description || '',
+      ...(exercise.exercise_type === 'DESCRIBE_PICTURE' && exercise.prompt_image_id ? { task_image_id: String(exercise.prompt_image_id) } : {}),
       min_words: exercise.min_words || 0, max_words: exercise.max_words || 0, exercise_revision: exercise.revision || 0,
     };
     validateWritingTask(task);
@@ -186,6 +189,7 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     } finally { clearInterval(heartbeat); }
   }
 
+  @AiWorkflow('PRACTICE', 'WRITING', 'GRADING', a => ({ user_id: a[0], source_id: a[1]?.request_id, exercise_id: a[1]?.exercise_id }))
   private async gradeWritingSubmission(userId: string, dto: SubmitWritingSubmissionDto, frozen: any, assertLease: () => Promise<void>) {
     const { exercise_id, session_id, user_content, time_spent_seconds } = dto;
     if (dto.request_id) {
@@ -193,12 +197,14 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
       if (previous) { if (String(previous.exercise_id) !== exercise_id || previous.content !== user_content || previous.review_session_id !== dto.review_session_id) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác'); if (previous.get('grading_origin') !== 'TEACHER') await this.writingSrs.recordSafely(String(previous._id), userId); return this.submissionModel.findById(previous._id); }
     }
     const { exercise, parent } = frozen;
-    const task: WritingTask = { ...frozen.task, grading_version: frozen.task.grading_version || 'writing-v2' };
+    const task: WritingTask = { ...frozen.task, grading_version: 'writing-v4', prompt_version: WRITING_PROMPT_VERSION };
     validateWritingTask(task);
-    const evaluationResult = await this.discoveryClientService.callService<{ _id: string; status: string; model_id: string; output_data: unknown; provider_metrics?: { failure_code?: string } }>(
+    const evaluationResult = await this.discoveryClientService.callService<{ _id: string; status: string; model_id: string; prompt_id?: string; output_data: unknown; provider_metrics?: { failure_code?: string } }>(
       'ai-service', `/ai/evaluations/evaluate/${userId}`, { method: 'POST', timeout: 155000, deadlineAt: Date.now() + 150000,
         body: { exercise_id: String(exercise_id), exercise_title: exercise.title, source_service: 'PRACTICE', source_type: 'WRITING_SUBMISSION', source_id: dto.request_id || exercise_id, evaluation_type: 'WRITING', input_data: task } }).catch(() => null);
     if (!evaluationResult || evaluationResult.status !== 'COMPLETED') throw new ServiceUnavailableException(evaluationResult?.provider_metrics?.failure_code === 'TASK_ASSESSMENT_UNRESOLVED' ? WRITING_TASK_REVIEW_MESSAGE : 'Chưa chấm được bài viết. Nội dung đã được lưu để thử lại; bài chưa được tính điểm.');
+    if (evaluationResult.prompt_id !== WRITING_PROMPT_VERSION)
+      throw new ServiceUnavailableException('Dịch vụ chấm Writing đang chạy phiên bản cũ. Nội dung đã lưu; vui lòng thử lại sau khi hệ thống cập nhật.');
     let evalOutput: ReturnType<typeof validatedWritingResult>;
     try { evalOutput = validatedWritingResult(evaluationResult.output_data, task); }
     catch { throw new ServiceUnavailableException('Kết quả chấm chưa hợp lệ. Vui lòng thử lại; bài chưa được tính điểm.'); }
@@ -257,13 +263,16 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     }
 
     await this.outboxService.createEvent('user_queue', 'WRITING_COMPLETED', {
+      event_id: `writing:${String(submission._id)}`,
       event: 'WRITING_COMPLETED',
       user_id: userId,
       exercise_id,
+      submission_id: String(submission._id),
       domain: 'WRITING',
       grading_standard: evalOutput.grading_standard, raw_score: evalOutput.raw_score, max_score: evalOutput.max_score,
       xp_earned: Math.round(overallScore),
       overall_score: overallScore,
+      duration_seconds: time_spent_seconds || 0,
     });
 
     await this.writingSrs.recordSafely(String(submission._id), userId);

@@ -1,3 +1,4 @@
+import { currentSpeakingTask, SPEAKING_CALIBRATED_GRADING_VERSION } from './speaking-calibration.util';
 import { teacherFeedbackOptions } from './teacher-feedback.util';
 import { BadRequestException } from '@nestjs/common';
 import { speakingProfile } from './speaking-grading.util';
@@ -22,6 +23,7 @@ const guidance: Record<string, string> = {
 };
 export interface TeacherGradingInput { criteria_scores: Record<string, number | null>; raw_score?: number; task_assessment?: WritingTaskAssessment; feedback_tags?: string[]; reviewed_ai_feedback?: Record<string, string>; teacher_notes?: string }
 export function teacherRubric(skill: string, task: Record<string, any>) {
+  if (skill === 'SPEAKING') task = currentSpeakingTask(task);
   if (!task || !String(task.task_prompt || task.prompt_text_en || task.prompt_text || '').trim())
     throw new BadRequestException('Thiếu đề gốc đã lưu để chấm theo rubric');
   const standard = task.grading_standard || 'PRACTICAL';
@@ -30,14 +32,10 @@ export function teacherRubric(skill: string, task: Record<string, any>) {
   else if (skill === 'SPEAKING') {
     const base = speakingProfile(task.exercise_type, standard);
     const controlled = ['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(task.exercise_type);
-    const keys = ['pronunciation', 'fluency', 'grammatical_accuracy', 'lexical_resource', 'task_achievement', usesSpeakingTaskPolicy(task) ? 'naturalness' : 'coherence'];
-    const aliases = ['pronunciation', 'fluency', 'grammar', 'vocabulary', 'content', 'coherence'];
-    const defaults = controlled ? [50, 30, 0, 0, 20, 0] : [25, 20, 15, 15, 20, 5];
-    const configured = aliases.map(key => task.rubric?.[key] ?? 0);
-    if (configured.some(value => typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100))
-      throw new BadRequestException('Trọng số rubric Speaking không hợp lệ');
-    const weights = usesSpeakingTaskPolicy(task) ? speakingTaskWeights(task) : Object.fromEntries(keys.map((key, index) => [key, configured.some(Boolean) ? configured[index] : defaults[index]]));
-    profile = { ...base, ...(usesSpeakingTaskPolicy(task) ? { version: 'speaking-v3' } : {}), weights, applicable: usesSpeakingTaskPolicy(task) ? keys.filter(key => !(controlled && ['grammatical_accuracy', 'lexical_resource'].includes(key))) : keys.filter(key => weights[key] > 0), bands: [] };
+    const keys = ['pronunciation', 'fluency', 'grammatical_accuracy', 'lexical_resource', 'task_achievement', 'naturalness'];
+    const weights = speakingTaskWeights(task);
+    profile = { ...base, version: SPEAKING_CALIBRATED_GRADING_VERSION, weights,
+      applicable: keys.filter(key => !(controlled && ['grammatical_accuracy', 'lexical_resource'].includes(key))), bands: [] };
   } else throw new BadRequestException('Chỉ hỗ trợ rubric Nói/Viết');
   const sum = Object.values(profile.weights).reduce((a, b) => a + b, 0);
   return {
@@ -75,6 +73,7 @@ export function availableTeacherRubric(skill: string, task?: Record<string, any>
   try { return teacherRubric(skill, task); } catch { return null; }
 }
 export function gradeByTeacher(skill: string, task: Record<string, any>, input: TeacherGradingInput, speakingEvidence: 'AI_TRANSCRIPT' | 'TEACHER_AUDIO_REVIEW' = 'TEACHER_AUDIO_REVIEW') {
+  if (skill === 'SPEAKING') task = currentSpeakingTask(task);
   const rubric = teacherRubric(skill, task);
   const feedbackTags = input?.feedback_tags === undefined ? [] : input.feedback_tags;
   if (!Array.isArray(feedbackTags) || feedbackTags.length > rubric.quick_feedback.length ||

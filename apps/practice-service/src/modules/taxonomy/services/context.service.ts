@@ -6,6 +6,7 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
+import { RedisService } from '@libs/common/src';
 import { PracticeContext, PracticeContextDocument, PracticeContextModel } from '../schemas/practice-context.schema';
 import { GrammarKnowledge, GrammarKnowledgeDocument, GrammarKnowledgeModel } from '../schemas/grammar-knowledge.schema';
 import { PhoneticsKnowledge, PhoneticsKnowledgeDocument, PhoneticsKnowledgeModel } from '../schemas/phonetics-knowledge.schema';
@@ -17,14 +18,18 @@ const CONTEXT_RESOURCES = [
   'reading_passages', 'writing_exercises', 'practice_items', 'pronunciation_exercises',
 ] as const;
 
+const POPULAR_7D_TTL_SECONDS = 7 * 24 * 60 * 60;
+
 @Injectable()
 export class ContextService {
   private readonly logger = new Logger(ContextService.name);
+  private readonly popular7dInFlight = new Map<string, Promise<Record<string, number>>>();
 
   constructor(
     @InjectModel(PracticeContext.name) private readonly contextModel: PracticeContextModel,
     @InjectModel(GrammarKnowledge.name) private readonly grammarModel: GrammarKnowledgeModel,
     @InjectModel(PhoneticsKnowledge.name) private readonly phoneticsModel: PhoneticsKnowledgeModel,
+    private readonly redisService: RedisService,
   ) { }
 
   // ============================================================================
@@ -336,8 +341,123 @@ export class ContextService {
     return { success: true, count: items.length };
   }
 
-  async getAllContexts(options?: { parent_id?: string; level?: number; is_selectable?: boolean; include_disabled?: boolean; status?: string }) {
-    const { parent_id, level, is_selectable, include_disabled = false, status } = options || {};
+  private async getRecentLearners7dMap(db: any, domain?: string): Promise<Record<string, number>> {
+    const normalizedDomain = domain?.toUpperCase() || 'ALL';
+    const cacheKey = `practice:contexts:popular_7d:${normalizedDomain}`;
+
+    const cached = await this.redisService.get<Record<string, number>>(cacheKey);
+    if (cached && typeof cached === 'object') {
+      return cached;
+    }
+
+    const existingJob = this.popular7dInFlight.get(cacheKey);
+    if (existingJob) {
+      return existingJob;
+    }
+
+    const computeJob = (async () => {
+      const since = new Date(Date.now() - POPULAR_7D_TTL_SECONDS * 1000);
+      const learnersByContext = new Map<string, Set<string>>();
+      const addRows = (rows: Array<{ _id: unknown; users?: unknown[] }>) => {
+        for (const row of rows) {
+          if (!row?._id || !Array.isArray(row.users)) continue;
+          const key = String(row._id);
+          let set = learnersByContext.get(key);
+          if (!set) {
+            set = new Set<string>();
+            learnersByContext.set(key, set);
+          }
+          for (const u of row.users) {
+            if (u) set.add(String(u));
+          }
+        }
+      };
+
+      const jobs: Array<Promise<Array<{ _id: unknown; users?: unknown[] }>>> = [];
+
+      if (normalizedDomain === 'ALL' || normalizedDomain === 'READING') {
+        jobs.push(
+          db.collection('reading_attempts').aggregate([
+            {
+              $match: {
+                status: 'COMPLETED',
+                completed_at: { $gte: since },
+                isDeleted: { $ne: true },
+                'classification_snapshot.context_id': { $nin: [null, ''] },
+              },
+            },
+            { $group: { _id: '$classification_snapshot.context_id', users: { $addToSet: '$user_id' } } },
+          ]).toArray(),
+        );
+      }
+
+      if (normalizedDomain === 'ALL' || normalizedDomain === 'WRITING') {
+        jobs.push(
+          db.collection('writing_submissions').aggregate([
+            {
+              $match: {
+                status: 'COMPLETED',
+                created_at: { $gte: since },
+                isDeleted: { $ne: true },
+                context_id: { $nin: [null, ''] },
+              },
+            },
+            { $group: { _id: '$context_id', users: { $addToSet: '$user_id' } } },
+          ]).toArray(),
+        );
+      }
+
+      if (normalizedDomain === 'ALL' || normalizedDomain === 'SPEAKING') {
+        jobs.push(
+          db.collection('speaking_attempts').aggregate([
+            {
+              $match: {
+                created_at: { $gte: since },
+                isDeleted: { $ne: true },
+                context_id: { $nin: [null, ''] },
+              },
+            },
+            { $group: { _id: '$context_id', users: { $addToSet: '$user_id' } } },
+          ]).toArray(),
+        );
+      }
+
+      if (normalizedDomain === 'ALL' || normalizedDomain === 'GRAMMAR') {
+        jobs.push(
+          db.collection('practice_attempts').aggregate([
+            {
+              $match: {
+                created_at: { $gte: since },
+                isDeleted: { $ne: true },
+                'classification_snapshot.context_id': { $nin: [null, ''] },
+              },
+            },
+            { $group: { _id: '$classification_snapshot.context_id', users: { $addToSet: '$user_id' } } },
+          ]).toArray(),
+        );
+      }
+
+      const results = await Promise.all(jobs.map((p) => p.catch(() => [])));
+      results.forEach(addRows);
+
+      const countsRecord: Record<string, number> = {};
+      learnersByContext.forEach((users, key) => {
+        countsRecord[key] = users.size;
+      });
+      await this.redisService.set(cacheKey, countsRecord, POPULAR_7D_TTL_SECONDS);
+      return countsRecord;
+    })();
+
+    this.popular7dInFlight.set(cacheKey, computeJob);
+    try {
+      return await computeJob;
+    } finally {
+      this.popular7dInFlight.delete(cacheKey);
+    }
+  }
+
+  async getAllContexts(options?: { parent_id?: string; level?: number; is_selectable?: boolean; include_disabled?: boolean; status?: string; sort?: string; domain?: string; reading_type?: string }) {
+    const { parent_id, level, is_selectable, include_disabled = false, status, sort, domain, reading_type } = options || {};
     const filter: Record<string, unknown> = { isDeleted: { $ne: true } };
     if (status) {
       filter.status = status;
@@ -352,12 +472,25 @@ export class ContextService {
 
     try {
       const db = this.contextModel.db;
-      const counts = await Promise.all(CONTEXT_RESOURCES.map(collection =>
-        db.collection(collection).aggregate([
-          { $match: { isDeleted: { $ne: true } } },
-          { $group: { _id: '$context_id', count: { $sum: 1 } } },
-        ]).toArray(),
-      ));
+      const isReadingDomain = domain?.toUpperCase() === 'READING';
+      const targetCollections = isReadingDomain
+        ? (['reading_passages'] as const)
+        : CONTEXT_RESOURCES;
+      const [counts, recentLearnersMap] = await Promise.all([
+        Promise.all(targetCollections.map(collection =>
+          db.collection(collection).aggregate([
+            {
+              $match: {
+                isDeleted: { $ne: true },
+                ...(isReadingDomain ? { status: 'PUBLISHED' } : {}),
+                ...(isReadingDomain && reading_type ? { reading_type } : {}),
+              },
+            },
+            { $group: { _id: '$context_id', count: { $sum: 1 } } },
+          ]).toArray(),
+        )),
+        sort === 'popular_7d' ? this.getRecentLearners7dMap(db, domain) : Promise.resolve(null),
+      ]);
 
       const countMap = new Map<string, number>();
       const addCounts = (list: any[]) => {
@@ -370,16 +503,35 @@ export class ContextService {
       };
       counts.forEach(addCounts);
 
-      return contexts.map(ctx => {
+      const enriched = contexts.map(ctx => {
         const idStr = (ctx as any)._id.toString();
         const directCount = (countMap.get(idStr) || 0) + (ctx.code ? (countMap.get(ctx.code) || 0) : 0);
+        let recentLearners7d = 0;
+        if (recentLearnersMap) {
+          recentLearners7d =
+            (recentLearnersMap[idStr] || 0) +
+            (ctx.code && ctx.code !== idStr ? (recentLearnersMap[ctx.code] || 0) : 0);
+        }
         return {
           ...ctx,
           name: ctx.name_en || (ctx as any).name || ctx.code,
           total_questions: directCount,
           total_exercises: directCount,
+          ...(recentLearnersMap ? { recent_learners_7d: recentLearners7d } : {}),
         };
       });
+
+      if (sort === 'popular_7d') {
+        enriched.sort((a: any, b: any) => {
+          const learnersDiff = (b.recent_learners_7d || 0) - (a.recent_learners_7d || 0);
+          if (learnersDiff !== 0) return learnersDiff;
+          const exercisesDiff = (b.total_exercises || 0) - (a.total_exercises || 0);
+          if (exercisesDiff !== 0) return exercisesDiff;
+          return (a.sort_order || 0) - (b.sort_order || 0);
+        });
+      }
+
+      return enriched;
     } catch (e: unknown) {
       this.logger.warn(`[ContextService] Failed to aggregate item counts: ${(e as Error).message}`);
       return contexts;

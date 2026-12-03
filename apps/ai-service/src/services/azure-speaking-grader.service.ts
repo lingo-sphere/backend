@@ -1,6 +1,6 @@
-import { usesSpeakingTaskPolicy, speakingRequirements, speakingTaskAssessment, SPEAKING_TASK_POLICY, speakingWeightedScore, applySpeakingScorePolicy } from '@libs/common/src/utils/speaking-score-policy.util';
+import { speakingRequirements, speakingTaskAssessment, SPEAKING_TASK_POLICY, speakingWeightedScore, applySpeakingScorePolicy } from '@libs/common/src/utils/speaking-score-policy.util';
 import { strictCourseGrading, assertCourseAcoustics } from '@libs/common/src/utils/course-grading-evidence.util';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { AzureSpeechService } from './azure-speech.service';
 import { AiEngineService, AiCompletionResult, GeminiPart } from './ai-engine.service';
 import { AZURE_SPEAKING_VERSION, AzureAssessment, groundedLanguageErrors, SpeakingLearningIssue, semanticSpeechEvidence } from '@libs/common/src/utils/azure-speaking.util';
@@ -8,13 +8,16 @@ import { dialogueAudioInput, validatedDialogueAssessment, ungroundedChoiceReplie
 import { SPEAKING_CRITERIA, speakingProfile } from '@libs/common/src/utils/speaking-grading.util';
 import { azureSpeakingResponseSchema } from './azure-speaking-response-schema';
 import { reviewCourseTask } from './course-task-review';
+import { SPEAKING_CALIBRATION, assertCurrentSpeakingTask, assertSpeakingCalibration, SPEAKING_PROMPT_VERSION } from '@libs/common/src/utils/speaking-calibration.util';
 
 @Injectable()
 export class AzureSpeakingGraderService {
+  private readonly logger = new Logger(AzureSpeakingGraderService.name);
   constructor(private readonly azure: AzureSpeechService, private readonly engine: AiEngineService) { }
   enabled() { return this.azure.enabled(); }
 
   async grade(input: Record<string, any>, context: { user_id: string; request_id: string; exercise_id: string; exercise_title?: string; learner_quota_log_id?: string }): Promise<AiCompletionResult> {
+    assertCurrentSpeakingTask(input);
     const started = Date.now(), dialogue = input.exercise_type === 'SHORT_DIALOGUE';
     const controlled = ['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(input.exercise_type);
     const recordings = dialogue ? dialogueAudioInput(input).recordings : [{ turn_number: 0, audio_data: input.audio_data }];
@@ -34,6 +37,58 @@ export class AzureSpeakingGraderService {
     return this.assessLanguage(input, assessments, started);
   }
 
+  private groundAzureEvidence(combined: Record<string, any>, heard: Array<{ turn_number: number; semantic_transcript: string; transcript: string }>) {
+    const norm = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+    const rows = Array.isArray(combined.turn_evaluations) && combined.turn_evaluations.length ? combined.turn_evaluations : [combined];
+    for (const row of rows) {
+      const match = heard.find(h => h.turn_number === (row.turn_number ?? 0)) || heard[0];
+      const rawTranscript = String(match?.semantic_transcript || match?.transcript || row.user_transcript || row.transcript || '').trim();
+      const normTranscript = norm(rawTranscript);
+      const feedback = row.criteria_feedback;
+      if (feedback && typeof feedback === 'object') {
+        for (const key of ['grammatical_accuracy', 'lexical_resource', 'task_achievement', 'naturalness']) {
+          const detail = feedback[key];
+          if (!detail || typeof detail !== 'object') continue;
+          const valid = Array.isArray(detail.evidence)
+            ? detail.evidence.filter((q: unknown): q is string => typeof q === 'string' && Boolean(norm(q)) && normTranscript.includes(norm(q))).slice(0, 3)
+            : [];
+          if (valid.length) detail.evidence = valid;
+          else if (normTranscript) detail.evidence = [rawTranscript.slice(0, 200)];
+          else detail.evidence = [];
+        }
+      }
+    }
+    if (combined.task_assessment && Array.isArray(combined.task_assessment.requirements)) {
+      const rootTranscript = heard.map(h => h.semantic_transcript || h.transcript).join(' ').trim() || String(combined.transcript || '').trim();
+      const normRoot = norm(rootTranscript);
+      if (!normRoot) {
+        combined.goal_accomplished = 'NO';
+        combined.task_assessment.outcome = 'UNGRADABLE';
+        if (combined.criteria_scores) combined.criteria_scores.task_achievement = 0;
+        for (const req of combined.task_assessment.requirements) {
+          if (req && typeof req === 'object') { req.status = 'MISSING'; req.evidence = []; }
+        }
+      } else {
+        const outcome = ['ON_TASK', 'PARTIAL', 'OFF_TOPIC', 'UNGRADABLE'].includes(combined.task_assessment.outcome) ? combined.task_assessment.outcome : 'PARTIAL';
+        combined.task_assessment.outcome = outcome;
+        combined.goal_accomplished = outcome === 'ON_TASK' ? 'YES' : outcome === 'PARTIAL' ? 'PARTIAL' : 'NO';
+        if (combined.criteria_scores && typeof combined.criteria_scores.task_achievement === 'number') {
+          const s = combined.criteria_scores.task_achievement;
+          combined.criteria_scores.task_achievement = outcome === 'ON_TASK' ? Math.max(80, s) : outcome === 'PARTIAL' ? Math.min(79, Math.max(1, s)) : Math.min(29, s);
+        }
+        for (const req of combined.task_assessment.requirements) {
+          if (!req || typeof req !== 'object') continue;
+          if (outcome === 'ON_TASK') req.status = 'MET';
+          else if (outcome === 'OFF_TOPIC' || outcome === 'UNGRADABLE') req.status = 'MISSING';
+          const valid = Array.isArray(req.evidence)
+            ? req.evidence.filter((q: unknown): q is string => typeof q === 'string' && Boolean(norm(q)) && normRoot.includes(norm(q))).slice(0, 3)
+            : [];
+          req.evidence = req.status === 'MISSING' ? [] : valid.length ? valid : [rootTranscript.slice(0, 200)];
+        }
+      }
+    }
+  }
+
   private async assessLanguage(input: Record<string, any>, assessments: Array<{ turn_number: number; assessment: AzureAssessment }>, started: number, repair = ''): Promise<AiCompletionResult> {
     const dialogue = input.exercise_type === 'SHORT_DIALOGUE';
     const controlled = ['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(input.exercise_type);
@@ -47,7 +102,7 @@ export class AzureSpeakingGraderService {
 ${repair ? `Lần đánh giá trước bị server từ chối vì: ${JSON.stringify(repair)}. Đánh giá lại từ minh chứng dưới đây, giữ transcript và điểm âm thanh. PARTIAL/NO bắt buộc nêu mục tiêu còn thiếu; nếu thực sự không thiếu thì đánh giá lại mức hoàn thành. Không bịa ý thiếu chỉ để vượt kiểm tra. Không trả lại mâu thuẫn cũ.` : ''}
 ĐỀ: ${JSON.stringify({ type: input.exercise_type, prompt: input.task_prompt, scenario: input.dialogue_scenario, keywords: input.target_keywords, grammar: input.target_grammar_names, level: input.cefr_level })}
 CHỈ DẪN VÀ DỮ KIỆN ĐỀ: ${JSON.stringify({ instruction: input.instruction, source_text: input.source_text, task_requirements: input.task_requirements })}
-${strictCourseGrading(input) && !dialogue && !controlled ? `ĐỐI CHIẾU BẮT BUỘC: ${JSON.stringify(speakingRequirements(input))}. Trả task_assessment gồm outcome, reason và đúng từng requirement_id với status MET/PARTIAL/MISSING, evidence là trích nguyên văn transcript. R0 là trọng tâm chính: chỉ lặp từ khóa, chào hỏi hoặc nói chung chung không đủ. ON_TASK chỉ khi mọi yêu cầu MET và task_achievement>=80; thiếu một yêu cầu thì PARTIAL, task_achievement<80; lạc trọng tâm thì OFF_TOPIC và mọi yêu cầu MISSING. Không suy ý từ câu mẫu, không bịa trích dẫn. UNCERTAIN nếu chưa đủ căn cứ, hệ thống giữ chờ xác minh, không đoán điểm. Điểm từng tiêu chí dựa trên minh chứng, không mặc định cao vì câu nói trôi chảy.` : ''}
+${!dialogue && !controlled ? `ĐỐI CHIẾU BẮT BUỘC: ${JSON.stringify(speakingRequirements(input))}. Trả task_assessment gồm outcome, reason và đúng từng requirement_id với status MET/PARTIAL/MISSING, evidence là trích nguyên văn transcript. R0 là trọng tâm chính: chỉ lặp từ khóa, chào hỏi hoặc nói chung chung không đủ. ON_TASK chỉ khi mọi yêu cầu MET và task_achievement>=80; thiếu một yêu cầu thì PARTIAL, task_achievement<80; lạc trọng tâm thì OFF_TOPIC và mọi yêu cầu MISSING. Không suy ý từ câu mẫu, không bịa trích dẫn. UNCERTAIN nếu chưa đủ căn cứ, hệ thống giữ chờ xác minh, không đoán điểm. Điểm từng tiêu chí dựa trên minh chứng, không mặc định cao vì câu nói trôi chảy.` : ''}
 TRANSCRIPT CỐ ĐỊNH VÀ ĐIỂM ÂM THANH: ${JSON.stringify(heard)}
 semantic_transcript che cụm âm thanh rất yếu bằng [unclear], không phải lời sửa của người học. Khi đánh giá ý định giao tiếp, chỉ công nhận nội dung hiểu rõ trong semantic_transcript, không đoán từ phần đã che hoặc từ câu mẫu.
 Lượt chỉ đồng ý chung chung khi đề đòi yêu cầu/lựa chọn cụ thể, sau khi loại phần chưa rõ: ${JSON.stringify(unsupported)}. Với các lượt này goal=NO, task_achievement<=29, nêu rõ ý chính thiếu. Đồng ý lịch sự không đủ để cho PARTIAL nếu chưa thể hiện yêu cầu chính.
@@ -61,8 +116,8 @@ Trả JSON theo response schema. criteria_scores và criteria_feedback chỉ có
 Với hội thoại trả đúng từng turn_evaluations theo ID, goal_accomplished,missing_content[],criteria_scores,criteria_feedback,feedback và better_alternative. Với bài đơn trả criteria_scores/criteria_feedback tại root. Luôn trả detailed_feedback,strengths[],weaknesses[],actionable_tips[],grammar_errors[],vocabulary_errors[],covered_ideas[],missing_ideas[]. PARTIAL/NO bắt buộc missing_content không rỗng. Không suy mục tiêu đã đạt từ phần lời nhận dạng đáng ngờ; ví dụ nói 'Industry saved' không chứng minh yêu cầu printed receipt. Câu cảm ơn hoặc 'pay with my credit card' cũng không thay thế yêu cầu hóa đơn. Lời nhận xét phải phù hợp điểm và mức hoàn thành; không khen phát âm nếu số Azure thấp. Giữ mỗi nhận xét, giải thích và gợi ý ngắn gọn súc tích (1-2 câu tiếng Việt) để tối ưu tốc độ phản hồi.`;
     const parts: GeminiPart[] = [{ text: 'Đánh giá nội dung và lỗi ngôn ngữ theo transcript cố định.' }];
     if (input.task_image?.data && /^image\/(jpeg|png|webp)$/.test(input.task_image.mime_type)) parts.push({ inlineData: { mimeType: input.task_image.mime_type, data: input.task_image.data } });
-    const taskInstruction = usesSpeakingTaskPolicy(input) ? ' Với bài đơn tự do, bắt buộc goal_accomplished YES/PARTIAL/NO/UNCERTAIN và missing_content; YES nội dung80–100, PARTIAL >0 và <80, NO0–29. NO là không thực hiện mục tiêu chính/lệch đề, không phải chỉ thiếu một chi tiết. UNCERTAIN nếu lời nhận dạng không đủ tin cậy để kết luận. Server áp điều kiện đáp ứng đề sau điểm ngôn ngữ/âm thanh. Tuyệt đối không bịa nội dung thiếu hoặc lỗi ngôn ngữ.' : '';
-    let completion = await this.engine.generateMultimodalCompletion(parts, prompt + taskInstruction, { temperature: 0, max_tokens: Math.min(16000, 4500 + assessments.length * 1800), response_schema: azureSpeakingResponseSchema(dialogue, controlled, input.grading_standard === 'TOEIC', usesSpeakingTaskPolicy(input), strictCourseGrading(input)) });
+    const taskInstruction = ' Với bài đơn tự do, bắt buộc goal_accomplished YES/PARTIAL/NO/UNCERTAIN và missing_content; YES nội dung80–100, PARTIAL >0 và <80, NO0–29. NO là không thực hiện mục tiêu chính/lệch đề, không phải chỉ thiếu một chi tiết. UNCERTAIN nếu lời nhận dạng không đủ tin cậy để kết luận. Server áp điều kiện đáp ứng đề sau điểm ngôn ngữ/âm thanh. Tuyệt đối không bịa nội dung thiếu hoặc lỗi ngôn ngữ.';
+    let completion = await this.engine.generateMultimodalCompletion(parts, prompt + taskInstruction + '\n' + SPEAKING_CALIBRATION, { temperature: 0, max_tokens: Math.min(16000, 4500 + assessments.length * 1800), response_schema: azureSpeakingResponseSchema(dialogue, controlled, input.grading_standard === 'TOEIC') });
     if (!completion.success || !completion.json) return completion;
     try {
       const value: any = completion.json;
@@ -93,7 +148,7 @@ Với hội thoại trả đúng từng turn_evaluations theo ID, goal_accomplis
         lockAcoustics(value, assessments[0].assessment);
         if (controlled) {
           value.criteria_scores.grammatical_accuracy = null; value.criteria_scores.lexical_resource = null; value.criteria_scores.task_achievement = assessments[0].assessment.completeness;
-          if (usesSpeakingTaskPolicy(input)) { const coverage = assessments[0].assessment.completeness; value.goal_accomplished = coverage >= 80 ? 'YES' : coverage > 0 ? 'PARTIAL' : 'NO'; value.missing_content = coverage >= 80 ? [] : ['Bản thu chưa thực hiện đầy đủ văn bản tham chiếu; xem các từ bị bỏ và nghe lại audio.']; }
+          { const coverage = assessments[0].assessment.completeness; value.goal_accomplished = coverage >= 80 ? 'YES' : coverage > 0 ? 'PARTIAL' : 'NO'; value.missing_content = coverage >= 80 ? [] : ['Bản thu chưa thực hiện đầy đủ văn bản tham chiếu; xem các từ bị bỏ và nghe lại audio.']; }
         }
       }
       const issues: SpeakingLearningIssue[] = groundedLanguageErrors(value, heard, controlled);
@@ -129,7 +184,10 @@ Với hội thoại trả đúng từng turn_evaluations theo ID, goal_accomplis
       combined.transcription_warnings = heard.filter(t => !t.reliable || t.uncertain_words.length).map(t => ({ turn_number: t.turn_number, uncertain_words: t.uncertain_words, message: 'Một số từ có tín hiệu phát âm yếu; cần nghe lại/thu lại trước khi kết luận lỗi ngữ pháp hoặc dùng từ.' }));
       combined.acoustic_provider_version = AZURE_SPEAKING_VERSION;
       combined.language_model = completion.model;
-      if (usesSpeakingTaskPolicy(input)) {
+      this.groundAzureEvidence(combined, heard);
+      assertSpeakingCalibration(combined, input);
+      combined.speaking_prompt_version = SPEAKING_PROMPT_VERSION;
+      {
         combined.task_assessment = speakingTaskAssessment(combined, input); combined.task_policy_version = SPEAKING_TASK_POLICY;
         const standard = input.grading_standard || 'PRACTICAL';
         const base = standard === 'TOEIC' ? combined.raw_score : speakingWeightedScore(combined.criteria_scores, input);
@@ -148,6 +206,7 @@ Với hội thoại trả đúng từng turn_evaluations theo ID, goal_accomplis
       return { ...completion, json: combined, text: JSON.stringify(combined), processing_time_ms: Date.now() - started };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error ?? '');
+      this.logger.warn(`Azure language pass validation failed (repair=${Boolean(repair)}): ${message}`);
       if (strictCourseGrading(input) && message === 'COURSE_TASK_REVIEW_REQUIRED') return { ...completion, success: false, json: null, error: message };
       if (!repair) {
         const next = await this.assessLanguage(input, assessments, started, message || 'INVALID_EVIDENCE');

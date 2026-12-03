@@ -89,6 +89,15 @@ export class UserGamificationService {
     return gamification;
   }
 
+  /**
+   * Lấy chuỗi ngày theo múi giờ Việt Nam (UTC+7) để tính streak/daily activity chính xác theo ngày địa phương.
+   */
+  private getVietnamDateString(offsetDays: number = 0): string {
+    const vnOffsetMs = 7 * 60 * 60 * 1000;
+    const targetMs = Date.now() + vnOffsetMs + offsetDays * 24 * 60 * 60 * 1000;
+    return new Date(targetMs).toISOString().split('T')[0];
+  }
+
   async updateStreak(userId: string): Promise<{
     gamification: any;
     streakUpdated: boolean;
@@ -96,7 +105,7 @@ export class UserGamificationService {
     longest_streak: number;
     is_new_record: boolean;
   }> {
-    const today = new Date().toISOString().split('T')[0];
+    const today = this.getVietnamDateString(0);
     const gamification = await this.getGamification(userId);
 
     if (gamification.last_streak_date === today) {
@@ -109,7 +118,7 @@ export class UserGamificationService {
       };
     }
 
-    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const yesterday = this.getVietnamDateString(-1);
     let isNewRecord = false;
 
     if (gamification.last_streak_date === yesterday) {
@@ -253,7 +262,7 @@ export class UserGamificationService {
       vocabReviewed?: number;
     },
   ) {
-    const today = new Date().toISOString().split('T')[0];
+    const today = this.getVietnamDateString(0);
 
     const updated = await this.dailyActivityModel.findOneAndUpdate(
       { user_id: userId, activity_date: today },
@@ -283,7 +292,7 @@ export class UserGamificationService {
 
   async setDailyGoal(userId: string, dto: SetDailyGoalDto) {
     const { date, goal_type, target_value } = dto;
-    const targetDate = date ? date : new Date().toISOString().split('T')[0];
+    const targetDate = date ? date : this.getVietnamDateString(0);
     return this.dailyGoalModel.findOneAndUpdate(
       { user_id: userId, date: targetDate, goal_type },
       {
@@ -296,7 +305,7 @@ export class UserGamificationService {
   }
 
   async getDailyGoals(userId: string, date?: string) {
-    const targetDate = date ? date : new Date().toISOString().split('T')[0];
+    const targetDate = date ? date : this.getVietnamDateString(0);
     return this.dailyGoalModel.find({ user_id: userId, date: targetDate }).exec();
   }
 

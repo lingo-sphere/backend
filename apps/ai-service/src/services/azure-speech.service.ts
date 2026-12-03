@@ -1,3 +1,4 @@
+import { AiStage, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { budgetSignal, budgetDelay } from '@libs/common/src/utils/request-budget.util';
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -94,6 +95,7 @@ export class AzureSpeechService {
   private timeout() { return Math.min(180000, Math.max(15000, Number(this.config.get('AZURE_SPEECH_TIMEOUT_MS')) || 90000)); }
 
   /** Continuous recognition consumes the entire recording, including audio beyond 30 seconds. */
+  @AiStage('AZURE_RECOGNITION', 'ACOUSTIC')
   async recognize(pcm: Buffer, reference: string, region: string, locale: string, prosody: boolean): Promise<{ segments: any[]; ids: string[] }> {
     const speech = sdk.SpeechConfig.fromSubscription(this.config.getOrThrow<string>('AZURE_SPEECH_KEY'), region);
     speech.speechRecognitionLanguage = locale;
@@ -128,6 +130,7 @@ export class AzureSpeechService {
     });
   }
 
+  @AiStage('AUDIO_DECODE', 'MEDIA')
   private decodeAudio(base64: string) { return decodeSpeakingAudio(base64); }
 
   private async begin(context: Omit<AzureUsageContext, 'execution_id' | 'call_index'>) {
@@ -138,6 +141,7 @@ export class AzureSpeechService {
     throw new Error('AZURE_AUDIT_CONFLICT');
   }
 
+  @AiStage('AZURE_ASSESSMENT', 'ACOUSTIC')
   async assess(input: { audio_data: string; reference?: string; user_id: string; request_id: string; exercise_id: string; exercise_title?: string; exercise_type: string; turn_number: number; learner_quota_log_id?: string }): Promise<AzureAssessment> {
     if (!this.enabled()) throw new ServiceUnavailableException('AZURE_DISABLED');
     const region = this.config.getOrThrow<string>('AZURE_SPEECH_REGION'), locale = this.config.get<string>('AZURE_SPEECH_LOCALE') || 'en-US';
@@ -162,6 +166,7 @@ export class AzureSpeechService {
     const waiting = budgetSignal(150000);
     let slot: string | undefined;
     try {
+      await measureAiStage('AZURE_QUEUE', async () => {
       while (!slot && !waiting.signal.aborted) {
         for (let i = 0; i < concurrency; i++) {
           const slotId = `${region}:${i}`;
@@ -170,6 +175,7 @@ export class AzureSpeechService {
         if (!slot) await budgetDelay(200 + Math.floor(Math.random() * 200), waiting.signal);
       }
       if (!slot || waiting.signal.aborted) throw new Error('AZURE_TIMEOUT');
+      }, 'QUEUE');
       const pcm = await this.decodeAudio(input.audio_data);
       const duration = pcm.length / 32000;
       await this.logs.updateOne({ _id: row._id, status: 'STARTED' }, { $set: { audio_duration_seconds: duration } });

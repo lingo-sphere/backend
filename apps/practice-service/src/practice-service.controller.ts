@@ -283,6 +283,9 @@ export class PracticeServiceController {
     @Query('is_selectable') is_selectable?: string,
     @Query('include_disabled') include_disabled?: string,
     @Query('status') status?: string,
+    @Query('sort') sort?: string,
+    @Query('domain') domain?: string,
+    @Query('reading_type') readingType?: string,
   ) {
     const levelNum = level !== undefined && level !== '' ? parseInt(level, 10) : undefined;
     const selectable = is_selectable === 'true' ? true : is_selectable === 'false' ? false : undefined;
@@ -293,6 +296,9 @@ export class PracticeServiceController {
       is_selectable: selectable,
       include_disabled: includeDisabled,
       status,
+      sort,
+      domain,
+      reading_type: readingType,
     });
   }
 

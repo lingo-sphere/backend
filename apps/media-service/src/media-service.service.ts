@@ -47,6 +47,10 @@ export class MediaServiceService implements OnApplicationBootstrap {
     return this.mediaStorageService.getPresignedUploadUrl(dto, userId, userRole);
   }
 
+  storeSubmittedRecording(input: any) { return this.mediaStorageService.storeSubmittedRecording(input); }
+  readSubmittedRecording(input: any) { return this.mediaStorageService.readSubmittedRecording(input); }
+  holdSubmittedRecording(input: any) { return this.mediaStorageService.holdSubmittedRecording(input); }
+
   assessmentImage(id: string) { return this.mediaStorageService.assessmentImage(id); }
 
   async getFileById(id: string, userId?: string) {

@@ -1,9 +1,13 @@
+import { AiPerformance, AiPerformanceSchema } from './schemas/ai-performance.schema';
+import { AiPerformanceService } from './services/ai-performance.service';
+import { AiPerformanceInterceptor } from './services/ai-performance.interceptor';
 import { AiProviderLimiterService } from './services/ai-provider-limiter.service';
+import { WritingImageService } from './services/writing-image.service';
 import { AiWritingRequest, AiWritingRequestSchema } from './schemas/ai-writing-request.schema';
 // Module cấu hình các thành phần controllers, providers và consumers cho dịch vụ ai-service.
 
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -79,6 +83,7 @@ import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/voca
       inject: [ConfigService],
     }),
     MongooseModule.forFeature([
+      { name: AiPerformance.name, schema: AiPerformanceSchema },
       { name: AzureSpeechUsage.name, schema: AzureSpeechUsageSchema },
       { name: AiSetting.name, schema: AiSettingSchema },
       { name: AiModel.name, schema: AiModelSchema },
@@ -105,6 +110,9 @@ import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/voca
   ],
   controllers: [AiServiceController],
   providers: [
+    AiPerformanceService,
+    { provide: APP_INTERCEPTOR, useClass: AiPerformanceInterceptor },
+    WritingImageService,
     PracticeAnalysisQuotaService,
     AiProviderLimiterService,
     AzureSpeechService,

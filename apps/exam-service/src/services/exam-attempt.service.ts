@@ -1,3 +1,4 @@
+import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 // Service quản lý phiên thi TOEIC của học viên, tính điểm quy đổi và chi tiết kết quả từng câu hỏi
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -244,6 +245,7 @@ export class ExamAttemptService {
     }
   }
 
+  @AiWorkflow('EXAM', 'MIXED', 'GRADING', a => ({ source_id: a[0], user_id: a[1] }))
   async submitExamAttempt(
     attemptId: string,
     userId: string,
@@ -593,6 +595,7 @@ export class ExamAttemptService {
     );
 
     const eventPayload = {
+      event_id: `toeic:${attemptId}`,
       event: 'TOEIC_ATTEMPT_SUBMITTED',
       user_id: userId,
       attempt_id: attemptId,
@@ -623,8 +626,10 @@ export class ExamAttemptService {
 
     if (isPlacement) {
       const placementEventPayload = {
+        event_id: `placement:${attemptId}`,
         event: 'USER_PLACEMENT_COMPLETED',
         user_id: userId,
+        attempt_id: attemptId,
         xp_earned: 0,
         placement_test_score: scaledScores.total_scaled,
         placement_listening_score: scaledScores.listening_scaled,
@@ -1316,12 +1321,12 @@ export class ExamAttemptService {
             source_type: 'SPEAKING_ATTEMPT',
             source_id: sourceId,
             evaluation_type: 'SPEAKING',
-            input_data: {
+            input_data: currentSpeakingTask({
               exercise_type: 'ANSWER_QUESTION',
               grading_standard: 'PRACTICAL',
               task_prompt: prompt || 'Answer the question clearly in English.',
               audio_data: audioData,
-            },
+            }),
           },
           timeout: 45000,
         },
@@ -1599,3 +1604,4 @@ export class ExamAttemptService {
     }
   }
 }
+import { currentSpeakingTask } from '@libs/common/src/utils/speaking-calibration.util';

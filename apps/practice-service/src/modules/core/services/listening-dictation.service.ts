@@ -1,3 +1,4 @@
+import { AiWorkflow } from '@libs/common/src/utils/ai-telemetry.util';
 import { practiceMediaPayload } from '@libs/common/src/utils/practice-media.util';
 import { createDictationPractice, readDictationPractice, finishDictationPractice, dictationPracticeAction, checkDictationBlank } from './dictation-session.lifecycle';
 /**
@@ -410,6 +411,7 @@ export class ListeningDictationService {
   /**
    * Submit final dictation
    */
+  @AiWorkflow('PRACTICE', 'LISTENING', 'RULE_GRADING', a => ({ user_id: a[0], source_id: a[1] }))
   async submitDictation(
     userId: string | undefined,
     attemptId: string,

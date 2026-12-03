@@ -1,3 +1,4 @@
+import { storeRecording, readRecording, holdRecording, deleteRecording } from './submitted-recording.storage';
 // Service quản lý lưu trữ Cloudflare R2, upload file trực tiếp, presigned URL, stream và dọn dẹp file tạm.
 
 import { MediaLibraryDto } from '@apps/media-service/src/dto/media-library.dto';
@@ -19,6 +20,12 @@ import { MediaQuotaService } from '@apps/media-service/src/services/media-quota.
 
 @Injectable()
 export class MediaStorageService {
+  private recordingStore() { return { files: this.mediaFileModel.collection, s3: this.s3Client, bucket: this.bucketName, quota: this.mediaQuotaService }; }
+  storeSubmittedRecording(input: any) { return storeRecording(this.recordingStore(), input); }
+  readSubmittedRecording(input: any) { return readRecording(this.recordingStore(), input); }
+  holdSubmittedRecording(input: any) { return holdRecording(this.recordingStore(), input); }
+  deleteSubmittedRecording(row: any, token: string) { return deleteRecording(this.recordingStore(), row, token); }
+  settleDeletedRecording(row: any) { return this.mediaQuotaService.settleRecordingQuota(row._id, row.user_id, true); }
   private readonly logger = new Logger(MediaStorageService.name);
   private readonly s3Client: S3Client;
   private readonly bucketName: string;

@@ -5,6 +5,7 @@ import {
 } from './writing-grading.util';
 import { WRITING_GRAMMAR_RULES } from './writing-learning.util';
 import { TASK_OUTCOMES, usesWritingTaskPolicy, writingRequirements } from './writing-score-policy.util';
+import { writingSentences } from './writing-sentences.util';
 
 export function writingOutputSchema(
   task: WritingTask,
@@ -25,6 +26,11 @@ export function writingOutputSchema(
   });
   const targets = task.learning_targets || [];
   return object({
+    ...(task.exercise_type === 'DESCRIBE_PICTURE' && (task.task_image_id || task.task_image?.data) ? {
+      visual_assessment: object({ sentences: object(Object.fromEntries(writingSentences(task.student_submission).map(sentence => [sentence.id,
+        object({ status: { type: 'string', enum: ['SUPPORTED', 'UNVERIFIABLE', 'CONTRADICTED', 'NOT_VISUAL'] }, reason: string }),
+      ]))) }),
+    } : {}),
     ...(usesWritingTaskPolicy({ grading_version: profile.version }) ? {
       task_assessment: object({
         outcome: { type: 'string', enum: [...TASK_OUTCOMES] },

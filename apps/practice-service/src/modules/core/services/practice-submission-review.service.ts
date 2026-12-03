@@ -1,4 +1,6 @@
+import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { gradingComparison } from '@libs/common/src/utils/grading-comparison.util';
+import { holdSubmittedRecordings, RECORDING_RETENTION_MS } from '@libs/common/src/utils/submitted-recording.util';
 // Service xử lý nghiệp vụ phúc khảo và chấm điểm bài nộp luyện tập.
 
 import { availableTeacherRubric, gradeByTeacher } from '@libs/common/src/utils/teacher-grading.util';
@@ -261,6 +263,7 @@ export class PracticeSubmissionReviewService {
     if (row.status !== 'COMPLETED' || !Number.isFinite(row.overall_score))
       throw new BadRequestException('Bài chưa có điểm hợp lệ để phúc khảo');
     if (row.practice_review?.requested_at) return this.summary(row, skill);
+    if (skill === 'SPEAKING') await holdSubmittedRecordings(this.discovery, userId, row.recording_refs);
     const updated = await model
       .findOneAndUpdate(
         {
@@ -534,6 +537,7 @@ export class PracticeSubmissionReviewService {
       const [created] = await model.create([{
         user_id: request.user_id, exercise_id: request.exercise_id, request_id: request.request_id,
         content, audio_url: audio, dialogue_turns_results: turns, task_snapshot: task,
+        ...(skill === 'SPEAKING' ? { recording_refs: request.recordings } : {}),
         exercise_type: task.exercise_type, grading_standard: grade.rubric_snapshot.standard,
         grading_version: `teacher:${grade.rubric_snapshot.version}`, grading_origin: 'TEACHER',
         original_ai_score: null, original_ai_raw_score: null, ai_evaluation: {},
@@ -556,6 +560,7 @@ export class PracticeSubmissionReviewService {
         action_url: `/${skill.toLowerCase()}/result/${created._id}`,
       }, session);
     });
+    noteAiTeacherPair({ ai_score: result.grading_origin === 'TEACHER' ? null : result.original_ai_score ?? result.ai_evaluation?.overall_score ?? null, teacher_score: result.overall_score, independent: false }, skill, result.user_id);
     return this.summary(result, skill);
   }
   async retry(skill: string, id: string, actor: IUser) {
@@ -568,6 +573,7 @@ export class PracticeSubmissionReviewService {
       skill === 'SPEAKING' ? this.speakingRequests : this.writingRequests;
     const request: any = await model.findById(this.id(id)).lean();
     if (['REQUESTED', 'CLAIMED'].includes(request?.support_review?.status)) throw new ConflictException('Bài đã vào luồng giáo viên. Hãy xử lý yêu cầu hỗ trợ.');
+    if (skill === 'SPEAKING' && request) await holdSubmittedRecordings(this.discovery, request.user_id, request.recordings);
     if (!request?.input || request.status === 'COMPLETED')
       throw new BadRequestException('Không có nội dung chờ chấm lại');
     const queued = await model.findOneAndUpdate({ _id: request._id, status: 'FAILED', 'support_review.status': { $nin: ['REQUESTED', 'CLAIMED'] } },
@@ -575,6 +581,7 @@ export class PracticeSubmissionReviewService {
     if (!queued) throw new ConflictException('Bài đang được xử lý. Hãy tải lại trạng thái.');
     return { status: 'PENDING', request_id: queued.request_id };
   }
+  @AiWorkflow('PRACTICE', 'UNKNOWN', 'TEACHER_REVIEW', a => ({ skill: a[0], source_id: a[1] }))
   async decide(
     skill: string,
     id: string,
@@ -724,6 +731,7 @@ export class PracticeSubmissionReviewService {
         session,
       );
     });
+    noteAiTeacherPair({ ai_score: result.grading_origin === 'TEACHER' ? null : result.original_ai_score ?? result.ai_evaluation?.overall_score ?? null, teacher_score: result.overall_score, independent: false }, skill, result.user_id);
     return this.summary(result, skill);
   }
   private async refreshScores(skill: string, row: any, session: ClientSession) {
@@ -811,7 +819,7 @@ export class PracticeSubmissionReviewService {
           { _id: row._id },
           {
             $set: {
-              audio_retention_until: new Date(Date.now() + 30 * 86400000),
+              audio_retention_until: new Date(Date.now() + RECORDING_RETENTION_MS),
             },
           },
           { session },

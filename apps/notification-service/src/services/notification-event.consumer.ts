@@ -103,6 +103,7 @@ export class NotificationEventConsumer implements OnModuleInit {
               content: data.event === 'PRACTICE_GRADING_FAILED' ? 'No score was recorded. Open your history to retry or request teacher support.' : 'Open your saved submission to see the grade and feedback.',
               content_vi: data.event === 'PRACTICE_GRADING_FAILED' ? 'Nội dung vẫn được giữ, chưa ghi điểm. Mở lịch sử để thử chấm lại hoặc yêu cầu giáo viên hỗ trợ.' : 'Bài đã chấm xong. Mở bài nộp để xem điểm và góp ý cải thiện.',
               source_service: 'PRACTICE', source_id: data.submission_id, action_type: 'NAVIGATE', action_url: data.action_url,
+              data: { skill: data.skill, submission_id: data.submission_id },
             });
             break;
           case 'PRACTICE_REVIEW_RESOLVED':
@@ -216,6 +217,8 @@ export class NotificationEventConsumer implements OnModuleInit {
         content_vi: `Xin chào ${name}, chúc mừng bạn đã gia nhập LingoSphere Academy! Hãy bắt đầu làm bài test đầu tiên nhé.`,
         data: { email: data.email },
         source_service: 'AUTH',
+        action_type: 'NAVIGATE',
+        action_url: '/placement-test',
       });
     }
 
@@ -263,6 +266,8 @@ export class NotificationEventConsumer implements OnModuleInit {
         content_vi: `Một yêu cầu đổi mật khẩu đã được gửi cho tài khoản của bạn lúc ${new Date().toLocaleTimeString('vi-VN')}.`,
         priority: 'HIGH',
         source_service: 'AUTH',
+        action_type: 'NAVIGATE',
+        action_url: '/settings',
       });
     }
   }
@@ -282,7 +287,8 @@ export class NotificationEventConsumer implements OnModuleInit {
       source_service: 'COURSE',
       source_id: data.lesson_id,
       action_type: 'NAVIGATE',
-      action_url: `/courses/lessons/${data.lesson_id}`,
+      action_url: data.course_id ? `/course/${data.course_id}` : '/courses',
+      data: { course_id: data.course_id, lesson_id: data.lesson_id },
     });
   }
 
@@ -302,7 +308,7 @@ export class NotificationEventConsumer implements OnModuleInit {
       source_service: 'EXAM',
       source_id: data.attempt_id,
       action_type: 'NAVIGATE',
-      action_url: `/exams/attempts/${data.attempt_id}/result`,
+      action_url: data.attempt_id ? `/exam-history/${data.attempt_id}` : '/exam-history',
       priority: 'HIGH',
     });
   }
@@ -502,7 +508,7 @@ export class NotificationEventConsumer implements OnModuleInit {
       title: 'Your course test has been graded', title_vi: 'Bài kiểm tra đã chấm xong',
       content: `Your course test result is ready: ${data.score}/100.`,
       content_vi: `Bài kiểm tra đã có đầy đủ điểm: ${data.score}/100. Bạn có thể mở khóa học để xem nhận xét.`,
-      source_service: 'PROGRESS', action_type: 'NAVIGATE',
+      source_service: 'PROGRESS', source_id: data.course_id, action_type: 'NAVIGATE',
       action_url: data.course_id ? `/course/${data.course_id}` : '/courses', priority: 'HIGH',
     });
   }
@@ -538,6 +544,7 @@ export class NotificationEventConsumer implements OnModuleInit {
       content: `Chúc mừng bạn đã hoàn thành bài thi đạt yêu cầu! ${order} đã được mở khóa và số lần nhắc nhở đã được reset về 0/5. Hãy tiếp tục học tập tốt nhé!`,
       content_vi: `Chúc mừng bạn đã hoàn thành bài thi đạt yêu cầu! ${order} đã được mở khóa và số lần nhắc nhở đã được reset về 0/5. Hãy tiếp tục học tập tốt nhé!`,
       source_service: 'PROGRESS',
+      source_id: data.course_id,
       action_type: 'NAVIGATE',
       action_url: actionUrl,
       priority: 'HIGH',
@@ -556,6 +563,8 @@ export class NotificationEventConsumer implements OnModuleInit {
       content: `Bạn đang giữ chuỗi Streak ${days} ngày liên tiếp. Hãy học ngay 5 phút để giữ phong độ nhé!`,
       content_vi: `Bạn đang giữ chuỗi Streak ${days} ngày liên tiếp. Hãy học ngay 5 phút để giữ phong độ nhé!`,
       source_service: 'USER',
+      action_type: 'NAVIGATE',
+      action_url: '/practice',
       priority: 'HIGH',
     });
   }
@@ -583,6 +592,8 @@ export class NotificationEventConsumer implements OnModuleInit {
         streak_freezes_left: data.streak_freezes_left,
       },
       source_service: 'USER',
+      action_type: 'NAVIGATE',
+      action_url: '/progress',
       priority: 'HIGH',
     });
   }
@@ -622,6 +633,8 @@ export class NotificationEventConsumer implements OnModuleInit {
           expires_at: data.expires_at,
         },
         source_service: 'USER',
+        action_type: 'NAVIGATE',
+        action_url: '/courses',
       });
     }
 
@@ -681,7 +694,7 @@ export class NotificationEventConsumer implements OnModuleInit {
         },
         source_service: 'COURSE',
         action_type: 'NAVIGATE',
-        action_url: '/courses',
+        action_url: data.course_ids?.length === 1 ? `/course/${data.course_ids[0]}` : '/courses',
       });
     }
 
@@ -742,7 +755,7 @@ export class NotificationEventConsumer implements OnModuleInit {
       content_vi: `Bạn có ${dueCount} từ vựng cần ôn tập hôm nay để củng cố trí nhớ dài hạn. Hãy vào ôn ngay nhé!`,
       source_service: 'VOCABULARY',
       action_type: 'NAVIGATE',
-      action_url: '/vocabulary/reviews',
+      action_url: '/vocabulary',
       priority: 'HIGH',
     });
   }
