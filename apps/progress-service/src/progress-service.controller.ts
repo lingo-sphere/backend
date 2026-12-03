@@ -20,14 +20,16 @@ import { UpdateCourseScheduleDto } from '@apps/progress-service/src/dto/course-s
 export class ProgressServiceController {
   constructor(private readonly progressServiceService: ProgressServiceService) {}
 
+  @UseGuards(JwtAuthGuard)
   @Get('teacher/courses/:courseId/test-sessions')
-  getCourseTestSessions(@Param('courseId') courseId: string) {
-    return this.progressServiceService.getCourseTestSessions(courseId);
+  getCourseTestSessions(@Param('courseId') courseId: string, @User() actor: IUser) {
+    return this.progressServiceService.getCourseTestSessions(courseId, actor);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Get('teacher/courses/:courseId/test-sessions/:sessionId')
-  getCourseTestSession(@Param('courseId') courseId: string, @Param('sessionId') sessionId: string) {
-    return this.progressServiceService.getCourseTestSession(courseId, sessionId);
+  getCourseTestSession(@Param('courseId') courseId: string, @Param('sessionId') sessionId: string, @User() actor: IUser) {
+    return this.progressServiceService.getCourseTestSession(courseId, sessionId, actor);
   }
 
   @Post('teacher/courses/:courseId/test-sessions/:sessionId/review')
@@ -260,13 +262,15 @@ export class ProgressServiceController {
     return this.progressServiceService.claimSubmission(id, { ...actor, name: actor.email || actor.user_id }, body.release === true, body.expected_revision);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Get('teacher/courses/:courseId/submissions')
   async getCourseSubmissions(
     @Param('courseId') courseId: string,
     @Query('moduleId') moduleId?: string,
     @Query('userId') userId?: string,
+    @User() actor?: IUser,
   ) {
-    return this.progressServiceService.getCourseSubmissions(courseId, moduleId, userId);
+    return this.progressServiceService.getCourseSubmissions(courseId, moduleId, userId, actor);
   }
 
   @UseGuards(JwtAuthGuard)

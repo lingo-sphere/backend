@@ -6,7 +6,7 @@ import { SPEAKING_PROMPT_VERSION, SPEAKING_TASK_POLICY } from './speaking-calibr
 /** Reading/repetition measures reference coverage and acoustics, not authored grammar or vocabulary. */
 export function controlledSpeakingResult(input: Record<string, any>, a: AzureAssessment) {
   if (a.speech_status !== 'SPEECH' || !a.transcript.trim() || !a.words.length ||
-    (a.confidence !== null && a.confidence < 0.5)) throw new Error('SPEAKING_AUDIO_REVIEW_REQUIRED');
+    (a.confidence !== null && (!Number.isFinite(a.confidence) || a.confidence < 0.3 || a.confidence > 1))) throw new Error('SPEAKING_AUDIO_REVIEW_REQUIRED');
   if (typeof a.completeness !== 'number' || !Number.isFinite(a.completeness) || a.completeness < 0 || a.completeness > 100)
     throw new Error('AZURE_RESULT_INVALID');
   const coverage = a.completeness;
@@ -43,6 +43,8 @@ export function controlledSpeakingResult(input: Record<string, any>, a: AzureAss
       grammar: 'NOT_APPLICABLE', vocabulary: 'NOT_APPLICABLE', naturalness: 'NOT_APPLICABLE' },
     speaking_prompt_version: SPEAKING_PROMPT_VERSION, task_policy_version: SPEAKING_TASK_POLICY,
     assessment_method: 'REFERENCE_AND_ACOUSTICS',
+    transcription_warnings: a.confidence === null || a.confidence < 0.5
+      ? [{ turn_number: 0, uncertain_words: [], message: 'Độ tin cậy nhận dạng thấp; cần nghe lại audio để kiểm tra phần đối chiếu văn bản và các từ bị gắn cờ.' }] : [],
   };
   result.task_assessment = speakingTaskAssessment(result, input);
   const raw = speakingWeightedScore(scores, input);

@@ -1,5 +1,5 @@
 import { AiEngineService } from './ai-engine.service';
-import { runWithRequestBudget } from '@libs/common/src/utils/request-budget.util';
+import { runWithRequestBudget, currentRequestBudget } from '@libs/common/src/utils/request-budget.util';
 
 describe('AI engine deadlines, verification routing and provider metadata', () => {
   const original = global.fetch;
@@ -85,4 +85,30 @@ describe('AI engine deadlines, verification routing and provider metadata', () =
     expect(result.provider_model_version).toBe('fixture-version');
     expect(result.metrics_estimated).toBe(false);
   });
+  it('uses a 120-second multimodal default and preserves a shorter caller deadline', async () => {
+    const service = engine(); const remaining: number[] = [];
+    jest.spyOn(service as any, 'executeGeminiMultimodal').mockImplementation(async () => {
+      remaining.push(currentRequestBudget()!.deadlineAt - Date.now()); return { response: null };
+    });
+    await service.generateMultimodalCompletion([{ text: 'original audio' }]);
+    await runWithRequestBudget(Date.now() + 5000, () => service.generateMultimodalCompletion([{ text: 'original audio' }]));
+    expect(remaining[0]).toBeGreaterThan(119000); expect(remaining[0]).toBeLessThanOrEqual(120000);
+    expect(remaining[1]).toBeGreaterThan(4000); expect(remaining[1]).toBeLessThanOrEqual(5000);
+  });
+  it('does not consume the provider execution timeout while waiting for queue admission', async () => {
+    jest.useFakeTimers();
+    try {
+      const service: any = engine(); const release = jest.fn(async () => {});
+      service.limiter = { acquire: jest.fn(async () => { await new Promise(resolve => setTimeout(resolve, 55000)); return { release, waitMs: 55000 }; }) };
+      global.fetch = jest.fn(async (_url, init: RequestInit) => {
+        await new Promise(resolve => setTimeout(resolve, 20000));
+        expect(init.signal!.aborted).toBe(false); return new Response('{}');
+      }) as any;
+      const response = runWithRequestBudget(Date.now() + 120000, () => service.providerFetch('https://generativelanguage.googleapis.com/models/test:generateContent', { body: '{}' }));
+      await jest.advanceTimersByTimeAsync(75000);
+      expect((await response).status).toBe(200); expect(release).toHaveBeenCalledTimes(1);
+      expect(jest.getTimerCount()).toBe(0);
+    } finally { jest.useRealTimers(); }
+  });
+
 });

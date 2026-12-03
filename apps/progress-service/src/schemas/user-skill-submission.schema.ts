@@ -54,6 +54,10 @@ export class SkillAiFeedback {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class UserSkillSubmission {
+  @Prop() score_source?: string;
+  @Prop() grading_status?: string;
+  @Prop() original_ai_score?: number;
+  @Prop({ type: Object }) teacher_consensus_summary?: Record<string, any>;
   @Prop({ type: [Object], default: undefined }) recording_refs?: Record<string, any>[];
   @Prop({ index: true }) recording_group?: string;
   @Prop() audio_archived_at?: Date;

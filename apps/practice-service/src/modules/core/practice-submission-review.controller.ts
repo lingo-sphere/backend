@@ -16,11 +16,32 @@ import {
   RequestPracticeReviewDto,
 } from './dto/practice-review.dto';
 import { PracticeSubmissionReviewService } from './services/practice-submission-review.service';
+import { IndependentGradingService } from '@libs/common/src/independent-grading/independent-grading.service';
+import { independentContext, independentSkillSource } from '@libs/common/src/independent-grading/independent-grading.util';
 
 @UseGuards(JwtAuthGuard)
 @Controller('practice')
 export class PracticeSubmissionReviewController {
-  constructor(private readonly reviews: PracticeSubmissionReviewService) {}
+  constructor(private readonly reviews: PracticeSubmissionReviewService, private readonly independent: IndependentGradingService) {}
+
+  @Post('admin/submissions/:skill/:id/independent/:action')
+  async independentAssessment(@Param('skill') skill: string, @Param('id') id: string,
+    @Param('action') action: string, @User() actor: IUser, @Body() dto: any) {
+    if (!['ADMIN', 'INSTRUCTOR'].includes(actor.role) || !['open', 'submit', 'exposure', 'preview', 'comparison', 'release', 'decline'].includes(action)) throw new ForbiddenException();
+    const row = await this.reviews.independentDetail(skill, id, actor);
+    const key = row.teacher_consensus_summary?.source_key || `PRACTICE:${skill}:${id}`;
+    const evidence = independentSkillSource(row);
+    const context = independentContext(row, row.record_type === 'GRADING_REQUEST' ? 'PRACTICE_REQUEST' : 'PRACTICE_RESULT', id);
+    if (action === 'preview') return this.independent.preview(evidence, row.task_snapshot, dto);
+    if (action === 'open') return this.independent.open(key, actor.user_id, evidence, context);
+    if (action === 'comparison') return { ...await this.independent.comparison(key, actor.user_id), official_score: row.overall_score ?? null };
+    if (action === 'release' || action === 'decline') return this.independent.release(key, actor.user_id, action === 'decline', dto?.lease_token);
+    if (action === 'exposure') return this.independent.noteExposure(key, actor.user_id);
+    return this.independent.submit(key, actor.user_id, evidence, row.task_snapshot, dto, context);
+  }
+
+  @Get('admin/independent-queue')
+  independentQueue(@User() actor: IUser) { return this.reviews.independentQueue(actor); }
 
   // Pure preview: no saved results, AI calls or quota deduction. Save always
   // re-evaluates against the server's frozen task rather than this draft.

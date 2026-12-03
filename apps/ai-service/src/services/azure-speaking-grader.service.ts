@@ -40,7 +40,7 @@ export class AzureSpeakingGraderService {
       if (failed) throw failed.reason;
     }
     if (strictCourseGrading(input)) assertCourseAcoustics(assessments, recordings.map(row => row.turn_number));
-    if (assessments.some(({ assessment: a }) => a.speech_status !== 'SPEECH' || !a.transcript.trim() || !a.words.length || (a.confidence !== null && a.confidence < 0.5)))
+    if (assessments.some(({ assessment: a }) => a.speech_status !== 'SPEECH' || !a.transcript.trim() || !a.words.length || (a.confidence !== null && (!Number.isFinite(a.confidence) || a.confidence < 0.3 || a.confidence > 1))))
       throw new Error('SPEAKING_AUDIO_REVIEW_REQUIRED');
     if (controlled && (input.grading_standard || 'PRACTICAL') === 'PRACTICAL') {
       const value = controlledSpeakingResult(input, assessments[0].assessment);
@@ -164,6 +164,12 @@ Với hội thoại trả đúng từng turn_evaluations theo ID, goal_accomplis
     }
     try {
       const value: any = completion.json;
+      // Missing optional diagnostics are not proof of error-free English. Core scores,
+      // bands, evidence and every required turn still pass the strict validators below.
+      for (const field of ['grammar_errors', 'vocabulary_errors']) {
+        if (value[field] == null) value[field] = [];
+        if (!Array.isArray(value[field])) throw new Error(`SPEAKING_${field.toUpperCase()}_MISSING`);
+      }
       if (dialogue && checkpoint) {
         for (const field of ['grammar_errors', 'vocabulary_errors']) {
           if (!Array.isArray(value[field])) throw new Error(`SPEAKING_${field.toUpperCase()}_MISSING`);

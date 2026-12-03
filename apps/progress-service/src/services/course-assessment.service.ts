@@ -3,8 +3,11 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { randomUUID } from 'crypto';
+import { IndependentGradingService } from '@libs/common/src/independent-grading/independent-grading.service';
 import {
   CourseTestSession,
   CourseTestSessionModel,
@@ -38,16 +41,31 @@ export class CourseAssessmentService {
     private readonly courses: UserCourseProgressModel,
     @InjectModel(UserModuleProgress.name)
     private readonly modules: UserModuleProgressModel,
+    @Optional() private readonly independent?: IndependentGradingService,
   ) {}
 
   async refreshReviewedResult(submission: UserSkillSubmission) {
+    if (!submission.session_id) return;
+    const token = randomUUID();
+    const locked = await this.sessions.findOneAndUpdate({ _id: submission.session_id, user_id: submission.user_id,
+      $or: [{ review_refresh_until: { $exists: false } }, { review_refresh_until: { $lte: new Date() } }] },
+      { $set: { review_refresh_token: token, review_refresh_until: new Date(Date.now() + 60_000) } }, { new: true });
+    if (!locked) {
+      if (!await this.sessions.exists({ _id: submission.session_id, user_id: submission.user_id })) return;
+      throw new ConflictException('Kết quả khóa học đang được đồng bộ; hệ thống sẽ thử lại');
+    }
+    try { return await this.refreshReviewedResultLocked(submission, token); }
+    finally { await this.sessions.updateOne({ _id: submission.session_id, review_refresh_token: token }, { $unset: { review_refresh_until: 1, review_refresh_token: 1 } }); }
+  }
+
+  private async refreshReviewedResultLocked(submission: UserSkillSubmission, token: string) {
     if (!submission.session_id) return;
     const session = await this.sessions.findOne({
       _id: submission.session_id,
       user_id: submission.user_id,
     });
     if (!session?.result || !session.assessment_snapshot) return;
-    const scores = { ...session.result.skill_scores };
+    const scores = { ...session.result.skill_scores, ...(session.objective_consensus_by_skill || {}) };
     const graded = await this.submissions
       .find({
         session_id: submission.session_id,
@@ -171,8 +189,8 @@ export class CourseAssessmentService {
         revised.status = progress.status;
       }
     }
-    await this.sessions.updateOne(
-      { _id: session._id },
+    const written = await this.sessions.updateOne(
+      { _id: session._id, review_refresh_token: token },
       {
         $set: {
           score: aggregate.score,
@@ -181,18 +199,55 @@ export class CourseAssessmentService {
         },
       },
     );
+    if (!written.matchedCount) throw new ConflictException('Phiên đồng bộ đã thay đổi; hệ thống sẽ tính lại từ điểm mới nhất');
   }
 
   async assertSessionReviewOwner(sessionId: string, teacherId: string) {
+    await this.independent?.assertSessionNotFinalized(sessionId);
+    const locked = await this.sessions.exists({ _id: sessionId, score_source: 'TEACHER_CONSENSUS' });
+    if (locked) throw new ConflictException('Phần trắc nghiệm đã chốt đồng thuận và khóa vĩnh viễn');
     // A whole-test score edit must not bypass ownership of the underlying skill grades.
     const reviewed = await this.submissions.find({
       session_id: sessionId, isDeleted: { $ne: true }, status: 'TEACHER_REVIEWED',
-    }).select('teacher_claimed_by teacher_id').lean();
+    }).select('teacher_claimed_by teacher_id score_source').lean();
+    if (reviewed.some(row => row.score_source === 'TEACHER_CONSENSUS')) throw new ConflictException('Có kỹ năng đã chốt đồng thuận; không sửa điểm qua màn hình tổng');
     const conflict = reviewed.some(row => {
       const owner = row.teacher_claimed_by || row.teacher_id;
       return owner && String(owner) !== teacherId;
     });
     if (conflict) throw new ConflictException('Bài có kỹ năng thuộc quyền chấm của giáo viên khác. Không được sửa điểm qua màn hình kết quả tổng.');
+  }
+
+  async independentSessionCandidates(courseId?: string) {
+    const rows = await this.sessions.find({ ...(courseId ? { course_id: courseId } : {}), isDeleted: { $ne: true }, status: { $ne: 'IN_PROGRESS' },
+      'raw_questions.0': { $exists: true }, score_source: { $ne: 'TEACHER_CONSENSUS' },
+    }).select('_id course_id submitted_at started_at').lean();
+    return rows.map(row => ({ id: String(row._id), source_key: `COURSE_SESSION:${row._id}`, skill: 'OBJECTIVE', source_kind: 'COURSE_SESSION',
+      course_id: row.course_id, title: 'Trắc nghiệm kiểm tra khóa học', since: row.submitted_at || row.started_at, has_appeal: false }));
+  }
+
+  async applyObjectiveConsensus(job: any) {
+    const row = await this.sessions.findById(job.context.id);
+    if (!row || !job.consensus || job.grading_status !== 'FINALIZED') throw new NotFoundException('Thiếu phiên kiểm tra/đồng thuận');
+    if (row.teacher_consensus_summary?.source_key !== job.source_key) {
+      const selected = job.votes.filter(v => job.consensus.selected_reviewers.includes(v.reviewer_id));
+      const bySkill: Record<string, number> = {};
+      for (const skill of ['LISTENING', 'READING']) {
+        const questions = (job.context.question_skills || []).filter(q => q.skill === skill);
+        if (questions.length) bySkill[skill] = Math.round(100 * questions.reduce((sum, q) => sum + selected.reduce((n, v) => n + Number(v.assessment.question_grades.find(g => g.index === q.index)?.is_correct || false), 0) / selected.length, 0) / questions.length);
+      }
+      if (!Object.keys(bySkill).length && row.assessment_snapshot) throw new BadRequestException('Đề trắc nghiệm chưa phân loại Nghe/Đọc; không suy đoán điểm kỹ năng');
+      const updated = await this.sessions.updateOne({ _id: row._id, score_source: { $ne: 'TEACHER_CONSENSUS' } }, { $set: {
+        score_source: 'TEACHER_CONSENSUS', grading_status: 'FINALIZED', objective_consensus_by_skill: bySkill,
+        original_auto_result: row.result,
+        teacher_consensus_summary: { ...job.consensus, source_key: job.source_key, case_id: String(job._id) },
+        // Legacy tests without a frozen assessment have only an overall quiz score.
+        ...(!row.assessment_snapshot ? { score: job.consensus.score, teacher_score: job.consensus.score,
+          is_passed: job.consensus.score >= (row.passing_score ?? 80) } : {}),
+      } });
+      if (!updated.modifiedCount) throw new ConflictException('Phiên kiểm tra đã được chốt bởi nguồn khác');
+    }
+    if (row.assessment_snapshot) await this.refreshReviewedResult({ session_id: String(row._id), user_id: row.user_id, course_id: row.course_id } as any);
   }
 
   async savedSkills(userId: string, sessionId: string) {
@@ -278,9 +333,10 @@ export class CourseAssessmentService {
         typeof item.final_score === 'number'
       )
         scores[item.skill as CourseSkill] = item.final_score;
+    Object.assign(scores, frozen.objective_consensus_by_skill || {});
     // Legacy two-skill tests may consist of a single question category.
     const aggregate =
-      snapshot.required.length === 2
+      snapshot.required.length === 2 && !frozen.objective_consensus_by_skill
         ? {
             score: grading.calculatedScore,
             is_passed: grading.calculatedScore >= snapshot.passing_score,

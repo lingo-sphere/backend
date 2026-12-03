@@ -76,7 +76,9 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       const attempt = await this.speakingAttemptModel.findOne({ user_id: userId, request_id: requestId }).lean();
       if (attempt) return { status: 'COMPLETED', request_id: requestId, attempt, analysis: await this.speakingAnalysisModel.findById(attempt.analysis_id).lean() };
     }
-    return { status: request.status, request_id: requestId, error_code: request.status === 'FAILED' ? request.error_code : undefined,
+    return { status: request.status, request_id: requestId, completed_turns: request.completed_turns || [], pending_turns: request.pending_turns || [],
+      next_grading_at: request.next_grading_at, grading_attempts: request.grading_attempts,
+      error_code: request.status === 'FAILED' ? request.error_code : undefined,
       error: request.status === 'FAILED' ? request.error_code === 'AI_QUOTA_EXCEEDED' ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : request.error_code === 'AI_ACCESS_DENIED' ? SPEAKING_ACCESS_DENIED_MESSAGE : request.error || SPEAKING_UNAVAILABLE_MESSAGE : undefined };
   }
   private sessionIndex?: Promise<string>;
@@ -370,7 +372,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       const code = response?.error_code || 'SPEAKING_GRADING_UNAVAILABLE';
       const failure = speakingRetryPlan(code, locked.grading_attempts || 1, internalJob);
       const retry = failure.retry;
-      const needsTeacher = ['EVIDENCE_REVIEW', 'RESULT_VALIDATION'].includes(failure.category);
+      const needsTeacher = !retry && ['EVIDENCE_REVIEW', 'RESULT_VALIDATION'].includes(failure.category);
       const publicMessage = code === 'AI_QUOTA_EXCEEDED' ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : code === 'AI_ACCESS_DENIED' ? SPEAKING_ACCESS_DENIED_MESSAGE : failure.message;
       await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: {
         status: retry ? 'PENDING' : 'FAILED', notification_pending: !retry, error: publicMessage, error_code: code,
@@ -830,7 +832,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     if (!file || !file.buffer) {
       throw new NotFoundException('Không tìm thấy file âm thanh ghi âm');
     }
-    return this.submitSpeakingAttempt(userId, dto, file.buffer);
+    return this.submitSpeakingAttempt(userId, { ...dto, mime_type: dto.mime_type || file.mimetype }, file.buffer);
   }
 
   /**

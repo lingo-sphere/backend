@@ -1,6 +1,6 @@
 import { AiStage, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { AiProviderLimiterService } from './ai-provider-limiter.service';
-import { budgetSignal, currentRequestBudget, runWithRequestBudget, throwIfBudgetExpired } from '@libs/common/src/utils/request-budget.util';
+import { budgetSignal, currentRequestBudget, runWithRequestBudget, throwIfBudgetExpired, DEFAULT_MULTIMODAL_BUDGET_MS, PROVIDER_HTTP_TIMEOUT_MS } from '@libs/common/src/utils/request-budget.util';
 import { ProviderTextResponse, geminiTextResponse, estimateProviderCost } from '@libs/common/src/utils/ai-provider-usage.util';
 /**
  * @file ai-engine.service.ts
@@ -368,7 +368,7 @@ export class AiEngineService implements OnModuleInit {
     systemPrompt?: string,
     options?: AiExecutionOptions,
   ): Promise<AiCompletionResult<T>> {
-    if (!currentRequestBudget()) return runWithRequestBudget(Date.now() + 60000, () => this.generateMultimodalCompletion<T>(parts, systemPrompt, options));
+    if (!currentRequestBudget()) return runWithRequestBudget(Date.now() + DEFAULT_MULTIMODAL_BUDGET_MS, () => this.generateMultimodalCompletion<T>(parts, systemPrompt, options));
     throwIfBudgetExpired();
     const startTime = Date.now();
     let inputTokens = 0;
@@ -635,7 +635,9 @@ export class AiEngineService implements OnModuleInit {
       if (admissionContext) admissionContext.providerQueueWaitMs += permit?.waitMs || 0;
       throwIfBudgetExpired();
       if (queued.signal.aborted) throw new Error('REQUEST_BUDGET_EXHAUSTED');
-      const call = budgetSignal(45000, queued.signal);
+      // Queue admission and provider execution have separate limits, both bounded by the request deadline.
+      queued.dispose();
+      const call = budgetSignal(PROVIDER_HTTP_TIMEOUT_MS, init.signal || undefined);
       try {
         const context = currentRequestBudget();
         if (context) context.providerAttempts++;

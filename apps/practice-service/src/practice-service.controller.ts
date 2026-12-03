@@ -981,7 +981,7 @@ export class PracticeServiceController {
 
   @Post('speaking/attempts/submit/:userId')
   async submitSpeakingAttempt(@Param('userId') userId: string, @Body() dto: SubmitSpeakingAttemptDto) {
-    return this.speakingService.submitSpeakingAttempt(userId, dto);
+    return this.speakingService.submitSpeakingAttempt(userId, { ...dto, async_grading: dto.async_grading ?? true });
   }
 
   @Get('writing/grading/:requestId/user/:userId')
@@ -1001,7 +1001,7 @@ export class PracticeServiceController {
     @UploadedFile() file: any,
     @Body() dto: SubmitSpeakingAttemptDto,
   ) {
-    return this.speakingService.submitSpeakingAudioFile(userId, file, dto);
+    return this.speakingService.submitSpeakingAudioFile(userId, file, { ...dto, async_grading: dto.async_grading ?? true });
   }
 
   @Get('speaking/attempts/:attemptId/analysis')

@@ -69,7 +69,7 @@ describe('Speaking resilience without paid provider calls', () => {
     expect(completion.tokens_used).toBe(0);
     expect(teacherRubric('SPEAKING', task).criteria.find(c => c.key === 'naturalness')!.applicable).toBe(false);
   });
-  it.each([0.09, 0.49])('does not turn uncertain recognition confidence %s into a zero or a guessed grade', async confidence => {
+  it.each([0.09, 0.2, 0.29])('does not turn uncertain recognition confidence %s into a zero or a guessed grade', async confidence => {
     const f = fixture(); f.azure.assess.mockResolvedValue({ ...acoustic(), confidence });
     await expect(f.grader.grade(reading(), context)).rejects.toThrow('SPEAKING_AUDIO_REVIEW_REQUIRED');
     expect(f.engine.generateMultimodalCompletion).not.toHaveBeenCalled();
@@ -106,12 +106,44 @@ describe('Speaking resilience without paid provider calls', () => {
     expect(retry.speaking_progress).toEqual({ completed_turns: [2, 4], pending_turns: [] });
     expect(f.engine.generateMultimodalCompletion.mock.calls[2][1]).toContain('giữ đúng turn_number [4]');
   });
-  it('does not silently interpret missing grammar arrays as no mistakes', async () => {
-    const f = fixture(); const bad = completion([turn(2), turn(4)]); delete (bad.json as any).grammar_errors;
-    f.engine.generateMultimodalCompletion.mockResolvedValueOnce(bad).mockResolvedValueOnce(completion([turn(2), turn(4)]));
+  it.each([undefined, null])('normalizes omitted diagnostics %s without a repair when core dialogue evidence is valid', async missing => {
+    const f = fixture(); const row: any = completion([turn(2), turn(4)]);
+    row.json.grammar_errors = missing; row.json.vocabulary_errors = missing;
+    f.engine.generateMultimodalCompletion.mockResolvedValueOnce(row);
+    const result: any = await f.grader.grade(dialogue(), context);
+    expect(result.success).toBe(true);
+    expect(result.json.grammar_errors).toEqual([]); expect(result.json.vocabulary_errors).toEqual([]);
+    expect(f.engine.generateMultimodalCompletion).toHaveBeenCalledTimes(1);
+  });
+  it('still repairs malformed diagnostics rather than masking an invalid non-array value', async () => {
+    const f = fixture(); const row: any = completion([turn(2), turn(4)]); row.json.grammar_errors = 'not an array';
+    f.engine.generateMultimodalCompletion.mockResolvedValueOnce(row);
     expect((await f.grader.grade(dialogue(), context)).success).toBe(true);
     expect(f.engine.generateMultimodalCompletion).toHaveBeenCalledTimes(2);
-    expect(f.engine.generateMultimodalCompletion.mock.calls[1][1]).toContain('SPEAKING_GRAMMAR_ERRORS_MISSING');
+  });
+  it('does not let omitted diagnostics hide missing required turns', async () => {
+    const f = fixture(); const row: any = completion([turn(2)]); delete row.json.grammar_errors; delete row.json.vocabulary_errors;
+    f.engine.generateMultimodalCompletion.mockResolvedValueOnce(row);
+    expect((await f.grader.grade(dialogue(), context)).success).toBe(true);
+    expect(f.engine.generateMultimodalCompletion).toHaveBeenCalledTimes(2);
+  });
+  it.each([0.3, 0.4, 0.49])('grades reference audio at confidence %s with a visible warning and unchanged coverage caps', async confidence => {
+    const f = fixture(); f.azure.assess.mockResolvedValue({ ...acoustic(), confidence, completeness: 30 });
+    const task = reading(); const result: any = await f.grader.grade(task, context);
+    expect(result.success).toBe(true);
+    expect(result.json.transcription_warnings).toEqual([expect.objectContaining({ turn_number: 0 })]);
+    expect(validatedSpeakingResult(result.json, 'READ_ALOUD', 'PRACTICAL', task).overall_score).toBeLessThanOrEqual(30);
+    expect(f.engine.generateMultimodalCompletion).not.toHaveBeenCalled();
+  });
+  it('grades medium-confidence dialogue with warnings while retaining every required turn', async () => {
+    const f = fixture(); f.azure.assess.mockResolvedValue({ ...acoustic(), confidence: 0.4 });
+    const result: any = await f.grader.grade(dialogue(), context);
+    expect(result.success).toBe(true); expect(result.json.turn_evaluations).toHaveLength(2);
+    expect(result.json.transcription_warnings.map((t: any) => t.turn_number)).toEqual([2, 4]);
+  });
+  it('keeps strict course confidence requirements unchanged', async () => {
+    const f = fixture(); f.azure.assess.mockResolvedValue({ ...acoustic(), confidence: 0.4 });
+    await expect(f.grader.grade({ ...reading(), course_grading_policy: 'course-evidence-v1' }, context)).rejects.toThrow('COURSE_AUDIO_REVIEW_REQUIRED');
   });
   it('repairs a successful response missing JSON only once and keeps its real token cost', async () => {
     const f = fixture(); const bad: any = completion([]); bad.json = null;
@@ -133,6 +165,11 @@ describe('Speaking resilience without paid provider calls', () => {
     expect(speakingRetryPlan('AZURE_TIMEOUT', 3, true, 1000, 0)).toMatchObject({ retry: false, next_grading_at: null });
     expect(speakingRetryPlan('AZURE_TIMEOUT', 1, false).retry).toBe(false);
     expect(speakingRetryPlan('SPEAKING_AUDIO_REVIEW_REQUIRED', 1, true).retry).toBe(false);
+    for (const code of ['SPEAKING_GRAMMAR_ERRORS_MISSING', 'SPEAKING_LANGUAGE_EVIDENCE_INVALID', 'SPEAKING_TURN_MISSING']) {
+      expect(speakingRetryPlan(code, 1, true, 1000, 0)).toMatchObject({ category: 'RESULT_VALIDATION', retry: true, next_grading_at: new Date(6000) });
+      expect(speakingRetryPlan(code, 3, true).retry).toBe(false);
+      expect(speakingRetryPlan(code, 1, false).retry).toBe(false);
+    }
     expect(courseGradingRetry('SPEAKING_AUDIO_REVIEW_REQUIRED', 1).status).toBe('REVIEW_REQUIRED');
     expect(courseGradingRetry('SPEAKING_LANGUAGE_EVIDENCE_INVALID', 1).status).toBe('REVIEW_REQUIRED');
   });

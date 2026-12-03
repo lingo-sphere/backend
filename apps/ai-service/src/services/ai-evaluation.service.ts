@@ -520,9 +520,15 @@ Mỗi lỗi ngôn ngữ có turn_number=0, original là trích liên tiếp nguy
           });
           if (!completion?.success) throw new Error(completion?.error || 'SPEAKING_PROVIDER_UNAVAILABLE');
         } catch (azureErr) {
-          // Never turn uncertain recognition or rejected evidence into a fresh guessed grade.
           const response = typeof azureErr?.getResponse === 'function' ? azureErr.getResponse() : null;
-          throw new Error(response?.error_code || azureErr?.message || 'SPEAKING_PROVIDER_UNAVAILABLE');
+          const code = response?.error_code || azureErr?.message || 'SPEAKING_PROVIDER_UNAVAILABLE';
+          const infrastructureFailure = /^(?:AZURE_TIMEOUT|AZURE_START_FAILED|AZURE_CANCEL_[A-Z0-9_]+|AZURE_PROVIDER_UNAVAILABLE|FFMPEG_UNAVAILABLE|AUDIO_DECODE_TIMEOUT)$/.test(code);
+          // Only an infrastructure outage permits a fresh audio assessment. Uncertain
+          // recognition, invalid input and rejected evidence never use this escape hatch.
+          if (strictCourseGrading(input_data) || !infrastructureFailure) throw new Error(code);
+          azureFallbackToMultimodal = true;
+          this.logger?.warn(`SPEAKING_AZURE_FALLBACK: ${code}; evaluating original audio with multimodal provider`);
+          completion = null;
         }
       }
 
@@ -609,9 +615,9 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
     }
     completion = completion || { success: false, model: 'unavailable', tokens_used: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, processing_time_ms: 0, text: '' };
 
-    const rawAcousticTurns = (input_data as Record<string, any>)?.azure_speech_turns;
+    const rawAcousticTurns = (outputData as Record<string, any> | null)?.azure_assessments || (input_data as Record<string, any>)?.azure_speech_turns;
     const acousticTurns = Array.isArray(rawAcousticTurns)
-      ? rawAcousticTurns.map((t: any) => t?.confidence).filter((c: unknown): c is number => typeof c === 'number')
+      ? rawAcousticTurns.map((t: any) => t?.assessment?.confidence ?? t?.confidence).filter((c: unknown): c is number => typeof c === 'number' && Number.isFinite(c))
       : [];
     const avgAcousticConfidence = acousticTurns.length
       ? acousticTurns.reduce((a: number, b: number) => a + b, 0) / acousticTurns.length

@@ -1,6 +1,7 @@
 // Facade Service điều phối toàn bộ các dịch vụ con về tiến độ học, đánh giá, kỹ năng và phân tích.
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
+import { IndependentGradingService } from '@libs/common/src/independent-grading/independent-grading.service';
 import { EnrollCourseDto } from '@apps/progress-service/src/dto/enroll-course.dto';
 import { CompleteLessonDto } from '@apps/progress-service/src/dto/complete-lesson.dto';
 import { EstablishBaselineDto } from '@apps/progress-service/src/dto/establish-baseline.dto';
@@ -27,14 +28,25 @@ export class ProgressServiceService {
     private readonly skillSubmissionService: SkillSubmissionService,
     private readonly progressAnalyticsService: ProgressAnalyticsService,
     private readonly courseScheduleService: CourseScheduleService,
+    @Optional() private readonly independent?: IndependentGradingService,
   ) {}
 
-  getCourseTestSessions(courseId: string) {
-    return this.assessmentProgressService.getCourseTestSessions(courseId);
+  async getCourseTestSessions(courseId: string, actor?: any) {
+    if (actor) await this.skillSubmissionService.authorizeIndependentCourse(courseId, actor);
+    const rows = await this.assessmentProgressService.getCourseTestSessions(courseId);
+    return actor && this.independent ? this.independent.protectLegacyRows(rows, actor.user_id, row => `COURSE_SESSION:${row._id}`) : rows;
   }
 
-  getCourseTestSession(courseId: string, sessionId: string) {
-    return this.assessmentProgressService.getCourseTestSession(courseId, sessionId);
+  async getCourseTestSession(courseId: string, sessionId: string, actor?: any) {
+    if (actor) {
+      await this.skillSubmissionService.authorizeIndependentCourse(courseId, actor);
+    }
+    const session = await this.assessmentProgressService.getCourseTestSession(courseId, sessionId);
+    if (actor) {
+      if (session.raw_questions?.length) await this.independent?.legacyAiAccess(`COURSE_SESSION:${sessionId}`, actor.user_id);
+      await this.skillSubmissionService.markSessionLegacyExposure(sessionId, actor.user_id);
+    }
+    return session;
   }
 
   reviewCourseTestSession(
@@ -165,8 +177,8 @@ export class ProgressServiceService {
   gradingQueue(courseId: string, actor: any) { return this.skillSubmissionService.gradingQueue(courseId, actor); }
   claimSubmission(id: string, actor: any, release = false, expectedRevision?: number) { return this.skillSubmissionService.claimSubmission(id, actor, release, expectedRevision); }
 
-  async getCourseSubmissions(courseId: string, moduleId?: string, userId?: string) {
-    return this.skillSubmissionService.getCourseSubmissions(courseId, moduleId, userId);
+  async getCourseSubmissions(courseId: string, moduleId?: string, userId?: string, actor?: any) {
+    return this.skillSubmissionService.getCourseSubmissions(courseId, moduleId, userId, actor);
   }
 
   async getSkillSubmission(userId: string, courseId: string, sessionId: string, skill: string) {

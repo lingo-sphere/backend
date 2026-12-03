@@ -10,6 +10,36 @@ export class ProgressGatewayController {
   constructor(private readonly apiGatewayService: ApiGatewayService) {}
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @Get('teacher/independent/queue')
+  globalIndependentQueue(@Headers() headers: IncomingHttpHeaders, @User() actor: IUser) {
+    return this.apiGatewayService.forwardRequest('progress', 'GET', '/progress/teacher/independent/queue', undefined,
+      { ...headers, 'x-user-id': actor.user_id, 'x-user-role': actor.role, 'x-user-email': actor.email || '' });
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @Get('teacher/independent/courses/:courseId/queue')
+  independentQueue(@Param('courseId') id: string, @Headers() headers: IncomingHttpHeaders, @User() actor: IUser) {
+    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/teacher/independent/courses/${encodeURIComponent(id)}/queue`,
+      undefined, { ...headers, 'x-user-id': actor.user_id, 'x-user-role': actor.role, 'x-user-email': actor.email || '' });
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @Post('teacher/independent/submissions/:id/:action')
+  independentSkill(@Param('id') id: string, @Param('action') action: string, @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders, @User() actor: IUser) {
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/teacher/independent/submissions/${encodeURIComponent(id)}/${encodeURIComponent(action)}`,
+      body, { ...headers, 'x-user-id': actor.user_id, 'x-user-role': actor.role, 'x-user-email': actor.email || '' });
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @Post('teacher/independent/courses/:courseId/sessions/:id/:action')
+  independentSession(@Param('courseId') courseId: string, @Param('id') id: string, @Param('action') action: string,
+    @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders, @User() actor: IUser) {
+    return this.apiGatewayService.forwardRequest('progress', 'POST', `/progress/teacher/independent/courses/${encodeURIComponent(courseId)}/sessions/${encodeURIComponent(id)}/${encodeURIComponent(action)}`,
+      body, { ...headers, 'x-user-id': actor.user_id, 'x-user-role': actor.role, 'x-user-email': actor.email || '' });
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('measurement-profiles')
   listMeasurementProfiles(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('progress', 'GET', '/progress/measurement-profiles', undefined, headers);
@@ -350,12 +380,13 @@ export class ProgressGatewayController {
     @Param('courseId') courseId: string,
     @Query() query: Record<string, string>,
     @Headers() headers: IncomingHttpHeaders,
+    @User() actor: IUser,
   ) {
     const queryString = new URLSearchParams(query).toString();
     const path = queryString
       ? `/progress/teacher/courses/${courseId}/submissions?${queryString}`
       : `/progress/teacher/courses/${courseId}/submissions`;
-    return this.apiGatewayService.forwardRequest('progress', 'GET', path, undefined, headers);
+    return this.apiGatewayService.forwardRequest('progress', 'GET', path, undefined, { ...headers, 'x-user-id': actor.user_id, 'x-user-role': actor.role, 'x-user-email': actor.email || '' });
   }
 
   @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
@@ -363,9 +394,10 @@ export class ProgressGatewayController {
   getCourseTestSessions(
     @Param('courseId') courseId: string,
     @Headers() headers: IncomingHttpHeaders,
+    @User() actor: IUser,
   ) {
     return this.apiGatewayService.forwardRequest('progress', 'GET',
-      `/progress/teacher/courses/${encodeURIComponent(courseId)}/test-sessions`, undefined, headers);
+      `/progress/teacher/courses/${encodeURIComponent(courseId)}/test-sessions`, undefined, { ...headers, 'x-user-id': actor.user_id, 'x-user-role': actor.role, 'x-user-email': actor.email || '' });
   }
 
   @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
@@ -374,9 +406,10 @@ export class ProgressGatewayController {
     @Param('courseId') courseId: string,
     @Param('sessionId') sessionId: string,
     @Headers() headers: IncomingHttpHeaders,
+    @User() actor: IUser,
   ) {
     return this.apiGatewayService.forwardRequest('progress', 'GET',
-      `/progress/teacher/courses/${encodeURIComponent(courseId)}/test-sessions/${encodeURIComponent(sessionId)}`, undefined, headers);
+      `/progress/teacher/courses/${encodeURIComponent(courseId)}/test-sessions/${encodeURIComponent(sessionId)}`, undefined, { ...headers, 'x-user-id': actor.user_id, 'x-user-role': actor.role, 'x-user-email': actor.email || '' });
   }
 
   @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)

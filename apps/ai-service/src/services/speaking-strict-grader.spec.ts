@@ -78,6 +78,33 @@ describe('New Speaking grading contract with providers stubbed', () => {
     expect(result.error_message).toBe('SPEAKING_AUDIO_REVIEW_REQUIRED');
     expect(service.aiEngineService.generateMultimodalCompletion).not.toHaveBeenCalled();
   });
+  it.each(['AZURE_TIMEOUT', 'AZURE_START_FAILED', 'AZURE_CANCEL_4', 'AZURE_PROVIDER_UNAVAILABLE', 'FFMPEG_UNAVAILABLE', 'AUDIO_DECODE_TIMEOUT'])('falls back from infrastructure failure %s using original audio for practice', async code => {
+    const service = fallback(fallbackOutput());
+    service.azureGrader = { enabled: () => true, grade: jest.fn(async () => { throw new Error(code); }) };
+    service.transcribeWithWhisper = jest.fn(async () => transcript);
+    const request = dto(); delete request.input_data.audio_transcription;
+    const result = await service.evaluateSpeaking(request, 'learner');
+    expect(result.status).toBe('COMPLETED'); expect(result.provider_metrics.fallback_used).toBe(true);
+    expect(service.transcribeWithWhisper).toHaveBeenCalledWith(input.audio_data);
+    expect(service.aiEngineService.generateMultimodalCompletion).toHaveBeenCalledTimes(1);
+    expect(service.aiEngineService.generateMultimodalCompletion.mock.calls[0][0]).toEqual(expect.arrayContaining([expect.objectContaining({ inlineData: expect.objectContaining({ data: input.audio_data }) })]));
+    expect(result.output_data.overall_score).toBe(79); // Same strict score policy after fallback.
+  });
+  it.each(['AZURE_TIMEOUT', 'FFMPEG_UNAVAILABLE'])('does not fallback for strict course infrastructure failure %s', async code => {
+    const service = fallback(fallbackOutput());
+    service.azureGrader = { enabled: () => true, grade: jest.fn(async () => { throw new Error(code); }) };
+    const request = dto(); request.source_service = 'COURSE'; (request.input_data as any).course_grading_policy = 'course-evidence-v1';
+    const result = await service.evaluateSpeaking(request, 'learner');
+    expect(result.status).toBe('FAILED'); expect(result.output_data).toEqual({});
+    expect(service.aiEngineService.generateMultimodalCompletion).not.toHaveBeenCalled();
+  });
+  it.each(['AUDIO_INVALID', 'AUDIO_SIZE_INVALID', 'AZURE_REFERENCE_REQUIRED', 'SPEAKING_LANGUAGE_EVIDENCE_INVALID', 'AZURE_RESULT_INVALID'])('never masks invalid input or evidence %s with fallback', async code => {
+    const service = fallback(fallbackOutput());
+    service.azureGrader = { enabled: () => true, grade: jest.fn(async () => { throw new Error(code); }) };
+    const result = await service.evaluateSpeaking(dto(), 'learner');
+    expect(result.status).toBe('FAILED'); expect(result.error_message).toBe(code);
+    expect(service.aiEngineService.generateMultimodalCompletion).not.toHaveBeenCalled();
+  });
   it('retains paid execution metrics when a measured grade fails language validation', async () => {
     const service = fallback(fallbackOutput());
     service.azureGrader = { enabled: () => true, grade: jest.fn(async () => ({ ...completion(null), success: false, tokens_used: 123, cost_usd: 0.02, error: 'SPEAKING_LANGUAGE_EVIDENCE_INVALID' })) };
