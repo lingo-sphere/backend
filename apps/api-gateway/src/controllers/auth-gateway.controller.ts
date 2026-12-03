@@ -154,6 +154,25 @@ export class AuthGatewayController {
     return result;
   }
 
+  private resolveRefreshToken(req: Request, headers: IncomingHttpHeaders): string | undefined {
+    const cookieToken = typeof req.cookies?.refresh_token === 'string' && req.cookies.refresh_token.length > 0
+      ? req.cookies.refresh_token
+      : undefined;
+    const rawHeader = headers['x-refresh-token'];
+    const headerToken = typeof rawHeader === 'string' && rawHeader.length > 0 ? rawHeader : undefined;
+
+    if (headerToken && cookieToken) {
+      if (headerToken === cookieToken) {
+        return headerToken;
+      }
+      const headerIat = this.jwtService.decode<{ iat?: number }>(headerToken)?.iat ?? 0;
+      const cookieIat = this.jwtService.decode<{ iat?: number }>(cookieToken)?.iat ?? 0;
+      return cookieIat > headerIat ? cookieToken : headerToken;
+    }
+
+    return headerToken ?? cookieToken;
+  }
+
   @Public()
   @ResponseMessage('Cấp mới Token thành công')
   @Post('refresh-token')
@@ -162,10 +181,7 @@ export class AuthGatewayController {
     @Headers() headers: IncomingHttpHeaders,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const cookieToken = req.cookies?.refresh_token ? (req.cookies.refresh_token as string) : undefined;
-    const rawHeader = headers['x-refresh-token'];
-    const headerToken = typeof rawHeader === 'string' ? rawHeader : undefined;
-    const refreshToken = cookieToken || headerToken;
+    const refreshToken = this.resolveRefreshToken(req, headers);
 
     if (!refreshToken) {
       throw new UnauthorizedException('Không tìm thấy refresh_token trong Cookie');
@@ -184,10 +200,7 @@ export class AuthGatewayController {
     @Headers() headers: IncomingHttpHeaders,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const cookieToken = req.cookies?.refresh_token ? (req.cookies.refresh_token as string) : undefined;
-    const rawHeader = headers['x-refresh-token'];
-    const headerToken = typeof rawHeader === 'string' ? rawHeader : undefined;
-    const refreshToken = cookieToken || headerToken;
+    const refreshToken = this.resolveRefreshToken(req, headers);
 
     const result = await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/logout', { refresh_token: refreshToken }, headers);
     this.setRefreshTokenCookie(res, undefined);

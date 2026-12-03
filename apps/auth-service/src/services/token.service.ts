@@ -39,6 +39,8 @@ export interface AuthTokens {
 
 @Injectable()
 export class TokenService {
+  private readonly REFRESH_GRACE_TTL_SECONDS = 15;
+
   constructor(
     @InjectModel(AuthRefreshToken.name) private authRefreshTokenModel: Model<AuthRefreshTokenDocument>,
     @InjectModel(AuthAccount.name) private authAccountModel: Model<AuthAccountDocument>,
@@ -120,6 +122,21 @@ export class TokenService {
     );
   }
 
+  private buildRefreshGraceKey(hashedToken: string): string {
+    return `refresh_grace:${hashedToken}`;
+  }
+
+  private async waitForGraceTokens(graceKey: string): Promise<AuthTokens | null> {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const cached = await this.redisService.get<AuthTokens>(graceKey);
+      if (cached?.access_token && cached?.refresh_token) {
+        return cached;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return null;
+  }
+
   async refreshToken(dto: RefreshTokenDto, ipAddress?: string): Promise<AuthTokens> {
     const { refresh_token } = dto;
     let payload: TokenPayload;
@@ -144,23 +161,53 @@ export class TokenService {
     }
 
     const hashedToken = this.hashToken(refresh_token);
-    let storedToken = await this.authRefreshTokenModel.findOne({
-      account_id: payload.sub,
-      token_hash: hashedToken,
-    });
+    const graceKey = this.buildRefreshGraceKey(hashedToken);
+    const now = new Date();
 
-    if (!storedToken) {
-      storedToken = await this.authRefreshTokenModel.findOne({
+    const claimedToken = await this.authRefreshTokenModel.findOneAndUpdate(
+      {
         account_id: payload.sub,
-        token_hash: refresh_token,
+        token_hash: { $in: [hashedToken, refresh_token] },
+        is_revoked: false,
+      },
+      {
+        $set: {
+          is_revoked: true,
+          revoked_at: now,
+        },
+      },
+      { new: true },
+    );
+
+    if (!claimedToken) {
+      const existingToken = await this.authRefreshTokenModel.findOne({
+        account_id: payload.sub,
+        token_hash: { $in: [hashedToken, refresh_token] },
       });
-    }
 
-    if (!storedToken) {
-      throw new UnauthorizedException('Refresh token không tồn tại');
-    }
+      if (!existingToken) {
+        throw new UnauthorizedException('Refresh token không tồn tại');
+      }
 
-    if (storedToken.is_revoked) {
+      if (existingToken.expires_at < now) {
+        throw new UnauthorizedException('Refresh token đã hết hạn');
+      }
+
+      const revokedAtMs = existingToken.revoked_at ? existingToken.revoked_at.getTime() : 0;
+      const withinGraceWindow =
+        revokedAtMs > 0 && now.getTime() - revokedAtMs <= this.REFRESH_GRACE_TTL_SECONDS * 1000;
+
+      if (withinGraceWindow) {
+        const graceTokens = await this.waitForGraceTokens(graceKey);
+        if (graceTokens) {
+          const account = await this.authAccountModel.findById(payload.sub);
+          if (!account || account.status === AccountStatus.BLOCKED) {
+            throw new UnauthorizedException('Invalid account or account blocked');
+          }
+          return graceTokens;
+        }
+      }
+
       await this.authRefreshTokenModel.updateMany(
         { account_id: payload.sub },
         { $set: { is_revoked: true } },
@@ -168,7 +215,7 @@ export class TokenService {
       throw new UnauthorizedException('Cảnh báo bảo mật: Refresh Token này đã bị sử dụng trước đó (Phát hiện Token bị đánh cắp)');
     }
 
-    if (storedToken.expires_at < new Date()) {
+    if (claimedToken.expires_at < now) {
       throw new UnauthorizedException('Refresh token đã hết hạn');
     }
 
@@ -176,8 +223,6 @@ export class TokenService {
     if (!account || account.status === AccountStatus.BLOCKED) {
       throw new UnauthorizedException('Invalid account or account blocked');
     }
-
-    storedToken.is_revoked = true;
 
     const tokens = await this.generateTokens(
       account._id.toString(),
@@ -189,7 +234,7 @@ export class TokenService {
     );
 
     await Promise.all([
-      storedToken.save(),
+      this.redisService.set<AuthTokens>(graceKey, tokens, this.REFRESH_GRACE_TTL_SECONDS),
       this.saveRefreshToken(account._id.toString(), tokens.refresh_token, ipAddress),
     ]);
 
@@ -209,6 +254,7 @@ export class TokenService {
             { account_id: payload.sub, is_revoked: false },
             { $set: { is_revoked: true } },
           ),
+          this.redisService.del(this.buildRefreshGraceKey(this.hashToken(refresh_token))),
           payload.user_id
             ? Promise.all([
                 this.redisService.del(payload.role === 'ADMIN' || payload.role === 'INSTRUCTOR' ? `active_session:${payload.user_id}:admin` : `active_session:${payload.user_id}:client`),

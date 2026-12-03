@@ -1,8 +1,4 @@
-/**
- * @file auth-refresh-token.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể auth-refresh-token
- */
-
+// Schema Mongoose định nghĩa cấu trúc lưu trữ refresh token và thời điểm thu hồi.
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Schema as MongooseSchema } from 'mongoose';
 
@@ -27,6 +23,9 @@ export class AuthRefreshToken {
 
   @Prop({ default: false })
   is_revoked: boolean;
+
+  @Prop({ required: false })
+  revoked_at?: Date;
 
   @Prop({ required: true, index: true })
   expires_at: Date;
