@@ -6,7 +6,7 @@ import { UserGamification, UserGamificationModel } from '@apps/user-service/src/
 import { UserXpLog, UserXpLogModel, XpSourceType } from '@apps/user-service/src/schemas/user-xp-log.schema';
 import { UserDailyActivity, UserDailyActivityModel } from '@apps/user-service/src/schemas/user-daily-activity.schema';
 import { UserDailyGoal, UserDailyGoalModel } from '@apps/user-service/src/schemas/user-daily-goal.schema';
-import { UserProfile, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
+import { UserProfile, UserProfileDocument, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
 import { UserVoucherService } from '@apps/user-service/src/services/user-voucher.service';
 import { SetDailyGoalDto } from '@apps/user-service/src/dto/user-daily-goal.dto';
 
@@ -177,29 +177,61 @@ export class UserGamificationService {
     return gamification;
   }
 
-  async getLeaderboard(period: 'all' | 'weekly' | 'monthly' = 'weekly', limit: number = 20) {
-    const sortField = period === 'all' ? 'total_xp' : period === 'monthly' ? 'monthly_xp' : 'weekly_xp';
+  async getLeaderboard(
+    period: 'all' | 'weekly' | 'monthly' | 'streak' = 'weekly',
+    limit: number = 20,
+  ) {
+    const safeLimit = Math.max(1, Math.min(limit || 20, 100));
+    const sortQuery: Record<string, 1 | -1> =
+      period === 'streak'
+        ? { current_streak: -1, longest_streak: -1, total_xp: -1 }
+        : period === 'all'
+          ? { total_xp: -1 }
+          : period === 'monthly'
+            ? { monthly_xp: -1 }
+            : { weekly_xp: -1 };
+
+    const xpField: 'total_xp' | 'monthly_xp' | 'weekly_xp' =
+      period === 'all' || period === 'streak'
+        ? 'total_xp'
+        : period === 'monthly'
+          ? 'monthly_xp'
+          : 'weekly_xp';
+
     const topGamers = await this.userGamificationModel
       .find()
-      .sort({ [sortField]: -1 })
-      .limit(limit)
+      .sort(sortQuery)
+      .limit(safeLimit * 3)
       .exec();
 
+    const userIds = topGamers.map((g) => g.user_id).filter(Boolean);
+    const profiles: UserProfileDocument[] = await this.userProfileModel
+      .find({ user_id: { $in: userIds } })
+      .select('user_id full_name avatar_url streak_count')
+      .exec();
+
+    const profileMap = new Map<string, UserProfileDocument>(
+      profiles.map((p) => [String(p.user_id), p]),
+    );
     const result = [];
-    for (let i = 0; i < topGamers.length; i++) {
-      const g = topGamers[i];
-      const profile = await this.userProfileModel.findOne({ user_id: g.user_id });
+
+    for (const g of topGamers) {
+      const profile = profileMap.get(String(g.user_id));
+      if (!profile) continue;
+      const effectiveStreak = Math.max(g.current_streak ?? 0, profile.streak_count ?? 0);
       result.push({
-        rank: i + 1,
+        rank: result.length + 1,
         user_id: g.user_id,
-        full_name: profile?.full_name,
-        avatar_url: profile?.avatar_url,
-        xp: g[sortField] !== undefined ? g[sortField] : 0,
+        full_name: profile.full_name,
+        avatar_url: profile.avatar_url ?? null,
+        xp: g[xpField] !== undefined ? g[xpField] : 0,
         level: g.level,
-        current_streak: g.current_streak,
-        streak_days: g.current_streak,
+        current_streak: effectiveStreak,
+        longest_streak: Math.max(g.longest_streak ?? 0, effectiveStreak),
+        streak_days: effectiveStreak,
         league: g.league,
       });
+      if (result.length >= safeLimit) break;
     }
 
     return result;
