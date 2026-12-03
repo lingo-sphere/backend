@@ -1,9 +1,12 @@
+import { holdSubmittedRecordings } from '@libs/common/src/utils/submitted-recording.util';
+import { DiscoveryClientService } from '@libs/config/src';
 import {
   BadRequestException,
   ConflictException,
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
@@ -26,6 +29,7 @@ export class PracticeGradingJobsService
     @InjectModel(WritingGradingRequest.name)
     private readonly writing: Model<any>,
     private readonly outbox: OutboxService,
+    @Optional() private readonly discovery?: DiscoveryClientService,
   ) {}
   onModuleInit() {
     this.timer = setInterval(() => void this.notifyCompleted(), 5000);
@@ -70,6 +74,7 @@ export class PracticeGradingJobsService
   }
   async retry(skill: string, id: string, userId: string) {
     this.checkId(id);
+    if (skill === 'SPEAKING') { const current: any = await this.model(skill).findOne({ _id: id, user_id: userId }).select('recordings').lean(); await holdSubmittedRecordings(this.discovery, userId, current?.recordings); }
     const row = await this.model(skill).findOneAndUpdate(
       {
         _id: id,
@@ -92,6 +97,7 @@ export class PracticeGradingJobsService
   async requestSupport(skill: string, id: string, userId: string) {
     this.checkId(id);
     const model = this.model(skill);
+    if (skill === 'SPEAKING') { const current: any = await model.findOne({ _id: id, user_id: userId }).select('recordings').lean(); await holdSubmittedRecordings(this.discovery, userId, current?.recordings); }
     const row = await model.findOneAndUpdate(
       {
         _id: id,

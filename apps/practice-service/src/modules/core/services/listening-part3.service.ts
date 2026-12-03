@@ -1,3 +1,4 @@
+import { AiWorkflow } from '@libs/common/src/utils/ai-telemetry.util';
 import { listeningPolicy, listeningPolicyView, reserveListeningReplay } from './listening-policy';
 import { practiceMediaPayload, generatedPracticeKey } from '@libs/common/src/utils/practice-media.util';
 import { finishListeningPart, ownedPartSession } from './listening-part-submit';
@@ -671,6 +672,7 @@ export class ListeningPart3Service {
   /**
    * Submit session (final)
    */
+  @AiWorkflow('PRACTICE', 'LISTENING', 'RULE_GRADING', a => ({ user_id: a[0], source_id: a[1]?.session_id }))
   async submitSession(
     userId: string | undefined,
     dto: SubmitPart3SessionDto,

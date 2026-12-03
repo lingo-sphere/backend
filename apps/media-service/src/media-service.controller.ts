@@ -31,6 +31,12 @@ import {
 
 @Controller('media')
 export class MediaServiceController {
+  @Post('internal/submitted-recordings/store')
+  storeSubmittedRecording(@Body() input: any) { return this.mediaServiceService.storeSubmittedRecording(input); }
+  @Post('internal/submitted-recordings/read')
+  readSubmittedRecording(@Body() input: any) { return this.mediaServiceService.readSubmittedRecording(input); }
+  @Post('internal/submitted-recordings/hold')
+  holdSubmittedRecording(@Body() input: any) { return this.mediaServiceService.holdSubmittedRecording(input); }
   @Post('practice/speaking/dialogue-tts')
   generateSpeakingDialogue(@Body() dto: SpeakingTtsDto) { return this.mediaServiceService.generateSpeakingDialogueAudio(dto); }
   constructor(

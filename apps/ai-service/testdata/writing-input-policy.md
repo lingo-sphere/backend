@@ -1,0 +1,13 @@
+# Local Writing input boundary
+
+The backend runs the same conservative local check before gateway forwarding, in frozen Writing task validation, and before any AI evaluation dispatch. No model, external language-detection service, database lookup or quota deduction is required by this check.
+
+Reject: empty/control-only input, input over20,000 UTF-16 code units (existing limit), symbols/numbers/emoji/link-only input, long all-identical-letter content, twelve or more copies of a single token, clearly non-Latin-only prose, and clear accented Vietnamese with multiple distinct function-word signals and no recognisable English fragment. Return400 with a Vietnamese correction message and no new grading call. Practice validates before creating a grading job; Course validates before creating a new submission; the AI boundary also protects direct/internal evaluation requests. Existing content is not rewritten or deleted.
+
+Allow uncertain cases to the grader: short English answers, repeated grammar mistakes, incomplete essays, mixed English and foreign scripts, names and quotations, unaccented Vietnamese/romanized foreign languages, arbitrary Latin gibberish, source code in otherwise uncertain text, off-topic prose and quoted prompt-injection strings. Passing this boundary does not certify language, relevance or correctness. It is not a dictionary or a guarantee against every form of spam. Pure foreign text consisting of Latin letters is deliberately not classified as invalid by a crude alphabet rule.
+
+Vietnamese detection is a conservative heuristic, not a measured language classifier. The false-positive/false-negative tradeoff favors preserving plausible learner English. Do not add a global minimum word count or a non-ASCII ban. Only the student's answer is inspected; task prompts, incoming emails, image labels and reference answers are not classified as the student's language. Normalization is for inspection only, preserving source offsets and content for corrections.
+
+The v11 scoring prompt and stored historic results are unchanged. Tests use fixtures, not live paid grading calls. Runtime cost should be measured locally and distinguished from network/grading latency; no universal timing guarantee is claimed.
+
+Local measurement on2026-12-02:50 warmups then300 iterations per sample, assertWritingInput including exception construction for rejected inputs, Node20.20.2 on the development machine. Typical1,500-character English input: median0.105ms, p95 0.155ms. Valid20,000-character input: median0.961ms, p95 1.204ms. Accented Vietnamese rejection p95 0.033ms; Japanese rejection p95 0.014ms. These are per-invocation local measurements, not end-to-end API latency; a valid request can pass the guard at multiple service boundaries.

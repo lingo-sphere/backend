@@ -1,3 +1,4 @@
+import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { practiceMediaPayload } from '@libs/common/src/utils/practice-media.util';
 /**
  * @file listening-practice.service.ts
@@ -283,6 +284,7 @@ export class ListeningPracticeService {
   /**
    * Submit dictation answer
    */
+  @AiWorkflow('PRACTICE', 'LISTENING', 'RULE_GRADING', a => ({ user_id: a[0], source_id: a[1]?.session_id, exercise_id: a[1]?.exercise_id }))
   async submitListeningDictation(
     userId: string,
     dto: SubmitListeningDictationDto,
@@ -327,12 +329,15 @@ export class ListeningPracticeService {
     });
 
     await this.outboxService.createEvent('user_queue', 'LISTENING_COMPLETED', {
+      event_id: `listening:${String(attempt._id)}`,
       event: 'LISTENING_COMPLETED',
       user_id: userId,
       exercise_id,
+      attempt_id: String(attempt._id),
       domain: 'LISTENING',
       xp_earned: correctCount * 10,
       score_percent: attempt.score_percent,
+      duration_seconds: time_spent_seconds || 0,
     });
 
     try {

@@ -1,3 +1,4 @@
+import { currentSpeakingTask } from '@libs/common/src/utils/speaking-calibration.util';
 import { BadRequestException } from '@nestjs/common';
 import { resolveCourseQuestionSkill } from '@libs/common/src/utils/course-question-skill.util';
 import { speakingProfile } from '@libs/common/src/utils/speaking-grading.util';
@@ -41,7 +42,7 @@ export function courseAssessmentSnapshot(
   const source = final ? course : module;
   const config = source.assessment_config || {};
   const prefix = final ? 'final_test_' : '';
-  const speaking = {
+  const speaking = currentSpeakingTask({
     exercise_type: 'OPINION_RESPONSE',
     grading_standard: 'PRACTICAL',
     cefr_level: 'B1',
@@ -50,7 +51,7 @@ export function courseAssessmentSnapshot(
     task_policy_version: 'speaking-task-gate-v1',
     prompt_file_url: source[`${prefix}speaking_file_url`] || source[`${prefix}speaking_prompt_file_url`] || config.speaking?.prompt_file_url,
     task_prompt: source[`${prefix}speaking_prompt`] || '',
-  };
+  });
   const writing = {
     exercise_type: 'EXPRESS_OPINION',
     grading_standard: 'PRACTICAL',

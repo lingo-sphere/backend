@@ -1,7 +1,9 @@
+import { DiscoveryClientService } from '@libs/config/src';
+import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { practiceRange } from '../utils/practice-period';
 import { grammarAnswer } from '@libs/common/src/utils/grammar-answer.util';
 import {
-  Injectable,
+  Injectable, Optional,
   NotFoundException,
   BadRequestException,
   Logger,
@@ -91,6 +93,7 @@ export class GrammarPracticeService {
     @Inject(forwardRef(() => MistakeService))
     private readonly mistakeService: MistakeService,
     private readonly outboxService: OutboxService,
+    @Optional() private readonly discoveryClientService?: DiscoveryClientService,
   ) {}
 
   private async activeTopicIds(transaction?: ClientSession): Promise<string[]> {
@@ -662,6 +665,7 @@ export class GrammarPracticeService {
       );
     return { ...feedback, revision: (row.grammar_revision || 0) + 1 };
   }
+  @AiWorkflow('PRACTICE', 'GRAMMAR', 'RULE_GRADING', a => ({ user_id: a[0], source_id: a[1]?.session_id }))
   async submitSession(
     userId: string | undefined,
     dto: SubmitGrammarSessionDto,

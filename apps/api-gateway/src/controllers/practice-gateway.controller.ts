@@ -1,4 +1,5 @@
 // Controller API Gateway điều hướng yêu cầu cho dịch vụ luyện tập.
+import { assertWritingInput } from '@libs/common/src/utils/writing-input.util';
 
 import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Patch, Query, ForbiddenException, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -748,6 +749,7 @@ export class PracticeGatewayController {
   @ResponseMessage('Nộp bài viết & đánh giá AI thành công')
   @Post('writing/submissions/submit')
   async submitWritingSubmission(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    assertWritingInput(body.user_content);
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/writing/submissions/submit/${user.user_id}`, body, headers);
   }
 

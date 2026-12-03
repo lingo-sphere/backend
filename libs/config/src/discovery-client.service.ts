@@ -1,3 +1,4 @@
+import { currentAiTrace, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { budgetSignal } from '@libs/common/src/utils/request-budget.util';
 // Cấu hình cổng dịch vụ và môi trường cho các microservices với tính năng gọi liên dịch vụ tổng quát.
 import { Injectable, Logger, OnApplicationBootstrap, OnApplicationShutdown } from '@nestjs/common';
@@ -189,6 +190,14 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
     endpointPath: string,
     options?: CallServiceOptions,
   ): Promise<T | null> {
+    const trace = currentAiTrace();
+    if (trace && /\/ai\/evaluations\/(evaluate|explain-test-errors)\//.test(endpointPath)) {
+      return measureAiStage('AI_SERVICE_REQUEST', () => this.callServiceRaw<T>(targetServiceName, endpointPath, options), 'AI_CLIENT');
+    }
+    return this.callServiceRaw<T>(targetServiceName, endpointPath, options);
+  }
+
+  private async callServiceRaw<T = unknown>(targetServiceName: string, endpointPath: string, options?: CallServiceOptions): Promise<T | null> {
     let method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' = 'GET';
     let timeout = 5000;
 
@@ -246,6 +255,9 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
       if (options.user.role) requestHeaders['x-user-role'] = options.user.role;
     }
 
+    const trace = currentAiTrace();
+    if (trace) requestHeaders['x-ai-trace-id'] = trace.trace_id;
+    requestHeaders['x-ai-source-service'] = trace?.source_service || (this.serviceName.includes('practice') ? 'PRACTICE' : this.serviceName.includes('progress') ? 'COURSE' : this.serviceName.includes('exam') ? 'EXAM' : 'DIRECT');
     const isFormData =
       (typeof FormData !== 'undefined' && options?.body instanceof FormData) ||
       (options?.body && typeof (options.body as any).append === 'function');

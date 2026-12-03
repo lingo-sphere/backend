@@ -1,3 +1,4 @@
+import { SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION } from '@libs/common/src/utils/speaking-calibration.util';
 jest.mock('./assessment-progress.service', () => ({ AssessmentProgressService: class {} }));
 import { SkillSubmissionService } from './skill-submission.service';
 import { speakingAudio } from '@libs/common/src/utils/speaking-audio.util';
@@ -36,7 +37,8 @@ function fixture() {
       lexical_resource: 80,
     },
     course_task_verification: { verified: true, version: 'course-task-review-v1' },
-    grading_version: 'speaking-v3',
+    grading_version: SPEAKING_CALIBRATED_GRADING_VERSION,
+    speaking_prompt_version: SPEAKING_PROMPT_VERSION,
     acoustic_provider_version: 'azure-speaking-v1',
     azure_assessments: [{ result_id: 'azure-result' }],
     transcript: 'My answer.',
@@ -99,13 +101,27 @@ function fixture() {
     },
   };
   const discovery = {
-    callService: jest.fn(async (..._args: any[]) => ({
+    callService: jest.fn(async (..._args: any[]): Promise<any> => ({
       _id: 'evaluation',
       status: 'COMPLETED',
       model_id: 'azure-and-ai',
+      prompt_id: require('@libs/common/src/utils/writing-grading.util').WRITING_PROMPT_VERSION,
       output_data: output,
     })),
   };
+  (model as any).collection = { updateOne: model.updateOne };
+  let storedAudio = audio.split(',')[1];
+  const recordingKey = 'users/learner/speaking/recordings/course/submission/turn_0.webm';
+  const routedDiscovery = { callService: (target: string, path: string, options?: any) => {
+    if (path === '/ai/internal/telemetry/workflow') return Promise.resolve({ saved: true });
+    if (path === '/media/internal/submitted-recordings/store') {
+      if (options.body.audio_data) storedAudio = options.body.audio_data.replace(/^data:[^,]+,/, '');
+      return Promise.resolve({ media_id: 'recording', storage_key: recordingKey, mime_type: 'audio/webm', turn_number: 0 });
+    }
+    if (path === '/media/internal/submitted-recordings/read') return Promise.resolve({ data: storedAudio, mime_type: 'audio/webm' });
+    if (path === '/ai/internal/submitted-recordings/compact') return Promise.resolve({ compacted: true });
+    return discovery.callService(target, path, options);
+  } };
   const outbox = { createEvent: jest.fn(async () => {}) };
   const assessment = { getSession: jest.fn(async () => session) };
   const progress = { resolveCourseIdForUser: jest.fn(async () => 'course') };
@@ -114,7 +130,7 @@ function fixture() {
     {} as any,
     {} as any,
     outbox as any,
-    discovery as any,
+    routedDiscovery as any,
     assessment as any,
     progress as any,
   );
@@ -190,7 +206,7 @@ describe('course grading uses the practice assessment contract while preserving 
       'course',
       { session_id: 'session', audio_url: 'replacement is ignored' },
     );
-    expect(retry.audio_url).toBe(audio);
+    expect(retry.audio_url).toMatch(/^\/media\/stream\/users\//);
     expect(retry.status).toBe('AI_GRADED');
     expect(f.model.create).toHaveBeenCalledTimes(1);
   });
@@ -405,7 +421,7 @@ describe('course grading uses the practice assessment contract while preserving 
     await (f.service as any).recoverPending();expect(f.discovery.callService).toHaveBeenCalledTimes(1);
     f.set({...f.get(),next_grading_at:new Date(0)});
     await (f.service as any).recoverPending();await new Promise(resolve=>setImmediate(resolve));
-    expect(f.get().status).toBe('AI_GRADED');expect(f.get().audio_url).toBe(audio);expect(f.model.create).toHaveBeenCalledTimes(1);
+    expect(f.get().status).toBe('AI_GRADED');expect(f.get().audio_url).toMatch(/^\/media\/stream\/users\//);expect(f.model.create).toHaveBeenCalledTimes(1);
     f.service.onModuleDestroy();
   });
 });
@@ -460,7 +476,7 @@ describe('five-minute AI budget and teacher handoff', () => {
     f.discovery.callService.mockRejectedValueOnce(new Error('COURSE_AUDIO_REVIEW_REQUIRED'));
     await f.service.submitSpeakingSubmission('learner', 'course', { session_id: 'session', audio_url: audio });
     expect(f.get()).toMatchObject({ status: 'WAITING_TEACHER', teacher_handoff_reason: 'COURSE_AUDIO_REVIEW_REQUIRED', final_score: null });
-    expect(f.get().audio_url).toBe(audio);
+    expect(f.get().audio_url).toMatch(/^\/media\/stream\/users\//);
   });
 
   it('does not restart AI or replace input after teacher handoff', async () => {
@@ -469,7 +485,7 @@ describe('five-minute AI budget and teacher handoff', () => {
     const result = await f.service.submitWritingSubmission('learner', 'course', { session_id: 'session', essay_text: 'Replacement.' });
     expect(result.status).toBe('WAITING_TEACHER');
     expect(f.get().essay_text).toBe('Original.');
-    expect(f.discovery.callService).not.toHaveBeenCalled();
+    expect(f.discovery.callService.mock.calls.filter(call => String(call[1]).includes('/evaluations/evaluate/'))).toHaveLength(0);
   });
 
   it('revokes expired work during recovery even if every AI worker is busy', async () => {

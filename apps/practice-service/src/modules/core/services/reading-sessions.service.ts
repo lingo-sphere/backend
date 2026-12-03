@@ -1,3 +1,5 @@
+import { DiscoveryClientService } from '@libs/config/src';
+import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException, Inject, forwardRef, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
@@ -28,6 +30,7 @@ export class ReadingSessionsService {
     private readonly profiles: UserPracticeProfileService,
     @Inject(forwardRef(() => MistakeService)) private readonly mistakes: MistakeService,
     @Optional() private readonly contexts?: ContextService,
+    @Optional() private readonly discoveryClientService?: DiscoveryClientService,
   ) {}
   private collection() { return this.attempts.db.collection<any>('reading_sessions'); }
   private id(id: string) { if (!/^[a-f\d]{24}$/i.test(id)) throw new BadRequestException('Mã phiên không hợp lệ'); return new Types.ObjectId(id); }
@@ -67,6 +70,7 @@ export class ReadingSessionsService {
     return { revision: dto.expected_revision + 1 };
   }
 
+  @AiWorkflow('PRACTICE', 'READING', 'RULE_GRADING', a => ({ user_id: a[0], source_id: a[1]?.session_id }))
   async submit(userId: string, dto: SubmitReadingAttemptDto) {
     if (!dto.session_id) throw new BadRequestException('Hãy mở phiên Reading trước khi nộp');
     if (!Array.isArray(dto.answers)) throw new BadRequestException('Danh sách đáp án không hợp lệ');

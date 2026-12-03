@@ -107,6 +107,8 @@ export class LexicalService {
 
   /** Keep meaning_index compatible with existing cards, memory and session history. */
   private async assertMeaningChanges(vocab: any, next: any[]) {
+    // Allow admins to freely edit pending user-contributed words before approval
+    if (!vocab?.a && !vocab?.v) return;
     const previous = vocab.m || [];
     const identity = (m: any) => JSON.stringify([String(m?.p || 'noun').toLowerCase(), String(m?.d || '').trim()]);
     const changed = previous.flatMap((meaning: any, index: number) =>
@@ -153,10 +155,14 @@ export class LexicalService {
       throw new BadRequestException('Vui lòng nhập từ vựng');
     }
 
-    const wordLowercase = rawWord.toLowerCase().trim();
+    const wordLowercase = rawWord.toLowerCase().trim().replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
 
-    // Kiểm tra từ đã tồn tại chưa
-    const existing = await this.vocabularyModel.findOne({ wl: wordLowercase });
+    // Chỉ chặn trùng với từ đang active trong kho hoặc đang chờ duyệt (không chặn từ user_private)
+    const existing = await this.vocabularyModel.findOne({
+      wl: wordLowercase,
+      isDeleted: { $ne: true },
+      $or: [{ a: true }, { src: 'user_contributed' }],
+    }).lean().exec();
     if (existing) {
       throw new BadRequestException(`Từ "${rawWord}" đã tồn tại trong hệ thống`);
     }
@@ -198,8 +204,9 @@ export class LexicalService {
       p: pronunciation,
       l: cefr,
       r: true,
-      v: false,
-      a: true,
+      v: dto.v !== undefined ? dto.v : (dto.is_verified !== undefined ? dto.is_verified : false),
+      a: dto.a !== undefined ? dto.a : (dto.is_active !== undefined ? dto.is_active : true),
+      src: dto.src || dto.source || 'curated',
       us: audioUs,
       uk: audioUk,
       m: meanings,
@@ -309,7 +316,7 @@ export class LexicalService {
    */
   async findByWord(word: string) {
     const query = word.trim().toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
-    const vocab = await this.vocabularyModel.findOne({ wl: query })
+    const vocab = await this.vocabularyModel.findOne({ wl: query, a: true, isDeleted: { $ne: true } })
       || await this.vocabularyModel.findOne({ search_aliases: query, a: true, isDeleted: { $ne: true } }).sort({ wl: -1 });
     if (!vocab) {
       throw new NotFoundException(`Không tìm thấy từ "${word}"`);
@@ -400,6 +407,231 @@ export class LexicalService {
     });
 
     return { success: true, message: `Đã xóa từ "${vocab.w}"` };
+  }
+
+  /**
+   * Người học đóng góp từ mới vào từ điển (chờ admin duyệt, mặc định a=false, v=false)
+   */
+  async contribute(dto: any) {
+    const rawWord = dto.w || dto.word;
+    if (!rawWord || !rawWord.trim()) {
+      throw new BadRequestException('Vui lòng nhập từ vựng');
+    }
+
+    const wordLowercase = rawWord.toLowerCase().trim().replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
+    const existing = await this.vocabularyModel.findOne({
+      wl: wordLowercase,
+      isDeleted: { $ne: true },
+      $or: [{ a: true }, { src: 'user_contributed' }],
+    }).lean().exec();
+    if (existing) {
+      if (existing.a) {
+        throw new ConflictException(`Từ "${rawWord.trim()}" đã có trong từ điển hệ thống`);
+      }
+      throw new ConflictException(`Từ "${rawWord.trim()}" đã được đóng góp và đang chờ quản trị viên duyệt`);
+    }
+
+    const rawMeanings = dto.m || dto.meanings || [];
+    if (!Array.isArray(rawMeanings) || rawMeanings.length === 0) {
+      throw new BadRequestException('Vui lòng nhập ít nhất 1 nghĩa cho từ vựng');
+    }
+
+    return this.create({
+      ...dto,
+      w: rawWord.trim(),
+      v: false,
+      a: false,
+      src: 'user_contributed',
+    });
+  }
+
+  /**
+   * Danh sách từ vựng do người dùng đóng góp đang chờ duyệt (Admin)
+   */
+  async listPendingContributions(dto: { q?: string; page?: number; limit?: number }) {
+    const page = Math.max(1, Number(dto.page) || 1);
+    const limit = Math.max(1, Math.min(100, Number(dto.limit) || 20));
+    const filter: any = {
+      isDeleted: { $ne: true },
+      a: false,
+      src: 'user_contributed',
+    };
+
+    if (dto.q && dto.q.trim()) {
+      const searchTerm = dto.q.trim().toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
+      filter.wl = { $regex: this.escapeRegex(searchTerm), $options: 'i' };
+    }
+
+    const [docs, total] = await Promise.all([
+      this.vocabularyModel
+        .find(filter)
+        .sort({ created_at: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .exec(),
+      this.vocabularyModel.countDocuments(filter),
+    ]);
+
+    return {
+      items: docs.map((d) => this.formatResponse(d)),
+      total,
+      page,
+      limit,
+      total_pages: Math.ceil(total / limit) || 1,
+    };
+  }
+
+  /**
+   * Admin duyệt từ vựng đóng góp vào kho từ điển chính thức
+   */
+  @ValidateObjectId()
+  async approveContribution(id: string) {
+    const vocab = await this.findVocabByIdRaw(id);
+    if (!vocab || vocab.isDeleted) {
+      throw new NotFoundException(`Không tìm thấy từ vựng ${id}`);
+    }
+    if (!Array.isArray(vocab.m) || vocab.m.length === 0) {
+      throw new BadRequestException('Từ vựng cần có ít nhất 1 nghĩa trước khi duyệt');
+    }
+
+    const duplicateActive = await this.vocabularyModel.findOne({
+      _id: { $ne: vocab._id },
+      wl: vocab.wl,
+      a: true,
+      isDeleted: { $ne: true },
+    }).lean().exec();
+    if (duplicateActive) {
+      throw new ConflictException(`Từ "${vocab.w}" đã tồn tại trong kho từ điển chính thức`);
+    }
+
+    await this.vocabularyModel.collection.updateOne(
+      { _id: vocab._id },
+      { $set: { a: true, v: true, updated_at: new Date() } },
+    );
+
+    return this.findById(id);
+  }
+
+  /**
+   * Admin từ chối đưa vào từ điển chung, giữ riêng trong sổ tay của người đã tạo (src = 'user_private')
+   */
+  @ValidateObjectId()
+  async rejectContribution(id: string) {
+    const vocab = await this.findVocabByIdRaw(id);
+    if (!vocab || vocab.isDeleted) {
+      throw new NotFoundException(`Không tìm thấy từ vựng ${id}`);
+    }
+    if (vocab.a) {
+      throw new BadRequestException('Từ vựng đã được duyệt chính thức, không thể từ chối');
+    }
+
+    const idStr = String(vocab._id);
+    await Promise.all([
+      this.vocabularyModel.collection.updateOne(
+        { _id: vocab._id },
+        { $set: { a: false, v: false, src: 'user_private', updated_at: new Date() } },
+      ),
+      this.itemTopicModel.deleteMany({ lexical_item_id: idStr }),
+    ]);
+
+    return {
+      success: true,
+      message: `Đã từ chối đưa "${vocab.w}" vào từ điển chung (vẫn giữ riêng trong sổ tay người tạo)`,
+    };
+  }
+
+  /**
+   * Nhập hàng loạt từ vựng từ CSV / Excel / JSON (Admin)
+   */
+  async bulkImport(items: any[]) {
+    if (!Array.isArray(items) || items.length === 0) {
+      throw new BadRequestException('Danh sách từ vựng nhập vào không được rỗng');
+    }
+    if (items.length > 200) {
+      throw new BadRequestException('Mỗi lượt nhập tối đa 200 từ vựng');
+    }
+
+    let success = 0;
+    let duplicate = 0;
+    let failed = 0;
+    const createdItems: Array<{
+      id: string;
+      word: string;
+      cefr_level: string;
+      needs_audio_us: boolean;
+      needs_audio_uk: boolean;
+    }> = [];
+    const errors: Array<{ index: number; word: string; reason: string }> = [];
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i] || {};
+      const rawWord = String(item.w || item.word || '').trim();
+      if (!rawWord) {
+        failed++;
+        errors.push({ index: i, word: '', reason: 'Thiếu từ vựng' });
+        continue;
+      }
+
+      const wordLowercase = rawWord.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
+      const existing = await this.vocabularyModel
+        .findOne({
+          wl: wordLowercase,
+          isDeleted: { $ne: true },
+          $or: [{ a: true }, { src: 'user_contributed' }],
+        })
+        .lean()
+        .exec();
+
+      if (existing) {
+        duplicate++;
+        errors.push({ index: i, word: rawWord, reason: 'Từ đã tồn tại trong hệ thống' });
+        continue;
+      }
+
+      const rawMeanings = Array.isArray(item.m) ? item.m : Array.isArray(item.meanings) ? item.meanings : [];
+      const hasValidMeaning = rawMeanings.some(
+        (m: any) => String(m?.d || m?.definition_vi || m?.definition_en || m?.sm || m?.short_meaning_vi || '').trim().length > 0,
+      );
+      if (!hasValidMeaning) {
+        failed++;
+        errors.push({ index: i, word: rawWord, reason: 'Thiếu định nghĩa hợp lệ' });
+        continue;
+      }
+
+      try {
+        const created = await this.create({
+          ...item,
+          w: rawWord,
+          v: item.v !== undefined ? item.v : true,
+          a: item.a !== undefined ? item.a : true,
+          src: item.src || item.source || 'curated',
+        });
+        success++;
+        createdItems.push({
+          id: created.id,
+          word: created.word || rawWord,
+          cefr_level: created.cefr_level || 'B1',
+          needs_audio_us: !created.audio_url_us,
+          needs_audio_uk: !created.audio_url_uk,
+        });
+      } catch (err: any) {
+        failed++;
+        errors.push({
+          index: i,
+          word: rawWord,
+          reason: err?.message || 'Lỗi tạo từ vựng',
+        });
+      }
+    }
+
+    return {
+      total: items.length,
+      success,
+      duplicate,
+      failed,
+      createdItems,
+      errors,
+    };
   }
 
   /**

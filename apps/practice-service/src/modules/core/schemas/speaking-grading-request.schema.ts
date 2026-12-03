@@ -4,6 +4,9 @@ import { Model, Document } from 'mongoose';
 /** Ungraded input is deliberately kept outside scored attempts and analytics. */
 @Schema({ collection: 'speaking_grading_requests', timestamps: true })
 export class SpeakingGradingRequest {
+  @Prop({ type: [Object], default: undefined }) recordings?: Record<string, any>[];
+  @Prop() audio_archived_at?: Date;
+  @Prop() audio_deleted_at?: Date;
   @Prop({ required: true }) user_id: string;
   @Prop({ required: true }) request_id: string;
   @Prop({ required: true }) exercise_id: string;

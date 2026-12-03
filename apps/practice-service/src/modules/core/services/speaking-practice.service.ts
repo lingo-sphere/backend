@@ -1,3 +1,6 @@
+import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
+import { SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION, currentSpeakingTask } from '@libs/common/src/utils/speaking-calibration.util';
+import { archiveSubmittedInput, hydrateSubmittedInput, RECORDING_RETENTION_MS } from '@libs/common/src/utils/submitted-recording.util';
 import { createHash } from 'crypto';
 import { SpeakingGradingRequest, SpeakingGradingRequestModel } from '../schemas/speaking-grading-request.schema';
 import { validatedSpeakingResult, SPEAKING_UNAVAILABLE_MESSAGE, SPEAKING_QUOTA_EXCEEDED_MESSAGE, SPEAKING_ACCESS_DENIED_MESSAGE } from '@libs/common/src/utils/speaking-grading.util';
@@ -27,12 +30,14 @@ import { SrsService } from '../../srs/services/srs.service';
 @Injectable()
 export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
   private gradingTimer?: ReturnType<typeof setInterval>;
+  private archiveTimer?: ReturnType<typeof setInterval>;
+  private archiveRunning = false;
   private gradingWorkers = 0;
   private stopping = false;
   private readonly activeJobIds = new Set<string>();
   private readonly maxGradingWorkers = 6;
-  onModuleInit() { this.gradingTimer = setInterval(() => { void this.processQueuedSpeaking().catch(() => this.logger.warn('Speaking queue temporarily unavailable')); }, 2000); this.gradingTimer.unref(); }
-  onModuleDestroy() { this.stopping = true; if (this.gradingTimer) clearInterval(this.gradingTimer); }
+  onModuleInit() { this.archiveTimer = setInterval(() => void this.backfillRecordings(), 60000); this.archiveTimer.unref(); this.gradingTimer = setInterval(() => { void this.processQueuedSpeaking().catch(() => this.logger.warn('Speaking queue temporarily unavailable')); }, 2000); this.gradingTimer.unref(); }
+  onModuleDestroy() { this.stopping = true; if (this.archiveTimer) clearInterval(this.archiveTimer); if (this.gradingTimer) clearInterval(this.gradingTimer); }
 
   async processQueuedSpeaking() {
     while (!this.stopping && this.gradingWorkers < this.maxGradingWorkers) {
@@ -50,7 +55,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       const jobId = String(job._id);
       this.activeJobIds.add(jobId);
       this.gradingWorkers++;
-      void this.submitSpeakingAttempt(job.user_id, { ...job.input, async_grading: false } as SubmitSpeakingAttemptDto)
+      void this.submitSpeakingAttempt(job.user_id, { ...job.input, async_grading: false } as SubmitSpeakingAttemptDto, undefined, true)
         .catch(() => { this.logger.warn('Speaking job did not complete; recording retained for retry'); })
         .finally(() => {
           this.activeJobIds.delete(jobId);
@@ -242,68 +247,67 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  /**
-   * Upload bản ghi âm của người dùng lên Cloudflare R2 qua media-service
-   * Cấu trúc lưu trữ chuẩn: users/{userId}/speaking/recordings/{exerciseId}/attempt_{number}_{timestamp}.webm
-   */
-  private async uploadUserRecordingToR2(
-    userId: string,
-    exerciseId: string,
-    attemptNumber: number,
-    audioBuffer: Buffer,
-    mimeType = 'audio/webm',
-  ): Promise<{ media_id: string; storage_key: string; url: string } | null> {
-    try {
-      const timestamp = Date.now();
-      const folder = `users/${userId}/speaking/recordings/${exerciseId}`;
-      const extension = mimeType.includes('wav') ? 'wav' : mimeType.includes('mpeg') ? 'mp3' : mimeType.includes('mp4') ? 'm4a' : mimeType.includes('ogg') ? 'ogg' : 'webm';
-      const filename = `attempt_${attemptNumber}_${timestamp}_${uuidv4()}.${extension}`;
-
-      const formData = new FormData();
-      const blob = new Blob([new Uint8Array(audioBuffer)], { type: mimeType });
-      formData.append('file', blob, filename);
-      formData.append('media_owner_type', 'USER');
-      formData.append('content_type', 'AUDIO');
-      formData.append('user_content_type', 'SPEAKING_RECORDING');
-      formData.append('content_id', exerciseId);
-      formData.append('folder', folder);
-      formData.append('source_context', attemptNumber === 1 ? 'BASELINE_SAMPLE' : 'PRACTICE_SAMPLE');
-
-      const result = await this.discoveryClientService.callService<{
-        id?: string;
-        _id?: string;
-        url: string;
-        storage_key: string;
-        stream_url?: string;
-      }>('media', `/media/upload?userId=${userId}`, {
-        method: 'POST',
-        body: formData as unknown as Record<string, unknown>,
-        timeout: 30000,
-      });
-
-      if (!result) {
-        this.logger.warn(`[SpeakingPractice] Media upload call returned null for user ${userId}`);
-        return null;
-      }
-
-      const mediaId = String(result.id || result._id || '');
-      this.logger.log(`[SpeakingPractice] Uploaded user recording to R2: ${mediaId} -> ${result.storage_key}`);
-      const relativeStorageKey = normalizeToRelativePath(result.storage_key || result.stream_url || result.url);
-      return {
-        media_id: mediaId,
-        storage_key: relativeStorageKey,
-        url: relativeStorageKey,
-      };
-    } catch (err) {
-      this.logger.warn(`[SpeakingPractice] Error uploading user recording to R2: ${err}`);
-      return null;
+  /** Archive submitted audio only; recorder previews never enter this path. */
+  @AiStage('AUDIO_ARCHIVE', 'MEDIA')
+  private async archiveRequest(request: any) {
+    if (request.recordings?.length) return request;
+    let input = request.input;
+    if (!input) {
+      const attempt: any = await this.speakingAttemptModel.findOne({ user_id: request.user_id, request_id: request.request_id }).lean();
+      if (!attempt) throw new Error('NO_SUBMITTED_AUDIO');
+      input = { exercise_id: request.exercise_id, audio_url: attempt.audio_url, recording_storage_key: attempt.recording_storage_key,
+        dialogue_turns_results: attempt.dialogue_turns_results?.length ? attempt.dialogue_turns_results : undefined };
     }
+    if (request.exercise_snapshot?.exercise_type === 'SHORT_DIALOGUE') {
+      const learnerTurns = new Set((request.exercise_snapshot.dialogue_scenario?.turns || []).filter((row: any) => row.speaker === 'USER').map((row: any) => row.turn_number));
+      input = { ...input, dialogue_turns_results: (input.dialogue_turns_results || []).filter((row: any) => learnerTurns.has(row.turn_number)) };
+    }
+    const archived = await archiveSubmittedInput(this.discoveryClientService, 'PRACTICE', request.user_id, String(request.exercise_id), request.request_id, input);
+    const update: any = { recordings: archived.refs, audio_archived_at: new Date() };
+    if (request.status !== 'COMPLETED') update.input = archived.input;
+    await this.gradingRequests.collection.updateOne({ _id: request._id }, { $set: update, ...(request.status === 'COMPLETED' ? { $unset: { input: '' } } : {}) });
+    await this.attachArchivedAttempt({ ...request, ...update });
+    void this.compactArchivedRequest(request).catch(() => {});
+    return { ...request, ...update, input: archived.input };
   }
 
-  /**
-   * Pipeline Nộp bài & Đánh giá bài nói toàn diện
-   */
-  async submitSpeakingAttempt(userId: string, dto: SubmitSpeakingAttemptDto, fileBuffer?: Buffer) {
+  private async attachArchivedAttempt(request: any) {
+    const attempt: any = await this.speakingAttemptModel.findOne({ user_id: request.user_id, request_id: request.request_id }).select('_id').lean();
+    if (attempt) {
+      await this.speakingAttemptModel.collection.updateOne({ _id: attempt._id }, { $set: { recording_refs: request.recordings } });
+      for (const ref of request.recordings) {
+        const key = ref.turn_number === 0 ? '' : 'dialogue_turns_results.$[turn].';
+        await this.speakingAttemptModel.collection.updateOne({ _id: attempt._id }, { $set: {
+          [`${key}audio_url`]: ref.storage_key, [`${key}recording_storage_key`]: ref.storage_key, [`${key}recording_media_id`]: ref.media_id,
+        } }, ref.turn_number === 0 ? {} : { arrayFilters: [{ 'turn.turn_number': ref.turn_number }] });
+      }
+    }
+    await this.gradingRequests.collection.updateOne({ _id: request._id }, { $set: { audio_refs_attached_at: new Date() } });
+  }
+
+  private async compactArchivedRequest(request: any) {
+    const result = await this.discoveryClientService.callService<any>('ai-service', '/ai/internal/submitted-recordings/compact', { method: 'POST', timeout: 10000,
+      body: { user_id: request.user_id, source_service: 'PRACTICE', source_id: request.request_id } });
+    if (result?.compacted) await this.gradingRequests.collection.updateOne({ _id: request._id }, { $set: { audio_ai_compacted_at: new Date() } });
+  }
+
+  private async backfillRecordings() {
+    if (this.stopping || this.archiveRunning) return;
+    this.archiveRunning = true;
+    try {
+      const rows = await this.gradingRequests.collection.find({ status: { $in: ['COMPLETED', 'FAILED'] }, $and: [
+        { $or: [{ recordings: { $exists: false } }, { audio_refs_attached_at: { $exists: false } }, { audio_ai_compacted_at: { $exists: false } }] },
+        { $or: [{ audio_archive_retry_at: { $exists: false } }, { audio_archive_retry_at: { $lte: new Date() } }] }] }).sort({ createdAt: 1 }).limit(5).toArray();
+      for (const row of rows) {
+        try { const archived = await this.archiveRequest(row); await this.attachArchivedAttempt(archived); await this.compactArchivedRequest(archived); }
+        catch { await this.gradingRequests.collection.updateOne({ _id: row._id }, { $set: { audio_archive_retry_at: new Date(Date.now() + 86400000) } }); }
+      }
+    } catch { this.logger.warn('Submitted audio migration will retry; original data retained'); }
+    finally { this.archiveRunning = false; }
+  }
+
+  @AiWorkflow('PRACTICE', 'SPEAKING', 'GRADING', a => ({ user_id: a[0], source_id: a[1]?.request_id, exercise_id: a[1]?.exercise_id, skip: a[1]?.async_grading === true }))
+  async submitSpeakingAttempt(userId: string, dto: SubmitSpeakingAttemptDto, fileBuffer?: Buffer, internalJob = false) {
     if (dto.dialogue_turns_results && (!Array.isArray(dto.dialogue_turns_results) || dto.dialogue_turns_results.some(turn => !turn || typeof turn !== 'object'))) throw new BadRequestException('Dữ liệu lượt thoại không hợp lệ');
     const requestId = dto.request_id || uuidv4();
     if (!/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) throw new BadRequestException('Mã nộp bài không hợp lệ');
@@ -311,7 +315,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     const contentHash = createHash('sha256').update(JSON.stringify({ exercise_id: dto.exercise_id, audio: fileBuffer ? fileBuffer.toString('base64') : dto.audio_data, turns: dto.dialogue_turns_results || [] })).digest('hex');
     let request = await this.gradingRequests.findOne(filter);
     if (request && request.exercise_id !== dto.exercise_id) throw new ConflictException('Mã nộp bài đã dùng cho bài tập khác');
-    if (request?.content_hash && request.content_hash !== contentHash) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
+    if (!internalJob && request?.content_hash && request.content_hash !== contentHash) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
     if (!request) {
       const current = await this.speakingModel.findOne({ _id: dto.exercise_id, status: 'PUBLISHED' }).lean();
       if (!dto.recording_session_id) throw new BadRequestException('Hãy bắt đầu phiên luyện trước khi thu âm');
@@ -319,7 +323,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       if (!exercise) throw new NotFoundException('Không tìm thấy bài luyện nói đã xuất bản');
       const input = { ...dto, request_id: requestId, audio_data: fileBuffer ? fileBuffer.toString('base64') : dto.audio_data };
       if (JSON.stringify(input).length > 11 * 1024 * 1024) throw new BadRequestException('Bản ghi âm quá lớn. Vui lòng dùng audio tối đa 8MB.');
-      const taskExercise = { ...exercise, task_policy_version: 'speaking-task-gate-v1' };
+      const taskExercise = currentSpeakingTask(exercise);
       const snapshot = exercise.exercise_type === 'SHORT_DIALOGUE'
         ? { ...taskExercise, authored_rubric: exercise.rubric || {}, rubric: dialogueRubric(exercise.rubric), dialogue_assessment_version: DIALOGUE_ASSESSMENT_VERSION }
         : taskExercise;
@@ -339,7 +343,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       await this.gradingRequests.updateOne({ ...filter, status: { $ne: 'COMPLETED' } }, { $set: { status: 'COMPLETED', notification_pending: true, attempt_id: String(savedAttempt._id) }, $unset: { input: 1, error: 1 } });
       return { attempt: savedAttempt, analysis: await this.speakingAnalysisModel.findById(savedAttempt.analysis_id) };
     }
-    if (request?.content_hash && request.content_hash !== contentHash) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
+    if (!internalJob && request?.content_hash && request.content_hash !== contentHash) throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
     if (dto.async_grading) {
       void this.processQueuedSpeaking();
       return this.speakingGradingStatus(userId, requestId);
@@ -349,7 +353,11 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     if (!locked) throw new ConflictException('Bài đang được chấm. Vui lòng thử lại sau.');
     const heartbeat = setInterval(() => { void this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { started_at: new Date() } }).catch(() => {}); }, 30000);
     try {
-      const result = await this.gradeSpeakingAttempt(userId, locked.input as SubmitSpeakingAttemptDto, undefined, locked.exercise_snapshot, async () => {
+      const archived = await this.archiveRequest(locked.toObject ? locked.toObject() : locked);
+      const currentTask = currentSpeakingTask(locked.exercise_snapshot);
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { 'exercise_snapshot.grading_version': SPEAKING_CALIBRATED_GRADING_VERSION, 'exercise_snapshot.speaking_prompt_version': SPEAKING_PROMPT_VERSION, 'exercise_snapshot.task_policy_version': currentTask.task_policy_version } });
+      const hydrated = await hydrateSubmittedInput(this.discoveryClientService, userId, archived.input, archived.recordings);
+      const result = await this.gradeSpeakingAttempt(userId, { ...hydrated, recording_refs: archived.recordings } as SubmitSpeakingAttemptDto, undefined, currentTask, async () => {
         if (!await this.gradingRequests.exists({ ...filter, processing_token: token, status: 'PROCESSING' })) throw new ConflictException('Lượt chấm đã được thay thế');
       });
       await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', notification_pending: true, attempt_id: String(result.attempt._id) }, $unset: { input: 1, error: 1, error_code: 1 } });
@@ -361,6 +369,28 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { status: 'FAILED', notification_pending: true, error: publicMessage, error_code: code || 'SPEAKING_GRADING_UNAVAILABLE' } });
       throw error;
     } finally { clearInterval(heartbeat); }
+  }
+
+  private async loadDescribePicture(exercise: Record<string, any>): Promise<{ data: string; mime_type: string } | undefined> {
+    const imageRef = String(exercise?.prompt_media_id || exercise?.prompt_file_url || '').trim();
+    if (!imageRef) return undefined;
+    if (/^[a-f\d]{24}$/i.test(imageRef)) {
+      return this.discoveryClientService.callService<any>('media', `/media/files/${encodeURIComponent(imageRef)}/assessment-image`, { timeout: 15000 });
+    }
+    if (!/^https?:\/\//i.test(imageRef)) return undefined;
+    try {
+      const response = await fetch(imageRef, { signal: AbortSignal.timeout(15000) });
+      if (!response.ok) return undefined;
+      const rawMime = (response.headers.get('content-type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
+      const mime_type = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+      if (!/^image\/(jpeg|png|webp)$/.test(mime_type)) return undefined;
+      const buffer = Buffer.from(await response.arrayBuffer());
+      if (!buffer.length) return undefined;
+      return { data: buffer.toString('base64'), mime_type };
+    } catch (error) {
+      this.logger.warn(`Failed to fetch external DESCRIBE_PICTURE image: ${error instanceof Error ? error.message : String(error)}`);
+      return undefined;
+    }
   }
 
   private async gradeSpeakingAttempt(userId: string, dto: SubmitSpeakingAttemptDto, fileBuffer?: Buffer, exerciseSnapshot?: any, assertLease?: () => Promise<void>) {
@@ -417,10 +447,11 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
 
     const attemptNumber = previousAttempts.length + 1;
 
-    // 4. Upload bản ghi âm của user lên Cloudflare R2 (users/{userId}/speaking/recordings/...)
-    let uploadedMediaId = recording_media_id || '';
-    let uploadedAudioUrl: string | undefined = undefined;
-    let uploadedStorageKey: string | undefined = undefined;
+    const recordingRefs = (dto as any).recording_refs || [];
+    const mainRecording = recordingRefs.find((ref: any) => ref.turn_number === 0);
+    const uploadedMediaId = mainRecording?.media_id || recording_media_id || '';
+    const uploadedAudioUrl = mainRecording?.storage_key;
+    const uploadedStorageKey = mainRecording?.storage_key;
 
     // 3. Gọi AI Service để chấm điểm sâu 6 khía cạnh ngôn ngữ
     const targets: Record<string, string[]> = {};
@@ -432,8 +463,11 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       }
     }
     const picture = exercise.exercise_type === 'DESCRIBE_PICTURE'
-      ? await this.discoveryClientService.callService<any>('media', `/media/files/${exercise.prompt_media_id}/assessment-image`, { timeout: 15000 }) : undefined;
-    if (exercise.exercise_type === 'DESCRIBE_PICTURE' && (!picture?.data || !picture?.mime_type)) throw new ServiceUnavailableException('Chưa tải được ảnh để chấm bài. Vui lòng thử lại.');
+      ? await this.loadDescribePicture(exercise)
+      : undefined;
+    if (exercise.exercise_type === 'DESCRIBE_PICTURE' && (!picture?.data || !picture?.mime_type)) {
+      throw new ServiceUnavailableException('Chưa tải được ảnh để chấm bài. Vui lòng thử lại.');
+    }
     let aiOutput: any = null;
     try {
       this.logger.log(`[SpeakingPractice] Initiating AI evaluation for exercise ${exercise_id}, user ${userId}`);
@@ -450,6 +484,12 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
             evaluation_type: 'SPEAKING',
             input_data: {
               task_policy_version: exercise.task_policy_version,
+              speaking_prompt_version: exercise.speaking_prompt_version,
+              grading_version: SPEAKING_CALIBRATED_GRADING_VERSION,
+              grading_standard: exercise.grading_standard || 'PRACTICAL',
+              instruction: exercise.prompt_text_vi,
+              source_text: exercise.source_text,
+              task_requirements: exercise.task_requirements || [],
               task_image: picture,
               dialogue_scenario: exercise.dialogue_scenario,
               target_phonetics: targets.phonetics || [],
@@ -459,6 +499,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
               reference_text: exercise.source_text || exercise.reference_transcript || '',
               student_submission: finalTranscript || '[Bản ghi âm không có lời]',
               audio_transcription: finalTranscript,
+              audio_recordings: recordingRefs,
               audio_data: audioBuffer ? audioBuffer.toString('base64') : (audio_data || undefined),
               audio_mime_type: (dto as any).mime_type || audio_data?.match(/^data:([^;]+);/)?.[1] || 'audio/webm',
               dialogue_turns_audio: exercise.exercise_type === 'SHORT_DIALOGUE'
@@ -481,6 +522,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       );
       const evalDoc = aiResponse?.data || aiResponse;
       if (evalDoc?.status !== 'COMPLETED') throw new Error('AI did not complete');
+      if (evalDoc.output_data?.speaking_prompt_version !== SPEAKING_PROMPT_VERSION || evalDoc.output_data?.grading_version !== SPEAKING_CALIBRATED_GRADING_VERSION) throw new Error('SPEAKING_PROMPT_VERSION_MISMATCH');
       const evidenced = exercise.exercise_type === 'SHORT_DIALOGUE'
         ? validatedDialogueAssessment(evalDoc.output_data, (exercise.dialogue_scenario?.turns || []).filter(turn => turn.speaker === 'USER').map(turn => turn.turn_number), undefined, exercise.dialogue_scenario.turns)
         : evalDoc.output_data;
@@ -492,7 +534,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
         const quotaDenied = /hết.*(lượt|quota)|sử dụng hết|quota.exceeded/i.test(message);
         throw new ForbiddenException({ statusCode: 403, error_code: quotaDenied ? 'AI_QUOTA_EXCEEDED' : 'AI_ACCESS_DENIED', message: quotaDenied ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : SPEAKING_ACCESS_DENIED_MESSAGE });
       }
-      this.logger.warn('Speaking grading unavailable; no score recorded');
+      this.logger.warn(`Speaking grading unavailable; no score recorded: ${aiErr instanceof Error ? aiErr.message : String(aiErr)}`);
       throw new ServiceUnavailableException(SPEAKING_UNAVAILABLE_MESSAGE);
     }
 
@@ -518,34 +560,10 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     for (const turn of gradedTurns) {
       const input = (dialogue_turns_results || []).find(row => row.turn_number === turn.turn_number);
       if (!input?.audio_data) throw new BadRequestException('Thiếu bản thu âm của lượt hội thoại');
-      const { base64, buffer, mime } = speakingAudio(input);
-      const uploaded = await this.uploadUserRecordingToR2(userId, exercise._id.toString(), attemptNumber, buffer, mime);
-      Object.assign(turn, uploaded?.media_id && uploaded.storage_key ? { recording_media_id: uploaded.media_id, recording_storage_key: uploaded.storage_key, audio_url: uploaded.url } : { audio_url: `data:${mime};base64,${base64}` });
-    }
-    // Keep the complete validated criteria, missing content and Azure evidence per turn.
-
-    if (exercise.exercise_type !== 'SHORT_DIALOGUE' && audioBuffer && audioBuffer.length > 100) {
-      const uploadRes = await this.uploadUserRecordingToR2(
-        userId,
-        exercise._id.toString(),
-        attemptNumber,
-        audioBuffer,
-        dto.mime_type || audio_data?.match(/^data:([^;]+);/)?.[1] || 'audio/webm',
-      );
-      if (uploadRes) {
-        uploadedMediaId = uploadRes.media_id;
-        uploadedAudioUrl = uploadRes.url;
-        uploadedStorageKey = uploadRes.storage_key;
-      }
-    }
-
-    if (exercise.exercise_type !== 'SHORT_DIALOGUE' && !uploadedMediaId) {
-      uploadedMediaId = `rec_spk_${exercise_id}_${uuidv4().substring(0, 8)}`;
-    }
-
-    if (exercise.exercise_type !== 'SHORT_DIALOGUE' && !uploadedAudioUrl && audioBuffer) {
-      const mime = dto.mime_type || audio_data?.match(/^data:([^;]+);/)?.[1] || 'audio/webm';
-      uploadedAudioUrl = `data:${mime};base64,${audioBuffer.toString('base64')}`;
+      speakingAudio(input);
+      const ref = recordingRefs.find((item: any) => item.turn_number === turn.turn_number);
+      if (!ref) throw new ServiceUnavailableException('Chưa lưu được audio gốc của lượt hội thoại');
+      Object.assign(turn, { recording_media_id: ref.media_id, recording_storage_key: ref.storage_key, audio_url: ref.storage_key });
     }
 
     // 5. Lưu kết quả chi tiết vào SpeakingAnalysis (Phát âm không chứa dữ liệu hallucinate)
@@ -633,7 +651,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     const isBestAttempt = comparableAttempts.length === 0 || overallScore >= highestPreviousScore;
 
     // Nếu bài nộp mới là điểm cao nhất, cập nhật các attempt cũ:
-    // - Attempt cũ != 1: chuyển is_best_attempt: false và đặt retention 7 ngày để dọn dẹp
+    // - Attempt cũ != 1: chuyển is_best_attempt: false và đặt retention 60 ngày để dọn dẹp
     // - Attempt 1 (Baseline): chỉ chuyển is_best_attempt: false, VẪN GIỮ AUDIO VĨNH VIỄN làm mốc nghiên cứu KLTN
     if (isBestAttempt && previousAttempts.length > 0) {
       await this.speakingAttemptModel.updateMany(
@@ -647,7 +665,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
         {
           $set: {
             is_best_attempt: false,
-            audio_retention_until: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+            audio_retention_until: new Date(Date.now() + RECORDING_RETENTION_MS),
           },
         },
       );
@@ -662,14 +680,13 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    // CHÍNH SÁCH LƯU TRỮ NGHIÊN CỨU KHOA HỌC:
-    // 1. Baseline Attempt (attempt = 1): Giữ vĩnh viễn (audio_retention_until = null) làm mốc đo tiến bộ
-    // 2. Best Attempt (điểm cao nhất): Giữ vĩnh viễn (audio_retention_until = null) làm mẫu phát âm chuẩn
-    // 3. Scratch Retries: Giữ 7 ngày để học viên nghe lại rút kinh nghiệm, sau đó giải phóng R2
+    // Legacy display hint only. Actual R2 retention is decided by SubmittedRecordingsController:
+    // first submitted request (including grading failures), actual best score, otherwise 60 days.
+    // is_best_attempt remains version-specific for learner progress comparisons.
     const isPermanentResearchSample = isBestAttempt || attemptNumber === 1;
     const audioRetentionUntil = isPermanentResearchSample
       ? null
-      : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+      : new Date(Date.now() + RECORDING_RETENTION_MS);
 
     const attempt = await this.speakingAttemptModel.create({
       user_id: userId,
@@ -681,6 +698,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       grading_version: aiOutput.grading_version,
       exercise_id: exercise._id.toString(),
       session_id,
+      recording_refs: recordingRefs,
       recording_media_id: uploadedMediaId,
       audio_url: normalizeToRelativePath(uploadedAudioUrl),
       recording_storage_key: normalizeToRelativePath(uploadedStorageKey || uploadedAudioUrl),
@@ -743,9 +761,11 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
 
     // 9. Bắn event Outbox sang user_queue để gamification cộng XP, cập nhật streak & số phút học dashboard
     await this.outboxService.createEvent('user_queue', 'SPEAKING_COMPLETED', {
+      event_id: `speaking:${String(attempt._id)}`,
       event: 'SPEAKING_COMPLETED',
       user_id: userId,
       exercise_id,
+      attempt_id: String(attempt._id),
       domain: 'SPEAKING',
       grading_version: aiOutput.grading_version,
       xp_earned: Math.round(overallScore * 10),
@@ -834,7 +854,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
 
     // 1. Tính toán Practice Efficiency & Score Gain (Runtime Aggregation từ attempts)
     const attempts = await this.speakingAttemptModel
-      .find({ user_id: userId, status: 'COMPLETED', grading_version: { $in: ['speaking-v2', 'azure-speaking-v1', 'speaking-v3'] } })
+      .find({ user_id: userId, status: 'COMPLETED', grading_version: { $in: [SPEAKING_CALIBRATED_GRADING_VERSION] } })
       .select('exercise_id attempt_number is_best_attempt overall_score pronunciation_score fluency_score grammar_score vocabulary_score content_score coherence_score recording_duration_seconds created_at exercise_type context_id')
       .sort({ created_at: -1 })
       .lean();
@@ -920,7 +940,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
 
     // 3. Fluency & Hesitation Time-Series Trend (10 bài gần nhất)
     const recentAnalyses = await this.speakingAnalysisModel
-      .find({ user_id: userId, 'raw_model_response.grading_version': { $in: ['speaking-v2', 'azure-speaking-v1', 'speaking-v3'] } })
+      .find({ user_id: userId, 'raw_model_response.grading_version': { $in: [SPEAKING_CALIBRATED_GRADING_VERSION] } })
       .select('fluency_analysis exercise_type created_at')
       .sort({ created_at: -1 })
       .limit(10)
@@ -991,7 +1011,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
           user_id: userId,
           audio_url: { $exists: true, $ne: '' },
           status: 'COMPLETED',
-          grading_version: { $in: ['speaking-v2', 'azure-speaking-v1', 'speaking-v3'] },
+          grading_version: { $in: [SPEAKING_CALIBRATED_GRADING_VERSION] },
         })
         .sort({ overall_score: -1, created_at: -1 })
         .lean();
@@ -1018,7 +1038,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     const radar = { pronunciation: mean('pronunciation_score'), fluency: mean('fluency_score'), grammar: mean('grammar_score'), vocabulary: mean('vocabulary_score'), task_achievement: mean('content_score'), naturalness: mean('coherence_score') };
     return {
       ...profileData,
-      grading_version: { $in: ['speaking-v2', 'azure-speaking-v1', 'speaking-v3'] },
+      grading_version: { $in: [SPEAKING_CALIBRATED_GRADING_VERSION] },
       total_practice_sessions: attempts.length,
       total_attempts: attempts.length,
       total_speaking_duration_seconds: attempts.reduce((sum, item) => sum + (item.recording_duration_seconds || 0), 0),

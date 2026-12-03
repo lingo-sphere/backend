@@ -54,6 +54,10 @@ export class SkillAiFeedback {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class UserSkillSubmission {
+  @Prop({ type: [Object], default: undefined }) recording_refs?: Record<string, any>[];
+  @Prop({ index: true }) recording_group?: string;
+  @Prop() audio_archived_at?: Date;
+  @Prop() audio_deleted_at?: Date;
   @Prop() ai_deadline_at?: Date;
   @Prop({ default: 'AI' }) grading_owner?: string;
   @Prop() teacher_queue_entered_at?: Date;

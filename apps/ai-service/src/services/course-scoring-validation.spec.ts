@@ -1,3 +1,4 @@
+import { SPEAKING_PROMPT_VERSION } from '@libs/common/src/utils/speaking-calibration.util';
 import { AzureSpeakingGraderService } from './azure-speaking-grader.service';
 import { validatedSpeakingResult } from '@libs/common/src/utils/speaking-grading.util';
 import { speakingRequirements } from '@libs/common/src/utils/speaking-score-policy.util';
@@ -14,6 +15,7 @@ const copy = (value) => JSON.parse(JSON.stringify(value));
 const task = {
   course_grading_policy: 'course-evidence-v1',
   task_policy_version: 'speaking-task-gate-v1',
+  speaking_prompt_version: SPEAKING_PROMPT_VERSION,
   exercise_type: 'OPINION_RESPONSE',
   grading_standard: 'PRACTICAL',
   task_prompt: 'Discuss teamwork.',
@@ -77,6 +79,7 @@ function result() {
     overall_score: 90,
     transcript,
     criteria_scores: scores,
+    language_control: { grammatical_accuracy: 'RARE_SLIPS', lexical_resource: 'RARE_SLIPS' },
     criteria_feedback: Object.fromEntries(
       Object.keys(scores).map((k) => [
         k,

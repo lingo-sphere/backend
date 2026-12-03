@@ -204,7 +204,7 @@ export const SPEAKING_EXERCISES_SEED: SpeakingExerciseSeedData[] = [
       'Describe the scene in the picture in detail. Mention the setting, what the people are doing, their expressions, and the general atmosphere.',
     prompt_text_vi:
       'Hãy mô tả chi tiết bức ảnh. Nêu rõ bối cảnh, hành động của từng người, biểu cảm và bầu không khí chung của quán cà phê.',
-    prompt_media_id: 'https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=1200&q=80',
+    prompt_media_id: '6b11583eb16fa3b2c3330635',
     target_phonetics_knowledge_ids: ['/p/', '/b/', '/k/', '/ŋ/'],
     expected_keywords: ['barista', 'counter', 'customer', 'laptop', 'coffee cup', 'serving', 'talking', 'cozy'],
     expected_structure: ['Present Continuous (is/are doing)', 'There is / There are', 'Spatial prepositions (in the background, on the left)'],
@@ -256,7 +256,7 @@ export const SPEAKING_EXERCISES_SEED: SpeakingExerciseSeedData[] = [
       'Describe everything you notice in the office setting: the individuals, their attire, their gestures, and the tools they are using.',
     prompt_text_vi:
       'Mô tả mọi điều bạn nhận thấy trong không gian văn phòng: từng người, trang phục, cử chỉ và những công cụ họ đang sử dụng.',
-    prompt_media_id: 'https://images.unsplash.com/photo-1531482615713-2afd69097998?auto=format&fit=crop&w=1200&q=80',
+    prompt_media_id: '6b11583eb16fa3b2c3330636',
     target_phonetics_knowledge_ids: ['/st/', '/tr/', '/dʒ/'],
     expected_keywords: ['colleagues', 'presentation', 'whiteboard', 'chart', 'formal attire', 'pointing', 'discussing'],
     expected_structure: ['Present continuous', 'Relative clauses (who is speaking...)', 'Modal verbs of deduction (might be...)'],

@@ -1,3 +1,4 @@
+import { CourseSubmittedRecordingsController } from './submitted-recordings.controller';
 import { CourseMeasurementProfile, CourseMeasurementProfileSchema } from './schemas/course-measurement-profile.schema';
 import { CourseMeasurementService } from './services/course-measurement.service';
 import { CourseMeasurementController } from './course-measurement.controller';
@@ -65,7 +66,7 @@ import { ProgressAutoSubmitCron } from '@apps/progress-service/src/services/prog
     OutboxModule,
     IdempotencyModule,
   ],
-  controllers: [ProgressServiceController, CourseMeasurementController],
+  controllers: [CourseSubmittedRecordingsController, ProgressServiceController, CourseMeasurementController],
   providers: [JwtStrategy, CourseMeasurementService,
     ProgressServiceService,
     CourseProgressService,

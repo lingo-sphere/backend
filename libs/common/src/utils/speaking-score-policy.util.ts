@@ -1,10 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
 import type { WritingTaskAssessment } from './writing-score-policy.util';
 import { dialogueRubric } from './speaking-dialogue-grading.util';
-import { strictCourseGrading } from './course-grading-evidence.util';
 import { semanticSpeechEvidence } from './azure-speaking.util';
+import { SPEAKING_TASK_POLICY } from './speaking-calibration.util';
 
-export const SPEAKING_TASK_POLICY = 'speaking-task-gate-v1';
+export { SPEAKING_TASK_POLICY };
 export const controlledSpeaking = (type: string) => ['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(type);
 export const usesSpeakingTaskPolicy = (task: Record<string, any>) => task?.task_policy_version === SPEAKING_TASK_POLICY;
 export function speakingTaskWeights(task: Record<string, any>) {
@@ -29,10 +29,18 @@ export function speakingRequirements(task: Record<string, any>) {
   if (typeof prompt !== 'string' || !prompt.trim()) throw new BadRequestException('Thiếu nhiệm vụ nói gốc');
   const turns = task.exercise_type === 'SHORT_DIALOGUE' ? task.dialogue_scenario?.turns?.filter((t: any) => t.speaker === 'USER') : [];
   if (task.exercise_type === 'SHORT_DIALOGUE' && (!turns?.length || new Set(turns.map((t: any) => t.turn_number)).size !== turns.length)) throw new BadRequestException('Thiếu hoặc trùng mục tiêu lượt hội thoại');
-  const extra = strictCourseGrading(task) && !controlledSpeaking(task.exercise_type) && task.exercise_type !== 'SHORT_DIALOGUE' ? task.task_requirements || [] : [];
+  const extra = !controlledSpeaking(task.exercise_type) && task.exercise_type !== 'SHORT_DIALOGUE' ? task.task_requirements || [] : [];
   if (!Array.isArray(extra) || extra.length > 100 || extra.some(r => typeof r !== 'string' || !r.trim())) throw new BadRequestException('Yêu cầu Speaking không hợp lệ');
   return [{ id: 'R0', text: prompt }, ...(turns || []).map((t: any, index: number) => ({ id: `R${index + 1}`, text: `Lượt ${t.turn_number}: ${t.user_guidance?.turn_goal_vi || t.user_guidance?.goal_vi || t.text_en || 'Thực hiện mục tiêu giao tiếp của lượt.'}`, turn_number: t.turn_number })), ...extra.map((text: string, index: number) => ({ id: `R${index + 1}`, text }))];
 }
+const normalizePolicyEvidence = (value: string) =>
+  value
+    .normalize('NFC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 export function validateSpeakingTaskAssessment(value: unknown, task: Record<string, any>, achievement: number, source: 'AI_TRANSCRIPT' | 'TEACHER_AUDIO_REVIEW' = 'AI_TRANSCRIPT') {
   const fail = (): never => { throw new BadRequestException('Đánh giá đáp ứng nhiệm vụ Speaking chưa nhất quán'); };
   const row = value as WritingTaskAssessment;
@@ -43,29 +51,34 @@ export function validateSpeakingTaskAssessment(value: unknown, task: Record<stri
     const definition = definitions.find(d => d.id === r?.requirement_id);
     if (!definition || seen.has(r.requirement_id) || !['MET', 'PARTIAL', 'MISSING'].includes(r.status) || !Array.isArray(r.evidence) || r.evidence.length > 3) return fail();
     seen.add(r.requirement_id);
+    const normalizedTranscript = normalizePolicyEvidence(String(task.transcript || ''));
     const evidence = r.evidence.map(q => {
-      if (typeof q !== 'string' || !q.trim() || q.length > 1200 || (source === 'AI_TRANSCRIPT' && !String(task.transcript || '').normalize('NFC').includes(q.normalize('NFC')))) return fail();
+      if (typeof q !== 'string' || !q.trim() || q.length > 1200) return fail();
+      if (source === 'AI_TRANSCRIPT') {
+        const normalizedQuote = normalizePolicyEvidence(q);
+        if (!normalizedQuote || !normalizedTranscript.includes(normalizedQuote)) return fail();
+      }
       return q.normalize('NFC');
     });
     if (r.status !== 'MISSING' && !evidence.length) return fail();
     return { requirement_id: r.requirement_id, text: definition.text, status: r.status, evidence };
   });
   const core = requirements.find(r => r.requirement_id === 'R0')!;
-  const units = task.exercise_type === 'SHORT_DIALOGUE' ? requirements.filter(r => r.requirement_id !== 'R0') : strictCourseGrading(task) ? requirements : [core];
+  const units = task.exercise_type === 'SHORT_DIALOGUE' ? requirements.filter(r => r.requirement_id !== 'R0') : requirements;
   if (row.outcome === 'OFF_TOPIC' || row.outcome === 'UNGRADABLE') {
     if (achievement > 29 || requirements.some(r => r.status !== 'MISSING')) return fail();
   } else if (row.outcome === 'ON_TASK') {
     if (achievement < 80 || requirements.some(r => r.status !== 'MET')) return fail();
-  } else if (achievement <= 0 || (strictCourseGrading(task) && achievement >= 80) || core.status === 'MISSING' || units.every(r => r.status === 'MISSING') || units.every(r => r.status === 'MET')) return fail();
+  } else if (achievement <= 0 || achievement >= 80 || core.status === 'MISSING' || units.every(r => r.status === 'MISSING') || units.every(r => r.status === 'MET')) return fail();
   return { outcome: row.outcome, reason: row.reason.trim(), requirements, evidence_source: source };
 }
 /** Derive the summary from validated structured turn goals, never from prose keywords. */
 export function speakingTaskAssessment(result: Record<string, any>, task: Record<string, any>) {
   const definitions = speakingRequirements(task);
   const dialogue = task.exercise_type === 'SHORT_DIALOGUE';
-  if (strictCourseGrading(task) && !dialogue && !controlledSpeaking(task.exercise_type)) {
+  if (!dialogue && !controlledSpeaking(task.exercise_type)) {
     if (result.task_assessment?.outcome === 'UNCERTAIN' || result.goal_accomplished === 'UNCERTAIN') throw new Error('COURSE_TASK_REVIEW_REQUIRED');
-    const evidence = (result.azure_assessments || []).map(row => semanticSpeechEvidence(row.assessment)).join(' ');
+    const evidence = result.azure_assessments?.length ? result.azure_assessments.map(row => semanticSpeechEvidence(row.assessment)).join(' ') : result.transcript;
     const checked = validateSpeakingTaskAssessment(result.task_assessment, { ...task, transcript: evidence }, result.criteria_scores?.task_achievement);
     const goal = checked.outcome === 'ON_TASK' ? 'YES' : checked.outcome === 'PARTIAL' ? 'PARTIAL' : 'NO';
     if (result.goal_accomplished !== goal) throw new BadRequestException('Kết luận Speaking mâu thuẫn đối chiếu từng yêu cầu');
