@@ -21,6 +21,13 @@ export enum CourseSessionStatus {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class CourseTestSession {
+  @Prop() score_source?: string;
+  @Prop() grading_status?: string;
+  @Prop({ type: Object }) teacher_consensus_summary?: Record<string, any>;
+  @Prop({ type: Object }) objective_consensus_by_skill?: Record<string, number>;
+  @Prop({ type: Object }) original_auto_result?: Record<string, any>;
+  @Prop() review_refresh_token?: string;
+  @Prop() review_refresh_until?: Date;
   @Prop({ default: false }) result_notification_pending?: boolean;
   @Prop() last_finalize_check_at?: Date;
   @Prop()

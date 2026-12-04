@@ -37,6 +37,9 @@ export function normalizeAzureAssessment(segments: any[], duration: number, refe
     texts.push(String(best.Display || best.Lexical || ''));
     weighted.push({ weight: Math.max(1, Number(segment.Duration) || 1), fluency: best.PronunciationAssessment.FluencyScore, prosody: score(best.PronunciationAssessment.ProsodyScore), confidence: typeof best.Confidence === 'number' && best.Confidence >= 0 && best.Confidence <= 1 ? best.Confidence : null });
     for (const word of best.Words) {
+      // Scripted recognition may list reference omissions without acoustic timings.
+      // They are not spoken words and must not inflate reference coverage or fail timing validation.
+      if (word?.PronunciationAssessment?.ErrorType === 'Omission') continue;
       const accuracy = score(word.PronunciationAssessment?.AccuracyScore);
       if (typeof word.Word !== 'string' || accuracy === null || !Number.isFinite(word.Offset) || !Number.isFinite(word.Duration) || word.Offset < 0 || word.Duration < 0) throw new Error('AZURE_RESULT_INVALID');
       words.push({ word: word.Word, accuracy, error_type: word.PronunciationAssessment?.ErrorType === 'None' && accuracy < 60 ? 'Mispronunciation' : word.PronunciationAssessment?.ErrorType || 'None', offset_seconds: word.Offset / 1e7, duration_seconds: word.Duration / 1e7,

@@ -15,6 +15,18 @@ describe('AI teacher moderation', () => {
     task_assessment: { outcome: 'ON_TASK', reason: 'The answer explains the benefit of teamwork.', requirements: [{ requirement_id: 'R0', status: 'MET', evidence: ['Teamwork helps us.', 'We share ideas.'] }] },
     grammar_errors: [{ category: 'GRAMMAR', rule_code: 'SENTENCE_STRUCTURE' }, { category: 'STYLE', rule_code: 'TENSES_PAST_SIMPLE' }],
   };
+  it('accepts a short nonempty teacher conclusion while preserving the other grading requirements', () => {
+    const draft = teacherDraftFromAi(rubric, ai);
+    draft.reason = 'Đủ';
+    const input = teacherDraftInput(rubric, draft)!;
+    expect(input).not.toBeNull();
+    expect(gradeByTeacher('WRITING', task, input).task_assessment!.reason).toBe('Đủ');
+    draft.reason = '   ';
+    expect(teacherDraftInput(rubric, draft)).toBeNull();
+    draft.reason = 'Đủ';
+    draft.scores.task_achievement = '0';
+    expect(teacherDraftInput(rubric, draft)).toBeNull();
+  });
   it('prefills actual AI scores, findings, comments and literal evidence without losing separate quotes', () => {
     const draft = teacherDraftFromAi(rubric, ai);
     expect(draft.feedbackTags).toEqual(['sentence_structure']);

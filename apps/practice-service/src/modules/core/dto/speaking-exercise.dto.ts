@@ -4,6 +4,7 @@
  */
 
 import { IsArray, IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
 
 export class CreateSpeakingExerciseDto {
   @IsNotEmpty() @IsString() title: string;
@@ -37,7 +38,7 @@ export class CreateSpeakingExerciseDto {
 }
 
 export class SubmitSpeakingAttemptDto {
-  @IsOptional() @IsBoolean() async_grading?: boolean;
+  @IsOptional() @Transform(({ value }) => value === 'true' ? true : value === 'false' ? false : value) @IsBoolean() async_grading?: boolean;
   @IsOptional() @IsString() recording_session_id?: string;
   @IsOptional() @IsString() recording_take_id?: string;
   @IsOptional() @IsString() request_id?: string;
@@ -46,8 +47,8 @@ export class SubmitSpeakingAttemptDto {
   @IsOptional() @IsString() session_id?: string;
   @IsOptional() @IsString() recording_media_id?: string;
   @IsOptional() @IsString() audio_data?: string; // Base64 audio data URL (data:audio/wav;base64,...)
-  @IsOptional() @IsNumber() recording_duration_seconds?: number;
-  @IsOptional() @IsNumber() preparation_time_seconds?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() recording_duration_seconds?: number;
+  @IsOptional() @Type(() => Number) @IsNumber() preparation_time_seconds?: number;
   @IsOptional() @IsString() transcription?: string;
   @IsOptional() @IsNumber() pronunciation_score?: number;
   @IsOptional() @IsNumber() fluency_score?: number;

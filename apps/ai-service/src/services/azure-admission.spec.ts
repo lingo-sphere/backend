@@ -111,4 +111,18 @@ describe('Azure queued admission and cache-before-decode', () => {
       ).owner,
     ).toBe('another-worker');
   });
+  it.each([[undefined, 4], ['100', 10]])('uses a bounded shared concurrency limit for configuration %s', async (configured, expected) => {
+    const settings = { ...config, get: (key: string) => key === 'AZURE_SPEECH_MAX_CONCURRENT' ? configured : config.get(key) };
+    const service = new AzureSpeechService(settings as any, new AzureSpeechUsageService(logs as any, settings as any), { getCachedResponse: async () => null, setCachedResponse: async () => {} } as any, logs as any);
+    jest.spyOn(service as any, 'decodeAudio').mockResolvedValue(Buffer.alloc(32000));
+    let active = 0, maximum = 0;
+    jest.spyOn(service, 'recognize').mockImplementation(async () => {
+      maximum = Math.max(maximum, ++active);
+      await new Promise(resolve => setTimeout(resolve, 120)); active--; return { segments: [], ids: [] };
+    });
+    await Promise.all(Array.from({ length: 12 }, (_, i) => runWithRequestBudget(Date.now() + 5000, () => service.assess({ ...input, request_id: `limit-${i}` }))));
+    expect(maximum).toBe(expected); expect(await logs.countDocuments({ status: 'SUCCESS' })).toBe(12);
+    expect(await db.db.collection('azure_speech_call_leases').countDocuments()).toBe(0);
+  });
+
 });

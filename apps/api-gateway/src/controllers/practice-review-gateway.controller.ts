@@ -101,11 +101,24 @@ export class PracticeReviewGatewayController {
   workQueue(@Headers() headers: IncomingHttpHeaders, @User() actor: IUser) {
     return this.gateway.forwardRequest('practice', 'GET', '/practice/admin/work-queue', undefined, this.actorHeaders(headers, actor));
   }
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @Get('admin/independent-queue')
+  independentQueue(@Headers() headers: IncomingHttpHeaders, @User() actor: IUser) {
+    return this.gateway.forwardRequest('practice', 'GET', '/practice/admin/independent-queue', undefined, this.actorHeaders(headers, actor));
+  }
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('admin/grading-preview')
   preview(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders, @User() actor: IUser) {
     return this.gateway.forwardRequest('practice', 'POST', '/practice/admin/grading-preview', body, this.actorHeaders(headers, actor));
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @Post('admin/submissions/:skill/:id/independent/:action')
+  independentAssessment(@Param('skill') skill: string, @Param('id') id: string, @Param('action') action: string,
+    @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders, @User() actor: IUser) {
+    return this.gateway.forwardRequest('practice', 'POST', `/practice/admin/submissions/${encodeURIComponent(skill)}/${encodeURIComponent(id)}/independent/${encodeURIComponent(action)}`,
+      body, this.actorHeaders(headers, actor));
   }
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/submissions/:skill')

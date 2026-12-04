@@ -145,6 +145,8 @@ describe('practice background grading and explicit teacher support', () => {
       speaker,
       writer,
     );
+    // Recording archival has a dedicated persistence suite; this fixture exercises queue leases.
+    jest.spyOn(speaker as any, 'archiveRequest').mockImplementation(async (job: any) => ({ ...job, recordings: [] }));
     jest.spyOn(reviews as any, 'refreshScores').mockResolvedValue(undefined);
   });
   async function eventually(check: () => Promise<boolean>) {

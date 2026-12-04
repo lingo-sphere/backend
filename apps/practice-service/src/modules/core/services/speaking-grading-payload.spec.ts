@@ -1,3 +1,6 @@
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { SubmitSpeakingAttemptDto } from '../dto/speaking-exercise.dto';
 import { SpeakingPracticeService } from './speaking-practice.service';
 import { SPEAKING_PROMPT_VERSION } from '@libs/common/src/utils/speaking-calibration.util';
 
@@ -17,4 +20,19 @@ describe('Speaking practice sends the authoritative task grading configuration',
     expect(payload).toMatchObject({ grading_standard: standard, speaking_prompt_version: SPEAKING_PROMPT_VERSION,
       source_text: 'Monday at 9 AM.', instruction: 'Trả lời dựa trên lịch.', task_requirements: ['State the correct day and time.'] });
   });
+  it('accepts explicit multipart boolean and duration fields without coercing the string false to true', async () => {
+    const dto = plainToInstance(SubmitSpeakingAttemptDto, { exercise_id: 'exercise', async_grading: 'true', recording_duration_seconds: '12.5', preparation_time_seconds: '10' });
+    expect(await validate(dto)).toEqual([]);
+    expect(dto).toMatchObject({ async_grading: true, recording_duration_seconds: 12.5, preparation_time_seconds: 10 });
+    expect(plainToInstance(SubmitSpeakingAttemptDto, { async_grading: 'false' }).async_grading).toBe(false);
+    expect(await validate(plainToInstance(SubmitSpeakingAttemptDto, { exercise_id: 'exercise', async_grading: 'other' }))).not.toEqual([]);
+  });
+  it('retains the uploaded file MIME type for asynchronous audio assessment', async () => {
+    const service: any = Object.create(SpeakingPracticeService.prototype);
+    service.submitSpeakingAttempt = jest.fn(async () => ({ status: 'PENDING' }));
+    const bytes = Buffer.from('original');
+    await service.submitSpeakingAudioFile('learner', { buffer: bytes, mimetype: 'audio/mp4' }, { exercise_id: 'exercise', async_grading: true });
+    expect(service.submitSpeakingAttempt).toHaveBeenCalledWith('learner', expect.objectContaining({ mime_type: 'audio/mp4', async_grading: true }), bytes);
+  });
+
 });

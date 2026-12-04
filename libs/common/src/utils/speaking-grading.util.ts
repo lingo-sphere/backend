@@ -73,7 +73,7 @@ export function validatedSpeakingResult(
     SPEAKING_CRITERIA.some((key) => {
       if (
         controlled &&
-        ['grammatical_accuracy', 'lexical_resource'].includes(key) &&
+        ['grammatical_accuracy', 'lexical_resource', 'naturalness'].includes(key) &&
         criteria[key] === null
       )
         return false;

@@ -1,3 +1,4 @@
+import { speakingGradingFailure, speakingRetryPlan } from '@libs/common/src/utils/speaking-grading-failure.util';
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION, currentSpeakingTask } from '@libs/common/src/utils/speaking-calibration.util';
 import { archiveSubmittedInput, hydrateSubmittedInput, RECORDING_RETENTION_MS } from '@libs/common/src/utils/submitted-recording.util';
@@ -46,6 +47,8 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
         job = await this.gradingRequests.findOne({
           _id: { $nin: Array.from(this.activeJobIds) },
           'input.async_grading': true,
+          'support_review.status': { $nin: ['REQUESTED', 'CLAIMED', 'RESOLVED'] },
+          next_grading_at: { $not: { $gt: new Date() } },
           $or: [{ status: 'PENDING' }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 180000) } }],
         }).sort({ createdAt: 1 }).lean();
       } catch {
@@ -73,8 +76,10 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       const attempt = await this.speakingAttemptModel.findOne({ user_id: userId, request_id: requestId }).lean();
       if (attempt) return { status: 'COMPLETED', request_id: requestId, attempt, analysis: await this.speakingAnalysisModel.findById(attempt.analysis_id).lean() };
     }
-    return { status: request.status, request_id: requestId, error_code: request.status === 'FAILED' ? request.error_code : undefined,
-      error: request.status === 'FAILED' ? request.error_code === 'AI_QUOTA_EXCEEDED' ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : request.error_code === 'AI_ACCESS_DENIED' ? SPEAKING_ACCESS_DENIED_MESSAGE : SPEAKING_UNAVAILABLE_MESSAGE : undefined };
+    return { status: request.status, request_id: requestId, completed_turns: request.completed_turns || [], pending_turns: request.pending_turns || [],
+      next_grading_at: request.next_grading_at, grading_attempts: request.grading_attempts,
+      error_code: request.status === 'FAILED' ? request.error_code : undefined,
+      error: request.status === 'FAILED' ? request.error_code === 'AI_QUOTA_EXCEEDED' ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : request.error_code === 'AI_ACCESS_DENIED' ? SPEAKING_ACCESS_DENIED_MESSAGE : request.error || SPEAKING_UNAVAILABLE_MESSAGE : undefined };
   }
   private sessionIndex?: Promise<string>;
   private readonly logger = new Logger(SpeakingPracticeService.name);
@@ -349,7 +354,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       return this.speakingGradingStatus(userId, requestId);
     }
     const token = uuidv4();
-    const locked = await this.gradingRequests.findOneAndUpdate({ ...filter, $or: [{ status: { $in: ['PENDING', 'FAILED'] }, 'support_review.status': { $nin: ['REQUESTED', 'CLAIMED'] } }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 180000) } }] }, { $set: { status: 'PROCESSING', started_at: new Date(), processing_token: token } }, { new: true });
+    const locked = await this.gradingRequests.findOneAndUpdate({ ...filter, $or: [{ status: { $in: ['PENDING', 'FAILED'] }, 'support_review.status': { $nin: ['REQUESTED', 'CLAIMED'] } }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 180000) } }] }, { $set: { status: 'PROCESSING', started_at: new Date(), processing_token: token }, $inc: { grading_attempts: 1 }, $unset: { next_grading_at: 1 } }, { new: true });
     if (!locked) throw new ConflictException('Bài đang được chấm. Vui lòng thử lại sau.');
     const heartbeat = setInterval(() => { void this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { started_at: new Date() } }).catch(() => {}); }, 30000);
     try {
@@ -363,10 +368,19 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', notification_pending: true, attempt_id: String(result.attempt._id) }, $unset: { input: 1, error: 1, error_code: 1 } });
       return result;
     } catch (error) {
-      const response = error instanceof ForbiddenException ? error.getResponse() as Record<string, any> : null;
-      const code = response?.error_code;
-      const publicMessage = code === 'AI_QUOTA_EXCEEDED' ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : code === 'AI_ACCESS_DENIED' ? SPEAKING_ACCESS_DENIED_MESSAGE : SPEAKING_UNAVAILABLE_MESSAGE;
-      await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { status: 'FAILED', notification_pending: true, error: publicMessage, error_code: code || 'SPEAKING_GRADING_UNAVAILABLE' } });
+      const response = typeof error?.getResponse === 'function' ? error.getResponse() as Record<string, any> : null;
+      const code = response?.error_code || 'SPEAKING_GRADING_UNAVAILABLE';
+      const failure = speakingRetryPlan(code, locked.grading_attempts || 1, internalJob);
+      const retry = failure.retry;
+      const needsTeacher = !retry && ['EVIDENCE_REVIEW', 'RESULT_VALIDATION'].includes(failure.category);
+      const publicMessage = code === 'AI_QUOTA_EXCEEDED' ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : code === 'AI_ACCESS_DENIED' ? SPEAKING_ACCESS_DENIED_MESSAGE : failure.message;
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: {
+        status: retry ? 'PENDING' : 'FAILED', notification_pending: !retry, error: publicMessage, error_code: code,
+        failure_category: failure.category, retryable: failure.retryable,
+        ...(response?.speaking_progress ? { completed_turns: response.speaking_progress.completed_turns, pending_turns: response.speaking_progress.pending_turns } : {}),
+        ...(retry ? { next_grading_at: failure.next_grading_at } : {}),
+        ...(needsTeacher ? { support_review: { status: 'REQUESTED', requested_at: new Date(), initiated_by: 'SYSTEM', reason: publicMessage } } : {}),
+      }, ...(needsTeacher ? { $inc: { review_revision: 1 } } : {}) });
       throw error;
     } finally { clearInterval(heartbeat); }
   }
@@ -521,7 +535,11 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
         },
       );
       const evalDoc = aiResponse?.data || aiResponse;
-      if (evalDoc?.status !== 'COMPLETED') throw new Error('AI did not complete');
+      if (evalDoc?.status !== 'COMPLETED') {
+        const failure: any = new Error(/^[A-Z0-9_]{1,80}$/.test(evalDoc?.error_message || '') ? evalDoc.error_message : 'SPEAKING_GRADING_UNAVAILABLE');
+        failure.speaking_progress = evalDoc?.provider_metrics?.speaking_progress;
+        throw failure;
+      }
       if (evalDoc.output_data?.speaking_prompt_version !== SPEAKING_PROMPT_VERSION || evalDoc.output_data?.grading_version !== SPEAKING_CALIBRATED_GRADING_VERSION) throw new Error('SPEAKING_PROMPT_VERSION_MISMATCH');
       const evidenced = exercise.exercise_type === 'SHORT_DIALOGUE'
         ? validatedDialogueAssessment(evalDoc.output_data, (exercise.dialogue_scenario?.turns || []).filter(turn => turn.speaker === 'USER').map(turn => turn.turn_number), undefined, exercise.dialogue_scenario.turns)
@@ -535,7 +553,9 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
         throw new ForbiddenException({ statusCode: 403, error_code: quotaDenied ? 'AI_QUOTA_EXCEEDED' : 'AI_ACCESS_DENIED', message: quotaDenied ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : SPEAKING_ACCESS_DENIED_MESSAGE });
       }
       this.logger.warn(`Speaking grading unavailable; no score recorded: ${aiErr instanceof Error ? aiErr.message : String(aiErr)}`);
-      throw new ServiceUnavailableException(SPEAKING_UNAVAILABLE_MESSAGE);
+      const response = typeof aiErr?.getResponse === 'function' ? aiErr.getResponse() as Record<string, any> : null;
+      const code = response?.error_code || (/^[A-Z0-9_]{1,80}$/.test(aiErr?.message || '') ? aiErr.message : aiErr instanceof DiscoveryHttpError && aiErr.status >= 500 ? 'SPEAKING_PROVIDER_UNAVAILABLE' : 'SPEAKING_GRADING_UNAVAILABLE');
+      throw new ServiceUnavailableException({ message: speakingGradingFailure(code).message, error_code: code, speaking_progress: aiErr?.speaking_progress });
     }
 
     await assertLease?.();
@@ -812,7 +832,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     if (!file || !file.buffer) {
       throw new NotFoundException('Không tìm thấy file âm thanh ghi âm');
     }
-    return this.submitSpeakingAttempt(userId, dto, file.buffer);
+    return this.submitSpeakingAttempt(userId, { ...dto, mime_type: dto.mime_type || file.mimetype }, file.buffer);
   }
 
   /**

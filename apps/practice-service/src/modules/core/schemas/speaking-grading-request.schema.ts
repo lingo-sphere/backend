@@ -25,6 +25,12 @@ export class SpeakingGradingRequest {
   @Prop() attempt_id?: string;
   @Prop() error?: string;
   @Prop() error_code?: string;
+  @Prop({ default: 0 }) grading_attempts?: number;
+  @Prop() next_grading_at?: Date;
+  @Prop() failure_category?: string;
+  @Prop() retryable?: boolean;
+  @Prop({ type: [Number], default: undefined }) completed_turns?: number[];
+  @Prop({ type: [Number], default: undefined }) pending_turns?: number[];
 }
 export type SpeakingGradingRequestModel = Model<
   SpeakingGradingRequest & Document
