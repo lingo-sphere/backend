@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule, Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { IndependentGradingService } from './independent-grading.service';
 
-// Separate from learner scores/appeals: one immutable submission per rater.
+// A single teacher decision, stored separately from the original AI evaluation.
 @Schema({ collection: 'independent_teacher_assessments', timestamps: true, minimize: false })
 export class IndependentTeacherAssessment {
   @Prop({ required: true }) source_key: string;
@@ -11,6 +11,7 @@ export class IndependentTeacherAssessment {
   @Prop({ required: true }) opened_at: Date;
   @Prop() submitted_at?: Date;
   @Prop({ default: false }) ai_viewed: boolean;
+  @Prop({ default: false }) read_only: boolean;
   @Prop({ type: Object }) assessment?: Record<string, unknown>;
 }
 export const independentAssessmentSchema = SchemaFactory.createForClass(IndependentTeacherAssessment);
@@ -26,10 +27,12 @@ export class IndependentGradingCase {
   @Prop({ type: [Object], default: [] }) votes: Record<string, any>[];
   @Prop({ type: [Object], default: [] }) leases: Record<string, any>[];
   @Prop({ type: [String], default: [] }) excluded_reviewers: string[];
+  @Prop({ type: [String], default: [] }) view_only_reviewers: string[];
   @Prop({ type: Object }) context: Record<string, any>;
   @Prop({ type: Object }) rubric: Record<string, any>;
   @Prop({ type: Object }) ai_baseline: Record<string, any>;
-  @Prop({ default: false }) ai_gv1_discrepancy: boolean;
+  @Prop() workflow_version?: string;
+  @Prop({ type: [Object], default: [] }) legacy_history: Record<string, any>[];
   @Prop({ type: Object, default: null }) consensus: Record<string, any>;
   @Prop({ default: 'NONE', index: true }) delivery_status: string;
   @Prop() delivery_lease_until?: Date;
@@ -38,7 +41,8 @@ export class IndependentGradingCase {
 }
 export const independentCaseSchema = SchemaFactory.createForClass(IndependentGradingCase);
 const caseSchema = independentCaseSchema;
-caseSchema.index({ grading_status: 1, ai_gv1_discrepancy: -1, createdAt: 1 });
+caseSchema.index({ grading_status: 1, createdAt: 1 });
+caseSchema.index({ 'context.session_id': 1 });
 
 @Module({
   imports: [MongooseModule.forFeature([{ name: IndependentTeacherAssessment.name, schema }, { name: IndependentGradingCase.name, schema: caseSchema }])],

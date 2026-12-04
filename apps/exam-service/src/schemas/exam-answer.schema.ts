@@ -1,4 +1,4 @@
-// Schema Mongoose định nghĩa cấu trúc dữ liệu câu trả lời trong bài thi TOEIC.
+// Lưu câu trả lời TOEIC, gồm câu tự luận không có đáp án trắc nghiệm cố định.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Schema as MongooseSchema } from 'mongoose';
@@ -33,7 +33,7 @@ export class ExamAnswer {
   @Prop({ required: false })
   selected_option: string;
 
-  @Prop({ required: true })
+  @Prop({ required: false, default: '' })
   correct_option: string;
 
   @Prop({ default: false })

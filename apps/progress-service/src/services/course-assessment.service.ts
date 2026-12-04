@@ -203,14 +203,14 @@ export class CourseAssessmentService {
   }
 
   async assertSessionReviewOwner(sessionId: string, teacherId: string) {
-    await this.independent?.assertSessionNotFinalized(sessionId);
-    const locked = await this.sessions.exists({ _id: sessionId, score_source: 'TEACHER_CONSENSUS' });
-    if (locked) throw new ConflictException('Phần trắc nghiệm đã chốt đồng thuận và khóa vĩnh viễn');
+    await this.independent?.assertSessionNotFinalized(sessionId, teacherId);
+    const locked = await this.sessions.exists({ _id: sessionId, score_source: { $in: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] } });
+    if (locked) throw new ConflictException('Phần trắc nghiệm đã chốt điểm giáo viên và khóa vĩnh viễn');
     // A whole-test score edit must not bypass ownership of the underlying skill grades.
     const reviewed = await this.submissions.find({
       session_id: sessionId, isDeleted: { $ne: true }, status: 'TEACHER_REVIEWED',
     }).select('teacher_claimed_by teacher_id score_source').lean();
-    if (reviewed.some(row => row.score_source === 'TEACHER_CONSENSUS')) throw new ConflictException('Có kỹ năng đã chốt đồng thuận; không sửa điểm qua màn hình tổng');
+    if (reviewed.some(row => ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'].includes(row.score_source))) throw new ConflictException('Có kỹ năng đã chốt điểm giáo viên; không sửa điểm qua màn hình tổng');
     const conflict = reviewed.some(row => {
       const owner = row.teacher_claimed_by || row.teacher_id;
       return owner && String(owner) !== teacherId;
@@ -220,26 +220,33 @@ export class CourseAssessmentService {
 
   async independentSessionCandidates(courseId?: string) {
     const rows = await this.sessions.find({ ...(courseId ? { course_id: courseId } : {}), isDeleted: { $ne: true }, status: { $ne: 'IN_PROGRESS' },
-      'raw_questions.0': { $exists: true }, score_source: { $ne: 'TEACHER_CONSENSUS' },
+      'raw_questions.0': { $exists: true }, score_source: { $nin: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] },
     }).select('_id course_id submitted_at started_at').lean();
     return rows.map(row => ({ id: String(row._id), source_key: `COURSE_SESSION:${row._id}`, skill: 'OBJECTIVE', source_kind: 'COURSE_SESSION',
       course_id: row.course_id, title: 'Trắc nghiệm kiểm tra khóa học', since: row.submitted_at || row.started_at, has_appeal: false }));
   }
 
-  async applyObjectiveConsensus(job: any) {
+  async applyObjectiveDecision(job: any) {
     const row = await this.sessions.findById(job.context.id);
-    if (!row || !job.consensus || job.grading_status !== 'FINALIZED') throw new NotFoundException('Thiếu phiên kiểm tra/đồng thuận');
+    if (!row || !job.consensus || job.grading_status !== 'FINALIZED') throw new NotFoundException('Thiếu phiên kiểm tra/điểm giáo viên');
+    const scoreSource = job.consensus.method === 'SINGLE_TEACHER' ? 'TEACHER_INDEPENDENT' : 'TEACHER_CONSENSUS';
     if (row.teacher_consensus_summary?.source_key !== job.source_key) {
       const selected = job.votes.filter(v => job.consensus.selected_reviewers.includes(v.reviewer_id));
+      if (!selected.length || (job.consensus.method === 'SINGLE_TEACHER' && selected.length !== 1)) throw new BadRequestException('Thiếu phiếu giáo viên đã chốt');
       const bySkill: Record<string, number> = {};
       for (const skill of ['LISTENING', 'READING']) {
         const questions = (job.context.question_skills || []).filter(q => q.skill === skill);
-        if (questions.length) bySkill[skill] = Math.round(100 * questions.reduce((sum, q) => sum + selected.reduce((n, v) => n + Number(v.assessment.question_grades.find(g => g.index === q.index)?.is_correct || false), 0) / selected.length, 0) / questions.length);
+        if (questions.length) bySkill[skill] = Math.round(100 * questions.reduce((sum, q) => {
+          if (job.consensus.method === 'SINGLE_TEACHER') return sum + Number(selected[0].assessment.question_grades.find(g => g.index === q.index)?.is_correct || false);
+          // Only retry already-final historical deliveries without changing their stored result.
+          return sum + selected.reduce((n, v) => n + Number(v.assessment.question_grades.find(g => g.index === q.index)?.is_correct || false), 0) / selected.length;
+        }, 0) / questions.length);
       }
       if (!Object.keys(bySkill).length && row.assessment_snapshot) throw new BadRequestException('Đề trắc nghiệm chưa phân loại Nghe/Đọc; không suy đoán điểm kỹ năng');
-      const updated = await this.sessions.updateOne({ _id: row._id, score_source: { $ne: 'TEACHER_CONSENSUS' } }, { $set: {
-        score_source: 'TEACHER_CONSENSUS', grading_status: 'FINALIZED', objective_consensus_by_skill: bySkill,
+      const updated = await this.sessions.updateOne({ _id: row._id, score_source: { $nin: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] } }, { $set: {
+        score_source: scoreSource, grading_status: 'FINALIZED', objective_consensus_by_skill: bySkill,
         original_auto_result: row.result,
+        ...(job.consensus.method === 'SINGLE_TEACHER' ? { teacher_id: job.consensus.selected_reviewers[0], reviewed_at: job.consensus.finalized_at } : {}),
         teacher_consensus_summary: { ...job.consensus, source_key: job.source_key, case_id: String(job._id) },
         // Legacy tests without a frozen assessment have only an overall quiz score.
         ...(!row.assessment_snapshot ? { score: job.consensus.score, teacher_score: job.consensus.score,
