@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Model } from 'mongoose';
-import { IUser, OutboxService } from '@libs/common/src';
+import { IUser, OutboxService, isStaffRole } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { SpeakingAttempt } from '../schemas/speaking-attempt.schema';
 import { WritingSubmission } from '../schemas/writing-submission.schema';
@@ -170,7 +170,7 @@ export class PracticeSubmissionReviewService {
       throw new ForbiddenException('Chỉ người nhận chấm hoặc quản trị viên được trả bài');
     if (!dto.release && !manual && !review?.status) {
       // The initial scoped lookup already restricts instructors to results they may review.
-      if (!['ADMIN', 'INSTRUCTOR'].includes(actor.role)) throw new ForbiddenException('Không có quyền nhận chấm bài này');
+      if (!isStaffRole(actor.role)) throw new ForbiddenException('Không có quyền nhận chấm bài này');
       if (row.status !== 'COMPLETED' || !Number.isFinite(row.overall_score))
         throw new BadRequestException('Bài chưa có kết quả hợp lệ để nhận chấm');
       if (skill === 'SPEAKING') await holdSubmittedRecordings(this.discovery, row.user_id, row.recording_refs);

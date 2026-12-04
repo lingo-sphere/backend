@@ -6,10 +6,9 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 
-export const isVocabularyAdmin = (role?: string) => {
-  const normalized = String(role || '').toUpperCase();
-  return normalized === 'ADMIN' || normalized === 'SUPER_ADMIN' || normalized === 'INSTRUCTOR';
-};
+import { isStaffRole } from '@libs/common/src';
+
+export const isVocabularyAdmin = (role?: string) => isStaffRole(role);
 export function requireLearner(userId?: string): asserts userId is string {
   if (!userId) throw new UnauthorizedException('Hãy đăng nhập để tiếp tục');
 }

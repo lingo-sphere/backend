@@ -5,9 +5,11 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import mongoose, { Model } from 'mongoose';
+import { v4 as uuidv4 } from 'uuid';
 import {
   CreatePermissionDto,
   UpdatePermissionDto,
@@ -17,6 +19,7 @@ import {
   UpdateRoleDto,
 } from '@apps/auth-service/src/dto/role.dto';
 import {
+  AccountStatus,
   AuthAccount,
   AuthAccountDocument,
   UserRole,
@@ -30,11 +33,19 @@ import {
   RoleDocument,
   RoleModel,
 } from '@apps/auth-service/src/schemas/role.schema';
+import { TokenService } from '@apps/auth-service/src/services/token.service';
 import {
+  ESSENTIAL_ADMIN_API_KEYS,
+  OutboxService,
+  RabbitMQService,
   RedisService,
+  SYSTEM_ROLE_NAMES,
   ValidateObjectId,
+  isAdminOnlyApi,
+  isStaffRole,
   paginateWithAqp,
 } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 
 interface PopulatedPermissionDoc {
   _id: mongoose.Types.ObjectId | string;
@@ -46,7 +57,14 @@ interface PopulatedPermissionDoc {
   isDeleted?: boolean;
 }
 
-const SYSTEM_ROLE_NAMES = new Set<string>(Object.values(UserRole));
+function isPopulatedPermissionDoc(item: unknown): item is PopulatedPermissionDoc {
+  return (
+    typeof item === 'object' &&
+    item !== null &&
+    '_id' in item &&
+    'api_path' in item
+  );
+}
 
 @Injectable()
 export class RbacService {
@@ -56,10 +74,15 @@ export class RbacService {
     @InjectModel(AuthAccount.name)
     private authAccountModel: Model<AuthAccountDocument>,
     private redisService: RedisService,
+    @Optional() private tokenService?: TokenService,
+    @Optional() private outboxService?: OutboxService,
+    @Optional() private rabbitMQService?: RabbitMQService,
+    @Optional() private discoveryClientService?: DiscoveryClientService,
   ) {}
 
   private async normalizePermissionObjectIds(
     permissions: unknown,
+    targetRoleName: string,
   ): Promise<mongoose.Types.ObjectId[]> {
     if (permissions === undefined) {
       return [];
@@ -83,18 +106,106 @@ export class RbacService {
     const ids = Array.from(uniqueIds).map(
       (pid) => new mongoose.Types.ObjectId(pid),
     );
-    if (ids.length > 0) {
-      const existingCount = await this.permissionModel.countDocuments({
-        _id: { $in: ids },
-        isDeleted: { $ne: true },
-      });
-      if (existingCount !== ids.length) {
+    if (ids.length === 0) {
+      if (targetRoleName === UserRole.ADMIN) {
         throw new BadRequestException(
-          'Danh sách quyền chứa quyền không tồn tại hoặc đã bị xóa',
+          'Không thể thu hồi các quyền quản trị thiết yếu khỏi vai trò ADMIN',
         );
       }
+      return [];
     }
+
+    const foundPerms = await this.permissionModel
+      .find(
+        {
+          _id: { $in: ids },
+          isDeleted: { $ne: true },
+        },
+        { _id: 1, method: 1, api_path: 1, name: 1 },
+      )
+      .lean()
+      .exec();
+
+    if (foundPerms.length !== ids.length) {
+      throw new BadRequestException(
+        'Danh sách quyền chứa quyền không tồn tại hoặc đã bị xóa',
+      );
+    }
+
+    if (targetRoleName !== UserRole.ADMIN) {
+      const forbiddenPerms = foundPerms.filter((p) =>
+        isAdminOnlyApi(p.method, p.api_path),
+      );
+      if (forbiddenPerms.length > 0) {
+        const preview = forbiddenPerms
+          .slice(0, 3)
+          .map((p) => `${p.method} ${p.api_path}`)
+          .join(', ');
+        throw new BadRequestException(
+          `Không thể gán quyền chỉ dành riêng cho ADMIN vào vai trò [${targetRoleName}]: ${preview}`,
+        );
+      }
+    } else {
+      const presentKeys = new Set(
+        foundPerms.map(
+          (p) => `${String(p.method || '').toUpperCase()}:${String(p.api_path || '').trim()}`,
+        ),
+      );
+      const missingEssential = Array.from(ESSENTIAL_ADMIN_API_KEYS).filter(
+        (k) => !presentKeys.has(k),
+      );
+      if (missingEssential.length > 0) {
+        const existingEssentialCount = await this.permissionModel.countDocuments({
+          isDeleted: { $ne: true },
+          $or: missingEssential.map((k) => {
+            const sep = k.indexOf(':');
+            return { method: k.slice(0, sep), api_path: k.slice(sep + 1) };
+          }),
+        });
+        if (existingEssentialCount > 0) {
+          throw new BadRequestException(
+            'Không thể thu hồi các quyền quản trị RBAC thiết yếu khỏi vai trò ADMIN',
+          );
+        }
+      }
+    }
+
     return ids;
+  }
+
+  private async countUsersForRoles(
+    roles: Array<{ _id: unknown; name: string }>,
+  ): Promise<Map<string, number>> {
+    const counts = new Map<string, number>();
+    if (roles.length === 0) return counts;
+
+    const accounts = await this.authAccountModel
+      .find({}, { role: 1, role_id: 1 })
+      .lean()
+      .exec();
+
+    const idToKey = new Map<string, string>();
+    const nameToKey = new Map<string, string>();
+    for (const role of roles) {
+      const roleId = String(role._id);
+      const roleName = String(role.name || '').toUpperCase();
+      counts.set(roleId, 0);
+      idToKey.set(roleId, roleId);
+      if (roleName) nameToKey.set(roleName, roleId);
+    }
+
+    for (const acc of accounts) {
+      const matchedById = acc.role_id ? idToKey.get(String(acc.role_id)) : undefined;
+      const matchedByName = acc.role
+        ? nameToKey.get(String(acc.role).toUpperCase())
+        : undefined;
+      const bucket = matchedById || matchedByName;
+      if (bucket) {
+        counts.set(bucket, (counts.get(bucket) || 0) + 1);
+      }
+    }
+
+    return counts;
   }
 
   private async invalidateAllRolePermissionCaches(): Promise<void> {
@@ -110,6 +221,47 @@ export class RbacService {
     }
     if (keys.length > 0) {
       await Promise.all(keys.map((key) => this.redisService.del(key)));
+    }
+  }
+
+  private async syncUserRoleToProfileService(account: {
+    user_id: string;
+    email: string;
+    full_name?: string;
+    role: string;
+    status: string;
+  }): Promise<void> {
+    const payload = {
+      user_id: account.user_id,
+      email: account.email,
+      full_name: account.full_name || account.email,
+      role: account.role,
+      status: account.status,
+    };
+
+    let syncedDirectly = false;
+    if (this.discoveryClientService) {
+      try {
+        const res = await this.discoveryClientService.callService(
+          'user-service',
+          `/users/profile/${encodeURIComponent(account.user_id)}`,
+          { method: 'POST', body: payload, timeout: 3000 },
+        );
+        syncedDirectly = Boolean(res);
+      } catch {
+        syncedDirectly = false;
+      }
+    }
+
+    if (!syncedDirectly && this.outboxService) {
+      await this.outboxService
+        .createEvent('user_profile_queue', 'USER_ROLE_UPDATED', {
+          event: 'USER_ROLE_UPDATED',
+          event_id: `role_sync:${account.user_id}:${account.role}:${uuidv4()}`,
+          ...payload,
+          timestamp: new Date().toISOString(),
+        })
+        .catch(() => null);
     }
   }
 
@@ -198,15 +350,31 @@ export class RbacService {
 
   @ValidateObjectId()
   async deletePermission(id: string) {
-    const deleted = await this.permissionModel.deleteOne({ _id: id });
-    if (deleted.deletedCount === 0) {
+    const permission = await this.permissionModel.findById(id).lean().exec();
+    if (!permission) {
       throw new NotFoundException(`Không tìm thấy quyền cho ID: ${id}`);
     }
+
     const permObjId = new mongoose.Types.ObjectId(id);
-    await this.roleModel.updateMany(
-      { permissions: { $in: [id, permObjId] } },
-      { $pull: { permissions: { $in: [id, permObjId] } } },
-    );
+    const assignedRoles = await this.roleModel
+      .find(
+        {
+          isDeleted: { $ne: true },
+          permissions: { $in: [id, permObjId] },
+        },
+        { name: 1 },
+      )
+      .lean()
+      .exec();
+
+    if (assignedRoles.length > 0) {
+      const roleNames = assignedRoles.map((r) => r.name).join(', ');
+      throw new ConflictException(
+        `Không thể xóa quyền đang được sử dụng bởi vai trò [${roleNames}]. Vui lòng gỡ quyền khỏi các vai trò trước khi xóa.`,
+      );
+    }
+
+    await this.permissionModel.deleteOne({ _id: id });
     await this.invalidateAllRolePermissionCaches();
     return { message: 'Đã xóa vĩnh viễn quyền thành công' };
   }
@@ -222,7 +390,10 @@ export class RbacService {
       throw new ConflictException(`Vai trò (Role) [${name}] đã tồn tại`);
     }
 
-    const permIds = await this.normalizePermissionObjectIds(permissions);
+    const permIds = await this.normalizePermissionObjectIds(
+      permissions,
+      cleanName,
+    );
 
     return this.roleModel.create({
       name: cleanName,
@@ -238,12 +409,34 @@ export class RbacService {
       { $set: { created_at: new Date(), updated_at: new Date() } },
     );
 
-    return paginateWithAqp(this.roleModel, queryString, {
+    const paginated = await paginateWithAqp(this.roleModel, queryString, {
       defaultLimit: 10,
       maxLimit: 200,
       populate: 'permissions',
       defaultSort: { created_at: -1 },
     });
+
+    const roleDocs = paginated.result as Array<
+      RoleDocument & { toObject?: () => Record<string, unknown> }
+    >;
+    const counts = await this.countUsersForRoles(
+      roleDocs.map((r) => ({ _id: r._id, name: r.name })),
+    );
+
+    const enriched = roleDocs.map((roleDoc) => {
+      const plain =
+        typeof roleDoc.toObject === 'function' ? roleDoc.toObject() : roleDoc;
+      return {
+        ...plain,
+        is_system: SYSTEM_ROLE_NAMES.has(String(roleDoc.name || '').toUpperCase()),
+        user_count: counts.get(String(roleDoc._id)) || 0,
+      };
+    });
+
+    return {
+      ...paginated,
+      result: enriched,
+    };
   }
 
   @ValidateObjectId()
@@ -253,7 +446,15 @@ export class RbacService {
       .populate('permissions')
       .exec();
     if (!role) throw new NotFoundException(`Không tìm thấy Role [${id}]`);
-    return role;
+
+    const counts = await this.countUsersForRoles([
+      { _id: role._id, name: role.name },
+    ]);
+    return {
+      ...role.toObject(),
+      is_system: SYSTEM_ROLE_NAMES.has(String(role.name || '').toUpperCase()),
+      user_count: counts.get(String(role._id)) || 0,
+    };
   }
 
   @ValidateObjectId()
@@ -288,20 +489,29 @@ export class RbacService {
         'Không thể vô hiệu hóa vai trò quản trị hệ thống',
       );
     }
-    role.name = nextName;
-    if (description !== undefined) role.description = description;
-    if (is_active !== undefined) role.is_active = is_active;
+
+    const updateSet: Record<string, unknown> = {
+      name: nextName,
+      updated_at: new Date(),
+    };
+    if (description !== undefined) updateSet.description = description;
+    if (is_active !== undefined) updateSet.is_active = is_active;
     if (permissions !== undefined) {
-      const dedupedIds = await this.normalizePermissionObjectIds(permissions);
-      role.set('permissions', dedupedIds);
+      updateSet.permissions = await this.normalizePermissionObjectIds(
+        permissions,
+        nextName,
+      );
     }
 
-    await role.save();
+    const updatedRole = await this.roleModel
+      .findByIdAndUpdate(id, { $set: updateSet }, { new: true })
+      .populate('permissions')
+      .exec();
 
     await Promise.all([
-      this.redisService.del(`role:permissions:${String(role._id)}`),
-      this.redisService.del(`role:permissions:${role.name}`),
-      oldName && oldName !== role.name
+      this.redisService.del(`role:permissions:${id}`),
+      this.redisService.del(`role:permissions:${nextName}`),
+      oldName && oldName !== nextName
         ? this.redisService.del(`role:permissions:${oldName}`)
         : Promise.resolve(),
     ]);
@@ -309,7 +519,7 @@ export class RbacService {
     return {
       message:
         'Cập nhật vai trò & phân quyền thành công (Cache Redis đã được làm mới)',
-      role,
+      role: updatedRole,
     };
   }
 
@@ -341,21 +551,17 @@ export class RbacService {
   }
 
   async getRolePermissions(roleIdOrName: string) {
-    let role:
-      | (Omit<RoleDocument, 'permissions'> & {
-          permissions: PopulatedPermissionDoc[];
-        })
-      | null = null;
+    let role: RoleDocument | null = null;
     if (roleIdOrName.match(/^[0-9a-fA-F]{24}$/)) {
       role = await this.roleModel
         .findById(roleIdOrName)
-        .populate<{ permissions: PopulatedPermissionDoc[] }>('permissions')
+        .populate('permissions')
         .exec();
     }
     if (!role) {
       role = await this.roleModel
         .findOne({ name: roleIdOrName.toUpperCase() })
-        .populate<{ permissions: PopulatedPermissionDoc[] }>('permissions')
+        .populate('permissions')
         .exec();
     }
 
@@ -363,7 +569,7 @@ export class RbacService {
       !role ||
       role.is_active === false ||
       role.isDeleted === true ||
-      !role.permissions
+      !Array.isArray(role.permissions)
     ) {
       return [];
     }
@@ -378,7 +584,12 @@ export class RbacService {
     }> = [];
 
     for (const p of role.permissions) {
-      if (!p || !p.api_path || p.is_active === false || p.isDeleted === true) {
+      if (
+        !isPopulatedPermissionDoc(p) ||
+        !p.api_path ||
+        p.is_active === false ||
+        p.isDeleted === true
+      ) {
         continue;
       }
       const method = (p.method || 'GET').toUpperCase();
@@ -410,7 +621,7 @@ export class RbacService {
       role = await this.roleModel.findById(roleIdOrName);
     }
     if (!role) {
-      role = await this.roleModel.findOne({ name: roleIdOrName.toUpperCase() });
+      role = await this.roleModel.findOne({ name: roleIdOrName.trim().toUpperCase() });
     }
 
     if (!role) {
@@ -420,6 +631,27 @@ export class RbacService {
       throw new BadRequestException(
         'Không thể gán vai trò đã bị vô hiệu hóa hoặc xóa',
       );
+    }
+
+    const currentAccount = await this.authAccountModel.findOne({ user_id: userId });
+    if (!currentAccount) {
+      throw new NotFoundException(
+        `Không tìm thấy tài khoản người dùng [${userId}]`,
+      );
+    }
+
+    const previousRole = String(currentAccount.role || '').toUpperCase();
+    if (previousRole === UserRole.ADMIN && role.name !== UserRole.ADMIN) {
+      const otherActiveAdmins = await this.authAccountModel.countDocuments({
+        user_id: { $ne: userId },
+        role: UserRole.ADMIN,
+        status: AccountStatus.ACTIVE,
+      });
+      if (otherActiveAdmins === 0) {
+        throw new BadRequestException(
+          'Không thể hạ quyền tài khoản Quản trị viên (ADMIN) hoạt động duy nhất của hệ thống',
+        );
+      }
     }
 
     const account = await this.authAccountModel.findOneAndUpdate(
@@ -432,6 +664,38 @@ export class RbacService {
         `Không tìm thấy tài khoản người dùng [${userId}]`,
       );
     }
+
+    const roleChanged = previousRole !== role.name;
+    const lostStaffAccess = isStaffRole(previousRole) && !isStaffRole(role.name);
+
+    await Promise.all([
+      this.syncUserRoleToProfileService({
+        user_id: account.user_id,
+        email: account.email,
+        full_name: account.full_name,
+        role: account.role,
+        status: account.status,
+      }),
+      roleChanged && this.tokenService
+        ? this.tokenService.revokeAccountTokens(String(account._id)).catch(() => null)
+        : Promise.resolve(),
+      lostStaffAccess
+        ? Promise.all([
+            this.redisService.del(`active_session:${userId}:admin`),
+            this.redisService.del(`active_session:${userId}`),
+            this.rabbitMQService
+              ? this.rabbitMQService
+                  .publish('auth_session_queue', {
+                    event: 'SESSION_TERMINATED',
+                    user_id: userId,
+                    new_session_id: `role_revoked_${Date.now()}`,
+                    role: previousRole,
+                  })
+                  .catch(() => null)
+              : Promise.resolve(),
+          ])
+        : Promise.resolve(),
+    ]);
 
     return {
       message: `Đã gán vai trò [${role.name}] cho người dùng thành công`,

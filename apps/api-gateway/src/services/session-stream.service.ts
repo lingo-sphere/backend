@@ -1,6 +1,7 @@
 // Service điều phối SSE stream và xử lý kết thúc phiên đăng nhập đa thiết bị
 import { RabbitMQService } from '@libs/common/src/rabbitmq/rabbitmq.service';
 import { RedisService } from '@libs/common/src/redis/redis.service';
+import { isStaffRole } from '@libs/common/src/constants/rbac.constants';
 import { Injectable, Logger, MessageEvent, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Observable, Subject } from 'rxjs';
 import Redis from 'ioredis';
@@ -67,7 +68,7 @@ export class SessionStreamService implements OnModuleInit, OnModuleDestroy {
   }
 
   createStream(userId: string, sessionId: string, role?: string): Observable<MessageEvent> {
-    const isStaff = role === 'ADMIN' || role === 'INSTRUCTOR';
+    const isStaff = isStaffRole(role);
     const connectionKey = `${userId}_${sessionId}_${Date.now()}`;
     const subject = new Subject<MessageEvent>();
 
@@ -116,7 +117,7 @@ export class SessionStreamService implements OnModuleInit, OnModuleDestroy {
     const targetUserId = String(userId);
     const targetNewSession = String(newSessionId);
     const hasRoleFilter = typeof role === 'string' && role.length > 0;
-    const isTargetStaff = role === 'ADMIN' || role === 'INSTRUCTOR';
+    const isTargetStaff = isStaffRole(role);
 
     const sessionKey = hasRoleFilter
       ? isTargetStaff ? `active_session:${targetUserId}:admin` : `active_session:${targetUserId}:client`

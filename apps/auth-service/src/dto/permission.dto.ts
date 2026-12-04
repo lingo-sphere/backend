@@ -1,7 +1,4 @@
-/**
- * @file permission.dto.ts
- * @description DTO định nghĩa quyền thao tác trên hệ thống
- */
+// DTO định nghĩa và xác thực dữ liệu quyền hạn thao tác trên hệ thống.
 
 import { IsBoolean, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 

@@ -18,7 +18,7 @@ import {
 } from '@apps/auth-service/src/schemas/auth-refresh-token.schema';
 import { AuthAuditAction } from '@apps/auth-service/src/schemas/auth-audit-log.schema';
 import { RefreshTokenDto } from '@apps/auth-service/src/dto/refresh-token.dto';
-import { RedisService } from '@libs/common/src';
+import { RedisService, isStaffRole } from '@libs/common/src';
 import { AuditService } from '@apps/auth-service/src/services/audit.service';
 
 export interface TokenPayload {
@@ -84,7 +84,7 @@ export class TokenService {
       }),
     ]);
 
-    const isStaff = role === 'ADMIN' || role === 'INSTRUCTOR';
+    const isStaff = isStaffRole(role);
     const sessionKey = isStaff ? `active_session:${userId}:admin` : `active_session:${userId}:client`;
     await Promise.all([
       this.redisService.set(sessionKey, sessionId, 7 * 24 * 3600),
@@ -149,7 +149,7 @@ export class TokenService {
     }
 
     if (payload.session_id && payload.user_id) {
-      const isStaff = payload.role === 'ADMIN' || payload.role === 'INSTRUCTOR';
+      const isStaff = isStaffRole(payload.role);
       const sessionKey = isStaff ? `active_session:${payload.user_id}:admin` : `active_session:${payload.user_id}:client`;
       let activeSession = await this.redisService.get<string>(sessionKey);
       if (!activeSession) {
@@ -257,7 +257,7 @@ export class TokenService {
           this.redisService.del(this.buildRefreshGraceKey(this.hashToken(refresh_token))),
           payload.user_id
             ? Promise.all([
-                this.redisService.del(payload.role === 'ADMIN' || payload.role === 'INSTRUCTOR' ? `active_session:${payload.user_id}:admin` : `active_session:${payload.user_id}:client`),
+                this.redisService.del(isStaffRole(payload.role) ? `active_session:${payload.user_id}:admin` : `active_session:${payload.user_id}:client`),
                 this.redisService.del(`active_session:${payload.user_id}`),
               ])
             : Promise.resolve(),

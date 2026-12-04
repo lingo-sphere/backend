@@ -29,7 +29,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
-import { OutboxService } from '@libs/common/src';
+import { OutboxService, isStaffRole } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import {
   validatedSpeakingResult,
@@ -636,7 +636,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
 
   private async assertCourseTeacher(courseId: string, actor: { user_id: string; role: string }) {
     if (actor?.role === 'ADMIN') return;
-    if (actor?.role !== 'INSTRUCTOR') throw new ForbiddenException('Cần quyền giáo viên');
+    if (!isStaffRole(actor?.role)) throw new ForbiddenException('Cần quyền giáo viên');
     const response: any = await this.courseProgressService.getCourseCurriculumFromService(courseId, false);
     const course = response?.course || response;
     if (!course || String(course.author_id?._id || course.author_id) !== actor.user_id)
@@ -644,7 +644,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
   }
 
   async authorizeIndependentCourse(courseId: string, actor: { user_id: string; role: string }) {
-    if (!['ADMIN', 'INSTRUCTOR'].includes(actor?.role)) throw new ForbiddenException('Cần quyền giáo viên để chấm độc lập');
+    if (!isStaffRole(actor?.role)) throw new ForbiddenException('Cần quyền giáo viên để chấm độc lập');
   }
   async markSessionLegacyExposure(id: string, reviewer: string) {
     const children = await this.skillSubmissionModel.find({ session_id: id, isDeleted: { $ne: true } }).select('_id').lean();

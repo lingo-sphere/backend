@@ -14,6 +14,8 @@ import {
   ROLES_KEY,
   UserRole,
 } from '@libs/common/src/decorators/customize.decorator';
+import { isStaffRole } from '@libs/common/src/constants/rbac.constants';
+import { RedisService } from '@libs/common/src/redis/redis.service';
 import { DiscoveryClientService } from '@libs/config/src';
 
 export interface RolePermissionItem {
@@ -99,6 +101,7 @@ export class RolesGuard implements CanActivate {
   constructor(
     private reflector: Reflector,
     @Optional() private discoveryClientService?: DiscoveryClientService,
+    @Optional() private redisService?: RedisService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -166,7 +169,17 @@ export class RolesGuard implements CanActivate {
       const normalizedRequired = requiredRoles.map((r) =>
         String(r).toUpperCase(),
       );
-      if (!normalizedRequired.includes(userRole)) {
+      const isAdminOnlyRoute =
+        normalizedRequired.length > 0 &&
+        normalizedRequired.every((r) => r === UserRole.ADMIN);
+      const isDelegatableStaffRoute = normalizedRequired.includes(
+        UserRole.INSTRUCTOR,
+      );
+      const rolePassesDecorator =
+        normalizedRequired.includes(userRole) ||
+        (!isAdminOnlyRoute && isDelegatableStaffRoute && isStaffRole(userRole));
+
+      if (!rolePassesDecorator) {
         throw new ForbiddenException(
           `Vai trò '${
             user.role
@@ -180,8 +193,9 @@ export class RolesGuard implements CanActivate {
     if (this.discoveryClientService) {
       const roleKey = user.role_id || userRole;
       if (roleKey) {
-        const isInstructorViewingOtherProfile =
-          userRole === 'INSTRUCTOR' &&
+        const isNonAdminStaff = userRole !== UserRole.ADMIN && isStaffRole(userRole);
+        const isStaffViewingOtherProfile =
+          isNonAdminStaff &&
           targetMethod === 'GET' &&
           (targetRoutePath === '/users/profile/:userId' ||
             /^\/users\/profile\/[^/]+\/?$/.test(targetPath || '')) &&
@@ -189,14 +203,14 @@ export class RolesGuard implements CanActivate {
             request.params?.userId && request.params.userId !== user.user_id,
           );
 
-        const isInstructorCommunityDelete =
-          userRole === 'INSTRUCTOR' &&
+        const isStaffCommunityDelete =
+          isNonAdminStaff &&
           targetMethod === 'DELETE' &&
           (targetRoutePath === '/community/messages/:id' ||
             /^\/community\/messages\/[^/]+\/?$/.test(targetPath || ''));
 
-        const isInstructorFlashcardWrite =
-          userRole === 'INSTRUCTOR' &&
+        const isStaffFlashcardWrite =
+          isNonAdminStaff &&
           ['POST', 'PUT', 'DELETE'].includes(targetMethod) &&
           ((targetRoutePath &&
             FLASHCARD_DECK_WRITE_ROUTES.has(targetRoutePath)) ||
@@ -206,9 +220,9 @@ export class RolesGuard implements CanActivate {
 
         const mustCheckDynamicPermission =
           hasRequiredRolesDecorator ||
-          isInstructorViewingOtherProfile ||
-          isInstructorCommunityDelete ||
-          isInstructorFlashcardWrite;
+          isStaffViewingOtherProfile ||
+          isStaffCommunityDelete ||
+          isStaffFlashcardWrite;
 
         if (
           !mustCheckDynamicPermission &&
@@ -223,7 +237,7 @@ export class RolesGuard implements CanActivate {
           targetMethod,
           targetRoutePath,
           targetPath,
-          isInstructorViewingOtherProfile,
+          isStaffViewingOtherProfile,
         );
 
         if (!hasPermission) {
@@ -242,6 +256,24 @@ export class RolesGuard implements CanActivate {
   private async loadRolePermissions(
     roleKey: string,
   ): Promise<RolePermissionItem[]> {
+    const cacheKey = `role:permissions:${roleKey}`;
+    if (this.redisService) {
+      const cached = await this.redisService.get<unknown>(cacheKey).catch(() => null);
+      if (Array.isArray(cached)) {
+        return cached as RolePermissionItem[];
+      }
+      if (typeof cached === 'string') {
+        try {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) {
+            return parsed as RolePermissionItem[];
+          }
+        } catch {
+          this.logger.warn(`Invalid cached permissions format for role [${roleKey}]`);
+        }
+      }
+    }
+
     try {
       const res = await this.discoveryClientService?.callService<
         RolePermissionItem[]
@@ -250,7 +282,13 @@ export class RolesGuard implements CanActivate {
         `/auth/roles/${encodeURIComponent(roleKey)}/permissions`,
         { timeout: 3000 },
       );
-      return Array.isArray(res) ? res : [];
+      const permissions = Array.isArray(res) ? res : [];
+      if (this.redisService) {
+        await this.redisService
+          .set(cacheKey, JSON.stringify(permissions), 300)
+          .catch(() => null);
+      }
+      return permissions;
     } catch (err) {
       this.logger.error(
         `Error loading permissions for role [${roleKey}]: ${

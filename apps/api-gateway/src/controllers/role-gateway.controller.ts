@@ -3,8 +3,7 @@
 import { Body, Controller, Delete, ForbiddenException, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { DatabaseSeederService } from '@apps/api-gateway/src/services/database-seeder.service';
-import { IUser, ResponseMessage, Roles, User, UserRole } from '@libs/common/src';
-import { AssignUserRoleDto, CreateRoleDto, UpdateRoleDto } from '@apps/auth-service/src/dto/role.dto';
+import { AssignUserRoleDto, CreateRoleDto, IUser, ResponseMessage, Roles, UpdateRoleDto, User, UserRole } from '@libs/common/src';
 
 @Controller('roles')
 export class RoleGatewayController {
@@ -83,7 +82,6 @@ export class RoleGatewayController {
     return this.databaseSeederService.seedDefaultRolesAndPermissions();
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Lấy danh sách quyền của vai trò thành công')
   @Get(':roleIdOrName/permissions')
   async getRolePermissions(

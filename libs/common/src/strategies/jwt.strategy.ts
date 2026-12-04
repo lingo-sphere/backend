@@ -4,6 +4,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { RedisService } from '@libs/common/src/redis/redis.service';
+import { isStaffRole } from '@libs/common/src/constants/rbac.constants';
 import { DiscoveryClientService, DiscoveryHttpError } from '@libs/config/src';
 
 export interface IUserPayload {
@@ -38,7 +39,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: IUserPayload) {
-    const { sub, user_id, role, session_id } = payload;
+    const { sub, user_id, session_id } = payload;
     if (!sub || !user_id) {
       throw new UnauthorizedException('Token không chứa thông tin tài khoản hợp lệ');
     }
@@ -62,7 +63,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
 
     if (session_id && user_id) {
-      const isStaff = role === 'ADMIN' || role === 'INSTRUCTOR';
+      const isStaff = isStaffRole(account.role);
       const sessionKey = isStaff ? `active_session:${user_id}:admin` : `active_session:${user_id}:client`;
       let activeSession = await this.redisService.get<string>(sessionKey);
       if (!activeSession) {

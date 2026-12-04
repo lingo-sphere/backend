@@ -9,7 +9,7 @@ import {
 } from '@apps/auth-service/src/schemas/auth-account.schema';
 import { AuthAuditAction } from '@apps/auth-service/src/schemas/auth-audit-log.schema';
 import { Role, RoleModel } from '@apps/auth-service/src/schemas/role.schema';
-import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional, UnauthorizedException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import * as bcrypt from 'bcrypt';
 import { Model } from 'mongoose';
@@ -28,7 +28,8 @@ import { OtpService, PendingRegistrationData } from '@apps/auth-service/src/serv
 import { PasswordService } from '@apps/auth-service/src/services/password.service';
 import { AuditService } from '@apps/auth-service/src/services/audit.service';
 import { RbacService } from '@apps/auth-service/src/services/rbac.service';
-import { OutboxService, RedisService, RabbitMQService } from '@libs/common/src';
+import { OutboxService, RedisService, RabbitMQService, isStaffRole } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 
 @Injectable()
 export class AuthServiceService {
@@ -44,6 +45,7 @@ export class AuthServiceService {
     private rabbitMQService: RabbitMQService,
     private googleAuthService: GoogleAuthService,
     private rbacService: RbacService,
+    @Optional() private discoveryClientService?: DiscoveryClientService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -462,8 +464,11 @@ export class AuthServiceService {
     const rawPassword = password && password.trim().length >= 6 ? password : 'Password@123';
     const passwordHash = await bcrypt.hash(rawPassword, 10);
     const userId = `usr_${uuidv4()}`;
-    const targetRoleName = (role || 'ADMIN').toUpperCase();
+    const targetRoleName = (role || 'ADMIN').trim().toUpperCase();
     const matchedRole = await this.roleModel.findOne({ name: targetRoleName }).exec();
+    if (!matchedRole || matchedRole.is_active === false || matchedRole.isDeleted === true) {
+      throw new BadRequestException(`Vai trò [${targetRoleName}] không tồn tại hoặc đã bị vô hiệu hóa`);
+    }
 
     const account = await this.authAccountModel.create({
       user_id: userId,
@@ -471,8 +476,8 @@ export class AuthServiceService {
       full_name,
       password_hash: passwordHash,
       provider: AuthProvider.LOCAL,
-      role: targetRoleName,
-      ...(matchedRole ? { role_id: String(matchedRole._id) } : {}),
+      role: matchedRole.name,
+      role_id: String(matchedRole._id),
       status: status || AccountStatus.ACTIVE,
     });
 
@@ -491,6 +496,7 @@ export class AuthServiceService {
       email: account.email,
       full_name: account.full_name,
       role: account.role,
+      role_id: account.role_id,
       status: account.status,
     };
   }
@@ -500,6 +506,9 @@ export class AuthServiceService {
     if (!account) {
       throw new NotFoundException('Không tìm thấy tài khoản người dùng');
     }
+
+    const previousRole = String(account.role || '').toUpperCase();
+    const previousStatus = account.status;
 
     if (dto.email && dto.email.toLowerCase().trim() !== account.email) {
       const emailTaken = await this.authAccountModel.findOne({ email: dto.email.toLowerCase().trim() });
@@ -511,23 +520,107 @@ export class AuthServiceService {
 
     if (dto.full_name) account.full_name = dto.full_name;
     if (dto.role) {
-      const nextRoleName = dto.role.toUpperCase();
-      account.role = nextRoleName;
+      const nextRoleName = dto.role.trim().toUpperCase();
       const matchedRole = await this.roleModel.findOne({ name: nextRoleName }).exec();
-      account.role_id = matchedRole ? String(matchedRole._id) : undefined;
+      if (!matchedRole || matchedRole.is_active === false || matchedRole.isDeleted === true) {
+        throw new BadRequestException(`Vai trò [${nextRoleName}] không tồn tại hoặc đã bị vô hiệu hóa`);
+      }
+      if (previousRole === UserRole.ADMIN && matchedRole.name !== UserRole.ADMIN) {
+        const otherActiveAdmins = await this.authAccountModel.countDocuments({
+          user_id: { $ne: userId },
+          role: UserRole.ADMIN,
+          status: AccountStatus.ACTIVE,
+        });
+        if (otherActiveAdmins === 0) {
+          throw new BadRequestException('Không thể hạ quyền tài khoản Quản trị viên (ADMIN) hoạt động duy nhất của hệ thống');
+        }
+      }
+      account.role = matchedRole.name;
+      account.role_id = String(matchedRole._id);
     }
-    if (dto.status) account.status = dto.status as AccountStatus;
+    if (dto.status) {
+      const nextStatus = dto.status as AccountStatus;
+      if (account.role === UserRole.ADMIN && nextStatus !== AccountStatus.ACTIVE) {
+        const otherActiveAdmins = await this.authAccountModel.countDocuments({
+          user_id: { $ne: userId },
+          role: UserRole.ADMIN,
+          status: AccountStatus.ACTIVE,
+        });
+        if (otherActiveAdmins === 0) {
+          throw new BadRequestException('Không thể khóa tài khoản Quản trị viên (ADMIN) hoạt động duy nhất của hệ thống');
+        }
+      }
+      account.status = nextStatus;
+    }
     if (dto.password && dto.password.trim().length >= 6) {
       account.password_hash = await bcrypt.hash(dto.password, 10);
     }
 
     await account.save();
 
+    const roleChanged = previousRole !== String(account.role || '').toUpperCase();
+    const becameBlocked = previousStatus !== AccountStatus.BLOCKED && account.status === AccountStatus.BLOCKED;
+    const lostStaffAccess = isStaffRole(previousRole) && !isStaffRole(account.role);
+
+    const profilePayload = {
+      user_id: account.user_id,
+      email: account.email,
+      full_name: account.full_name || account.email,
+      role: account.role,
+      status: account.status,
+    };
+
+    let syncedProfileDirectly = false;
+    if (this.discoveryClientService) {
+      try {
+        const synced = await this.discoveryClientService.callService(
+          'user-service',
+          `/users/profile/${encodeURIComponent(account.user_id)}`,
+          { method: 'POST', body: profilePayload, timeout: 3000 },
+        );
+        syncedProfileDirectly = Boolean(synced);
+      } catch {
+        syncedProfileDirectly = false;
+      }
+    }
+
+    await Promise.all([
+      !syncedProfileDirectly
+        ? this.outboxService
+            .createEvent('user_profile_queue', 'USER_ROLE_UPDATED', {
+              event: 'USER_ROLE_UPDATED',
+              event_id: `admin_user_update:${account.user_id}:${uuidv4()}`,
+              ...profilePayload,
+              timestamp: new Date().toISOString(),
+            })
+            .catch(() => null)
+        : Promise.resolve(),
+      roleChanged || becameBlocked
+        ? this.tokenService.revokeAccountTokens(String(account._id)).catch(() => null)
+        : Promise.resolve(),
+      lostStaffAccess || becameBlocked
+        ? Promise.all([
+            this.redisService.del(`active_session:${userId}:admin`),
+            this.redisService.del(`active_session:${userId}:client`),
+            this.redisService.del(`active_session:${userId}`),
+            this.rabbitMQService
+              .publish('auth_session_queue', {
+                event: 'SESSION_TERMINATED',
+                user_id: userId,
+                new_session_id: `account_updated_${Date.now()}`,
+                role: previousRole,
+              })
+              .catch(() => null),
+          ])
+        : Promise.resolve(),
+    ]);
+
     return {
       user_id: account.user_id,
       email: account.email,
       full_name: account.full_name,
       role: account.role,
+      role_id: account.role_id,
       status: account.status,
     };
   }

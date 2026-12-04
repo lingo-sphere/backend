@@ -18,7 +18,7 @@ import { CommunityChatGateway } from '@apps/community-service/src/gateways/commu
 import { UpdateRoomSettingDto } from '@apps/community-service/src/dto/update-room-setting.dto';
 import { SetModeratorDto } from '@apps/community-service/src/dto/manage-moderator.dto';
 import { BanMemberDto, MuteMemberDto, KickMemberDto } from '@apps/community-service/src/dto/moderation-actions.dto';
-import { ResponseMessage, User, IUser } from '@libs/common/src';
+import { ResponseMessage, User, IUser, isStaffRole } from '@libs/common/src';
 
 @Controller('community')
 export class CommunityServiceController {
@@ -79,8 +79,7 @@ export class CommunityServiceController {
     @Param('id') id: string,
     @User() user: IUser,
   ) {
-    const userRole = String(user?.role || '').toUpperCase();
-    const isAdminOrMod = userRole === 'ADMIN' || userRole === 'INSTRUCTOR' || userRole === 'MODERATOR';
+    const isAdminOrMod = isStaffRole(user?.role);
     const deleted = await this.messageService.deleteMessage(id, user.user_id, isAdminOrMod);
     if (this.chatGateway.server) {
       this.chatGateway.server.to('general-lounge').emit('message:deleted', {
