@@ -1,5 +1,7 @@
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { randomUUID } from 'crypto';
+import { ConfigService } from '@nestjs/config';
+import { aiGradingProviderCapacity } from '@libs/config/src/ai-admission.config';
 import { WRITING_TASK_REVIEW_MESSAGE } from '@libs/common/src/utils/writing-score-policy.util';
 import { WritingGradingRequest, WritingGradingRequestModel } from '../schemas/writing-grading-request.schema';
 import { WritingSrsService } from './writing-srs.service';
@@ -11,7 +13,7 @@ import { WritingTask, validatedWritingResult, validateWritingTask, WRITING_PROMP
 
 import { WritingAdminService } from './writing-admin.service';
 import { SaveWritingAdminDto } from '../dto/writing-admin.dto';
-import { Injectable, Logger, NotFoundException, ServiceUnavailableException, BadRequestException, ConflictException, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ServiceUnavailableException, BadRequestException, ConflictException, OnModuleInit, OnModuleDestroy, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService, RedisService, ValidateObjectId } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -26,8 +28,8 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
   private gradingWorkers = 0;
   private stopping = false;
   private readonly activeJobIds = new Set<string>();
-  private readonly maxGradingWorkers = 6;
-  onModuleInit() { this.gradingTimer = setInterval(() => void this.processQueuedWriting(), 2000); this.gradingTimer.unref(); }
+  private get maxGradingWorkers() { return aiGradingProviderCapacity('gemini', key => this.configService?.get?.(key)); }
+  onModuleInit() { this.logger.log(`WRITING_CAPACITY: workers=${this.maxGradingWorkers}, workload=GRADING`); this.gradingTimer = setInterval(() => void this.processQueuedWriting(), 2000); this.gradingTimer.unref(); }
   onModuleDestroy() { this.stopping = true; if (this.gradingTimer) clearInterval(this.gradingTimer); }
   async processQueuedWriting() {
     while (!this.stopping && this.gradingWorkers < this.maxGradingWorkers) {
@@ -67,6 +69,7 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     private readonly writingSrs: WritingSrsService,
     @InjectModel(WritingGradingRequest.name) private readonly gradingRequests: WritingGradingRequestModel,
     private readonly redisService: RedisService,
+    @Optional() private readonly configService?: ConfigService,
   ) { }
 
   async createWritingExercise(dto: CreateWritingExerciseDto, creatorId?: string) {

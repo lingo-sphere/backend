@@ -1,4 +1,6 @@
 import { controlledSpeakingResult } from '@libs/common/src/utils/controlled-speaking-result.util';
+import { speakingCapacity } from '@libs/config/src/speaking-capacity.config';
+import { ConfigService } from '@nestjs/config';
 import { AiCacheService } from './ai-cache.service';
 import { AiCacheType } from '../schemas/ai-cache.schema';
 import { speakingRequirements, speakingTaskAssessment, SPEAKING_TASK_POLICY, speakingWeightedScore, applySpeakingScorePolicy } from '@libs/common/src/utils/speaking-score-policy.util';
@@ -16,8 +18,12 @@ import { SPEAKING_CALIBRATION, assertCurrentSpeakingTask, assertSpeakingCalibrat
 @Injectable()
 export class AzureSpeakingGraderService {
   private readonly logger = new Logger(AzureSpeakingGraderService.name);
-  constructor(private readonly azure: AzureSpeechService, private readonly engine: AiEngineService, @Optional() private readonly cache?: AiCacheService) { }
+  constructor(private readonly azure: AzureSpeechService, private readonly engine: AiEngineService, @Optional() private readonly cache?: AiCacheService, @Optional() private readonly config?: ConfigService) { }
   enabled() { return this.azure.enabled(); }
+  onModuleInit() {
+    const c = speakingCapacity(this.config ? key => this.config!.get(key) : undefined);
+    this.logger.log(`SPEAKING_CAPACITY: workers=${c.workers}, turns_per_job=${c.turns}, azure=${c.azure}, gemini=${c.gemini}`);
+  }
 
   async grade(input: Record<string, any>, context: { user_id: string; request_id: string; exercise_id: string; exercise_title?: string; learner_quota_log_id?: string }): Promise<AiCompletionResult> {
     assertCurrentSpeakingTask(input);
@@ -26,8 +32,9 @@ export class AzureSpeakingGraderService {
     const recordings = dialogue ? dialogueAudioInput(input).recordings : [{ turn_number: 0, audio_data: input.audio_data }];
     if (controlled && !input.reference_text?.trim()) throw new Error('AZURE_REFERENCE_REQUIRED');
     const assessments: Array<{ turn_number: number; assessment: AzureAssessment }> = [];
-    for (let i = 0; i < recordings.length; i += 4) {
-      const batch = recordings.slice(i, i + 4);
+    const { turns } = speakingCapacity(this.config ? key => this.config!.get(key) : undefined);
+    for (let i = 0; i < recordings.length; i += turns) {
+      const batch = recordings.slice(i, i + turns);
       const batchResults = await Promise.allSettled(
         batch.map(async (recording) => ({
           turn_number: recording.turn_number,
@@ -166,9 +173,14 @@ Với hội thoại trả đúng từng turn_evaluations theo ID, goal_accomplis
       const value: any = completion.json;
       // Missing optional diagnostics are not proof of error-free English. Core scores,
       // bands, evidence and every required turn still pass the strict validators below.
+      const normalizedDiagnostics: string[] = [];
       for (const field of ['grammar_errors', 'vocabulary_errors']) {
-        if (value[field] == null) value[field] = [];
+        if (value[field] == null) { value[field] = []; normalizedDiagnostics.push(field); }
         if (!Array.isArray(value[field])) throw new Error(`SPEAKING_${field.toUpperCase()}_MISSING`);
+      }
+      if (normalizedDiagnostics.length) {
+        value.diagnostics_normalized_fields = normalizedDiagnostics;
+        this.logger.warn(`SPEAKING_DIAGNOSTICS_NORMALIZED: ${normalizedDiagnostics.join(',')}; core evidence validation retained`);
       }
       if (dialogue && checkpoint) {
         for (const field of ['grammar_errors', 'vocabulary_errors']) {
