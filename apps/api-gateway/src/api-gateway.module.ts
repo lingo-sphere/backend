@@ -8,7 +8,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { HttpModule } from '@nestjs/axios';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, DiscoveryModule } from '@nestjs/core';
 
 import { GatewayRootController } from '@apps/api-gateway/src/controllers/gateway-root.controller';
 import { AuthGatewayController } from '@apps/api-gateway/src/controllers/auth-gateway.controller';
@@ -54,6 +54,7 @@ import {
       maxRedirects: 5,
     }),
     PassportModule,
+    DiscoveryModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService) => ({
