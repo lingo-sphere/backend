@@ -1,3 +1,5 @@
+import { IndependentGradingModule } from '@libs/common/src/independent-grading/independent-grading.module';
+import { CourseIndependentGradingController } from './independent-grading.controller';
 import { CourseSubmittedRecordingsController } from './submitted-recordings.controller';
 import { CourseMeasurementProfile, CourseMeasurementProfileSchema } from './schemas/course-measurement-profile.schema';
 import { CourseMeasurementService } from './services/course-measurement.service';
@@ -35,6 +37,7 @@ import { ProgressAutoSubmitCron } from '@apps/progress-service/src/services/prog
 
 @Module({
   imports: [
+    IndependentGradingModule,
     BetterStackModule,
     HttpModule,
     ScheduleModule.forRoot(),
@@ -66,7 +69,7 @@ import { ProgressAutoSubmitCron } from '@apps/progress-service/src/services/prog
     OutboxModule,
     IdempotencyModule,
   ],
-  controllers: [CourseSubmittedRecordingsController, ProgressServiceController, CourseMeasurementController],
+  controllers: [CourseIndependentGradingController, CourseSubmittedRecordingsController, ProgressServiceController, CourseMeasurementController],
   providers: [JwtStrategy, CourseMeasurementService,
     ProgressServiceService,
     CourseProgressService,

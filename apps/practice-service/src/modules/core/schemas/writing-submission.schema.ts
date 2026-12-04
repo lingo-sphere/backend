@@ -63,8 +63,9 @@ export class WritingSubmission {
   classification_snapshot?: WritingClassificationSnapshot | null;
 
   // Content
-  @Prop({ required: true })
+  @Prop({ required: function(this: any) { return !(this.is_empty_submission === true && this.grading_origin === 'TEACHER' && this.teacher_consensus_summary?.outcome === 'UNGRADABLE' && this.overall_score === 0); } })
   content: string;
+  @Prop({ default: false }) is_empty_submission?: boolean;
 
   @Prop({ default: 0 })
   word_count: number;

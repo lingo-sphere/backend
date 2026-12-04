@@ -1,5 +1,8 @@
 import { AsyncLocalStorage } from 'async_hooks';
 
+export const DEFAULT_MULTIMODAL_BUDGET_MS = 120_000;
+export const PROVIDER_HTTP_TIMEOUT_MS = 60_000;
+
 export interface RequestBudget {
   deadlineAt: number;
   signal?: AbortSignal;

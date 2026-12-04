@@ -1,6 +1,7 @@
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION, currentSpeakingTask } from '@libs/common/src/utils/speaking-calibration.util';
 import { createHash } from 'crypto';
+import { IndependentGradingService } from '@libs/common/src/independent-grading/independent-grading.service';
 import { archiveSubmittedInput, hydrateSubmittedInput } from '@libs/common/src/utils/submitted-recording.util';
 import { gradingComparison } from '@libs/common/src/utils/grading-comparison.util';
 import { AssessmentProgressService } from './assessment-progress.service';
@@ -64,6 +65,11 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
   private stopping = false;
 
   onModuleInit() {
+    this.independent?.registerDelivery('COURSE_SKILL:', job => this.applyIndependentConsensus(job));
+    this.independent?.registerDelivery('COURSE_SESSION:', async job => {
+      await this.assessmentService.applyObjectiveConsensus(job);
+      await this.assessmentProgress?.finalizeReadySession(job.context.id);
+    });
     this.archiveTimer = setInterval(() => void this.backfillCourseRecordings(), 60000); this.archiveTimer.unref();
     this.recoveryTimer = setInterval(() => void this.recoverPending(), 10000);
     this.recoveryTimer.unref();
@@ -190,6 +196,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     private readonly assessmentService: CourseAssessmentService,
     private readonly courseProgressService: CourseProgressService,
     @Optional() private readonly assessmentProgress?: AssessmentProgressService,
+    @Optional() private readonly independent?: IndependentGradingService,
   ) {}
 
   async submitSpeakingSubmission(
@@ -523,7 +530,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
             : validatedWritingResult(evaluation.output_data, input);
       } catch (error) {
         const message = String(error?.message || '');
-        const code = /^(COURSE_|TASK_ASSESSMENT)[A-Z0-9_]*$/.test(message) ? message
+        const code = /^(COURSE_|TASK_ASSESSMENT|SPEAKING_|AZURE_|AUDIO_)[A-Z0-9_]*$/.test(message) ? message
           : evaluation?.status === 'COMPLETED' ? 'COURSE_ASSESSMENT_UNRESOLVED'
           : /Mã chấm Writing đã dùng/.test(message) ? 'COURSE_INPUT_CONFLICT' : /giới hạn thử chấm|không trừ thêm quota/i.test(message) ? 'COURSE_ASSESSMENT_UNRESOLVED' : 'PROVIDER_UNAVAILABLE';
         if (deadline.getTime() <= Date.now()) return this.handoffToTeacher(submissionId, 'AI_TIMEOUT');
@@ -636,6 +643,62 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       throw new ForbiddenException('Bạn không phụ trách khóa học này');
   }
 
+  async authorizeIndependentCourse(courseId: string, actor: { user_id: string; role: string }) {
+    if (!['ADMIN', 'INSTRUCTOR'].includes(actor?.role)) throw new ForbiddenException('Cần quyền giáo viên để chấm độc lập');
+  }
+  async markSessionLegacyExposure(id: string, reviewer: string) {
+    const children = await this.skillSubmissionModel.find({ session_id: id, isDeleted: { $ne: true } }).select('_id').lean();
+    for (const row of children) await this.independent?.legacyAiAccess(`COURSE_SKILL:${row._id}`, reviewer);
+  }
+
+  async independentSubmission(id: string, actor: { user_id: string; role: string }) {
+    if (!/^[a-f\d]{24}$/i.test(id)) throw new BadRequestException('Mã bài nộp không hợp lệ');
+    const row = await this.skillSubmissionModel.findById(id).lean();
+    if (!row || row.isDeleted) throw new NotFoundException('Không tìm thấy bài nộp');
+    await this.authorizeIndependentCourse(row.course_id, actor);
+    if (['PENDING', 'PROCESSING'].includes(row.status)) throw new ConflictException('Bài vẫn đang được xử lý; chưa mở chấm độc lập');
+    if (!row.task_snapshot && row.session_id) {
+      try {
+        const session = await this.assessmentService.getSession(row.user_id, row.course_id, row.session_id);
+        row.task_snapshot = session.assessment_snapshot?.[row.skill.toLowerCase()];
+      } catch (error) { if (!(error instanceof NotFoundException)) throw error; }
+    }
+    return row;
+  }
+
+  async independentQueue(courseId: string | undefined, actor: { user_id: string; role: string }) {
+    await this.authorizeIndependentCourse(courseId, actor);
+    const rows = await this.skillSubmissionModel.find({ ...(courseId ? { course_id: courseId } : {}), isDeleted: { $ne: true },
+      status: { $nin: ['PENDING', 'PROCESSING'] }, score_source: { $ne: 'TEACHER_CONSENSUS' },
+    }).select('_id skill course_id teacher_queue_entered_at submitted_at created_at test_type').lean();
+    const sessions = await this.assessmentService.independentSessionCandidates(courseId);
+    return this.independent.triage([...rows.map(row => ({ id: String(row._id), source_key: `COURSE_SKILL:${row._id}`,
+      skill: row.skill, source_kind: 'COURSE_SKILL', course_id: row.course_id, title: `Kiểm tra khóa học · ${row.skill}`,
+      since: row.teacher_queue_entered_at || row.submitted_at || (row as any).created_at, has_appeal: false })), ...sessions], actor.user_id);
+  }
+
+  async applyIndependentConsensus(job: any) {
+    const c = job.consensus;
+    if (job.grading_status !== 'FINALIZED' || !c) throw new ConflictException('Chưa chốt đồng thuận');
+    let row = await this.skillSubmissionModel.findById(job.context.id);
+    if (!row || row.isDeleted) throw new NotFoundException('Bài nộp không còn tồn tại');
+    if (row.teacher_consensus_summary?.source_key !== job.source_key) {
+      if (row.score_source === 'TEACHER_CONSENSUS') throw new ConflictException('Bài đã khóa bởi phiên khác');
+      const saved = await this.skillSubmissionModel.findOneAndUpdate({ _id: row._id, score_source: { $ne: 'TEACHER_CONSENSUS' } }, { $set: {
+        final_score: c.score, teacher_score: c.score, original_ai_score: job.context.ai_score ?? row.ai_score ?? null,
+        score_source: 'TEACHER_CONSENSUS', grading_status: 'FINALIZED',
+        teacher_consensus_summary: { ...c, source_key: job.source_key, case_id: String(job._id), score_scale: 'INTERNAL_100' },
+        teacher_feedback: c.feedback, is_teacher_reviewed: true, grading_owner: 'TEACHER', status: SubmissionStatus.TEACHER_REVIEWED,
+        teacher_claimed_by: null, teacher_claimed_name: null,
+      }, $inc: { review_revision: 1 }, $push: { review_history: { grading_method: 'TEACHER_CONSENSUS', previous_score: row.final_score,
+        score: c.score, feedback: c.feedback, reviewed_at: c.finalized_at, source_key: job.source_key } } }, { new: true });
+      if (!saved) throw new ConflictException('Bài vừa được chốt ở nơi khác');
+      row = saved;
+    }
+    if (row.session_id) await this.assessmentProgress?.finalizeReadySession(String(row.session_id));
+    await this.assessmentService.refreshReviewedResult(row);
+  }
+
   async gradingQueue(courseId: string, actor: { user_id: string; role: string }) {
     await this.assertCourseTeacher(courseId, actor);
     return this.skillSubmissionModel.find({ course_id: courseId, isDeleted: { $ne: true },
@@ -645,6 +708,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
   }
 
   async claimSubmission(id: string, actor: { user_id: string; role: string; name?: string }, release = false, expectedRevision?: number) {
+    await this.independent?.assertLegacyReviewAllowed(`COURSE_SKILL:${id}`);
     const row = await this.skillSubmissionModel.findById(id);
     if (!row || row.isDeleted) throw new NotFoundException('Không tìm thấy bài nộp');
     await this.assertCourseTeacher(row.course_id, actor);
@@ -719,7 +783,9 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     courseId: string,
     moduleId?: string,
     userId?: string,
+    actor?: { user_id: string; role: string },
   ) {
+    if (actor) await this.assertCourseTeacher(courseId, actor);
     const filter: Record<string, unknown> = { course_id: courseId };
     if (moduleId) filter.module_id = moduleId;
     if (userId) filter.user_id = userId;
@@ -727,10 +793,11 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       .find(filter)
       .sort({ created_at: -1 })
       .lean();
-    return rows.map((row) => ({
+    const items = rows.map((row) => ({
       ...row,
       teacher_rubric: availableTeacherRubric(row.skill, row.task_snapshot),
     }));
+    return actor && this.independent ? this.independent.protectLegacyRows(items, actor.user_id, row => `COURSE_SKILL:${row._id}`) : items;
   }
 
   @AiWorkflow('COURSE', 'UNKNOWN', 'TEACHER_REVIEW', a => ({ source_id: a[0] }))
@@ -741,12 +808,14 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     dto: TeacherReviewSubmissionDto,
     actorRole?: string,
   ) {
+    await this.independent?.assertLegacyReviewAllowed(`COURSE_SKILL:${submissionId}`);
     let submission = await this.skillSubmissionModel.findById(submissionId);
     if (!submission || submission.isDeleted) {
       throw new NotFoundException('Không tìm thấy bài nộp của học viên.');
     }
 
     if (actorRole) await this.assertCourseTeacher(submission.course_id, { user_id: teacherId, role: actorRole });
+    if (submission.score_source === 'TEACHER_CONSENSUS') throw new ConflictException('Bài đã chốt đồng thuận và khóa vĩnh viễn');
     const originalStatus = submission.status,
       revision = submission.review_revision || 0;
     // Every saved form must refer to its original revision, including legacy submissions.

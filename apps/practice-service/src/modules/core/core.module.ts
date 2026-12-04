@@ -1,3 +1,4 @@
+import { IndependentGradingModule } from '@libs/common/src/independent-grading/independent-grading.module';
 import { SubmittedRecordingsController } from './submitted-recordings.controller';
 import { PracticeMetricsService } from './services/practice-metrics.service';
 import { DashboardDiagnosisService } from './services/dashboard-diagnosis.service';
@@ -226,6 +227,7 @@ import { ListeningAdminService } from '@apps/practice-service/src/modules/core/s
 
 @Module({
   imports: [
+    IndependentGradingModule,
     MongooseModule.forFeature([
       { name: PracticeItem.name, schema: PracticeItemSchema },
       { name: PracticeSession.name, schema: PracticeSessionSchema },

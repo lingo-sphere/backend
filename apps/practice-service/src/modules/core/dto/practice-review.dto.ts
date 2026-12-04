@@ -12,18 +12,18 @@ import {
   Max,
   MaxLength,
   Min,
-  MinLength,
+  IsNotEmpty,
 } from 'class-validator';
 
 export class RequestPracticeReviewDto {
-  @IsString() @MinLength(10) @MaxLength(2000) reason: string;
+  @IsString() @IsNotEmpty() @MaxLength(2000) reason: string;
 }
 export class DecidePracticeReviewDto {
   @IsOptional() @IsObject() teacher_grading?: TeacherGradingInput;
   @IsInt() @Min(0) expected_revision: number;
   @IsIn(['KEEP', 'ADJUST']) decision: 'KEEP' | 'ADJUST';
   @IsOptional() @IsNumber() @Min(0) @Max(100) score?: number;
-  @IsString() @MinLength(10) @MaxLength(5000) feedback: string;
+  @IsString() @IsNotEmpty() @MaxLength(5000) feedback: string;
 }
 export class PracticeReviewQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page = 1;
