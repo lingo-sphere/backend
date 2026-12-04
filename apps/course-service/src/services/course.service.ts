@@ -33,6 +33,7 @@ import {
   OutboxService,
   IUser,
   UserRole,
+  isStaffRole,
 } from '@libs/common/src';
 
 @Injectable()
@@ -557,7 +558,7 @@ export class CourseService {
     }
 
     const role = (user.role || '').toUpperCase();
-    if (role === UserRole.ADMIN || role === UserRole.INSTRUCTOR) {
+    if (isStaffRole(role)) {
       return false;
     }
 

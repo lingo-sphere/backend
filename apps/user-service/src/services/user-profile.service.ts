@@ -411,11 +411,11 @@ export class UserProfileService {
       recentBehaviors,
     ] = await Promise.all([
       this.userProfileModel.countDocuments({
-        role: { $nin: ['ADMIN', 'INSTRUCTOR', 'TEACHER'] },
+        $or: [{ role: 'STUDENT' }, { role: { $exists: false } }, { role: '' }],
         isDeleted: { $ne: true },
       }),
       this.userProfileModel.countDocuments({
-        role: { $nin: ['ADMIN', 'INSTRUCTOR', 'TEACHER'] },
+        $or: [{ role: 'STUDENT' }, { role: { $exists: false } }, { role: '' }],
         is_premium: true,
         isDeleted: { $ne: true },
       }),

@@ -3,7 +3,7 @@
 import { Body, Controller, Delete, ForbiddenException, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { DatabaseSeederService } from '@apps/api-gateway/src/services/database-seeder.service';
-import { IUser, ResponseMessage, Roles, User, UserRole } from '@libs/common/src';
+import { AssignUserRoleDto, CreateRoleDto, IUser, ResponseMessage, Roles, UpdateRoleDto, User, UserRole } from '@libs/common/src';
 
 @Controller('roles')
 export class RoleGatewayController {
@@ -16,7 +16,7 @@ export class RoleGatewayController {
   @ResponseMessage('Tạo vai trò mới thành công')
   @Post()
   async createRole(
-    @Body() body: Record<string, unknown>,
+    @Body() body: CreateRoleDto,
     @Headers() headers: Record<string, string | string[] | undefined>,
   ) {
     return this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/roles', body, headers);
@@ -48,7 +48,7 @@ export class RoleGatewayController {
   @Put(':id')
   async updateRole(
     @Param('id') id: string,
-    @Body() body: Record<string, unknown>,
+    @Body() body: UpdateRoleDto,
     @Headers() headers: Record<string, string | string[] | undefined>,
   ) {
     return this.apiGatewayService.forwardRequest('auth', 'POST', `/auth/roles/${id}/update`, body, headers);
@@ -69,10 +69,10 @@ export class RoleGatewayController {
   @Post('assign/:userId')
   async assignUserRole(
     @Param('userId') userId: string,
-    @Body('role') role: string,
+    @Body() body: AssignUserRoleDto,
     @Headers() headers: Record<string, string | string[] | undefined>,
   ) {
-    return this.apiGatewayService.forwardRequest('auth', 'POST', `/auth/roles/assign/${userId}`, { role }, headers);
+    return this.apiGatewayService.forwardRequest('auth', 'POST', `/auth/roles/assign/${userId}`, body, headers);
   }
 
   @Roles(UserRole.ADMIN)
@@ -82,7 +82,6 @@ export class RoleGatewayController {
     return this.databaseSeederService.seedDefaultRolesAndPermissions();
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Lấy danh sách quyền của vai trò thành công')
   @Get(':roleIdOrName/permissions')
   async getRolePermissions(

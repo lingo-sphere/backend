@@ -1,11 +1,11 @@
-/**
- * @file permission.dto.ts
- * @description DTO định nghĩa quyền thao tác trên hệ thống
- */
+// DTO định nghĩa và xác thực dữ liệu quyền hạn thao tác trên hệ thống.
 
-import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class CreatePermissionDto {
+  @IsOptional()
+  @IsBoolean()
+  is_active?: boolean;
   @IsNotEmpty({ message: 'Tên quyền không được để trống' })
   @IsString()
   name: string;
@@ -28,6 +28,9 @@ export class CreatePermissionDto {
 }
 
 export class UpdatePermissionDto {
+  @IsOptional()
+  @IsBoolean()
+  is_active?: boolean;
   @IsOptional()
   @IsString()
   name?: string;
