@@ -1,4 +1,5 @@
 import { speakingGradingFailure, speakingRetryPlan } from '@libs/common/src/utils/speaking-grading-failure.util';
+import { speakingCapacity } from '@libs/config/src/speaking-capacity.config';
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION, currentSpeakingTask } from '@libs/common/src/utils/speaking-calibration.util';
 import { archiveSubmittedInput, hydrateSubmittedInput, RECORDING_RETENTION_MS } from '@libs/common/src/utils/submitted-recording.util';
@@ -36,8 +37,8 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
   private gradingWorkers = 0;
   private stopping = false;
   private readonly activeJobIds = new Set<string>();
-  private readonly maxGradingWorkers = 6;
-  onModuleInit() { this.archiveTimer = setInterval(() => void this.backfillRecordings(), 60000); this.archiveTimer.unref(); this.gradingTimer = setInterval(() => { void this.processQueuedSpeaking().catch(() => this.logger.warn('Speaking queue temporarily unavailable')); }, 2000); this.gradingTimer.unref(); }
+  private get maxGradingWorkers() { return speakingCapacity(key => this.configService?.get?.(key)).workers; }
+  onModuleInit() { const c = speakingCapacity(key => this.configService?.get?.(key)); this.logger.log(`SPEAKING_CAPACITY: workers=${c.workers}, turns_per_job=${c.turns}, azure=${c.azure}, gemini=${c.gemini}`); this.archiveTimer = setInterval(() => void this.backfillRecordings(), 60000); this.archiveTimer.unref(); this.gradingTimer = setInterval(() => { void this.processQueuedSpeaking().catch(() => this.logger.warn('Speaking queue temporarily unavailable')); }, 2000); this.gradingTimer.unref(); }
   onModuleDestroy() { this.stopping = true; if (this.archiveTimer) clearInterval(this.archiveTimer); if (this.gradingTimer) clearInterval(this.gradingTimer); }
 
   async processQueuedSpeaking() {

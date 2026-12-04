@@ -5,6 +5,8 @@ import { InjectConnection } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
 import { createHash, randomUUID } from 'crypto';
 import { budgetDelay } from '@libs/common/src/utils/request-budget.util';
+import { currentAiWorkload } from '@libs/common/src/utils/ai-workload.util';
+import { aiGradingCapacity, aiLightCapacity } from '@libs/config/src/ai-capacity.config';
 
 @Injectable()
 export class AiProviderLimiterService {
@@ -51,6 +53,9 @@ export class AiProviderLimiterService {
     const start = Date.now(),
       owner = randomUUID(),
       id = this.id(provider, model);
+    const workload = currentAiWorkload();
+    const groupLimit = workload === 'GRADING' ? aiGradingCapacity(key => this.config.get(key)) : aiLightCapacity(key => this.config.get(key));
+    const lightLimit = aiLightCapacity(key => this.config.get(key));
     const limit = await this.limits(provider, model);
     const tokens = Math.max(1, Math.ceil(inputTokens));
     if (limit.tpm && tokens > limit.tpm)
@@ -76,7 +81,7 @@ export class AiProviderLimiterService {
       $filter: {
         input: { $ifNull: ['$waiting', []] },
         as: 'p',
-        cond: { $gt: ['$$p.until', Date.now()] },
+        cond: { $and: [{ $gt: ['$$p.until', Date.now()] }, { $eq: [{ $ifNull: ['$$p.workload', 'LIGHT'] }, workload] }] },
       },
     };
     const ticket = await states.updateOne(
@@ -85,7 +90,7 @@ export class AiProviderLimiterService {
         {
           $set: {
             waiting: {
-              $concatArrays: [waiting, [{ owner, until: Date.now() + 65000 }]],
+              $concatArrays: [{ $filter: { input: { $ifNull: ['$waiting', []] }, as: 'p', cond: { $gt: ['$$p.until', Date.now()] } } }, [{ owner, workload, until: Date.now() + 65000 }]],
             },
           },
         },
@@ -112,8 +117,16 @@ export class AiProviderLimiterService {
         };
         const checks: unknown[] = [
           { $lt: [{ $size: active }, limit.concurrent] },
+          { $lt: [{ $size: { $filter: { input: active, as: 'p', cond: { $eq: [{ $ifNull: ['$$p.workload', 'LIGHT'] }, workload] } } } }, groupLimit] },
           { $lte: ['$cooldown_until', now] },
         ];
+        // While light work is queued, reserve the next available slot for it.
+        // Keep physical concurrency, RPM/TPM and cooldown shared across both groups.
+        if (workload === 'GRADING') checks.push({ $or: [
+          { $eq: [{ $size: { $filter: { input: { $ifNull: ['$waiting', []] }, as: 'p', cond: { $and: [{ $gt: ['$$p.until', now] }, { $eq: [{ $ifNull: ['$$p.workload', 'LIGHT'] }, 'LIGHT'] }] } } } }, 0] },
+          { $gte: [{ $size: { $filter: { input: active, as: 'p', cond: { $eq: [{ $ifNull: ['$$p.workload', 'LIGHT'] }, 'LIGHT'] } } } }, lightLimit] },
+          { $lt: [{ $size: active }, limit.concurrent - 1] },
+        ] });
         if (limit.rpm) checks.push({ $lt: [{ $size: recent }, limit.rpm] });
         if (limit.tpm)
           checks.push({
@@ -137,7 +150,7 @@ export class AiProviderLimiterService {
             {
               $set: {
                 active: {
-                  $concatArrays: [active, [{ owner, until: now + 60000 }]],
+                  $concatArrays: [active, [{ owner, workload, until: now + 60000 }]],
                 },
                 recent: { $concatArrays: [recent, [{ at: now, tokens }]] },
               },
