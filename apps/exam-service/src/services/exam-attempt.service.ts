@@ -1,6 +1,6 @@
+// Service quản lý phiên thi TOEIC của học viên, tính điểm quy đổi và chi tiết kết quả từng câu hỏi.
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
-// Service quản lý phiên thi TOEIC của học viên, tính điểm quy đổi và chi tiết kết quả từng câu hỏi
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { ExamAnswer, ExamAnswerModel } from '@apps/exam-service/src/schemas/exam-answer.schema';
@@ -38,6 +38,8 @@ interface EmbeddedQuestionItem {
 
 @Injectable()
 export class ExamAttemptService {
+  private readonly logger = new Logger(ExamAttemptService.name);
+
   constructor(
     @InjectModel(ExamAttempt.name) private readonly attemptModel: ExamAttemptModel,
     @InjectModel(ExamAnswer.name) private readonly answerModel: ExamAnswerModel,
@@ -236,7 +238,9 @@ export class ExamAttemptService {
           },
           true,
         );
-      } catch {
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        this.logger.warn(`[AutoSubmitExpired] Không thể tự chấm attempt ${String(attempt._id)}: ${msg}`);
         await this.attemptModel.updateOne(
           { _id: attempt._id },
           { status: AttemptStatus.EXPIRED, submitted_at: new Date() },
@@ -355,11 +359,23 @@ export class ExamAttemptService {
       embeddedQuestions.forEach((q, idx) => {
         const qId = String(q.id ?? q._id ?? `q-${idx + 1}`);
         const qNum = Number(q.question_number ?? idx + 1);
+        const rawPartStr = String(q.part_number ?? '').toLowerCase();
         const skillType = String(q.skill_type || '').toUpperCase();
-        const isListening = skillType === 'LISTENING' || (!skillType && (q.media_url || q.audio_url));
-        const isSpeakingOrWriting = skillType === 'SPEAKING' || skillType === 'WRITING';
-        const partNum = typeof q.part_number === 'number' ? q.part_number : (isListening ? 1 : 5);
-        const section = isSpeakingOrWriting ? skillType : (isListening ? 'LISTENING' : 'READING');
+        const isSpeaking = skillType === 'SPEAKING' || rawPartStr.includes('speak');
+        const isWriting = !isSpeaking && (skillType === 'WRITING' || rawPartStr.includes('writ'));
+        const isListening = !isSpeaking && !isWriting && (skillType === 'LISTENING' || (!skillType && Boolean(q.media_url || q.audio_url)));
+        const numericPart =
+          typeof q.part_number === 'number'
+            ? q.part_number
+            : /^\d+$/.test(rawPartStr)
+              ? Number(rawPartStr)
+              : undefined;
+        const partNum = isSpeaking
+          ? 8
+          : isWriting
+            ? 9
+            : numericPart ?? (isListening ? 1 : 5);
+        const section = isSpeaking ? 'SPEAKING' : isWriting ? 'WRITING' : (isListening ? 'LISTENING' : 'READING');
 
         if (!partStats[partNum]) {
           partStats[partNum] = {
@@ -470,6 +486,7 @@ export class ExamAttemptService {
     );
 
     if (savedAnswers.length > 0) {
+      await this.answerModel.deleteMany({ attempt_id: attemptId });
       await this.answerModel.insertMany(savedAnswers);
     }
 
@@ -551,7 +568,13 @@ export class ExamAttemptService {
 
     try {
       const examStats = await this.attemptModel.aggregate([
-        { $match: { exam_id: attempt.exam_id, status: AttemptStatus.SUBMITTED, isDeleted: { $ne: true } } },
+        {
+          $match: {
+            exam_id: attempt.exam_id,
+            status: { $in: [AttemptStatus.SUBMITTED, AttemptStatus.EXPIRED] },
+            isDeleted: { $ne: true },
+          },
+        },
         {
           $group: {
             _id: '$exam_id',
@@ -743,7 +766,7 @@ export class ExamAttemptService {
     const skip = (page - 1) * limit;
 
     const filter: Record<string, unknown> = {
-      status: AttemptStatus.SUBMITTED,
+      status: { $in: [AttemptStatus.SUBMITTED, AttemptStatus.EXPIRED] },
       isDeleted: { $ne: true },
       $or: [
         { attempt_type: AttemptType.PLACEMENT },
@@ -801,7 +824,7 @@ export class ExamAttemptService {
       this.attemptModel.aggregate([
         {
           $match: {
-            status: AttemptStatus.SUBMITTED,
+            status: { $in: [AttemptStatus.SUBMITTED, AttemptStatus.EXPIRED] },
             isDeleted: { $ne: true },
             $or: [
               { attempt_type: AttemptType.PLACEMENT },
@@ -916,7 +939,7 @@ export class ExamAttemptService {
     const skip = (page - 1) * limit;
 
     const filter: Record<string, unknown> = {
-      status: AttemptStatus.SUBMITTED,
+      status: { $in: [AttemptStatus.SUBMITTED, AttemptStatus.EXPIRED] },
       isDeleted: { $ne: true },
       attempt_type: { $ne: AttemptType.PLACEMENT },
       exam_type: { $ne: 'DIAGNOSTIC_TEST' },
@@ -1571,9 +1594,7 @@ export class ExamAttemptService {
           { $set: { 'mistake_sync.status': 'COMPLETE', 'mistake_sync.completed_at': new Date() } },
         );
       }
-    } catch {
-      // Cron exam-mistake-sync-cron sẽ tự động thử lại từ mistake_sync trên ExamAttempt
-    }
+    } catch {}
   }
 
   async syncPendingExamMistakes() {
@@ -1584,7 +1605,7 @@ export class ExamAttemptService {
       .limit(20)
       .lean();
     for (const row of pending) {
-      const payload = (row as any).mistake_sync;
+      const payload = row.mistake_sync;
       if (!payload?.event_id) continue;
       try {
         const result = await this.discoveryClientService.callService<{ accepted: boolean; event_id: string }>(
@@ -1598,9 +1619,7 @@ export class ExamAttemptService {
             { $set: { 'mistake_sync.status': 'COMPLETE', 'mistake_sync.completed_at': new Date() } },
           );
         }
-      } catch {
-        // Bỏ qua để lượt cron tiếp theo thử lại
-      }
+      } catch {}
     }
   }
 }
