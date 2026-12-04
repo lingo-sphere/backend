@@ -567,26 +567,13 @@ export class ExamAttemptService {
     await attempt.save();
 
     try {
-      const examStats = await this.attemptModel.aggregate([
-        {
-          $match: {
-            exam_id: attempt.exam_id,
-            status: { $in: [AttemptStatus.SUBMITTED, AttemptStatus.EXPIRED] },
-            isDeleted: { $ne: true },
-          },
-        },
-        {
-          $group: {
-            _id: '$exam_id',
-            total_attempts: { $sum: 1 },
-            avg_score: { $avg: '$total_scaled_score' },
-          },
-        },
-      ]);
-      if (examStats.length > 0) {
+      const statsMap = await this.examService.aggregateExamAttemptStats([attempt.exam_id, String(attempt.exam_id)]);
+      const liveStats = statsMap.get(String(attempt.exam_id));
+      if (liveStats) {
         await this.examModel.findByIdAndUpdate(attempt.exam_id, {
-          total_attempts: examStats[0].total_attempts || 1,
-          avg_score: Math.round(examStats[0].avg_score || 0),
+          total_attempts: liveStats.total_attempts,
+          total_participants: liveStats.total_participants,
+          avg_score: liveStats.avg_score,
         });
       }
     } catch {}
