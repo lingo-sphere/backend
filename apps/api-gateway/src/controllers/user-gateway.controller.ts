@@ -160,18 +160,6 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'POST', `/users/subscriptions/${user.user_id}/orders`, body, headers);
   }
 
-  @ResponseMessage('Lấy danh sách thẻ ưu đãi của tôi thành công')
-  @Get('vouchers/my')
-  async getMyVouchers(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('user', 'GET', `/users/vouchers/${user.user_id}`, undefined, headers);
-  }
-
-  @ResponseMessage('Kiểm tra và áp dụng thẻ ưu đãi thành công')
-  @Post('vouchers/validate')
-  async validateVoucher(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('user', 'POST', `/users/vouchers/${user.user_id}/validate`, body, headers);
-  }
-
   @Public()
   @ResponseMessage('Kiểm tra trạng thái đơn hàng thanh toán thành công')
   @Get('subscriptions/orders/:orderCode/status')

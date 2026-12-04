@@ -1,4 +1,5 @@
 import type { EnvVar } from './env.validator';
+import { aiGradingCapacity } from './ai-capacity.config';
 
 export interface AiAdmissionConfig {
   projectScope: string;
@@ -32,4 +33,8 @@ export function aiAdmissionConfig(provider: 'gemini' | 'groq', read: (name: stri
     result[field.key] = value ? Number(value) : field.fallback;
   }
   return result;
+}
+
+export function aiGradingProviderCapacity(provider: 'gemini' | 'groq', read: (name: string) => unknown = name => process.env[name]) {
+  return Math.min(aiGradingCapacity(read), aiAdmissionConfig(provider, read).maxConcurrent);
 }

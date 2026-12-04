@@ -1,6 +1,7 @@
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { createConnection, Connection } from 'mongoose';
 import { AiProviderLimiterService } from './ai-provider-limiter.service';
+import { runWithAiWorkload } from '@libs/common/src/utils/ai-workload.util';
 import { budgetSignal } from '@libs/common/src/utils/request-budget.util';
 
 describe('shared provider admission', () => {
@@ -144,4 +145,43 @@ describe('shared provider admission', () => {
       waiter.abort();
     }
   });
+  it('keeps light concurrency independent when the grading limit is lowered', async () => {
+    const limiter = make({ AI_GEMINI_MAX_CONCURRENT: 4, AI_GRADING_MAX_CONCURRENT: 1, AI_LIGHT_MAX_CONCURRENT: 3, AI_GEMINI_REQUESTS_PER_MINUTE: 100, AI_GEMINI_INPUT_TOKENS_PER_MINUTE: 0 });
+    const budget = budgetSignal(3000), cancel = new AbortController();
+    const permits: any[] = [];
+    const first = await runWithAiWorkload('GRADING', () => limiter.acquire('gemini', 'separate', 1, budget.signal)); permits.push(first);
+    const blocked = runWithAiWorkload('GRADING', () => limiter.acquire('gemini', 'separate', 1, cancel.signal)).catch(e => e);
+    try {
+      for (let i = 0; i < 3; i++) permits.push(await limiter.acquire('gemini', 'separate', 1, budget.signal));
+      const row = await db.db.collection('ai_provider_admission').findOne({});
+      expect(row.active.filter((p: any) => p.workload === 'LIGHT')).toHaveLength(3);
+      expect(row.active.filter((p: any) => p.workload === 'GRADING')).toHaveLength(1);
+    } finally { cancel.abort(); await blocked; await Promise.all(permits.map(p => p.release())); budget.dispose(); }
+  });
+  it('keeps RPM shared instead of doubling provider quota across groups', async () => {
+    const limiter = make({ AI_GEMINI_MAX_CONCURRENT: 4, AI_GEMINI_REQUESTS_PER_MINUTE: 1 });
+    const budget = budgetSignal(1000), waiting = budgetSignal(150);
+    try {
+      const heavy = await runWithAiWorkload('GRADING', () => limiter.acquire('gemini', 'shared-rate', 1, budget.signal));
+      await heavy.release();
+      await expect(limiter.acquire('gemini', 'shared-rate', 1, waiting.signal)).rejects.toThrow('REQUEST_BUDGET_EXHAUSTED');
+    } finally { budget.dispose(); waiting.dispose(); }
+  });
+  it('admits a light ticket even when the grading queue is full and gives it the next slot', async () => {
+    const limiter = make({ AI_GEMINI_MAX_CONCURRENT: 1, AI_GEMINI_MAX_WAITING: 1, AI_GEMINI_REQUESTS_PER_MINUTE: 100, AI_GEMINI_INPUT_TOKENS_PER_MINUTE: 0 });
+    const budget = budgetSignal(4000), cancel = new AbortController();
+    const heavy = await runWithAiWorkload('GRADING', () => limiter.acquire('gemini', 'priority', 1, budget.signal));
+    let heavyFinished = false;
+    const nextHeavy = runWithAiWorkload('GRADING', () => limiter.acquire('gemini', 'priority', 1, cancel.signal)).then(p => { heavyFinished = true; return p; }).catch(e => e);
+    await new Promise(r => setTimeout(r, 50));
+    const light = limiter.acquire('gemini', 'priority', 1, budget.signal);
+    try {
+      await new Promise(r => setTimeout(r, 50)); await heavy.release();
+      const permit = await light;
+      expect(heavyFinished).toBe(false);
+      await permit.release();
+      const heavyPermit = await nextHeavy; expect(heavyPermit.release).toBeInstanceOf(Function); await heavyPermit.release();
+    } finally { cancel.abort(); await nextHeavy; await heavy.release(); budget.dispose(); }
+  });
+
 });
