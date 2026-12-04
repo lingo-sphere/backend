@@ -4,6 +4,7 @@ import { SPEAKING_CALIBRATION, SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRAD
 import { speakingRequirements } from '@libs/common/src/utils/speaking-score-policy.util';
 import { compactSpeakingInput } from '@libs/common/src/utils/submitted-recording.util';
 import { currentRequestBudget } from '@libs/common/src/utils/request-budget.util';
+import { runWithAiWorkload } from '@libs/common/src/utils/ai-workload.util';
 import { WritingTaskAssessmentError, WRITING_TASK_REVIEW_MESSAGE } from '@libs/common/src/utils/writing-score-policy.util';
 import { COURSE_GRADING_POLICY, strictCourseGrading } from '@libs/common/src/utils/course-grading-evidence.util';
 import { reviewWritingTask } from './writing-task-review';
@@ -114,6 +115,11 @@ export class AiEvaluationService {
   }
 
   async evaluateSubmission(dto: EvaluateSubmissionDto, userId: string) {
+    const workload = ['SPEAKING', 'WRITING'].includes(dto.evaluation_type) ? 'GRADING' : 'LIGHT';
+    return runWithAiWorkload(workload, () => this.evaluateSubmissionInWorkload(dto, userId));
+  }
+
+  private async evaluateSubmissionInWorkload(dto: EvaluateSubmissionDto, userId: string) {
     if (dto.evaluation_type === 'WRITING') assertWritingInput(dto.input_data?.student_submission);
     if (dto.evaluation_type === 'WRITING' && ['PRACTICE', 'COURSE', 'EXAM'].includes(dto.source_service)) return this.evaluateWriting(dto, userId);
     if (dto.evaluation_type === 'SPEAKING' && ['PRACTICE', 'COURSE', 'EXAM'].includes(dto.source_service)) return this.evaluateSpeaking(dto, userId);

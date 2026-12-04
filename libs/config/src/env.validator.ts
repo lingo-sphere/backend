@@ -1,5 +1,7 @@
 // Cấu hình kiểm tra tính hợp lệ của các biến môi trường cho các microservices.
 import { AI_ADMISSION_ENV_VARS } from './ai-admission.config';
+import { AI_CAPACITY_ENV_VARS } from './ai-capacity.config';
+import { SPEAKING_CAPACITY_ENV_VARS } from './speaking-capacity.config';
 
 export interface EnvVar {
   name: string;
@@ -114,6 +116,8 @@ export const COURSE_SERVICE_ENV: ServiceEnvConfig = {
 export const PRACTICE_SERVICE_ENV: ServiceEnvConfig = {
   serviceName: 'practice-service',
   variables: [
+    ...AI_CAPACITY_ENV_VARS,
+    ...SPEAKING_CAPACITY_ENV_VARS,
     { name: 'JWT_ACCESS_SECRET', required: true, description: 'JWT access token verification secret' },
     { name: 'PRACTICE_SERVICE_PORT', required: true, description: 'Service port' },
     { name: 'PRACTICE_SERVICE_HOST', required: true, description: 'Service host' },
@@ -203,6 +207,8 @@ export const NOTIFICATION_SERVICE_ENV: ServiceEnvConfig = {
 export const AI_SERVICE_ENV: ServiceEnvConfig = {
   serviceName: 'ai-service',
   variables: [
+    ...AI_CAPACITY_ENV_VARS,
+    ...SPEAKING_CAPACITY_ENV_VARS,
     ...AI_ADMISSION_ENV_VARS,
     { name: 'AI_SERVICE_PORT', required: true, description: 'Service port' },
     { name: 'AI_SERVICE_HOST', required: true, description: 'Service host' },

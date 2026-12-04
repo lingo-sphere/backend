@@ -180,4 +180,14 @@ describe('Speaking resilience without paid provider calls', () => {
   ])('classifies %s without converting it into a score', (code, category, retryable) => {
     expect(speakingGradingFailure(code as string)).toMatchObject({ category, retryable });
   });
+  it.each([[4, 1], [1, 2]])('allocates dialogue turns according to configured workers=%s (peak audio calls=%s)', async (workers, expected) => {
+    const f = fixture(); let active = 0, maximum = 0;
+    f.azure.assess.mockImplementation(async () => {
+      maximum = Math.max(maximum, ++active); await new Promise(resolve => setTimeout(resolve, 5)); active--; return acoustic();
+    });
+    const config = { get: (key: string) => ({ AI_GRADING_MAX_CONCURRENT: '4', SPEAKING_GRADING_MAX_WORKERS: String(workers) })[key] };
+    const grader = new AzureSpeakingGraderService(f.azure as any, f.engine as any, f.cache as any, config as any);
+    expect((await grader.grade(dialogue(), context)).success).toBe(true); expect(maximum).toBe(expected);
+  });
+
 });

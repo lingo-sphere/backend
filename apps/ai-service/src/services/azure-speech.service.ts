@@ -1,4 +1,5 @@
 import { AiStage, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
+import { azureSpeechCapacity } from '@libs/config/src/ai-capacity.config';
 import { budgetSignal, budgetDelay } from '@libs/common/src/utils/request-budget.util';
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -167,7 +168,7 @@ export class AzureSpeechService {
     const row = await this.begin({ ...context, ...(cached?.version === AZURE_SPEAKING_VERSION ? { audio_duration_seconds: cached.duration_seconds } : {}), estimated_rate_usd_per_hour: rate });
     if (cached?.version === AZURE_SPEAKING_VERSION) { await this.audit.cacheHit(row._id); return cached; }
     const slots = this.logs.db.collection<any>('azure_speech_call_leases');
-    const concurrency = Math.min(10, Math.max(1, Math.floor(Number(this.config.get('AZURE_SPEECH_MAX_CONCURRENT')) || 4)));
+    const concurrency = azureSpeechCapacity(key => this.config.get(key));
     const waiting = budgetSignal(150000);
     let slot: string | undefined;
     try {
