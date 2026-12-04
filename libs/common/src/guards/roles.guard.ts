@@ -152,7 +152,7 @@ export class RolesGuard implements CanActivate {
     }
 
     if (this.redisService && this.discoveryClientService) {
-      const roleKey = userRole;
+      const roleKey = user.role_id || userRole;
       if (roleKey) {
         const isInstructorViewingOtherProfile =
           userRole === 'INSTRUCTOR' &&
@@ -200,7 +200,7 @@ export class RolesGuard implements CanActivate {
       }
     }
 
-    return true;
+    throw new ForbiddenException('Permission verification unavailable');
   }
 
   private async loadRolePermissions(roleKey: string): Promise<RolePermissionItem[]> {
@@ -229,7 +229,7 @@ export class RolesGuard implements CanActivate {
         { timeout: 3000 },
       );
       const permissions = Array.isArray(res) ? res : [];
-      await this.redisService?.set(cacheKey, JSON.stringify(permissions), 3600);
+      await this.redisService?.set(cacheKey, JSON.stringify(permissions), 30);
       return permissions;
     } catch (err) {
       this.logger.error(`Error loading permissions for role [${roleKey}]: ${err instanceof Error ? err.message : 'Unknown error'}`);
@@ -246,8 +246,8 @@ export class RolesGuard implements CanActivate {
   ): boolean {
     const directMatch = permissions.some((p) => {
       const methodMatches = p.method?.toUpperCase() === targetMethod;
-      const routePathMatches = targetRoutePath ? this.matchRoutePattern(p.api_path, targetRoutePath) : false;
-      const pathMatches = targetPath ? this.matchRoutePattern(p.api_path, targetPath) : false;
+      const routePathMatches = targetRoutePath ? this.matchRoutePattern(p.api_path, targetRoutePath, true) : false;
+      const pathMatches = !targetRoutePath && targetPath ? this.matchRoutePattern(p.api_path, targetPath) : false;
       return methodMatches && (routePathMatches || pathMatches);
     });
 
@@ -264,7 +264,7 @@ export class RolesGuard implements CanActivate {
     return false;
   }
 
-  private matchRoutePattern(pattern: string, path: string): boolean {
+  private matchRoutePattern(pattern: string, path: string, isRouteTemplate = false): boolean {
     if (!pattern || !path) return false;
     if (pattern === path) return true;
 
@@ -272,7 +272,15 @@ export class RolesGuard implements CanActivate {
     const cleanPath = path.replace(/\/+$/, '');
     if (cleanPattern === cleanPath) return true;
 
-    const regexPattern = cleanPattern.replace(/:[a-zA-Z0-9_]+/g, '[^/]+');
+    if (isRouteTemplate) {
+      const segments = cleanPattern.split('/');
+      const targetSegments = cleanPath.split('/');
+      return segments.length === targetSegments.length && segments.every((segment, index) =>
+        segment === targetSegments[index] || (segment.startsWith(':') && targetSegments[index].startsWith(':')),
+      );
+    }
+
+    const regexPattern = cleanPattern.split('/').map(segment => segment.startsWith(':') ? '[^/]+' : segment.replace(/[^a-zA-Z0-9_-]/g, match => String.fromCharCode(92) + match)).join('/')
     const regex = new RegExp(`^${regexPattern}$`);
     return regex.test(cleanPath);
   }

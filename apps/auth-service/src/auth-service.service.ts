@@ -401,6 +401,21 @@ export class AuthServiceService {
     return this.passwordService.resetPassword(dto, ipAddress, userAgent);
   }
 
+  async getIdentity(userId: string) {
+    const account = await this.authAccountModel.findOne({ user_id: userId })
+      .select('_id user_id email role role_id status').exec();
+    if (!account || account.status !== AccountStatus.ACTIVE) {
+      throw new UnauthorizedException('Tài khoản không còn hoạt động');
+    }
+    return {
+      _id: String(account._id),
+      user_id: account.user_id,
+      email: account.email,
+      role: account.role,
+      role_id: account.role_id,
+    };
+  }
+
   async getMe(userId: string) {
     const account = await this.authAccountModel.findOne({ user_id: userId }).select('-password_hash');
     if (!account) {

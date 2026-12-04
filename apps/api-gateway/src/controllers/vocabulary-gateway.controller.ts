@@ -173,6 +173,13 @@ export class VocabularyGatewayController {
   }
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Xóa từ vựng thành công')
+  @Delete('lexical-items/:id')
+  async deleteLexicalItem(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'DELETE', `/vocabulary/lexical-items/${id}`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/ipa-symbols')
   listAdminIpa(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('vocabulary', 'GET', `/vocabulary/admin/ipa-symbols?${new URLSearchParams(query)}`, undefined, headers);
