@@ -4,7 +4,7 @@ import { Model } from 'mongoose';
 import { randomUUID } from 'crypto';
 import { independentSourceHash } from './independent-grading.util';
 import { gradeFixedRubric } from './fixed-rubric.util';
-import { aiFirstRaterDiscrepancy, deriveConsensus, triageRank } from './consensus.util';
+import { singleTeacherDecision } from './single-teacher-decision.util';
 
 const LEASE_MS = 20 * 60_000;
 @Injectable()
@@ -24,15 +24,59 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
     let row: any;
     try {
       row = await this.cases.findOneAndUpdate({ source_key: key }, { $setOnInsert: { source_key: key, source_hash: hash,
-        revision: 0, grading_status: 'OPEN', votes: [], leases: [], excluded_reviewers: [], rubric: evidence.fixed_rubric || evidence.rubric,
+        workflow_version: 'single-teacher-v1', revision: 0, grading_status: 'OPEN', votes: [], leases: [], excluded_reviewers: [], rubric: evidence.fixed_rubric || evidence.rubric,
         context, ai_baseline: { score: context.ai_score ?? null, outcome: context.ai_outcome ?? null }, delivery_status: 'NONE' } }, { upsert: true, new: true }).lean();
     } catch (e) { if (e?.code !== 11000) throw e; row = await this.cases.findOne({ source_key: key }).lean(); }
     if (!row || (row.source_hash !== hash && row.grading_status !== 'FINALIZED')) throw new ConflictException('Đề/bài làm/rubric đã thay đổi; không trộn phiếu từ hai phiên bản. Cần kiểm tra dữ liệu gốc.');
-    return row;
+    return this.normalizePending(row);
+  }
+  // Preserve historical decisions; unfinished multi-rater cases require one new explicit decision.
+  private async normalizePending(row: any): Promise<any> {
+    if (!row || row.workflow_version === 'single-teacher-v1' || row.grading_status === 'FINALIZED') return row;
+    const updated = await this.cases.findOneAndUpdate({ _id: row._id, revision: row.revision, grading_status: { $ne: 'FINALIZED' }, workflow_version: { $ne: 'single-teacher-v1' } }, {
+      $set: { workflow_version: 'single-teacher-v1', grading_status: 'OPEN', votes: [], leases: [], consensus: null, delivery_status: 'NONE' },
+      $unset: { ai_gv1_discrepancy: 1 },
+      $push: { legacy_history: { votes: row.votes || [], grading_status: row.grading_status, archived_at: new Date() } },
+      $inc: { revision: 1 },
+    }, { new: true }).lean();
+    return updated || this.cases.findById(row._id).lean();
+  }
+  private historicalSubmission(job: any, reviewer: string) {
+    return job?.workflow_version === 'single-teacher-v1' && (job.legacy_history || []).some(h => h.votes?.some(v => v.reviewer_id === reviewer));
   }
   private own(job: any, reviewer: string) { return job.votes.find((v: any) => v.reviewer_id === reviewer); }
   private active(job: any) { return (job.leases || []).filter((l: any) => new Date(l.until).getTime() > Date.now() && !this.own(job, l.reviewer_id)); }
 
+  private observer(job: any, reviewer: string, record?: any) {
+    return Boolean(record?.read_only || (record?.ai_viewed && (!job || !this.own(job, reviewer))) ||
+      (job?.excluded_reviewers?.includes(reviewer) && !this.own(job, reviewer)) || job?.view_only_reviewers?.includes(reviewer) ||
+      (job && this.active(job).some(l => l.reviewer_id !== reviewer)));
+  }
+  private claimInfo(job: any, reviewer: string) {
+    return this.active(job).map(l => ({ reviewer_id: l.reviewer_id, reviewer_name: l.reviewer_name || 'Giáo viên',
+      lease_until: l.until, is_mine: l.reviewer_id === reviewer, source_key: job.source_key, skill: job.context?.skill }));
+  }
+  private async markObserver(job: any, reviewer: string) {
+    // Persist viewing intent in the same document used by the atomic grading lock.
+    // A viewer must never acquire the expired owner's slot through a refresh.
+    await this.cases.updateOne({ _id: job._id, view_only_reviewers: { $ne: reviewer } }, { $addToSet: { view_only_reviewers: reviewer },
+      $pull: { leases: { reviewer_id: reviewer } }, $inc: { revision: 1 } });
+    await this.recordOpen(job.source_key, reviewer, job.source_hash);
+    await this.records.updateOne({ source_key: job.source_key, reviewer_id: reviewer }, { $set: { read_only: true } });
+  }
+  private async markObserverKey(key: string, reviewer: string) {
+    const job: any = await this.cases.findOne({ source_key: key }).lean();
+    if (job) return this.markObserver(job, reviewer);
+    await this.recordOpen(key, reviewer, 'READ_ONLY_VIEW');
+    await this.records.updateOne({ source_key: key, reviewer_id: reviewer }, { $set: { read_only: true } });
+  }
+  async assertCanGrade(key: string, reviewer: string) {
+    const job: any = await this.cases.findOne({ source_key: key }).lean();
+    const record: any = await this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean();
+    if (!job || job.grading_status === 'FINALIZED' || this.observer(job, reviewer, record) || record?.ai_viewed ||
+      job.excluded_reviewers?.includes(reviewer) || !this.active(job).some(l => l.reviewer_id === reviewer))
+      throw new ConflictException('Bạn chỉ được xem bài này; cần suất chấm hợp lệ để đánh giá.');
+  }
   private async recordOpen(key: string, reviewer: string, hash: string) {
     try {
       return await this.records.findOneAndUpdate({ source_key: key, reviewer_id: reviewer }, { $setOnInsert: {
@@ -41,32 +85,50 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
     } catch (e) { if (e?.code !== 11000) throw e; return this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean(); }
   }
 
-  async open(key: string, reviewer: string, evidence: any, context: any = {}) {
+  async open(key: string, reviewer: string, evidence: any, context: any = {}, reviewerName?: string, viewOnly = false) {
+    if (evidence.skill === 'OBJECTIVE' && evidence.submissions?.length) {
+      const related: any[] = await this.cases.find({ source_key: { $in: [key, ...evidence.submissions.map(s => `COURSE_SKILL:${s.id}`)] } }).lean();
+      const parentRecord: any = await this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean();
+      const ownsAny = related.some(j => this.active(j).some(l => l.reviewer_id === reviewer));
+      viewOnly = viewOnly || Boolean(parentRecord?.read_only) || (!ownsAny && related.some(j => this.observer(j, reviewer)));
+      if (viewOnly) await Promise.all(evidence.submissions.map(s => this.markObserverKey(`COURSE_SKILL:${s.id}`, reviewer)));
+    }
     if (evidence.task_available === false || evidence.fixed_rubric?.task_policy?.coverage_available === false) {
       const old: any = await this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean();
+      const existing: any = await this.cases.findOne({ source_key: key }).lean();
+      const readOnly = viewOnly || this.observer(existing, reviewer, old);
+      if (readOnly) await this.markObserverKey(key, reviewer);
       return { ...evidence, own_assessment: old?.assessment || null, submitted_at: old?.submitted_at || null, source_hash: independentSourceHash(evidence),
-        grading_status: 'OPEN', review_count: 0, can_submit: false, can_view_comparison: Boolean(old?.ai_viewed || old?.submitted_at), ai_viewed: Boolean(old?.ai_viewed),
+        grading_status: existing?.grading_status || 'OPEN', review_count: 0, can_submit: false, read_only: readOnly,
+        grading_claims: existing ? this.claimInfo(existing, reviewer) : [],
+        can_view_comparison: Boolean(readOnly || old?.ai_viewed || old?.submitted_at || existing?.grading_status === 'FINALIZED'), ai_viewed: Boolean(old?.ai_viewed),
         blocked_reason: 'Form chuẩn đã có sẵn nhưng thiếu đề/văn bản/mục tiêu lượt gốc. Cần khôi phục dữ liệu trước khi nhận suất chấm.' };
     }
     if (evidence.skill === 'OBJECTIVE' && !evidence.questions.length && evidence.submissions?.length) {
+      if (viewOnly) await this.markObserverKey(key, reviewer);
       const children: any[] = await this.cases.find({ source_key: { $in: evidence.submissions.map(s => `COURSE_SKILL:${s.id}`) } }).lean();
       const allFinal = children.length === evidence.submissions.length && children.every(c => c.grading_status === 'FINALIZED');
       const canView = (await Promise.all(evidence.submissions.map(s => this.canReadLegacy(`COURSE_SKILL:${s.id}`, reviewer)))).every(Boolean);
       return { ...evidence, container_only: true, own_assessment: null, submitted_at: null, ai_viewed: false,
-        source_hash: independentSourceHash(evidence), can_submit: false, can_view_comparison: canView, review_count: 0,
-        grading_status: allFinal ? 'FINALIZED' : children.some(c => c.grading_status === 'ADJUDICATION_REQUIRED') ? 'ADJUDICATION_REQUIRED' : 'OPEN',
+        source_hash: independentSourceHash(evidence), can_submit: false, can_view_comparison: canView, review_count: 0, read_only: viewOnly,
+        grading_claims: children.flatMap(c => this.claimInfo(c, reviewer)),
+        grading_status: allFinal ? 'FINALIZED' : children.some(c => c.grading_status === 'IN_PROGRESS') ? 'IN_PROGRESS' : 'OPEN',
         blocked_reason: 'Phiên này không có trắc nghiệm. Chấm từng phần Speaking/Writing bên dưới; không tạo phiếu tổng trùng lặp.' };
     }
     let job = await this.ensure(key, evidence, context);
+    if (viewOnly) { await this.markObserver(job, reviewer); job = await this.cases.findById(job._id).lean(); }
     let record: any = await this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean();
-    if (!this.own(job, reviewer) && !record?.submitted_at && !record?.ai_viewed && !job.excluded_reviewers?.includes(reviewer) && job.grading_status !== 'FINALIZED') {
+    if (!this.own(job, reviewer) && (!record?.submitted_at || this.historicalSubmission(job, reviewer)) && !record?.ai_viewed && !record?.read_only && !job.view_only_reviewers?.includes(reviewer) && !job.excluded_reviewers?.includes(reviewer) && job.grading_status !== 'FINALIZED') {
       for (let attempt = 0; attempt < 12; attempt++) {
-        const leases = this.active(job), capacity = job.grading_status === 'ADJUDICATION_REQUIRED' ? 3 : 2;
-        if (!leases.some((l: any) => l.reviewer_id === reviewer) && job.votes.length + leases.length >= capacity)
-          return this.view(job, reviewer, evidence, record, 'Đã đủ giáo viên đang chấm. Có thể thử lại khi suất chấm được trả.');
-        const lease = { reviewer_id: reviewer, token: randomUUID(), until: new Date(Date.now() + LEASE_MS) };
+        const leases = this.active(job), capacity = 1;
+        if (!leases.some((l: any) => l.reviewer_id === reviewer) && leases.length >= capacity) {
+          await this.markObserver(job, reviewer);
+          if (evidence.submissions?.length) await Promise.all(evidence.submissions.map(s => this.markObserverKey(`COURSE_SKILL:${s.id}`, reviewer)));
+          return this.view(job, reviewer, evidence, { ...record, read_only: true }, 'Bài đang được giáo viên khác chấm. Bạn chỉ được xem bài làm và đánh giá AI.');
+        }
+        const lease = { reviewer_id: reviewer, reviewer_name: reviewerName || reviewer, token: randomUUID(), until: new Date(Date.now() + LEASE_MS) };
         const updated: any = await this.cases.findOneAndUpdate({ _id: job._id, revision: job.revision, grading_status: { $ne: 'FINALIZED' },
-          'votes.reviewer_id': { $ne: reviewer }, excluded_reviewers: { $ne: reviewer } }, { $set: { leases: [...leases.filter((l: any) => l.reviewer_id !== reviewer), lease] }, $inc: { revision: 1 } }, { new: true }).lean();
+          'votes.reviewer_id': { $ne: reviewer }, excluded_reviewers: { $ne: reviewer }, view_only_reviewers: { $ne: reviewer } }, { $set: { grading_status: 'IN_PROGRESS', leases: [...leases.filter((l: any) => l.reviewer_id !== reviewer), lease] }, $inc: { revision: 1 } }, { new: true }).lean();
         if (updated) { job = updated; break; }
         job = await this.ensure(key, evidence, context);
         if (this.own(job, reviewer) || job.grading_status === 'FINALIZED') break;
@@ -77,15 +139,15 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
   }
   private view(job: any, reviewer: string, evidence: any, record: any, blocked = '') {
     const own = this.own(job, reviewer), lease = this.active(job).find((l: any) => l.reviewer_id === reviewer);
-    const old = record?.submitted_at && !own;
+    const old = record?.submitted_at && !own && !this.historicalSubmission(job, reviewer);
     return { ...evidence, fixed_rubric: evidence.fixed_rubric || evidence.rubric, source_hash: job.source_hash,
-      own_assessment: own?.assessment || record?.assessment || null, submitted_at: own?.submitted_at || record?.submitted_at || null,
-      ai_viewed: Boolean(record?.ai_viewed || job.excluded_reviewers?.includes(reviewer)), grading_status: job.grading_status, review_count: job.votes.length,
-      target_review_count: job.grading_status === 'ADJUDICATION_REQUIRED' || job.votes.length === 3 ? 3 : 2,
-      can_submit: !own && !old && !record?.ai_viewed && !job.excluded_reviewers?.includes(reviewer) && job.grading_status !== 'FINALIZED' && Boolean(lease) && evidence.task_available !== false,
+      own_assessment: own?.assessment || (old ? record?.assessment : null) || null, submitted_at: own?.submitted_at || (old ? record?.submitted_at : null) || null,
+      ai_viewed: Boolean(record?.ai_viewed || job.excluded_reviewers?.includes(reviewer)), grading_status: job.grading_status === 'FINALIZED' ? 'FINALIZED' : this.active(job).length ? 'IN_PROGRESS' : 'OPEN', review_count: job.votes.length,
+      target_review_count: 1, read_only: this.observer(job, reviewer, record), grading_claims: this.claimInfo(job, reviewer),
+      can_submit: !own && !old && !this.observer(job, reviewer, record) && !record?.ai_viewed && !job.excluded_reviewers?.includes(reviewer) && job.grading_status !== 'FINALIZED' && Boolean(lease) && evidence.task_available !== false,
       lease_token: lease?.token, lease_until: lease?.until,
-      can_view_comparison: Boolean(own || old || record?.ai_viewed || job.excluded_reviewers?.includes(reviewer) || job.grading_status === 'FINALIZED'),
-      blocked_reason: blocked || (evidence.task_available === false ? 'Form đã có sẵn nhưng thiếu đề gốc. Cần khôi phục đề để chấm có căn cứ.' : old ? 'Phiếu phiên bản cũ được giữ nguyên và không tự tính vào đồng thuận mới.' : record?.ai_viewed && !own ? 'Bạn đã tiếp xúc kết quả AI nên không thể tham gia chấm mù bài này.' : ''),
+      can_view_comparison: Boolean(this.observer(job, reviewer, record) || own || old || record?.ai_viewed || job.excluded_reviewers?.includes(reviewer) || job.grading_status === 'FINALIZED'),
+      blocked_reason: blocked || (this.observer(job, reviewer, record) ? 'Chế độ chỉ xem: bạn không giữ suất chấm. Bạn được xem bài làm và đánh giá AI.' : '') || (evidence.task_available === false ? 'Form đã có sẵn nhưng thiếu đề gốc. Cần khôi phục đề để chấm có căn cứ.' : old ? 'Phiếu cũ được giữ trong lịch sử; cần kiểm tra lại bài gốc trước khi chốt điểm.' : record?.ai_viewed && !own ? 'Bạn đã tiếp xúc kết quả AI nên không thể tham gia chấm mù bài này.' : ''),
       delivery_status: job.delivery_status,
     };
   }
@@ -107,9 +169,11 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
   async noteExposure(key: string, reviewer: string) {
     const job: any = await this.cases.findOne({ source_key: key }).lean();
     const record: any = await this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean();
-    if (!job || (!this.own(job, reviewer) && !job.excluded_reviewers?.includes(reviewer) && !record?.submitted_at && !record?.ai_viewed && job.grading_status !== 'FINALIZED'))
+    if ((!job && !record?.read_only && !record?.ai_viewed && !record?.submitted_at) || (job && !this.observer(job, reviewer, record) && !this.own(job, reviewer) && !job.excluded_reviewers?.includes(reviewer) && (!record?.submitted_at || this.historicalSubmission(job, reviewer)) && !record?.ai_viewed && job.grading_status !== 'FINALIZED'))
       throw new ConflictException('Nộp phiếu chấm mù trước khi xem đối chiếu AI; hoặc rời suất chấm nếu đã xem AI trước đó.');
-    await this.records.updateOne({ source_key: key, reviewer_id: reviewer }, { $set: { ai_viewed: true } });
+    if (record?.ai_viewed) return { recorded: true };
+    await this.recordOpen(key, reviewer, job?.source_hash || 'READ_ONLY_VIEW');
+    await this.release(key, reviewer, true);
     return { recorded: true };
   }
 
@@ -121,7 +185,8 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
   async submit(key: string, reviewer: string, evidence: any, task: any, dto: any, context: any = {}) {
     const job = await this.ensure(key, evidence, context);
     const record: any = await this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean();
-    if (job.grading_status === 'FINALIZED' || this.own(job, reviewer) || record?.submitted_at) throw new ConflictException('Bài đã khóa hoặc bạn đã nộp phiếu; không được chấm lại.');
+    if (job.grading_status === 'FINALIZED' || this.own(job, reviewer) || (record?.submitted_at && !this.historicalSubmission(job, reviewer))) throw new ConflictException('Bài đã khóa hoặc bạn đã nộp phiếu; không được chấm lại.');
+    if (this.observer(job, reviewer, record)) throw new ConflictException('Bạn chỉ được xem bài này, không được nộp điểm hoặc đánh giá.');
     if (record?.ai_viewed || job.excluded_reviewers?.includes(reviewer) || dto?.prior_ai_exposure === true) {
       await this.release(key, reviewer, true); throw new ConflictException('Đã xem kết quả AI; phiếu này không được tham gia chấm mù. Suất chấm đã được trả.');
     }
@@ -142,20 +207,16 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
       grade = this.preview(evidence, task, dto);
     }
     const vote = { reviewer_id: reviewer, score: grade.overall_score, outcome: grade.task_assessment?.outcome || 'ON_TASK', submitted_at: new Date(),
-      assessment: { ...grade, feedback: dto.feedback.trim(), prior_ai_exposure: false, provenance: 'AI_HIDDEN_SELF_DECLARED', source_hash: job.source_hash } };
+      assessment: { ...grade, feedback: dto.feedback.trim(), prior_ai_exposure: false, provenance: 'AI_HIDDEN_SELF_DECLARED', workflow_version: 'single-teacher-v1', source_hash: job.source_hash } };
     let current = job;
     for (let attempt = 0; attempt < 12; attempt++) {
-      if (current.grading_status === 'FINALIZED' || this.own(current, reviewer) || current.excluded_reviewers?.includes(reviewer)) throw new ConflictException('Bài đã khóa, bạn đã nộp phiếu hoặc đã tiếp xúc AI.');
+      if (current.grading_status === 'FINALIZED' || this.observer(current, reviewer) || this.own(current, reviewer) || current.excluded_reviewers?.includes(reviewer)) throw new ConflictException('Bài đã khóa, bạn đã nộp phiếu hoặc đã tiếp xúc AI.');
       const lease = this.active(current).find((l: any) => l.reviewer_id === reviewer && l.token === dto.lease_token);
       if (!lease) throw new ConflictException('Suất chấm đã hết hạn/thay đổi. Mở lại phiếu trước khi nộp.');
-      const max = current.grading_status === 'ADJUDICATION_REQUIRED' ? 3 : 2;
-      if (current.votes.length >= max) throw new ConflictException('Đã đủ phiếu cho lượt chấm này.');
-      const votes = [...current.votes, vote], decision = deriveConsensus(votes, evidence.fixed_rubric?.task_policy || evidence.rubric?.task_policy);
+      const votes = [vote], decision = singleTeacherDecision(vote);
       const saved: any = await this.cases.findOneAndUpdate({ _id: current._id, revision: current.revision, grading_status: current.grading_status,
-        'votes.reviewer_id': { $ne: reviewer }, excluded_reviewers: { $ne: reviewer } }, { $set: { votes, grading_status: decision.grading_status, consensus: decision.consensus,
-        ai_gv1_discrepancy: aiFirstRaterDiscrepancy(votes[0], current.ai_baseline),
-        leases: decision.grading_status === 'FINALIZED' ? [] : this.active(current).filter((l: any) => l.reviewer_id !== reviewer),
-        delivery_status: decision.grading_status === 'FINALIZED' ? 'PENDING' : 'NONE' }, $inc: { revision: 1 } }, { new: true }).lean();
+        'votes.reviewer_id': { $ne: reviewer }, excluded_reviewers: { $ne: reviewer }, view_only_reviewers: { $ne: reviewer } }, { $set: { votes, grading_status: 'FINALIZED', consensus: decision,
+        leases: [], delivery_status: 'PENDING' }, $inc: { revision: 1 } }, { new: true }).lean();
       if (saved) {
         await this.repairAudit(saved).catch(e => this.logger.warn(`Audit projection pending: ${e.message}`));
         if (saved.grading_status === 'FINALIZED') await this.deliver(saved);
@@ -171,52 +232,67 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
     for (const v of job.votes) await this.records.updateOne({ source_key: job.source_key, reviewer_id: v.reviewer_id },
       { $set: { assessment: v.assessment, submitted_at: v.submitted_at }, $setOnInsert: { source_hash: job.source_hash, opened_at: v.submitted_at, ai_viewed: false } }, { upsert: true });
   }
-  async comparison(key: string, reviewer: string) {
+  async comparison(key: string, reviewer: string, baseline?: any) {
     const job: any = await this.cases.findOne({ source_key: key }).lean();
-    if (!job) return { grading_status: 'OPEN', ratings: [], consensus: null };
+    if (!job) {
+      if (!await this.canReadLegacy(key, reviewer)) return { grading_status: 'OPEN', ratings: [], consensus: null };
+      await this.noteExposure(key, reviewer);
+      return { grading_status: 'OPEN', read_only: true, ai_score: baseline?.ai_score ?? null, ai_outcome: baseline?.ai_outcome ?? null, ratings: [], consensus: null };
+    }
     const record: any = await this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean();
-    if (!this.own(job, reviewer) && !job.excluded_reviewers?.includes(reviewer) && !record?.ai_viewed && !record?.submitted_at && job.grading_status !== 'FINALIZED') throw new ConflictException('Chưa nộp phiếu, không được xem điểm đối chiếu.');
-    return { grading_status: job.grading_status, ai_score: job.ai_baseline?.score ?? null, ai_outcome: job.ai_baseline?.outcome ?? null,
+    if (!this.observer(job, reviewer, record) && !this.own(job, reviewer) && !job.excluded_reviewers?.includes(reviewer) && !record?.ai_viewed && (!record?.submitted_at || this.historicalSubmission(job, reviewer)) && job.grading_status !== 'FINALIZED') throw new ConflictException('Chưa nộp phiếu, không được xem điểm đối chiếu.');
+    if (this.observer(job, reviewer, record) && !record?.ai_viewed) await this.noteExposure(key, reviewer);
+    return { grading_status: job.grading_status, read_only: this.observer(job, reviewer, record), grading_claims: this.claimInfo(job, reviewer), ai_score: job.ai_baseline?.score ?? null, ai_outcome: job.ai_baseline?.outcome ?? null,
       ratings: job.votes.filter((v: any) => job.grading_status === 'FINALIZED' || v.reviewer_id === reviewer)
-        .map((v: any) => ({ label: `GV${job.votes.indexOf(v) + 1}`, reviewer_id: v.reviewer_id, score: v.score, outcome: v.outcome, feedback: v.assessment.feedback })),
+        .map((v: any) => ({ label: 'Giáo viên', reviewer_id: v.reviewer_id, score: v.score, outcome: v.outcome, feedback: v.assessment.feedback })),
       consensus: job.grading_status === 'FINALIZED' ? job.consensus : null, delivery_status: job.delivery_status };
   }
   async assertNotFinalized(key: string) {
-    if (await this.cases.exists({ source_key: key, grading_status: 'FINALIZED' })) throw new ConflictException('Đã chốt đồng thuận; bài khóa vĩnh viễn.');
+    if (await this.cases.exists({ source_key: key, grading_status: 'FINALIZED' })) throw new ConflictException('Giáo viên đã chốt điểm; bài đã khóa.');
   }
-  async assertLegacyReviewAllowed(key: string) {
+  async assertLegacyReviewAllowed(key: string, reviewer?: string) {
+    if (reviewer && await this.records.exists({ source_key: key, reviewer_id: reviewer, read_only: true })) throw new ConflictException('Bạn chỉ được xem bài này, không được lưu đánh giá.');
     const job: any = await this.cases.findOne({ source_key: key }).select('grading_status').lean();
     if (job) throw new ConflictException(job.grading_status === 'FINALIZED'
-      ? 'Đã chốt đồng thuận; bài khóa vĩnh viễn.' : 'Bài thuộc luồng chấm độc lập; không chỉnh điểm qua phiếu phúc khảo cũ.');
+      ? 'Giáo viên đã chốt điểm; bài đã khóa.' : 'Bài thuộc luồng chấm độc lập; không chỉnh điểm qua phiếu phúc khảo cũ.');
   }
-  async assertSessionNotFinalized(id: string) {
+  async assertSessionNotFinalized(id: string, reviewer?: string) {
+    if (reviewer && await this.records.exists({ source_key: `COURSE_SESSION:${id}`, reviewer_id: reviewer, read_only: true })) throw new ConflictException('Bạn chỉ được xem bài kiểm tra này.');
     const job: any = await this.cases.findOne({ $or: [{ source_key: `COURSE_SESSION:${id}` }, { 'context.session_id': id }] }).select('grading_status').lean();
-    if (job) throw new ConflictException(job.grading_status === 'FINALIZED' ? 'Phiên có phần đã chốt đồng thuận; không được sửa điểm qua luồng cũ.' : 'Phiên đang chấm độc lập; không được sửa điểm qua luồng cũ.');
+    if (job) throw new ConflictException(job.grading_status === 'FINALIZED' ? 'Phiên có phần đã chốt điểm; không được sửa điểm qua luồng cũ.' : 'Phiên đang chấm độc lập; không được sửa điểm qua luồng cũ.');
   }
   async legacyAiAccess(key: string, reviewer: string) {
     const job: any = await this.cases.findOne({ source_key: key }).lean();
     const record: any = await this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean();
-    if (job && job.grading_status !== 'FINALIZED' && !this.own(job, reviewer) && !job.excluded_reviewers?.includes(reviewer) && !record?.submitted_at && !record?.ai_viewed)
+    if (job && job.grading_status !== 'FINALIZED' && !this.observer(job, reviewer, record) && !this.own(job, reviewer) && !job.excluded_reviewers?.includes(reviewer) && (!record?.submitted_at || this.historicalSubmission(job, reviewer)) && !record?.ai_viewed)
       throw new ConflictException('Bài đang chấm mù. Nộp phiếu hoặc trả suất chấm trước khi xem kết quả AI.');
+    if (record?.ai_viewed) return;
     await this.recordOpen(key, reviewer, job?.source_hash || 'LEGACY_AI_VIEW');
     await this.release(key, reviewer, true);
   }
   async canReadLegacy(key: string, reviewer: string) {
     const job: any = await this.cases.findOne({ source_key: key }).lean();
-    if (job?.grading_status === 'FINALIZED' || job?.excluded_reviewers?.includes(reviewer) || (job && this.own(job, reviewer))) return true;
-    return Boolean(await this.records.exists({ source_key: key, reviewer_id: reviewer, $or: [{ ai_viewed: true }, { submitted_at: { $exists: true } }] }));
+    if (this.observer(job, reviewer) || job?.grading_status === 'FINALIZED' || job?.excluded_reviewers?.includes(reviewer) || (job && this.own(job, reviewer))) return true;
+    const record: any = await this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean();
+    return Boolean(record?.read_only || record?.ai_viewed || (record?.submitted_at && !this.historicalSubmission(job, reviewer)));
   }
 
   async protectLegacyRows(rows: any[], reviewer: string, keyOf: (row: any) => string) {
     const keys = rows.map(keyOf);
     if (!keys.length) return rows;
-    const [jobs, seen] = await Promise.all([this.cases.find({ source_key: { $in: keys } }).lean(),
+    const sessionIds = keys.filter(k => k.startsWith('COURSE_SESSION:')).map(k => k.slice('COURSE_SESSION:'.length));
+    const [jobs, seen] = await Promise.all([this.cases.find({ $or: [{ source_key: { $in: keys } }, ...(sessionIds.length ? [{ 'context.session_id': { $in: sessionIds } }] : [])] }).lean(),
       this.records.find({ source_key: { $in: keys }, reviewer_id: reviewer, $or: [{ ai_viewed: true }, { submitted_at: { $exists: true } }] }).lean()]);
-    const visible = new Set(seen.map((r: any) => r.source_key));
+    const byKey = new Map(jobs.map((j: any) => [j.source_key, j]));
+    const visible = new Set(seen.filter((r: any) => r.ai_viewed || !this.historicalSubmission(byKey.get(r.source_key), reviewer)).map((r: any) => r.source_key));
     for (const j of jobs as any[]) if (j.grading_status === 'FINALIZED' || this.own(j, reviewer)) visible.add(j.source_key);
     return rows.map(row => {
-      if (visible.has(keyOf(row))) return row;
-      const result = { ...row, blind_required: true };
+      const key = keyOf(row), ownJob: any = byKey.get(key);
+      const related = key.startsWith('COURSE_SESSION:') ? jobs.filter((j: any) => j.context?.session_id === key.slice('COURSE_SESSION:'.length) && j.source_key !== key) : [];
+      const claims = [...(ownJob ? this.claimInfo(ownJob, reviewer) : []), ...related.flatMap((j: any) => this.claimInfo(j, reviewer))];
+      const metadata = { grading_claims: claims, read_only: (claims.some(c => !c.is_mine) && !claims.some(c => c.is_mine)) || Boolean(ownJob?.view_only_reviewers?.includes(reviewer)) };
+      if (visible.has(key) && !claims.some(c => c.is_mine)) return { ...row, ...metadata };
+      const result = { ...row, ...metadata, blind_required: true };
       for (const key of ['ai_score', 'overall_score', 'score', 'final_score', 'raw_score', 'original_ai_score', 'original_ai_raw_score',
         'teacher_score', 'pronunciation_score', 'fluency_score', 'grammar_score', 'vocabulary_score', 'content_score', 'coherence_score', 'task_achievement_score',
         'lexical_resource_score', 'grammatical_accuracy_score', 'naturalness_score', 'register_score', 'is_passed']) if (key in result) result[key] = null;
@@ -231,16 +307,21 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
   async triage(candidates: any[], reviewer: string) {
     if (!candidates.length) return [];
     const keys = candidates.map(c => c.source_key);
-    const [jobs, seen] = await Promise.all([this.cases.find({ source_key: { $in: keys } }).lean(),
-      this.records.find({ source_key: { $in: keys }, reviewer_id: reviewer, $or: [{ submitted_at: { $exists: true } }, { ai_viewed: true }] }).select('source_key').lean()]);
+    const [rawJobs, seen] = await Promise.all([this.cases.find({ source_key: { $in: keys } }).lean(),
+      this.records.find({ source_key: { $in: keys }, reviewer_id: reviewer, $or: [{ ai_viewed: true }, { read_only: true }] }).select('source_key').lean()]);
+    const jobs = await Promise.all(rawJobs.map(j => this.normalizePending(j)));
     const byKey = new Map(jobs.map((j: any) => [j.source_key, j])), excluded = new Set(seen.map((r: any) => r.source_key));
-    return candidates.filter(c => { const j: any = byKey.get(c.source_key); return !excluded.has(c.source_key) && !j?.excluded_reviewers?.includes(reviewer) && j?.grading_status !== 'FINALIZED' && !j?.votes.some((v: any) => v.reviewer_id === reviewer); })
-      .map(c => { const j: any = byKey.get(c.source_key), status = j?.grading_status || 'OPEN'; return {
-        id: c.id, source_key: c.source_key, skill: c.skill, title: c.title, source_kind: c.source_kind, course_id: c.course_id,
-        since: c.since, has_appeal: Boolean(c.has_appeal), grading_status: status, review_count: j?.votes.length || 0,
-        priority: triageRank(status, Boolean(j?.ai_gv1_discrepancy)), priority_badge: status === 'IN_PROGRESS' && j?.ai_gv1_discrepancy ? 'Ưu tiên kiểm tra' : null,
-      }; }).sort((a, b) => a.priority - b.priority || (a.priority === 3 ? Number(b.has_appeal || b.source_kind !== 'PRACTICE') - Number(a.has_appeal || a.source_kind !== 'PRACTICE') : 0) ||
-        (Date.parse(a.since) || 0) - (Date.parse(b.since) || 0) || a.source_key.localeCompare(b.source_key));
+    return candidates.filter(c => {
+      const j: any = byKey.get(c.source_key);
+      return !excluded.has(c.source_key) && !j?.view_only_reviewers?.includes(reviewer) && !j?.excluded_reviewers?.includes(reviewer) && j?.grading_status !== 'FINALIZED'
+        && !(j && this.active(j).some(l => l.reviewer_id !== reviewer));
+    }).map(c => {
+      const j: any = byKey.get(c.source_key), claimed = j && this.active(j).some(l => l.reviewer_id === reviewer);
+      return { id: c.id, source_key: c.source_key, skill: c.skill, title: c.title, source_kind: c.source_kind, course_id: c.course_id,
+        since: c.since, has_appeal: Boolean(c.has_appeal), grading_status: claimed ? 'IN_PROGRESS' : 'OPEN', review_count: 0,
+        priority: claimed ? 0 : c.has_appeal ? 1 : c.source_kind !== 'PRACTICE' ? 2 : 3,
+        priority_badge: claimed ? 'Bạn đang chấm' : null };
+    }).sort((a, b) => a.priority - b.priority || (Date.parse(a.since) || 0) - (Date.parse(b.since) || 0) || a.source_key.localeCompare(b.source_key));
   }
 
   private async deliver(job: any) {
@@ -256,7 +337,7 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
       await this.cases.updateOne({ _id: locked._id, delivery_token: token }, { $set: { delivery_status: 'APPLIED' }, $unset: { delivery_token: 1, delivery_lease_until: 1, delivery_error: 1 } });
     } catch (e) {
       await this.cases.updateOne({ _id: locked._id, delivery_token: token }, { $set: { delivery_error: String(e.message).slice(0, 500) }, $unset: { delivery_token: 1, delivery_lease_until: 1 } });
-      this.logger.warn(`Consensus delivery pending for ${locked.source_key}`);
+      this.logger.warn(`Teacher decision delivery pending for ${locked.source_key}`);
     }
   }
   async retryDeliveries() {

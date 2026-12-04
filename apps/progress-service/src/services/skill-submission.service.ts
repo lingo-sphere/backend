@@ -65,9 +65,9 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
   private stopping = false;
 
   onModuleInit() {
-    this.independent?.registerDelivery('COURSE_SKILL:', job => this.applyIndependentConsensus(job));
+    this.independent?.registerDelivery('COURSE_SKILL:', job => this.applyIndependentDecision(job));
     this.independent?.registerDelivery('COURSE_SESSION:', async job => {
-      await this.assessmentService.applyObjectiveConsensus(job);
+      await this.assessmentService.applyObjectiveDecision(job);
       await this.assessmentProgress?.finalizeReadySession(job.context.id);
     });
     this.archiveTimer = setInterval(() => void this.backfillCourseRecordings(), 60000); this.archiveTimer.unref();
@@ -669,7 +669,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
   async independentQueue(courseId: string | undefined, actor: { user_id: string; role: string }) {
     await this.authorizeIndependentCourse(courseId, actor);
     const rows = await this.skillSubmissionModel.find({ ...(courseId ? { course_id: courseId } : {}), isDeleted: { $ne: true },
-      status: { $nin: ['PENDING', 'PROCESSING'] }, score_source: { $ne: 'TEACHER_CONSENSUS' },
+      status: { $nin: ['PENDING', 'PROCESSING'] }, score_source: { $nin: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] },
     }).select('_id skill course_id teacher_queue_entered_at submitted_at created_at test_type').lean();
     const sessions = await this.assessmentService.independentSessionCandidates(courseId);
     return this.independent.triage([...rows.map(row => ({ id: String(row._id), source_key: `COURSE_SKILL:${row._id}`,
@@ -677,21 +677,24 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       since: row.teacher_queue_entered_at || row.submitted_at || (row as any).created_at, has_appeal: false })), ...sessions], actor.user_id);
   }
 
-  async applyIndependentConsensus(job: any) {
+  async applyIndependentDecision(job: any) {
     const c = job.consensus;
-    if (job.grading_status !== 'FINALIZED' || !c) throw new ConflictException('Chưa chốt đồng thuận');
+    if (job.grading_status !== 'FINALIZED' || !c) throw new ConflictException('Chưa chốt điểm giáo viên');
+    const scoreSource = c.method === 'SINGLE_TEACHER' ? 'TEACHER_INDEPENDENT' : 'TEACHER_CONSENSUS';
     let row = await this.skillSubmissionModel.findById(job.context.id);
     if (!row || row.isDeleted) throw new NotFoundException('Bài nộp không còn tồn tại');
     if (row.teacher_consensus_summary?.source_key !== job.source_key) {
-      if (row.score_source === 'TEACHER_CONSENSUS') throw new ConflictException('Bài đã khóa bởi phiên khác');
-      const saved = await this.skillSubmissionModel.findOneAndUpdate({ _id: row._id, score_source: { $ne: 'TEACHER_CONSENSUS' } }, { $set: {
+      if (['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'].includes(row.score_source)) throw new ConflictException('Bài đã khóa bởi phiên khác');
+      const saved = await this.skillSubmissionModel.findOneAndUpdate({ _id: row._id, score_source: { $nin: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] } }, { $set: {
         final_score: c.score, teacher_score: c.score, original_ai_score: job.context.ai_score ?? row.ai_score ?? null,
-        score_source: 'TEACHER_CONSENSUS', grading_status: 'FINALIZED',
+        score_source: scoreSource, grading_status: 'FINALIZED',
         teacher_consensus_summary: { ...c, source_key: job.source_key, case_id: String(job._id), score_scale: 'INTERNAL_100' },
+        ...(c.method === 'SINGLE_TEACHER' ? { teacher_id: c.selected_reviewers[0] } : {}),
         teacher_feedback: c.feedback, is_teacher_reviewed: true, grading_owner: 'TEACHER', status: SubmissionStatus.TEACHER_REVIEWED,
         teacher_claimed_by: null, teacher_claimed_name: null,
-      }, $inc: { review_revision: 1 }, $push: { review_history: { grading_method: 'TEACHER_CONSENSUS', previous_score: row.final_score,
-        score: c.score, feedback: c.feedback, reviewed_at: c.finalized_at, source_key: job.source_key } } }, { new: true });
+      }, $inc: { review_revision: 1 }, $push: { review_history: { grading_method: scoreSource, previous_score: row.final_score,
+        score: c.score, feedback: c.feedback, reviewed_at: c.finalized_at, source_key: job.source_key,
+        reviewer_id: c.method === 'SINGLE_TEACHER' ? c.selected_reviewers[0] : undefined } } }, { new: true });
       if (!saved) throw new ConflictException('Bài vừa được chốt ở nơi khác');
       row = saved;
     }
@@ -708,7 +711,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
   }
 
   async claimSubmission(id: string, actor: { user_id: string; role: string; name?: string }, release = false, expectedRevision?: number) {
-    await this.independent?.assertLegacyReviewAllowed(`COURSE_SKILL:${id}`);
+    await this.independent?.assertLegacyReviewAllowed(`COURSE_SKILL:${id}`, actor.user_id);
     const row = await this.skillSubmissionModel.findById(id);
     if (!row || row.isDeleted) throw new NotFoundException('Không tìm thấy bài nộp');
     await this.assertCourseTeacher(row.course_id, actor);
@@ -808,14 +811,14 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     dto: TeacherReviewSubmissionDto,
     actorRole?: string,
   ) {
-    await this.independent?.assertLegacyReviewAllowed(`COURSE_SKILL:${submissionId}`);
+    await this.independent?.assertLegacyReviewAllowed(`COURSE_SKILL:${submissionId}`, teacherId);
     let submission = await this.skillSubmissionModel.findById(submissionId);
     if (!submission || submission.isDeleted) {
       throw new NotFoundException('Không tìm thấy bài nộp của học viên.');
     }
 
     if (actorRole) await this.assertCourseTeacher(submission.course_id, { user_id: teacherId, role: actorRole });
-    if (submission.score_source === 'TEACHER_CONSENSUS') throw new ConflictException('Bài đã chốt đồng thuận và khóa vĩnh viễn');
+    if (['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'].includes(submission.score_source)) throw new ConflictException('Bài đã chốt điểm giáo viên và khóa vĩnh viễn');
     const originalStatus = submission.status,
       revision = submission.review_revision || 0;
     // Every saved form must refer to its original revision, including legacy submissions.

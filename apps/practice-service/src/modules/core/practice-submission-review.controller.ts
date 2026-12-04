@@ -32,9 +32,9 @@ export class PracticeSubmissionReviewController {
     const key = row.teacher_consensus_summary?.source_key || `PRACTICE:${skill}:${id}`;
     const evidence = independentSkillSource(row);
     const context = independentContext(row, row.record_type === 'GRADING_REQUEST' ? 'PRACTICE_REQUEST' : 'PRACTICE_RESULT', id);
-    if (action === 'preview') return this.independent.preview(evidence, row.task_snapshot, dto);
-    if (action === 'open') return this.independent.open(key, actor.user_id, evidence, context);
-    if (action === 'comparison') return { ...await this.independent.comparison(key, actor.user_id), official_score: row.overall_score ?? null };
+    if (action === 'preview') { await this.independent.assertCanGrade(key, actor.user_id); return this.independent.preview(evidence, row.task_snapshot, dto); }
+    if (action === 'open') return this.independent.open(key, actor.user_id, evidence, context, actor.name || actor.email || actor.user_id, dto?.view_only === true);
+    if (action === 'comparison') return { ...await this.independent.comparison(key, actor.user_id, context), official_score: row.overall_score ?? null };
     if (action === 'release' || action === 'decline') return this.independent.release(key, actor.user_id, action === 'decline', dto?.lease_token);
     if (action === 'exposure') return this.independent.noteExposure(key, actor.user_id);
     return this.independent.submit(key, actor.user_id, evidence, row.task_snapshot, dto, context);

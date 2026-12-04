@@ -40,9 +40,9 @@ export class CourseIndependentGradingController {
       return { ...row, teacher_rubric: source.fixed_rubric };
     }
     const context = independentContext(row, 'COURSE_SKILL', id);
-    if (action === 'preview') return this.independent.preview(source, row.task_snapshot, dto);
-    if (action === 'open') return this.independent.open(key, actor.user_id, source, context);
-    if (action === 'comparison') return { ...await this.independent.comparison(key, actor.user_id), official_score: row.final_score ?? null };
+    if (action === 'preview') { await this.independent.assertCanGrade(key, actor.user_id); return this.independent.preview(source, row.task_snapshot, dto); }
+    if (action === 'open') return this.independent.open(key, actor.user_id, source, context, actor.name || actor.email || actor.user_id, dto?.view_only === true);
+    if (action === 'comparison') return { ...await this.independent.comparison(key, actor.user_id, context), official_score: row.final_score ?? null };
     if (action === 'release' || action === 'decline') return this.independent.release(key, actor.user_id, action === 'decline', dto?.lease_token);
     if (action === 'exposure') return this.independent.noteExposure(key, actor.user_id);
     return this.independent.submit(key, actor.user_id, source, row.task_snapshot, dto, context);
@@ -62,14 +62,14 @@ export class CourseIndependentGradingController {
     const key = `COURSE_SESSION:${id}`;
     const context = { ...independentContext({ ...row, skill: 'OBJECTIVE' }, 'COURSE_SESSION', id),
       session_id: id, question_skills: source.questions.map(q => ({ index: q.index, skill: q.skill_type })) };
-    if (action === 'open') return this.independent.open(key, actor.user_id, source, context);
+    if (action === 'open') return this.independent.open(key, actor.user_id, source, context, actor.name || actor.email || actor.user_id, dto?.view_only === true);
     if (action === 'comparison') {
       if (!source.questions.length && source.submissions.length) {
         const allowed = await Promise.all(source.submissions.map(s => this.independent.canReadLegacy(`COURSE_SKILL:${s.id}`, actor.user_id)));
         if (!allowed.every(Boolean)) throw new ForbiddenException('Cần nộp phiếu các phần kỹ năng trước khi đối chiếu');
         return { container_only: true, children: source.submissions };
       }
-      return { ...await this.independent.comparison(key, actor.user_id), official_score: row.score ?? null, section: 'OBJECTIVE' };
+      return { ...await this.independent.comparison(key, actor.user_id, context), official_score: row.score ?? null, section: 'OBJECTIVE' };
     }
     if (action === 'release' || action === 'decline') {
       if (action === 'decline') for (const s of source.submissions) await this.independent.release(`COURSE_SKILL:${s.id}`, actor.user_id, true);
