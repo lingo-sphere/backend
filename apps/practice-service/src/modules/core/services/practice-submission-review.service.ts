@@ -295,6 +295,7 @@ export class PracticeSubmissionReviewService {
       grading_version: row.grading_version || 'legacy',
       grading_origin: row.grading_origin || 'AI',
       score_source: row.score_source || row.grading_origin || 'AI',
+      official_score_approval: row.official_score_approval || null,
       grading_status: row.grading_status,
       teacher_consensus_summary: row.teacher_consensus_summary ? actor ? row.teacher_consensus_summary : {
         score: row.teacher_consensus_summary.score, outcome: row.teacher_consensus_summary.outcome, feedback: row.teacher_consensus_summary.feedback,
@@ -466,7 +467,7 @@ export class PracticeSubmissionReviewService {
       model
         .find(filter)
         .select(
-          '_id grading_origin user_id exercise_id exercise_type overall_score original_ai_score original_ai_raw_score raw_score max_score grading_standard grading_version review_revision practice_review review_priority created_at submitted_at completed_at status task_snapshot.title task_snapshot.exercise_type writing_source.title ai_evaluation.overall_score ai_evaluation.raw_score attempt_number version_number word_count recording_duration_seconds writing_time_seconds review_history',
+          '_id grading_origin user_id exercise_id exercise_type overall_score original_ai_score original_ai_raw_score raw_score max_score grading_standard grading_version review_revision practice_review review_priority created_at submitted_at completed_at status task_snapshot.title task_snapshot.exercise_type writing_source.title ai_evaluation.overall_score ai_evaluation.raw_score attempt_number version_number word_count recording_duration_seconds writing_time_seconds review_history score_source grading_status official_score_approval',
         )
         .sort({
           review_priority: -1,
