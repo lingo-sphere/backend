@@ -1,9 +1,10 @@
 // Passport strategy xử lý xác thực phiên đăng nhập người dùng.
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { PassportStrategy } from '@nestjs/passport';
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { RedisService } from '@libs/common/src/redis/redis.service';
+import { DiscoveryClientService, DiscoveryHttpError } from '@libs/config/src';
 
 export interface IUserPayload {
   sub: string;
@@ -14,11 +15,20 @@ export interface IUserPayload {
   session_id?: string;
 }
 
+interface AuthenticatedAccount {
+  _id: string;
+  user_id: string;
+  email: string;
+  role: string;
+  role_id?: string;
+}
+
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
     private readonly configService: ConfigService,
     private readonly redisService: RedisService,
+    private readonly discoveryClientService: DiscoveryClientService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -28,7 +38,28 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: IUserPayload) {
-    const { sub, user_id, email, role, role_id, session_id } = payload;
+    const { sub, user_id, role, session_id } = payload;
+    if (!sub || !user_id) {
+      throw new UnauthorizedException('Token không chứa thông tin tài khoản hợp lệ');
+    }
+
+    const account = await this.discoveryClientService.callService<AuthenticatedAccount>(
+      'auth-service',
+      `/auth/identity/${encodeURIComponent(user_id)}`,
+      { timeout: 3000, throwOnHttpError: true },
+    ).catch((error: unknown) => {
+      if (error instanceof DiscoveryHttpError && error.status === 401) {
+        throw new UnauthorizedException('Tài khoản không còn hoạt động');
+      }
+      throw new ServiceUnavailableException('Không thể xác minh quyền tài khoản');
+    });
+
+    if (!account) {
+      throw new ServiceUnavailableException('Không thể xác minh quyền tài khoản');
+    }
+    if (account._id !== sub || account.user_id !== user_id) {
+      throw new UnauthorizedException('Thông tin tài khoản không khớp token');
+    }
 
     if (session_id && user_id) {
       const isStaff = role === 'ADMIN' || role === 'INSTRUCTOR';
@@ -42,6 +73,6 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       }
     }
 
-    return { _id: sub, user_id, email, role, role_id, session_id };
+    return { ...account, session_id };
   }
 }

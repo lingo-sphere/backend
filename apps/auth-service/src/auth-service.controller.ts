@@ -130,6 +130,11 @@ export class AuthServiceController {
     return this.authServiceService.changePassword(userId, dto, ip);
   }
 
+  @Get('identity/:userId')
+  async getIdentity(@Param('userId') userId: string) {
+    return this.authServiceService.getIdentity(userId);
+  }
+
   @Get('me/:userId')
   async getMe(@Param('userId') userId: string) {
     return this.authServiceService.getMe(userId);

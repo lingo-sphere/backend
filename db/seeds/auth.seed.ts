@@ -2605,6 +2605,15 @@ export const INIT_PERMISSIONS = [
     "module": "USERS",
     "description": "Xem thông tin hồ sơ chi tiết của một học viên",
     "is_active": true
+  },
+  {
+    "_id": "66000000000000000000013e",
+    "name": "Xóa mềm từ vựng [Admin/GV]",
+    "api_path": "/vocabulary/lexical-items/:id",
+    "method": "DELETE",
+    "module": "VOCABULARY_ADMIN",
+    "description": "Xóa mềm từ vựng khỏi kho; không thay thế thao tác từ chối đóng góp",
+    "is_active": true
   }
 ];
 
