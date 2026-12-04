@@ -1,7 +1,4 @@
-/**
- * @file auth-service.controller.ts
- * @description Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ auth-service
- */
+// Controller tiếp nhận và xử lý các tuyến API HTTP cho dịch vụ auth-service.
 
 import { AuthServiceService } from '@apps/auth-service/src/auth-service.service';
 import { RbacService } from '@apps/auth-service/src/services/rbac.service';
@@ -12,7 +9,7 @@ import { ForgotPasswordDto } from '@apps/auth-service/src/dto/forgot-password.dt
 import { ResetPasswordDto } from '@apps/auth-service/src/dto/reset-password.dto';
 import { ResendVerificationOtpDto, VerifyEmailOtpDto, VerifyEmailTokenDto } from '@apps/auth-service/src/dto/verify-email.dto';
 import { SocialLoginDto } from '@apps/auth-service/src/dto/social-login.dto';
-import { CreatePermissionDto, UpdatePermissionDto } from '@apps/auth-service/src/dto/permission.dto';
+import { UpdatePermissionDto } from '@apps/auth-service/src/dto/permission.dto';
 import { AssignUserRoleDto, CreateRoleDto, UpdateRoleDto } from '@apps/auth-service/src/dto/role.dto';
 import { LocalAuthGuard, Public, User, IUser } from '@libs/common/src';
 import { Body, Controller, Delete, Get, Headers, Ip, Param, Post, Query, UseGuards } from '@nestjs/common';
@@ -148,11 +145,6 @@ export class AuthServiceController {
   @Post('admin/users/:userId/update')
   async updateAdminUser(@Param('userId') userId: string, @Body() dto: { email?: string; password?: string; full_name?: string; role?: string; status?: string }) {
     return this.authServiceService.updateAdminUser(userId, dto);
-  }
-
-  @Post('permissions')
-  async createPermission(@Body() dto: CreatePermissionDto) {
-    return this.rbacService.createPermission(dto);
   }
 
   @Get('permissions')

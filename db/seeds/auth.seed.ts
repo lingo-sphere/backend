@@ -285,15 +285,6 @@ export const INIT_PERMISSIONS = [
     "is_active": true
   },
   {
-    "_id": "660000000000000000000024",
-    "name": "Tạo quyền hạn mới",
-    "api_path": "/permissions",
-    "method": "POST",
-    "module": "PERMISSIONS",
-    "description": "Admin thêm một quyền hạn API mới vào hệ thống",
-    "is_active": true
-  },
-  {
     "_id": "660000000000000000000025",
     "name": "Xem chi tiết quyền hạn",
     "api_path": "/permissions/:id",
@@ -2614,6 +2605,15 @@ export const INIT_PERMISSIONS = [
     "module": "VOCABULARY_ADMIN",
     "description": "Xóa mềm từ vựng khỏi kho; không thay thế thao tác từ chối đóng góp",
     "is_active": true
+  },
+  {
+    "_id": "66000000000000000000013f",
+    "name": "Đồng bộ quyền hạn từ Backend [Chỉ Admin]",
+    "api_path": "/permissions/sync",
+    "method": "POST",
+    "module": "PERMISSIONS",
+    "description": "Quét danh sách Controller route trên API Gateway và đồng bộ tự động quyền hạn mới vào cơ sở dữ liệu",
+    "is_active": true
   }
 ];
 
@@ -2655,7 +2655,6 @@ export const INIT_ROLES = [
       "660000000000000000000021",
       "660000000000000000000022",
       "660000000000000000000023",
-      "660000000000000000000024",
       "660000000000000000000025",
       "660000000000000000000026",
       "660000000000000000000027",
@@ -2913,7 +2912,8 @@ export const INIT_ROLES = [
       "66000000000000000000013b",
       "66000000000000000000013c",
       "66000000000000000000013d",
-      "66000000000000000000013e"
+      "66000000000000000000013e",
+      "66000000000000000000013f"
     ]
   },
   {

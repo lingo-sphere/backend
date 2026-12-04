@@ -4,7 +4,12 @@ import { Injectable, OnApplicationBootstrap, Logger, Optional } from '@nestjs/co
 import { ConfigService } from '@nestjs/config';
 import mongoose from 'mongoose';
 import * as bcrypt from 'bcrypt';
-import { RedisService } from '@libs/common/src';
+import {
+  RedisService,
+  type SyncPermissionsResult,
+  type UnmatchedPermissionSummary,
+} from '@libs/common/src';
+import { GatewayRouteRegistryService } from '@apps/api-gateway/src/services/gateway-route-registry.service';
 import {
   INIT_PERMISSIONS,
   INIT_ROLES,
@@ -22,6 +27,7 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
   constructor(
     private readonly configService: ConfigService,
     @Optional() private readonly redisService?: RedisService,
+    @Optional() private readonly routeRegistryService?: GatewayRouteRegistryService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -130,10 +136,35 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
     }
   }
 
-  private async syncMissingPermissions(authConn: mongoose.Connection): Promise<void> {
+  private async clearRolePermissionCaches(authConn: mongoose.Connection): Promise<void> {
+    if (!this.redisService) return;
+    try {
+      const allRoles = await authConn
+        .collection('roles')
+        .find({}, { projection: { _id: 1, name: 1 } })
+        .toArray();
+      const cacheKeys = new Set<string>([
+        'role:permissions:ADMIN',
+        'role:permissions:INSTRUCTOR',
+        'role:permissions:STUDENT',
+      ]);
+      for (const role of allRoles) {
+        if (role._id) cacheKeys.add(`role:permissions:${String(role._id)}`);
+        if (role.name) cacheKeys.add(`role:permissions:${String(role.name).toUpperCase()}`);
+      }
+      await Promise.all(Array.from(cacheKeys).map((key) => this.redisService!.del(key)));
+    } catch {}
+  }
+
+  private async syncMissingPermissions(
+    authConn: mongoose.Connection,
+  ): Promise<SyncPermissionsResult> {
     const existingPerms = await authConn
       .collection('permissions')
-      .find({}, { projection: { _id: 1, method: 1, api_path: 1 } })
+      .find(
+        { isDeleted: { $ne: true } },
+        { projection: { _id: 1, method: 1, api_path: 1, name: 1 } },
+      )
       .toArray();
 
     const existingEndpoints = new Set<string>();
@@ -144,11 +175,27 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
         existingIds.add(String(perm._id));
       }
       if (perm.method && perm.api_path) {
-        existingEndpoints.add(`${String(perm.method).toUpperCase()}:${String(perm.api_path).trim()}`);
+        existingEndpoints.add(
+          `${String(perm.method).toUpperCase()}:${String(perm.api_path).trim()}`,
+        );
       }
     }
 
+    const seedByKey = new Map<string, (typeof INIT_PERMISSIONS)[number]>();
+    for (const seedPerm of INIT_PERMISSIONS) {
+      const key = `${seedPerm.method.toUpperCase()}:${seedPerm.api_path.trim()}`;
+      seedByKey.set(key, seedPerm);
+    }
+
+    const discoveredRoutes = this.routeRegistryService
+      ? this.routeRegistryService.getRegisteredRoutes()
+      : [];
+    const liveRouteKeys = new Set<string>(
+      discoveredRoutes.map((r) => `${r.method.toUpperCase()}:${r.api_path.trim()}`),
+    );
+
     const toInsert: Array<Record<string, unknown>> = [];
+    const insertedObjectIds: mongoose.Types.ObjectId[] = [];
     const now = new Date();
 
     for (const seedPerm of INIT_PERMISSIONS) {
@@ -163,6 +210,7 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
 
       existingIds.add(String(desiredId));
       existingEndpoints.add(endpointKey);
+      insertedObjectIds.push(desiredId);
 
       toInsert.push({
         ...seedPerm,
@@ -174,9 +222,88 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
       });
     }
 
+    for (const route of discoveredRoutes) {
+      const endpointKey = `${route.method.toUpperCase()}:${route.api_path.trim()}`;
+      if (existingEndpoints.has(endpointKey) || route.is_public) {
+        continue;
+      }
+      const seedMatch = seedByKey.get(endpointKey);
+      const desiredId =
+        seedMatch && !existingIds.has(seedMatch._id)
+          ? new mongoose.Types.ObjectId(seedMatch._id)
+          : new mongoose.Types.ObjectId();
+
+      existingIds.add(String(desiredId));
+      existingEndpoints.add(endpointKey);
+      insertedObjectIds.push(desiredId);
+
+      toInsert.push({
+        _id: desiredId,
+        name: seedMatch ? seedMatch.name : route.default_name,
+        api_path: route.api_path.trim(),
+        method: route.method.toUpperCase(),
+        module: (seedMatch ? seedMatch.module : route.module).toUpperCase(),
+        description: seedMatch ? seedMatch.description : route.default_description,
+        is_active: true,
+        created_at: now,
+        updated_at: now,
+      });
+    }
+
     if (toInsert.length > 0) {
       await authConn.collection('permissions').insertMany(toInsert, { ordered: false });
-      this.logger.log(`📦 [DatabaseSeeder] Đã đồng bộ bổ sung ${toInsert.length} quyền hạn RBAC mới (giữ nguyên cấu hình phân quyền hiện có).`);
+      await authConn.collection('roles').updateOne(
+        { name: 'ADMIN' },
+        {
+          $addToSet: { permissions: { $each: insertedObjectIds } },
+          $set: { updated_at: now },
+        },
+      );
+      await this.clearRolePermissionCaches(authConn);
+      this.logger.log(
+        `📦 [DatabaseSeeder] Đã đồng bộ bổ sung ${toInsert.length} quyền hạn RBAC mới từ Backend (giữ nguyên cấu hình Role hiện có).`,
+      );
+    }
+
+    const unmatchedPermissions: UnmatchedPermissionSummary[] = [];
+    if (liveRouteKeys.size > 0) {
+      for (const perm of existingPerms) {
+        const method = String(perm.method || '').toUpperCase();
+        const apiPath = String(perm.api_path || '').trim();
+        const key = `${method}:${apiPath}`;
+        if (method && apiPath && !liveRouteKeys.has(key)) {
+          unmatchedPermissions.push({
+            _id: String(perm._id),
+            method,
+            api_path: apiPath,
+            name: String(perm.name || ''),
+          });
+        }
+      }
+    }
+
+    const totalPermissions = existingPerms.length + toInsert.length;
+    return {
+      message:
+        toInsert.length > 0
+          ? `Đã đồng bộ bổ sung ${toInsert.length} quyền hạn mới từ Controller Backend`
+          : 'Danh mục quyền hạn đã đồng bộ đầy đủ với Controller Backend',
+      added_count: toInsert.length,
+      existing_count: existingPerms.length,
+      total_permissions: totalPermissions,
+      discovered_routes_count: discoveredRoutes.length,
+      unmatched_permissions_count: unmatchedPermissions.length,
+      unmatched_permissions: unmatchedPermissions,
+    };
+  }
+
+  async syncPermissionsFromBackend(): Promise<SyncPermissionsResult> {
+    const authUri = this.configService.getOrThrow<string>('mongo.authUri');
+    const authConn = await mongoose.createConnection(authUri).asPromise();
+    try {
+      return await this.syncMissingPermissions(authConn);
+    } finally {
+      await authConn.close();
     }
   }
 
@@ -258,24 +385,7 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
         { $set: { created_at: new Date(), updated_at: new Date() } },
       );
 
-      if (this.redisService) {
-        try {
-          const allRoles = await authConn
-            .collection('roles')
-            .find({}, { projection: { _id: 1, name: 1 } })
-            .toArray();
-          const cacheKeys = new Set<string>([
-            'role:permissions:ADMIN',
-            'role:permissions:INSTRUCTOR',
-            'role:permissions:STUDENT',
-          ]);
-          for (const role of allRoles) {
-            if (role._id) cacheKeys.add(`role:permissions:${String(role._id)}`);
-            if (role.name) cacheKeys.add(`role:permissions:${String(role.name).toUpperCase()}`);
-          }
-          await Promise.all(Array.from(cacheKeys).map((key) => this.redisService!.del(key)));
-        } catch {}
-      }
+      await this.clearRolePermissionCaches(authConn);
 
       this.logger.log('✅ [DatabaseSeeder] Đã nạp và cập nhật ma trận Roles & Permissions thành công!');
 

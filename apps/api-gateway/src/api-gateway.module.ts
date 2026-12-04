@@ -1,9 +1,9 @@
-import { PracticeReviewGatewayController } from './controllers/practice-review-gateway.controller';
-import { GrammarTheoryGatewayController } from './controllers/grammar-theory-gateway.controller';
-import { SpeakingGrammarGatewayController, WritingGrammarGatewayController } from './controllers/speaking-grammar-gateway.controller';
 // Module cấu hình các thành phần controllers, providers, guards và middleware cho api-gateway.
 
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { PracticeReviewGatewayController } from '@apps/api-gateway/src/controllers/practice-review-gateway.controller';
+import { GrammarTheoryGatewayController } from '@apps/api-gateway/src/controllers/grammar-theory-gateway.controller';
+import { SpeakingGrammarGatewayController, WritingGrammarGatewayController } from '@apps/api-gateway/src/controllers/speaking-grammar-gateway.controller';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { HttpModule } from '@nestjs/axios';
 import { JwtModule } from '@nestjs/jwt';
@@ -27,6 +27,7 @@ import { PermissionGatewayController } from '@apps/api-gateway/src/controllers/p
 
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { DatabaseSeederService } from '@apps/api-gateway/src/services/database-seeder.service';
+import { GatewayRouteRegistryService } from '@apps/api-gateway/src/services/gateway-route-registry.service';
 import { configOptions } from '@libs/config/configuration';
 import { API_GATEWAY_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -49,7 +50,7 @@ import {
       load: [API_GATEWAY_CONFIG],
     }),
     HttpModule.register({
-      timeout: 120000, // 120 seconds - đủ để xử lý ingest với nhiều meanings
+      timeout: 120000,
       maxRedirects: 5,
     }),
     PassportModule,
@@ -86,6 +87,7 @@ import {
   providers: [
     ApiGatewayService,
     SessionStreamService,
+    GatewayRouteRegistryService,
     DatabaseSeederService,
     JwtStrategy,
     {

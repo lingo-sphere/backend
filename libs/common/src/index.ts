@@ -2,6 +2,7 @@
 
 export * from '@libs/common/src/constants/rbac.constants';
 export * from '@libs/common/src/dto/role.dto';
+export * from '@libs/common/src/dto/permission.dto';
 export * from '@libs/common/src/decorators/customize.decorator';
 export * from '@libs/common/src/decorators/validate-object-id.decorator';
 export * from '@libs/common/src/guards/jwt-auth.guard';
