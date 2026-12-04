@@ -4,6 +4,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { CommunityMember, CommunityMemberModel } from '@apps/community-service/src/schemas/community-member.schema';
 import { SetModeratorDto } from '@apps/community-service/src/dto/manage-moderator.dto';
 import { DiscoveryClientService } from '@libs/config/src';
+import { isStaffRole } from '@libs/common/src';
 
 export interface EligibilityResult {
   is_eligible: boolean;
@@ -107,8 +108,7 @@ export class CommunityMemberService {
       };
     }
 
-    const normalizedRole = (userRole || '').toUpperCase();
-    const isAdmin = normalizedRole === 'ADMIN' || normalizedRole === 'INSTRUCTOR';
+    const isAdmin = isStaffRole(userRole);
 
     const newMember = await this.communityMemberModel.create({
       user_id: userId,
@@ -153,10 +153,9 @@ export class CommunityMemberService {
   async setModerator(dto: SetModeratorDto): Promise<CommunityMember> {
     const userProfile = await this.fetchUserProfile(dto.user_id);
     if (userProfile) {
-      const role = (userProfile.role || '').toUpperCase();
-      const isAllowedRole = role === 'ADMIN' || role === 'INSTRUCTOR' || role === 'TEACHER';
+      const isAllowedRole = isStaffRole(userProfile.role);
       if (!isAllowedRole) {
-        throw new BadRequestException('Chỉ có thể bổ nhiệm tài khoản Quản trị viên hoặc Giáo viên làm phó nhóm');
+        throw new BadRequestException('Chỉ có thể bổ nhiệm tài khoản thuộc vai trò quản trị hoặc giảng dạy làm phó nhóm');
       }
     }
 
@@ -207,8 +206,7 @@ export class CommunityMemberService {
     }
 
     const userProfile = await this.fetchUserProfile(userId);
-    const role = (userProfile?.role || '').toUpperCase();
-    const isAdmin = role === 'ADMIN' || role === 'INSTRUCTOR' || role === 'TEACHER';
+    const isAdmin = isStaffRole(userProfile?.role);
 
     member.role = isAdmin ? 'ADMIN' : 'MEMBER';
     member.badge = isAdmin ? 'ADMIN' : 'LEARNER';

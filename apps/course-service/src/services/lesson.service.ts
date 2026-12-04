@@ -20,6 +20,7 @@ import {
   createR2Client,
   deleteR2Objects,
   extractR2StorageKey,
+  isStaffRole,
   normalizeQuestionsArray,
   normalizeToRelativePath,
 } from '@libs/common/src';
@@ -249,8 +250,7 @@ export class LessonService {
       throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
     }
 
-    const userRole = (role || '').toUpperCase();
-    if (userRole === 'ADMIN' || userRole === 'INSTRUCTOR') {
+    if (isStaffRole(role)) {
       return lesson;
     }
 

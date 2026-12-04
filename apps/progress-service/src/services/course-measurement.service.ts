@@ -1,7 +1,9 @@
+// Service quản lý hồ sơ hiệu chuẩn đo lường khóa học và tổng hợp báo cáo điểm số.
+
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { IUser } from '@libs/common/src';
+import { IUser, isStaffRole } from '@libs/common/src';
 import { CourseMeasurementProfile } from '../schemas/course-measurement-profile.schema';
 import { CourseTestSession } from '../schemas/course-test-session.schema';
 import { CalibrationProfile, buildCourseMeasurementReport, measurementBlueprint, sameBlueprint, validateCalibration } from './course-measurement.util';
@@ -24,7 +26,7 @@ export class CourseMeasurementService {
     }
   }
   list(actor: IUser) {
-    if (!['ADMIN', 'INSTRUCTOR'].includes(actor?.role)) throw new ForbiddenException('Cần quyền giảng viên');
+    if (!isStaffRole(actor?.role)) throw new ForbiddenException('Cần quyền giảng viên');
     return this.profiles.find().sort({ createdAt: -1 }).limit(200).lean();
   }
   async freeze(snapshot: any) {

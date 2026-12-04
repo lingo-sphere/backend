@@ -479,6 +479,7 @@ export class UserProfileService {
     limit?: number;
     search?: string;
     role?: string;
+    staffOnly?: string | boolean;
     status?: string;
     plan?: string;
     sortBy?: string;
@@ -499,8 +500,15 @@ export class UserProfileService {
       ];
     }
 
+    const isStaffOnly = query.staffOnly === true || String(query.staffOnly || '').toLowerCase() === 'true';
     if (query.role && query.role !== 'ALL') {
       filter.role = new RegExp(`^${query.role.trim()}$`, 'i');
+    } else if (isStaffOnly) {
+      filter.role = {
+        $exists: true,
+        $nin: ['', null],
+        $not: /^(STUDENT|GUEST)$/i,
+      };
     }
 
     if (query.status && query.status !== 'ALL') {

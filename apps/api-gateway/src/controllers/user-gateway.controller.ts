@@ -32,8 +32,7 @@ export class UserGatewayController {
   @ResponseMessage('Lấy thông tin hồ sơ theo ID thành công')
   @Get('profile/:userId')
   async getProfileById(@Param('userId') userId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const userRole = (user?.role || '').toUpperCase();
-    if (user?.user_id !== userId && userRole !== 'ADMIN' && userRole !== 'INSTRUCTOR') {
+    if (user?.user_id !== userId && !isStaffRole(user?.role)) {
       throw new ForbiddenException('Bạn không có quyền truy cập hồ sơ của người dùng khác');
     }
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/profile/${userId}`, undefined, headers);
