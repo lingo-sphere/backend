@@ -112,11 +112,16 @@ export class ExamService {
     const exams = await this.examModel.find(filter).sort({ is_system_placement: -1, release_year: -1, code: 1, created_at: -1 }).lean().exec();
 
     if (!exams.length) return [];
-    // Keep both representations for legacy attempts; aggregation does not cast IDs.
     const examIds = exams.length <= 5000 ? exams.flatMap((exam) => [exam._id, String(exam._id)]) : null;
 
     const stats = await this.attemptModel.aggregate([
-      { $match: { status: AttemptStatus.SUBMITTED, isDeleted: { $ne: true }, ...(examIds ? { exam_id: { $in: examIds } } : {}) } },
+      {
+        $match: {
+          status: { $in: [AttemptStatus.SUBMITTED, AttemptStatus.EXPIRED] },
+          isDeleted: { $ne: true },
+          ...(examIds ? { exam_id: { $in: examIds } } : {}),
+        },
+      },
       {
         $group: {
           _id: '$exam_id',

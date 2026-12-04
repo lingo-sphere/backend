@@ -10,6 +10,8 @@ import {
 } from '@apps/exam-service/src/schemas/toeic-learning-profile.schema';
 import { AttemptStatus, AttemptType, ExamAttempt, ExamAttemptModel } from '@apps/exam-service/src/schemas/exam-attempt.schema';
 
+const COMPLETED_ATTEMPT_STATUSES = [AttemptStatus.SUBMITTED, AttemptStatus.EXPIRED];
+
 @Injectable()
 export class ExamProfileService {
   constructor(
@@ -35,9 +37,9 @@ export class ExamProfileService {
 
     const parts = await this.profilePartModel.find({ user_id: userId }).sort({ part_number: 1 }).exec();
     const history = await this.attemptModel
-      .find({ user_id: userId, status: AttemptStatus.SUBMITTED })
+      .find({ user_id: userId, status: { $in: COMPLETED_ATTEMPT_STATUSES }, isDeleted: { $ne: true } })
       .populate('exam_id')
-      .sort({ submitted_at: -1 })
+      .sort({ submitted_at: -1, created_at: -1 })
       .limit(10)
       .exec();
 
@@ -64,7 +66,7 @@ export class ExamProfileService {
 
   async getUserExamHistory(userId: string) {
     const history = await this.attemptModel
-      .find({ user_id: userId, status: AttemptStatus.SUBMITTED, isDeleted: { $ne: true } })
+      .find({ user_id: userId, status: { $in: COMPLETED_ATTEMPT_STATUSES }, isDeleted: { $ne: true } })
       .populate('exam_id')
       .sort({ submitted_at: -1, created_at: -1 })
       .exec();
@@ -83,6 +85,12 @@ export class ExamProfileService {
         (h.exam_title && h.exam_title.toLowerCase().includes('đầu vào')) ||
         (h.exam_title && h.exam_title.toLowerCase().includes('placement')),
       );
+      const resolvedTotalQuestions =
+        h.total_questions > 0
+          ? h.total_questions
+          : typeof examObj?.total_questions === 'number'
+            ? examObj.total_questions
+            : 0;
       return {
         _id: h._id,
         user_id: h.user_id,
@@ -94,7 +102,7 @@ export class ExamProfileService {
           : (examObj ? (examObj.exam_type as string) : (h.exam_type ?? 'FULL_TEST')),
         attempt_type: isSystemPlacement ? 'PLACEMENT' : h.attempt_type,
         is_system_placement: isSystemPlacement,
-        total_questions: h.total_questions,
+        total_questions: resolvedTotalQuestions,
         correct_questions: h.correct_questions,
         incorrect_questions: h.incorrect_questions,
         total_scaled_score: h.total_scaled_score,
