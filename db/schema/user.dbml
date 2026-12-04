@@ -83,10 +83,6 @@ Table payment_orders {
   order_type varchar [not null, default: 'SUBSCRIPTION']
   course_ids json [note: 'MongoDB Array<String>; Default MongoDB: []']
   amount double [not null]
-  original_amount double
-  discount_amount double [default: 0]
-  voucher_id varchar
-  voucher_code varchar
   received_amount double [default: 0]
   remaining_amount double
   status varchar [not null, default: 'PENDING', note: 'Enum: ["CANCELLED","EXPIRED","UNDERPAID","PAID","PENDING"]']
@@ -514,39 +510,6 @@ Table user_subscriptions {
   Note: 'Model: UserSubscription. Schema: UserSubscriptionSchema. Source: apps/user-service/src/schemas/user-subscription.schema.ts. Options: {"collection":"user_subscriptions","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
 }
 
-// Source: apps/user-service/src/schemas/user-voucher.schema.ts :: UserVoucherSchema
-Table user_vouchers {
-  _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
-  user_id varchar [not null]
-  code varchar [not null]
-  title varchar [not null]
-  description varchar [not null]
-  discount_percent double [not null, note: 'min: 1; max: 100']
-  status varchar [not null, default: 'AVAILABLE', note: 'Enum: ["EXPIRED","USED","AVAILABLE"]']
-  applicable_to json [note: 'MongoDB Array<String>; Default MongoDB: ["COURSE","SUBSCRIPTION"]']
-  source varchar [not null, default: 'REGISTRATION', note: 'Enum: ["ADMIN","STREAK","REGISTRATION"]']
-  milestone_streak double
-  expires_at timestamp [not null]
-  used_at timestamp
-  used_in_order_code varchar
-  isDeleted boolean [not null, default: false]
-  deletedAt timestamp [default: null]
-  created_at timestamp [note: 'immutable: true']
-  updated_at timestamp
-  __v double [note: 'Version key do Mongoose quản lý']
-
-  Indexes {
-    user_id [note: 'MongoDB keys: {"user_id":1}; options: {"background":true}']
-    code [unique, note: 'MongoDB keys: {"code":1}; options: {"unique":true,"background":true}']
-    status [note: 'MongoDB keys: {"status":1}; options: {"background":true}']
-    expires_at [note: 'MongoDB keys: {"expires_at":1}; options: {"background":true}']
-    (user_id, status) [note: 'MongoDB keys: {"user_id":1,"status":1}; options: {"background":true}']
-    (user_id, source, milestone_streak) [note: 'MongoDB keys: {"user_id":1,"source":1,"milestone_streak":1}; options: {"background":true}']
-  }
-
-  Note: 'Model: UserVoucher. Schema: UserVoucherSchema. Source: apps/user-service/src/schemas/user-voucher.schema.ts. Options: {"collection":"user_vouchers","timestamps":{"createdAt":"created_at","updatedAt":"updated_at"},"versionKey":"__v","_id":true,"strict":true}'
-}
-
 // Source: apps/user-service/src/schemas/user-xp-log.schema.ts :: UserXpLogSchema
 Table user_xp_logs {
   _id ObjectId [pk, note: 'BSON ObjectId tự sinh']
@@ -627,12 +590,3 @@ Ref sync_verified_15: subscription_events.plan_id > subscription_plans._id
 
 // Tham chiếu logic đã đối chiếu từ bộ trước
 Ref sync_verified_16: subscription_history.to_plan_id > subscription_plans._id
-
-// Tham chiếu logic trong luồng nghiệp vụ hiện tại; không phải khóa ngoại
-Ref sync_verified_17: user_vouchers.user_id > user_profiles.user_id
-
-// Tham chiếu logic trong luồng nghiệp vụ hiện tại; không phải khóa ngoại
-Ref sync_verified_18: payment_orders.voucher_id > user_vouchers._id
-
-// Tham chiếu logic trong luồng nghiệp vụ hiện tại; không phải khóa ngoại
-Ref sync_verified_19: user_vouchers.used_in_order_code > payment_orders.order_code

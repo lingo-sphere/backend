@@ -12,7 +12,6 @@ import { UserAchievementService } from '@apps/user-service/src/services/user-ach
 import { UserSubscriptionService } from '@apps/user-service/src/services/user-subscription.service';
 import { SubscriptionPlanService } from '@apps/user-service/src/services/subscription-plan.service';
 import { PaymentOrderService } from '@apps/user-service/src/services/payment-order.service';
-import { UserVoucherService } from '@apps/user-service/src/services/user-voucher.service';
 import { UserNoteService } from '@apps/user-service/src/services/user-note.service';
 import { SupportFaqVoteService } from '@apps/user-service/src/services/support-faq-vote.service';
 import { configOptions } from '@libs/config/configuration';
@@ -36,7 +35,6 @@ import { SubscriptionEvent, SubscriptionEventSchema } from '@apps/user-service/s
 import { UserNote, UserNoteSchema } from '@apps/user-service/src/schemas/user-note.schema';
 import { ScheduleModule } from '@nestjs/schedule';
 import { PaymentOrder, PaymentOrderSchema } from '@apps/user-service/src/schemas/payment-order.schema';
-import { UserVoucher, UserVoucherSchema } from '@apps/user-service/src/schemas/user-voucher.schema';
 import { SupportFaqVote, SupportFaqVoteSchema } from '@apps/user-service/src/schemas/support-faq-vote.schema';
 
 @Module({
@@ -74,7 +72,6 @@ import { SupportFaqVote, SupportFaqVoteSchema } from '@apps/user-service/src/sch
       { name: SubscriptionEvent.name, schema: SubscriptionEventSchema },
       { name: UserNote.name, schema: UserNoteSchema },
       { name: PaymentOrder.name, schema: PaymentOrderSchema },
-      { name: UserVoucher.name, schema: UserVoucherSchema },
       { name: SupportFaqVote.name, schema: SupportFaqVoteSchema },
     ]),
     RedisModule,
@@ -89,7 +86,6 @@ import { SupportFaqVote, SupportFaqVoteSchema } from '@apps/user-service/src/sch
     UserAchievementService,
     SubscriptionPlanService,
     PaymentOrderService,
-    UserVoucherService,
     UserSubscriptionService,
     UserNoteService,
     SupportFaqVoteService,
@@ -110,7 +106,6 @@ import { SupportFaqVote, SupportFaqVoteSchema } from '@apps/user-service/src/sch
     UserAchievementService,
     SubscriptionPlanService,
     PaymentOrderService,
-    UserVoucherService,
     UserSubscriptionService,
     UserNoteService,
     SupportFaqVoteService,

@@ -10,7 +10,6 @@ import { UserProfile, UserProfileModel } from '@apps/user-service/src/schemas/us
 import { PaymentOrder, PaymentOrderModel, PaymentOrderStatus } from '@apps/user-service/src/schemas/payment-order.schema';
 import { CreatePaymentOrderDto, SePayWebhookDto } from '@apps/user-service/src/dto/payment-order.dto';
 import { UserSubscriptionService } from '@apps/user-service/src/services/user-subscription.service';
-import { UserVoucherService } from '@apps/user-service/src/services/user-voucher.service';
 
 @Injectable()
 export class PaymentOrderService {
@@ -22,7 +21,6 @@ export class PaymentOrderService {
     @InjectModel(UserProfile.name) private readonly userProfileModel: UserProfileModel,
     @Inject(forwardRef(() => UserSubscriptionService))
     private readonly userSubscriptionService: UserSubscriptionService,
-    private readonly voucherService: UserVoucherService,
     private readonly configService: ConfigService,
     private readonly redisService: RedisService,
     private readonly outboxService: OutboxService,
@@ -109,24 +107,6 @@ export class PaymentOrderService {
       }
     }
 
-    const originalAmount = price;
-    let discountAmount = 0;
-    let voucherId: string | undefined;
-    let voucherCode: string | undefined;
-
-    if (dto.voucher_code && dto.voucher_code.trim()) {
-      const validated = await this.voucherService.validateAndApplyVoucher(
-        userId,
-        dto.voucher_code,
-        isCourseOrder ? 'COURSE' : 'SUBSCRIPTION',
-        originalAmount,
-      );
-      discountAmount = validated.discountAmount;
-      price = validated.finalAmount;
-      voucherId = validated.voucher._id.toString();
-      voucherCode = validated.voucher.code;
-    }
-
     const timeSuffix = Date.now().toString(36).toUpperCase().slice(-4);
     const randSuffix = Math.floor(1000 + Math.random() * 9000).toString();
     const orderCode = `LS${timeSuffix}${randSuffix}`;
@@ -150,7 +130,6 @@ export class PaymentOrderService {
       user_id: userId,
       order_type: isCourseOrder ? 'COURSE' : 'SUBSCRIPTION',
       amount: price,
-      voucher_code: voucherCode || null,
       ...(isCourseOrder
         ? { course_ids: { $size: dto.course_ids.length, $all: dto.course_ids } }
         : { plan_slug: dto.plan_slug || 'premium', billing_cycle: billingCycle }),
@@ -162,9 +141,6 @@ export class PaymentOrderService {
       return {
         order_code: existingPendingOrder.order_code,
         amount: existingPendingOrder.amount,
-        original_amount: existingPendingOrder.original_amount || existingPendingOrder.amount,
-        discount_amount: existingPendingOrder.discount_amount || 0,
-        voucher_code: existingPendingOrder.voucher_code,
         billing_cycle: existingPendingOrder.billing_cycle,
         order_type: existingPendingOrder.order_type,
         course_ids: existingPendingOrder.course_ids,
@@ -193,10 +169,6 @@ export class PaymentOrderService {
       order_type: isCourseOrder ? 'COURSE' : 'SUBSCRIPTION',
       course_ids: dto.course_ids || [],
       amount: price,
-      original_amount: originalAmount,
-      discount_amount: discountAmount,
-      voucher_id: voucherId,
-      voucher_code: voucherCode,
       status: PaymentOrderStatus.PENDING,
       qr_url: qrUrl,
       bank_info: bankInfo,
@@ -207,9 +179,6 @@ export class PaymentOrderService {
       order_code: orderCode,
       user_id: userId,
       amount: price,
-      original_amount: originalAmount,
-      discount_amount: discountAmount,
-      voucher_code: voucherCode,
       order_type: order.order_type,
       course_ids: order.course_ids,
       billing_cycle: billingCycle,
@@ -218,9 +187,6 @@ export class PaymentOrderService {
     return {
       order_code: order.order_code,
       amount: order.amount,
-      original_amount: order.original_amount,
-      discount_amount: order.discount_amount,
-      voucher_code: order.voucher_code,
       billing_cycle: order.billing_cycle,
       order_type: order.order_type,
       course_ids: order.course_ids,
@@ -317,15 +283,6 @@ export class PaymentOrderService {
     order.paid_at = new Date();
     order.transaction_id = `TEST_${Date.now()}`;
     await order.save();
-
-    if (order.voucher_id) {
-      try {
-        await this.voucherService.markVoucherAsUsed(order.voucher_id, order.order_code);
-      } catch (voucherErr) {
-        const errorMsg = voucherErr instanceof Error ? voucherErr.message : String(voucherErr);
-        this.logger.warn(`Không thể đánh dấu voucher ${order.voucher_id} đã sử dụng: ${errorMsg}`);
-      }
-    }
 
     if (order.order_type === 'COURSE' || (Array.isArray(order.course_ids) && order.course_ids.length > 0)) {
       const userProfile = await this.userProfileModel.findOne({ user_id: order.user_id });
@@ -445,15 +402,6 @@ export class PaymentOrderService {
     order.transaction_id = String(payload.id || payload.referenceCode || Date.now());
     order.raw_payload = payload as unknown as Record<string, unknown>;
     await order.save();
-
-    if (order.voucher_id) {
-      try {
-        await this.voucherService.markVoucherAsUsed(order.voucher_id, order.order_code);
-      } catch (voucherErr) {
-        const errorMsg = voucherErr instanceof Error ? voucherErr.message : String(voucherErr);
-        this.logger.warn(`Không thể đánh dấu voucher ${order.voucher_id} đã sử dụng: ${errorMsg}`);
-      }
-    }
 
     if (order.order_type === 'COURSE' || (Array.isArray(order.course_ids) && order.course_ids.length > 0)) {
       const userProfile = await this.userProfileModel.findOne({ user_id: order.user_id });
