@@ -229,7 +229,7 @@ export class TokenService {
       account.user_id,
       account.email,
       account.role,
-      undefined,
+      account.role_id,
       payload.session_id,
     );
 

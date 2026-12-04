@@ -17,6 +17,7 @@ export interface PaginatedResponse<T> {
 
 export interface PaginateOptions<T> {
   defaultLimit?: number;
+  maxLimit?: number;
   populate?: string | PopulateOptions | (string | PopulateOptions)[];
   defaultSort?: string | Record<string, 1 | -1>;
   extraFilter?: Record<string, unknown>;
@@ -50,8 +51,9 @@ export async function paginateWithAqp<T, TDoc = Record<string, unknown>>(
   const currentRaw = queryObj.current || queryObj.page;
   const pageSizeRaw = queryObj.pageSize || queryObj.limit;
 
+  const maxLimit = options?.maxLimit && options.maxLimit > 0 ? options.maxLimit : 100;
   const page = currentRaw && Number(currentRaw) > 0 ? Number(currentRaw) : 1;
-  const limit = pageSizeRaw && Number(pageSizeRaw) > 0 ? Math.min(100, Number(pageSizeRaw)) : (options?.defaultLimit || 10);
+  const limit = pageSizeRaw && Number(pageSizeRaw) > 0 ? Math.min(maxLimit, Number(pageSizeRaw)) : (options?.defaultLimit || 10);
   const offset = (page - 1) * limit;
 
   const mergedFilter = { ...filter, ...(options?.extraFilter || {}) } as FilterQuery<TDoc>;

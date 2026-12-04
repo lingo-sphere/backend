@@ -1,7 +1,4 @@
-/**
- * @file rbac.service.ts
- * @description Service xử lý các logic nghiệp vụ chính cho dịch vụ rbac
- */
+// Service quản lý vai trò, quyền hạn RBAC và đồng bộ cache Redis.
 
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -13,6 +10,16 @@ import { Permission, PermissionModel } from '@apps/auth-service/src/schemas/perm
 import { Role, RoleModel } from '@apps/auth-service/src/schemas/role.schema';
 import { RedisService, ValidateObjectId, paginateWithAqp } from '@libs/common/src';
 
+interface PopulatedPermissionDoc {
+  _id: mongoose.Types.ObjectId | string;
+  method?: string;
+  api_path?: string;
+  module?: string;
+  name?: string;
+  is_active?: boolean;
+  isDeleted?: boolean;
+}
+
 @Injectable()
 export class RbacService {
   constructor(
@@ -21,6 +28,37 @@ export class RbacService {
     @InjectModel(AuthAccount.name) private authAccountModel: Model<AuthAccountDocument>,
     private redisService: RedisService,
   ) {}
+
+  private normalizePermissionObjectIds(permissions: unknown): mongoose.Types.ObjectId[] {
+    if (!Array.isArray(permissions)) {
+      return [];
+    }
+    const uniqueIds = new Set<string>();
+    for (const item of permissions) {
+      const rawId =
+        typeof item === 'string'
+          ? item
+          : item && typeof item === 'object' && '_id' in item
+            ? String((item as { _id: unknown })._id)
+            : '';
+      if (rawId && mongoose.Types.ObjectId.isValid(rawId)) {
+        uniqueIds.add(rawId);
+      }
+    }
+    return Array.from(uniqueIds).map((pid) => new mongoose.Types.ObjectId(pid));
+  }
+
+  private async invalidateAllRolePermissionCaches(): Promise<void> {
+    const roles = await this.roleModel.find({}, { _id: 1, name: 1 }).lean().exec();
+    const keys: string[] = [];
+    for (const role of roles) {
+      if (role._id) keys.push(`role:permissions:${String(role._id)}`);
+      if (role.name) keys.push(`role:permissions:${String(role.name).toUpperCase()}`);
+    }
+    if (keys.length > 0) {
+      await Promise.all(keys.map((key) => this.redisService.del(key)));
+    }
+  }
 
   async createPermission(dto: CreatePermissionDto) {
     const { name, api_path, method, module, description } = dto;
@@ -47,6 +85,7 @@ export class RbacService {
   async getAllPermissions(queryString: string | Record<string, unknown> = '') {
     return paginateWithAqp(this.permissionModel, queryString, {
       defaultLimit: 10,
+      maxLimit: 1000,
       defaultSort: { module: 1, api_path: 1 },
     });
   }
@@ -76,19 +115,21 @@ export class RbacService {
       throw new ConflictException(`Quyền cho endpoint [${targetMethod} ${targetPath}] đã tồn tại ở quyền hạn khác`);
     }
 
+    const updateFields: Record<string, unknown> = {
+      api_path: targetPath,
+      method: targetMethod,
+    };
+    if (name !== undefined) updateFields.name = name;
+    if (module !== undefined) updateFields.module = module.toUpperCase();
+    if (description !== undefined) updateFields.description = description;
+
     const updated = await this.permissionModel.findByIdAndUpdate(
       id,
-      {
-        $set: {
-          name,
-          api_path: targetPath,
-          method: targetMethod,
-          module: module ? module.toUpperCase() : undefined,
-          description,
-        },
-      },
+      { $set: updateFields },
       { new: true },
     );
+
+    await this.invalidateAllRolePermissionCaches();
     return updated;
   }
 
@@ -98,10 +139,12 @@ export class RbacService {
     if (deleted.deletedCount === 0) {
       throw new NotFoundException(`Không tìm thấy quyền cho ID: ${id}`);
     }
+    const permObjId = new mongoose.Types.ObjectId(id);
     await this.roleModel.updateMany(
-      { permissions: id },
-      { $pull: { permissions: id } },
+      { permissions: { $in: [id, permObjId] } },
+      { $pull: { permissions: { $in: [id, permObjId] } } },
     );
+    await this.invalidateAllRolePermissionCaches();
     return { message: 'Đã xóa vĩnh viễn quyền thành công' };
   }
 
@@ -114,9 +157,7 @@ export class RbacService {
       throw new ConflictException(`Vai trò (Role) [${name}] đã tồn tại`);
     }
 
-    const permIds = Array.isArray(permissions)
-      ? permissions.map((p) => new mongoose.Types.ObjectId(typeof p === 'string' ? p : (p as any)._id))
-      : [];
+    const permIds = this.normalizePermissionObjectIds(permissions);
 
     return this.roleModel.create({
       name: cleanName,
@@ -134,6 +175,7 @@ export class RbacService {
 
     return paginateWithAqp(this.roleModel, queryString, {
       defaultLimit: 10,
+      maxLimit: 200,
       populate: 'permissions',
       defaultSort: { created_at: -1 },
     });
@@ -157,15 +199,14 @@ export class RbacService {
     if (description !== undefined) role.description = description;
     if (is_active !== undefined) role.is_active = is_active;
     if (permissions !== undefined && Array.isArray(permissions)) {
-      role.permissions = permissions.map(
-        (p) => new mongoose.Types.ObjectId(typeof p === 'string' ? p : (p as any)._id),
-      ) as any;
+      const dedupedIds = this.normalizePermissionObjectIds(permissions);
+      role.set('permissions', dedupedIds);
     }
 
     await role.save();
 
     await Promise.all([
-      this.redisService.del(`role:permissions:${role._id}`),
+      this.redisService.del(`role:permissions:${String(role._id)}`),
       this.redisService.del(`role:permissions:${role.name}`),
       oldName && oldName !== role.name ? this.redisService.del(`role:permissions:${oldName}`) : Promise.resolve(),
     ]);
@@ -183,7 +224,7 @@ export class RbacService {
 
     await this.roleModel.deleteOne({ _id: id });
     await Promise.all([
-      this.redisService.del(`role:permissions:${role._id}`),
+      this.redisService.del(`role:permissions:${String(role._id)}`),
       this.redisService.del(`role:permissions:${role.name}`),
     ]);
 
@@ -199,17 +240,40 @@ export class RbacService {
       role = await this.roleModel.findOne({ name: roleIdOrName.toUpperCase() }).populate('permissions').exec();
     }
 
-    if (!role || !role.permissions) {
+    if (!role || role.is_active === false || role.isDeleted === true || !role.permissions) {
       return [];
     }
 
-    return (role.permissions as any[]).map((p: any) => ({
-      _id: p._id,
-      method: (p.method || 'GET').toUpperCase(),
-      api_path: p.api_path || '',
-      module: p.module || '',
-      name: p.name || '',
-    }));
+    const populated = role.permissions as unknown as PopulatedPermissionDoc[];
+    const seen = new Set<string>();
+    const results: Array<{
+      _id: mongoose.Types.ObjectId | string;
+      method: string;
+      api_path: string;
+      module: string;
+      name: string;
+    }> = [];
+
+    for (const p of populated) {
+      if (!p || !p.api_path || p.is_active === false || p.isDeleted === true) {
+        continue;
+      }
+      const method = (p.method || 'GET').toUpperCase();
+      const key = `${method}:${p.api_path}`;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      results.push({
+        _id: p._id,
+        method,
+        api_path: p.api_path,
+        module: p.module || '',
+        name: p.name || '',
+      });
+    }
+
+    return results;
   }
 
   async assignUserRole(userId: string, roleIdOrName: string) {

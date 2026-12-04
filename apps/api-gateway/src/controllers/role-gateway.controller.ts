@@ -1,9 +1,9 @@
 // Controller tiếp nhận và xử lý các tuyến API HTTP quản lý vai trò và phân quyền.
 
-import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
 import { DatabaseSeederService } from '@apps/api-gateway/src/services/database-seeder.service';
-import { ResponseMessage, Roles, UserRole } from '@libs/common/src';
+import { IUser, ResponseMessage, Roles, User, UserRole } from '@libs/common/src';
 
 @Controller('roles')
 export class RoleGatewayController {
@@ -87,8 +87,15 @@ export class RoleGatewayController {
   @Get(':roleIdOrName/permissions')
   async getRolePermissions(
     @Param('roleIdOrName') roleIdOrName: string,
+    @User() user: IUser,
     @Headers() headers: Record<string, string | string[] | undefined>,
   ) {
+    const userRole = String(user?.role || '').toUpperCase();
+    const ownRoleId = String(user?.role_id || '').toUpperCase();
+    const requested = decodeURIComponent(roleIdOrName).toUpperCase();
+    if (userRole !== 'ADMIN' && requested !== userRole && (!ownRoleId || requested !== ownRoleId)) {
+      throw new ForbiddenException('Bạn chỉ được phép xem danh sách quyền của chính vai trò của mình');
+    }
     return this.apiGatewayService.forwardRequest('auth', 'GET', `/auth/roles/${encodeURIComponent(roleIdOrName)}/permissions`, undefined, headers);
   }
 }

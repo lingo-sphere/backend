@@ -37,7 +37,7 @@ export class MediaGatewayController {
     this.r2Context = createR2Client(this.configService);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/library')
   library(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('media', 'GET', `/media/admin/library?${new URLSearchParams(query)}`, undefined, headers);
@@ -124,7 +124,11 @@ export class MediaGatewayController {
         const statusCode = s3Res.$metadata.httpStatusCode || (rangeHeader ? 206 : 200);
         res.status(statusCode);
 
-        const bodyObj = s3Res.Body as any;
+        const bodyObj = s3Res.Body as {
+          pipe?: (dest: Response) => void;
+          destroy?: () => void;
+          transformToByteArray?: () => Promise<Uint8Array>;
+        } | undefined;
         if (bodyObj && typeof bodyObj.pipe === 'function') {
           req.on('close', () => {
             if (typeof bodyObj.destroy === 'function') {

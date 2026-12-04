@@ -79,7 +79,9 @@ export class CommunityServiceController {
     @Param('id') id: string,
     @User() user: IUser,
   ) {
-    const deleted = await this.messageService.deleteMessage(id, user.user_id, true);
+    const userRole = String(user?.role || '').toUpperCase();
+    const isAdminOrMod = userRole === 'ADMIN' || userRole === 'INSTRUCTOR' || userRole === 'MODERATOR';
+    const deleted = await this.messageService.deleteMessage(id, user.user_id, isAdminOrMod);
     if (this.chatGateway.server) {
       this.chatGateway.server.to('general-lounge').emit('message:deleted', {
         message_id: id,

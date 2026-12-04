@@ -33,7 +33,7 @@ export class UserGatewayController {
   @Get('profile/:userId')
   async getProfileById(@Param('userId') userId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     const userRole = (user?.role || '').toUpperCase();
-    if (user?.user_id !== userId && userRole !== 'ADMIN') {
+    if (user?.user_id !== userId && userRole !== 'ADMIN' && userRole !== 'INSTRUCTOR') {
       throw new ForbiddenException('Bạn không có quyền truy cập hồ sơ của người dùng khác');
     }
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/profile/${userId}`, undefined, headers);
@@ -270,7 +270,7 @@ export class UserGatewayController {
     );
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Cập nhật trạng thái tài khoản người dùng thành công')
   @Patch('admin/:userId/status')
   async updateUserAccountStatus(
@@ -281,14 +281,14 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'PATCH', `/users/admin/${userId}/status`, body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Lấy số liệu thống kê tổng thể hệ thống thành công')
   @Get('admin/analytics/overview')
   async getAdminSystemAnalytics(@Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('user', 'GET', '/users/admin/analytics/overview', undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Lấy danh sách người dùng hệ thống thành công')
   @Get('admin/users')
   async getAllUsers(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {

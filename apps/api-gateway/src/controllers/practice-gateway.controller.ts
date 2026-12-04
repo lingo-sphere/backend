@@ -11,192 +11,192 @@ import { Public, ResponseMessage, Roles, User, IUser, UserRole } from '@libs/com
 export class PracticeGatewayController {
   constructor(private readonly apiGatewayService: ApiGatewayService) { }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/grammar/tree')
   treeAdminGrammar(@Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', '/practice/admin/grammar/tree', undefined, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/grammar/:kind')
   listAdminGrammar(@Param('kind') kind: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/admin/grammar/${encodeURIComponent(kind)}?${new URLSearchParams(query)}`, undefined, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/grammar/:kind/:id')
   getAdminGrammar(@Param('kind') kind: string, @Param('id') id: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/admin/grammar/${encodeURIComponent(kind)}/${encodeURIComponent(id)}?${new URLSearchParams(query)}`, undefined, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('admin/grammar/:kind')
   createAdminGrammar(@Param('kind') kind: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/admin/grammar/${encodeURIComponent(kind)}?creatorId=${encodeURIComponent(user.user_id)}`, body, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Put('admin/grammar/:kind/:id')
   updateAdminGrammar(@Param('kind') kind: string, @Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'PUT', `/practice/admin/grammar/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`, body, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Delete('admin/grammar/:kind/:id')
   deleteAdminGrammar(@Param('kind') kind: string, @Param('id') id: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'DELETE', `/practice/admin/grammar/${encodeURIComponent(kind)}/${encodeURIComponent(id)}?${new URLSearchParams(query)}`, undefined, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('admin/grammar/:kind/:id/restore')
   restoreAdminGrammar(@Param('kind') kind: string, @Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/admin/grammar/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/restore`, body, headers); }
 
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/reading')
   listAdminReading(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/admin/reading?${new URLSearchParams(query)}`, undefined, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/reading/grammar-options')
   grammarOptionsAdminReading(@Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', '/practice/admin/reading/grammar-options', undefined, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/reading/:id')
   getAdminReading(@Param('id') id: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/admin/reading/${encodeURIComponent(id)}?${new URLSearchParams(query)}`, undefined, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('admin/reading')
   createAdminReading(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/admin/reading?creatorId=${encodeURIComponent(user.user_id)}`, body, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Put('admin/reading/:id')
   updateAdminReading(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'PUT', `/practice/admin/reading/${encodeURIComponent(id)}`, body, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Delete('admin/reading/:id')
   deleteAdminReading(@Param('id') id: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'DELETE', `/practice/admin/reading/${encodeURIComponent(id)}?${new URLSearchParams(query)}`, undefined, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('admin/reading/:id/restore')
   restoreAdminReading(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/admin/reading/${encodeURIComponent(id)}/restore`, body, headers); }
 
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/writing')
   listAdminWriting(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/admin/writing?${new URLSearchParams(query)}`, undefined, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/writing/grammar-options')
   grammarOptionsAdminWriting(@Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', '/practice/admin/writing/grammar-options', undefined, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/writing/:id')
   getAdminWriting(@Param('id') id: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/admin/writing/${encodeURIComponent(id)}?${new URLSearchParams(query)}`, undefined, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('admin/writing')
   createAdminWriting(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/admin/writing?creatorId=${encodeURIComponent(user.user_id)}`, body, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Put('admin/writing/:id')
   updateAdminWriting(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'PUT', `/practice/admin/writing/${encodeURIComponent(id)}`, body, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Delete('admin/writing/:id')
   deleteAdminWriting(@Param('id') id: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'DELETE', `/practice/admin/writing/${encodeURIComponent(id)}?${new URLSearchParams(query)}`, undefined, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('admin/writing/:id/restore')
   restoreAdminWriting(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/admin/writing/${encodeURIComponent(id)}/restore`, body, headers); }
 
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/speaking')
   listAdminSpeaking(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/admin/speaking?${new URLSearchParams(query)}`, undefined, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('admin/speaking/tts')
   ttsAdminSpeaking(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'POST', '/practice/admin/speaking/tts', body, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/speaking/target-options/:kind')
   speakingTargetOptions(@Param('kind') kind: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/admin/speaking/target-options/${encodeURIComponent(kind)}?${new URLSearchParams(query)}`, undefined, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/speaking/:id')
   getAdminSpeaking(@Param('id') id: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/admin/speaking/${encodeURIComponent(id)}?${new URLSearchParams(query)}`, undefined, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('admin/speaking')
   createAdminSpeaking(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/admin/speaking?creatorId=${encodeURIComponent(user.user_id)}`, body, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Put('admin/speaking/:id')
   updateAdminSpeaking(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'PUT', `/practice/admin/speaking/${encodeURIComponent(id)}`, body, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Delete('admin/speaking/:id')
   deleteAdminSpeaking(@Param('id') id: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'DELETE', `/practice/admin/speaking/${encodeURIComponent(id)}?${new URLSearchParams(query)}`, undefined, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('admin/speaking/:id/restore')
   restoreAdminSpeaking(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/admin/speaking/${encodeURIComponent(id)}/restore`, body, headers); }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/listening/:type')
   listAdminListening(@Param('type') type: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/admin/listening/${encodeURIComponent(type)}?${new URLSearchParams(query)}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/listening/:type/:id')
   getAdminListening(@Param('type') type: string, @Param('id') id: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/admin/listening/${encodeURIComponent(type)}/${encodeURIComponent(id)}?${new URLSearchParams(query)}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('admin/listening/:type')
   createAdminListening(@Param('type') type: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/admin/listening/${encodeURIComponent(type)}?creatorId=${encodeURIComponent(user.user_id)}`, body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Put('admin/listening/:type/:id')
   updateAdminListening(@Param('type') type: string, @Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'PUT', `/practice/admin/listening/${encodeURIComponent(type)}/${encodeURIComponent(id)}`, body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Delete('admin/listening/:type/:id')
   deleteAdminListening(@Param('type') type: string, @Param('id') id: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'DELETE', `/practice/admin/listening/${encodeURIComponent(type)}/${encodeURIComponent(id)}?${new URLSearchParams(query)}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('admin/listening/:type/:id/restore')
   restoreAdminListening(@Param('type') type: string, @Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/admin/listening/${encodeURIComponent(type)}/${encodeURIComponent(id)}/restore`, body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/ipa-exercises')
   listAdminIpaExercises(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/admin/ipa-exercises?${new URLSearchParams(query)}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/ipa-exercises/:id')
   getAdminIpaExercise(@Param('id') id: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/admin/ipa-exercises/${id}?${new URLSearchParams(query)}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('admin/ipa-exercises')
   createAdminIpaExercise(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/admin/ipa-exercises?creatorId=${encodeURIComponent(user.user_id)}`, body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Put('admin/ipa-exercises/:id')
   updateAdminIpaExercise(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'PUT', `/practice/admin/ipa-exercises/${id}`, body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Delete('admin/ipa-exercises/:id')
   deleteAdminIpaExercise(@Param('id') id: string, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'DELETE', `/practice/admin/ipa-exercises/${id}?${new URLSearchParams(query)}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Post('admin/ipa-exercises/:id/restore')
   restoreAdminIpaExercise(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/admin/ipa-exercises/${id}/restore`, body, headers);
@@ -420,7 +420,7 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'PUT', `/practice/grammar/sessions/${encodeURIComponent(id)}?userId=${encodeURIComponent(user.user_id)}`, body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bài luyện nói thành công')
   @Post('speaking/exercises')
   async createSpeakingExercise(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -585,9 +585,6 @@ export class PracticeGatewayController {
     );
   }
 
-  // ============================================================================
-  // PRONUNCIATION / IPA PRACTICE
-  // ============================================================================
   @Public()
   @ResponseMessage('Lấy độ thành thạo âm vị thành công')
   @Get('pronunciation/phoneme-mastery/:userId')
@@ -705,7 +702,7 @@ export class PracticeGatewayController {
     );
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bài luyện viết thành công')
   @Post('writing/exercises')
   async createWritingExercise(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -899,28 +896,28 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/contexts/${id}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo context mới thành công')
   @Post('contexts')
   async createContext(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'POST', '/practice/contexts', body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Cập nhật thứ tự context thành công')
   @Put('contexts/reorder')
   async reorderContexts(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'PUT', '/practice/contexts/reorder', body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Cập nhật context thành công')
   @Put('contexts/:id')
   async updateContext(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('practice', 'PUT', `/practice/contexts/${id}`, body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Xóa context thành công')
   @Delete('contexts/:id')
   async deleteContext(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
@@ -928,7 +925,7 @@ export class PracticeGatewayController {
   }
 
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bài đọc thành công')
   @Post('reading/passages')
   async createReadingPassage(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -951,7 +948,7 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/reading/passages/${id}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo câu hỏi đọc thành công')
   @Post('reading/questions')
   async createReadingQuestion(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -1210,9 +1207,6 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/vocabulary/analytics/${userId}`, undefined, headers);
   }
 
-  // ============================================================================
-  // LISTENING PART 1 - Picture Description
-  // ============================================================================
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bài nghe Part 1 thành công')
   @Post('listening/part1')
@@ -1296,9 +1290,6 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part1/sessions/submit?userId=${user.user_id}`, body, headers);
   }
 
-  // ============================================================================
-  // LISTENING PART 2 - Question Response
-  // ============================================================================
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo câu hỏi Part 2 thành công')
   @Post('listening/part2/questions')
@@ -1346,9 +1337,6 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part2/sessions/submit?userId=${user.user_id}`, body, headers);
   }
 
-  // ============================================================================
-  // LISTENING PART 3 - Short Conversations
-  // ============================================================================
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo đoạn hội thoại Part 3 thành công')
   @Post('listening/part3/conversations')
@@ -1402,9 +1390,6 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part3/sessions/submit?userId=${user.user_id}`, body, headers);
   }
 
-  // ============================================================================
-  // LISTENING PART 4 - Short Talks
-  // ============================================================================
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bài nói Part 4 thành công')
   @Post('listening/part4/talks')
@@ -1458,9 +1443,6 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/part4/sessions/submit?userId=${user.user_id}`, body, headers);
   }
 
-  // ============================================================================
-  // LISTENING DICTATION
-  // ============================================================================
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bài dictation thành công')
   @Post('dictation/exercises')
