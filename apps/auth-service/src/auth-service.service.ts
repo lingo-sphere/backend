@@ -412,7 +412,13 @@ export class AuthServiceService {
   async getIdentity(userId: string) {
     const account = await this.authAccountModel.findOne({ user_id: userId })
       .select('_id user_id email role role_id status').exec();
-    if (!account || account.status !== AccountStatus.ACTIVE) {
+    if (!account) {
+      throw new UnauthorizedException('Tài khoản không còn hoạt động');
+    }
+    if (account.status === AccountStatus.BLOCKED) {
+      throw new UnauthorizedException('Tài khoản của bạn đã bị tạm khóa bởi Quản trị viên. Bạn đã bị đăng xuất.');
+    }
+    if (account.status !== AccountStatus.ACTIVE) {
       throw new UnauthorizedException('Tài khoản không còn hoạt động');
     }
     return {
@@ -615,8 +621,9 @@ export class AuthServiceService {
             this.rabbitMQService
               .publish('auth_session_queue', {
                 event: 'SESSION_TERMINATED',
+                reason: isBlockedNow ? 'ACCOUNT_BLOCKED' : 'OTHER_DEVICE',
                 user_id: userId,
-                new_session_id: `account_updated_${Date.now()}`,
+                new_session_id: isBlockedNow ? `account_blocked_${Date.now()}` : `account_updated_${Date.now()}`,
                 role: isBlockedNow ? undefined : previousRole,
                 message: isBlockedNow
                   ? 'Tài khoản của bạn đã bị tạm khóa bởi Quản trị viên. Bạn đã bị đăng xuất.'

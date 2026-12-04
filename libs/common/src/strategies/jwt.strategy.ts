@@ -50,7 +50,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       { timeout: 3000, throwOnHttpError: true },
     ).catch((error: unknown) => {
       if (error instanceof DiscoveryHttpError && error.status === 401) {
-        throw new UnauthorizedException('Tài khoản không còn hoạt động');
+        const body = error.responseBody;
+        const upstreamMessage =
+          body && typeof body === 'object' && 'message' in body && typeof (body as { message?: unknown }).message === 'string'
+            ? (body as { message: string }).message
+            : 'Tài khoản không còn hoạt động';
+        throw new UnauthorizedException(upstreamMessage);
       }
       throw new ServiceUnavailableException('Không thể xác minh quyền tài khoản');
     });

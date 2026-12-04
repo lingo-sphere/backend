@@ -28,11 +28,11 @@ export class SessionStreamService implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
     await this.initRedisSubscriber();
 
-    await this.rabbitMQService.consume<{ event?: string; user_id?: string; new_session_id?: string; role?: string; message?: string }>(
+    await this.rabbitMQService.consume<{ event?: string; user_id?: string; new_session_id?: string; role?: string; message?: string; reason?: string }>(
       'auth_session_queue',
       async (data) => {
         if (data?.event === 'SESSION_TERMINATED' && data?.user_id && data?.new_session_id) {
-          await this.terminateUserOldSessions(data.user_id, data.new_session_id, data.role, data.message);
+          await this.terminateUserOldSessions(data.user_id, data.new_session_id, data.role, data.message, data.reason);
         }
       },
     );
@@ -53,9 +53,9 @@ export class SessionStreamService implements OnModuleInit, OnModuleDestroy {
       this.subscriberClient.on('message', async (channel, message) => {
         if (channel === this.KICKOUT_CHANNEL) {
           try {
-            const data = JSON.parse(message) as { user_id?: string; new_session_id?: string; role?: string; message?: string };
+            const data = JSON.parse(message) as { user_id?: string; new_session_id?: string; role?: string; message?: string; reason?: string };
             if (data?.user_id && data?.new_session_id) {
-              await this.terminateLocalSessions(data.user_id, data.new_session_id, data.role, data.message);
+              await this.terminateLocalSessions(data.user_id, data.new_session_id, data.role, data.message, data.reason);
             }
           } catch {
           }
@@ -101,18 +101,18 @@ export class SessionStreamService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async terminateUserOldSessions(userId: string, newSessionId: string, role?: string, customMessage?: string): Promise<void> {
+  async terminateUserOldSessions(userId: string, newSessionId: string, role?: string, customMessage?: string, reason?: string): Promise<void> {
     try {
       await this.redisService.getClient().publish(
         this.KICKOUT_CHANNEL,
-        JSON.stringify({ user_id: userId, new_session_id: newSessionId, role, message: customMessage }),
+        JSON.stringify({ user_id: userId, new_session_id: newSessionId, role, message: customMessage, reason }),
       );
     } catch {
     }
-    await this.terminateLocalSessions(userId, newSessionId, role, customMessage);
+    await this.terminateLocalSessions(userId, newSessionId, role, customMessage, reason);
   }
 
-  private async terminateLocalSessions(userId: string, newSessionId: string, role?: string, customMessage?: string): Promise<void> {
+  private async terminateLocalSessions(userId: string, newSessionId: string, role?: string, customMessage?: string, reason?: string): Promise<void> {
     let terminatedCount = 0;
     const targetUserId = String(userId);
     const targetNewSession = String(newSessionId);
@@ -145,10 +145,21 @@ export class SessionStreamService implements OnModuleInit, OnModuleDestroy {
       const isOldSession = String(conn.sessionId) !== targetNewSession && String(conn.sessionId) !== String(safeActiveSession);
 
       if (isOldSession) {
+        const isAccountBlocked =
+          reason === 'ACCOUNT_BLOCKED' ||
+          targetNewSession.startsWith('account_blocked_') ||
+          Boolean(customMessage && customMessage.toLowerCase().includes('khóa'));
+        const resolvedReason = isAccountBlocked ? 'ACCOUNT_BLOCKED' : 'OTHER_DEVICE';
+        const resolvedMessage =
+          customMessage ||
+          (isAccountBlocked
+            ? 'Tài khoản của bạn đã bị tạm khóa bởi Quản trị viên. Bạn đã bị đăng xuất.'
+            : 'Tài khoản của bạn vừa được đăng nhập trên một thiết bị khác. Bạn đã bị đăng xuất.');
         conn.subject.next({
           data: JSON.stringify({
             type: 'SESSION_TERMINATED',
-            message: customMessage || 'Tài khoản của bạn vừa được đăng nhập trên một thiết bị khác. Bạn đã bị đăng xuất.',
+            reason: resolvedReason,
+            message: resolvedMessage,
             timestamp: Date.now(),
           }),
         });
