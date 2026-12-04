@@ -3,7 +3,7 @@
 import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Headers, HttpException, HttpStatus, Optional, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { Public, ResponseMessage, Roles, User, IUser, UserRole, RedisService } from '@libs/common/src';
+import { Public, ResponseMessage, Roles, User, IUser, UserRole, RedisService, isStaffRole } from '@libs/common/src';
 
 @Controller('users')
 export class UserGatewayController {
@@ -275,10 +275,51 @@ export class UserGatewayController {
   @Patch('admin/:userId/status')
   async updateUserAccountStatus(
     @Param('userId') userId: string,
-    @Body() body: Record<string, unknown>,
+    @User() currentUser: IUser,
+    @Body() body: { status?: string; reason?: string },
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    return this.apiGatewayService.forwardRequest('user', 'PATCH', `/users/admin/${userId}/status`, body, headers);
+    const normalizedStatus = String(body?.status || '').trim().toUpperCase();
+    if (!['ACTIVE', 'BLOCKED', 'SUSPENDED'].includes(normalizedStatus)) {
+      throw new BadRequestException('Trạng thái tài khoản không hợp lệ (ACTIVE, BLOCKED, SUSPENDED)');
+    }
+
+    const targetProfile = (await this.apiGatewayService.forwardRequest(
+      'user',
+      'GET',
+      `/users/profile/${encodeURIComponent(userId)}`,
+      undefined,
+      headers,
+    )) as { user_id?: string; role?: string } | null;
+
+    const resolvedUserId = targetProfile?.user_id || userId;
+    const targetRole = String(targetProfile?.role || '').trim().toUpperCase();
+    const actorRole = String(currentUser?.role || '').trim().toUpperCase();
+
+    if (actorRole !== UserRole.ADMIN && isStaffRole(targetRole)) {
+      throw new ForbiddenException('Chỉ Quản trị viên (ADMIN) mới có quyền khóa hoặc mở khóa tài khoản nhân sự');
+    }
+
+    if (resolvedUserId === currentUser?.user_id && normalizedStatus !== 'ACTIVE') {
+      throw new BadRequestException('Không thể tự khóa tài khoản đang đăng nhập của chính bạn');
+    }
+
+    const authStatus = normalizedStatus === 'ACTIVE' ? 'ACTIVE' : 'BLOCKED';
+    await this.apiGatewayService.forwardRequest(
+      'auth',
+      'POST',
+      `/auth/admin/users/${encodeURIComponent(resolvedUserId)}/update`,
+      { status: authStatus },
+      headers,
+    );
+
+    return this.apiGatewayService.forwardRequest(
+      'user',
+      'PATCH',
+      `/users/admin/${encodeURIComponent(resolvedUserId)}/status`,
+      { status: normalizedStatus, reason: body?.reason },
+      headers,
+    );
   }
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)

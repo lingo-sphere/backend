@@ -28,11 +28,11 @@ export class SessionStreamService implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
     await this.initRedisSubscriber();
 
-    await this.rabbitMQService.consume<{ event?: string; user_id?: string; new_session_id?: string; role?: string }>(
+    await this.rabbitMQService.consume<{ event?: string; user_id?: string; new_session_id?: string; role?: string; message?: string }>(
       'auth_session_queue',
       async (data) => {
         if (data?.event === 'SESSION_TERMINATED' && data?.user_id && data?.new_session_id) {
-          await this.terminateUserOldSessions(data.user_id, data.new_session_id, data.role);
+          await this.terminateUserOldSessions(data.user_id, data.new_session_id, data.role, data.message);
         }
       },
     );
@@ -53,9 +53,9 @@ export class SessionStreamService implements OnModuleInit, OnModuleDestroy {
       this.subscriberClient.on('message', async (channel, message) => {
         if (channel === this.KICKOUT_CHANNEL) {
           try {
-            const data = JSON.parse(message) as { user_id?: string; new_session_id?: string; role?: string };
+            const data = JSON.parse(message) as { user_id?: string; new_session_id?: string; role?: string; message?: string };
             if (data?.user_id && data?.new_session_id) {
-              await this.terminateLocalSessions(data.user_id, data.new_session_id, data.role);
+              await this.terminateLocalSessions(data.user_id, data.new_session_id, data.role, data.message);
             }
           } catch {
           }
@@ -101,18 +101,18 @@ export class SessionStreamService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async terminateUserOldSessions(userId: string, newSessionId: string, role?: string): Promise<void> {
+  async terminateUserOldSessions(userId: string, newSessionId: string, role?: string, customMessage?: string): Promise<void> {
     try {
       await this.redisService.getClient().publish(
         this.KICKOUT_CHANNEL,
-        JSON.stringify({ user_id: userId, new_session_id: newSessionId, role }),
+        JSON.stringify({ user_id: userId, new_session_id: newSessionId, role, message: customMessage }),
       );
     } catch {
     }
-    await this.terminateLocalSessions(userId, newSessionId, role);
+    await this.terminateLocalSessions(userId, newSessionId, role, customMessage);
   }
 
-  private async terminateLocalSessions(userId: string, newSessionId: string, role?: string): Promise<void> {
+  private async terminateLocalSessions(userId: string, newSessionId: string, role?: string, customMessage?: string): Promise<void> {
     let terminatedCount = 0;
     const targetUserId = String(userId);
     const targetNewSession = String(newSessionId);
@@ -148,7 +148,7 @@ export class SessionStreamService implements OnModuleInit, OnModuleDestroy {
         conn.subject.next({
           data: JSON.stringify({
             type: 'SESSION_TERMINATED',
-            message: 'Tài khoản của bạn vừa được đăng nhập trên một thiết bị khác. Bạn đã bị đăng xuất.',
+            message: customMessage || 'Tài khoản của bạn vừa được đăng nhập trên một thiết bị khác. Bạn đã bị đăng xuất.',
             timestamp: Date.now(),
           }),
         });

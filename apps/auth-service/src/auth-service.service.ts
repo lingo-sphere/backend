@@ -188,13 +188,17 @@ export class AuthServiceService {
 
   async validateUser(email: string, password: string): Promise<AuthAccountDocument | null> {
     const account = await this.authAccountModel.findOne({ email: email.toLowerCase(), provider: 'LOCAL' });
-    if (!account || account.status === AccountStatus.BLOCKED) {
+    if (!account) {
       return null;
     }
 
     const isMatch = await bcrypt.compare(password, account.password_hash);
     if (!isMatch) {
       return null;
+    }
+
+    if (account.status === AccountStatus.BLOCKED) {
+      throw new UnauthorizedException('Tài khoản của bạn đã bị tạm khóa. Vui lòng liên hệ Quản trị viên.');
     }
 
     return account;
@@ -539,7 +543,11 @@ export class AuthServiceService {
       account.role_id = String(matchedRole._id);
     }
     if (dto.status) {
-      const nextStatus = dto.status as AccountStatus;
+      const normalizedStatus = String(dto.status).trim().toUpperCase();
+      const nextStatus =
+        normalizedStatus === AccountStatus.ACTIVE
+          ? AccountStatus.ACTIVE
+          : AccountStatus.BLOCKED;
       if (account.role === UserRole.ADMIN && nextStatus !== AccountStatus.ACTIVE) {
         const otherActiveAdmins = await this.authAccountModel.countDocuments({
           user_id: { $ne: userId },
@@ -559,7 +567,8 @@ export class AuthServiceService {
     await account.save();
 
     const roleChanged = previousRole !== String(account.role || '').toUpperCase();
-    const becameBlocked = previousStatus !== AccountStatus.BLOCKED && account.status === AccountStatus.BLOCKED;
+    const isBlockedNow = account.status === AccountStatus.BLOCKED;
+    const becameBlocked = previousStatus !== AccountStatus.BLOCKED && isBlockedNow;
     const lostStaffAccess = isStaffRole(previousRole) && !isStaffRole(account.role);
 
     const profilePayload = {
@@ -595,10 +604,10 @@ export class AuthServiceService {
             })
             .catch(() => null)
         : Promise.resolve(),
-      roleChanged || becameBlocked
+      roleChanged || isBlockedNow
         ? this.tokenService.revokeAccountTokens(String(account._id)).catch(() => null)
         : Promise.resolve(),
-      lostStaffAccess || becameBlocked
+      lostStaffAccess || isBlockedNow || becameBlocked
         ? Promise.all([
             this.redisService.del(`active_session:${userId}:admin`),
             this.redisService.del(`active_session:${userId}:client`),
@@ -608,7 +617,10 @@ export class AuthServiceService {
                 event: 'SESSION_TERMINATED',
                 user_id: userId,
                 new_session_id: `account_updated_${Date.now()}`,
-                role: previousRole,
+                role: isBlockedNow ? undefined : previousRole,
+                message: isBlockedNow
+                  ? 'Tài khoản của bạn đã bị tạm khóa bởi Quản trị viên. Bạn đã bị đăng xuất.'
+                  : undefined,
               })
               .catch(() => null),
           ])
