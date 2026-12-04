@@ -259,11 +259,15 @@ export class PracticeSubmissionReviewService {
     const authored = await exercises
       .find({ creator_id: actor.user_id })
       .distinct('_id');
+    const prefix = `PRACTICE:${skill}:`;
+    const reviewedKeys = await this.independent?.reviewedSourceKeys(actor.user_id, prefix) || [];
+    const reviewedIds = reviewedKeys.map(key => key.slice(prefix.length)).filter(id => /^[a-f\d]{24}$/i.test(id));
     // A learner's appeal explicitly opens that result to qualified reviewers.
     return {
       $or: [
         { 'practice_review.status': { $in: ['REQUESTED', 'CLAIMED'] } },
         { 'practice_review.reviewer_id': actor.user_id },
+        { _id: { $in: reviewedIds } },
         { exercise_id: { $in: authored } },
       ],
     };

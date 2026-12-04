@@ -19,6 +19,12 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
   registerDelivery(prefix: string, handler: (job: any) => Promise<void>) { this.handlers.set(prefix, handler); }
 
+  async reviewedSourceKeys(reviewer: string, prefix: string): Promise<string[]> {
+    const rows = await this.records.find({ reviewer_id: reviewer, submitted_at: { $type: 'date' } })
+      .select('source_key').lean();
+    return [...new Set(rows.map(row => String(row.source_key)).filter(key => key.startsWith(prefix)))];
+  }
+
   private async ensure(key: string, evidence: any, context: any = {}) {
     const hash = independentSourceHash(evidence);
     let row: any;
