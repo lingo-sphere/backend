@@ -197,17 +197,23 @@ export class CourseProgressService {
 
   async getCourseProgressDetail(userId: string, courseId: string) {
     const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
-    let courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
-    if (!courseProgress) {
-      const enrollmentStatus = await this.discoveryClientService.callService<{ is_enrolled?: boolean }>(
-        'course-service',
-        `/courses/${targetCourseId}/enrollment-status`,
-        { timeout: 3000, headers: { 'x-user-id': userId } },
-      ).catch(() => null);
+    const enrollmentStatus = await this.discoveryClientService.callService<{ is_enrolled?: boolean }>(
+      'course-service',
+      `/courses/${targetCourseId}/enrollment-status`,
+      { timeout: 3000, headers: { 'x-user-id': userId } },
+    ).catch(() => null);
 
-      if (enrollmentStatus?.is_enrolled) {
-        courseProgress = await this.enrollCourse(userId, { course_id: targetCourseId });
-      }
+    if (enrollmentStatus && enrollmentStatus.is_enrolled === false) {
+      return {
+        course_progress: null,
+        modules_progress: [],
+        completed_lesson_ids: [],
+      };
+    }
+
+    let courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
+    if (!courseProgress && enrollmentStatus?.is_enrolled) {
+      courseProgress = await this.enrollCourse(userId, { course_id: targetCourseId });
     }
 
     const moduleProgresses = await this.moduleProgressModel
