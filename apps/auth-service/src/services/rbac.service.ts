@@ -1,14 +1,40 @@
 // Service quản lý vai trò, quyền hạn RBAC và đồng bộ cache Redis.
 
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import mongoose, { Model } from 'mongoose';
-import { CreatePermissionDto, UpdatePermissionDto } from '@apps/auth-service/src/dto/permission.dto';
-import { CreateRoleDto, UpdateRoleDto } from '@apps/auth-service/src/dto/role.dto';
-import { AuthAccount, AuthAccountDocument } from '@apps/auth-service/src/schemas/auth-account.schema';
-import { Permission, PermissionModel } from '@apps/auth-service/src/schemas/permission.schema';
-import { Role, RoleModel } from '@apps/auth-service/src/schemas/role.schema';
-import { RedisService, ValidateObjectId, paginateWithAqp } from '@libs/common/src';
+import {
+  CreatePermissionDto,
+  UpdatePermissionDto,
+} from '@apps/auth-service/src/dto/permission.dto';
+import {
+  CreateRoleDto,
+  UpdateRoleDto,
+} from '@apps/auth-service/src/dto/role.dto';
+import {
+  AuthAccount,
+  AuthAccountDocument,
+  UserRole,
+} from '@apps/auth-service/src/schemas/auth-account.schema';
+import {
+  Permission,
+  PermissionModel,
+} from '@apps/auth-service/src/schemas/permission.schema';
+import {
+  Role,
+  RoleDocument,
+  RoleModel,
+} from '@apps/auth-service/src/schemas/role.schema';
+import {
+  RedisService,
+  ValidateObjectId,
+  paginateWithAqp,
+} from '@libs/common/src';
 
 interface PopulatedPermissionDoc {
   _id: mongoose.Types.ObjectId | string;
@@ -20,18 +46,26 @@ interface PopulatedPermissionDoc {
   isDeleted?: boolean;
 }
 
+const SYSTEM_ROLE_NAMES = new Set<string>(Object.values(UserRole));
+
 @Injectable()
 export class RbacService {
   constructor(
     @InjectModel(Role.name) private roleModel: RoleModel,
     @InjectModel(Permission.name) private permissionModel: PermissionModel,
-    @InjectModel(AuthAccount.name) private authAccountModel: Model<AuthAccountDocument>,
+    @InjectModel(AuthAccount.name)
+    private authAccountModel: Model<AuthAccountDocument>,
     private redisService: RedisService,
   ) {}
 
-  private normalizePermissionObjectIds(permissions: unknown): mongoose.Types.ObjectId[] {
-    if (!Array.isArray(permissions)) {
+  private async normalizePermissionObjectIds(
+    permissions: unknown,
+  ): Promise<mongoose.Types.ObjectId[]> {
+    if (permissions === undefined) {
       return [];
+    }
+    if (!Array.isArray(permissions)) {
+      throw new BadRequestException('Danh sách quyền phải là một mảng ID');
     }
     const uniqueIds = new Set<string>();
     for (const item of permissions) {
@@ -39,21 +73,40 @@ export class RbacService {
         typeof item === 'string'
           ? item
           : item && typeof item === 'object' && '_id' in item
-            ? String((item as { _id: unknown })._id)
-            : '';
-      if (rawId && mongoose.Types.ObjectId.isValid(rawId)) {
-        uniqueIds.add(rawId);
+          ? String((item as { _id: unknown })._id)
+          : '';
+      if (!rawId || !mongoose.Types.ObjectId.isValid(rawId)) {
+        throw new BadRequestException('Danh sách quyền chứa ID không hợp lệ');
+      }
+      uniqueIds.add(rawId.toLowerCase());
+    }
+    const ids = Array.from(uniqueIds).map(
+      (pid) => new mongoose.Types.ObjectId(pid),
+    );
+    if (ids.length > 0) {
+      const existingCount = await this.permissionModel.countDocuments({
+        _id: { $in: ids },
+        isDeleted: { $ne: true },
+      });
+      if (existingCount !== ids.length) {
+        throw new BadRequestException(
+          'Danh sách quyền chứa quyền không tồn tại hoặc đã bị xóa',
+        );
       }
     }
-    return Array.from(uniqueIds).map((pid) => new mongoose.Types.ObjectId(pid));
+    return ids;
   }
 
   private async invalidateAllRolePermissionCaches(): Promise<void> {
-    const roles = await this.roleModel.find({}, { _id: 1, name: 1 }).lean().exec();
+    const roles = await this.roleModel
+      .find({}, { _id: 1, name: 1 })
+      .lean()
+      .exec();
     const keys: string[] = [];
     for (const role of roles) {
       if (role._id) keys.push(`role:permissions:${String(role._id)}`);
-      if (role.name) keys.push(`role:permissions:${String(role.name).toUpperCase()}`);
+      if (role.name)
+        keys.push(`role:permissions:${String(role.name).toUpperCase()}`);
     }
     if (keys.length > 0) {
       await Promise.all(keys.map((key) => this.redisService.del(key)));
@@ -61,7 +114,7 @@ export class RbacService {
   }
 
   async createPermission(dto: CreatePermissionDto) {
-    const { name, api_path, method, module, description } = dto;
+    const { name, api_path, method, module, description, is_active } = dto;
     const cleanMethod = method.toUpperCase();
     const cleanModule = module.toUpperCase();
 
@@ -70,7 +123,9 @@ export class RbacService {
       method: cleanMethod,
     });
     if (existing) {
-      throw new ConflictException(`Quyền cho endpoint [${cleanMethod} ${api_path}] đã tồn tại`);
+      throw new ConflictException(
+        `Quyền cho endpoint [${cleanMethod} ${api_path}] đã tồn tại`,
+      );
     }
 
     return this.permissionModel.create({
@@ -79,6 +134,7 @@ export class RbacService {
       method: cleanMethod,
       module: cleanModule,
       description,
+      is_active: is_active !== false,
     });
   }
 
@@ -93,17 +149,21 @@ export class RbacService {
   @ValidateObjectId()
   async getPermissionById(id: string) {
     const permission = await this.permissionModel.findById(id).exec();
-    if (!permission) throw new NotFoundException(`Không tìm thấy Permission [${id}]`);
+    if (!permission)
+      throw new NotFoundException(`Không tìm thấy Permission [${id}]`);
     return permission;
   }
 
   @ValidateObjectId()
   async updatePermission(id: string, dto: UpdatePermissionDto) {
-    const { name, api_path, method, module, description } = dto;
+    const { name, api_path, method, module, description, is_active } = dto;
     const current = await this.permissionModel.findById(id);
-    if (!current) throw new NotFoundException(`Không tìm thấy Permission [${id}]`);
+    if (!current)
+      throw new NotFoundException(`Không tìm thấy Permission [${id}]`);
 
-    const targetMethod = method ? method.toUpperCase() : current.method.toUpperCase();
+    const targetMethod = method
+      ? method.toUpperCase()
+      : current.method.toUpperCase();
     const targetPath = api_path ? api_path.trim() : current.api_path.trim();
 
     const existing = await this.permissionModel.findOne({
@@ -112,7 +172,9 @@ export class RbacService {
       method: targetMethod,
     });
     if (existing) {
-      throw new ConflictException(`Quyền cho endpoint [${targetMethod} ${targetPath}] đã tồn tại ở quyền hạn khác`);
+      throw new ConflictException(
+        `Quyền cho endpoint [${targetMethod} ${targetPath}] đã tồn tại ở quyền hạn khác`,
+      );
     }
 
     const updateFields: Record<string, unknown> = {
@@ -122,6 +184,7 @@ export class RbacService {
     if (name !== undefined) updateFields.name = name;
     if (module !== undefined) updateFields.module = module.toUpperCase();
     if (description !== undefined) updateFields.description = description;
+    if (is_active !== undefined) updateFields.is_active = is_active;
 
     const updated = await this.permissionModel.findByIdAndUpdate(
       id,
@@ -150,14 +213,16 @@ export class RbacService {
 
   async createRole(dto: CreateRoleDto) {
     const { name, description, is_active, permissions } = dto;
-    const cleanName = name.toUpperCase();
+    const cleanName = name.trim().toUpperCase();
+    if (!cleanName)
+      throw new BadRequestException('Tên vai trò không được để trống');
 
     const existing = await this.roleModel.findOne({ name: cleanName });
     if (existing) {
       throw new ConflictException(`Vai trò (Role) [${name}] đã tồn tại`);
     }
 
-    const permIds = this.normalizePermissionObjectIds(permissions);
+    const permIds = await this.normalizePermissionObjectIds(permissions);
 
     return this.roleModel.create({
       name: cleanName,
@@ -183,7 +248,10 @@ export class RbacService {
 
   @ValidateObjectId()
   async getRoleById(id: string) {
-    const role = await this.roleModel.findById(id).populate('permissions').exec();
+    const role = await this.roleModel
+      .findById(id)
+      .populate('permissions')
+      .exec();
     if (!role) throw new NotFoundException(`Không tìm thấy Role [${id}]`);
     return role;
   }
@@ -195,11 +263,36 @@ export class RbacService {
     if (!role) throw new NotFoundException(`Không tìm thấy Role [${id}]`);
 
     const oldName = role.name;
-    if (name) role.name = name.toUpperCase();
+    const nextName = name === undefined ? oldName : name.trim().toUpperCase();
+    if (!nextName)
+      throw new BadRequestException('Tên vai trò không được để trống');
+    if (nextName !== oldName) {
+      if (SYSTEM_ROLE_NAMES.has(oldName)) {
+        throw new BadRequestException('Không thể đổi tên vai trò hệ thống');
+      }
+      if (
+        await this.authAccountModel.exists({
+          $or: [{ role_id: id }, { role: oldName }],
+        })
+      ) {
+        throw new ConflictException(
+          'Không thể đổi tên vai trò đang được tài khoản sử dụng',
+        );
+      }
+      if (await this.roleModel.exists({ _id: { $ne: id }, name: nextName })) {
+        throw new ConflictException(`Vai trò [${nextName}] đã tồn tại`);
+      }
+    }
+    if (oldName === UserRole.ADMIN && is_active === false) {
+      throw new BadRequestException(
+        'Không thể vô hiệu hóa vai trò quản trị hệ thống',
+      );
+    }
+    role.name = nextName;
     if (description !== undefined) role.description = description;
     if (is_active !== undefined) role.is_active = is_active;
-    if (permissions !== undefined && Array.isArray(permissions)) {
-      const dedupedIds = this.normalizePermissionObjectIds(permissions);
+    if (permissions !== undefined) {
+      const dedupedIds = await this.normalizePermissionObjectIds(permissions);
       role.set('permissions', dedupedIds);
     }
 
@@ -208,11 +301,14 @@ export class RbacService {
     await Promise.all([
       this.redisService.del(`role:permissions:${String(role._id)}`),
       this.redisService.del(`role:permissions:${role.name}`),
-      oldName && oldName !== role.name ? this.redisService.del(`role:permissions:${oldName}`) : Promise.resolve(),
+      oldName && oldName !== role.name
+        ? this.redisService.del(`role:permissions:${oldName}`)
+        : Promise.resolve(),
     ]);
 
     return {
-      message: 'Cập nhật vai trò & phân quyền thành công (Cache Redis đã được làm mới)',
+      message:
+        'Cập nhật vai trò & phân quyền thành công (Cache Redis đã được làm mới)',
       role,
     };
   }
@@ -221,6 +317,19 @@ export class RbacService {
   async deleteRole(id: string) {
     const role = await this.roleModel.findById(id);
     if (!role) throw new NotFoundException(`Không tìm thấy Role [${id}]`);
+
+    if (SYSTEM_ROLE_NAMES.has(role.name)) {
+      throw new BadRequestException('Không thể xóa vai trò hệ thống');
+    }
+    if (
+      await this.authAccountModel.exists({
+        $or: [{ role_id: id }, { role: role.name }],
+      })
+    ) {
+      throw new ConflictException(
+        'Không thể xóa vai trò đang được tài khoản sử dụng',
+      );
+    }
 
     await this.roleModel.deleteOne({ _id: id });
     await Promise.all([
@@ -232,19 +341,33 @@ export class RbacService {
   }
 
   async getRolePermissions(roleIdOrName: string) {
-    let role = null;
+    let role:
+      | (Omit<RoleDocument, 'permissions'> & {
+          permissions: PopulatedPermissionDoc[];
+        })
+      | null = null;
     if (roleIdOrName.match(/^[0-9a-fA-F]{24}$/)) {
-      role = await this.roleModel.findById(roleIdOrName).populate('permissions').exec();
+      role = await this.roleModel
+        .findById(roleIdOrName)
+        .populate<{ permissions: PopulatedPermissionDoc[] }>('permissions')
+        .exec();
     }
     if (!role) {
-      role = await this.roleModel.findOne({ name: roleIdOrName.toUpperCase() }).populate('permissions').exec();
+      role = await this.roleModel
+        .findOne({ name: roleIdOrName.toUpperCase() })
+        .populate<{ permissions: PopulatedPermissionDoc[] }>('permissions')
+        .exec();
     }
 
-    if (!role || role.is_active === false || role.isDeleted === true || !role.permissions) {
+    if (
+      !role ||
+      role.is_active === false ||
+      role.isDeleted === true ||
+      !role.permissions
+    ) {
       return [];
     }
 
-    const populated = role.permissions as unknown as PopulatedPermissionDoc[];
     const seen = new Set<string>();
     const results: Array<{
       _id: mongoose.Types.ObjectId | string;
@@ -254,7 +377,7 @@ export class RbacService {
       name: string;
     }> = [];
 
-    for (const p of populated) {
+    for (const p of role.permissions) {
       if (!p || !p.api_path || p.is_active === false || p.isDeleted === true) {
         continue;
       }
@@ -277,6 +400,11 @@ export class RbacService {
   }
 
   async assignUserRole(userId: string, roleIdOrName: string) {
+    if (typeof roleIdOrName !== 'string' || !roleIdOrName.trim()) {
+      throw new BadRequestException(
+        'Role ID hoặc tên role không được để trống',
+      );
+    }
     let role = null;
     if (roleIdOrName.match(/^[0-9a-fA-F]{24}$/)) {
       role = await this.roleModel.findById(roleIdOrName);
@@ -288,6 +416,11 @@ export class RbacService {
     if (!role) {
       throw new NotFoundException(`Không tìm thấy Role [${roleIdOrName}]`);
     }
+    if (!role.is_active || role.isDeleted) {
+      throw new BadRequestException(
+        'Không thể gán vai trò đã bị vô hiệu hóa hoặc xóa',
+      );
+    }
 
     const account = await this.authAccountModel.findOneAndUpdate(
       { user_id: userId },
@@ -295,7 +428,9 @@ export class RbacService {
       { new: true },
     );
     if (!account) {
-      throw new NotFoundException(`Không tìm thấy tài khoản người dùng [${userId}]`);
+      throw new NotFoundException(
+        `Không tìm thấy tài khoản người dùng [${userId}]`,
+      );
     }
 
     return {

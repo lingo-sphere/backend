@@ -27,6 +27,7 @@ import { TokenService } from '@apps/auth-service/src/services/token.service';
 import { OtpService, PendingRegistrationData } from '@apps/auth-service/src/services/otp.service';
 import { PasswordService } from '@apps/auth-service/src/services/password.service';
 import { AuditService } from '@apps/auth-service/src/services/audit.service';
+import { RbacService } from '@apps/auth-service/src/services/rbac.service';
 import { OutboxService, RedisService, RabbitMQService } from '@libs/common/src';
 
 @Injectable()
@@ -42,6 +43,7 @@ export class AuthServiceService {
     private redisService: RedisService,
     private rabbitMQService: RabbitMQService,
     private googleAuthService: GoogleAuthService,
+    private rbacService: RbacService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -237,7 +239,7 @@ export class AuthServiceService {
       this.tokenService.saveRefreshToken(account._id.toString(), tokens.refresh_token, ipAddress),
     ]);
 
-    const permissions = await this.getRolePermissions(roleId || account.role);
+    const permissions = await this.rbacService.getRolePermissions(roleId || account.role);
 
     return {
       user: {
@@ -422,7 +424,7 @@ export class AuthServiceService {
       throw new UnauthorizedException('User not found');
     }
     const [permissions, isPremiumCached] = await Promise.all([
-      this.getRolePermissions(account.role_id || account.role),
+      this.rbacService.getRolePermissions(account.role_id || account.role),
       this.redisService.get(`user:premium:${userId}`).catch(() => null),
     ]);
     let isPremium = false;
@@ -530,55 +532,5 @@ export class AuthServiceService {
     };
   }
 
-  private async getRolePermissions(roleIdOrName?: string) {
-    if (!roleIdOrName) return [];
-    let role = null;
-    if (roleIdOrName.match(/^[0-9a-fA-F]{24}$/)) {
-      role = await this.roleModel.findById(roleIdOrName).populate('permissions').exec();
-    }
-    if (!role) {
-      role = await this.roleModel.findOne({ name: roleIdOrName.toUpperCase() }).populate('permissions').exec();
-    }
-    if (!role || role.is_active === false || role.isDeleted === true || !role.permissions) return [];
 
-    interface PermissionItem {
-      _id: unknown;
-      method?: string;
-      api_path?: string;
-      module?: string;
-      name?: string;
-      is_active?: boolean;
-      isDeleted?: boolean;
-    }
-
-    const seen = new Set<string>();
-    const results: Array<{
-      _id: unknown;
-      method: string;
-      api_path: string;
-      module: string;
-      name: string;
-    }> = [];
-
-    for (const p of role.permissions as PermissionItem[]) {
-      if (!p || !p.api_path || p.is_active === false || p.isDeleted === true) {
-        continue;
-      }
-      const method = (p.method || 'GET').toUpperCase();
-      const key = `${method}:${p.api_path}`;
-      if (seen.has(key)) {
-        continue;
-      }
-      seen.add(key);
-      results.push({
-        _id: p._id,
-        method,
-        api_path: p.api_path,
-        module: p.module || '',
-        name: p.name || '',
-      });
-    }
-
-    return results;
-  }
 }

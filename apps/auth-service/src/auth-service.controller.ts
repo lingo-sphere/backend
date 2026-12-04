@@ -13,7 +13,7 @@ import { ResetPasswordDto } from '@apps/auth-service/src/dto/reset-password.dto'
 import { ResendVerificationOtpDto, VerifyEmailOtpDto, VerifyEmailTokenDto } from '@apps/auth-service/src/dto/verify-email.dto';
 import { SocialLoginDto } from '@apps/auth-service/src/dto/social-login.dto';
 import { CreatePermissionDto, UpdatePermissionDto } from '@apps/auth-service/src/dto/permission.dto';
-import { CreateRoleDto, UpdateRoleDto } from '@apps/auth-service/src/dto/role.dto';
+import { AssignUserRoleDto, CreateRoleDto, UpdateRoleDto } from '@apps/auth-service/src/dto/role.dto';
 import { LocalAuthGuard, Public, User, IUser } from '@libs/common/src';
 import { Body, Controller, Delete, Get, Headers, Ip, Param, Post, Query, UseGuards } from '@nestjs/common';
 
@@ -207,7 +207,7 @@ export class AuthServiceController {
   }
 
   @Post('roles/assign/:userId')
-  async assignUserRole(@Param('userId') userId: string, @Body('role') role: string) {
-    return this.rbacService.assignUserRole(userId, role);
+  async assignUserRole(@Param('userId') userId: string, @Body() dto: AssignUserRoleDto) {
+    return this.rbacService.assignUserRole(userId, dto.role);
   }
 }

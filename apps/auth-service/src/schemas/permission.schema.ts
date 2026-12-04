@@ -30,6 +30,9 @@ export class Permission {
   @Prop({ required: false })
   description?: string;
 
+  @Prop({ default: true })
+  is_active: boolean;
+
   @Prop({ default: false })
   isDeleted?: boolean;
 

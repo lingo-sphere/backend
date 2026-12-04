@@ -3,7 +3,14 @@
  * @description DTO phân quyền vai trò người dùng (Admin, Teacher, Student)
  */
 
-import { IsArray, IsBoolean, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsMongoId,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+} from 'class-validator';
 
 export class CreateRoleDto {
   @IsNotEmpty({ message: 'Tên vai trò không được để trống' })
@@ -20,12 +27,14 @@ export class CreateRoleDto {
 
   @IsOptional()
   @IsArray()
+  @IsMongoId({ each: true })
   permissions?: string[];
 }
 
 export class UpdateRoleDto {
   @IsOptional()
   @IsString()
+  @IsNotEmpty()
   name?: string;
 
   @IsOptional()
@@ -38,11 +47,12 @@ export class UpdateRoleDto {
 
   @IsOptional()
   @IsArray()
+  @IsMongoId({ each: true })
   permissions?: string[];
 }
 
 export class AssignUserRoleDto {
   @IsNotEmpty({ message: 'Role ID hoặc Role Name không được để trống' })
   @IsString()
-  role_id_or_name: string;
+  role: string;
 }
