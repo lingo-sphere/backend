@@ -58,13 +58,13 @@ export class PracticeSubmissionReviewService {
     @Optional() private readonly independent?: IndependentGradingService,
   ) {}
 
-  onModuleInit() { this.independent?.registerDelivery('PRACTICE:', job => this.applyIndependentConsensus(job)); }
+  onModuleInit() { this.independent?.registerDelivery('PRACTICE:', job => this.applyIndependentDecision(job)); }
 
   async independentQueue(actor: IUser) {
     if (!['ADMIN', 'INSTRUCTOR'].includes(actor.role)) throw new ForbiddenException('Cần quyền giáo viên');
     const groups = await Promise.all(['SPEAKING', 'WRITING'].map(async skill => {
       const scope = {};
-      const rows = await this.model(skill).find({ $and: [scope, { isDeleted: { $ne: true }, status: 'COMPLETED', score_source: { $ne: 'TEACHER_CONSENSUS' } }] })
+      const rows = await this.model(skill).find({ $and: [scope, { isDeleted: { $ne: true }, status: 'COMPLETED', score_source: { $nin: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] } }] })
         .select('_id title exercise_type practice_review created_at submitted_at').sort({ created_at: 1 }).lean();
       const requests = await this.requestModel(skill).find({ status: 'FAILED', 'support_review.status': { $in: ['REQUESTED', 'CLAIMED'] } })
         .select('_id support_review createdAt').lean();
@@ -76,9 +76,10 @@ export class PracticeSubmissionReviewService {
     return this.independent.triage(groups.flat(), actor.user_id);
   }
 
-  async applyIndependentConsensus(job: any) {
+  async applyIndependentDecision(job: any) {
     const { skill, id } = job.context, model = this.model(skill), consensus = job.consensus;
-    if (!consensus || job.grading_status !== 'FINALIZED') throw new ConflictException('Chưa đủ đồng thuận');
+    if (!consensus || job.grading_status !== 'FINALIZED') throw new ConflictException('Chưa chốt điểm giáo viên');
+    const scoreSource = consensus.method === 'SINGLE_TEACHER' ? 'TEACHER_INDEPENDENT' : 'TEACHER_CONSENSUS';
     await model.db.transaction(async session => {
       let row: any = await model.findById(this.id(id)).session(session).lean();
       if (!row && job.context.kind === 'PRACTICE_REQUEST') {
@@ -105,23 +106,26 @@ export class PracticeSubmissionReviewService {
         }
       }
       if (!row || row.isDeleted) throw new NotFoundException('Không còn bài làm gốc để đồng bộ');
-      if (row.score_source === 'TEACHER_CONSENSUS' && row.teacher_consensus_summary?.source_key === job.source_key) return;
-      if (row.score_source === 'TEACHER_CONSENSUS') throw new ConflictException('Bài đã được khóa bởi một phiên đồng thuận khác');
+      if (['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'].includes(row.score_source) && row.teacher_consensus_summary?.source_key === job.source_key) return;
+      if (['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'].includes(row.score_source)) throw new ConflictException('Bài đã được khóa bởi một phiên điểm giáo viên khác');
       const summary = { ...consensus, source_key: job.source_key, case_id: String(job._id), score_scale: 'INTERNAL_100' };
-      const saved: any = await model.findOneAndUpdate({ _id: row._id, score_source: { $ne: 'TEACHER_CONSENSUS' } }, { $set: {
+      const saved: any = await model.findOneAndUpdate({ _id: row._id, score_source: { $nin: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] } }, { $set: {
         original_ai_score: job.context.ai_score ?? row.original_ai_score ?? null,
         original_ai_raw_score: job.context.original_ai_raw_score ?? row.original_ai_raw_score ?? null,
         overall_score: consensus.score, final_score: consensus.score,
         raw_score: row.grading_standard === 'TOEIC' ? Math.round(consensus.score / 100 * (row.max_score || 100)) : consensus.score,
-        score_source: 'TEACHER_CONSENSUS', teacher_consensus_summary: summary, grading_status: 'FINALIZED', review_priority: 0,
-        practice_review: { ...row.practice_review, status: 'RESOLVED', decision: 'ADJUST', grading_method: 'TEACHER_CONSENSUS',
+        score_source: scoreSource, teacher_consensus_summary: summary, grading_status: 'FINALIZED', review_priority: 0,
+        practice_review: { ...row.practice_review, status: 'RESOLVED', decision: 'ADJUST', grading_method: scoreSource,
+          ...(consensus.method === 'SINGLE_TEACHER' ? { reviewer_id: consensus.selected_reviewers[0], teacher_grading: job.votes[0].assessment,
+            grading_comparison: gradingComparison(job.ai_baseline?.score ?? null, consensus.score) } : {}),
           score: consensus.score, feedback: consensus.feedback, reviewed_at: consensus.finalized_at },
-      }, $inc: { review_revision: 1 }, $push: { review_history: { grading_method: 'TEACHER_CONSENSUS',
-        previous_score: row.overall_score, score: consensus.score, reviewed_at: consensus.finalized_at, source_key: job.source_key } } }, { new: true, session }).lean();
+      }, $inc: { review_revision: 1 }, $push: { review_history: { grading_method: scoreSource,
+        previous_score: row.overall_score, score: consensus.score, reviewed_at: consensus.finalized_at, source_key: job.source_key,
+        reviewer_id: consensus.method === 'SINGLE_TEACHER' ? consensus.selected_reviewers[0] : undefined } } }, { new: true, session }).lean();
       if (!saved) throw new ConflictException('Kết quả vừa được cập nhật ở nơi khác');
       await this.refreshScores(skill, saved, session);
       await this.outbox.createEvent('notification_queue', 'PRACTICE_REVIEW_RESOLVED', { event: 'PRACTICE_REVIEW_RESOLVED',
-        event_id: `consensus:${job.source_key}`, user_id: row.user_id, submission_id: String(row._id), skill,
+        event_id: `teacher-review:${job.source_key}`, user_id: row.user_id, submission_id: String(row._id), skill,
         score: consensus.score, feedback: consensus.feedback, action_url: `/${skill.toLowerCase()}/result/${row._id}` }, session);
     });
   }
@@ -146,7 +150,7 @@ export class PracticeSubmissionReviewService {
   }
 
   async claim(skill: string, id: string, actor: IUser, dto: { release?: boolean; expected_revision?: number }) {
-    await this.independent?.assertLegacyReviewAllowed(`PRACTICE:${skill}:${id}`);
+    await this.independent?.assertLegacyReviewAllowed(`PRACTICE:${skill}:${id}`, actor.user_id);
     const model = this.model(skill), scope = await this.scope(skill, actor);
     let row: any = await model.findOne({ _id: this.id(id), ...scope, isDeleted: { $ne: true } }).lean();
     const manual = !row;
@@ -301,14 +305,14 @@ export class PracticeSubmissionReviewService {
         row.task_snapshot?.task_policy_version === 'speaking-task-gate-v1',
       review: row.practice_review || null,
       can_claim: !!actor && ['ADMIN', 'INSTRUCTOR'].includes(actor.role) &&
-        row.score_source !== 'TEACHER_CONSENSUS' &&
+        !['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'].includes(row.score_source) &&
         row.status === 'COMPLETED' && Number.isFinite(row.overall_score) &&
         (!row.practice_review?.status || row.practice_review.status === 'REQUESTED'),
       grading_comparison: row.practice_review?.grading_comparison || null,
       revision: row.review_revision || 0,
       review_history: row.review_history || [],
       can_request:
-        row.score_source !== 'TEACHER_CONSENSUS' &&
+        !['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'].includes(row.score_source) &&
         row.status === 'COMPLETED' &&
         Number.isFinite(row.overall_score) &&
         !row.practice_review?.requested_at,
@@ -362,7 +366,7 @@ export class PracticeSubmissionReviewService {
       throw new NotFoundException('Không tìm thấy bài luyện tập của bạn');
     if (row.status !== 'COMPLETED' || !Number.isFinite(row.overall_score))
       throw new BadRequestException('Bài chưa có điểm hợp lệ để phúc khảo');
-    if (row.score_source === 'TEACHER_CONSENSUS') throw new ConflictException('Bài đã chốt đồng thuận và khóa vĩnh viễn');
+    if (['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'].includes(row.score_source)) throw new ConflictException('Bài đã chốt điểm giáo viên và khóa vĩnh viễn');
     if (row.practice_review?.requested_at) return this.summary(row, skill);
     if (skill === 'SPEAKING') await holdSubmittedRecordings(this.discovery, userId, row.recording_refs);
     const updated = await model
@@ -542,8 +546,7 @@ export class PracticeSubmissionReviewService {
       requests.countDocuments(filter),
     ]);
     const metadata = await this.metadata(rows, skill);
-    return {
-      items: rows.map((row: any, index: number) => ({
+    const items = rows.map((row: any, index: number) => ({
         id: String(row._id),
         skill,
         user_id: row.user_id,
@@ -559,7 +562,9 @@ export class PracticeSubmissionReviewService {
         status: row.status,
         error: row.error,
         record_type: 'GRADING_REQUEST',
-      })),
+      }));
+    return {
+      items: this.independent ? await this.independent.protectLegacyRows(items, actor.user_id, row => `PRACTICE:${skill}:${row.id}`) : items,
       total,
       pending: 0,
       reviewed: 0,
@@ -575,7 +580,7 @@ export class PracticeSubmissionReviewService {
       .lean();
     if (!row && ['ADMIN', 'INSTRUCTOR'].includes(actor.role) && await this.independent?.canReadLegacy(`PRACTICE:${skill}:${id}`, actor.user_id))
       row = await model.findOne({ _id: this.id(id), isDeleted: { $ne: true } }).lean();
-    if (!row && ['ADMIN', 'INSTRUCTOR'].includes(actor.role)) row = await model.findOne({ _id: this.id(id), isDeleted: { $ne: true }, score_source: 'TEACHER_CONSENSUS' }).lean();
+    if (!row && ['ADMIN', 'INSTRUCTOR'].includes(actor.role)) row = await model.findOne({ _id: this.id(id), isDeleted: { $ne: true }, score_source: { $in: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] } }).lean();
     if (!row) return this.failedDetail(skill, id, actor);
     if (!blindSource) await this.independent?.legacyAiAccess(row.teacher_consensus_summary?.source_key || `PRACTICE:${skill}:${id}`, actor.user_id);
     const [metadata] = await this.metadata([row], skill);
@@ -701,7 +706,7 @@ export class PracticeSubmissionReviewService {
     actor: IUser,
     dto: DecidePracticeReviewDto,
   ) {
-    await this.independent?.assertLegacyReviewAllowed(`PRACTICE:${skill}:${id}`);
+    await this.independent?.assertLegacyReviewAllowed(`PRACTICE:${skill}:${id}`, actor.user_id);
     const model = this.model(skill);
     const scope = await this.scope(skill, actor);
     if (!await model.exists({ _id: this.id(id), ...scope, isDeleted: { $ne: true } })) return this.manualGrade(skill, id, actor, dto);
@@ -723,7 +728,7 @@ export class PracticeSubmissionReviewService {
         throw new NotFoundException(
           'Không tìm thấy bài hoặc bạn không được phân công',
         );
-      if (row.score_source === 'TEACHER_CONSENSUS') throw new ConflictException('Bài đã chốt đồng thuận và khóa vĩnh viễn');
+      if (['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'].includes(row.score_source)) throw new ConflictException('Bài đã chốt điểm giáo viên và khóa vĩnh viễn');
       this.assertClaim(row.practice_review, actor);
       if (row.status !== 'COMPLETED' || !Number.isFinite(row.overall_score))
         throw new BadRequestException('Bài chưa có kết quả hợp lệ');
