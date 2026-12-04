@@ -20,7 +20,6 @@ import { UserGamificationService } from '@apps/user-service/src/services/user-ga
 import { UserAchievementService } from '@apps/user-service/src/services/user-achievement.service';
 import { UserSubscriptionService } from '@apps/user-service/src/services/user-subscription.service';
 import { UserNoteService } from '@apps/user-service/src/services/user-note.service';
-import { UserVoucherService } from '@apps/user-service/src/services/user-voucher.service';
 import { SupportFaqVoteService } from '@apps/user-service/src/services/support-faq-vote.service';
 
 interface UserProfileQueueData {
@@ -66,7 +65,6 @@ export class UserServiceService implements OnModuleInit {
     private readonly achievementService: UserAchievementService,
     private readonly subscriptionService: UserSubscriptionService,
     private readonly noteService: UserNoteService,
-    private readonly voucherService: UserVoucherService,
     private readonly supportFaqVoteService: SupportFaqVoteService,
     private readonly rabbitMQService: RabbitMQService,
     private readonly outboxService: OutboxService,
@@ -97,12 +95,6 @@ export class UserServiceService implements OnModuleInit {
           role: data.role,
           status: data.status,
         });
-        try {
-          await this.voucherService.createRegistrationVoucher(data.user_id);
-        } catch (voucherErr) {
-          const errorMsg = voucherErr instanceof Error ? voucherErr.message : String(voucherErr);
-          this.logger.warn(`Không thể cấp thẻ chào mừng cho user mới ${data.user_id}: ${errorMsg}`);
-        }
         await this.idempotencyService.markSuccess(`user_profile:${profileKey}`);
       } catch (err: unknown) {
         await this.idempotencyService.unlock(`user_profile:${profileKey}`);
@@ -412,14 +404,6 @@ export class UserServiceService implements OnModuleInit {
     return this.noteService.trackBehavior(userId, dto, ip, userAgent);
   }
 
-  getMyVouchers(userId: string) {
-    return this.voucherService.getMyVouchers(userId);
-  }
-
-  validateVoucher(userId: string, voucherCode: string, orderType: 'COURSE' | 'SUBSCRIPTION', originalAmount: number) {
-    return this.voucherService.validateAndApplyVoucher(userId, voucherCode, orderType, originalAmount);
-  }
-
   getSupportFaqVotes(userId?: string) {
     return this.supportFaqVoteService.getFaqVoteSummaries(userId);
   }
@@ -433,7 +417,6 @@ export class UserServiceService implements OnModuleInit {
       this.profileService.resetUserProfile(userId),
       this.subscriptionService.resetUserSubscriptions(userId),
       this.subscriptionService.resetUserOrders(userId),
-      this.voucherService.resetUserVouchers(userId),
       this.gamificationService.resetUserGamification(userId),
       this.achievementService.resetUserAchievements(userId),
       this.noteService.resetUserNotesAndBehavior(userId),

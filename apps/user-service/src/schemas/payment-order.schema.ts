@@ -40,18 +40,6 @@ export class PaymentOrder {
   @Prop({ required: true })
   amount: number;
 
-  @Prop({ required: false })
-  original_amount?: number;
-
-  @Prop({ required: false, default: 0 })
-  discount_amount?: number;
-
-  @Prop({ required: false })
-  voucher_id?: string;
-
-  @Prop({ required: false })
-  voucher_code?: string;
-
   @Prop({ required: false, default: 0 })
   received_amount?: number;
 

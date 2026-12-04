@@ -113,19 +113,6 @@ export class UserServiceController {
     return this.userServiceService.createPaymentOrder(userId, dto);
   }
 
-  @Get('vouchers/:userId')
-  async getMyVouchers(@Param('userId') userId: string) {
-    return this.userServiceService.getMyVouchers(userId);
-  }
-
-  @Post('vouchers/:userId/validate')
-  async validateVoucher(
-    @Param('userId') userId: string,
-    @Body() body: { voucher_code: string; order_type: 'COURSE' | 'SUBSCRIPTION'; amount: number },
-  ) {
-    return this.userServiceService.validateVoucher(userId, body.voucher_code, body.order_type, body.amount);
-  }
-
   @Get('subscriptions/orders')
   async getAllPaymentOrders(@Query() query: { page?: number; limit?: number; status?: string; search?: string }) {
     return this.userServiceService.getAllOrders(query);

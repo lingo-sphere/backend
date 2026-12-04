@@ -20,10 +20,6 @@ export class CreatePaymentOrderDto {
 
   @IsOptional()
   course_ids?: string[];
-
-  @IsOptional()
-  @IsString()
-  voucher_code?: string;
 }
 
 export class SePayWebhookDto {

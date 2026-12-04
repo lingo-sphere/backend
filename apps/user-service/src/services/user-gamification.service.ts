@@ -7,7 +7,6 @@ import { UserXpLog, UserXpLogModel, XpSourceType } from '@apps/user-service/src/
 import { UserDailyActivity, UserDailyActivityModel } from '@apps/user-service/src/schemas/user-daily-activity.schema';
 import { UserDailyGoal, UserDailyGoalModel } from '@apps/user-service/src/schemas/user-daily-goal.schema';
 import { UserProfile, UserProfileDocument, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
-import { UserVoucherService } from '@apps/user-service/src/services/user-voucher.service';
 import { SetDailyGoalDto } from '@apps/user-service/src/dto/user-daily-goal.dto';
 
 @Injectable()
@@ -20,7 +19,6 @@ export class UserGamificationService {
     @InjectModel(UserDailyActivity.name) private readonly dailyActivityModel: UserDailyActivityModel,
     @InjectModel(UserDailyGoal.name) private readonly dailyGoalModel: UserDailyGoalModel,
     @InjectModel(UserProfile.name) private readonly userProfileModel: UserProfileModel,
-    private readonly userVoucherService: UserVoucherService,
   ) {}
 
   @ValidateObjectId()
@@ -151,15 +149,6 @@ export class UserGamificationService {
       isNewRecord = true;
     }
     await gamification.save();
-
-    if (gamification.current_streak >= 5 && gamification.current_streak % 5 === 0) {
-      try {
-        await this.userVoucherService.checkAndAwardStreakVoucher(userId, gamification.current_streak);
-      } catch (voucherErr) {
-        const errorMsg = voucherErr instanceof Error ? voucherErr.message : String(voucherErr);
-        this.logger.warn(`Không thể cấp thẻ ưu đãi streak cho user ${userId}: ${errorMsg}`);
-      }
-    }
 
     try {
       await this.userProfileModel.updateOne(
