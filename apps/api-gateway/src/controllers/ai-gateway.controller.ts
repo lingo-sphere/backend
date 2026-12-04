@@ -86,6 +86,7 @@ export class AiGatewayController {
     return this.apiGatewayService.forwardRequest('ai', 'GET', '/ai/writing/daily-prompt', undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('AI sinh câu hỏi trắc nghiệm cho giáo viên thành công')
   @Post('teacher/generate-quiz')
   async generateQuizForTeacher(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {

@@ -32,7 +32,7 @@ export class NotificationGatewayController {
     );
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo thông báo mới thành công')
   @Post()
   async createNotification(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -84,7 +84,7 @@ export class NotificationGatewayController {
     return this.apiGatewayService.forwardRequest('notification', 'DELETE', `/notifications/my/clear-all/${user.user_id}${roleQuery}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Cập nhật trạng thái ghim thông báo thành công')
   @Put(':id/pin')
   async togglePinNotification(@Param('id') id: string, @Body() body: { is_pinned: boolean }, @Headers() headers: IncomingHttpHeaders) {
@@ -153,7 +153,7 @@ export class NotificationGatewayController {
     return this.apiGatewayService.forwardRequest('notification', 'POST', '/notifications/cron/run-daily-reminders', body, headers);
   }
 
-  @Roles(UserRole.ADMIN)
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Lấy lịch sử nhắc nhở của học viên thành công')
   @Get('admin/learners/:userId/reminders')
   async getLearnerReminders(

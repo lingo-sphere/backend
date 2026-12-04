@@ -1,4 +1,4 @@
-// Service xử lý kiểm tra và nạp dữ liệu mẫu ban đầu cho hệ thống.
+// Service xử lý kiểm tra, đồng bộ quyền hạn RBAC mới và nạp dữ liệu mẫu ban đầu cho hệ thống.
 
 import { Injectable, OnApplicationBootstrap, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -67,6 +67,8 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
             updated_at: new Date(),
           })),
         );
+      } else {
+        await this.syncMissingPermissions(authConn);
       }
 
       if (roleCount === 0) {
@@ -82,7 +84,7 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
         );
       }
 
-      const isProduction = process.env.NODE_ENV === 'production';
+      const isProduction = this.configService.get<string>('NODE_ENV') === 'production';
       if (accountCount === 0) {
         if (isProduction) {
           this.logger.warn('⚠️ [DatabaseSeeder] Bỏ qua nạp Auth Accounts mẫu do đang chạy trên môi trường PRODUCTION.');
@@ -128,10 +130,58 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
     }
   }
 
-  // ==================== IPA SEEDING ====================
+  private async syncMissingPermissions(authConn: mongoose.Connection): Promise<void> {
+    const existingPerms = await authConn
+      .collection('permissions')
+      .find({}, { projection: { _id: 1, method: 1, api_path: 1 } })
+      .toArray();
+
+    const existingEndpoints = new Set<string>();
+    const existingIds = new Set<string>();
+
+    for (const perm of existingPerms) {
+      if (perm._id) {
+        existingIds.add(String(perm._id));
+      }
+      if (perm.method && perm.api_path) {
+        existingEndpoints.add(`${String(perm.method).toUpperCase()}:${String(perm.api_path).trim()}`);
+      }
+    }
+
+    const toInsert: Array<Record<string, unknown>> = [];
+    const now = new Date();
+
+    for (const seedPerm of INIT_PERMISSIONS) {
+      const endpointKey = `${seedPerm.method.toUpperCase()}:${seedPerm.api_path.trim()}`;
+      if (existingEndpoints.has(endpointKey)) {
+        continue;
+      }
+
+      const desiredId = existingIds.has(seedPerm._id)
+        ? new mongoose.Types.ObjectId()
+        : new mongoose.Types.ObjectId(seedPerm._id);
+
+      existingIds.add(String(desiredId));
+      existingEndpoints.add(endpointKey);
+
+      toInsert.push({
+        ...seedPerm,
+        _id: desiredId,
+        method: seedPerm.method.toUpperCase(),
+        module: seedPerm.module.toUpperCase(),
+        created_at: now,
+        updated_at: now,
+      });
+    }
+
+    if (toInsert.length > 0) {
+      await authConn.collection('permissions').insertMany(toInsert, { ordered: false });
+      this.logger.log(`📦 [DatabaseSeeder] Đã đồng bộ bổ sung ${toInsert.length} quyền hạn RBAC mới (giữ nguyên cấu hình phân quyền hiện có).`);
+    }
+  }
 
   private async seedIpaSymbols() {
-    const vocabUri = process.env.MONGODB_URI_VOCABULARY;
+    const vocabUri = this.configService.get<string>('MONGODB_URI_VOCABULARY');
     if (!vocabUri) {
       this.logger.warn('⏭️ MONGODB_URI_VOCABULARY not set, bỏ qua IPA seeding.');
       return;
@@ -140,7 +190,7 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
   }
 
   private async seedVocabularyTopics() {
-    const vocabUri = process.env.MONGODB_URI_VOCABULARY;
+    const vocabUri = this.configService.get<string>('MONGODB_URI_VOCABULARY');
     if (!vocabUri) {
       this.logger.warn('⏭️ MONGODB_URI_VOCABULARY not set, bỏ qua Topics seeding.');
       return;
@@ -210,16 +260,21 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
 
       if (this.redisService) {
         try {
-          await Promise.all([
-            this.redisService.del('role:permissions:ADMIN'),
-            this.redisService.del('role:permissions:INSTRUCTOR'),
-            this.redisService.del('role:permissions:STUDENT'),
-            this.redisService.del('role:permissions:660000000000000000000201'),
-            this.redisService.del('role:permissions:660000000000000000000202'),
-            this.redisService.del('role:permissions:660000000000000000000203'),
+          const allRoles = await authConn
+            .collection('roles')
+            .find({}, { projection: { _id: 1, name: 1 } })
+            .toArray();
+          const cacheKeys = new Set<string>([
+            'role:permissions:ADMIN',
+            'role:permissions:INSTRUCTOR',
+            'role:permissions:STUDENT',
           ]);
-        } catch {
-        }
+          for (const role of allRoles) {
+            if (role._id) cacheKeys.add(`role:permissions:${String(role._id)}`);
+            if (role.name) cacheKeys.add(`role:permissions:${String(role.name).toUpperCase()}`);
+          }
+          await Promise.all(Array.from(cacheKeys).map((key) => this.redisService!.del(key)));
+        } catch {}
       }
 
       this.logger.log('✅ [DatabaseSeeder] Đã nạp và cập nhật ma trận Roles & Permissions thành công!');

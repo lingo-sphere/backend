@@ -5,13 +5,17 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { IS_PUBLIC_KEY } from '@libs/common/src/decorators/customize.decorator';
 
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
-  constructor(private reflector: Reflector) {
+  constructor(
+    private reflector: Reflector,
+    private readonly configService: ConfigService,
+  ) {
     super();
   }
 
@@ -22,24 +26,20 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     ]);
 
     const request = context.switchToHttp().getRequest();
-    const hasAuthHeader = Boolean(request.headers?.authorization);
-
-    if (isPublic && !hasAuthHeader) {
-      return true;
-    }
-
-    const expectedSecret = process.env.INTERNAL_GATEWAY_SECRET;
+    const expectedSecret = this.configService.getOrThrow<string>('INTERNAL_GATEWAY_SECRET');
     const rawIncomingSecret = request.headers?.['x-internal-secret'];
     const incomingSecret = Array.isArray(rawIncomingSecret)
       ? rawIncomingSecret[0]
       : rawIncomingSecret;
     const authHeader = request.headers?.authorization as string | undefined;
 
-    if (
+    const isTrustedInternal = Boolean(
       expectedSecret &&
       (incomingSecret === expectedSecret ||
-        (authHeader && authHeader === `Bearer internal_${expectedSecret}`))
-    ) {
+        (authHeader && authHeader === `Bearer internal_${expectedSecret}`)),
+    );
+
+    if (isTrustedInternal) {
       if (request.headers?.['x-user-id']) {
         request.user = {
           _id: String(request.headers['x-user-id']),
@@ -58,8 +58,30 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       return true;
     }
 
+    if (request.headers) {
+      delete request.headers['x-user-id'];
+      delete request.headers['x-user-email'];
+      delete request.headers['x-user-role'];
+      delete request.headers['x-internal-secret'];
+    }
+
+    const hasAuthHeader = Boolean(request.headers?.authorization);
+    if (isPublic && !hasAuthHeader) {
+      return true;
+    }
+
     try {
       const result = await (super.canActivate(context) as Promise<boolean>);
+      if (result && request.user && request.headers) {
+        const verifiedUser = request.user as {
+          user_id?: string;
+          email?: string;
+          role?: string;
+        };
+        if (verifiedUser.user_id) request.headers['x-user-id'] = String(verifiedUser.user_id);
+        if (verifiedUser.email) request.headers['x-user-email'] = String(verifiedUser.email);
+        if (verifiedUser.role) request.headers['x-user-role'] = String(verifiedUser.role);
+      }
       return result;
     } catch (err) {
       if (isPublic) {

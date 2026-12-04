@@ -1,10 +1,15 @@
+// Tiện ích kiểm tra chính sách quyền và hợp lệ dữ liệu cho dịch vụ từ vựng.
+
 import {
   BadRequestException,
   ForbiddenException,
   UnauthorizedException,
 } from '@nestjs/common';
-export const isVocabularyAdmin = (role?: string) =>
-  role === 'ADMIN' || role === 'SUPER_ADMIN';
+
+export const isVocabularyAdmin = (role?: string) => {
+  const normalized = String(role || '').toUpperCase();
+  return normalized === 'ADMIN' || normalized === 'SUPER_ADMIN' || normalized === 'INSTRUCTOR';
+};
 export function requireLearner(userId?: string): asserts userId is string {
   if (!userId) throw new UnauthorizedException('Hãy đăng nhập để tiếp tục');
 }

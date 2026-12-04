@@ -445,6 +445,8 @@ export class AuthServiceService {
     const rawPassword = password && password.trim().length >= 6 ? password : 'Password@123';
     const passwordHash = await bcrypt.hash(rawPassword, 10);
     const userId = `usr_${uuidv4()}`;
+    const targetRoleName = (role || 'ADMIN').toUpperCase();
+    const matchedRole = await this.roleModel.findOne({ name: targetRoleName }).exec();
 
     const account = await this.authAccountModel.create({
       user_id: userId,
@@ -452,7 +454,8 @@ export class AuthServiceService {
       full_name,
       password_hash: passwordHash,
       provider: AuthProvider.LOCAL,
-      role: role || 'ADMIN',
+      role: targetRoleName,
+      ...(matchedRole ? { role_id: String(matchedRole._id) } : {}),
       status: status || AccountStatus.ACTIVE,
     });
 
@@ -490,7 +493,12 @@ export class AuthServiceService {
     }
 
     if (dto.full_name) account.full_name = dto.full_name;
-    if (dto.role) account.role = dto.role;
+    if (dto.role) {
+      const nextRoleName = dto.role.toUpperCase();
+      account.role = nextRoleName;
+      const matchedRole = await this.roleModel.findOne({ name: nextRoleName }).exec();
+      account.role_id = matchedRole ? String(matchedRole._id) : undefined;
+    }
     if (dto.status) account.status = dto.status as AccountStatus;
     if (dto.password && dto.password.trim().length >= 6) {
       account.password_hash = await bcrypt.hash(dto.password, 10);
@@ -516,7 +524,7 @@ export class AuthServiceService {
     if (!role) {
       role = await this.roleModel.findOne({ name: roleIdOrName.toUpperCase() }).populate('permissions').exec();
     }
-    if (!role || !role.permissions) return [];
+    if (!role || role.is_active === false || role.isDeleted === true || !role.permissions) return [];
 
     interface PermissionItem {
       _id: unknown;
@@ -524,14 +532,38 @@ export class AuthServiceService {
       api_path?: string;
       module?: string;
       name?: string;
+      is_active?: boolean;
+      isDeleted?: boolean;
     }
 
-    return (role.permissions as PermissionItem[]).map((p) => ({
-      _id: p._id,
-      method: (p.method || 'GET').toUpperCase(),
-      api_path: p.api_path || '',
-      module: p.module || '',
-      name: p.name || '',
-    }));
+    const seen = new Set<string>();
+    const results: Array<{
+      _id: unknown;
+      method: string;
+      api_path: string;
+      module: string;
+      name: string;
+    }> = [];
+
+    for (const p of role.permissions as PermissionItem[]) {
+      if (!p || !p.api_path || p.is_active === false || p.isDeleted === true) {
+        continue;
+      }
+      const method = (p.method || 'GET').toUpperCase();
+      const key = `${method}:${p.api_path}`;
+      if (seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      results.push({
+        _id: p._id,
+        method,
+        api_path: p.api_path,
+        module: p.module || '',
+        name: p.name || '',
+      });
+    }
+
+    return results;
   }
 }
