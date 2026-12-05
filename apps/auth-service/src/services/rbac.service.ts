@@ -10,10 +10,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import mongoose, { Model } from 'mongoose';
 import { v4 as uuidv4 } from 'uuid';
-import {
-  CreatePermissionDto,
-  UpdatePermissionDto,
-} from '@apps/auth-service/src/dto/permission.dto';
+import { UpdatePermissionDto } from '@apps/auth-service/src/dto/permission.dto';
 import {
   CreateRoleDto,
   UpdateRoleDto,
@@ -42,6 +39,7 @@ import {
   SYSTEM_ROLE_NAMES,
   ValidateObjectId,
   isAdminOnlyApi,
+  isEssentialAdminApi,
   isStaffRole,
   paginateWithAqp,
 } from '@libs/common/src';
@@ -265,31 +263,6 @@ export class RbacService {
     }
   }
 
-  async createPermission(dto: CreatePermissionDto) {
-    const { name, api_path, method, module, description, is_active } = dto;
-    const cleanMethod = method.toUpperCase();
-    const cleanModule = module.toUpperCase();
-
-    const existing = await this.permissionModel.findOne({
-      api_path,
-      method: cleanMethod,
-    });
-    if (existing) {
-      throw new ConflictException(
-        `Quyền cho endpoint [${cleanMethod} ${api_path}] đã tồn tại`,
-      );
-    }
-
-    return this.permissionModel.create({
-      name,
-      api_path,
-      method: cleanMethod,
-      module: cleanModule,
-      description,
-      is_active: is_active !== false,
-    });
-  }
-
   async getAllPermissions(queryString: string | Record<string, unknown> = '') {
     return paginateWithAqp(this.permissionModel, queryString, {
       defaultLimit: 10,
@@ -308,35 +281,54 @@ export class RbacService {
 
   @ValidateObjectId()
   async updatePermission(id: string, dto: UpdatePermissionDto) {
-    const { name, api_path, method, module, description, is_active } = dto;
+    const { name, module, description, is_active } = dto;
     const current = await this.permissionModel.findById(id);
-    if (!current)
+    if (!current) {
       throw new NotFoundException(`Không tìm thấy Permission [${id}]`);
+    }
 
-    const targetMethod = method
-      ? method.toUpperCase()
-      : current.method.toUpperCase();
-    const targetPath = api_path ? api_path.trim() : current.api_path.trim();
-
-    const existing = await this.permissionModel.findOne({
-      _id: { $ne: id },
-      api_path: targetPath,
-      method: targetMethod,
-    });
-    if (existing) {
-      throw new ConflictException(
-        `Quyền cho endpoint [${targetMethod} ${targetPath}] đã tồn tại ở quyền hạn khác`,
+    const rawDto = dto as Record<string, unknown>;
+    if (
+      (typeof rawDto.api_path === 'string' &&
+        rawDto.api_path.trim() !== current.api_path.trim()) ||
+      (typeof rawDto.method === 'string' &&
+        rawDto.method.trim().toUpperCase() !== current.method.toUpperCase())
+    ) {
+      throw new BadRequestException(
+        'Không thể chỉnh sửa Method hoặc Đường dẫn API (api_path) vì đây là contract gắn với Controller Backend. Vui lòng sử dụng chức năng Đồng bộ quyền từ Backend.',
       );
     }
 
-    const updateFields: Record<string, unknown> = {
-      api_path: targetPath,
-      method: targetMethod,
-    };
-    if (name !== undefined) updateFields.name = name;
-    if (module !== undefined) updateFields.module = module.toUpperCase();
-    if (description !== undefined) updateFields.description = description;
-    if (is_active !== undefined) updateFields.is_active = is_active;
+    if (
+      is_active === false &&
+      isEssentialAdminApi(current.method, current.api_path)
+    ) {
+      throw new BadRequestException(
+        `Không thể tắt quyền quản trị RBAC thiết yếu [${current.method} ${current.api_path}] của hệ thống`,
+      );
+    }
+
+    const updateFields: Record<string, unknown> = {};
+    if (name !== undefined) {
+      const cleanName = name.trim();
+      if (!cleanName) {
+        throw new BadRequestException('Tên quyền hạn không được để trống');
+      }
+      updateFields.name = cleanName;
+    }
+    if (module !== undefined) {
+      const cleanModule = module.trim().toUpperCase();
+      if (!cleanModule) {
+        throw new BadRequestException('Phân hệ (module) không được để trống');
+      }
+      updateFields.module = cleanModule;
+    }
+    if (description !== undefined) {
+      updateFields.description = description.trim();
+    }
+    if (is_active !== undefined) {
+      updateFields.is_active = is_active;
+    }
 
     const updated = await this.permissionModel.findByIdAndUpdate(
       id,
@@ -353,6 +345,12 @@ export class RbacService {
     const permission = await this.permissionModel.findById(id).lean().exec();
     if (!permission) {
       throw new NotFoundException(`Không tìm thấy quyền cho ID: ${id}`);
+    }
+
+    if (isEssentialAdminApi(permission.method, permission.api_path)) {
+      throw new BadRequestException(
+        `Không thể xóa quyền quản trị RBAC thiết yếu [${permission.method} ${permission.api_path}] của hệ thống`,
+      );
     }
 
     const permObjId = new mongoose.Types.ObjectId(id);

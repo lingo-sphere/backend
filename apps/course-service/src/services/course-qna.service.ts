@@ -1,12 +1,10 @@
-/**
- * @file course-qna.service.ts
- * @description Service quản lý hệ thống câu hỏi, trả lời và bình chọn hỏi đáp giữa học viên và giảng viên
- */
+// Service quản lý hệ thống câu hỏi, trả lời và bình chọn hỏi đáp giữa học viên và nhân sự giảng dạy.
 
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { CourseQnA, CourseQnAModel } from '@apps/course-service/src/schemas/course-qna.schema';
 import { EnrollmentService } from '@apps/course-service/src/services/enrollment.service';
+import { isStaffRole } from '@libs/common/src';
 
 @Injectable()
 export class CourseQnAService {
@@ -87,18 +85,26 @@ export class CourseQnAService {
       throw new NotFoundException('Không tìm thấy câu hỏi Q&A');
     }
 
-    const isStaff = role === 'INSTRUCTOR' || role === 'ADMIN';
+    const isStaff = isStaffRole(role);
     if (!isStaff) {
-      throw new ForbiddenException('Chỉ Giảng viên hoặc Quản trị viên mới có quyền giải đáp câu hỏi này.');
+      throw new ForbiddenException('Chỉ nhân sự giảng dạy hoặc Quản trị viên mới có quyền giải đáp câu hỏi này.');
     }
 
     await this.enrollmentService.verifyUserEnrollment(userId, qna.course_id, role, 'gửi câu trả lời Q&A');
 
+    const normalizedRole = (role || '').trim().toUpperCase();
+    const defaultRoleLabel =
+      normalizedRole === 'ADMIN'
+        ? 'Quản trị viên'
+        : normalizedRole === 'INSTRUCTOR'
+        ? 'Giảng viên'
+        : normalizedRole || 'Nhân sự học thuật';
+
     const newAnswer = {
       id: `ans-${Date.now()}`,
       user_id: userId,
-      author: payload.author || (role === 'INSTRUCTOR' ? 'Giảng viên' : 'Quản trị viên'),
-      author_role: payload.author_role || (role === 'INSTRUCTOR' ? 'Giảng viên' : 'Quản trị viên'),
+      author: payload.author || defaultRoleLabel,
+      author_role: payload.author_role || defaultRoleLabel,
       author_avatar: payload.author_avatar || '',
       body: payload.body,
       upvotes: 0,

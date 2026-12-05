@@ -567,26 +567,13 @@ export class ExamAttemptService {
     await attempt.save();
 
     try {
-      const examStats = await this.attemptModel.aggregate([
-        {
-          $match: {
-            exam_id: attempt.exam_id,
-            status: { $in: [AttemptStatus.SUBMITTED, AttemptStatus.EXPIRED] },
-            isDeleted: { $ne: true },
-          },
-        },
-        {
-          $group: {
-            _id: '$exam_id',
-            total_attempts: { $sum: 1 },
-            avg_score: { $avg: '$total_scaled_score' },
-          },
-        },
-      ]);
-      if (examStats.length > 0) {
+      const statsMap = await this.examService.aggregateExamAttemptStats([attempt.exam_id, String(attempt.exam_id)]);
+      const liveStats = statsMap.get(String(attempt.exam_id));
+      if (liveStats) {
         await this.examModel.findByIdAndUpdate(attempt.exam_id, {
-          total_attempts: examStats[0].total_attempts || 1,
-          avg_score: Math.round(examStats[0].avg_score || 0),
+          total_attempts: liveStats.total_attempts,
+          total_participants: liveStats.total_participants,
+          avg_score: liveStats.avg_score,
         });
       }
     } catch {}
@@ -663,6 +650,43 @@ export class ExamAttemptService {
       await this.outboxService.createEvent('user_queue', 'USER_PLACEMENT_COMPLETED', placementEventPayload);
     }
 
+    const explanationByNum = new Map<number, string>();
+    const explanationById = new Map<string, string>();
+    for (const eq of examQuestions) {
+      const rawQ: unknown = eq.question_id;
+      if (rawQ && typeof rawQ === 'object') {
+        const q = rawQ as Partial<ToeicQuestionDocument>;
+        const exp =
+          typeof q.explanation_en === 'string' && q.explanation_en.trim()
+            ? q.explanation_en.trim()
+            : typeof q.explanation_vi === 'string' && q.explanation_vi.trim()
+              ? q.explanation_vi.trim()
+              : '';
+        if (exp) {
+          explanationByNum.set(eq.question_number, exp);
+          if (q._id) explanationById.set(String(q._id), exp);
+        }
+      }
+    }
+    if (exam && Array.isArray(exam.questions)) {
+      (exam.questions as EmbeddedQuestionItem[]).forEach((q, idx) => {
+        const exp = typeof q.explanation === 'string' ? q.explanation.trim() : '';
+        if (!exp) return;
+        const qNum = Number(q.question_number ?? idx + 1);
+        const qId = String(q.id ?? q._id ?? `q-${idx + 1}`);
+        explanationByNum.set(qNum, exp);
+        explanationById.set(qId, exp);
+      });
+    }
+
+    const responseAnswers = savedAnswers.map((ans) => ({
+      ...ans,
+      explanation:
+        explanationById.get(String(ans.question_id)) ||
+        explanationByNum.get(ans.question_number) ||
+        undefined,
+    }));
+
     return {
       attempt_id: attemptId,
       submission_id: attemptId,
@@ -682,7 +706,7 @@ export class ExamAttemptService {
       total_skipped: skippedCount,
       total_incorrect: Math.max(0, totalQuestionsCount - correctCount - skippedCount),
       part_analysis: partAnalysisList,
-      answers: savedAnswers,
+      answers: responseAnswers,
     };
   }
 

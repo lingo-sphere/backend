@@ -1,3 +1,5 @@
+// Controller xử lý các API phúc khảo và chấm điểm độc lập cho bài luyện tập Speaking và Writing.
+
 import {
   Body,
   Controller,
@@ -9,7 +11,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { gradeByTeacher, TeacherGradingInput } from '@libs/common/src/utils/teacher-grading.util';
-import { IUser, JwtAuthGuard, User } from '@libs/common/src';
+import { IUser, JwtAuthGuard, User, isStaffRole } from '@libs/common/src';
 import {
   DecidePracticeReviewDto,
   PracticeReviewQueryDto,
@@ -27,7 +29,7 @@ export class PracticeSubmissionReviewController {
   @Post('admin/submissions/:skill/:id/independent/:action')
   async independentAssessment(@Param('skill') skill: string, @Param('id') id: string,
     @Param('action') action: string, @User() actor: IUser, @Body() dto: any) {
-    if (!['ADMIN', 'INSTRUCTOR'].includes(actor.role) || !['open', 'submit', 'exposure', 'preview', 'comparison', 'release', 'decline'].includes(action)) throw new ForbiddenException();
+    if (!isStaffRole(actor?.role) || !['open', 'submit', 'exposure', 'preview', 'comparison', 'release', 'decline'].includes(action)) throw new ForbiddenException();
     const row = await this.reviews.independentDetail(skill, id, actor);
     const key = row.teacher_consensus_summary?.source_key || `PRACTICE:${skill}:${id}`;
     const evidence = independentSkillSource(row);
@@ -43,11 +45,9 @@ export class PracticeSubmissionReviewController {
   @Get('admin/independent-queue')
   independentQueue(@User() actor: IUser) { return this.reviews.independentQueue(actor); }
 
-  // Pure preview: no saved results, AI calls or quota deduction. Save always
-  // re-evaluates against the server's frozen task rather than this draft.
   @Post('admin/grading-preview')
   preview(@User() actor: IUser, @Body() dto: { skill: string; task: Record<string, any>; teacher_grading: TeacherGradingInput }) {
-    if (!['ADMIN', 'INSTRUCTOR'].includes(actor.role)) throw new ForbiddenException();
+    if (!isStaffRole(actor?.role)) throw new ForbiddenException();
     return gradeByTeacher(dto.skill, dto.task, dto.teacher_grading);
   }
 

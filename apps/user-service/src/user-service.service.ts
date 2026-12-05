@@ -274,6 +274,7 @@ export class UserServiceService implements OnModuleInit {
     limit?: number;
     search?: string;
     role?: string;
+    staffOnly?: string | boolean;
     status?: string;
     plan?: string;
     sortBy?: string;

@@ -10,7 +10,7 @@ import { CreateCampaignDto, CreateNotificationTemplateDto } from '@apps/notifica
 import { InAppNotificationService } from '@apps/notification-service/src/services/in-app-notification.service';
 import { EmailService } from '@apps/notification-service/src/email/email.service';
 import { DiscoveryClientService } from '@libs/config/src';
-import { RabbitMQService } from '@libs/common/src';
+import { RabbitMQService, isStaffRole } from '@libs/common/src';
 
 interface RemoteLearnerUser {
   user_id: string;
@@ -122,11 +122,8 @@ export class NotificationCampaignService {
     }
 
     const isExcludedStaff = (user: { user_id: string; role?: string }) => {
-      const r = (user.role || '').toUpperCase();
       return (
-        r === 'ADMIN' ||
-        r === 'INSTRUCTOR' ||
-        r === 'TEACHER' ||
+        isStaffRole(user.role) ||
         user.user_id.startsWith('adm_') ||
         user.user_id === 'usr_admin_001' ||
         user.user_id === 'usr_teacher_001'

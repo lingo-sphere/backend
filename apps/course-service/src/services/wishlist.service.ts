@@ -1,9 +1,22 @@
-// Service quản lý danh sách khóa học yêu thích của học viên
-import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+// Service quản lý danh sách khóa học yêu thích của học viên bằng các thao tác MongoDB nguyên tử tránh xung đột phiên bản.
+import {
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
-import { Course, CourseModel } from '@apps/course-service/src/schemas/course.schema';
-import { Wishlist, WishlistModel } from '@apps/course-service/src/schemas/wishlist.schema';
+import {
+  Course,
+  CourseDocument,
+  CourseModel,
+} from '@apps/course-service/src/schemas/course.schema';
+import {
+  Wishlist,
+  WishlistDocument,
+  WishlistItem,
+  WishlistModel,
+} from '@apps/course-service/src/schemas/wishlist.schema';
 
 @Injectable()
 export class WishlistService {
@@ -11,6 +24,73 @@ export class WishlistService {
     @InjectModel(Wishlist.name) private readonly wishlistModel: WishlistModel,
     @InjectModel(Course.name) private readonly courseModel: CourseModel,
   ) {}
+
+  private async findCourseByIdOrSlug(
+    courseId: string,
+  ): Promise<CourseDocument | null> {
+    if (Types.ObjectId.isValid(courseId)) {
+      const byId = await this.courseModel.findById(courseId);
+      if (byId) return byId;
+    }
+    return this.courseModel.findOne({ slug: courseId });
+  }
+
+  private async ensureWishlistDocument(
+    userId: string,
+  ): Promise<WishlistDocument> {
+    try {
+      const doc = await this.wishlistModel.findOneAndUpdate(
+        { user_id: userId },
+        {
+          $setOnInsert: {
+            user_id: userId,
+            items: [],
+            total_items: 0,
+            isDeleted: false,
+            deletedAt: null,
+          },
+        },
+        { upsert: true, new: true, setDefaultsOnInsert: true },
+      );
+      if (doc) return doc;
+    } catch (err: unknown) {
+      const mongoErr = err as { code?: number };
+      if (mongoErr?.code !== 11000) {
+        throw err;
+      }
+    }
+
+    const existing = await this.wishlistModel.findOne({ user_id: userId });
+    if (!existing) {
+      throw new NotFoundException('Không thể khởi tạo danh sách yêu thích');
+    }
+    return existing;
+  }
+
+  private buildWishlistItem(course: CourseDocument): WishlistItem {
+    return {
+      course_id: course._id.toString(),
+      title: course.title,
+      thumbnail_url: course.thumbnail_url || '',
+      instructor_name: course.author_name || '',
+      price: course.price || 0,
+      discount_price: course.discount_price || 0,
+      category: course.category,
+      added_at: new Date(),
+    };
+  }
+
+  private async syncTotalItems(
+    doc: WishlistDocument,
+  ): Promise<WishlistDocument> {
+    const nextTotal = doc.items.length;
+    await this.wishlistModel.updateOne(
+      { _id: doc._id, __v: doc.__v },
+      { $set: { total_items: nextTotal } },
+    );
+    doc.total_items = nextTotal;
+    return doc;
+  }
 
   async getWishlist(userId: string) {
     if (!userId) {
@@ -20,15 +100,8 @@ export class WishlistService {
         total_items: 0,
       };
     }
-    let wishlist = await this.wishlistModel.findOne({ user_id: userId });
-    if (!wishlist) {
-      wishlist = await this.wishlistModel.create({
-        user_id: userId,
-        items: [],
-        total_items: 0,
-      });
-      return wishlist;
-    }
+
+    const wishlist = await this.ensureWishlistDocument(userId);
 
     if (wishlist.items && wishlist.items.length > 0) {
       const courseIds = wishlist.items.map((it) => it.course_id);
@@ -38,28 +111,38 @@ export class WishlistService {
 
       const activeCourses = await this.courseModel.find({
         $or: [
-          ...(validObjectIds.length > 0 ? [{ _id: { $in: validObjectIds } }] : []),
+          ...(validObjectIds.length > 0
+            ? [{ _id: { $in: validObjectIds } }]
+            : []),
           { slug: { $in: courseIds } },
         ],
       });
 
-      const courseMap = new Map<string, any>();
-      activeCourses.forEach((c: any) => {
-        courseMap.set(c._id.toString(), c);
-        if (c.slug) courseMap.set(c.slug, c);
+      const courseMap = new Map<string, CourseDocument>();
+      activeCourses.forEach((course) => {
+        courseMap.set(course._id.toString(), course);
+        if (course.slug) courseMap.set(course.slug, course);
       });
 
-      const updatedItems = [];
+      const updatedItems: WishlistItem[] = [];
       let hasChanges = false;
 
       for (const item of wishlist.items) {
         const liveCourse = courseMap.get(item.course_id);
         if (liveCourse) {
-          const livePrice = typeof liveCourse.price === 'number' ? liveCourse.price : item.price || 0;
-          const liveDiscountPrice = typeof liveCourse.discount_price === 'number' ? liveCourse.discount_price : item.discount_price || 0;
+          const livePrice =
+            typeof liveCourse.price === 'number'
+              ? liveCourse.price
+              : item.price || 0;
+          const liveDiscountPrice =
+            typeof liveCourse.discount_price === 'number'
+              ? liveCourse.discount_price
+              : item.discount_price || 0;
           const liveTitle = liveCourse.title || item.title;
-          const liveThumbnail = liveCourse.thumbnail_url || item.thumbnail_url || '';
-          const liveInstructor = liveCourse.author_name || item.instructor_name || '';
+          const liveThumbnail =
+            liveCourse.thumbnail_url || item.thumbnail_url || '';
+          const liveInstructor =
+            liveCourse.author_name || item.instructor_name || '';
 
           if (
             item.price !== livePrice ||
@@ -86,10 +169,19 @@ export class WishlistService {
         }
       }
 
-      if (hasChanges) {
+      if (hasChanges || wishlist.total_items !== updatedItems.length) {
+        await this.wishlistModel.updateOne(
+          { _id: wishlist._id, __v: wishlist.__v },
+          {
+            $set: {
+              items: updatedItems,
+              total_items: updatedItems.length,
+            },
+            $inc: { __v: 1 },
+          },
+        );
         wishlist.items = updatedItems;
         wishlist.total_items = updatedItems.length;
-        await wishlist.save();
       }
     }
 
@@ -98,106 +190,125 @@ export class WishlistService {
 
   async addToWishlist(userId: string, courseId: string) {
     if (!userId) {
-      throw new UnauthorizedException('Vui lòng đăng nhập để lưu khóa học vào danh sách yêu thích');
+      throw new UnauthorizedException(
+        'Vui lòng đăng nhập để lưu khóa học vào danh sách yêu thích',
+      );
     }
-    let course = null;
-    if (Types.ObjectId.isValid(courseId)) {
-      course = await this.courseModel.findById(courseId);
-    }
+    const course = await this.findCourseByIdOrSlug(courseId);
     if (!course) {
-      course = await this.courseModel.findOne({ slug: courseId });
-    }
-    if (!course) {
-      throw new NotFoundException('Không tìm thấy khóa học để thêm vào danh sách yêu thích');
+      throw new NotFoundException(
+        'Không tìm thấy khóa học để thêm vào danh sách yêu thích',
+      );
     }
 
-    let wishlist = await this.wishlistModel.findOne({ user_id: userId });
-    if (!wishlist) {
-      wishlist = await this.wishlistModel.create({
-        user_id: userId,
-        items: [],
-        total_items: 0,
-      });
-    }
-
+    await this.ensureWishlistDocument(userId);
     const cId = course._id.toString();
-    const existing = wishlist.items.find((item) => item.course_id === cId || item.course_id === courseId);
-    if (!existing) {
-      wishlist.items.push({
-        course_id: cId,
-        title: course.title,
-        thumbnail_url: course.thumbnail_url || '',
-        instructor_name: course.author_name || '',
-        price: course.price || 0,
-        discount_price: course.discount_price || 0,
-        category: course.category,
-        added_at: new Date(),
-      });
-      wishlist.total_items = wishlist.items.length;
-      await wishlist.save();
+    const candidateIds = cId === courseId ? [cId] : [cId, courseId];
+    const newItem = this.buildWishlistItem(course);
+
+    const updated = await this.wishlistModel.findOneAndUpdate(
+      {
+        user_id: userId,
+        'items.course_id': { $nin: candidateIds },
+      },
+      {
+        $push: { items: newItem },
+        $inc: { __v: 1 },
+      },
+      { new: true },
+    );
+
+    if (updated) {
+      return this.syncTotalItems(updated);
     }
-    return wishlist;
+
+    const current = await this.ensureWishlistDocument(userId);
+    return this.syncTotalItems(current);
   }
 
   async removeFromWishlist(userId: string, courseId: string) {
-    const wishlist = await this.wishlistModel.findOne({ user_id: userId });
-    if (!wishlist) {
+    if (!userId) {
+      throw new UnauthorizedException(
+        'Vui lòng đăng nhập để thao tác danh sách yêu thích',
+      );
+    }
+    const course = await this.findCourseByIdOrSlug(courseId);
+    const cId = course ? course._id.toString() : courseId;
+    const candidateIds = cId === courseId ? [cId] : [cId, courseId];
+
+    const updated = await this.wishlistModel.findOneAndUpdate(
+      { user_id: userId },
+      {
+        $pull: { items: { course_id: { $in: candidateIds } } },
+        $inc: { __v: 1 },
+      },
+      { new: true },
+    );
+
+    if (!updated) {
       throw new NotFoundException('Không tìm thấy danh sách yêu thích');
     }
 
-    wishlist.items = wishlist.items.filter((item) => item.course_id !== courseId);
-    wishlist.total_items = wishlist.items.length;
-    await wishlist.save();
-    return wishlist;
+    return this.syncTotalItems(updated);
   }
 
   async toggleWishlist(userId: string, courseId: string) {
     if (!userId) {
-      throw new UnauthorizedException('Vui lòng đăng nhập để lưu khóa học vào danh sách yêu thích');
+      throw new UnauthorizedException(
+        'Vui lòng đăng nhập để lưu khóa học vào danh sách yêu thích',
+      );
     }
-    let course = null;
-    if (Types.ObjectId.isValid(courseId)) {
-      course = await this.courseModel.findById(courseId);
-    }
+    const course = await this.findCourseByIdOrSlug(courseId);
     if (!course) {
-      course = await this.courseModel.findOne({ slug: courseId });
-    }
-    if (!course) {
-      throw new NotFoundException('Không tìm thấy khóa học để thao tác yêu thích');
+      throw new NotFoundException(
+        'Không tìm thấy khóa học để thao tác yêu thích',
+      );
     }
 
-    let wishlist = await this.wishlistModel.findOne({ user_id: userId });
-    if (!wishlist) {
-      wishlist = await this.wishlistModel.create({
-        user_id: userId,
-        items: [],
-        total_items: 0,
-      });
-    }
-
+    await this.ensureWishlistDocument(userId);
     const cId = course._id.toString();
-    const existingIndex = wishlist.items.findIndex((item) => item.course_id === cId || item.course_id === courseId);
-    let isWishlisted = false;
+    const candidateIds = cId === courseId ? [cId] : [cId, courseId];
 
-    if (existingIndex > -1) {
-      wishlist.items.splice(existingIndex, 1);
-      isWishlisted = false;
-    } else {
-      wishlist.items.push({
-        course_id: cId,
-        title: course.title,
-        thumbnail_url: course.thumbnail_url || '',
-        instructor_name: course.author_name || '',
-        price: course.price || 0,
-        discount_price: course.discount_price || 0,
-        category: course.category,
-        added_at: new Date(),
-      });
-      isWishlisted = true;
+    const removed = await this.wishlistModel.findOneAndUpdate(
+      {
+        user_id: userId,
+        'items.course_id': { $in: candidateIds },
+      },
+      {
+        $pull: { items: { course_id: { $in: candidateIds } } },
+        $inc: { __v: 1 },
+      },
+      { new: true },
+    );
+
+    if (removed) {
+      const wishlist = await this.syncTotalItems(removed);
+      return { is_wishlisted: false, wishlist };
     }
 
-    wishlist.total_items = wishlist.items.length;
-    await wishlist.save();
+    const newItem = this.buildWishlistItem(course);
+    const added = await this.wishlistModel.findOneAndUpdate(
+      {
+        user_id: userId,
+        'items.course_id': { $nin: candidateIds },
+      },
+      {
+        $push: { items: newItem },
+        $inc: { __v: 1 },
+      },
+      { new: true },
+    );
+
+    if (added) {
+      const wishlist = await this.syncTotalItems(added);
+      return { is_wishlisted: true, wishlist };
+    }
+
+    const latest = await this.ensureWishlistDocument(userId);
+    const wishlist = await this.syncTotalItems(latest);
+    const isWishlisted = wishlist.items.some((item) =>
+      candidateIds.includes(item.course_id),
+    );
     return { is_wishlisted: isWishlisted, wishlist };
   }
 }

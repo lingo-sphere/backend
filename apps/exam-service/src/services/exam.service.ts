@@ -73,6 +73,57 @@ export class ExamService {
     });
   }
 
+  async aggregateExamAttemptStats(examIds?: Array<unknown>) {
+    const stats = await this.attemptModel.aggregate<{
+      _id: string;
+      total_attempts: number;
+      total_participants: number;
+      avg_score: number;
+    }>([
+      {
+        $match: {
+          status: { $in: [AttemptStatus.SUBMITTED, AttemptStatus.EXPIRED] },
+          isDeleted: { $ne: true },
+          ...(examIds && examIds.length > 0 ? { exam_id: { $in: examIds } } : {}),
+        },
+      },
+      {
+        $group: {
+          _id: { $toString: '$exam_id' },
+          total_attempts: { $sum: 1 },
+          unique_users: { $addToSet: '$user_id' },
+          avg_score: { $avg: '$total_scaled_score' },
+        },
+      },
+      {
+        $project: {
+          total_attempts: 1,
+          total_participants: {
+            $size: {
+              $filter: {
+                input: '$unique_users',
+                as: 'uid',
+                cond: { $and: [{ $ne: ['$$uid', null] }, { $ne: ['$$uid', ''] }] },
+              },
+            },
+          },
+          avg_score: 1,
+        },
+      },
+    ]);
+
+    const statsMap = new Map<string, { total_attempts: number; total_participants: number; avg_score: number }>();
+    stats.forEach((st) => {
+      const eid = String(st._id);
+      statsMap.set(eid, {
+        total_attempts: st.total_attempts || 0,
+        total_participants: st.total_participants || 0,
+        avg_score: Math.round(st.avg_score || 0),
+      });
+    });
+    return statsMap;
+  }
+
   async getAllExams(
     category?: string,
     examType?: string,
@@ -112,41 +163,17 @@ export class ExamService {
     const exams = await this.examModel.find(filter).sort({ is_system_placement: -1, release_year: -1, code: 1, created_at: -1 }).lean().exec();
 
     if (!exams.length) return [];
-    const examIds = exams.length <= 5000 ? exams.flatMap((exam) => [exam._id, String(exam._id)]) : null;
-
-    const stats = await this.attemptModel.aggregate([
-      {
-        $match: {
-          status: { $in: [AttemptStatus.SUBMITTED, AttemptStatus.EXPIRED] },
-          isDeleted: { $ne: true },
-          ...(examIds ? { exam_id: { $in: examIds } } : {}),
-        },
-      },
-      {
-        $group: {
-          _id: '$exam_id',
-          total_attempts: { $sum: 1 },
-          avg_score: { $avg: '$total_scaled_score' },
-        },
-      },
-    ]);
-
-    const statsMap = new Map<string, { total_attempts: number; avg_score: number }>();
-    stats.forEach((st) => {
-      const eid = String(st._id);
-      statsMap.set(eid, {
-        total_attempts: st.total_attempts || 0,
-        avg_score: Math.round(st.avg_score || 0),
-      });
-    });
+    const examIds = exams.length <= 5000 ? exams.flatMap((exam) => [exam._id, String(exam._id)]) : undefined;
+    const statsMap = await this.aggregateExamAttemptStats(examIds);
 
     return exams.map((e) => {
       const eid = String(e._id);
       const st = statsMap.get(eid);
       return {
         ...e,
-        total_attempts: st ? st.total_attempts : (e.total_attempts || 0),
-        avg_score: st ? st.avg_score : (e.avg_score || 0),
+        total_attempts: st ? st.total_attempts : 0,
+        total_participants: st ? st.total_participants : 0,
+        avg_score: st ? st.avg_score : 0,
       };
     });
   }
@@ -207,6 +234,12 @@ export class ExamService {
         return safeQ;
       });
     }
+    const statsMap = await this.aggregateExamAttemptStats([exam._id, String(exam._id)]);
+    const liveStats = statsMap.get(String(exam._id));
+    rawExam.total_attempts = liveStats ? liveStats.total_attempts : 0;
+    rawExam.total_participants = liveStats ? liveStats.total_participants : 0;
+    rawExam.avg_score = liveStats ? liveStats.avg_score : 0;
+
     return rawExam;
   }
 

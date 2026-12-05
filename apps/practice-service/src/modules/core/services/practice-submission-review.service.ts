@@ -1,8 +1,9 @@
+// Service xử lý nghiệp vụ phúc khảo và chấm điểm bài nộp luyện tập.
+
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { gradingComparison } from '@libs/common/src/utils/grading-comparison.util';
 import { holdSubmittedRecordings, RECORDING_RETENTION_MS } from '@libs/common/src/utils/submitted-recording.util';
 import { IndependentGradingService } from '@libs/common/src/independent-grading/independent-grading.service';
-// Service xử lý nghiệp vụ phúc khảo và chấm điểm bài nộp luyện tập.
 
 import { availableTeacherRubric, gradeByTeacher } from '@libs/common/src/utils/teacher-grading.util';
 import {
@@ -61,7 +62,7 @@ export class PracticeSubmissionReviewService {
   onModuleInit() { this.independent?.registerDelivery('PRACTICE:', job => this.applyIndependentDecision(job)); }
 
   async independentQueue(actor: IUser) {
-    if (!['ADMIN', 'INSTRUCTOR'].includes(actor.role)) throw new ForbiddenException('Cần quyền giáo viên');
+    if (!isStaffRole(actor?.role)) throw new ForbiddenException('Cần quyền giáo viên');
     const groups = await Promise.all(['SPEAKING', 'WRITING'].map(async skill => {
       const scope = {};
       const rows = await this.model(skill).find({ $and: [scope, { isDeleted: { $ne: true }, status: 'COMPLETED', score_source: { $nin: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] } }] })
@@ -252,7 +253,7 @@ export class PracticeSubmissionReviewService {
   }
   private async scope(skill: string, actor: IUser) {
     if (actor?.role === 'ADMIN') return {};
-    if (actor?.role !== 'INSTRUCTOR')
+    if (!isStaffRole(actor?.role))
       throw new ForbiddenException('Cần quyền giáo viên hoặc quản trị viên');
     const exercises =
       skill === 'SPEAKING' ? this.speakingExercises : this.writingExercises;
@@ -262,7 +263,6 @@ export class PracticeSubmissionReviewService {
     const prefix = `PRACTICE:${skill}:`;
     const reviewedKeys = await this.independent?.reviewedSourceKeys(actor.user_id, prefix) || [];
     const reviewedIds = reviewedKeys.map(key => key.slice(prefix.length)).filter(id => /^[a-f\d]{24}$/i.test(id));
-    // A learner's appeal explicitly opens that result to qualified reviewers.
     return {
       $or: [
         { 'practice_review.status': { $in: ['REQUESTED', 'CLAIMED'] } },
@@ -309,7 +309,7 @@ export class PracticeSubmissionReviewService {
       requires_teacher_grading: row.task_snapshot?.grading_version === 'writing-v4' ||
         row.task_snapshot?.task_policy_version === 'speaking-task-gate-v1',
       review: row.practice_review || null,
-      can_claim: !!actor && ['ADMIN', 'INSTRUCTOR'].includes(actor.role) &&
+      can_claim: !!actor && isStaffRole(actor.role) &&
         !['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'].includes(row.score_source) &&
         row.status === 'COMPLETED' && Number.isFinite(row.overall_score) &&
         (!row.practice_review?.status || row.practice_review.status === 'REQUESTED'),
@@ -583,9 +583,9 @@ export class PracticeSubmissionReviewService {
     let row: any = await model
       .findOne({ _id: this.id(id), ...scope, isDeleted: { $ne: true } })
       .lean();
-    if (!row && ['ADMIN', 'INSTRUCTOR'].includes(actor.role) && await this.independent?.canReadLegacy(`PRACTICE:${skill}:${id}`, actor.user_id))
+    if (!row && isStaffRole(actor?.role) && await this.independent?.canReadLegacy(`PRACTICE:${skill}:${id}`, actor.user_id))
       row = await model.findOne({ _id: this.id(id), isDeleted: { $ne: true } }).lean();
-    if (!row && ['ADMIN', 'INSTRUCTOR'].includes(actor.role)) row = await model.findOne({ _id: this.id(id), isDeleted: { $ne: true }, score_source: { $in: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] } }).lean();
+    if (!row && isStaffRole(actor?.role)) row = await model.findOne({ _id: this.id(id), isDeleted: { $ne: true }, score_source: { $in: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] } }).lean();
     if (!row) return this.failedDetail(skill, id, actor);
     if (!blindSource) await this.independent?.legacyAiAccess(row.teacher_consensus_summary?.source_key || `PRACTICE:${skill}:${id}`, actor.user_id);
     const [metadata] = await this.metadata([row], skill);
@@ -599,7 +599,7 @@ export class PracticeSubmissionReviewService {
     };
   }
   async independentDetail(skill: string, id: string, actor: IUser) {
-    if (!['ADMIN', 'INSTRUCTOR'].includes(actor.role)) throw new ForbiddenException('Cần quyền giáo viên');
+    if (!isStaffRole(actor?.role)) throw new ForbiddenException('Cần quyền giáo viên');
     const model = this.model(skill);
     const original: any = await model.findOne({ _id: this.id(id), isDeleted: { $ne: true } }).lean();
     const row: any = original ? { ...original, ...this.summary(original, skill, actor), skill } : await this.failedDetail(skill, id, actor);

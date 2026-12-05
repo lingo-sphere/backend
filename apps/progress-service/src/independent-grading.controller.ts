@@ -1,7 +1,9 @@
+// Controller quản lý quy trình chấm điểm độc lập cho bài kiểm tra kỹ năng và phiên thi khóa học.
+
 import { BadRequestException, Body, Controller, ForbiddenException, Get, NotFoundException, Param, Post, UseGuards } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { IUser, JwtAuthGuard, User } from '@libs/common/src';
+import { IUser, JwtAuthGuard, User, isStaffRole } from '@libs/common/src';
 import { IndependentGradingService } from '@libs/common/src/independent-grading/independent-grading.service';
 import { independentContext, independentSessionSource, independentSkillSource } from '@libs/common/src/independent-grading/independent-grading.util';
 import { SkillSubmissionService } from './services/skill-submission.service';
@@ -16,17 +18,17 @@ export class CourseIndependentGradingController {
     @InjectModel(UserSkillSubmission.name) private readonly skills: Model<any>) {}
 
   private assert(actor: IUser, action: string) {
-    if (!['ADMIN', 'INSTRUCTOR'].includes(actor.role) || !['open', 'submit', 'exposure', 'preview', 'comparison', 'release', 'decline', 'legacy'].includes(action)) throw new ForbiddenException();
+    if (!isStaffRole(actor?.role) || !['open', 'submit', 'exposure', 'preview', 'comparison', 'release', 'decline', 'legacy'].includes(action)) throw new ForbiddenException();
   }
 
   @Get('courses/:courseId/queue')
   queue(@Param('courseId') id: string, @User() actor: IUser) {
-    if (!['ADMIN', 'INSTRUCTOR'].includes(actor.role)) throw new ForbiddenException();
+    if (!isStaffRole(actor?.role)) throw new ForbiddenException();
     return this.submissions.independentQueue(id, actor);
   }
   @Get('queue')
   globalQueue(@User() actor: IUser) {
-    if (!['ADMIN', 'INSTRUCTOR'].includes(actor.role)) throw new ForbiddenException();
+    if (!isStaffRole(actor?.role)) throw new ForbiddenException();
     return this.submissions.independentQueue(undefined, actor);
   }
 

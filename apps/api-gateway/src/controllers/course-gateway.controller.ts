@@ -19,7 +19,13 @@ export class CourseGatewayController {
       author_name: (body.author_name as string) || user?.email,
       author_email: user?.email,
       author_avatar: (body.author_avatar as string) || '',
-      author_title: (body.author_title as string) || (user?.role === 'INSTRUCTOR' ? 'Giảng viên chuyên môn' : 'Quản trị viên học thuật'),
+      author_title:
+        (body.author_title as string) ||
+        (user?.role === 'ADMIN'
+          ? 'Quản trị viên học thuật'
+          : user?.role === 'INSTRUCTOR'
+          ? 'Giảng viên chuyên môn'
+          : 'Nhân sự học thuật'),
       author_bio: (body.author_bio as string) || '',
     }, headers);
   }
@@ -295,7 +301,13 @@ export class CourseGatewayController {
     };
     const bodyWithAuthor = {
       ...body,
-      author: (body.author as string) || (user?.role === 'INSTRUCTOR' ? 'Giảng viên' : 'Quản trị viên'),
+      author:
+        (body.author as string) ||
+        (user?.role === 'ADMIN'
+          ? 'Quản trị viên'
+          : user?.role === 'INSTRUCTOR'
+          ? 'Giảng viên'
+          : user?.role || 'Nhân sự học thuật'),
       author_avatar: (body.author_avatar as string) || '',
     };
     return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/qna/${qnaId}/answers`, bodyWithAuthor, customHeaders);

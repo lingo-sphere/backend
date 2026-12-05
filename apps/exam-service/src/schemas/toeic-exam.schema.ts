@@ -1,7 +1,4 @@
-/**
- * @file toeic-exam.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể toeic-exam
- */
+// Schema Mongoose định nghĩa cấu trúc dữ liệu đề thi TOEIC.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
@@ -109,6 +106,9 @@ export class ToeicExam {
 
   @Prop({ default: 0 })
   total_attempts: number;
+
+  @Prop({ default: 0 })
+  total_participants: number;
 
   @Prop({ default: 0 })
   avg_score: number;

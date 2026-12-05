@@ -5,7 +5,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { Course, CourseModel } from '@apps/course-service/src/schemas/course.schema';
 import { CourseEnrollment, CourseEnrollmentModel } from '@apps/course-service/src/schemas/course-enrollment.schema';
-import { OutboxService, RedisService } from '@libs/common/src';
+import { OutboxService, RedisService, isStaffRole } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 
 @Injectable()
@@ -52,7 +52,7 @@ export class EnrollmentService {
           { headers: { 'x-user-id': userId } },
         ).catch(() => null);
 
-        if (profile?.is_premium || profile?.role === 'INSTRUCTOR' || profile?.role === 'ADMIN') {
+        if (profile?.is_premium || isStaffRole(profile?.role)) {
           await this.redisService.set(
             `user:premium:${userId}`,
             { is_premium: true, tier: 'PREMIUM' },
@@ -107,8 +107,7 @@ export class EnrollmentService {
       throw new UnauthorizedException(`Vui lòng đăng nhập để ${actionName}.`);
     }
 
-    const userRole = (role || '').toUpperCase();
-    if (userRole === 'ADMIN' || userRole === 'INSTRUCTOR') {
+    if (isStaffRole(role)) {
       return true;
     }
 
@@ -254,9 +253,8 @@ export class EnrollmentService {
       return { is_enrolled: false };
     }
 
-    const userRole = (role || '').toUpperCase();
-    if (userRole === 'ADMIN' || userRole === 'INSTRUCTOR') {
-      return { is_enrolled: true, role: userRole };
+    if (isStaffRole(role)) {
+      return { is_enrolled: true, role: (role || '').trim().toUpperCase() };
     }
 
     const isVip = await this.checkVipStatus(userId);
