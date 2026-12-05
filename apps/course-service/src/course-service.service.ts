@@ -89,6 +89,10 @@ export class CourseServiceService {
     return this.lessonService.getCourseModules(courseId);
   }
 
+  getCoursesModulesBatch(courseIds: string[]) {
+    return this.lessonService.getCoursesModulesBatch(courseIds);
+  }
+
   deleteModule(moduleId: string) {
     return this.lessonService.deleteModule(moduleId);
   }

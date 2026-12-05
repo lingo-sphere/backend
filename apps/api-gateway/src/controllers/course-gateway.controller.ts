@@ -3,30 +3,39 @@
 import { Body, Controller, Delete, Get, Headers, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
+import { CourseAuthorEnrichmentService } from '@apps/api-gateway/src/services/course-author-enrichment.service';
 import { Public, ResponseMessage, Roles, User, IUser, UserRole } from '@libs/common/src';
 
 @Controller('courses')
 export class CourseGatewayController {
-  constructor(private readonly apiGatewayService: ApiGatewayService) {}
+  constructor(
+    private readonly apiGatewayService: ApiGatewayService,
+    private readonly courseAuthorEnrichmentService: CourseAuthorEnrichmentService,
+  ) {}
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo khóa học thành công')
   @Post()
   async createCourse(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const profileMap = user?.user_id
+      ? await this.courseAuthorEnrichmentService.fetchCreatorProfiles([user.user_id], headers)
+      : new Map();
+    const creatorProfile = user?.user_id ? profileMap.get(user.user_id) : undefined;
+    const bodyName = typeof body.author_name === 'string' ? body.author_name.trim() : '';
+    const bodyAvatar = typeof body.author_avatar === 'string' ? body.author_avatar.trim() : '';
+    const bodyTitle = typeof body.author_title === 'string' ? body.author_title.trim() : '';
+    const bodyBio = typeof body.author_bio === 'string' ? body.author_bio.trim() : '';
+
     return this.apiGatewayService.forwardRequest('course', 'POST', '/courses', {
       ...body,
       author_id: user?.user_id,
-      author_name: (body.author_name as string) || user?.email,
-      author_email: user?.email,
-      author_avatar: (body.author_avatar as string) || '',
+      author_name: creatorProfile?.full_name || bodyName || user?.email || '',
+      author_email: creatorProfile?.email || user?.email || '',
+      author_avatar: creatorProfile?.avatar_url || bodyAvatar || '',
       author_title:
-        (body.author_title as string) ||
-        (user?.role === 'ADMIN'
-          ? 'Quản trị viên học thuật'
-          : user?.role === 'INSTRUCTOR'
-          ? 'Giảng viên chuyên môn'
-          : 'Nhân sự học thuật'),
-      author_bio: (body.author_bio as string) || '',
+        bodyTitle ||
+        this.courseAuthorEnrichmentService.resolveRoleTitle(creatorProfile?.role || user?.role),
+      author_bio: creatorProfile?.bio || bodyBio || '',
     }, headers);
   }
 
@@ -35,6 +44,14 @@ export class CourseGatewayController {
   @Get('teacher/my-courses')
   async getTeacherCourses(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/teacher/my-courses/${user.user_id}`, undefined, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách chương học theo nhiều khóa học thành công')
+  @Get('modules/batch')
+  async getCoursesModulesBatch(@Query('courseIds') courseIds: string, @Headers() headers: IncomingHttpHeaders) {
+    const qs = courseIds ? `?courseIds=${encodeURIComponent(courseIds)}` : '';
+    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/modules/batch${qs}`, undefined, headers);
   }
 
   @Roles(UserRole.ADMIN)
@@ -49,7 +66,8 @@ export class CourseGatewayController {
   @Get()
   async getAllCourses(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     const queryString = new URLSearchParams(query).toString();
-    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses${queryString ? '?' + queryString : ''}`, undefined, headers);
+    const res = await this.apiGatewayService.forwardRequest('course', 'GET', `/courses${queryString ? '?' + queryString : ''}`, undefined, headers);
+    return this.courseAuthorEnrichmentService.enrichCourseResponse(res, headers);
   }
 
   @Public()
@@ -57,7 +75,8 @@ export class CourseGatewayController {
   @Get('recommendations')
   async getRecommendedCourses(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     const queryString = new URLSearchParams(query).toString();
-    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/recommendations${queryString ? '?' + queryString : ''}`, undefined, headers);
+    const res = await this.apiGatewayService.forwardRequest('course', 'GET', `/courses/recommendations${queryString ? '?' + queryString : ''}`, undefined, headers);
+    return this.courseAuthorEnrichmentService.enrichCourseResponse(res, headers);
   }
 
   @Public()
@@ -65,7 +84,8 @@ export class CourseGatewayController {
   @Get('bestsellers')
   async getBestsellers(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     const queryString = new URLSearchParams(query).toString();
-    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/bestsellers${queryString ? '?' + queryString : ''}`, undefined, headers);
+    const res = await this.apiGatewayService.forwardRequest('course', 'GET', `/courses/bestsellers${queryString ? '?' + queryString : ''}`, undefined, headers);
+    return this.courseAuthorEnrichmentService.enrichCourseResponse(res, headers);
   }
 
   @ResponseMessage('Lấy giỏ hàng thành công')
@@ -409,7 +429,8 @@ export class CourseGatewayController {
       ...(user?.role ? { 'x-user-role': user.role } : {}),
     };
     const qs = sanitize !== undefined ? `?sanitize=${sanitize}` : '';
-    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${id}${qs}`, undefined, customHeaders);
+    const res = await this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${id}${qs}`, undefined, customHeaders);
+    return this.courseAuthorEnrichmentService.enrichCourseResponse(res, headers);
   }
 
   @Public()
@@ -428,7 +449,8 @@ export class CourseGatewayController {
       ...(user?.role ? { 'x-user-role': user.role } : {}),
     };
     const qs = sanitize !== undefined ? `?sanitize=${sanitize}` : '';
-    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${id}/curriculum${qs}`, undefined, customHeaders);
+    const res = await this.apiGatewayService.forwardRequest('course', 'GET', `/courses/${id}/curriculum${qs}`, undefined, customHeaders);
+    return this.courseAuthorEnrichmentService.enrichCourseResponse(res, headers);
   }
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)

@@ -185,6 +185,14 @@ export class ProgressServiceController {
     return this.progressServiceService.getCourseAttemptDetail(userId, attemptId);
   }
 
+  @Get('teacher/courses/exam-stats')
+  async getCoursesExamStats(@Query('courseIds') courseIds?: string) {
+    const parsedIds = typeof courseIds === 'string'
+      ? courseIds.split(',').map((id) => id.trim()).filter(Boolean)
+      : [];
+    return this.progressServiceService.getCoursesExamStats(parsedIds);
+  }
+
   @Get('teacher/courses/:courseId/students')
   async getCourseStudentsProgress(@Param('courseId') courseId: string) {
     return this.progressServiceService.getCourseStudentsProgress(courseId);

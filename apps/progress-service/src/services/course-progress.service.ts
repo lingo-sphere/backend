@@ -451,6 +451,100 @@ export class CourseProgressService {
     return attempts;
   }
 
+  async getCoursesExamStats(courseIds: string[]) {
+    const cleanIds = Array.from(new Set(courseIds.map((id) => id.trim()).filter(Boolean)));
+    const result: Record<
+      string,
+      {
+        course_id: string;
+        final_test_attempts: number;
+        final_test_avg_score: number;
+        modules: Array<{
+          module_id: string;
+          order_index?: number;
+          challenge_attempts: number;
+          challenge_avg_score: number;
+        }>;
+      }
+    > = {};
+
+    if (cleanIds.length === 0) {
+      return result;
+    }
+
+    const [courseProgresses, moduleProgresses] = await Promise.all([
+      this.courseProgressModel
+        .find({
+          course_id: { $in: cleanIds },
+          final_test_attempt_id: { $exists: true, $nin: [null, ''] },
+        })
+        .select('course_id final_test_score final_test_attempt_id')
+        .exec()
+        .catch(() => []),
+      this.moduleProgressModel
+        .find({
+          course_id: { $in: cleanIds },
+          $or: [
+            { challenge_taken: true },
+            { challenge_attempt_id: { $exists: true, $nin: [null, ''] } },
+            { challenge_score: { $gt: 0 } },
+          ],
+        })
+        .select('course_id module_id order_index challenge_taken challenge_score')
+        .exec()
+        .catch(() => []),
+    ]);
+
+    const finalAcc = new Map<string, { count: number; sum: number }>();
+    for (const cp of courseProgresses) {
+      if (typeof cp.final_test_score === 'number' && cp.final_test_score >= 0) {
+        const entry = finalAcc.get(cp.course_id) || { count: 0, sum: 0 };
+        entry.count += 1;
+        entry.sum += cp.final_test_score;
+        finalAcc.set(cp.course_id, entry);
+      }
+    }
+
+    const moduleAcc = new Map<
+      string,
+      Map<string, { module_id: string; order_index?: number; count: number; sum: number }>
+    >();
+    for (const mp of moduleProgresses) {
+      const courseBucket = moduleAcc.get(mp.course_id) || new Map();
+      const key = mp.module_id || `order_${mp.order_index ?? 0}`;
+      const existing = courseBucket.get(key) || {
+        module_id: mp.module_id,
+        order_index: mp.order_index,
+        count: 0,
+        sum: 0,
+      };
+      existing.count += 1;
+      existing.sum += typeof mp.challenge_score === 'number' ? mp.challenge_score : 0;
+      courseBucket.set(key, existing);
+      moduleAcc.set(mp.course_id, courseBucket);
+    }
+
+    for (const courseId of cleanIds) {
+      const fin = finalAcc.get(courseId);
+      const modBucket = moduleAcc.get(courseId);
+      result[courseId] = {
+        course_id: courseId,
+        final_test_attempts: fin ? fin.count : 0,
+        final_test_avg_score: fin && fin.count > 0 ? Math.round(fin.sum / fin.count) : 0,
+        modules: modBucket
+          ? Array.from(modBucket.values()).map((m) => ({
+              module_id: m.module_id,
+              order_index: m.order_index,
+              challenge_attempts: m.count,
+              challenge_avg_score: m.count > 0 ? Math.round(m.sum / m.count) : 0,
+            }))
+          : [],
+      };
+    }
+
+    return result;
+  }
+
   async getCourseStudentsProgress(courseId: string) {
     const courseFilter = {
       $or: [

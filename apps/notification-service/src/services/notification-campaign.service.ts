@@ -7,6 +7,7 @@ import { NotificationTemplate, NotificationTemplateModel } from '@apps/notificat
 import { NotificationCampaign, NotificationCampaignModel } from '@apps/notification-service/src/schemas/notification-campaign.schema';
 import { DeviceRegistration, DeviceRegistrationModel } from '@apps/notification-service/src/schemas/device-registration.schema';
 import { CreateCampaignDto, CreateNotificationTemplateDto } from '@apps/notification-service/src/dto/notification-campaign.dto';
+import { NotificationChannel } from '@apps/notification-service/src/dto/notification.dto';
 import { InAppNotificationService } from '@apps/notification-service/src/services/in-app-notification.service';
 import { EmailService } from '@apps/notification-service/src/email/email.service';
 import { DiscoveryClientService } from '@libs/config/src';
@@ -153,9 +154,9 @@ export class NotificationCampaignService {
     let pushSentCount = 0;
     let emailSentCount = 0;
 
-    const notifChannels: string[] = [];
-    if (enableInApp) notifChannels.push('IN_APP');
-    if (enablePush) notifChannels.push('PUSH');
+    const notifChannels: NotificationChannel[] = [];
+    if (enableInApp) notifChannels.push(NotificationChannel.IN_APP);
+    if (enablePush) notifChannels.push(NotificationChannel.PUSH);
 
     for (const learner of learners) {
       if (!learner.user_id) continue;

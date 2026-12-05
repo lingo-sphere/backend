@@ -559,4 +559,30 @@ export class UserProfileService {
       result: items,
     };
   }
+
+  async getPublicProfilesByIds(userIds: string[]) {
+    const uniqueIds = Array.from(
+      new Set(
+        (Array.isArray(userIds) ? userIds : [])
+          .map((id) => (typeof id === 'string' ? id.trim() : ''))
+          .filter(Boolean),
+      ),
+    );
+    if (uniqueIds.length === 0) return [];
+
+    const profiles = await this.userProfileModel
+      .find({ user_id: { $in: uniqueIds }, isDeleted: { $ne: true } })
+      .select('user_id full_name avatar_url bio role email')
+      .lean()
+      .exec();
+
+    return profiles.map((p) => ({
+      user_id: p.user_id,
+      full_name: p.full_name || '',
+      avatar_url: p.avatar_url || '',
+      bio: p.bio || '',
+      role: p.role || 'STUDENT',
+      email: p.email || '',
+    }));
+  }
 }

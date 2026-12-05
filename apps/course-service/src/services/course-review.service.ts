@@ -1,7 +1,4 @@
-/**
- * @file course-review.service.ts
- * @description Service quản lý đánh giá, xếp hạng và phản hồi của học viên đối với khóa học
- */
+// Service quản lý đánh giá, xếp hạng và phản hồi của học viên đối với khóa học.
 
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -58,7 +55,7 @@ export class CourseReviewService {
     const totalCount = allReviews.length;
     const avgRating = totalCount > 0
       ? Number((allReviews.reduce((sum, r) => sum + r.rating, 0) / totalCount).toFixed(1))
-      : 5.0;
+      : 0;
 
     await this.courseModel.findByIdAndUpdate(primaryId, {
       rating: avgRating,
@@ -66,12 +63,17 @@ export class CourseReviewService {
     });
 
     await Promise.allSettled([
+      this.redisService.del(`course:curriculum:v2:${primaryId}:sanitized`),
+      this.redisService.del(`course:curriculum:v2:${primaryId}:full`),
+      this.redisService.del(`course:curriculum:v2:${courseId}:sanitized`),
+      this.redisService.del(`course:curriculum:v2:${courseId}:full`),
       this.redisService.del(`course:curriculum:${primaryId}:sanitized`),
       this.redisService.del(`course:curriculum:${primaryId}:full`),
       this.redisService.del(`course:curriculum:${primaryId}`),
       this.redisService.del(`course:curriculum:${courseId}:sanitized`),
       this.redisService.del(`course:curriculum:${courseId}:full`),
       this.redisService.del(`course:curriculum:${courseId}`),
+      this.redisService.delByPattern('course:cache:list:*'),
     ]);
 
     return {
@@ -97,7 +99,7 @@ export class CourseReviewService {
 
     const avgRating = total > 0
       ? Number((reviews.reduce((sum, r) => sum + r.rating, 0) / total).toFixed(1))
-      : 5.0;
+      : 0;
 
     return {
       reviews,

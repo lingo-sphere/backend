@@ -35,6 +35,7 @@ export const ADMIN_ONLY_API_KEYS = new Set<string>([
   'PUT:/ai/admin/users/:userId/quota',
   'POST:/ai/admin/users/:userId/quota/reset',
   'POST:/ai/admin/quotas/reset-all',
+  'PATCH:/community/room/title',
   'POST:/community/moderators',
   'DELETE:/community/moderators/:userId',
   'PATCH:/courses/:id/approval-status',

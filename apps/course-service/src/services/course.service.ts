@@ -237,8 +237,8 @@ export class CourseService {
 
   async getAllCourses(query?: Record<string, unknown> | string) {
     const queryKey = typeof query === 'string' ? query : JSON.stringify(query || {});
-    const cacheKey = `course:cache:list:${queryKey}`;
-    const cached = await this.redisService.get<any>(cacheKey);
+    const cacheKey = `course:cache:list:v2:${queryKey}`;
+    const cached = await this.redisService.get<Record<string, unknown>>(cacheKey);
     if (cached) return cached;
 
     const result = await paginateWithAqp<CourseDocument, CourseDocument>(this.courseModel, query, {
@@ -248,25 +248,84 @@ export class CourseService {
 
     if (result && Array.isArray(result.result)) {
       const courseIds = result.result.map((c) => c._id.toString());
-      const [enrollmentCounts, bestsellerIds] = await Promise.all([
+      const courseObjectIds = courseIds
+        .filter((id) => Types.ObjectId.isValid(id))
+        .map((id) => new Types.ObjectId(id));
+      const allCourseIdentifiers = Array.from(
+        new Set([
+          ...courseIds,
+          ...result.result.map((c) => c.slug).filter((s): s is string => Boolean(s)),
+        ]),
+      );
+
+      const [enrollmentCounts, reviewStats, durationStats, bestsellerIds] = await Promise.all([
         courseIds.length
           ? this.enrollmentModel.aggregate<{ _id: Types.ObjectId | string; count: number }>([
-              { $match: { course_id: { $in: courseIds }, isDeleted: false } },
+              { $match: { course_id: { $in: allCourseIdentifiers }, isDeleted: false } },
               { $group: { _id: '$course_id', count: { $sum: 1 } } },
+            ])
+          : Promise.resolve([]),
+        courseIds.length
+          ? this.reviewModel.aggregate<{ _id: string; count: number; totalRating: number }>([
+              { $match: { course_id: { $in: allCourseIdentifiers }, isDeleted: false } },
+              { $group: { _id: '$course_id', count: { $sum: 1 }, totalRating: { $sum: '$rating' } } },
+            ])
+          : Promise.resolve([]),
+        courseIds.length
+          ? this.courseLessonModel.aggregate<{ _id: Types.ObjectId | string; totalSeconds: number }>([
+              {
+                $match: {
+                  course_id: { $in: [...courseIds, ...courseObjectIds] },
+                  isDeleted: { $ne: true },
+                },
+              },
+              { $group: { _id: '$course_id', totalSeconds: { $sum: { $ifNull: ['$duration_seconds', 0] } } } },
             ])
           : Promise.resolve([]),
         this.getBestsellerCourseIds(),
       ]);
+
       const countMap = new Map<string, number>(
-        enrollmentCounts.map((ec) => [ec._id.toString(), ec.count])
+        enrollmentCounts.map((ec) => [ec._id.toString(), ec.count]),
       );
-      result.result = result.result.map((c) => {
+      const reviewMap = new Map<string, { count: number; totalRating: number }>(
+        reviewStats.map((rs) => [rs._id.toString(), { count: rs.count, totalRating: rs.totalRating }]),
+      );
+      const durationMap = new Map<string, number>();
+      for (const ds of durationStats) {
+        const key = ds._id.toString();
+        durationMap.set(key, (durationMap.get(key) || 0) + (ds.totalSeconds || 0));
+      }
+
+      const enrichedResult = result.result.map((c) => {
+        const plain = typeof c.toObject === 'function' ? c.toObject() : { ...c };
         const idStr = c._id.toString();
-        const actualCount = countMap.get(idStr) || 0;
-        c.students_count = Math.max(c.students_count || 0, actualCount);
-        c.is_bestseller = bestsellerIds.has(idStr);
-        return c;
+        const slugStr = c.slug || '';
+        const enrolledCount = (countMap.get(idStr) || 0) + (slugStr && slugStr !== idStr ? countMap.get(slugStr) || 0 : 0);
+        const revById = reviewMap.get(idStr);
+        const revBySlug = slugStr && slugStr !== idStr ? reviewMap.get(slugStr) : undefined;
+        const totalReviews = (revById?.count || 0) + (revBySlug?.count || 0);
+        const totalStars = (revById?.totalRating || 0) + (revBySlug?.totalRating || 0);
+        const avgRating = totalReviews > 0 ? Number((totalStars / totalReviews).toFixed(1)) : 0;
+        const totalDurationSeconds = durationMap.get(idStr) || 0;
+
+        return {
+          ...plain,
+          students_count: Math.max(plain.students_count || 0, enrolledCount),
+          rating: avgRating,
+          rating_count: totalReviews,
+          total_duration_seconds: totalDurationSeconds,
+          total_duration_minutes: Math.round(totalDurationSeconds / 60),
+          is_bestseller: bestsellerIds.has(idStr),
+        };
       });
+
+      const responsePayload = {
+        ...result,
+        result: enrichedResult,
+      };
+      await this.redisService.set(cacheKey, responsePayload, 60);
+      return responsePayload;
     }
 
     await this.redisService.set(cacheKey, result, 60);
@@ -1076,9 +1135,98 @@ export class CourseService {
     };
   }
 
+  private async computeInstructorStats(
+    authorId: string | undefined,
+    fallbackCourseId: string,
+    fallbackStudentsCount: number,
+    fallbackRating: number,
+    fallbackRatingCount: number,
+  ): Promise<{
+    courses_count: number;
+    students_count: number;
+    rating: number;
+    rating_count: number;
+  }> {
+    if (!authorId || !authorId.trim()) {
+      return {
+        courses_count: 1,
+        students_count: fallbackStudentsCount,
+        rating: fallbackRating,
+        rating_count: fallbackRatingCount,
+      };
+    }
+
+    const authorCourses = await this.courseModel
+      .find({
+        author_id: authorId,
+        isDeleted: { $ne: true },
+        $or: [
+          { is_published: true },
+          ...(Types.ObjectId.isValid(fallbackCourseId) ? [{ _id: new Types.ObjectId(fallbackCourseId) }] : []),
+        ],
+      })
+      .select('_id slug students_count')
+      .lean()
+      .exec();
+
+    if (!authorCourses || authorCourses.length === 0) {
+      return {
+        courses_count: 1,
+        students_count: fallbackStudentsCount,
+        rating: fallbackRating,
+        rating_count: fallbackRatingCount,
+      };
+    }
+
+    const courseIdList = authorCourses.map((c) => c._id.toString());
+    const allIdentifiers = Array.from(
+      new Set([
+        ...courseIdList,
+        ...authorCourses.map((c) => c.slug).filter((s): s is string => Boolean(s)),
+      ]),
+    );
+
+    const [enrollmentsAgg, reviewsAgg] = await Promise.all([
+      this.enrollmentModel.aggregate<{ _id: string; count: number }>([
+        { $match: { course_id: { $in: allIdentifiers }, isDeleted: false } },
+        { $group: { _id: '$course_id', count: { $sum: 1 } } },
+      ]),
+      this.reviewModel.aggregate<{ _id: null; count: number; totalRating: number }>([
+        { $match: { course_id: { $in: allIdentifiers }, isDeleted: false } },
+        { $group: { _id: null, count: { $sum: 1 }, totalRating: { $sum: '$rating' } } },
+      ]),
+    ]);
+
+    const enrollMap = new Map<string, number>(
+      enrollmentsAgg.map((e) => [e._id.toString(), e.count]),
+    );
+
+    let totalStudents = 0;
+    for (const c of authorCourses) {
+      const idStr = c._id.toString();
+      const slugStr = c.slug || '';
+      const enrolled =
+        (enrollMap.get(idStr) || 0) +
+        (slugStr && slugStr !== idStr ? enrollMap.get(slugStr) || 0 : 0);
+      totalStudents += Math.max(c.students_count || 0, enrolled);
+    }
+
+    const totalReviewCount = reviewsAgg[0]?.count || 0;
+    const totalStars = reviewsAgg[0]?.totalRating || 0;
+    const avgInstructorRating =
+      totalReviewCount > 0 ? Number((totalStars / totalReviewCount).toFixed(1)) : 0;
+
+    return {
+      courses_count: authorCourses.length,
+      students_count: totalStudents,
+      rating: avgInstructorRating,
+      rating_count: totalReviewCount,
+    };
+  }
+
   @ValidateObjectId()
   async getCourseCurriculum(courseId: string, sanitize = true) {
-    const cacheKey = `course:curriculum:${courseId}:${sanitize ? 'sanitized' : 'full'}`;
+    const cacheKey = `course:curriculum:v2:${courseId}:${sanitize ? 'sanitized' : 'full'}`;
 
     const cachedData = await this.redisService.get<Record<string, unknown>>(cacheKey);
     if (cachedData) {
@@ -1159,18 +1307,34 @@ export class CourseService {
     const reviewsCount = actualReviews.length;
     const avgRating = reviewsCount > 0
       ? Number((actualReviews.reduce((sum: number, r: { rating?: number }) => sum + (r.rating || 0), 0) / reviewsCount).toFixed(1))
-      : (courseObj.rating || 5.0);
+      : 0;
+    const totalDurationSeconds = lessons.reduce(
+      (sum, lesson) => sum + (Number(lesson.duration_seconds) || 0),
+      0,
+    );
 
     const finalTestQuestions = Array.isArray(courseObj.final_test_questions)
       ? (sanitize ? courseObj.final_test_questions.map(sanitizeQuestion) : courseObj.final_test_questions)
       : [];
-    const isBestseller = await this.isCourseBestseller(course._id.toString(), course.category);
+    const [isBestseller, instructorStats] = await Promise.all([
+      this.isCourseBestseller(course._id.toString(), course.category),
+      this.computeInstructorStats(
+        courseObj.author_id,
+        course._id.toString(),
+        effectiveStudentsCount,
+        avgRating,
+        reviewsCount,
+      ),
+    ]);
     const coursePayload = {
       ...courseObj,
       students_count: effectiveStudentsCount,
       is_bestseller: isBestseller,
       rating: avgRating,
       rating_count: reviewsCount,
+      total_duration_seconds: totalDurationSeconds,
+      total_duration_minutes: Math.round(totalDurationSeconds / 60),
+      instructor_stats: instructorStats,
       final_test_questions: finalTestQuestions,
     };
     const result = {
@@ -1216,6 +1380,8 @@ export class CourseService {
       const keysToDelete: string[] = [];
       for (const id of allIds) {
         keysToDelete.push(
+          `course:curriculum:v2:${id}:sanitized`,
+          `course:curriculum:v2:${id}:full`,
           `course:curriculum:${id}`,
           `course:curriculum:${id}:sanitized`,
           `course:curriculum:${id}:full`,
@@ -1224,6 +1390,7 @@ export class CourseService {
         );
       }
       await this.redisService.del(...keysToDelete).catch(() => null);
+      await this.redisService.delByPattern('course:cache:list:*').catch(() => null);
       for (const id of allIds) {
         await this.redisService.delByPattern(`*course*${id}*`).catch(() => null);
       }

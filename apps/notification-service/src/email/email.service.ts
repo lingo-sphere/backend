@@ -60,6 +60,15 @@ export class EmailService {
     return null;
   }
 
+  private escapeHtml(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   private generateFallbackHtml(templateName: string, context: Record<string, unknown>): string {
     const fullName = String(context.full_name || 'Quý học viên');
     const otp = String(context.otp || '');
@@ -147,6 +156,33 @@ export class EmailService {
       </div>
       ` : ''}
       <p style="font-size:12px;color:#dc2626;background:#fef2f2;display:inline-block;padding:6px 14px;border-radius:16px;font-weight:600;">⏱️ Mã này có hiệu lực trong vòng ${expireMinutes} phút</p>
+    </div>
+  </div>
+</body>
+</html>`;
+    }
+
+    if (templateName === 'admin-broadcast') {
+      const safeFullName = this.escapeHtml(fullName);
+      const safeTitle = this.escapeHtml(String(context.title || 'Thông báo từ LingoSphere'));
+      const safeContent = this.escapeHtml(String(context.content || '')).replace(/\n/g, '<br/>');
+      const actionFullUrl = context.action_full_url ? this.escapeHtml(String(context.action_full_url)) : '';
+      return `<!DOCTYPE html>
+<html lang="vi">
+<head><meta charset="UTF-8"><title>${safeTitle} - LingoSphere</title></head>
+<body style="margin:0;padding:28px;background-color:#f3f4f6;font-family:'Segoe UI',Arial,sans-serif;color:#1f2937;">
+  <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:18px;overflow:hidden;box-shadow:0 6px 20px rgba(15,23,42,0.08);border:1px solid #e2e8f0;">
+    <div style="background:linear-gradient(135deg,#4f46e5 0%,#2563eb 100%);padding:26px 24px;color:#ffffff;">
+      <p style="margin:0 0 6px 0;font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;opacity:0.85;">LingoSphere Academy · Thông báo hệ thống</p>
+      <h1 style="margin:0;font-size:20px;font-weight:800;line-height:1.35;">${safeTitle}</h1>
+    </div>
+    <div style="padding:26px 24px;">
+      <p style="margin:0 0 14px 0;font-size:15px;font-weight:700;color:#0f172a;">Xin chào ${safeFullName},</p>
+      <div style="font-size:14px;line-height:1.7;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px 18px;">${safeContent}</div>
+      ${actionFullUrl ? `<div style="margin:24px 0 8px 0;text-align:center;"><a href="${actionFullUrl}" target="_blank" style="display:inline-block;background:#4f46e5;color:#ffffff;padding:12px 26px;border-radius:10px;text-decoration:none;font-weight:700;font-size:14px;">Xem Chi Tiết Trên LingoSphere</a></div>` : ''}
+    </div>
+    <div style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:16px 24px;text-align:center;font-size:11px;color:#64748b;">
+      <p style="margin:0;">Bạn nhận được email này từ hệ thống thông báo chính thức của LingoSphere Academy.</p>
     </div>
   </div>
 </body>
@@ -346,6 +382,35 @@ export class EmailService {
         app_url:
           params.appUrl ||
           `${this.configService.getOrThrow<string>('frontendUrl').replace(/\/+$/, '')}/exam-history/${params.attemptId}`,
+      },
+    });
+  }
+
+  async sendAdminBroadcastEmail(params: {
+    email: string;
+    fullName: string;
+    title: string;
+    content: string;
+    actionUrl?: string;
+  }): Promise<boolean> {
+    const baseFrontendUrl = this.configService.getOrThrow<string>('frontendUrl').replace(/\/+$/, '');
+    const normalizedAction = params.actionUrl?.trim() || '';
+    const actionFullUrl = normalizedAction
+      ? /^https?:\/\//i.test(normalizedAction)
+        ? normalizedAction
+        : `${baseFrontendUrl}${normalizedAction.startsWith('/') ? normalizedAction : `/${normalizedAction}`}`
+      : '';
+
+    return this.sendMail({
+      to: params.email,
+      subject: `[LingoSphere] ${params.title}`,
+      templateName: 'admin-broadcast',
+      context: {
+        email: params.email,
+        full_name: params.fullName || 'Học viên LingoSphere',
+        title: params.title,
+        content: params.content,
+        action_full_url: actionFullUrl,
       },
     });
   }

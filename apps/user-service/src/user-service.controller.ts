@@ -279,6 +279,11 @@ export class UserServiceController {
     });
   }
 
+  @Post('internal/public-profiles')
+  async getPublicProfilesByIds(@Body() body: { user_ids?: string[] }) {
+    return this.userServiceService.getPublicProfilesByIds(body?.user_ids || []);
+  }
+
   @Post('admin/:userId/reset-data')
   async resetUserData(@Param('userId') userId: string) {
     return this.userServiceService.resetUserData(userId);

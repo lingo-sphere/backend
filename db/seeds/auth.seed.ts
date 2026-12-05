@@ -2614,6 +2614,24 @@ export const INIT_PERMISSIONS = [
     "module": "PERMISSIONS",
     "description": "Quét danh sách Controller route trên API Gateway và đồng bộ tự động quyền hạn mới vào cơ sở dữ liệu",
     "is_active": true
+  },
+  {
+    "_id": "660000000000000000000140",
+    "name": "Đổi tên kênh chat cộng đồng [Chỉ Admin]",
+    "api_path": "/community/room/title",
+    "method": "PATCH",
+    "module": "COMMUNITY",
+    "description": "Đổi tên hiển thị của phòng chat cộng đồng chung LingoSphere",
+    "is_active": true
+  },
+  {
+    "_id": "660000000000000000000141",
+    "name": "Xem thống kê bài thi theo nhiều khóa học",
+    "api_path": "/progress/teacher/courses/exam-stats",
+    "method": "GET",
+    "module": "PROGRESS",
+    "description": "Lấy tổng hợp lượt thi và điểm trung bình của bài thi cuối khóa và thử thách chương theo danh sách khóa học",
+    "is_active": true
   }
 ];
 
@@ -2913,7 +2931,9 @@ export const INIT_ROLES = [
       "66000000000000000000013c",
       "66000000000000000000013d",
       "66000000000000000000013e",
-      "66000000000000000000013f"
+      "66000000000000000000013f",
+      "660000000000000000000140",
+      "660000000000000000000141"
     ]
   },
   {
@@ -3158,7 +3178,8 @@ export const INIT_ROLES = [
       "66000000000000000000013a",
       "66000000000000000000013b",
       "66000000000000000000013c",
-      "66000000000000000000013d"
+      "66000000000000000000013d",
+      "660000000000000000000141"
     ]
   },
   {

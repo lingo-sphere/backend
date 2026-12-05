@@ -6,6 +6,7 @@ import {
   Get,
   Headers,
   Param,
+  Patch,
   Post,
   Put,
   Query,
@@ -16,6 +17,7 @@ import { ChatMessageService } from '@apps/community-service/src/services/chat-me
 import { ChatRoomService } from '@apps/community-service/src/services/chat-room.service';
 import { CommunityChatGateway } from '@apps/community-service/src/gateways/community-chat.gateway';
 import { UpdateRoomSettingDto } from '@apps/community-service/src/dto/update-room-setting.dto';
+import { UpdateRoomTitleDto } from '@apps/community-service/src/dto/update-room-title.dto';
 import { SetModeratorDto } from '@apps/community-service/src/dto/manage-moderator.dto';
 import { BanMemberDto, MuteMemberDto, KickMemberDto } from '@apps/community-service/src/dto/moderation-actions.dto';
 import { ResponseMessage, User, IUser, isStaffRole } from '@libs/common/src';
@@ -50,6 +52,16 @@ export class CommunityServiceController {
   @ResponseMessage('Cập nhật cài đặt phòng chat thành công')
   async updateRoomSettings(@Body() dto: UpdateRoomSettingDto) {
     const updated = await this.roomService.updateRoomSettings(dto);
+    if (this.chatGateway.server) {
+      this.chatGateway.server.to('general-lounge').emit('room:setting_updated', JSON.parse(JSON.stringify(updated)));
+    }
+    return updated;
+  }
+
+  @Patch('room/title')
+  @ResponseMessage('Đổi tên phòng chat cộng đồng thành công')
+  async updateRoomTitle(@Body() dto: UpdateRoomTitleDto) {
+    const updated = await this.roomService.updateRoomTitle(dto.title);
     if (this.chatGateway.server) {
       this.chatGateway.server.to('general-lounge').emit('room:setting_updated', JSON.parse(JSON.stringify(updated)));
     }
