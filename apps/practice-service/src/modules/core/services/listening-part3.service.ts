@@ -1,4 +1,8 @@
 import { AiWorkflow } from '@libs/common/src/utils/ai-telemetry.util';
+import {
+  loadAttemptStatsByExerciseId,
+  selectFairRandom,
+} from '../utils/fair-random-selection';
 import { listeningPolicy, listeningPolicyView, reserveListeningReplay } from './listening-policy';
 import { practiceMediaPayload, generatedPracticeKey } from '@libs/common/src/utils/practice-media.util';
 import { finishListeningPart, ownedPartSession } from './listening-part-submit';
@@ -386,9 +390,20 @@ export class ListeningPart3Service {
 
     const actualLimit = Math.min(limit, conversations.length);
 
-    // Random selection
+    // Fair distribution random selection (unseen conversations first, no omissions)
     if (!dto.exercise_ids?.length && random && conversations.length > actualLimit) {
-      conversations = this.shuffleArray(conversations).slice(0, actualLimit);
+      const attemptStats = await loadAttemptStatsByExerciseId(
+        this.attemptModel,
+        userId,
+        conversations.map((c) => c._id),
+        'LISTENING',
+      );
+      conversations = selectFairRandom(
+        conversations,
+        actualLimit,
+        (c) => String(c._id),
+        attemptStats,
+      );
     } else if (!dto.exercise_ids?.length && random) {
       conversations = this.shuffleArray(conversations).slice(0, actualLimit);
     } else {

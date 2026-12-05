@@ -169,7 +169,7 @@ export class ReadingPracticeService {
   // ============================================================================
 
   submitAttempt(userId: string, dto: SubmitReadingAttemptDto) { return this.sessionsService.submit(userId, dto); }
-  getAttemptHistory(userId: string, passageId?: string, limit = 20, page = 1) { return this.sessionsService.history(userId, passageId, limit, page); }
+  getAttemptHistory(userId: string, passageId?: string, limit = 20, page = 1, options = {}) { return this.sessionsService.history(userId, passageId, limit, page, options); }
   getAIExplanation(userId: string, attemptId: string) { return this.explanationsService.get(userId, attemptId); }
   getAIExplanationHistory(userId: string, limit = 20, page = 1) { return this.explanationsService.history(userId, limit, page); }
 }

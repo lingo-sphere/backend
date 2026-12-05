@@ -1,9 +1,11 @@
 // Tiện ích chuẩn hóa và xác thực điểm đánh giá bài tập Speaking
 import { BadRequestException } from '@nestjs/common';
-import { speakingTaskAssessment, applySpeakingScorePolicy, speakingWeightedScore, SPEAKING_TASK_POLICY } from './speaking-score-policy.util';
+import { speakingTaskAssessment, applySpeakingScorePolicy, SPEAKING_TASK_POLICY } from './speaking-score-policy.util';
 import { SPEAKING_CRITERIA, SPEAKING_TYPES } from './speaking-criteria.constant';
 import { strictCourseGrading, assertCourseSpeakingEvidence } from './course-grading-evidence.util';
 import { assertSpeakingCalibration, SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION } from './speaking-calibration.util';
+import { assessmentRubricSnapshot, rubricWeightedScore } from './assessment-rubric.util';
+import { speakingTaskWeights } from './speaking-score-policy.util';
 
 export const SPEAKING_GRADING_VERSION = SPEAKING_CALIBRATED_GRADING_VERSION;
 export { SPEAKING_CRITERIA, SPEAKING_TYPES };
@@ -110,7 +112,12 @@ export function validatedSpeakingResult(
       return invalid();
   }
   const assessment = speakingTaskAssessment(row, { ...task, exercise_type: type });
-  const baseScore = standard === 'PRACTICAL' ? speakingWeightedScore(criteria, { ...task, exercise_type: type }) : score;
+  const rubricSnapshot = assessmentRubricSnapshot('SPEAKING', { ...task, exercise_type: type, grading_standard: standard,
+    grading_version: SPEAKING_GRADING_VERSION, task_policy_version: SPEAKING_TASK_POLICY }, {
+    ...profile, weights: speakingTaskWeights({ ...task, exercise_type: type }), bands: [],
+    applicable: SPEAKING_CRITERIA.filter(key => !(controlled && ['grammatical_accuracy', 'lexical_resource', 'naturalness'].includes(key))),
+  });
+  const baseScore = standard === 'PRACTICAL' ? rubricWeightedScore(rubricSnapshot, criteria) : score;
   const policy = applySpeakingScorePolicy(baseScore, standard, { ...task, exercise_type: type }, assessment, criteria.task_achievement);
   const finalScore = policy.final_score;
   return {
@@ -121,6 +128,7 @@ export function validatedSpeakingResult(
       learning_issues: [...(Array.isArray(row.learning_issues) ? row.learning_issues.filter(i => i.kind === 'PRONUNCIATION') : []), ...languageIssues],
     } : {}),
     task_assessment: assessment, score_policy: policy, task_policy_version: SPEAKING_TASK_POLICY,
+    rubric_snapshot: rubricSnapshot,
     speaking_prompt_version: SPEAKING_PROMPT_VERSION,
     grading_version: SPEAKING_GRADING_VERSION,
     grading_standard: standard,

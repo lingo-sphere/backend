@@ -62,6 +62,7 @@ export class AiGatewayController {
     return this.apiGatewayService.forwardRequest('ai', 'POST', path, body, headers);
   }
 
+  @Roles(UserRole.ADMIN)
   @ResponseMessage('Sinh nội dung AI thành công')
   @Post('generate')
   async generateAiText(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -93,6 +94,7 @@ export class AiGatewayController {
     return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/teacher/generate-quiz/${user.user_id}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('AI sinh câu hỏi luyện đề theo chủ đề thành công')
   @Post('generate-topic-questions')
   async generateTopicQuestions(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
@@ -104,24 +106,6 @@ export class AiGatewayController {
   async getMyAiEvaluations(@User() user: IUser, @Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/evaluations/my/${user.user_id}${queryString ? '?' + queryString : ''}`, undefined, headers);
-  }
-
-  @ResponseMessage('Tạo gợi ý học tập AI thành công')
-  @Post('recommendations/generate')
-  async generateAiRecommendations(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/recommendations/generate/${user.user_id}`, body, headers);
-  }
-
-  @ResponseMessage('Lấy danh sách gợi ý học tập AI thành công')
-  @Get('recommendations/my')
-  async getMyAiRecommendations(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('ai', 'GET', `/ai/recommendations/my/${user.user_id}`, undefined, headers);
-  }
-
-  @ResponseMessage('Cập nhật trạng thái gợi ý AI thành công')
-  @Put('recommendations/:id/action')
-  async actionAiRecommendation(@Param('id') id: string, @User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('ai', 'PUT', `/ai/recommendations/${id}/action/${user.user_id}`, body, headers);
   }
 
   @ResponseMessage('Dịch thuật văn bản bằng AI thành công')

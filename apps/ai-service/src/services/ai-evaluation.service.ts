@@ -1021,7 +1021,19 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
     };
   }
 
-  async explainTestErrors(dto: ExplainTestErrorsDto, userId: string) {
+  private dailyPromptCache: { dateKey: string; payload: unknown } | null = null;
+
+  async explainTestErrors(dto: ExplainTestErrorsDto, userId?: string) {
+    if (userId) {
+      await this.aiQuotaService.checkAndDeductQuota(
+        userId,
+        'EVALUATION',
+        0.002,
+        'EXPLAIN_ERRORS',
+        dto.test_title,
+        { test_type: dto.test_type, wrong_count: dto.wrong_questions?.length || 0 },
+      );
+    }
     const { test_title, test_type, wrong_questions } = dto;
     const systemPrompt = `Bạn là trợ lý Gia sư AI sư phạm tiếng Anh cao cấp của LingoSphere.
 Nhiệm vụ của bạn là phân tích sâu từng câu hỏi trắc nghiệm mà học viên làm sai trong bài kiểm tra.
@@ -1063,6 +1075,11 @@ Nếu ngữ cảnh chưa đủ hoặc cần nội dung media chưa cung cấp, h
   }
 
   async generateDailyJournalPrompt() {
+    const todayKey = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+    if (this.dailyPromptCache && this.dailyPromptCache.dateKey === todayKey) {
+      return this.dailyPromptCache.payload;
+    }
+
     const systemPrompt = `Bạn là chuyên gia khơi gợi cảm hứng viết tiếng Anh hàng ngày (Daily English Journaling Coach).
 Hãy tạo 1 chủ đề viết nhật ký tiếng Anh thú vị cho ngày hôm nay, phù hợp cho người học từ trình độ cơ bản đến trung cấp.
 Trả về định dạng JSON thuần túy:
@@ -1083,12 +1100,14 @@ Trả về định dạng JSON thuần túy:
   "max_words": 200
 }`;
 
-    const userPrompt = `Hãy tạo một chủ đề viết nhật ký tiếng Anh sáng tạo cho ngày hôm nay: ${new Date().toDateString()}`;
+    const userPrompt = `Hãy tạo một chủ đề viết nhật ký tiếng Anh sáng tạo cho ngày hôm nay: ${todayKey}`;
     const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
 
-    return (
-      completion.json
-    );
+    if (completion.json) {
+      this.dailyPromptCache = { dateKey: todayKey, payload: completion.json };
+    }
+
+    return completion.json;
   }
 
   async generateQuizForTeacher(dto: TeacherGenerateQuizDto, userId: string) {

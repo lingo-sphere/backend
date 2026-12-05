@@ -122,7 +122,9 @@ export function courseAssessmentSnapshot(
     throw new BadRequestException('Cấu hình điểm đạt không hợp lệ');
   const duration =
     config.duration_minutes ??
-    (final ? 60 : source.challenge_duration_minutes ?? 15);
+    (final
+      ? (source.final_test_duration_minutes ?? 60)
+      : (source.challenge_duration_minutes ?? 15));
   if (!Number.isFinite(duration) || duration < 1 || duration > 240)
     throw new BadRequestException('Thời gian kiểm tra không hợp lệ');
   return {

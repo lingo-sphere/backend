@@ -1,4 +1,8 @@
 import { AiWorkflow } from '@libs/common/src/utils/ai-telemetry.util';
+import {
+  loadAttemptStatsByExerciseId,
+  selectFairRandom,
+} from '../utils/fair-random-selection';
 import { assertListeningTime, listeningPolicy, listeningPolicyView } from './listening-policy';
 import { practiceMediaPayload, generatedPracticeKey } from '@libs/common/src/utils/practice-media.util';
 /**
@@ -993,42 +997,18 @@ export class ListeningPart1Service {
     exercises: any[],
     limit: number,
   ): Promise<any[]> {
-    const exerciseIds = exercises.map((e) => e._id.toString());
-
-    const attemptStats = await this.attemptModel.aggregate([
-      {
-        $match: {
-          user_id: userId,
-          question_id: { $in: exerciseIds },
-          domain: 'LISTENING',
-        },
-      },
-      {
-        $group: {
-          _id: '$question_id',
-          attemptCount: { $sum: 1 },
-        },
-      },
-    ]);
-
-    const attemptMap = new Map<string, number>();
-    for (const stat of attemptStats) {
-      attemptMap.set(stat._id.toString(), stat.attemptCount);
-    }
-
-    const exercisesWithAttempts = exercises.map((e) => ({
-      exercise: e,
-      attempts: attemptMap.get(e._id.toString()) || 0,
-    }));
-
-    exercisesWithAttempts.sort((a, b) => {
-      if (a.attempts !== b.attempts) {
-        return a.attempts - b.attempts;
-      }
-      return Math.random() - 0.5;
-    });
-
-    return exercisesWithAttempts.map((e) => e.exercise);
+    const attemptStats = await loadAttemptStatsByExerciseId(
+      this.attemptModel,
+      userId,
+      exercises.map((e) => e._id),
+      'LISTENING',
+    );
+    return selectFairRandom(
+      exercises,
+      limit,
+      (e) => String(e._id),
+      attemptStats,
+    );
   }
 
   /**

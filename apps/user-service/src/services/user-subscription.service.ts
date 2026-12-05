@@ -1,6 +1,6 @@
 // Service xử lý chu kỳ đăng ký gói cước người dùng, kích hoạt gói VIP và quản lý lịch sử gói cước.
 
-import { ForbiddenException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, forwardRef, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService, RedisService } from '@libs/common/src';
 import { PlanType, SubscriptionPlan, SubscriptionPlanModel } from '@apps/user-service/src/schemas/subscription-plan.schema';
@@ -103,7 +103,14 @@ export class UserSubscriptionService {
     const price = cycleDbPlan?.price || (billing_cycle === 'QUARTERLY' ? 169000 : billing_cycle === 'YEARLY' ? 499000 : billing_cycle === 'LIFETIME' ? 1849000 : 79000);
     const durationDays = cycleDbPlan?.duration_days || (billing_cycle === 'QUARTERLY' ? 90 : billing_cycle === 'YEARLY' ? 365 : billing_cycle === 'LIFETIME' ? 36500 : 30);
 
-    if (plan.plan_type !== PlanType.FREE && price > 0 && (!payment_id || (!payment_id.startsWith('SEPAY_') && !payment_id.startsWith('TEST_')))) {
+    if (
+      plan.plan_type !== PlanType.FREE &&
+      price > 0 &&
+      (!payment_id ||
+        (!payment_id.startsWith('SEPAY_') &&
+          !payment_id.startsWith('TEST_') &&
+          !payment_id.startsWith('ADMIN_')))
+    ) {
       throw new ForbiddenException('Gói dịch vụ có phí yêu cầu tạo đơn hàng và thanh toán qua cổng SePay');
     }
 
@@ -283,7 +290,109 @@ export class UserSubscriptionService {
       reason: reason ? reason : 'User requested cancellation',
     });
 
+    await Promise.all([
+      this.userProfileModel
+        .updateOne(
+          { user_id: userId },
+          { $set: { is_premium: false, current_plan_slug: 'free', subscription_expires_at: null } },
+        )
+        .exec(),
+      this.redisService.del(`user:premium:${userId}`).catch(() => null),
+    ]);
+
+    await this.outboxService.createEvent('ai_quota_queue', 'SUBSCRIPTION_UPDATED', {
+      event: 'SUBSCRIPTION_UPDATED',
+      user_id: userId,
+      plan_slug: 'free',
+      is_premium: false,
+      timestamp: new Date().toISOString(),
+    });
+
     return sub;
+  }
+
+  async adminSetUserPlan(userId: string, planSlug: string, adminId?: string) {
+    const cleanSlug = (planSlug || 'free').toLowerCase().trim();
+    const vipCycleMap: Record<string, 'MONTHLY' | 'QUARTERLY' | 'YEARLY' | 'LIFETIME'> = {
+      'vip-1-month': 'MONTHLY',
+      'vip-3-month': 'QUARTERLY',
+      'vip-1-year': 'YEARLY',
+      'vip-lifetime': 'LIFETIME',
+    };
+
+    if (cleanSlug === 'free') {
+      const activeSub = await this.subscriptionModel.findOne({ user_id: userId, status: 'ACTIVE' });
+      if (activeSub) {
+        activeSub.status = 'CANCELLED';
+        activeSub.cancelled_at = new Date();
+        activeSub.auto_renew = false;
+        await activeSub.save();
+
+        await this.subscriptionHistoryModel.create({
+          user_id: userId,
+          subscription_id: activeSub._id,
+          action_type: 'CANCEL',
+          reason: `Admin (${adminId || 'system'}) hạ gói về Miễn phí`,
+        });
+      }
+
+      await Promise.all([
+        this.userProfileModel
+          .updateOne(
+            { user_id: userId },
+            {
+              $set: {
+                is_premium: false,
+                current_plan_slug: 'free',
+                subscription_expires_at: null,
+                subscription_plan: null,
+              },
+            },
+          )
+          .exec(),
+        this.redisService.del(`user:premium:${userId}`).catch(() => null),
+        this.redisService.del(`user:profile:${userId}`).catch(() => null),
+      ]);
+
+      await this.outboxService.createEvent('ai_quota_queue', 'SUBSCRIPTION_UPDATED', {
+        event: 'SUBSCRIPTION_UPDATED',
+        user_id: userId,
+        plan_slug: 'free',
+        is_premium: false,
+        timestamp: new Date().toISOString(),
+      });
+
+      return {
+        user_id: userId,
+        is_premium: false,
+        plan_slug: 'free',
+        expires_at: null,
+      };
+    }
+
+    const billingCycle = vipCycleMap[cleanSlug];
+    if (!billingCycle) {
+      throw new BadRequestException(
+        'Gói không hợp lệ. Chỉ hỗ trợ: free, vip-1-month, vip-3-month, vip-1-year, vip-lifetime',
+      );
+    }
+
+    const result = await this.subscribePlan(userId, {
+      plan_slug: cleanSlug,
+      billing_cycle: billingCycle as any,
+      payment_method: 'ADMIN_GRANT',
+      payment_id: `ADMIN_${adminId || 'SYS'}_${Date.now()}`,
+    });
+
+    await this.redisService.del(`user:profile:${userId}`).catch(() => null);
+
+    return {
+      user_id: userId,
+      is_premium: true,
+      plan_slug: cleanSlug,
+      billing_cycle: billingCycle,
+      expires_at: result.subscription?.expires_at || null,
+    };
   }
 
   async getSubscriptionHistory(userId: string) {

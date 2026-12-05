@@ -682,7 +682,8 @@ export class AssessmentProgressService {
     }
 
     const alreadyRecorded = (moduleProgress.attempts || []).some(item => item.attempt_id === attemptId);
-    const isPassed = dto.assessment?.is_passed ?? (score >= Number(targetMod?.post_mini_passing_score ?? 60));
+    const postMiniPassingScore = dto.assessment?.snapshot.passing_score ?? Number(targetMod?.post_mini_passing_score ?? 60);
+    const isPassed = dto.assessment?.is_passed ?? (score >= postMiniPassingScore);
     const previousBest = moduleProgress.post_mini_score || 0;
     const effectiveScore = Math.max(previousBest, score);
 
@@ -795,6 +796,7 @@ export class AssessmentProgressService {
       module_id: moduleId,
       score,
       highest_score: effectiveScore,
+      passing_score: postMiniPassingScore,
       is_new_high_score: score > previousBest,
       correct_count: correctCount,
       total_questions: totalQuestions,
@@ -1288,6 +1290,9 @@ export class AssessmentProgressService {
       started_at: existing.started_at,
       expires_at: existing.expires_at,
       duration_minutes: existing.duration_minutes,
+      passing_score: existing.assessment_snapshot?.passing_score ?? existing.passing_score,
+      minimum_scores: existing.assessment_snapshot?.minimum_scores || {},
+      weights: existing.assessment_snapshot?.weights || {},
       interim_answers: existing.interim_answers || [],
       status: existing.status,
     };

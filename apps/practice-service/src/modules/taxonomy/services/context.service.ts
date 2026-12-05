@@ -472,17 +472,35 @@ export class ContextService {
 
     try {
       const db = this.contextModel.db;
-      const isReadingDomain = domain?.toUpperCase() === 'READING';
-      const targetCollections = isReadingDomain
-        ? (['reading_passages'] as const)
-        : CONTEXT_RESOURCES;
-      const [counts, recentLearnersMap] = await Promise.all([
+      const upperDomain = domain?.toUpperCase();
+      const isReadingDomain = upperDomain === 'READING';
+      const DOMAIN_COLLECTIONS: Record<string, readonly string[]> = {
+        READING: ['reading_passages'],
+        LISTENING: [
+          'listening_exercises',
+          'listening_dictations',
+          'listening_question_responses',
+          'listening_conversations',
+          'listening_talks',
+        ],
+        SPEAKING: ['speaking_exercises'],
+        WRITING: ['writing_exercises'],
+        PRONUNCIATION: ['pronunciation_exercises'],
+      };
+      const targetCollections = (upperDomain && DOMAIN_COLLECTIONS[upperDomain]) || CONTEXT_RESOURCES;
+      const requirePublished = Boolean(upperDomain && DOMAIN_COLLECTIONS[upperDomain]);
+      const [allHierarchy, counts, recentLearnersMap] = await Promise.all([
+        this.contextModel
+          .find({ status: 'ACTIVE', isDeleted: { $ne: true } })
+          .select('_id parent_id code')
+          .lean()
+          .exec(),
         Promise.all(targetCollections.map(collection =>
           db.collection(collection).aggregate([
             {
               $match: {
                 isDeleted: { $ne: true },
-                ...(isReadingDomain ? { status: 'PUBLISHED' } : {}),
+                ...(requirePublished ? { status: 'PUBLISHED' } : {}),
                 ...(isReadingDomain && reading_type ? { reading_type } : {}),
               },
             },
@@ -503,14 +521,47 @@ export class ContextService {
       };
       counts.forEach(addCounts);
 
+      const childrenByParent = new Map<string, string[]>();
+      const codeById = new Map<string, string>();
+      for (const node of allHierarchy as any[]) {
+        const nid = node._id.toString();
+        if (node.code) codeById.set(nid, node.code);
+        if (node.parent_id) {
+          const pid = node.parent_id.toString();
+          const list = childrenByParent.get(pid) || [];
+          list.push(nid);
+          childrenByParent.set(pid, list);
+        }
+      }
+
+      const getSubtreeIds = (rootId: string): string[] => {
+        const visited = new Set<string>([rootId]);
+        const queue = [rootId];
+        while (queue.length > 0) {
+          const curr = queue.shift()!;
+          for (const childId of childrenByParent.get(curr) || []) {
+            if (!visited.has(childId)) {
+              visited.add(childId);
+              queue.push(childId);
+            }
+          }
+        }
+        return Array.from(visited);
+      };
+
       const enriched = contexts.map(ctx => {
         const idStr = (ctx as any)._id.toString();
-        const directCount = (countMap.get(idStr) || 0) + (ctx.code ? (countMap.get(ctx.code) || 0) : 0);
+        const subtreeIds = getSubtreeIds(idStr);
+        let directCount = 0;
         let recentLearners7d = 0;
-        if (recentLearnersMap) {
-          recentLearners7d =
-            (recentLearnersMap[idStr] || 0) +
-            (ctx.code && ctx.code !== idStr ? (recentLearnersMap[ctx.code] || 0) : 0);
+        for (const sid of subtreeIds) {
+          const scode = codeById.get(sid);
+          directCount += (countMap.get(sid) || 0) + (scode && scode !== sid ? (countMap.get(scode) || 0) : 0);
+          if (recentLearnersMap) {
+            recentLearners7d +=
+              (recentLearnersMap[sid] || 0) +
+              (scode && scode !== sid ? (recentLearnersMap[scode] || 0) : 0);
+          }
         }
         return {
           ...ctx,
@@ -523,10 +574,10 @@ export class ContextService {
 
       if (sort === 'popular_7d') {
         enriched.sort((a: any, b: any) => {
-          const learnersDiff = (b.recent_learners_7d || 0) - (a.recent_learners_7d || 0);
-          if (learnersDiff !== 0) return learnersDiff;
           const exercisesDiff = (b.total_exercises || 0) - (a.total_exercises || 0);
           if (exercisesDiff !== 0) return exercisesDiff;
+          const learnersDiff = (b.recent_learners_7d || 0) - (a.recent_learners_7d || 0);
+          if (learnersDiff !== 0) return learnersDiff;
           return (a.sort_order || 0) - (b.sort_order || 0);
         });
       }
