@@ -89,6 +89,16 @@ export class LessonService {
     return this.courseModuleModel.find({ course_id: courseId }).sort({ order_index: 1 }).exec();
   }
 
+  async getCoursesModulesBatch(courseIds: string[]) {
+    const cleanIds = Array.from(new Set(courseIds.map((id) => id.trim()).filter(Boolean)));
+    if (cleanIds.length === 0) return [];
+    return this.courseModuleModel
+      .find({ course_id: { $in: cleanIds } })
+      .sort({ order_index: 1 })
+      .lean()
+      .exec();
+  }
+
   @ValidateObjectId()
   async updateModule(moduleId: string, dto: Record<string, unknown>) {
     const payload = { ...dto };

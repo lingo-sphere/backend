@@ -6,6 +6,7 @@ import {
   Get,
   Headers,
   Param,
+  Patch,
   Post,
   Put,
   Query,
@@ -63,6 +64,22 @@ export class CommunityGatewayController {
       'community',
       'PUT',
       '/community/room/settings',
+      body,
+      headers,
+    );
+  }
+
+  @Roles(UserRole.ADMIN)
+  @Patch('room/title')
+  @ResponseMessage('Đổi tên kênh chat cộng đồng thành công')
+  async updateRoomTitle(
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest(
+      'community',
+      'PATCH',
+      '/community/room/title',
       body,
       headers,
     );

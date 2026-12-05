@@ -32,6 +32,14 @@ export class CourseServiceController {
     return this.courseServiceService.getTeacherCourses(teacherId);
   }
 
+  @Get('modules/batch')
+  async getCoursesModulesBatch(@Query('courseIds') courseIds?: string) {
+    const parsedIds = typeof courseIds === 'string'
+      ? courseIds.split(',').map((id) => id.trim()).filter(Boolean)
+      : [];
+    return this.courseServiceService.getCoursesModulesBatch(parsedIds);
+  }
+
   @Patch(':id/approval-status')
   async updateCourseApprovalStatus(
     @Param('id') id: string,

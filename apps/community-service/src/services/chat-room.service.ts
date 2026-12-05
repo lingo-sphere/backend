@@ -1,5 +1,5 @@
 // Service quản lý cấu hình và trạng thái phòng chat chung.
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { ChatRoom, ChatRoomModel } from '@apps/community-service/src/schemas/chat-room.schema';
@@ -29,6 +29,28 @@ export class ChatRoomService {
     const room = await this.chatRoomModel.findOneAndUpdate(
       { room_code: 'general-lounge' },
       { $set: dto },
+      { new: true, upsert: true },
+    ).populate('pinned_message_ids').exec();
+    return room;
+  }
+
+  async updateRoomTitle(rawTitle: string): Promise<ChatRoom> {
+    const trimmed = typeof rawTitle === 'string' ? rawTitle.trim() : '';
+    if (trimmed.length < 3 || trimmed.length > 100) {
+      throw new BadRequestException('Tên nhóm phải có độ dài từ 3 đến 100 ký tự');
+    }
+
+    const room = await this.chatRoomModel.findOneAndUpdate(
+      { room_code: 'general-lounge' },
+      {
+        $set: { title: trimmed },
+        $setOnInsert: {
+          room_code: 'general-lounge',
+          is_chat_enabled: true,
+          slow_mode_seconds: 0,
+          pinned_message_ids: [],
+        },
+      },
       { new: true, upsert: true },
     ).populate('pinned_message_ids').exec();
     return room;

@@ -1,10 +1,13 @@
-/**
- * @file notification.dto.ts
- * @description DTO gửi và quản lý thông báo người dùng
- */
+// DTO kiểm tra dữ liệu đầu vào khi tạo và phát thông báo đa kênh cho người dùng.
 
-import { IsArray, IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { ArrayMinSize, IsArray, IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { NotificationCategory } from '@apps/notification-service/src/schemas/notification.schema';
+
+export enum NotificationChannel {
+  IN_APP = 'IN_APP',
+  PUSH = 'PUSH',
+  EMAIL = 'EMAIL',
+}
 
 export class CreateNotificationDto {
   @IsNotEmpty({ message: 'recipient_id không được để trống' })
@@ -25,7 +28,9 @@ export class CreateNotificationDto {
 
   @IsOptional()
   @IsArray()
-  channels?: string[];
+  @ArrayMinSize(1, { message: 'Vui lòng chọn ít nhất một kênh phát thông báo' })
+  @IsEnum(NotificationChannel, { each: true, message: 'Kênh phát thông báo không hợp lệ' })
+  channels?: NotificationChannel[];
 
   @IsNotEmpty({ message: 'Tiêu đề thông báo không được để trống' })
   @IsString()
@@ -44,7 +49,7 @@ export class CreateNotificationDto {
   content_vi?: string;
 
   @IsOptional()
-  data?: Record<string, any>;
+  data?: Record<string, unknown>;
 
   @IsOptional()
   @IsString()

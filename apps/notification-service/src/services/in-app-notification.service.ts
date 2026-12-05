@@ -1,14 +1,26 @@
 // Service quản lý thông báo trong ứng dụng, tùy chọn nhận tin và đăng ký thiết bị người dùng.
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Notification, NotificationModel } from '@apps/notification-service/src/schemas/notification.schema';
+import { Notification, NotificationDocument, NotificationModel } from '@apps/notification-service/src/schemas/notification.schema';
 import { UserNotificationPreference, UserNotificationPreferenceModel } from '@apps/notification-service/src/schemas/user-notification-preference.schema';
 import { DeviceRegistration, DeviceRegistrationModel } from '@apps/notification-service/src/schemas/device-registration.schema';
 import { NotificationDeliveryLog, NotificationDeliveryLogModel } from '@apps/notification-service/src/schemas/notification-delivery-log.schema';
-import { CreateNotificationDto } from '@apps/notification-service/src/dto/notification.dto';
+import { CreateNotificationDto, NotificationChannel } from '@apps/notification-service/src/dto/notification.dto';
 import { UpdateUserPreferenceDto } from '@apps/notification-service/src/dto/user-preference.dto';
 import { RegisterDeviceDto } from '@apps/notification-service/src/dto/device-registration.dto';
 import { ExpoPushService } from '@apps/notification-service/src/services/expo-push.service';
+import { EmailService } from '@apps/notification-service/src/email/email.service';
+import { DiscoveryClientService } from '@libs/config/src';
+import { isStaffRole } from '@libs/common/src';
+
+interface ResolvedTargetUser {
+  user_id: string;
+  email?: string;
+  full_name?: string;
+  role?: string;
+  status?: string;
+  is_premium?: boolean;
+}
 
 @Injectable()
 export class InAppNotificationService implements OnModuleInit {
@@ -18,6 +30,8 @@ export class InAppNotificationService implements OnModuleInit {
     @InjectModel(DeviceRegistration.name) private readonly deviceModel: DeviceRegistrationModel,
     @InjectModel(NotificationDeliveryLog.name) private readonly deliveryLogModel: NotificationDeliveryLogModel,
     private readonly expoPushService: ExpoPushService,
+    private readonly emailService: EmailService,
+    private readonly discoveryClientService: DiscoveryClientService,
   ) {}
 
   async onModuleInit() {
@@ -133,6 +147,63 @@ export class InAppNotificationService implements OnModuleInit {
     } catch {}
   }
 
+  private async resolveTargetUsers(targetRecipient: string): Promise<ResolvedTargetUser[]> {
+    const isGlobalBroadcast = targetRecipient === 'ALL' || targetRecipient === 'ALL_USERS';
+    const isTierBroadcast = targetRecipient === 'FREE_USERS' || targetRecipient === 'PREMIUM_USERS';
+
+    if (isGlobalBroadcast || isTierBroadcast) {
+      const planParam =
+        targetRecipient === 'PREMIUM_USERS'
+          ? '&plan=premium'
+          : targetRecipient === 'FREE_USERS'
+            ? '&plan=free'
+            : '';
+      const collected: ResolvedTargetUser[] = [];
+      let page = 1;
+      let totalPages = 1;
+
+      while (page <= totalPages && page <= 20) {
+        try {
+          const res = await this.discoveryClientService.callService<{
+            result?: ResolvedTargetUser[];
+            meta?: { pages?: number };
+          }>(
+            'user-service',
+            `/users/admin/users?role=STUDENT&status=ACTIVE&limit=100&page=${page}${planParam}`,
+            { timeout: 5000 },
+          );
+          const batch = Array.isArray(res?.result) ? res.result : [];
+          for (const item of batch) {
+            if (item?.user_id && !isStaffRole(item.role)) {
+              collected.push(item);
+            }
+          }
+          totalPages = res?.meta?.pages && res.meta.pages > 0 ? res.meta.pages : 1;
+          if (batch.length === 0) break;
+          page += 1;
+        } catch {
+          break;
+        }
+      }
+      return collected;
+    }
+
+    try {
+      const res = await this.discoveryClientService.callService<
+        { profile?: ResolvedTargetUser } | ResolvedTargetUser
+      >('user-service', `/users/profile/${encodeURIComponent(targetRecipient)}`, { timeout: 4000 });
+      const profile =
+        res && typeof res === 'object' && 'profile' in res && res.profile
+          ? res.profile
+          : (res as ResolvedTargetUser | null);
+      if (profile && profile.user_id) {
+        return [profile];
+      }
+    } catch {}
+
+    return [{ user_id: targetRecipient }];
+  }
+
   async createNotification(dto: CreateNotificationDto) {
     const {
       recipient_id,
@@ -154,12 +225,23 @@ export class InAppNotificationService implements OnModuleInit {
     } = dto;
 
     const targetRecipient = recipient_id || 'ALL_USERS';
-    const isBroadcast = targetRecipient === 'ALL' || targetRecipient === 'ALL_USERS';
+    const isGlobalBroadcast = targetRecipient === 'ALL' || targetRecipient === 'ALL_USERS';
+    const isTierBroadcast = targetRecipient === 'FREE_USERS' || targetRecipient === 'PREMIUM_USERS';
+    const isBroadcast = isGlobalBroadcast || isTierBroadcast;
 
-    const shouldSendInApp = !channels || channels.length === 0 || channels.includes('IN_APP');
-    const shouldSendPush = !channels || channels.length === 0 || channels.includes('PUSH');
+    const hasExplicitChannels = Array.isArray(channels) && channels.length > 0;
+    const resolvedChannels: NotificationChannel[] = hasExplicitChannels
+      ? Array.from(new Set(channels))
+      : [NotificationChannel.IN_APP, NotificationChannel.PUSH];
 
-    let notif: any = null;
+    const shouldSendInApp = resolvedChannels.includes(NotificationChannel.IN_APP);
+    const shouldSendPush = resolvedChannels.includes(NotificationChannel.PUSH);
+    const shouldSendEmail = resolvedChannels.includes(NotificationChannel.EMAIL);
+
+    let notif: NotificationDocument | null = null;
+    let inAppSent = 0;
+    let pushSent = 0;
+    let emailSent = 0;
 
     if (shouldSendInApp) {
       notif = await this.notificationModel.create({
@@ -167,7 +249,7 @@ export class InAppNotificationService implements OnModuleInit {
         recipient_type: recipient_type || (isBroadcast ? 'BROADCAST' : 'USER'),
         notification_type: notification_type || (isBroadcast ? 'SYSTEM_BROADCAST' : 'SYSTEM_ALERT'),
         notification_category: notification_category || 'SYSTEM',
-        channels: channels && channels.length > 0 ? channels : ['IN_APP'],
+        channels: resolvedChannels,
         title,
         title_vi: title_vi ? title_vi : title,
         content,
@@ -191,7 +273,27 @@ export class InAppNotificationService implements OnModuleInit {
         title: title_vi || title,
         content: content_vi || content,
       });
+      inAppSent = 1;
     }
+
+    const needsTargetUsers = shouldSendEmail || (shouldSendPush && isTierBroadcast);
+    const targetUsers = needsTargetUsers ? await this.resolveTargetUsers(targetRecipient) : [];
+    const targetUserIds = targetUsers.map((u) => u.user_id).filter(Boolean);
+
+    type PreferenceFlags = Pick<
+      UserNotificationPreference,
+      'user_id' | 'all_notifications_enabled' | 'push_enabled' | 'email_enabled'
+    >;
+    const preferences: PreferenceFlags[] =
+      (shouldSendPush || shouldSendEmail) && targetUserIds.length > 0
+        ? await this.preferenceModel
+            .find({ user_id: { $in: targetUserIds } })
+            .select('user_id all_notifications_enabled push_enabled email_enabled')
+            .exec()
+        : [];
+    const preferenceMap = new Map<string, PreferenceFlags>(
+      preferences.map((p) => [p.user_id, p]),
+    );
 
     if (shouldSendPush) {
       const pushTitle = title_vi ? title_vi : title;
@@ -201,54 +303,158 @@ export class InAppNotificationService implements OnModuleInit {
         is_token_active: true,
         notifications_enabled: { $ne: false },
       };
-      if (!isBroadcast) {
+
+      let canQueryDevices = true;
+      if (isTierBroadcast) {
+        if (targetUserIds.length === 0) {
+          canQueryDevices = false;
+        } else {
+          deviceFilter.user_id = { $in: targetUserIds };
+        }
+      } else if (!isGlobalBroadcast) {
         deviceFilter.user_id = targetRecipient;
       }
 
-      try {
-        const devices = await this.deviceModel.find(deviceFilter).lean().exec();
-        if (devices.length > 0) {
-          const messages = devices.map((dev) => ({
-            to: dev.push_token,
-            title: pushTitle,
-            body: pushBody,
-            data: {
-              notification_id: notif ? String(notif._id) : undefined,
-              action_url,
-              action_type: action_type || 'NAVIGATE',
-              source_service,
-              source_id,
-              recipient_id: dev.user_id,
-              ...(data || {}),
-            },
-            sound: 'default',
-            channelId: 'default',
-            priority: (priority === 'URGENT' || priority === 'HIGH' ? 'high' : 'default') as 'default' | 'normal' | 'high',
-          }));
-
-          const pushResult = await this.expoPushService.sendPushNotifications(messages);
-
-          if (pushResult.unregisteredTokens.length > 0) {
-            await this.deviceModel.updateMany(
-              { push_token: { $in: pushResult.unregisteredTokens } },
-              { $set: { is_token_active: false, is_active: false } },
-            );
-          }
-
-          await this.deliveryLogModel.create({
-            notification_id: notif ? notif._id : undefined,
-            user_id: targetRecipient,
-            channel: 'PUSH',
-            status: pushResult.successfulTokens.length > 0 ? 'DELIVERED' : 'FAILED',
-            sent_at: new Date(),
-            title: pushTitle,
-            content: pushBody,
+      if (canQueryDevices) {
+        try {
+          const allDevices = await this.deviceModel.find(deviceFilter).lean().exec();
+          const devices = allDevices.filter((dev) => {
+            const pref = preferenceMap.get(dev.user_id);
+            if (!pref) return true;
+            return pref.all_notifications_enabled !== false && pref.push_enabled !== false;
           });
-        }
-      } catch {}
+
+          if (devices.length > 0) {
+            const messages = devices.map((dev) => ({
+              to: dev.push_token,
+              title: pushTitle,
+              body: pushBody,
+              data: {
+                notification_id: notif ? String(notif._id) : undefined,
+                action_url,
+                action_type: action_type || 'NAVIGATE',
+                source_service,
+                source_id,
+                recipient_id: dev.user_id,
+                ...(data || {}),
+              },
+              sound: 'default',
+              channelId: 'default',
+              priority: (priority === 'URGENT' || priority === 'HIGH' ? 'high' : 'default') as
+                | 'default'
+                | 'normal'
+                | 'high',
+            }));
+
+            const pushResult = await this.expoPushService.sendPushNotifications(messages);
+            pushSent = pushResult.successfulTokens.length;
+
+            if (pushResult.unregisteredTokens.length > 0) {
+              await this.deviceModel.updateMany(
+                { push_token: { $in: pushResult.unregisteredTokens } },
+                { $set: { is_token_active: false, is_active: false } },
+              );
+            }
+
+            await this.deliveryLogModel.create({
+              notification_id: notif ? notif._id : undefined,
+              user_id: targetRecipient,
+              channel: 'PUSH',
+              status: pushResult.successfulTokens.length > 0 ? 'DELIVERED' : 'FAILED',
+              sent_at: new Date(),
+              title: pushTitle,
+              content: pushBody,
+            });
+          }
+        } catch {}
+      }
     }
 
-    return notif;
+    if (shouldSendEmail) {
+      const emailTitle = title_vi ? title_vi : title;
+      const emailBody = content_vi ? content_vi : content;
+      const eligibleEmailRecipients = targetUsers.filter((u) => {
+        if (!u.email || !u.email.trim()) return false;
+        const pref = preferenceMap.get(u.user_id);
+        if (!pref) return true;
+        return pref.all_notifications_enabled !== false && pref.email_enabled !== false;
+      });
+
+      const batchSize = 10;
+      for (let i = 0; i < eligibleEmailRecipients.length; i += batchSize) {
+        const batch = eligibleEmailRecipients.slice(i, i + batchSize);
+        await Promise.all(
+          batch.map(async (recipient) => {
+            const recipientEmail = recipient.email as string;
+            try {
+              await this.emailService.sendAdminBroadcastEmail({
+                email: recipientEmail,
+                fullName: recipient.full_name || 'Học viên LingoSphere',
+                title: emailTitle,
+                content: emailBody,
+                actionUrl: action_url,
+              });
+              emailSent += 1;
+              await this.deliveryLogModel.create({
+                notification_id: notif ? notif._id : undefined,
+                user_id: recipient.user_id,
+                channel: 'EMAIL',
+                status: 'DELIVERED',
+                sent_at: new Date(),
+                title: emailTitle,
+                content: emailBody,
+                recipient_email: recipientEmail,
+              });
+            } catch {
+              await this.deliveryLogModel
+                .create({
+                  notification_id: notif ? notif._id : undefined,
+                  user_id: recipient.user_id,
+                  channel: 'EMAIL',
+                  status: 'FAILED',
+                  sent_at: new Date(),
+                  title: emailTitle,
+                  content: emailBody,
+                  recipient_email: recipientEmail,
+                })
+                .catch(() => null);
+            }
+          }),
+        );
+      }
+    }
+
+    const deliverySummary = {
+      channels: resolvedChannels,
+      in_app_sent: inAppSent,
+      push_sent: pushSent,
+      email_sent: emailSent,
+    };
+
+    if (notif) {
+      return {
+        ...notif.toObject(),
+        delivery_summary: deliverySummary,
+      };
+    }
+
+    return {
+      _id: '',
+      recipient_id: targetRecipient,
+      recipient_type: recipient_type || (isBroadcast ? 'BROADCAST' : 'USER'),
+      notification_type: notification_type || (isBroadcast ? 'SYSTEM_BROADCAST' : 'SYSTEM_ALERT'),
+      notification_category: notification_category || 'SYSTEM',
+      channels: resolvedChannels,
+      title,
+      title_vi: title_vi || title,
+      content,
+      content_vi: content_vi || content,
+      priority: priority || 'NORMAL',
+      action_url,
+      is_read: false,
+      created_at: new Date().toISOString(),
+      delivery_summary: deliverySummary,
+    };
   }
 
   async getUserNotifications(userId: string, isRead?: boolean, category?: string, role?: string) {

@@ -16,6 +16,23 @@ export class ProgressGatewayController {
       { ...headers, 'x-user-id': actor.user_id, 'x-user-role': actor.role, 'x-user-email': actor.email || '' });
   }
 
+  @Roles(UserRole.INSTRUCTOR, UserRole.ADMIN)
+  @ResponseMessage('Lấy thống kê lượt thi và điểm trung bình theo nhiều khóa học thành công')
+  @Get('teacher/courses/exam-stats')
+  async getCoursesExamStats(
+    @Query('courseIds') courseIds: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const qs = courseIds ? `?courseIds=${encodeURIComponent(courseIds)}` : '';
+    return this.apiGatewayService.forwardRequest(
+      'progress',
+      'GET',
+      `/progress/teacher/courses/exam-stats${qs}`,
+      undefined,
+      headers,
+    );
+  }
+
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('teacher/independent/courses/:courseId/queue')
   independentQueue(@Param('courseId') id: string, @Headers() headers: IncomingHttpHeaders, @User() actor: IUser) {

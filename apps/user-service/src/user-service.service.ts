@@ -413,6 +413,10 @@ export class UserServiceService implements OnModuleInit {
     return this.supportFaqVoteService.toggleFaqVote(userId, faqId, dto.vote_type);
   }
 
+  getPublicProfilesByIds(userIds: string[]) {
+    return this.profileService.getPublicProfilesByIds(userIds);
+  }
+
   async resetUserData(userId: string) {
     await Promise.all([
       this.profileService.resetUserProfile(userId),

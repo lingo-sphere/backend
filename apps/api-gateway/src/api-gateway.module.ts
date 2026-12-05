@@ -26,6 +26,7 @@ import { RoleGatewayController } from '@apps/api-gateway/src/controllers/role-ga
 import { PermissionGatewayController } from '@apps/api-gateway/src/controllers/permission-gateway.controller';
 
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
+import { CourseAuthorEnrichmentService } from '@apps/api-gateway/src/services/course-author-enrichment.service';
 import { DatabaseSeederService } from '@apps/api-gateway/src/services/database-seeder.service';
 import { GatewayRouteRegistryService } from '@apps/api-gateway/src/services/gateway-route-registry.service';
 import { configOptions } from '@libs/config/configuration';
@@ -87,6 +88,7 @@ import {
   ],
   providers: [
     ApiGatewayService,
+    CourseAuthorEnrichmentService,
     SessionStreamService,
     GatewayRouteRegistryService,
     DatabaseSeederService,
