@@ -4,13 +4,14 @@ import { Injectable, RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { MetadataScanner, ModulesContainer, Reflector } from '@nestjs/core';
 import { GatewayRootController } from '@apps/api-gateway/src/controllers/gateway-root.controller';
-import { IS_PUBLIC_KEY } from '@libs/common/src';
+import { IS_PUBLIC_KEY, RESPONSE_MESSAGE_KEY, ROLES_KEY, UserRole } from '@libs/common/src';
 
 export interface DiscoveredGatewayRoute {
   method: string;
   api_path: string;
   module: string;
   is_public: boolean;
+  required_roles: string[];
   default_name: string;
   default_description: string;
 }
@@ -47,8 +48,16 @@ function normalizeRoutePath(prefix: string, subpath: string): string {
   return combined;
 }
 
-function inferModuleFromPath(apiPath: string): string {
+const FLASHCARD_DECK_ADMIN_PATHS = new Set<string>([
+  '/vocabulary/flashcards/decks',
+  '/vocabulary/flashcards/decks/:id',
+  '/vocabulary/flashcards/decks/:deckId/cards',
+  '/vocabulary/flashcards/decks/:deckId/cards/:cardId',
+]);
+
+function inferModuleFromPath(apiPath: string, method?: string): string {
   const p = apiPath.toLowerCase();
+  const upperMethod = String(method || '').toUpperCase();
   if (p.startsWith('/auth')) return 'AUTH';
   if (p.startsWith('/roles')) return 'ROLES';
   if (p.startsWith('/permissions')) return 'PERMISSIONS';
@@ -59,11 +68,20 @@ function inferModuleFromPath(apiPath: string): string {
   if (p.startsWith('/notifications')) return 'NOTIFICATIONS';
   if (p.startsWith('/media')) return 'MEDIA';
   if (p.startsWith('/community')) return 'COMMUNITY';
-  if (p.startsWith('/ai/admin') || p.startsWith('/ai/models') || p.startsWith('/ai/prompts')) {
+  if (
+    p.startsWith('/ai/admin') ||
+    p.startsWith('/ai/models') ||
+    p.startsWith('/ai/prompts') ||
+    p === '/ai/generate'
+  ) {
     return 'AI_MANAGEMENT';
   }
   if (p.startsWith('/ai')) return 'AI';
-  if (p.startsWith('/practice/admin/listening') || p.startsWith('/practice/listening')) {
+  if (
+    p.startsWith('/practice/admin/listening') ||
+    p.startsWith('/practice/listening') ||
+    p.startsWith('/practice/dictation')
+  ) {
     return 'PRACTICE_LISTENING';
   }
   if (p.startsWith('/practice/admin/reading') || p.startsWith('/practice/reading')) {
@@ -78,10 +96,32 @@ function inferModuleFromPath(apiPath: string): string {
   if (p.startsWith('/practice/admin/grammar') || p.startsWith('/practice/grammar')) {
     return 'PRACTICE_GRAMMAR';
   }
-  if (p.startsWith('/practice/admin/ipa') || p.startsWith('/practice/ipa')) {
+  if (
+    p.startsWith('/practice/admin/ipa') ||
+    p.startsWith('/practice/ipa') ||
+    p.startsWith('/practice/pronunciation')
+  ) {
     return 'PRACTICE_IPA';
   }
   if (p.startsWith('/practice')) return 'PRACTICE';
+  if (
+    p.startsWith('/vocabulary/admin/ipa-symbols') ||
+    p.startsWith('/vocabulary/ipa-symbols')
+  ) {
+    return 'PRACTICE_IPA';
+  }
+  if (
+    p.startsWith('/vocabulary/admin/grammar-points') ||
+    p.startsWith('/vocabulary/grammar-points')
+  ) {
+    return 'PRACTICE_GRAMMAR';
+  }
+  if (
+    ['POST', 'PUT', 'DELETE'].includes(upperMethod) &&
+    FLASHCARD_DECK_ADMIN_PATHS.has(apiPath)
+  ) {
+    return 'VOCABULARY_ADMIN';
+  }
   if (
     p.startsWith('/vocabulary/admin') ||
     p.startsWith('/vocabulary/lexical-items') ||
@@ -94,6 +134,19 @@ function inferModuleFromPath(apiPath: string): string {
   }
   if (p.startsWith('/vocabulary')) return 'VOCABULARY';
   return 'GENERAL';
+}
+
+function formatRouteDisplayName(
+  responseMessage: string | undefined,
+  httpMethod: string,
+  fullPath: string,
+): string {
+  if (typeof responseMessage === 'string' && responseMessage.trim()) {
+    const cleaned = responseMessage.trim().replace(/\s+thành công$/i, '').trim();
+    if (cleaned) return cleaned;
+  }
+  const actionLabel = METHOD_ACTION_LABELS[httpMethod] || httpMethod;
+  return `${actionLabel} ${fullPath}`;
 }
 
 @Injectable()
@@ -139,6 +192,17 @@ export class GatewayRouteRegistryService {
               metatype,
             ]),
           );
+          const rawRoles = this.reflector.getAllAndOverride<UserRole[]>(ROLES_KEY, [
+            handler,
+            metatype,
+          ]);
+          const requiredRoles = Array.isArray(rawRoles)
+            ? rawRoles.map((role) => String(role).toUpperCase())
+            : [];
+          const responseMessage = this.reflector.get<string | undefined>(
+            RESPONSE_MESSAGE_KEY,
+            handler,
+          );
 
           for (const ctrlPath of controllerPaths) {
             for (const subPath of handlerPaths) {
@@ -148,16 +212,21 @@ export class GatewayRouteRegistryService {
               const key = `${httpMethod}:${fullPath}`;
               if (discovered.has(key)) continue;
 
-              const inferredModule = inferModuleFromPath(fullPath);
-              const actionLabel = METHOD_ACTION_LABELS[httpMethod] || httpMethod;
+              const inferredModule = inferModuleFromPath(fullPath, httpMethod);
+              const defaultName = formatRouteDisplayName(
+                responseMessage,
+                httpMethod,
+                fullPath,
+              );
 
               discovered.set(key, {
                 method: httpMethod,
                 api_path: fullPath,
                 module: inferredModule,
                 is_public: isPublic,
-                default_name: `${actionLabel} ${fullPath}`,
-                default_description: `Quyền truy cập endpoint [${httpMethod} ${fullPath}] được đồng bộ tự động từ API Gateway`,
+                required_roles: requiredRoles,
+                default_name: defaultName,
+                default_description: `Quyền truy cập endpoint [${httpMethod} ${fullPath}]`,
               });
             }
           }

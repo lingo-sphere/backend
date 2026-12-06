@@ -57,8 +57,8 @@ export class MediaServiceService implements OnApplicationBootstrap {
     return this.mediaStorageService.getFileById(id, userId);
   }
 
-  async deleteFile(id: string, userId?: string) {
-    return this.mediaStorageService.deleteFile(id, userId);
+  async deleteFile(id: string, userId?: string, userRole?: string) {
+    return this.mediaStorageService.deleteFile(id, userId, userRole);
   }
 
   async confirmMedia(fileUrls: string[], contentId?: string) {

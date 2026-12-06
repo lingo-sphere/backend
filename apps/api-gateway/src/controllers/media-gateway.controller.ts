@@ -227,10 +227,14 @@ export class MediaGatewayController {
   @ResponseMessage('Xóa file media thành công')
   @Delete('files/:id')
   async deleteMediaFile(@Param('id') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const userIdQuery = user ? `?userId=${user.user_id}` : '';
-    return this.apiGatewayService.forwardRequest('media', 'DELETE', `/media/files/${id}${userIdQuery}`, undefined, headers);
+    const params = new URLSearchParams();
+    if (user?.user_id) params.set('userId', user.user_id);
+    if (user?.role) params.set('userRole', String(user.role));
+    const queryString = params.toString() ? `?${params.toString()}` : '';
+    return this.apiGatewayService.forwardRequest('media', 'DELETE', `/media/files/${id}${queryString}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bản ghi audio phát âm thành công')
   @Post('pronunciations')
   async createAudioPronunciation(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -246,6 +250,7 @@ export class MediaGatewayController {
     return this.apiGatewayService.forwardRequest('media', 'GET', `/media/pronunciations/by-source${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo yêu cầu sinh giọng đọc TTS thành công')
   @Post('tts/generate')
   async generateTts(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -253,6 +258,7 @@ export class MediaGatewayController {
     return this.apiGatewayService.forwardRequest('media', 'POST', `/media/tts/generate${userIdQuery}`, body, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Tạo bộ sưu tập media thành công')
   @Post('collections')
   async createMediaCollection(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -275,6 +281,7 @@ export class MediaGatewayController {
     return this.apiGatewayService.forwardRequest('media', 'GET', `/media/collections/${id}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Thêm file vào bộ sưu tập thành công')
   @Post('collections/:id/files')
   async addFilesToMediaCollection(@Param('id') id: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {

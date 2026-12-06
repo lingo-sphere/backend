@@ -5,7 +5,7 @@ import { Body, Controller, Delete, Get, Headers, Param, Post, Put, Patch, Query,
 import { FileInterceptor } from '@nestjs/platform-express';
 import { IncomingHttpHeaders } from 'http';
 import { ApiGatewayService } from '@apps/api-gateway/src/api-gateway.service';
-import { Public, ResponseMessage, Roles, User, IUser, UserRole } from '@libs/common/src';
+import { Public, ResponseMessage, Roles, User, IUser, UserRole, isStaffRole } from '@libs/common/src';
 
 @Controller('practice')
 export class PracticeGatewayController {
@@ -575,8 +575,12 @@ export class PracticeGatewayController {
   @Get('speaking/profile/:userId')
   async getSpeakingProfileByUserId(
     @Param('userId') userId: string,
+    @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    if (user.user_id !== userId && !isStaffRole(user.role)) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
     return this.apiGatewayService.forwardRequest(
       'practice',
       'GET',

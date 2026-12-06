@@ -1,3 +1,5 @@
+// Tiện ích phân tích tham số truy vấn nhật ký sử dụng AI hỗ trợ lọc đa giá trị.
+
 import { BadRequestException } from '@nestjs/common';
 import { parseCsvFilter, toMongoStringFilter } from '@libs/common/src/utils/multi-filter.util';
 
@@ -40,7 +42,7 @@ export function aiAuditQuery(query: Record<string, string>) {
       switch (statusItem) {
         case 'DENIED': statusClauses.push({ access_granted: false }); break;
         case 'SUCCESS': case 'FAILED': statusClauses.push({ 'execution.status': statusItem }); break;
-        case 'UNRESOLVED': statusClauses.push({ access_granted: true, 'execution.status': { $exists: false } }); break;
+        case 'UNRESOLVED': statusClauses.push({ access_granted: true, 'execution.status': { $in: [null, ''] } }); break;
         default: throw new BadRequestException('Trạng thái không hợp lệ');
       }
     }

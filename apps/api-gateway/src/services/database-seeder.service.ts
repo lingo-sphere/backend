@@ -73,8 +73,6 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
             updated_at: new Date(),
           })),
         );
-      } else {
-        await this.syncMissingPermissions(authConn);
       }
 
       if (roleCount === 0) {
@@ -89,6 +87,8 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
           })),
         );
       }
+
+      await this.syncMissingPermissions(authConn);
 
       const isProduction = this.configService.get<string>('NODE_ENV') === 'production';
       if (accountCount === 0) {
@@ -163,11 +163,11 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
       .collection('permissions')
       .find(
         { isDeleted: { $ne: true } },
-        { projection: { _id: 1, method: 1, api_path: 1, name: 1 } },
+        { projection: { _id: 1, method: 1, api_path: 1, name: 1, module: 1, is_active: 1 } },
       )
       .toArray();
 
-    const existingEndpoints = new Set<string>();
+    const existingEndpoints = new Map<string, { _id: mongoose.Types.ObjectId; name: string; module: string; is_active: boolean }>();
     const existingIds = new Set<string>();
 
     for (const perm of existingPerms) {
@@ -175,9 +175,13 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
         existingIds.add(String(perm._id));
       }
       if (perm.method && perm.api_path) {
-        existingEndpoints.add(
-          `${String(perm.method).toUpperCase()}:${String(perm.api_path).trim()}`,
-        );
+        const key = `${String(perm.method).toUpperCase()}:${String(perm.api_path).trim()}`;
+        existingEndpoints.set(key, {
+          _id: new mongoose.Types.ObjectId(String(perm._id)),
+          name: String(perm.name || ''),
+          module: String(perm.module || '').toUpperCase(),
+          is_active: perm.is_active !== false,
+        });
       }
     }
 
@@ -193,75 +197,137 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
     const liveRouteKeys = new Set<string>(
       discoveredRoutes.map((r) => `${r.method.toUpperCase()}:${r.api_path.trim()}`),
     );
+    const liveNonPublicRoutes = discoveredRoutes.filter((r) => !r.is_public);
+    const genericNamePattern = /^(Xem\/Truy vấn|Tạo\/Thực thi|Cập nhật|Cập nhật một phần|Xóa) \//;
 
     const toInsert: Array<Record<string, unknown>> = [];
-    const insertedObjectIds: mongoose.Types.ObjectId[] = [];
+    const liveActiveAdminIds: mongoose.Types.ObjectId[] = [];
+    const metadataUpdates: Array<{ _id: mongoose.Types.ObjectId; name?: string; module?: string }> = [];
     const now = new Date();
 
-    for (const seedPerm of INIT_PERMISSIONS) {
-      const endpointKey = `${seedPerm.method.toUpperCase()}:${seedPerm.api_path.trim()}`;
-      if (existingEndpoints.has(endpointKey)) {
-        continue;
+    if (liveNonPublicRoutes.length > 0) {
+      for (const route of liveNonPublicRoutes) {
+        const endpointKey = `${route.method.toUpperCase()}:${route.api_path.trim()}`;
+        const seedMatch = seedByKey.get(endpointKey);
+        const existing = existingEndpoints.get(endpointKey);
+        if (existing) {
+          if (existing.is_active) {
+            liveActiveAdminIds.push(existing._id);
+          }
+          const targetModule = (seedMatch ? seedMatch.module : route.module).toUpperCase();
+          const preferredName = seedMatch ? seedMatch.name : route.default_name;
+          const patch: { _id: mongoose.Types.ObjectId; name?: string; module?: string } = { _id: existing._id };
+          const isAutoNamed = genericNamePattern.test(existing.name);
+          if (isAutoNamed && !genericNamePattern.test(preferredName)) {
+            patch.name = preferredName;
+          }
+          if ((existing.module === 'GENERAL' || isAutoNamed) && existing.module !== targetModule) {
+            patch.module = targetModule;
+          }
+          if (patch.name !== undefined || patch.module !== undefined) {
+            metadataUpdates.push(patch);
+          }
+          continue;
+        }
+
+        const desiredId =
+          seedMatch && !existingIds.has(seedMatch._id)
+            ? new mongoose.Types.ObjectId(seedMatch._id)
+            : new mongoose.Types.ObjectId();
+
+        existingIds.add(String(desiredId));
+        existingEndpoints.set(endpointKey, {
+          _id: desiredId,
+          name: seedMatch ? seedMatch.name : route.default_name,
+          module: (seedMatch ? seedMatch.module : route.module).toUpperCase(),
+          is_active: true,
+        });
+        liveActiveAdminIds.push(desiredId);
+
+        toInsert.push({
+          _id: desiredId,
+          name: seedMatch ? seedMatch.name : route.default_name,
+          api_path: route.api_path.trim(),
+          method: route.method.toUpperCase(),
+          module: (seedMatch ? seedMatch.module : route.module).toUpperCase(),
+          description: seedMatch ? seedMatch.description : route.default_description,
+          is_active: true,
+          created_at: now,
+          updated_at: now,
+        });
       }
+    } else {
+      for (const seedPerm of INIT_PERMISSIONS) {
+        const endpointKey = `${seedPerm.method.toUpperCase()}:${seedPerm.api_path.trim()}`;
+        const existing = existingEndpoints.get(endpointKey);
+        if (existing) {
+          if (existing.is_active) {
+            liveActiveAdminIds.push(existing._id);
+          }
+          continue;
+        }
 
-      const desiredId = existingIds.has(seedPerm._id)
-        ? new mongoose.Types.ObjectId()
-        : new mongoose.Types.ObjectId(seedPerm._id);
+        const desiredId = existingIds.has(seedPerm._id)
+          ? new mongoose.Types.ObjectId()
+          : new mongoose.Types.ObjectId(seedPerm._id);
 
-      existingIds.add(String(desiredId));
-      existingEndpoints.add(endpointKey);
-      insertedObjectIds.push(desiredId);
+        existingIds.add(String(desiredId));
+        existingEndpoints.set(endpointKey, {
+          _id: desiredId,
+          name: seedPerm.name,
+          module: seedPerm.module.toUpperCase(),
+          is_active: seedPerm.is_active !== false,
+        });
+        liveActiveAdminIds.push(desiredId);
 
-      toInsert.push({
-        ...seedPerm,
-        _id: desiredId,
-        method: seedPerm.method.toUpperCase(),
-        module: seedPerm.module.toUpperCase(),
-        created_at: now,
-        updated_at: now,
-      });
-    }
-
-    for (const route of discoveredRoutes) {
-      const endpointKey = `${route.method.toUpperCase()}:${route.api_path.trim()}`;
-      if (existingEndpoints.has(endpointKey) || route.is_public) {
-        continue;
+        toInsert.push({
+          ...seedPerm,
+          _id: desiredId,
+          method: seedPerm.method.toUpperCase(),
+          module: seedPerm.module.toUpperCase(),
+          created_at: now,
+          updated_at: now,
+        });
       }
-      const seedMatch = seedByKey.get(endpointKey);
-      const desiredId =
-        seedMatch && !existingIds.has(seedMatch._id)
-          ? new mongoose.Types.ObjectId(seedMatch._id)
-          : new mongoose.Types.ObjectId();
-
-      existingIds.add(String(desiredId));
-      existingEndpoints.add(endpointKey);
-      insertedObjectIds.push(desiredId);
-
-      toInsert.push({
-        _id: desiredId,
-        name: seedMatch ? seedMatch.name : route.default_name,
-        api_path: route.api_path.trim(),
-        method: route.method.toUpperCase(),
-        module: (seedMatch ? seedMatch.module : route.module).toUpperCase(),
-        description: seedMatch ? seedMatch.description : route.default_description,
-        is_active: true,
-        created_at: now,
-        updated_at: now,
-      });
     }
 
     if (toInsert.length > 0) {
       await authConn.collection('permissions').insertMany(toInsert, { ordered: false });
-      await authConn.collection('roles').updateOne(
+    }
+
+    if (metadataUpdates.length > 0) {
+      await authConn.collection('permissions').bulkWrite(
+        metadataUpdates.map((item) => ({
+          updateOne: {
+            filter: { _id: item._id },
+            update: {
+              $set: {
+                ...(item.name !== undefined ? { name: item.name } : {}),
+                ...(item.module !== undefined ? { module: item.module } : {}),
+                updated_at: now,
+              },
+            },
+          },
+        })),
+      );
+    }
+
+    let adminUpdated = false;
+    if (liveActiveAdminIds.length > 0) {
+      const adminUpdateRes = await authConn.collection('roles').updateOne(
         { name: 'ADMIN' },
         {
-          $addToSet: { permissions: { $each: insertedObjectIds } },
+          $addToSet: { permissions: { $each: liveActiveAdminIds } },
           $set: { updated_at: now },
         },
       );
+      adminUpdated = adminUpdateRes.modifiedCount > 0;
+    }
+
+    if (toInsert.length > 0 || metadataUpdates.length > 0 || adminUpdated) {
       await this.clearRolePermissionCaches(authConn);
       this.logger.log(
-        `📦 [DatabaseSeeder] Đã đồng bộ bổ sung ${toInsert.length} quyền hạn RBAC mới từ Backend (giữ nguyên cấu hình Role hiện có).`,
+        `📦 [DatabaseSeeder] Đã đồng bộ ${toInsert.length} quyền mới và chuẩn hóa ${metadataUpdates.length} quyền hiện có từ Backend (giữ nguyên cấu hình Role hiện có).`,
       );
     }
 
@@ -385,13 +451,14 @@ export class DatabaseSeederService implements OnApplicationBootstrap {
         { $set: { created_at: new Date(), updated_at: new Date() } },
       );
 
+      const syncResult = await this.syncMissingPermissions(authConn);
       await this.clearRolePermissionCaches(authConn);
 
       this.logger.log('✅ [DatabaseSeeder] Đã nạp và cập nhật ma trận Roles & Permissions thành công!');
 
       return {
         message: 'Khởi tạo vai trò và quyền hạn mặc định thành công',
-        total_permissions: INIT_PERMISSIONS.length,
+        total_permissions: syncResult.total_permissions,
         total_roles: INIT_ROLES.length,
       };
     } finally {
