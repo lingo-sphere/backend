@@ -311,7 +311,7 @@ export class CourseService {
 
         return {
           ...plain,
-          students_count: Math.max(plain.students_count || 0, enrolledCount),
+          students_count: enrolledCount,
           rating: avgRating,
           rating_count: totalReviews,
           total_duration_seconds: totalDurationSeconds,
@@ -362,7 +362,7 @@ export class CourseService {
     const effectiveCounts = new Map<string, number>();
     for (const c of courses) {
       const idStr = c._id.toString();
-      const count = Math.max(c.students_count || 0, countMap.get(idStr) || 0);
+      const count = countMap.get(idStr) || 0;
       effectiveCounts.set(idStr, count);
       if (count > maxStudents) {
         maxStudents = count;
@@ -1208,7 +1208,7 @@ export class CourseService {
       const enrolled =
         (enrollMap.get(idStr) || 0) +
         (slugStr && slugStr !== idStr ? enrollMap.get(slugStr) || 0 : 0);
-      totalStudents += Math.max(c.students_count || 0, enrolled);
+      totalStudents += enrolled;
     }
 
     const totalReviewCount = reviewsAgg[0]?.count || 0;
@@ -1303,7 +1303,7 @@ export class CourseService {
     });
 
     const courseObj = course.toObject();
-    const effectiveStudentsCount = Math.max(courseObj.students_count || 0, actualEnrollments);
+    const effectiveStudentsCount = actualEnrollments;
     const reviewsCount = actualReviews.length;
     const avgRating = reviewsCount > 0
       ? Number((actualReviews.reduce((sum: number, r: { rating?: number }) => sum + (r.rating || 0), 0) / reviewsCount).toFixed(1))

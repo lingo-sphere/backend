@@ -117,6 +117,7 @@ export class ExamServiceService {
     search?: string;
     minScore?: number;
     maxScore?: number;
+    scoreBrackets?: string;
     fromDate?: string;
     toDate?: string;
     sortBy?: string;
@@ -133,6 +134,7 @@ export class ExamServiceService {
     skills?: string;
     minScore?: number;
     maxScore?: number;
+    scoreBrackets?: string;
     fromDate?: string;
     toDate?: string;
     sortBy?: string;

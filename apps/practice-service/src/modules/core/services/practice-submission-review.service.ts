@@ -1,6 +1,7 @@
 // Service xử lý nghiệp vụ phúc khảo và chấm điểm bài nộp luyện tập.
 
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
+import { parseCsvFilter } from '@libs/common/src/utils/multi-filter.util';
 import { gradingComparison } from '@libs/common/src/utils/grading-comparison.util';
 import { holdSubmittedRecordings, RECORDING_RETENTION_MS } from '@libs/common/src/utils/submitted-recording.util';
 import { IndependentGradingService } from '@libs/common/src/independent-grading/independent-grading.service';
@@ -420,9 +421,12 @@ export class PracticeSubmissionReviewService {
       status: 'COMPLETED',
     };
     if (query.exercise_type) filter.exercise_type = query.exercise_type;
-    if (query.standard === 'TOEIC') filter.grading_standard = 'TOEIC';
-    if (query.standard === 'PRACTICAL')
+    const standards = parseCsvFilter(query.standard);
+    if (standards.length === 1 && standards[0] === 'TOEIC') {
+      filter.grading_standard = 'TOEIC';
+    } else if (standards.length === 1 && standards[0] === 'PRACTICAL') {
       filter.grading_standard = { $in: ['PRACTICAL', null] };
+    }
     if (query.from_date || query.to_date) {
       filter.created_at = {};
       if (query.from_date) {
@@ -459,14 +463,29 @@ export class PracticeSubmissionReviewService {
       ];
     }
     const totals = { ...filter };
-    if (query.status === 'REQUESTED') filter['practice_review.status'] = { $in: ['REQUESTED', 'CLAIMED'] };
-    if (query.status === 'RESOLVED') filter['practice_review.status'] = query.status;
-    if (query.status === 'NONE')
-      filter['practice_review.status'] = { $exists: false };
+    const statuses = parseCsvFilter(query.status);
     const page = query.page || 1,
       limit = query.limit || 20;
-    if (query.status === 'FAILED')
+    if (statuses.length === 1 && statuses[0] === 'FAILED')
       return this.failedList(skill, actor, page, limit, query);
+    const resultStatuses = statuses.filter((s) => s !== 'FAILED');
+    if (resultStatuses.length > 0) {
+      const statusClauses: Record<string, unknown>[] = [];
+      if (resultStatuses.includes('REQUESTED')) {
+        statusClauses.push({ 'practice_review.status': { $in: ['REQUESTED', 'CLAIMED'] } });
+      }
+      if (resultStatuses.includes('RESOLVED')) {
+        statusClauses.push({ 'practice_review.status': 'RESOLVED' });
+      }
+      if (resultStatuses.includes('NONE')) {
+        statusClauses.push({ 'practice_review.status': { $exists: false } });
+      }
+      if (statusClauses.length === 1) {
+        Object.assign(filter, statusClauses[0]);
+      } else if (statusClauses.length > 1) {
+        filter.$and = [...(filter.$and || []), { $or: statusClauses }];
+      }
+    }
     const [rows, total, pending, reviewed] = await Promise.all([
       model
         .find(filter)

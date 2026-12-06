@@ -28,12 +28,10 @@ export class DecidePracticeReviewDto {
 export class PracticeReviewQueryDto {
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) page = 1;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit = 20;
-  @IsOptional()
-  @IsIn(['ALL', 'REQUESTED', 'RESOLVED', 'NONE', 'FAILED'])
-  status = 'ALL';
+  @IsOptional() @IsString() @MaxLength(120) status = 'ALL';
   @IsOptional() @IsString() @MaxLength(120) search?: string;
   @IsOptional() @IsString() @MaxLength(100) exercise_type?: string;
-  @IsOptional() @IsIn(['PRACTICAL', 'TOEIC']) standard?: string;
+  @IsOptional() @IsString() @MaxLength(120) standard?: string;
   @IsOptional() @IsString() from_date?: string;
   @IsOptional() @IsString() to_date?: string;
 }

@@ -6,6 +6,7 @@
  */
 
 import { Injectable, Logger, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
+import { parseCsvFilter, toMongoStringFilter } from '@libs/common/src/utils/multi-filter.util';
 import { InjectModel } from '@nestjs/mongoose';
 import { ValidateObjectId } from '@libs/common/src';
 import { Vocabulary, VocabularyDocument, VocabularyModel } from '@apps/vocabulary-service/src/schemas/vocabulary.schema';
@@ -739,8 +740,9 @@ export class LexicalService {
       const prefix = { $regex: `^${this.escapeRegex(searchTerm)}`, $options: 'i' };
       filter.$or = [{ wl: prefix }, { search_aliases: prefix }];
     }
-    if (effectiveLevel && effectiveLevel !== 'ALL') {
-      filter.l = effectiveLevel.toUpperCase();
+    const effectiveLevels = parseCsvFilter(effectiveLevel).map((lv) => lv.toUpperCase());
+    if (effectiveLevels.length > 0) {
+      filter.l = toMongoStringFilter(effectiveLevels);
     }
     if (effectiveType) {
       filter.t = effectiveType;

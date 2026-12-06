@@ -6,6 +6,7 @@ import {
   BadRequestException,
   Logger,
 } from '@nestjs/common';
+import { parseCsvFilter, toMongoStringFilter } from '@libs/common/src/utils/multi-filter.util';
 import { InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
@@ -97,12 +98,14 @@ export class ToeicTipService {
       ];
     }
 
-    if (skill && skill !== 'ALL') {
-      filter.skill = skill.toUpperCase();
+    const skills = parseCsvFilter(skill).map((s) => s.toUpperCase());
+    if (skills.length > 0) {
+      filter.skill = toMongoStringFilter(skills);
     }
 
-    if (part && part !== 'ALL') {
-      filter.part = part.toUpperCase();
+    const parts = parseCsvFilter(part).map((p) => p.toUpperCase());
+    if (parts.length > 0) {
+      filter.part = toMongoStringFilter(parts);
     }
 
     if (is_published !== undefined) {

@@ -490,11 +490,11 @@ export class QueryDictationsDto {
 
   @IsOptional()
   @IsString()
-  cefr_level?: 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
+  cefr_level?: string;
 
   @IsOptional()
   @IsString()
-  difficulty_level?: 'EASY' | 'MEDIUM' | 'HARD';
+  difficulty_level?: string;
 
   @IsOptional()
   @IsNumber()

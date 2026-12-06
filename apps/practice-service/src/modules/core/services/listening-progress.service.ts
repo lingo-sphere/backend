@@ -1,4 +1,7 @@
 import {
+  parseCsvFilter,
+} from '@libs/common/src/utils/multi-filter.util';
+import {
   BadRequestException,
   ConflictException,
   Injectable,
@@ -215,8 +218,14 @@ export class ListeningProgressService {
     if (!userId) throw new NotFoundException('Không tìm thấy người học');
     if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(limit) || limit < 1 || limit > 50)
       throw new BadRequestException('Phân trang không hợp lệ');
-    if (kind && !/^(part[1-4]|dictation)$/.test(kind))
+    const kinds = parseCsvFilter(kind);
+    if (kinds.some((k) => !/^(part[1-4]|dictation)$/.test(k)))
       throw new BadRequestException('Nhóm Listening không hợp lệ');
+    const selectedParts = kinds
+      .filter((k) => k.startsWith('part'))
+      .map((k) => Number(k.slice(-1)));
+    const includeDictation = kinds.length === 0 || kinds.includes('dictation');
+    const onlyDictation = kinds.length > 0 && selectedParts.length === 0;
     const owner = { user_id: userId, status: 'COMPLETED', isDeleted: { $ne: true } };
     const projection = (dictation: boolean) => ({
       _id: 0,
@@ -233,13 +242,13 @@ export class ListeningProgressService {
     const pipeline: any[] = [
       { $match: {
         ...owner, domain: 'LISTENING', exercise_type: { $in: Object.values(PART_EXERCISE_TYPES) },
-        'metadata.toeic_part': kind && kind !== 'dictation' ? Number(kind.slice(-1)) : { $in: [1, 2, 3, 4] },
-        ...(kind === 'dictation' ? { _id: { $in: [] } } : {}),
+        'metadata.toeic_part': selectedParts.length > 0 ? { $in: selectedParts } : { $in: [1, 2, 3, 4] },
+        ...(onlyDictation ? { _id: { $in: [] } } : {}),
       } },
       { $set: { saved_result: { $ifNull: ['$metadata.listening_result', '$metadata.part1_result'] } } },
       { $project: projection(false) },
     ];
-    if (!kind || kind === 'dictation') pipeline.push({ $unionWith: {
+    if (includeDictation) pipeline.push({ $unionWith: {
       coll: 'dictation_attempts', pipeline: [
         { $match: owner },
         { $set: { saved_result: '$practice_state.result' } },

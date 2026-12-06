@@ -1,5 +1,9 @@
 import { AiWorkflow } from '@libs/common/src/utils/ai-telemetry.util';
 import {
+  parseCsvFilter,
+  toMongoStringFilter,
+} from '@libs/common/src/utils/multi-filter.util';
+import {
   loadAttemptStatsByExerciseId,
   selectFairRandom,
 } from '../utils/fair-random-selection';
@@ -280,12 +284,19 @@ export class ListeningPart4Service {
       toeic_part: 4,
     };
 
-    if (query.talk_type) filter.talk_type = query.talk_type;
-    if (query.difficulty) filter.difficulty_level = query.difficulty;
-    if (query.cefr_level) filter.cefr_level = query.cefr_level;
-    if (query.context_id) {
-      const descendantIds = await this.contextService.getContextDescendantIds(query.context_id);
-      const contextIds = descendantIds.flatMap((id) =>
+    const talkTypes = parseCsvFilter(query.talk_type);
+    if (talkTypes.length) filter.talk_type = toMongoStringFilter(talkTypes);
+    const difficulties = parseCsvFilter(query.difficulty);
+    if (difficulties.length) filter.difficulty_level = toMongoStringFilter(difficulties);
+    const cefrLevels = parseCsvFilter(query.cefr_level);
+    if (cefrLevels.length) filter.cefr_level = toMongoStringFilter(cefrLevels);
+    const requestedContexts = parseCsvFilter(query.context_id);
+    if (requestedContexts.length) {
+      const descendantGroups = await Promise.all(
+        requestedContexts.map((id) => this.contextService.getContextDescendantIds(id)),
+      );
+      const uniqueIds = Array.from(new Set(descendantGroups.flat()));
+      const contextIds = uniqueIds.flatMap((id) =>
         Types.ObjectId.isValid(id) ? [id, new Types.ObjectId(id)] : [id],
       );
       filter.context_id = { $in: contextIds };

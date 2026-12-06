@@ -1,5 +1,6 @@
 // Service quản lý phiên thi TOEIC của học viên, tính điểm quy đổi và chi tiết kết quả từng câu hỏi.
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
+import { parseCsvFilter, parseCsvScoreBrackets } from '@libs/common/src/utils/multi-filter.util';
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
@@ -865,6 +866,7 @@ export class ExamAttemptService {
     search?: string;
     minScore?: number;
     maxScore?: number;
+    scoreBrackets?: string;
     fromDate?: string;
     toDate?: string;
     sortBy?: string;
@@ -886,7 +888,16 @@ export class ExamAttemptService {
       ],
     };
 
-    if (query.minScore !== undefined || query.maxScore !== undefined) {
+    const scoreRanges = parseCsvScoreBrackets(query.scoreBrackets);
+    if (scoreRanges.length === 1) {
+      filter.total_scaled_score = scoreRanges[0];
+    } else if (scoreRanges.length > 1) {
+      const existingAnd = Array.isArray(filter.$and) ? filter.$and : [];
+      filter.$and = [
+        ...existingAnd,
+        { $or: scoreRanges.map((range) => ({ total_scaled_score: range })) },
+      ];
+    } else if (query.minScore !== undefined || query.maxScore !== undefined) {
       const scoreFilter: Record<string, number> = {};
       if (query.minScore !== undefined && !isNaN(Number(query.minScore))) {
         scoreFilter.$gte = Number(query.minScore);
@@ -912,7 +923,9 @@ export class ExamAttemptService {
 
     if (query.search && query.search.trim()) {
       const searchRegex = { $regex: query.search.trim(), $options: 'i' };
+      const existingAnd = Array.isArray(filter.$and) ? filter.$and : [];
       filter.$and = [
+        ...existingAnd,
         {
           $or: [
             { exam_title: searchRegex },
@@ -1038,6 +1051,7 @@ export class ExamAttemptService {
     skills?: string;
     minScore?: number;
     maxScore?: number;
+    scoreBrackets?: string;
     fromDate?: string;
     toDate?: string;
     sortBy?: string;
@@ -1062,17 +1076,30 @@ export class ExamAttemptService {
       filter.exam_id = query.examId.trim();
     }
 
-    if (query.skills && query.skills.trim() && query.skills !== 'ALL') {
-      const is4Skills = query.skills === '4SKILLS' || query.skills === 'ALL' || query.skills === 'LRSW';
-      const skillFilter = is4Skills
-        ? { skills_enabled: { $in: ['ALL', '4SKILLS', 'LRSW'] } }
-        : { skills_enabled: { $nin: ['ALL', '4SKILLS', 'LRSW'] } };
-      const matchedExams = await this.examModel.find(skillFilter, { _id: 1 }).lean().exec();
-      const matchedExamIds = matchedExams.map((e) => e._id);
-      filter.exam_id = { $in: matchedExamIds };
+    const requestedSkills = parseCsvFilter(query.skills).map((s) => s.toUpperCase());
+    if (requestedSkills.length > 0) {
+      const wants4Skills = requestedSkills.some((s) => s === '4SKILLS' || s === 'LRSW');
+      const wants2Skills = requestedSkills.some((s) => s !== '4SKILLS' && s !== 'LRSW');
+      if (wants4Skills !== wants2Skills) {
+        const skillFilter = wants4Skills
+          ? { skills_enabled: { $in: ['ALL', '4SKILLS', 'LRSW'] } }
+          : { skills_enabled: { $nin: ['ALL', '4SKILLS', 'LRSW'] } };
+        const matchedExams = await this.examModel.find(skillFilter, { _id: 1 }).lean().exec();
+        const matchedExamIds = matchedExams.map((e) => e._id);
+        filter.exam_id = { $in: matchedExamIds };
+      }
     }
 
-    if (query.minScore !== undefined || query.maxScore !== undefined) {
+    const scoreRanges = parseCsvScoreBrackets(query.scoreBrackets);
+    if (scoreRanges.length === 1) {
+      filter.total_scaled_score = scoreRanges[0];
+    } else if (scoreRanges.length > 1) {
+      const existingAnd = Array.isArray(filter.$and) ? filter.$and : [];
+      filter.$and = [
+        ...existingAnd,
+        { $or: scoreRanges.map((range) => ({ total_scaled_score: range })) },
+      ];
+    } else if (query.minScore !== undefined || query.maxScore !== undefined) {
       const scoreFilter: Record<string, number> = {};
       if (query.minScore !== undefined && !isNaN(Number(query.minScore))) {
         scoreFilter.$gte = Number(query.minScore);

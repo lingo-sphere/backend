@@ -361,16 +361,16 @@ export class Part2SessionResultDto {
  */
 export class QueryQuestionResponsesDto {
   @IsOptional()
-  @IsEnum(Part2QuestionType)
-  question_type?: Part2QuestionType;
+  @IsString()
+  question_type?: string;
 
   @IsOptional()
   @IsString()
-  difficulty?: 'EASY' | 'MEDIUM' | 'HARD';
+  difficulty?: string;
 
   @IsOptional()
   @IsString()
-  cefr_level?: 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
+  cefr_level?: string;
 
   @IsOptional()
   @IsString()

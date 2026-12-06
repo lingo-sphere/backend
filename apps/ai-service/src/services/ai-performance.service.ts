@@ -6,6 +6,7 @@ import { createHmac, createHash } from 'crypto';
 import { performance } from 'perf_hooks';
 import { AiPerformance } from '../schemas/ai-performance.schema';
 import { aiAuditQuery } from './ai-audit-query';
+import { parseCsvFilter, toMongoStringFilter } from '@libs/common/src/utils/multi-filter.util';
 import { AI_TELEMETRY_VERSION } from '@libs/common/src/utils/ai-telemetry.util';
 
 const text = (s: any, max = 160) => typeof s === 'string' ? s.slice(0, max) : null;
@@ -150,8 +151,12 @@ export class AiPerformanceService implements OnModuleDestroy {
     const { page, pageSize, match } = aiAuditQuery(Object.fromEntries(Object.entries(query).filter(([k]) => ['page','page_size','from','to'].includes(k))));
     delete match.isDeleted;
     for (const [key, allowed] of Object.entries({ scope: ['AI_REQUEST','WORKFLOW'], operation: ['GRADING','EXPLANATION','RULE_GRADING','TEACHER_REVIEW'], skill: ['GRAMMAR','WRITING','READING','SPEAKING','LISTENING','MIXED','UNKNOWN'], source_service: ['PRACTICE','COURSE','EXAM','DIRECT'], status: ['RUNNING','SUCCESS','FAILED','PARTIAL','DENIED','CANCELLED'] })) {
-      if (query[key] && !allowed.includes(query[key])) throw new BadRequestException('Bộ lọc không hợp lệ');
-      if (query[key]) match[key] = query[key];
+      if (query[key]) {
+        const tokens = parseCsvFilter(query[key]);
+        if (tokens.some((token) => !allowed.includes(token))) throw new BadRequestException('Bộ lọc không hợp lệ');
+        const clause = toMongoStringFilter(tokens);
+        if (clause) match[key] = clause;
+      }
     }
     match.scope ??= 'AI_REQUEST';
     if (query.q) { if (query.q.length > 200) throw new BadRequestException('Từ khóa quá dài'); const escaped = query.q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); match.$or = ['trace_id','source_id','exercise_id','user_id','quality.prompt_version','quality.grading_version','input_metrics.task_definition_sha256'].map(k => ({ [k]: { $regex: escaped, $options: 'i' } })); }

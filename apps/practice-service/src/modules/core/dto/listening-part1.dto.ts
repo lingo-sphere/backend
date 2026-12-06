@@ -342,16 +342,16 @@ export class Part1SessionResultDto {
  */
 export class QueryPart1Dto {
   @IsOptional()
-  @IsEnum(Part1PictureType)
-  picture_type?: Part1PictureType;
+  @IsString()
+  picture_type?: string;
 
   @IsOptional()
   @IsString()
-  difficulty?: 'EASY' | 'MEDIUM' | 'HARD';
+  difficulty?: string;
 
   @IsOptional()
   @IsString()
-  cefr_level?: 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2';
+  cefr_level?: string;
 
   @IsOptional()
   @IsString()

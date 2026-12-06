@@ -1,5 +1,9 @@
 import { validateWritingTask } from '@libs/common/src/utils/writing-grading.util';
 import {
+  parseCsvFilter,
+  toMongoStringFilter,
+} from '@libs/common/src/utils/multi-filter.util';
+import {
   BadRequestException,
   ConflictException,
   Injectable,
@@ -543,40 +547,64 @@ export class WritingSrsService {
   async list(user: string, query: Row = {}) {
     const page = Math.max(1, Math.min(100000, Number(query.page) || 1)),
       limit = 12;
+    const rawStatus = query.status === undefined ? 'DUE' : String(query.status);
+    const statuses = parseCsvFilter(rawStatus);
+    const kinds = parseCsvFilter(query.kind);
+    const contextIdsInput = parseCsvFilter(query.context_id);
     if (
       !Number.isInteger(page) ||
       query.search?.length > 120 ||
-      !['ALL', 'DUE', 'PAUSED', 'STABLE'].includes(query.status || 'DUE') ||
-      (query.kind &&
-        !['GRAMMAR', 'VOCABULARY', 'COMMUNICATION'].includes(query.kind))
+      statuses.some((s) => !['DUE', 'PAUSED', 'STABLE'].includes(s)) ||
+      kinds.some((k) => !['GRAMMAR', 'VOCABULARY', 'COMMUNICATION'].includes(k))
     )
       throw new BadRequestException('Bộ lọc ôn Writing không hợp lệ');
     const base = this.base(user),
       filter: Row = { ...base };
-    if ((query.status || 'DUE') === 'DUE')
-      Object.assign(filter, {
-        status: 'PENDING',
-        due_at: { $lte: new Date() },
-      });
-    if (query.status === 'PAUSED') filter.status = 'PAUSED';
-    if (query.status === 'STABLE') filter['writing.state'] = 'STABLE';
-    if (query.kind) filter['writing.kind'] = query.kind;
-    if (query.context_id) {
-      this.id(query.context_id);
+    const andClauses: Row[] = [];
+    if (statuses.length > 0 && rawStatus.toUpperCase() !== 'ALL') {
+      const now = new Date();
+      const statusClauses: Row[] = [];
+      if (statuses.includes('DUE')) {
+        statusClauses.push({ status: 'PENDING', due_at: { $lte: now } });
+      }
+      if (statuses.includes('PAUSED')) {
+        statusClauses.push({ status: 'PAUSED' });
+      }
+      if (statuses.includes('STABLE')) {
+        statusClauses.push({ 'writing.state': 'STABLE' });
+      }
+      if (statusClauses.length === 1) {
+        Object.assign(filter, statusClauses[0]);
+      } else if (statusClauses.length > 1) {
+        andClauses.push({ $or: statusClauses });
+      }
+    }
+    const kindFilter = toMongoStringFilter(kinds);
+    if (kindFilter) filter['writing.kind'] = kindFilter;
+    if (contextIdsInput.length > 0) {
+      contextIdsInput.forEach((cid) => this.id(cid));
+      const descendantGroups = await Promise.all(
+        contextIdsInput.map((cid) => this.contexts.getContextDescendantIds(cid)),
+      );
       filter['writing.context_stats.context_id'] = {
-        $in: await this.contexts.getContextDescendantIds(query.context_id),
+        $in: Array.from(new Set(descendantGroups.flat())),
       };
     }
     if (query.search?.trim()) {
       const pattern = query.search
         .trim()
         .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      filter.$or = [
-        'writing.label',
-        'writing.label_en',
-        'writing.original',
-        'writing.corrected',
-      ].map((key) => ({ [key]: { $regex: pattern, $options: 'i' } }));
+      andClauses.push({
+        $or: [
+          'writing.label',
+          'writing.label_en',
+          'writing.original',
+          'writing.corrected',
+        ].map((key) => ({ [key]: { $regex: pattern, $options: 'i' } })),
+      });
+    }
+    if (andClauses.length > 0) {
+      filter.$and = andClauses;
     }
     const [items, total, summaryRows, contextRows, pending] = await Promise.all(
       [
