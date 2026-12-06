@@ -151,6 +151,20 @@ export function publicCourseSkillProfile(task: Record<string, any> = {}) {
   ].filter(key => task[key] !== undefined).map(key => [key, task[key]]));
 }
 
+export function meetsCourseMinimumScores(
+  snapshot: Pick<CourseAssessmentSnapshot, 'required' | 'minimum_scores'> | undefined,
+  scores: Partial<Record<CourseSkill, number>> | undefined,
+): boolean {
+  const required = Array.isArray(snapshot?.required) ? snapshot.required : [];
+  const minimumScores = snapshot?.minimum_scores || {};
+  return required.every((skill) => {
+    const minRequired = minimumScores[skill] ?? 0;
+    if (minRequired <= 0) return true;
+    const actual = scores?.[skill];
+    return typeof actual === 'number' && Number.isFinite(actual) && actual >= minRequired;
+  });
+}
+
 export function aggregateCourseScores(
   snapshot: CourseAssessmentSnapshot,
   scores: Partial<Record<CourseSkill, number>>,
@@ -178,9 +192,7 @@ export function aggregateCourseScores(
     score,
     is_passed:
       score >= snapshot.passing_score &&
-      snapshot.required.every(
-        (skill) => scores[skill] >= (snapshot.minimum_scores?.[skill] ?? 0),
-      ),
+      meetsCourseMinimumScores(snapshot, scores),
     missing_skills: [],
   };
 }

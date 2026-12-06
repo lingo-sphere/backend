@@ -213,7 +213,10 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
    */
   async transcribeAudioWithWhisper(audioBuffer: Buffer): Promise<{ transcript: string; wordCount: number }> {
     let whisperTranscript = '';
-    const whisperRawUrl = this.configService.getOrThrow<string>('WHISPER_URL');
+    const whisperRawUrl = this.configService.get<string>('WHISPER_URL')?.trim();
+    if (!whisperRawUrl) {
+      return { transcript: '', wordCount: 0 };
+    }
     const whisperEndpoint = whisperRawUrl.endsWith('/inference')
       ? whisperRawUrl
       : `${whisperRawUrl.replace(/\/+$/, '')}/inference`;
@@ -440,10 +443,11 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    // 2. STT Bóc băng bằng Whisper nếu có audioBuffer
+    // 2. STT Bóc băng bằng Whisper nếu có audioBuffer và WHISPER_URL đã được cấu hình
     let finalTranscript = dto.transcription ? dto.transcription.trim() : '';
     let wordCount = 0;
-    if (this.configService.get<string>('AZURE_SPEECH_ENABLED') !== 'true' && exercise.exercise_type !== 'SHORT_DIALOGUE' && audioBuffer && audioBuffer.length > 300) {
+    const whisperUrl = this.configService.get<string>('WHISPER_URL')?.trim();
+    if (whisperUrl && this.configService.get<string>('AZURE_SPEECH_ENABLED') !== 'true' && exercise.exercise_type !== 'SHORT_DIALOGUE' && audioBuffer && audioBuffer.length > 300) {
       const whisperResult = await this.transcribeAudioWithWhisper(audioBuffer);
       if (whisperResult.transcript) {
         finalTranscript = whisperResult.transcript;
@@ -561,7 +565,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
 
     await assertLease?.();
     finalTranscript = aiOutput.transcript;
-    if (!finalTranscript && audioBuffer && audioBuffer.length > 300) {
+    if (!finalTranscript && whisperUrl && audioBuffer && audioBuffer.length > 300) {
       const whisperFallback = await this.transcribeAudioWithWhisper(audioBuffer);
       if (whisperFallback.transcript) {
         finalTranscript = whisperFallback.transcript;

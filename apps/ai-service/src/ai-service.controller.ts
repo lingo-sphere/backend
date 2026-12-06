@@ -244,7 +244,7 @@ export class AiServiceController {
   }
 
   @Put('admin/config/free-limits')
-  async updateFreeTierLimits(@Body() body: { chat_messages_limit?: number; context_token_limit?: number; translation_quota_monthly?: number; evaluation_quota_monthly?: number; admin_id?: string }) {
+  async updateFreeTierLimits(@Body() body: { chat_messages_limit?: number; context_token_limit?: number; translation_quota_monthly?: number; evaluation_quota_monthly?: number; free_owned_decks_limit?: number; free_saved_decks_limit?: number; admin_id?: string }) {
     return this.quotaService.updateFreeTierLimits(body, body.admin_id);
   }
 

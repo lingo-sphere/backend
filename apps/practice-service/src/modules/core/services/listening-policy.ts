@@ -67,23 +67,10 @@ export function listeningPolicy(
 }
 
 export function assertListeningTime(
-  session: any,
-  provided: Record<string, string> = {},
+  _session: any,
+  _provided: Record<string, string> = {},
 ) {
-  const draft = session.metadata?.listening_draft;
-  for (const [key, answer] of Object.entries(provided)) {
-    const index = Number(key.split('_')[0]);
-    const limit =
-      session.metadata?.listening_policy?.groups[index]?.time_limit_seconds;
-    if (
-      limit &&
-      (draft?.group_elapsed?.[index] || 0) >= limit &&
-      answer !== (draft?.answers?.[key] ?? session.answers?.[key])
-    )
-      throw new ConflictException(
-        'Đoạn/câu đã hết thời gian, không thể đổi đáp án',
-      );
-  }
+  // Listening practice uses untimed count-up elapsed tracking (no answer lock on timeout).
 }
 
 /** Legacy replay endpoints and the current player share one allowance. */

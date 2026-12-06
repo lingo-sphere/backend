@@ -1,7 +1,7 @@
 // Service quản lý phiên thi TOEIC của học viên, tính điểm quy đổi và chi tiết kết quả từng câu hỏi.
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { parseCsvFilter, parseCsvScoreBrackets } from '@libs/common/src/utils/multi-filter.util';
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { ExamAnswer, ExamAnswerModel } from '@apps/exam-service/src/schemas/exam-answer.schema';
@@ -30,6 +30,7 @@ import {
   WRITING_GRADING_VERSION,
   WRITING_PROMPT_VERSION,
 } from '@libs/common/src/utils/writing-grading.util';
+import { assertWritingInput } from '@libs/common/src/utils/writing-input.util';
 import { DiscoveryClientService } from '@libs/config/src';
 
 interface EmbeddedQuestionItem {
@@ -231,6 +232,7 @@ export class ExamAttemptService {
     const expiredAttempts = await this.attemptModel
       .find({
         status: AttemptStatus.IN_PROGRESS,
+        is_submitting: { $ne: true },
         expires_at: { $lte: new Date() },
       })
       .limit(20)
@@ -252,11 +254,14 @@ export class ExamAttemptService {
           true,
         );
       } catch (err: unknown) {
+        if (err instanceof ConflictException) {
+          continue;
+        }
         const msg = err instanceof Error ? err.message : String(err);
         this.logger.warn(`[AutoSubmitExpired] Không thể tự chấm attempt ${String(attempt._id)}: ${msg}`);
         await this.attemptModel.updateOne(
           { _id: attempt._id },
-          { status: AttemptStatus.EXPIRED, submitted_at: new Date() },
+          { status: AttemptStatus.EXPIRED, submitted_at: new Date(), is_submitting: false },
         );
       }
     }
@@ -270,15 +275,32 @@ export class ExamAttemptService {
     isAutoSubmit = false,
   ) {
     const { answers, time_spent_seconds } = dto;
-    const attempt = await this.attemptModel.findOne({ _id: attemptId, user_id: userId });
+    const attempt = await this.attemptModel.findOneAndUpdate(
+      {
+        _id: attemptId,
+        user_id: userId,
+        status: AttemptStatus.IN_PROGRESS,
+        is_submitting: { $ne: true },
+      },
+      { $set: { is_submitting: true } },
+      { new: true },
+    );
     if (!attempt) {
-      throw new NotFoundException(`Không tìm thấy bài thi cho ID: ${attemptId}`);
+      const existing = await this.attemptModel.findOne({ _id: attemptId, user_id: userId });
+      if (!existing) {
+        throw new NotFoundException(`Không tìm thấy bài thi cho ID: ${attemptId}`);
+      }
+      if (existing.status === AttemptStatus.SUBMITTED || existing.status === AttemptStatus.EXPIRED) {
+        throw new BadRequestException('Bài thi này đã được nộp hoặc đã kết thúc trước đó.');
+      }
+      if (existing.is_submitting) {
+        throw new ConflictException('Bài thi đang được hệ thống chấm điểm, vui lòng chờ giây lát.');
+      }
+      throw new BadRequestException('Bài thi không ở trạng thái có thể nộp.');
     }
 
-    if (attempt.status === AttemptStatus.SUBMITTED || attempt.status === AttemptStatus.EXPIRED) {
-      throw new BadRequestException('Bài thi này đã được nộp hoặc đã kết thúc trước đó.');
-    }
-
+    let finalized = false;
+    try {
     const exam = await this.examModel.findById(attempt.exam_id);
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi cho bài làm: ${attempt.exam_id}`);
@@ -294,7 +316,10 @@ export class ExamAttemptService {
     }
     const examQuestions = await this.examQuestionModel
       .find({ exam_id: attempt.exam_id })
-      .populate('question_id')
+      .populate({
+        path: 'question_id',
+        populate: { path: 'passage_id' },
+      })
       .exec();
 
     const userAnswersMap = new Map<string, string>();
@@ -335,11 +360,12 @@ export class ExamAttemptService {
         }
         partStats[partNum].total += 1;
 
+        const isSpeakingOrWriting = section === 'SPEAKING' || section === 'WRITING';
         const selected = userAnswersMap.get(q._id.toString()) || userAnswersMap.get(String(eq.question_number));
         const isSkipped = !selected;
         const normalizedSelected = selected ? selected.trim().toUpperCase() : '';
         const normalizedExpected = (q.correct_option || '').trim().toUpperCase();
-        const isCorrect = !isSkipped && normalizedExpected.length > 0 && normalizedSelected === normalizedExpected;
+        const isCorrect = !isSkipped && !isSpeakingOrWriting && normalizedExpected.length > 0 && normalizedSelected === normalizedExpected;
 
         if (isSkipped) {
           skippedCount += 1;
@@ -400,11 +426,12 @@ export class ExamAttemptService {
         }
         partStats[partNum].total += 1;
 
+        const isSpeakingOrWriting = isSpeaking || isWriting;
         const selected = userAnswersMap.get(qId) || userAnswersMap.get(String(qNum));
         const isSkipped = !selected;
         const expectedAnswer = String(q.correct_answer || q.correct_option || '').trim().toUpperCase();
         const normalizedSelected = selected ? selected.trim().toUpperCase() : '';
-        const isCorrect = !isSkipped && expectedAnswer.length > 0 && normalizedSelected === expectedAnswer;
+        const isCorrect = !isSkipped && !isSpeakingOrWriting && expectedAnswer.length > 0 && normalizedSelected === expectedAnswer;
 
         if (isSkipped) {
           skippedCount += 1;
@@ -441,106 +468,145 @@ export class ExamAttemptService {
     let speakingAiFailedCount = 0;
     let writingAiFailedCount = 0;
 
-    await Promise.all(
-      savedAnswers.map(async (ansItem) => {
-        const rawSel = ansItem.selected_option;
-        if (!rawSel) return;
+    await this.runWithConcurrency(savedAnswers, 2, async (ansItem) => {
+      const rawSel = ansItem.selected_option;
+      if (!rawSel) return;
 
-        const section = partStats[ansItem.part_number]?.section;
-        const aiKind = classifyExamAnswerForAi({
-          section,
-          rawSelected: rawSel,
-          partNumber: ansItem.part_number,
-          correctOption: ansItem.correct_option,
-        });
-        if (aiKind === 'NONE') return;
+      const section = partStats[ansItem.part_number]?.section;
+      const aiKind = classifyExamAnswerForAi({
+        section,
+        rawSelected: rawSel,
+        partNumber: ansItem.part_number,
+        correctOption: ansItem.correct_option,
+      });
+      if (aiKind === 'NONE') return;
 
-        try {
-          let promptText = '';
-          if (examQuestions.length > 0) {
-            const foundEq = examQuestions.find((eq) => String(eq.question_number) === String(ansItem.question_number));
-            const qDoc = foundEq?.question_id as unknown as ToeicQuestionDocument;
-            promptText = qDoc?.question_text_en || qDoc?.question_text_vi || '';
-          } else if (exam && Array.isArray(exam.questions)) {
-            const emb = (exam.questions as EmbeddedQuestionItem[]).find((q, idx) => Number(q.question_number ?? idx + 1) === ansItem.question_number);
-            promptText = emb?.question_text || emb?.question_text_vi || '';
-          }
-
-          const questionSourceId = `${attemptId}:q:${ansItem.question_number}`;
-          if (aiKind === 'SPEAKING_NO_AUDIO') {
-            speakingAnsweredCount += 1;
-            speakingAiScores.push(0);
-            ansItem.ai_score = 0;
-            ansItem.ai_feedback = {
-              detailed_comment:
-                'Bạn mới nhập ghi chú/dàn ý mà chưa thu âm giọng nói. Phần Speaking cần bản ghi âm thực tế để AI chấm điểm phát âm và độ trôi chảy.',
-              improvement_tips: ['Hãy bấm thu âm giọng nói cho câu hỏi Speaking trước khi nộp bài.'],
-            };
-            return;
-          }
-
-          if (aiKind === 'SPEAKING_AUDIO') {
-            speakingAnsweredCount += 1;
-            if (partStats[ansItem.part_number]?.section === 'LISTENING' || partStats[ansItem.part_number]?.section === 'READING') {
-              partStats[ansItem.part_number].section = 'SPEAKING';
-            }
-            const evalResult = await this.evaluateSpeakingAnswer(rawSel, promptText, userId, questionSourceId);
-            if (evalResult && typeof evalResult.ai_score === 'number') {
-              ansItem.whisper_transcript = evalResult.whisper_transcript;
-              ansItem.ai_score = evalResult.ai_score;
-              ansItem.ai_feedback = evalResult.ai_feedback;
-              speakingAiScores.push(evalResult.ai_score);
-              if (evalResult.ai_score >= 50) {
-                ansItem.is_correct = true;
-                correctCount += 1;
-                if (partStats[ansItem.part_number]) partStats[ansItem.part_number].correct += 1;
-              }
-            } else {
-              speakingAiFailedCount += 1;
-              ansItem.ai_feedback = {
-                evaluation_failed: true,
-                detailed_comment:
-                  'Không thể hoàn tất chấm điểm AI cho câu Speaking này do gián đoạn dịch vụ AI. Điểm phần nói chưa được ghi nhận cho câu này.',
-              };
-            }
-          } else if (aiKind === 'WRITING_TEXT') {
-            writingAnsweredCount += 1;
-            if (partStats[ansItem.part_number]?.section === 'LISTENING' || partStats[ansItem.part_number]?.section === 'READING') {
-              partStats[ansItem.part_number].section = 'WRITING';
-            }
-            const evalResult = await this.evaluateWritingAnswer(rawSel, promptText, userId, questionSourceId);
-            if (evalResult && typeof evalResult.ai_score === 'number') {
-              ansItem.ai_score = evalResult.ai_score;
-              ansItem.ai_feedback = evalResult.ai_feedback;
-              writingAiScores.push(evalResult.ai_score);
-              if (evalResult.ai_score >= 50) {
-                ansItem.is_correct = true;
-                correctCount += 1;
-                if (partStats[ansItem.part_number]) partStats[ansItem.part_number].correct += 1;
-              }
-            } else {
-              writingAiFailedCount += 1;
-              ansItem.ai_feedback = {
-                evaluation_failed: true,
-                detailed_comment:
-                  'Không thể hoàn tất chấm điểm AI cho câu Writing này do gián đoạn dịch vụ AI. Điểm phần viết chưa được ghi nhận cho câu này.',
-              };
-            }
-          }
-        } catch (err: unknown) {
-          this.logger.warn(
-            `[ExamAI] Lỗi chấm câu ${ansItem.question_number} (${aiKind}): ${err instanceof Error ? err.message : String(err)}`,
-          );
-          if (aiKind === 'SPEAKING_AUDIO') speakingAiFailedCount += 1;
-          if (aiKind === 'WRITING_TEXT') writingAiFailedCount += 1;
-          ansItem.ai_feedback = {
-            evaluation_failed: true,
-            detailed_comment:
-              'Không thể hoàn tất chấm điểm AI cho câu này do lỗi hệ thống.',
-          };
+      try {
+        let promptText = '';
+        let instructionText = '';
+        let sourceText = '';
+        if (examQuestions.length > 0) {
+          const foundEq = examQuestions.find((eq) => String(eq.question_number) === String(ansItem.question_number));
+          const qDoc = foundEq?.question_id as unknown as ToeicQuestionDocument | undefined;
+          const rawPassage = (qDoc as { passage_id?: unknown } | undefined)?.passage_id;
+          const passage =
+            rawPassage && typeof rawPassage === 'object'
+              ? (rawPassage as {
+                  title?: string;
+                  content_en?: string;
+                  content_vi?: string;
+                  transcript_en?: string;
+                })
+              : undefined;
+          const passageContent = [
+            passage?.title,
+            passage?.content_en || passage?.transcript_en || passage?.content_vi,
+          ]
+            .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+            .join('\n')
+            .trim();
+          const questionInstruction = (qDoc?.instruction_en || qDoc?.instruction_vi || '').trim();
+          const basePrompt = (qDoc?.question_text_en || qDoc?.question_text_vi || '').trim();
+          instructionText = questionInstruction;
+          sourceText = passageContent;
+          promptText = [questionInstruction, passageContent, basePrompt]
+            .filter((part, idx, arr) => part.length > 0 && arr.indexOf(part) === idx)
+            .join('\n\n');
+        } else if (exam && Array.isArray(exam.questions)) {
+          const emb = (exam.questions as EmbeddedQuestionItem[]).find((q, idx) => Number(q.question_number ?? idx + 1) === ansItem.question_number);
+          promptText = emb?.question_text || emb?.question_text_vi || '';
         }
-      }),
-    );
+
+        const questionContext = {
+          instruction: instructionText || undefined,
+          sourceText: sourceText || undefined,
+        };
+        const questionSourceId = `${attemptId}:q:${ansItem.question_number}`;
+        if (aiKind === 'SPEAKING_NO_AUDIO') {
+          speakingAnsweredCount += 1;
+          speakingAiScores.push(0);
+          ansItem.ai_score = 0;
+          ansItem.ai_feedback = {
+            detailed_comment:
+              'Bạn mới nhập ghi chú/dàn ý mà chưa thu âm giọng nói. Phần Speaking cần bản ghi âm thực tế để AI chấm điểm phát âm và độ trôi chảy.',
+            improvement_tips: ['Hãy bấm thu âm giọng nói cho câu hỏi Speaking trước khi nộp bài.'],
+          };
+          return;
+        }
+
+        if (aiKind === 'SPEAKING_AUDIO') {
+          speakingAnsweredCount += 1;
+          if (partStats[ansItem.part_number]?.section === 'LISTENING' || partStats[ansItem.part_number]?.section === 'READING') {
+            partStats[ansItem.part_number].section = 'SPEAKING';
+          }
+          const evalResult = await this.evaluateSpeakingAnswer(
+            rawSel,
+            promptText,
+            userId,
+            questionSourceId,
+            questionContext,
+          );
+          if (evalResult && typeof evalResult.ai_score === 'number') {
+            ansItem.whisper_transcript = evalResult.whisper_transcript;
+            ansItem.ai_score = evalResult.ai_score;
+            ansItem.ai_feedback = evalResult.ai_feedback;
+            speakingAiScores.push(evalResult.ai_score);
+            if (evalResult.ai_score >= 50) {
+              ansItem.is_correct = true;
+              correctCount += 1;
+              if (partStats[ansItem.part_number]) partStats[ansItem.part_number].correct += 1;
+            }
+          } else {
+            speakingAiFailedCount += 1;
+            ansItem.ai_feedback = {
+              evaluation_failed: true,
+              detailed_comment:
+                'Không thể hoàn tất chấm điểm AI cho câu Speaking này do gián đoạn dịch vụ AI. Điểm phần nói chưa được ghi nhận cho câu này.',
+            };
+          }
+        } else if (aiKind === 'WRITING_TEXT') {
+          writingAnsweredCount += 1;
+          if (partStats[ansItem.part_number]?.section === 'LISTENING' || partStats[ansItem.part_number]?.section === 'READING') {
+            partStats[ansItem.part_number].section = 'WRITING';
+          }
+          const evalResult = await this.evaluateWritingAnswer(
+            rawSel,
+            promptText,
+            userId,
+            questionSourceId,
+            questionContext,
+          );
+          if (evalResult && typeof evalResult.ai_score === 'number') {
+            ansItem.ai_score = evalResult.ai_score;
+            ansItem.ai_feedback = evalResult.ai_feedback;
+            writingAiScores.push(evalResult.ai_score);
+            if (evalResult.ai_score >= 50) {
+              ansItem.is_correct = true;
+              correctCount += 1;
+              if (partStats[ansItem.part_number]) partStats[ansItem.part_number].correct += 1;
+            }
+          } else {
+            writingAiFailedCount += 1;
+            ansItem.ai_feedback = {
+              evaluation_failed: true,
+              detailed_comment:
+                'Không thể hoàn tất chấm điểm AI cho câu Writing này do gián đoạn dịch vụ AI. Điểm phần viết chưa được ghi nhận cho câu này.',
+            };
+          }
+        }
+      } catch (err: unknown) {
+        this.logger.warn(
+          `[ExamAI] Lỗi chấm câu ${ansItem.question_number} (${aiKind}): ${err instanceof Error ? err.message : String(err)}`,
+        );
+        if (aiKind === 'SPEAKING_AUDIO') speakingAiFailedCount += 1;
+        if (aiKind === 'WRITING_TEXT') writingAiFailedCount += 1;
+        ansItem.ai_feedback = {
+          evaluation_failed: true,
+          detailed_comment:
+            'Không thể hoàn tất chấm điểm AI cho câu này do lỗi hệ thống.',
+        };
+      }
+    });
 
     if (savedAnswers.length > 0) {
       await this.answerModel.deleteMany({ attempt_id: attemptId });
@@ -643,7 +709,9 @@ export class ExamAttemptService {
     if (isPlacement) {
       attempt.attempt_type = AttemptType.PLACEMENT;
     }
+    attempt.is_submitting = false;
     await attempt.save();
+    finalized = true;
 
     try {
       const statsMap = await this.examService.aggregateExamAttemptStats([attempt.exam_id, String(attempt.exam_id)]);
@@ -791,9 +859,20 @@ export class ExamAttemptService {
       skipped_questions: skippedCount,
       total_skipped: skippedCount,
       total_incorrect: Math.max(0, totalQuestionsCount - correctCount - skippedCount),
+      accuracy_percent: totalQuestionsCount > 0 ? Math.round((correctCount / totalQuestionsCount) * 100) : 0,
       part_analysis: partAnalysisList,
       answers: responseAnswers,
     };
+    } finally {
+      if (!finalized) {
+        await this.attemptModel
+          .updateOne(
+            { _id: attemptId, user_id: userId, status: AttemptStatus.IN_PROGRESS },
+            { $set: { is_submitting: false } },
+          )
+          .catch(() => {});
+      }
+    }
   }
 
   async getAttemptResult(attemptId: string, userId: string) {
@@ -1019,6 +1098,11 @@ export class ExamAttemptService {
         reading_scaled_score: a.reading_scaled_score ?? 0,
         listening_raw_score: a.listening_raw_score ?? 0,
         reading_raw_score: a.reading_raw_score ?? 0,
+        speaking_raw_score: a.speaking_raw_score,
+        speaking_scaled_score: a.speaking_scaled_score,
+        writing_raw_score: a.writing_raw_score,
+        writing_scaled_score: a.writing_scaled_score,
+        sw_total_scaled_score: a.sw_total_scaled_score,
         correct_questions: a.correct_questions ?? 0,
         incorrect_questions: a.incorrect_questions ?? 0,
         skipped_questions: a.skipped_questions ?? 0,
@@ -1234,6 +1318,11 @@ export class ExamAttemptService {
         reading_scaled_score: a.reading_scaled_score ?? 0,
         listening_raw_score: a.listening_raw_score ?? 0,
         reading_raw_score: a.reading_raw_score ?? 0,
+        speaking_raw_score: a.speaking_raw_score,
+        speaking_scaled_score: a.speaking_scaled_score,
+        writing_raw_score: a.writing_raw_score,
+        writing_scaled_score: a.writing_scaled_score,
+        sw_total_scaled_score: a.sw_total_scaled_score,
         correct_questions: a.correct_questions ?? 0,
         incorrect_questions: a.incorrect_questions ?? 0,
         skipped_questions: a.skipped_questions ?? 0,
@@ -1366,6 +1455,16 @@ export class ExamAttemptService {
     attempt.listening_scaled_score = listeningScore;
     attempt.reading_scaled_score = readingScore;
     attempt.total_scaled_score = totalScore;
+    if (dto.speaking_scaled_score !== undefined) {
+      attempt.speaking_scaled_score = dto.speaking_scaled_score;
+    }
+    if (dto.writing_scaled_score !== undefined) {
+      attempt.writing_scaled_score = dto.writing_scaled_score;
+    }
+    if (dto.speaking_scaled_score !== undefined || dto.writing_scaled_score !== undefined) {
+      attempt.sw_total_scaled_score =
+        (attempt.speaking_scaled_score ?? 0) + (attempt.writing_scaled_score ?? 0);
+    }
     if (dto.teacher_feedback !== undefined) {
       attempt.teacher_feedback = dto.teacher_feedback;
     }
@@ -1385,6 +1484,12 @@ export class ExamAttemptService {
               placement_test_score: totalScore,
               placement_listening_score: listeningScore,
               placement_reading_score: readingScore,
+              ...(attempt.speaking_scaled_score !== undefined
+                ? { placement_speaking_score: attempt.speaking_scaled_score }
+                : {}),
+              ...(attempt.writing_scaled_score !== undefined
+                ? { placement_writing_score: attempt.writing_scaled_score }
+                : {}),
               current_estimated_score: totalScore,
               is_score_manually_edited: true,
             },
@@ -1441,19 +1546,39 @@ export class ExamAttemptService {
     return { success: true, message: 'Đã xóa toàn bộ lịch sử thi của người dùng thành công' };
   }
 
+  private async runWithConcurrency<T>(
+    items: T[],
+    limit: number,
+    worker: (item: T) => Promise<void>,
+  ): Promise<void> {
+    const maxWorkers = Math.max(1, Math.min(limit, items.length));
+    let nextIndex = 0;
+    const runners = Array.from({ length: maxWorkers }, async () => {
+      while (nextIndex < items.length) {
+        const current = nextIndex++;
+        await worker(items[current]);
+      }
+    });
+    await Promise.all(runners);
+  }
+
   private async evaluateSpeakingAnswer(
     audioData: string,
     prompt: string,
     userId: string,
     sourceId: string,
+    context?: { instruction?: string; sourceText?: string },
   ): Promise<{ whisper_transcript?: string; ai_score?: number; ai_feedback?: Record<string, unknown> } | null> {
     if (!audioData || audioData.length < 100) return null;
     try {
+      const taskPrompt = (prompt || 'Answer the question clearly in English.').slice(0, 20000);
       const aiResponse = await this.discoveryClientService.callService<{
+        _id?: string;
         status?: string;
         output_data?: {
           overall_score?: number;
           transcript?: string;
+          grading_version?: string;
           criteria_scores?: {
             pronunciation?: number;
             task_achievement?: number;
@@ -1462,6 +1587,11 @@ export class ExamAttemptService {
             lexical_resource?: number;
             naturalness?: number;
           };
+          criteria_feedback?: Record<string, unknown>;
+          azure_assessments?: unknown[];
+          learning_issues?: unknown[];
+          task_assessment?: Record<string, unknown>;
+          score_policy?: Record<string, unknown>;
           detailed_feedback?: string;
           weaknesses?: string[];
           actionable_tips?: string[];
@@ -1481,17 +1611,21 @@ export class ExamAttemptService {
             source_id: sourceId,
             evaluation_type: 'SPEAKING',
             input_data: currentSpeakingTask({
-              exercise_type: inferExamSpeakingExerciseType(prompt),
+              exercise_type: inferExamSpeakingExerciseType(taskPrompt),
               grading_standard: 'PRACTICAL',
-              task_prompt: prompt || 'Answer the question clearly in English.',
+              task_prompt: taskPrompt,
+              ...(context?.instruction ? { instruction: context.instruction.slice(0, 20000) } : {}),
+              ...(context?.sourceText ? { source_text: context.sourceText.slice(0, 20000) } : {}),
               audio_data: audioData,
               audio_mime_type: extractAudioMimeType(audioData),
             }),
           },
-          timeout: 45000,
+          timeout: 75000,
+          throwOnHttpError: true,
         },
       );
 
+      if (aiResponse?.status !== 'COMPLETED') return null;
       const aiData = aiResponse?.output_data;
       if (!aiData || typeof aiData.overall_score !== 'number') return null;
 
@@ -1501,6 +1635,7 @@ export class ExamAttemptService {
         ai_feedback: {
           pronunciation_score: aiData.criteria_scores?.pronunciation ?? aiData.overall_score,
           fluency_score: aiData.criteria_scores?.fluency ?? aiData.overall_score,
+          task_achievement_score: aiData.criteria_scores?.task_achievement ?? aiData.overall_score,
           grammar_score: aiData.criteria_scores?.grammatical_accuracy ?? aiData.overall_score,
           vocabulary_score: aiData.criteria_scores?.lexical_resource ?? aiData.overall_score,
           detailed_comment: aiData.detailed_feedback || '',
@@ -1515,9 +1650,19 @@ export class ExamAttemptService {
           vocabulary_errors: aiData.vocabulary_errors || [],
           mispronounced_words: aiData.mispronounced_words || [],
           criteria_scores: aiData.criteria_scores,
+          criteria_feedback: aiData.criteria_feedback,
+          azure_assessments: aiData.azure_assessments,
+          learning_issues: aiData.learning_issues,
+          task_assessment: aiData.task_assessment,
+          score_policy: aiData.score_policy,
+          evaluation_id: aiResponse._id ? String(aiResponse._id) : undefined,
+          grading_version: aiData.grading_version,
         },
       };
-    } catch {
+    } catch (err: unknown) {
+      this.logger.warn(
+        `[ExamAI] Speaking evaluation failed (${sourceId}): ${err instanceof Error ? err.message : String(err)}`,
+      );
       return null;
     }
   }
@@ -1527,21 +1672,43 @@ export class ExamAttemptService {
     prompt: string,
     userId: string,
     sourceId: string,
+    context?: { instruction?: string; sourceText?: string },
   ): Promise<{ ai_score?: number; ai_feedback?: Record<string, unknown> } | null> {
-    if (!textAnswer?.trim()) return null;
     try {
-      const cleanWords = textAnswer
-        .toLowerCase()
-        .replace(/[^a-z0-9\s]/g, ' ')
-        .split(/\s+/)
-        .filter((w) => w.length > 0);
-      const isTooShort = cleanWords.length < 5;
+      assertWritingInput(textAnswer);
+    } catch (err: unknown) {
+      const reasonMessage =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Bài viết không hợp lệ hoặc chưa có nội dung tiếng Anh để chấm điểm.';
+      return {
+        ai_score: 0,
+        ai_feedback: {
+          task_achievement_score: 0,
+          coherence_score: 0,
+          grammar_score: 0,
+          vocabulary_score: 0,
+          detailed_comment: reasonMessage,
+          improvement_tips: ['Hãy viết câu trả lời bằng tiếng Anh rõ ràng, đúng yêu cầu đề bài.'],
+        },
+      };
+    }
+
+    try {
+      const taskPrompt = (prompt || 'Write a response in English.').slice(0, 20000);
+      const exerciseType = inferExamWritingExerciseType(taskPrompt);
+      const resolvedSourceText = (
+        context?.sourceText?.trim() || (exerciseType === 'WRITE_EMAIL' ? taskPrompt : '')
+      ).slice(0, 20000);
 
       const aiResponse = await this.discoveryClientService.callService<{
+        _id?: string;
         status?: string;
         output_data?: {
           overall_score?: number;
           score_reason?: string;
+          detailed_feedback?: string;
+          grading_version?: string;
           criteria_scores?: {
             task_achievement?: number | null;
             grammatical_accuracy?: number | null;
@@ -1550,10 +1717,14 @@ export class ExamAttemptService {
             naturalness?: number | null;
             register?: number | null;
           };
+          criteria_feedback?: Record<string, unknown>;
+          task_assessment?: Record<string, unknown>;
+          score_policy?: Record<string, unknown>;
           strengths?: string[];
           weaknesses?: string[];
           actionable_tips?: string[];
           grammar_errors?: unknown[];
+          vocabulary_errors?: unknown[];
           improved_version?: string;
         };
       }>(
@@ -1570,30 +1741,37 @@ export class ExamAttemptService {
               grading_version: WRITING_GRADING_VERSION,
               prompt_version: WRITING_PROMPT_VERSION,
               grading_standard: 'PRACTICAL',
-              exercise_type: inferExamWritingExerciseType(prompt),
-              task_prompt: prompt || 'Write a response in English.',
+              exercise_type: exerciseType,
+              task_prompt: taskPrompt,
+              ...(context?.instruction ? { instruction: context.instruction.slice(0, 20000) } : {}),
+              ...(resolvedSourceText ? { source_text: resolvedSourceText } : {}),
               student_submission: textAnswer,
             },
           },
-          timeout: 45000,
+          timeout: 75000,
+          throwOnHttpError: true,
         },
       );
 
+      if (aiResponse?.status !== 'COMPLETED') return null;
       const aiData = aiResponse?.output_data;
       if (!aiData || !aiData.criteria_scores) return null;
 
       const c = aiData.criteria_scores;
+      const [wTask, wGrammar, wLexical, wCoherence, wNaturalness, wRegister] =
+        exerciseType === 'WRITE_EMAIL'
+          ? [35, 15, 10, 15, 10, 15]
+          : [30, 20, 15, 15, 10, 10];
       const weighted = Math.round(
-        ((c.task_achievement ?? 0) * 30 +
-          (c.grammatical_accuracy ?? 0) * 20 +
-          (c.lexical_resource ?? 0) * 15 +
-          (c.coherence ?? 0) * 15 +
-          (c.naturalness ?? 0) * 10 +
-          (c.register ?? 0) * 10) /
+        ((c.task_achievement ?? 0) * wTask +
+          (c.grammatical_accuracy ?? 0) * wGrammar +
+          (c.lexical_resource ?? 0) * wLexical +
+          (c.coherence ?? 0) * wCoherence +
+          (c.naturalness ?? 0) * wNaturalness +
+          (c.register ?? 0) * wRegister) /
           100,
       );
-      const baseScore = typeof aiData.overall_score === 'number' ? aiData.overall_score : weighted;
-      const finalScore = isTooShort ? Math.min(15, baseScore) : baseScore;
+      const finalScore = typeof aiData.overall_score === 'number' ? aiData.overall_score : weighted;
 
       return {
         ai_score: finalScore,
@@ -1602,9 +1780,7 @@ export class ExamAttemptService {
           coherence_score: c.coherence ?? finalScore,
           grammar_score: c.grammatical_accuracy ?? finalScore,
           vocabulary_score: c.lexical_resource ?? finalScore,
-          detailed_comment: isTooShort
-            ? `Bài viết CHƯA ĐẠT YÊU CẦU: Nội dung quá ngắn (${cleanWords.length} từ), chưa đáp ứng yêu cầu của đề bài.`
-            : aiData.score_reason || '',
+          detailed_comment: aiData.score_reason || aiData.detailed_feedback || '',
           improvement_tips: Array.isArray(aiData.actionable_tips) && aiData.actionable_tips.length > 0
             ? aiData.actionable_tips
             : Array.isArray(aiData.weaknesses)
@@ -1613,11 +1789,20 @@ export class ExamAttemptService {
           strengths: aiData.strengths || [],
           weaknesses: aiData.weaknesses || [],
           grammar_errors: aiData.grammar_errors || [],
+          vocabulary_errors: aiData.vocabulary_errors || [],
           improved_version: aiData.improved_version,
           criteria_scores: c,
+          criteria_feedback: aiData.criteria_feedback,
+          task_assessment: aiData.task_assessment,
+          score_policy: aiData.score_policy,
+          evaluation_id: aiResponse._id ? String(aiResponse._id) : undefined,
+          grading_version: aiData.grading_version,
         },
       };
-    } catch {
+    } catch (err: unknown) {
+      this.logger.warn(
+        `[ExamAI] Writing evaluation failed (${sourceId}): ${err instanceof Error ? err.message : String(err)}`,
+      );
       return null;
     }
   }

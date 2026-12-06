@@ -51,6 +51,13 @@ export class AzureSpeakingGraderService {
       throw new Error('SPEAKING_AUDIO_REVIEW_REQUIRED');
     if (controlled && (input.grading_standard || 'PRACTICAL') === 'PRACTICAL') {
       const value = controlledSpeakingResult(input, assessments[0].assessment);
+      if (strictCourseGrading(input)) {
+        value.course_task_verification = {
+          version: 'course-task-review-v1',
+          verified: true,
+          method: 'REFERENCE_ALIGNMENT',
+        };
+      }
       return { success: true, json: value, text: JSON.stringify(value), model: 'azure-reference-assessment', provider: 'azure-speaking',
         tokens_used: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, processing_time_ms: Date.now() - started };
     }

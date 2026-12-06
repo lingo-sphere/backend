@@ -49,7 +49,6 @@ export async function checkDictationBlank(id: string, userId: string | undefined
   const blank = segment.blanks.find(b => b.blank_index === dto.blank_index);
   if (!blank || !hidden.includes(dto.blank_index)) throw new BadRequestException('Ô trống không hợp lệ');
   if ((attempt.segment_attempts || []).some(row => row.segment_index === dto.segment_index)) throw new ConflictException('Đoạn đã kiểm tra');
-  if (!isRelaxedDictation(attempt.difficulty) && (attempt.practice_state?.draft?.group_elapsed?.[index] || 0) >= (config.time_per_segment || 60)) throw new BadRequestException('Đoạn đã hết thời gian');
   if (typeof dto.answer !== 'string' || dto.answer.length > 3000) throw new BadRequestException('Đáp án không hợp lệ');
   return { is_correct: deps.checkAnswer(dto.answer, blank) };
 }
@@ -424,18 +423,6 @@ export async function finishDictationPractice(
             'Ô trống/đáp án bị trùng hoặc không hợp lệ',
           );
         submitted.add(key);
-        const groupIndex = segments.findIndex(
-          (row) => row.segment_index === answer.segment_index,
-        );
-        if (
-          !isRelaxedDictation(attempt.difficulty) &&
-          (attempt.practice_state?.draft?.group_elapsed?.[groupIndex] || 0) >=
-            (config.time_per_segment || 60) &&
-          answer.answer !== (answers[key] || '')
-        )
-          throw new ConflictException(
-            'Đoạn đã hết thời gian, không thể đổi đáp án',
-          );
         if (
           !(attempt.segment_attempts || []).some(
             (row) => row.segment_index === answer.segment_index,
@@ -679,13 +666,6 @@ export async function dictationPracticeAction(
         throw new ConflictException(
           'Đoạn đã kiểm tra, không thể thay đổi đáp án hoặc dùng gợi ý',
         );
-      const groupIndex = segments.findIndex(
-        (row) => row.segment_index === dto.segment_index,
-      );
-      const spent =
-        attempt.practice_state?.draft?.group_elapsed?.[String(groupIndex)] || 0;
-      if (action === 'hint' && !isRelaxedDictation(attempt.difficulty) && spent >= (config.time_per_segment || 60))
-        throw new BadRequestException('Đoạn đã hết thời gian');
       const update: any = {};
       if (action === 'replay') {
         const used = Math.max(
@@ -774,17 +754,6 @@ export async function dictationPracticeAction(
         );
         const submitted = new Set<number>();
         for (const row of dto.answers || []) {
-          if (
-            !isRelaxedDictation(attempt.difficulty) &&
-            spent >= (config.time_per_segment || 60) &&
-            row.answer !==
-              (attempt.practice_state?.draft?.answers?.[
-                `${dto.segment_index}_${row.blank_index}`
-              ] || '')
-          )
-            throw new ConflictException(
-              'Đoạn đã hết thời gian, không thể đổi đáp án',
-            );
           if (
             !segment.blanks.some(
               (blank) => blank.blank_index === row.blank_index,

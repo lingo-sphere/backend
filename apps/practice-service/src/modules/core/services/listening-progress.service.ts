@@ -67,21 +67,6 @@ export class ListeningProgressService {
       };
     }
     const parent = kind === 'dictation' ? 'practice_state' : 'metadata';
-    const savedDraft =
-      kind === 'dictation'
-        ? row.practice_state?.draft
-        : row.metadata?.listening_draft;
-    const timeLimit =
-      kind === 'dictation'
-        ? row.practice_state?.time_per_segment
-        : config.time_limit_seconds;
-    if (
-      dto.action === 'start' &&
-      !relaxed &&
-      timeLimit &&
-      (savedDraft?.group_elapsed?.[dto.group_index] || 0) >= timeLimit
-    )
-      throw new BadRequestException('Đoạn/câu đã hết thời gian');
     const path = `${parent}.media_state.${index}`;
     const previous = row[parent]?.media_state?.[index];
     const legacyReplays = row[parent]?.replays?.[index] || 0;
@@ -356,22 +341,6 @@ export class ListeningProgressService {
       throw new BadRequestException('Đáp án/vị trí nháp không hợp lệ');
     const expected = dto.expected_revision;
     const groupElapsed = { ...(draft?.group_elapsed || {}) };
-    for (const [key, value] of Object.entries(dto.answers)) {
-      const index = keyGroups.get(key);
-      const limit =
-        kind === 'dictation'
-          ? row.practice_state?.time_per_segment
-          : row.metadata?.listening_policy?.groups[index]?.time_limit_seconds;
-      if (
-        !(kind === 'dictation' && isRelaxedDictation(row.difficulty)) &&
-        limit &&
-        (draft?.group_elapsed?.[index] || 0) >= limit &&
-        value !== draft?.answers?.[key]
-      )
-        throw new ConflictException(
-          'Đoạn/câu đã hết thời gian, không thể đổi đáp án',
-        );
-    }
     for (const [key, value] of Object.entries(dto.group_elapsed || {})) {
       if (
         !/^\d+$/.test(key) ||

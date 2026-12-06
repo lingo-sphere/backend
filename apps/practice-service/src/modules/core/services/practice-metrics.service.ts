@@ -279,17 +279,26 @@ export class PracticeMetricsService implements OnModuleInit {
         by_context: {},
       };
     }
+    const isUnclassifiedContext = (value?: string | null) => {
+      const normalized = String(value || '')
+        .trim()
+        .toLowerCase();
+      return (
+        !normalized ||
+        normalized === 'general' ||
+        normalized === 'unknown' ||
+        normalized === 'unclassified'
+      );
+    };
     const contextMap = new Map<string, any>();
     for (const row of flat('contexts')) {
       const ctx = contextNames.get(row._id.context),
         id = ctx ? String(ctx._id) : row._id.context;
+      if (!ctx && isUnclassifiedContext(id)) continue;
       const c = contextMap.get(id) || {
         context_id: id,
         aliases: [],
-        context_name:
-          ctx?.name_vi ||
-          ctx?.name_en ||
-          (id === 'general' ? 'Chưa phân loại ngữ cảnh' : id),
+        context_name: ctx?.name_vi || ctx?.name_en || id,
         total_questions: 0,
         correct_count: 0,
         domains: [],
@@ -425,6 +434,8 @@ export class PracticeMetricsService implements OnModuleInit {
       });
       group.total += row.total;
       group.correct += row.correct;
+      group.accuracy = percentage(group.correct, group.total);
+      if (!c && isUnclassifiedContext(cid)) continue;
       const context = (group.by_context[cid] ||= {
         context_name: c?.name_vi || c?.name_en || cid,
         total: 0,
@@ -433,7 +444,6 @@ export class PracticeMetricsService implements OnModuleInit {
       context.total += row.total;
       context.correct += row.correct;
       context.accuracy = percentage(context.correct, context.total);
-      group.accuracy = percentage(group.correct, group.total);
       const byCtx = (grammarContext.by_context[cid] ||= {
         context_name: context.context_name,
         total: 0,

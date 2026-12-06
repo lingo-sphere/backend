@@ -435,6 +435,10 @@ export class VocabularyServiceService {
     return this.flashcardService.getAllFlashcardDecks(topicId, cefrLevel);
   }
 
+  async getFreeDeckLimits() {
+    return this.flashcardService.getFreeDeckLimits();
+  }
+
   async explorePublicDecks(search?: string, topicId?: string, cefrLevel?: string, sortBy?: 'rating' | 'popular' | 'newest') {
     return this.flashcardService.explorePublicDecks(search, topicId, cefrLevel, sortBy);
   }

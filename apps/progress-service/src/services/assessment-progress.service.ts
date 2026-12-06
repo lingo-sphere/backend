@@ -1,13 +1,19 @@
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
-import { publicCourseSkillProfile } from './course-assessment.util';
+import {
+  CourseAssessmentSnapshot,
+  CourseSkill,
+  courseAssessmentSnapshot,
+  meetsCourseMinimumScores,
+  publicCourseSkillProfile,
+} from './course-assessment.util';
 import { resolveCourseQuestionSkill } from '@libs/common/src/utils/course-question-skill.util';
 import { CourseMeasurementService } from './course-measurement.service';
 import { CourseAssessmentService } from './course-assessment.service';
-import { courseAssessmentSnapshot } from './course-assessment.util';
 // Service quản lý kết quả bài thi thử thách, kiểm tra chương, thi tốt nghiệp và phân tích câu sai.
 
 import { BadRequestException, Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
 import { OutboxService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource, FinalTestAttemptRecord } from '@apps/progress-service/src/schemas/user-course-progress.schema';
@@ -96,8 +102,27 @@ export class AssessmentProgressService {
       session.score = dto.score;
       session.teacher_score = dto.score;
     }
-    const passingScore = session.passing_score ?? 80;
-    session.is_passed = (session.score ?? 0) >= passingScore;
+    const snapshot = session.assessment_snapshot as CourseAssessmentSnapshot | undefined;
+    const passingScore = snapshot?.passing_score ?? session.passing_score ?? 80;
+    const skillScores = (session.result?.skill_scores || undefined) as
+      | Partial<Record<CourseSkill, number>>
+      | undefined;
+    session.is_passed =
+      (session.score ?? 0) >= passingScore &&
+      meetsCourseMinimumScores(snapshot, skillScores);
+
+    if (session.result && typeof session.result === 'object') {
+      session.result = {
+        ...session.result,
+        score: session.score ?? session.result.score ?? 0,
+        ...(session.test_type === 'final-test'
+          ? { final_test_score: session.score ?? session.result.final_test_score ?? 0 }
+          : {}),
+        is_passed: session.is_passed,
+        ...(skillScores ? { skill_scores: skillScores } : {}),
+      };
+      session.markModified('result');
+    }
 
     await session.save();
 
@@ -116,7 +141,7 @@ export class AssessmentProgressService {
         let matched = false;
         if (Array.isArray(courseProgress.final_test_attempts)) {
           for (const attempt of courseProgress.final_test_attempts) {
-            if (attempt.attempt_id === String(session._id) || attempt.attempt_id === courseProgress.final_test_attempt_id) {
+            if (attempt.attempt_id === String(session._id)) {
               attempt.score = finalScore;
               attempt.is_passed = is_passed ?? false;
               matched = true;
@@ -124,9 +149,17 @@ export class AssessmentProgressService {
           }
         }
         if (!matched && Array.isArray(courseProgress.final_test_attempts) && courseProgress.final_test_attempts.length > 0) {
-          const lastAttempt = courseProgress.final_test_attempts[courseProgress.final_test_attempts.length - 1];
-          lastAttempt.score = finalScore;
-          lastAttempt.is_passed = is_passed ?? false;
+          const byCurrent = courseProgress.final_test_attempts.find(
+            (attempt) => attempt.attempt_id === courseProgress.final_test_attempt_id,
+          );
+          if (byCurrent && !session.assessment_snapshot) {
+            byCurrent.score = finalScore;
+            byCurrent.is_passed = is_passed ?? false;
+          } else if (!session.assessment_snapshot) {
+            const lastAttempt = courseProgress.final_test_attempts[courseProgress.final_test_attempts.length - 1];
+            lastAttempt.score = finalScore;
+            lastAttempt.is_passed = is_passed ?? false;
+          }
         }
 
         courseProgress.final_test_score = Math.max(
@@ -151,7 +184,7 @@ export class AssessmentProgressService {
       if (moduleProgress) {
         if (Array.isArray(moduleProgress.attempts)) {
           for (const attempt of moduleProgress.attempts) {
-            if (attempt.attempt_id === String(session._id) || attempt.test_type === test_type) {
+            if (attempt.attempt_id === String(session._id)) {
               attempt.score = finalScore;
               attempt.is_passed = is_passed ?? false;
             }
@@ -161,9 +194,9 @@ export class AssessmentProgressService {
         const postMiniAttempts = (moduleProgress.attempts || []).filter((a) => a.test_type === 'post-mini');
         if (test_type === 'challenge') {
           moduleProgress.challenge_score = Math.max(0, ...challengeAttempts.map((a) => a.score ?? 0));
-          if (is_passed) {
-            moduleProgress.is_passed_by_challenge = true;
-          }
+          moduleProgress.is_passed_by_challenge =
+            challengeAttempts.some((a) => a.is_passed) ||
+            Boolean(is_passed && challengeAttempts.length === 0);
         } else if (test_type === 'post-mini') {
           moduleProgress.post_mini_score = Math.max(0, ...postMiniAttempts.map((a) => a.score ?? 0));
         }
@@ -1113,6 +1146,118 @@ export class AssessmentProgressService {
     }
 
     if (!attemptRecord) {
+      const pendingSession =
+        /^[a-f\d]{24}$/i.test(attemptId) && Types.ObjectId.isValid(attemptId)
+          ? await this.sessionModel.findOne({ _id: attemptId, user_id: userId })
+          : null;
+
+      if (pendingSession && pendingSession.status !== CourseSessionStatus.IN_PROGRESS) {
+        const snapshot = pendingSession.assessment_snapshot as CourseAssessmentSnapshot | undefined;
+        let pendingRawQuestions = (snapshot?.questions || pendingSession.raw_questions || []) as Array<
+          Record<string, unknown>
+        >;
+        if (pendingRawQuestions.length === 0) {
+          const curriculum = await this.courseProgressService
+            .getCourseCurriculumFromService(pendingSession.course_id, false)
+            .catch(() => null);
+          const allModules = (curriculum?.curriculum || curriculum?.modules || []) as Array<
+            Record<string, unknown>
+          >;
+          const targetMod = allModules.find(
+            (m) =>
+              String(m._id) === String(pendingSession.module_id) ||
+              String(m.id) === String(pendingSession.module_id),
+          );
+          if (pendingSession.test_type === 'challenge') {
+            pendingRawQuestions = (targetMod?.challenge_questions || []) as Array<Record<string, unknown>>;
+          } else if (pendingSession.test_type === 'post-mini') {
+            pendingRawQuestions = (targetMod?.post_mini_questions || []) as Array<Record<string, unknown>>;
+          } else if (pendingSession.test_type === 'final-test') {
+            pendingRawQuestions = ((curriculum as Record<string, unknown>)?.final_test_questions ||
+              ((curriculum as Record<string, unknown>)?.course as Record<string, unknown>)
+                ?.final_test_questions ||
+              []) as Array<Record<string, unknown>>;
+          }
+        }
+
+        const interimAnswers = Array.isArray(pendingSession.interim_answers)
+          ? pendingSession.interim_answers
+          : [];
+        const grading = this.gradeTestQuestions(pendingRawQuestions, interimAnswers);
+        const skillSubmissions = await this.assessmentService.savedSkills(userId, attemptId);
+
+        const skillScores: Record<string, number> = {
+          ...((pendingSession.result?.skill_scores as Record<string, number> | undefined) || {}),
+        };
+        for (const skill of ['LISTENING', 'READING'] as const) {
+          if (typeof skillScores[skill] === 'number') continue;
+          const indexes = pendingRawQuestions
+            .map((q, idx) => (resolveCourseQuestionSkill(q) === skill ? idx : -1))
+            .filter((idx) => idx >= 0);
+          if (indexes.length > 0) {
+            skillScores[skill] = Math.round(
+              (indexes.filter((idx) => grading.gradedQuestions[idx]?.is_correct).length / indexes.length) *
+                100,
+            );
+          }
+        }
+        if (pendingSession.objective_consensus_by_skill) {
+          Object.assign(skillScores, pendingSession.objective_consensus_by_skill);
+        }
+        for (const item of skillSubmissions) {
+          if (
+            ['SPEAKING', 'WRITING'].includes(item.skill) &&
+            ['AI_GRADED', 'TEACHER_REVIEWED'].includes(item.status) &&
+            typeof item.final_score === 'number'
+          ) {
+            skillScores[item.skill] = item.final_score;
+          }
+        }
+
+        const questions = pendingRawQuestions.map((q, idx) => {
+          const options = Array.isArray(q.options) ? (q.options as string[]) : [];
+          const graded = grading.gradedQuestions[idx];
+          const qCorrect = String(q.correct_answer || '').trim();
+          return {
+            question_number: idx + 1,
+            question_text: String(q.question_text || `Câu hỏi ${idx + 1}`),
+            options,
+            skill_type: resolveCourseQuestionSkill(q),
+            domain: resolveCourseQuestionSkill(q),
+            context_id: typeof q.context_id === 'string' ? q.context_id : undefined,
+            grammar_knowledge_id:
+              typeof q.grammar_knowledge_id === 'string' ? q.grammar_knowledge_id : undefined,
+            exercise_type: typeof q.exercise_type === 'string' ? q.exercise_type : undefined,
+            part_number: typeof q.part_number === 'number' ? q.part_number : undefined,
+            correct_answer: qCorrect,
+            correct_index: graded?.correct_index ?? -1,
+            selected_index: graded?.selected_index,
+            selected_option: graded?.selected_option || undefined,
+            is_correct: graded?.is_correct,
+            explanation: String(q.explanation || ''),
+            media_url: typeof q.media_url === 'string' ? q.media_url : undefined,
+            image_url: typeof q.image_url === 'string' ? q.image_url : undefined,
+          };
+        });
+
+        return {
+          attempt_id: attemptId,
+          test_type: String(pendingSession.test_type || 'challenge'),
+          course_id: pendingSession.course_id,
+          module_id: pendingSession.module_id || '',
+          assessment_status: pendingSession.status,
+          score: pendingSession.score ?? pendingSession.result?.score ?? null,
+          skill_scores: skillScores,
+          grading_version: snapshot?.version || pendingSession.result?.grading_version || 'course-assessment-v2',
+          skill_submissions: skillSubmissions,
+          correct_count: grading.correctCount,
+          total_questions: grading.totalQuestions,
+          is_passed: pendingSession.is_passed ?? pendingSession.result?.is_passed ?? null,
+          submitted_at: pendingSession.submitted_at || pendingSession.started_at,
+          questions,
+        };
+      }
+
       throw new NotFoundException(`Không tìm thấy dữ liệu lần thi: ${attemptId}`);
     }
 
@@ -1221,6 +1366,7 @@ export class AssessmentProgressService {
       test_type: testType,
       course_id: targetCourseId,
       module_id: targetModuleId,
+      assessment_status: frozenSession?.status || CourseSessionStatus.SUBMITTED,
       score: attemptRecord.score,
       skill_scores: attemptRecord.skill_scores,
       grading_version: attemptRecord.grading_version || 'legacy',
@@ -1354,9 +1500,10 @@ export class AssessmentProgressService {
     moduleId?: string,
     testType?: string,
   ) {
+    const targetCourseId = await this.courseProgressService.resolveCourseIdForUser(userId, courseId);
     const filter: Record<string, unknown> = {
       user_id: userId,
-      course_id: courseId,
+      course_id: targetCourseId,
       status: { $in: [CourseSessionStatus.IN_PROGRESS, CourseSessionStatus.AWAITING_GRADING, CourseSessionStatus.FINALIZING] },
     };
     if (moduleId) filter.module_id = moduleId;

@@ -49,13 +49,17 @@ export class ProgressServiceService {
     return session;
   }
 
-  reviewCourseTestSession(
+  async reviewCourseTestSession(
     courseId: string,
     sessionId: string,
     teacherId: string,
     teacherName: string,
     dto: ReviewCourseTestSessionDto,
+    actor?: { user_id: string; role: string },
   ) {
+    if (actor) {
+      await this.skillSubmissionService.assertCourseTeacher(courseId, actor);
+    }
     return this.assessmentProgressService.reviewCourseTestSession(courseId, sessionId, teacherId, teacherName, dto);
   }
 

@@ -297,7 +297,7 @@ export class UserServiceService implements OnModuleInit {
     return this.gamificationService.addXp(userId, amount, source, sourceId, description);
   }
 
-  getLeaderboard(period: 'all' | 'weekly' | 'monthly' | 'streak' = 'weekly', limit: number = 20) {
+  getLeaderboard(period: 'all' | 'weekly' | 'monthly' | 'streak' | 'study_time' = 'weekly', limit: number = 20) {
     return this.gamificationService.getLeaderboard(period, limit);
   }
 

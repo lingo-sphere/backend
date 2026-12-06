@@ -31,7 +31,7 @@ import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { firstValueFrom } from 'rxjs';
 import { OutboxService, isStaffRole } from '@libs/common/src';
-import { DiscoveryClientService } from '@libs/config/src';
+import { DiscoveryClientService, DiscoveryHttpError } from '@libs/config/src';
 import {
   validatedSpeakingResult,
 } from '@libs/common/src/utils/speaking-grading.util';
@@ -462,31 +462,24 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
         if (skill === 'WRITING') input.prompt_version = WRITING_PROMPT_VERSION;
         if (skill === 'WRITING' && frozenTask.exercise_type === 'DESCRIBE_PICTURE') {
           const mediaId = frozenTask.prompt_image_id || frozenTask.prompt_media_id;
-          if (mediaId) input.task_image_id = String(mediaId);
+          if (mediaId && /^[a-f\d]{24}$/i.test(String(mediaId))) {
+            input.task_image_id = String(mediaId);
+          } else if (
+            !input.task_image?.data &&
+            (frozenTask.prompt_file_url || /^https?:\/\//i.test(String(mediaId || '')))
+          ) {
+            const loaded = await this.loadTaskImage(frozenTask);
+            if (loaded?.data && /^image\/(jpeg|png|webp)$/.test(loaded.mime_type || '')) {
+              input.task_image = loaded;
+            }
+          }
         }
         if (
           skill === 'SPEAKING' &&
           frozenTask.exercise_type === 'DESCRIBE_PICTURE'
         ) {
-          const mediaId =
-            frozenTask.prompt_media_id || frozenTask.prompt_image_id;
-          if (mediaId && /^[a-f\d]{24}$/i.test(String(mediaId)))
-            input.task_image =
-              await this.discoveryClientService.callService<any>(
-                'media',
-                `/media/files/${encodeURIComponent(mediaId)}/assessment-image`,
-                { timeout: 15000 },
-              );
-          else if (!input.task_image?.data && (frozenTask.prompt_file_url || /^https?:\/\//i.test(String(mediaId || '')))) {
-            const picture = await this.readHostedMedia(
-              frozenTask.prompt_file_url || String(mediaId),
-            );
-            input.task_image = {
-              data: Buffer.from(picture.data).toString('base64'),
-              mime_type: String(picture.headers['content-type'] || '').split(
-                ';',
-              )[0],
-            };
+          if (!input.task_image?.data) {
+            input.task_image = await this.loadTaskImage(frozenTask);
           }
           if (
             !input.task_image?.data ||
@@ -501,6 +494,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
             method: 'POST',
             timeout: Math.max(1, deadline.getTime() - Date.now()),
             deadlineAt: deadline.getTime(),
+            throwOnHttpError: true,
             body: {
               exercise_id: String(locked.session_id),
               exercise_title: `Bài kiểm tra khóa học - ${skill}`,
@@ -530,7 +524,23 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
               )
             : validatedWritingResult(evaluation.output_data, input);
       } catch (error) {
-        const message = String(error?.message || '');
+        if (error instanceof DiscoveryHttpError && error.status === 403) {
+          const body = error.responseBody as Record<string, any> | null;
+          const bodyMsg = typeof body?.message === 'string' ? body.message : '';
+          const quotaDenied = /hết.*(lượt|quota)|sử dụng hết|quota.exceeded/i.test(bodyMsg);
+          return this.handoffToTeacher(
+            submissionId,
+            quotaDenied ? 'AI_QUOTA_EXCEEDED' : 'AI_ACCESS_DENIED',
+            token,
+          );
+        }
+        const httpBody =
+          error instanceof DiscoveryHttpError
+            ? (error.responseBody as Record<string, any> | null)
+            : null;
+        const message =
+          (typeof httpBody?.message === 'string' && httpBody.message) ||
+          String(error?.message || '');
         const code = /^(COURSE_|TASK_ASSESSMENT|SPEAKING_|AZURE_|AUDIO_)[A-Z0-9_]*$/.test(message) ? message
           : evaluation?.status === 'COMPLETED' ? 'COURSE_ASSESSMENT_UNRESOLVED'
           : /Mã chấm Writing đã dùng/.test(message) ? 'COURSE_INPUT_CONFLICT' : /giới hạn thử chấm|không trừ thêm quota/i.test(message) ? 'COURSE_ASSESSMENT_UNRESOLVED' : 'PROVIDER_UNAVAILABLE';
@@ -614,7 +624,11 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       ai_score: null, final_score: null,
       grading_error: reason.startsWith('AI_TIMEOUT')
         ? 'AI chưa hoàn tất trong 5 phút. Bài đã chuyển sang giáo viên chấm.'
-        : 'Bài cần giáo viên xác minh và chấm điểm từ bài làm gốc.',
+        : reason === 'AI_QUOTA_EXCEEDED'
+          ? 'Đã hết lượt chấm AI tự động. Bài đã được chuyển sang giáo viên chấm.'
+          : reason === 'AI_ACCESS_DENIED'
+            ? 'Tài khoản chưa được cấp quyền chấm AI tự động. Bài đã được chuyển sang giáo viên chấm.'
+            : 'Bài cần giáo viên xác minh và chấm điểm từ bài làm gốc.',
     };
   }
 
@@ -635,7 +649,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     catch (error) { this.logger.warn(`Course result will be retried: ${error?.message}`); }
   }
 
-  private async assertCourseTeacher(courseId: string, actor: { user_id: string; role: string }) {
+  async assertCourseTeacher(courseId: string, actor: { user_id: string; role: string }) {
     if (actor?.role === 'ADMIN') return;
     if (!isStaffRole(actor?.role)) throw new ForbiddenException('Cần quyền giáo viên');
     const response: any = await this.courseProgressService.getCourseCurriculumFromService(courseId, false);
@@ -735,6 +749,34 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     }, $inc: { review_revision: 1 } }, { new: true });
     if (!updated) throw new ConflictException('Bài đã được giáo viên khác nhận hoặc trạng thái đã thay đổi');
     return { ...updated.toObject(), teacher_rubric: availableTeacherRubric(updated.skill, updated.task_snapshot, updated.ai_evaluation) };
+  }
+
+  private async loadTaskImage(
+    frozenTask: Record<string, any>,
+  ): Promise<{ data: string; mime_type: string } | undefined> {
+    const mediaId = frozenTask?.prompt_media_id || frozenTask?.prompt_image_id;
+    if (mediaId && /^[a-f\d]{24}$/i.test(String(mediaId))) {
+      return this.discoveryClientService.callService<{
+        data: string;
+        mime_type: string;
+      }>('media', `/media/files/${encodeURIComponent(String(mediaId))}/assessment-image`, {
+        timeout: 15000,
+      });
+    }
+    const imageUrl =
+      frozenTask?.prompt_file_url ||
+      (/^https?:\/\//i.test(String(mediaId || '')) ? String(mediaId) : '');
+    if (!imageUrl) return undefined;
+    const picture = await this.readHostedMedia(imageUrl);
+    const rawMime = String(picture.headers['content-type'] || '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+    const mime_type = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+    return {
+      data: Buffer.from(picture.data).toString('base64'),
+      mime_type,
+    };
   }
 
   private async readAudio(

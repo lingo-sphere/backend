@@ -8,6 +8,9 @@ import {
 
 import { isStaffRole } from '@libs/common/src';
 
+export const FREE_MAX_OWNED_DECKS = 2;
+export const FREE_MAX_SAVED_DECKS = 3;
+
 export const isVocabularyAdmin = (role?: string) => isStaffRole(role);
 export function requireLearner(userId?: string): asserts userId is string {
   if (!userId) throw new UnauthorizedException('Hãy đăng nhập để tiếp tục');

@@ -2,6 +2,8 @@ import { readVocabularyMap } from './vocabulary-reader';
 import { ClientSession, Types } from 'mongoose';
 import {
   assertDeckWrite,
+  FREE_MAX_OWNED_DECKS,
+  FREE_MAX_SAVED_DECKS,
   isVocabularyAdmin,
   requireLearner,
   validateVocabularySettings,
@@ -15,9 +17,11 @@ import {
   ForbiddenException,
   BadRequestException,
   ConflictException,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ValidateObjectId } from '@libs/common/src';
+import { isStaffRole, RedisService, ValidateObjectId } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
 import {
   FlashcardDeck,
   FlashcardDeckModel,
@@ -58,7 +62,228 @@ export class FlashcardService {
     private readonly flashcardModel: FlashcardModel,
     @InjectModel(FlashcardDeckEnrollment.name)
     private readonly enrollmentModel: FlashcardDeckEnrollmentModel,
+    @Optional() private readonly redisService?: RedisService,
+    @Optional()
+    private readonly discoveryClientService?: DiscoveryClientService,
   ) {}
+
+  private parseVipCache(cached: unknown): boolean {
+    if (!cached) return false;
+    if (cached === true || cached === 'true' || cached === '1') return true;
+    if (typeof cached === 'object' && cached !== null) {
+      const obj = cached as Record<string, unknown>;
+      return Boolean(obj.is_premium || obj.tier === 'PREMIUM');
+    }
+    if (typeof cached === 'string') {
+      try {
+        const parsed = JSON.parse(cached);
+        return Boolean(parsed?.is_premium || parsed?.tier === 'PREMIUM');
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }
+
+  async isVipUser(userId?: string, role?: string): Promise<boolean> {
+    if (isVocabularyAdmin(role)) return true;
+    if (!userId) return false;
+
+    if (this.redisService) {
+      const cached = await this.redisService
+        .get(`user:premium:${userId}`)
+        .catch(() => null);
+      if (this.parseVipCache(cached)) {
+        return true;
+      }
+    }
+
+    if (this.discoveryClientService) {
+      try {
+        const profile = await this.discoveryClientService
+          .callService<{ is_premium?: boolean; role?: string }>(
+            'user-service',
+            `/users/profile/${userId}`,
+            { headers: { 'x-user-id': userId } },
+          )
+          .catch(() => null);
+
+        if (profile?.is_premium || isStaffRole(profile?.role)) {
+          await this.redisService
+            ?.set(
+              `user:premium:${userId}`,
+              { is_premium: true, tier: 'PREMIUM' },
+              86400,
+            )
+            .catch(() => null);
+          return true;
+        }
+      } catch {
+        // Bỏ qua lỗi mạng nội bộ và mặc định xem như Free nếu không xác minh được VIP
+      }
+    }
+
+    return false;
+  }
+
+  async getFreeDeckLimits(): Promise<{
+    free_owned_decks_limit: number;
+    free_saved_decks_limit: number;
+  }> {
+    const parseLimits = (raw: unknown) => {
+      if (!raw) return null;
+      let obj: Record<string, unknown> | null = null;
+      if (typeof raw === 'string') {
+        try {
+          obj = JSON.parse(raw) as Record<string, unknown>;
+        } catch {
+          return null;
+        }
+      } else if (typeof raw === 'object') {
+        obj = raw as Record<string, unknown>;
+      }
+      if (!obj) return null;
+      const owned = Number(obj.free_owned_decks_limit);
+      const saved = Number(obj.free_saved_decks_limit);
+      if (Number.isFinite(owned) && owned >= 1 && Number.isFinite(saved) && saved >= 1) {
+        return {
+          free_owned_decks_limit: Math.round(owned),
+          free_saved_decks_limit: Math.round(saved),
+        };
+      }
+      return null;
+    };
+
+    if (this.redisService) {
+      const cached = await this.redisService
+        .get('config:free_vocab_limits')
+        .catch(() => null);
+      const parsed = parseLimits(cached);
+      if (parsed) return parsed;
+    }
+
+    if (this.discoveryClientService) {
+      try {
+        const remote = await this.discoveryClientService
+          .callService<{
+            free_owned_decks_limit?: number;
+            free_saved_decks_limit?: number;
+          }>('ai-service', '/ai/admin/config/free-limits')
+          .catch(() => null);
+        const parsed = parseLimits(remote);
+        if (parsed) {
+          await this.redisService
+            ?.set('config:free_vocab_limits', parsed, 3600)
+            .catch(() => null);
+          return parsed;
+        }
+      } catch {
+        // Fallback về hằng số mặc định nếu ai-service chưa phản hồi
+      }
+    }
+
+    return {
+      free_owned_decks_limit: FREE_MAX_OWNED_DECKS,
+      free_saved_decks_limit: FREE_MAX_SAVED_DECKS,
+    };
+  }
+
+  async getDeckQuotaSummary(
+    userId: string,
+    role?: string,
+    tx?: ClientSession,
+  ) {
+    const [isPremium, freeLimits] = await Promise.all([
+      this.isVipUser(userId, role),
+      this.getFreeDeckLimits(),
+    ]);
+
+    const ownedCount = await this.deckModel
+      .countDocuments({
+        creator_type: 'USER',
+        creator_id: userId,
+        isDeleted: { $ne: true },
+      })
+      .session(tx ?? null);
+
+    const activeEnrollments = await this.enrollmentModel
+      .find({ user_id: userId, status: 'ACTIVE' })
+      .populate('deck_id')
+      .session(tx ?? null)
+      .lean();
+
+    const savedCount = activeEnrollments.filter((e: any) => {
+      const deckDoc = e.deck_id;
+      if (!deckDoc || deckDoc.isDeleted === true) return false;
+      const isOwned =
+        deckDoc.creator_type === 'USER' && String(deckDoc.creator_id) === userId;
+      return !isOwned;
+    }).length;
+
+    return {
+      is_premium: isPremium,
+      owned_count: ownedCount,
+      owned_limit: isPremium ? null : freeLimits.free_owned_decks_limit,
+      saved_count: savedCount,
+      saved_limit: isPremium ? null : freeLimits.free_saved_decks_limit,
+    };
+  }
+
+  async assertCanCreatePersonalDeck(
+    userId: string,
+    role?: string,
+    tx?: ClientSession,
+  ) {
+    const quota = await this.getDeckQuotaSummary(userId, role, tx);
+    const ownedLimit = quota.owned_limit ?? FREE_MAX_OWNED_DECKS;
+    if (!quota.is_premium && quota.owned_count >= ownedLimit) {
+      throw new ForbiddenException({
+        code: 'FREE_DECK_CREATE_LIMIT',
+        message: `Gói Miễn phí chỉ tạo tối đa ${ownedLimit} bộ thẻ cá nhân. Vui lòng nâng cấp VIP để tạo không giới hạn!`,
+        owned_count: quota.owned_count,
+        owned_limit: ownedLimit,
+      });
+    }
+  }
+
+  async assertCanSaveOrEnrollDeck(
+    userId: string,
+    deckId: string,
+    role?: string,
+    tx?: ClientSession,
+  ) {
+    const deck = await this.deckModel
+      .findById(deckId)
+      .session(tx ?? null)
+      .lean();
+    if (!deck) throw new NotFoundException('Không tìm thấy bộ thẻ');
+
+    if (deck.creator_type === 'USER' && String(deck.creator_id) === userId) {
+      return;
+    }
+
+    const alreadyEnrolled = await this.enrollmentModel
+      .exists({
+        user_id: userId,
+        deck_id: deck._id,
+        status: 'ACTIVE',
+      })
+      .session(tx ?? null);
+    if (alreadyEnrolled) {
+      return;
+    }
+
+    const quota = await this.getDeckQuotaSummary(userId, role, tx);
+    const savedLimit = quota.saved_limit ?? FREE_MAX_SAVED_DECKS;
+    if (!quota.is_premium && quota.saved_count >= savedLimit) {
+      throw new ForbiddenException({
+        code: 'FREE_DECK_SAVE_LIMIT',
+        message: `Gói Miễn phí chỉ lưu/học tối đa ${savedLimit} bộ thẻ có sẵn (Hệ thống & Cộng đồng). Hãy gỡ bớt bộ đã học xong hoặc nâng cấp VIP để mở khóa không giới hạn!`,
+        saved_count: quota.saved_count,
+        saved_limit: savedLimit,
+      });
+    }
+  }
 
   private async atomic<T>(work: (tx: ClientSession) => Promise<T>): Promise<T> {
     const tx = await this.deckModel.db.startSession();
@@ -128,6 +353,9 @@ export class FlashcardService {
     await this.deckMetadata(dto, role);
     const system = !creatorId || isVocabularyAdmin(role);
     return this.atomic(async (tx) => {
+      if (!system && creatorId) {
+        await this.assertCanCreatePersonalDeck(creatorId, role, tx);
+      }
       const [deck] = await this.deckModel.create(
         [
           {
@@ -209,6 +437,11 @@ export class FlashcardService {
       throw new BadRequestException('Quyền bộ thẻ không hợp lệ');
     if (dto.visibility) {
       const vis = String(dto.visibility).toUpperCase();
+      if (vis === 'PUBLIC' && deck.forked_from_deck_id && !isVocabularyAdmin(role)) {
+        throw new ForbiddenException(
+          'Bộ thẻ được tùy biến từ bộ thẻ cộng đồng chỉ dùng riêng tư, không thể công khai lại',
+        );
+      }
       if (vis === 'PUBLIC' || vis === 'PRIVATE') {
         deck.visibility = vis;
       }
@@ -364,8 +597,8 @@ export class FlashcardService {
       const count = await this.flashcardModel
         .countDocuments({ deck_id: deckId, status: 'ACTIVE' })
         .session(tx);
-      if (deck.creator_type === 'USER' && count >= 30)
-        throw new BadRequestException('Bộ thẻ cá nhân tối đa 30 thẻ');
+      if (deck.creator_type === 'USER' && count >= 100)
+        throw new BadRequestException('Bộ thẻ cá nhân tối đa 100 thẻ');
       const [card] = await this.flashcardModel.create(
         [
           {
@@ -424,6 +657,7 @@ export class FlashcardService {
     requireLearner(userId);
     await this.assertAccess(deckId, userId, role);
     return this.atomic(async (tx) => {
+      await this.assertCanSaveOrEnrollDeck(userId, deckId, role, tx);
       const deck = await this.deckModel.findById(deckId).session(tx);
       if (!deck) throw new NotFoundException('Không tìm thấy bộ thẻ');
       const enrollment = await this.enrollmentModel.findOneAndUpdate(
@@ -715,6 +949,7 @@ export class FlashcardService {
     requireLearner(userId);
     await this.assertAccess(deckId, userId, role);
     return this.atomic(async (tx) => {
+      await this.assertCanCreatePersonalDeck(userId, role, tx);
       const source = await this.deckModel.findById(deckId).session(tx);
       if (!source) throw new NotFoundException('Không tìm thấy bộ thẻ');
       const cards = await this.flashcardModel
@@ -728,6 +963,7 @@ export class FlashcardService {
             description: source.description,
             creator_id: userId,
             creator_type: 'USER',
+            forked_from_deck_id: deckId,
             topic_id: source.topic_id,
             cefr_level: source.cefr_level,
             tags: source.tags,
