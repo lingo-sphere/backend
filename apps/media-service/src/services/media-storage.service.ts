@@ -1,9 +1,9 @@
-import { storeRecording, readRecording, holdRecording, deleteRecording } from './submitted-recording.storage';
 // Service quản lý lưu trữ Cloudflare R2, upload file trực tiếp, presigned URL, stream và dọn dẹp file tạm.
+import { storeRecording, readRecording, holdRecording, deleteRecording } from './submitted-recording.storage';
 
 import { MediaLibraryDto } from '@apps/media-service/src/dto/media-library.dto';
 import { validatedInput } from '@libs/common/src/utils/ipa-admin.util';
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
@@ -373,10 +373,17 @@ export class MediaStorageService {
   }
 
   @ValidateObjectId()
-  async deleteFile(id: string, userId?: string) {
+  async deleteFile(id: string, userId?: string, userRole?: string) {
     const media = await this.mediaFileModel.findById(id);
     if (!media) {
       throw new NotFoundException(`Không tìm thấy file media cho ID: ${id}`);
+    }
+
+    const normalizedRole = String(userRole || '').trim().toUpperCase();
+    if (normalizedRole !== 'ADMIN') {
+      if (!userId || !media.user_id || media.user_id !== userId) {
+        throw new ForbiddenException('Bạn không có quyền xóa tệp media này');
+      }
     }
 
     try {

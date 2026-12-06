@@ -411,28 +411,31 @@ export class ListeningPart1Service {
     let totalTimeSeconds = dto.custom_time_seconds || timeConfig.seconds;
     let timePerQuestion = Math.ceil(totalTimeSeconds / limit);
 
-    // Build filter
-    const filter: Record<string, any> = {
+    const filter: Record<string, unknown> = {
       status: 'PUBLISHED',
       $or: [{ toeic_part: 1 }, { toeic_part: { $exists: false } }],
       isDeleted: { $ne: true },
       exercise_type: 'PICTURE_DESCRIPTION',
     };
 
-    if (difficulty) filter.difficulty_level = difficulty;
-    if (cefr_level) filter.cefr_level = cefr_level;
-    if (dto.picture_type) filter.picture_type = dto.picture_type;
+    const difficulties = parseCsvFilter(difficulty);
+    if (difficulties.length) filter.difficulty_level = toMongoStringFilter(difficulties);
+    const cefrLevels = parseCsvFilter(cefr_level);
+    if (cefrLevels.length) filter.cefr_level = toMongoStringFilter(cefrLevels);
+    const pictureTypes = parseCsvFilter(dto.picture_type);
+    if (pictureTypes.length) filter.picture_type = toMongoStringFilter(pictureTypes);
     if (dto.exercise_ids?.length)
       filter._id = {
         $in: dto.exercise_ids.map((id) => new Types.ObjectId(id)),
       };
 
-    // Get context descendants
-    if (context_id) {
-      const descendantIds = await this.contextService.getContextDescendantIds(
-        context_id,
+    const requestedContexts = parseCsvFilter(context_id);
+    if (requestedContexts.length) {
+      const descendantGroups = await Promise.all(
+        requestedContexts.map((id) => this.contextService.getContextDescendantIds(id)),
       );
-      const contextIds = descendantIds.flatMap((id) =>
+      const uniqueIds = Array.from(new Set(descendantGroups.flat()));
+      const contextIds = uniqueIds.flatMap((id) =>
         Types.ObjectId.isValid(id) ? [id, new Types.ObjectId(id)] : [id],
       );
       filter.context_id = { $in: contextIds };
@@ -481,14 +484,16 @@ export class ListeningPart1Service {
     totalTimeSeconds = policy.total_seconds;
     timePerQuestion = Math.ceil(totalTimeSeconds / exercises.length);
 
-    // Create session
+    const sessionContextId = requestedContexts.length === 1 ? requestedContexts[0] : undefined;
+    const sessionCefrLevel = cefrLevels.length === 1 ? cefrLevels[0] : undefined;
+
     const session = await this.sessionModel.create({
       user_id: userId,
       domain: 'LISTENING',
-      practice_mode: context_id ? 'CONTEXT' : 'RANDOM',
+      practice_mode: requestedContexts.length > 0 ? 'CONTEXT' : 'RANDOM',
       exercise_type: 'PICTURE_DESCRIPTION',
-      context_id,
-      cefr_level,
+      context_id: sessionContextId,
+      cefr_level: sessionCefrLevel,
       exercise_ids: exercises.map((e) => e._id.toString()),
       question_ids: [],
       total_questions: exercises.length,

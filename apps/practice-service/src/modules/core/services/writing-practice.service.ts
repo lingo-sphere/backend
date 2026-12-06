@@ -1,4 +1,6 @@
+// Service quản lý bài tập và bài nộp luyện viết.
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
+import { parseCsvFilter, toMongoStringFilter } from '@libs/common/src/utils/multi-filter.util';
 import { randomUUID } from 'crypto';
 import { ConfigService } from '@nestjs/config';
 import { aiGradingProviderCapacity } from '@libs/config/src/ai-admission.config';
@@ -6,10 +8,6 @@ import { WRITING_TASK_REVIEW_MESSAGE } from '@libs/common/src/utils/writing-scor
 import { WritingGradingRequest, WritingGradingRequestModel } from '../schemas/writing-grading-request.schema';
 import { WritingSrsService } from './writing-srs.service';
 import { WritingTask, validatedWritingResult, validateWritingTask, WRITING_PROMPT_VERSION } from '@libs/common/src/utils/writing-grading.util';
-/**
- * @file writing-practice.service.ts
- * @description Service quản lý bài tập luyện viết
- */
 
 import { WritingAdminService } from './writing-admin.service';
 import { SaveWritingAdminDto } from '../dto/writing-admin.dto';
@@ -301,19 +299,17 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     if (filters?.exerciseId) {
       query.exercise_id = filters.exerciseId;
     }
-    if (filters?.gradingStandard && filters.gradingStandard !== 'all') {
-      if (filters.gradingStandard === 'PRACTICAL') {
-        query.$or = [
-          { grading_standard: 'PRACTICAL' },
-          { grading_standard: { $exists: false } },
-          { grading_standard: null },
-        ];
+    const standards = parseCsvFilter(filters?.gradingStandard);
+    if (standards.length > 0) {
+      if (standards.includes('PRACTICAL')) {
+        query.grading_standard = { $in: [...standards, null] };
       } else {
-        query.grading_standard = filters.gradingStandard;
+        const standardFilter = toMongoStringFilter(standards);
+        if (standardFilter) query.grading_standard = standardFilter;
       }
     }
-    if (filters?.writingLevel && filters.writingLevel !== 'all') {
-      const targetLevel = filters.writingLevel;
+    const writingLevels = parseCsvFilter(filters?.writingLevel);
+    if (writingLevels.length > 0) {
       const toWritingLevel = (difficulty?: string, cefr?: string) => {
         if (difficulty === 'EASY' || cefr === 'A2') return 'BASIC';
         if (difficulty === 'HARD' || cefr === 'B2' || cefr === 'C1' || cefr === 'C2') return 'ADVANCED';
@@ -325,8 +321,8 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
         .lean()
         .exec();
       const matchingIds = allExercises
-        .filter((ex: any) => toWritingLevel(ex.difficulty_level, ex.cefr_level) === targetLevel)
-        .map((ex: any) => String(ex._id));
+        .filter((ex) => writingLevels.includes(toWritingLevel(ex.difficulty_level, ex.cefr_level)))
+        .map((ex) => String(ex._id));
       query.exercise_id = { $in: matchingIds };
     }
 

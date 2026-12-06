@@ -23,6 +23,7 @@ export const ADMIN_ONLY_API_KEYS = new Set<string>([
   'GET:/ai/admin/azure-speech/usage-logs',
   'GET:/ai/admin/performance-logs',
   'POST:/ai/admin/performance-logs/:executionId/review',
+  'POST:/ai/generate',
   'GET:/ai/models',
   'POST:/ai/models',
   'GET:/ai/prompts',
@@ -57,6 +58,7 @@ export const ADMIN_ONLY_API_KEYS = new Set<string>([
   'POST:/users/subscriptions/orders/:orderCode/simulate',
   'POST:/users/subscriptions/subscribe',
   'POST:/users/admin/:userId/reset-data',
+  'PATCH:/users/admin/:userId/subscription',
 ]);
 
 export const ESSENTIAL_ADMIN_API_KEYS = new Set<string>([

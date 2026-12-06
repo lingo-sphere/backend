@@ -1,7 +1,7 @@
 // Service xử lý nghiệp vụ phúc khảo và chấm điểm bài nộp luyện tập.
 
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
-import { parseCsvFilter } from '@libs/common/src/utils/multi-filter.util';
+import { parseCsvFilter, toMongoStringFilter } from '@libs/common/src/utils/multi-filter.util';
 import { gradingComparison } from '@libs/common/src/utils/grading-comparison.util';
 import { holdSubmittedRecordings, RECORDING_RETENTION_MS } from '@libs/common/src/utils/submitted-recording.util';
 import { IndependentGradingService } from '@libs/common/src/independent-grading/independent-grading.service';
@@ -34,6 +34,34 @@ import {
 } from '../dto/practice-review.dto';
 import { SpeakingPracticeService } from './speaking-practice.service';
 import { WritingPracticeService } from './writing-practice.service';
+
+interface CombinedRowData {
+  _id: unknown;
+  review_priority?: number;
+  practice_review?: { requested_at?: string | Date | null } | null;
+  created_at?: string | Date | null;
+  createdAt?: string | Date | null;
+}
+
+interface FailedRequestRow extends CombinedRowData {
+  user_id?: string;
+  exercise_id?: string;
+  status?: string;
+  error?: unknown;
+  exercise_snapshot?: { grading_standard?: string };
+  context?: {
+    task?: { grading_standard?: string };
+    exercise?: { grading_standard?: string };
+  };
+}
+
+interface SubmissionRowMeta {
+  user_full_name: string | null;
+  user_email: string | null;
+  user_avatar: string | null;
+  title: string;
+  exercise_type?: string;
+}
 
 @Injectable()
 export class PracticeSubmissionReviewService {
@@ -237,7 +265,13 @@ export class PracticeSubmissionReviewService {
         user_avatar: u?.avatar_url || row.user_avatar || null,
         title: row.task_snapshot?.title || row.writing_source?.title || row.exercise_snapshot?.title ||
           row.context?.exercise?.title || exercise?.title || exercise?.title_vi || 'Bài luyện tập',
-        exercise_type: row.exercise_type || row.task_snapshot?.exercise_type || row.exercise_snapshot?.exercise_type || exercise?.exercise_type,
+        exercise_type:
+          row.exercise_type ||
+          row.task_snapshot?.exercise_type ||
+          row.exercise_snapshot?.exercise_type ||
+          row.context?.task?.exercise_type ||
+          row.context?.exercise?.exercise_type ||
+          exercise?.exercise_type,
       };
     });
   }
@@ -420,7 +454,9 @@ export class PracticeSubmissionReviewService {
       isDeleted: { $ne: true },
       status: 'COMPLETED',
     };
-    if (query.exercise_type) filter.exercise_type = query.exercise_type;
+    const exerciseTypes = parseCsvFilter(query.exercise_type);
+    const exerciseTypeFilter = toMongoStringFilter(exerciseTypes);
+    if (exerciseTypeFilter) filter.exercise_type = exerciseTypeFilter;
     const standards = parseCsvFilter(query.standard);
     if (standards.length === 1 && standards[0] === 'TOEIC') {
       filter.grading_standard = 'TOEIC';
@@ -464,11 +500,18 @@ export class PracticeSubmissionReviewService {
     }
     const totals = { ...filter };
     const statuses = parseCsvFilter(query.status);
-    const page = query.page || 1,
-      limit = query.limit || 20;
-    if (statuses.length === 1 && statuses[0] === 'FAILED')
-      return this.failedList(skill, actor, page, limit, query);
+    const page = query.page || 1;
+    const limit = query.limit || 20;
+    const wantsFailed = statuses.includes('FAILED');
+    if (wantsFailed && actor.role !== 'ADMIN') {
+      throw new ForbiddenException(
+        'Bài chấm lỗi do quản trị viên hỗ trợ xử lý',
+      );
+    }
     const resultStatuses = statuses.filter((s) => s !== 'FAILED');
+    if (wantsFailed && resultStatuses.length === 0) {
+      return this.failedList(skill, actor, page, limit, query, model, totals);
+    }
     if (resultStatuses.length > 0) {
       const statusClauses: Record<string, unknown>[] = [];
       if (resultStatuses.includes('REQUESTED')) {
@@ -478,7 +521,7 @@ export class PracticeSubmissionReviewService {
         statusClauses.push({ 'practice_review.status': 'RESOLVED' });
       }
       if (resultStatuses.includes('NONE')) {
-        statusClauses.push({ 'practice_review.status': { $exists: false } });
+        statusClauses.push({ 'practice_review.status': null });
       }
       if (statusClauses.length === 1) {
         Object.assign(filter, statusClauses[0]);
@@ -486,18 +529,66 @@ export class PracticeSubmissionReviewService {
         filter.$and = [...(filter.$and || []), { $or: statusClauses }];
       }
     }
+    const resultSelect =
+      '_id grading_origin user_id exercise_id exercise_type overall_score original_ai_score original_ai_raw_score raw_score max_score grading_standard grading_version review_revision practice_review review_priority created_at submitted_at completed_at status task_snapshot.title task_snapshot.exercise_type writing_source.title ai_evaluation.overall_score ai_evaluation.raw_score attempt_number version_number word_count recording_duration_seconds writing_time_seconds review_history score_source grading_status official_score_approval teacher_consensus_summary';
+    const resultSort = {
+      review_priority: -1 as const,
+      'practice_review.requested_at': 1 as const,
+      created_at: -1 as const,
+      _id: -1 as const,
+    };
+    if (wantsFailed) {
+      const requests = this.requestModel(skill);
+      const requestFilter = await this.buildFailedFilter(skill, query);
+      const needed = page * limit;
+      const [resultRows, resultTotal, failedRows, failedTotal, pending, reviewed] = await Promise.all([
+        model.find(filter).select(resultSelect).sort(resultSort).limit(needed).lean(),
+        model.countDocuments(filter),
+        requests.find(requestFilter).select('-input').sort({ createdAt: -1, _id: -1 }).limit(needed).lean(),
+        requests.countDocuments(requestFilter),
+        model.countDocuments({
+          ...totals,
+          'practice_review.status': { $in: ['REQUESTED', 'CLAIMED'] },
+        }),
+        model.countDocuments({ ...totals, 'practice_review.status': 'RESOLVED' }),
+      ]);
+      const combined = [
+        ...resultRows.map((row) => ({ kind: 'RESULT' as const, row })),
+        ...failedRows.map((row) => ({ kind: 'GRADING_REQUEST' as const, row })),
+      ].sort((a, b) => this.compareCombinedRows(a, b));
+      const paged = combined.slice((page - 1) * limit, page * limit);
+      const metadata = await this.metadata(paged.map((entry) => entry.row), skill);
+      const items = paged.map((entry, index) =>
+        entry.kind === 'RESULT'
+          ? {
+              ...this.summary(entry.row, skill, actor),
+              ...metadata[index],
+              user_id: entry.row.user_id,
+              exercise_id: entry.row.exercise_id,
+              record_type: 'RESULT',
+            }
+          : this.formatFailedRow(entry.row, skill, metadata[index]),
+      );
+      return {
+        items: this.independent
+          ? await this.independent.protectLegacyRows(
+              items,
+              actor.user_id,
+              (row) => row.teacher_consensus_summary?.source_key || `PRACTICE:${skill}:${row.id}`,
+            )
+          : items,
+        total: resultTotal + failedTotal,
+        pending,
+        reviewed,
+        page,
+        limit,
+      };
+    }
     const [rows, total, pending, reviewed] = await Promise.all([
       model
         .find(filter)
-        .select(
-          '_id grading_origin user_id exercise_id exercise_type overall_score original_ai_score original_ai_raw_score raw_score max_score grading_standard grading_version review_revision practice_review review_priority created_at submitted_at completed_at status task_snapshot.title task_snapshot.exercise_type writing_source.title ai_evaluation.overall_score ai_evaluation.raw_score attempt_number version_number word_count recording_duration_seconds writing_time_seconds review_history score_source grading_status official_score_approval teacher_consensus_summary',
-        )
-        .sort({
-          review_priority: -1,
-          'practice_review.requested_at': 1,
-          created_at: -1,
-          _id: -1,
-        })
+        .select(resultSelect)
+        .sort(resultSort)
         .skip((page - 1) * limit)
         .limit(limit)
         .lean(),
@@ -520,28 +611,75 @@ export class PracticeSubmissionReviewService {
       limit,
     };
   }
-  private async failedList(
-    skill: string,
-    actor: IUser,
-    page: number,
-    limit: number,
-    query: PracticeReviewQueryDto,
-  ) {
-    if (actor.role !== 'ADMIN')
-      throw new ForbiddenException(
-        'Bài chấm lỗi do quản trị viên hỗ trợ xử lý',
-      );
-    const requests =
-      skill === 'SPEAKING' ? this.speakingRequests : this.writingRequests;
-    const filter: any = { status: { $in: ['FAILED', 'PENDING', 'PROCESSING'] } };
+  private compareCombinedRows(
+    a: { kind: 'RESULT' | 'GRADING_REQUEST'; row: CombinedRowData },
+    b: { kind: 'RESULT' | 'GRADING_REQUEST'; row: CombinedRowData },
+  ): number {
+    const priorityA = a.kind === 'RESULT' ? Number(a.row.review_priority || 0) : 0;
+    const priorityB = b.kind === 'RESULT' ? Number(b.row.review_priority || 0) : 0;
+    if (priorityA !== priorityB) return priorityB - priorityA;
+    if (priorityA > 0) {
+      const reqA = a.row.practice_review?.requested_at ? new Date(a.row.practice_review.requested_at).getTime() : Number.POSITIVE_INFINITY;
+      const reqB = b.row.practice_review?.requested_at ? new Date(b.row.practice_review.requested_at).getTime() : Number.POSITIVE_INFINITY;
+      if (reqA !== reqB) return reqA - reqB;
+    }
+    const rawTimeA = a.kind === 'RESULT' ? a.row.created_at || a.row.createdAt : a.row.createdAt;
+    const rawTimeB = b.kind === 'RESULT' ? b.row.created_at || b.row.createdAt : b.row.createdAt;
+    const timeA = rawTimeA ? new Date(rawTimeA).getTime() : 0;
+    const timeB = rawTimeB ? new Date(rawTimeB).getTime() : 0;
+    if (timeA !== timeB) return timeB - timeA;
+    return String(b.row._id).localeCompare(String(a.row._id));
+  }
+  private async buildFailedFilter(skill: string, query: PracticeReviewQueryDto) {
+    const requests = this.requestModel(skill);
+    const andClauses: Record<string, unknown>[] = [
+      { status: { $in: ['FAILED', 'PENDING', 'PROCESSING'] } },
+    ];
+    const exerciseTypes = parseCsvFilter(query.exercise_type);
+    const exerciseTypeFilter = toMongoStringFilter(exerciseTypes);
+    if (exerciseTypeFilter) {
+      if (skill === 'SPEAKING') {
+        andClauses.push({ 'exercise_snapshot.exercise_type': exerciseTypeFilter });
+      } else {
+        andClauses.push({
+          $or: [
+            { 'context.task.exercise_type': exerciseTypeFilter },
+            { 'context.exercise.exercise_type': exerciseTypeFilter },
+          ],
+        });
+      }
+    }
+    const standards = parseCsvFilter(query.standard);
+    if (standards.length === 1 && standards[0] === 'TOEIC') {
+      if (skill === 'SPEAKING') {
+        andClauses.push({ 'exercise_snapshot.grading_standard': 'TOEIC' });
+      } else {
+        andClauses.push({
+          $or: [
+            { 'context.task.grading_standard': 'TOEIC' },
+            { 'context.exercise.grading_standard': 'TOEIC' },
+          ],
+        });
+      }
+    } else if (standards.length === 1 && standards[0] === 'PRACTICAL') {
+      if (skill === 'SPEAKING') {
+        andClauses.push({ 'exercise_snapshot.grading_standard': { $ne: 'TOEIC' } });
+      } else {
+        andClauses.push({
+          'context.task.grading_standard': { $ne: 'TOEIC' },
+          'context.exercise.grading_standard': { $ne: 'TOEIC' },
+        });
+      }
+    }
     if (query.from_date || query.to_date) {
-      filter.createdAt = {};
+      const createdAt: Record<string, Date> = {};
       if (query.from_date) {
-        filter.createdAt.$gte = new Date(query.from_date);
+        createdAt.$gte = new Date(query.from_date);
       }
       if (query.to_date) {
-        filter.createdAt.$lte = new Date(query.to_date);
+        createdAt.$lte = new Date(query.to_date);
       }
+      andClauses.push({ createdAt });
     }
     if (query.search?.trim()) {
       const escaped = query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -551,47 +689,85 @@ export class PracticeSubmissionReviewService {
       ] }).distinct('_id');
       let userIds: string[] = [];
       if (query.search.includes('@')) {
-        const emails = await this.accountEmails(await requests.find(filter).distinct('user_id'));
+        const baseFilter = andClauses.length === 1 ? andClauses[0] : { $and: andClauses };
+        const emails = await this.accountEmails(await requests.find(baseFilter).distinct('user_id'));
         userIds = [...emails].filter(([, email]) => email?.toLowerCase().includes(query.search.trim().toLowerCase())).map(([id]) => id);
       }
-      filter.$or = [{ user_id: { $regex: escaped, $options: 'i' } },
-        { 'exercise_snapshot.title': { $regex: escaped, $options: 'i' } },
-        { 'context.exercise.title': { $regex: escaped, $options: 'i' } },
-        { exercise_id: { $in: exerciseIds.map(String) } }, { user_id: { $in: userIds } }];
+      andClauses.push({
+        $or: [
+          { user_id: { $regex: escaped, $options: 'i' } },
+          { 'exercise_snapshot.title': { $regex: escaped, $options: 'i' } },
+          { 'context.exercise.title': { $regex: escaped, $options: 'i' } },
+          { exercise_id: { $in: exerciseIds.map(String) } },
+          { user_id: { $in: userIds } },
+        ],
+      });
     }
-    const [rows, total] = await Promise.all([
+    return andClauses.length === 1 ? andClauses[0] : { $and: andClauses };
+  }
+  private formatFailedRow(row: FailedRequestRow, skill: string, meta: SubmissionRowMeta) {
+    const gradingStandard =
+      (skill === 'WRITING'
+        ? row.context?.task?.grading_standard || row.context?.exercise?.grading_standard
+        : row.exercise_snapshot?.grading_standard) || 'PRACTICAL';
+    return {
+      id: String(row._id),
+      skill,
+      user_id: row.user_id,
+      ...meta,
+      exercise_id: row.exercise_id,
+      submitted_at: row.createdAt || null,
+      created_at: row.createdAt || null,
+      completed_at: null,
+      overall_score: null,
+      ai_score: null,
+      grading_standard: gradingStandard,
+      revision: 0,
+      review: null,
+      status: row.status,
+      error: row.error,
+      record_type: 'GRADING_REQUEST',
+    };
+  }
+  private async failedList(
+    skill: string,
+    actor: IUser,
+    page: number,
+    limit: number,
+    query: PracticeReviewQueryDto,
+    model: ReturnType<PracticeSubmissionReviewService['model']>,
+    totals: Record<string, unknown>,
+  ) {
+    if (actor.role !== 'ADMIN')
+      throw new ForbiddenException(
+        'Bài chấm lỗi do quản trị viên hỗ trợ xử lý',
+      );
+    const requests = this.requestModel(skill);
+    const filter = await this.buildFailedFilter(skill, query);
+    const [rows, total, pending, reviewed] = await Promise.all([
       requests
         .find(filter)
         .select('-input')
-        .sort({ createdAt: -1 })
+        .sort({ createdAt: -1, _id: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
         .lean(),
       requests.countDocuments(filter),
+      model.countDocuments({
+        ...totals,
+        'practice_review.status': { $in: ['REQUESTED', 'CLAIMED'] },
+      }),
+      model.countDocuments({ ...totals, 'practice_review.status': 'RESOLVED' }),
     ]);
     const metadata = await this.metadata(rows, skill);
-    const items = rows.map((row: any, index: number) => ({
-        id: String(row._id),
-        skill,
-        user_id: row.user_id,
-        ...metadata[index],
-        exercise_id: row.exercise_id,
-        submitted_at: row.createdAt || null,
-        created_at: row.createdAt || null,
-        completed_at: null,
-        overall_score: null,
-        ai_score: null,
-        revision: 0,
-        review: null,
-        status: row.status,
-        error: row.error,
-        record_type: 'GRADING_REQUEST',
-      }));
+    const items = rows.map((row, index) =>
+      this.formatFailedRow(row, skill, metadata[index]),
+    );
     return {
       items: this.independent ? await this.independent.protectLegacyRows(items, actor.user_id, row => `PRACTICE:${skill}:${row.id}`) : items,
       total,
-      pending: 0,
-      reviewed: 0,
+      pending,
+      reviewed,
       page,
       limit,
     };

@@ -108,8 +108,12 @@ export class MediaServiceController {
   }
 
   @Delete('files/:id')
-  async deleteFile(@Param('id') id: string, @Query('userId') userId?: string) {
-    return this.mediaServiceService.deleteFile(id, userId);
+  async deleteFile(
+    @Param('id') id: string,
+    @Query('userId') userId?: string,
+    @Query('userRole') userRole?: string,
+  ) {
+    return this.mediaServiceService.deleteFile(id, userId, userRole);
   }
 
   @Post('pronunciations')

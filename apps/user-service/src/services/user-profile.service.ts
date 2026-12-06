@@ -500,9 +500,16 @@ export class UserProfileService {
       ];
     }
 
+    const escapeRegex = (val: string) => val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
     const isStaffOnly = query.staffOnly === true || String(query.staffOnly || '').toLowerCase() === 'true';
-    if (query.role && query.role !== 'ALL') {
-      filter.role = new RegExp(`^${query.role.trim()}$`, 'i');
+    const roleValues = parseCsvFilter(query.role);
+    if (roleValues.length === 1) {
+      filter.role = new RegExp(`^${escapeRegex(roleValues[0])}$`, 'i');
+    } else if (roleValues.length > 1) {
+      filter.role = {
+        $in: roleValues.map((r) => new RegExp(`^${escapeRegex(r)}$`, 'i')),
+      };
     } else if (isStaffOnly) {
       filter.role = {
         $exists: true,
@@ -513,10 +520,10 @@ export class UserProfileService {
 
     const statusValues = parseCsvFilter(query.status);
     if (statusValues.length === 1) {
-      filter.status = new RegExp(`^${statusValues[0]}$`, 'i');
+      filter.status = new RegExp(`^${escapeRegex(statusValues[0])}$`, 'i');
     } else if (statusValues.length > 1) {
       filter.status = {
-        $in: statusValues.map((s) => new RegExp(`^${s}$`, 'i')),
+        $in: statusValues.map((s) => new RegExp(`^${escapeRegex(s)}$`, 'i')),
       };
     }
 
@@ -527,7 +534,7 @@ export class UserProfileService {
         if (planItem === 'vip' || planItem === 'premium') {
           planOrClauses.push({ is_premium: true });
         } else if (planItem === 'free') {
-          planOrClauses.push({ is_premium: false });
+          planOrClauses.push({ is_premium: { $ne: true } });
         } else {
           planOrClauses.push({ current_plan_slug: planItem });
         }
