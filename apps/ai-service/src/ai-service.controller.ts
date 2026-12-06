@@ -7,7 +7,6 @@ import { AzureSpeechUsageService } from './services/azure-speech-usage.service';
 import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
 import { AiServiceService } from '@apps/ai-service/src/ai-service.service';
 import { AiEvaluationService } from '@apps/ai-service/src/services/ai-evaluation.service';
-import { AiRecommendationService } from '@apps/ai-service/src/services/ai-recommendation.service';
 import { AiTranslationService } from '@apps/ai-service/src/services/ai-translation.service';
 import { AiChatService } from '@apps/ai-service/src/services/ai-chat.service';
 import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learning-profile.service';
@@ -17,7 +16,6 @@ import { GenerateAiDto } from '@apps/ai-service/src/dto/generate-ai.dto';
 import { WRITING_GRADING_VERSION, WRITING_PROMPT_VERSION } from '@libs/common/src/utils/writing-grading.util';
 import { SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION } from '@libs/common/src/utils/speaking-calibration.util';
 import { EvaluateSubmissionDto, ExplainTestErrorsDto, TeacherGenerateQuizDto, GenerateTopicQuestionsDto, DiagnoseWeaknessesDto } from '@apps/ai-service/src/dto/ai-evaluation.dto';
-import { GenerateRecommendationDto, ActionRecommendationDto } from '@apps/ai-service/src/dto/ai-recommendation.dto';
 import { TranslateTextDto } from '@apps/ai-service/src/dto/ai-translation.dto';
 import { CreateChatSessionDto, SendChatMessageDto } from '@apps/ai-service/src/dto/ai-chat.dto';
 import { CreateAiFeedbackDto } from '@apps/ai-service/src/dto/ai-feedback.dto';
@@ -51,7 +49,6 @@ export class AiServiceController {
     private readonly performanceService: AiPerformanceService,
     private readonly aiServiceService: AiServiceService,
     private readonly evaluationService: AiEvaluationService,
-    private readonly recommendationService: AiRecommendationService,
     private readonly translationService: AiTranslationService,
     private readonly chatService: AiChatService,
     private readonly learningProfileService: AiLearningProfileService,
@@ -166,25 +163,6 @@ export class AiServiceController {
     return this.evaluationService.getMyEvaluations(userId, Number(limit), Number(page));
   }
 
-  @Post('recommendations/generate/:userId')
-  async generateRecommendations(@Param('userId') userId: string, @Body() dto: GenerateRecommendationDto) {
-    return this.recommendationService.generateRecommendations(userId, dto);
-  }
-
-  @Get('recommendations/my/:userId')
-  async getMyRecommendations(@Param('userId') userId: string) {
-    return this.recommendationService.getMyRecommendations(userId);
-  }
-
-  @Put('recommendations/:id/action/:userId')
-  async actionRecommendation(
-    @Param('id') id: string,
-    @Param('userId') userId: string,
-    @Body() dto: ActionRecommendationDto,
-  ) {
-    return this.recommendationService.actionRecommendation(id, userId, dto);
-  }
-
   @Post('translations/translate/:userId')
   async translateText(@Param('userId') userId: string, @Body() dto: TranslateTextDto) {
     return this.translationService.translateText(dto, userId);
@@ -278,7 +256,7 @@ export class AiServiceController {
   @Put('admin/users/:userId/quota')
   async updateAdminUserQuota(
     @Param('userId') userId: string,
-    @Body() body: { chat_messages_limit?: number; context_token_limit?: number; translation_quota_monthly?: number; is_suspended?: boolean },
+    @Body() body: { chat_messages_limit?: number; context_token_limit?: number; translation_quota_monthly?: number; evaluation_quota_monthly?: number; is_suspended?: boolean },
   ) {
     return this.quotaService.updateUserQuotaForAdmin(userId, body);
   }

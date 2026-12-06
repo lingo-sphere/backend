@@ -15,6 +15,7 @@ import { applyWritingScorePolicy, usesWritingTaskPolicy, validateWritingTaskAsse
 import { writingLengthFacts, writingLengthClaimConflict } from './writing-length.util';
 import { WRITING_CALIBRATION } from './writing-calibration.util';
 import { assertWritingInput } from './writing-input.util';
+import { assessmentRubricSnapshot, rubricWeightedScore } from './assessment-rubric.util';
 
 export const WRITING_GRADING_VERSION = 'writing-v4';
 export const WRITING_PROMPT_VERSION = 'writing-learning-v11-strict-evidence';
@@ -531,15 +532,10 @@ export function validatedWritingResult(output: unknown, task: WritingTask) {
       feedback.task_achievement.comment = `${base}\n${note}`;
     }
   }
-  const sum = Object.values(profile.weights).reduce((a, b) => a + b, 0);
+  const rubricSnapshot = assessmentRubricSnapshot('WRITING', { ...task, grading_version: profile.version }, profile);
   const normalized =
     profile.standard === 'PRACTICAL'
-      ? Math.round(
-          profile.applicable.reduce(
-            (total, key) => total + Number(scores[key]) * profile.weights[key],
-            0,
-          ) / sum,
-        )
+      ? rubricWeightedScore(rubricSnapshot, scores)
       : null;
   let raw = profile.standard === 'TOEIC' ? row.raw_score : normalized;
   if (
@@ -555,6 +551,7 @@ export function validatedWritingResult(output: unknown, task: WritingTask) {
   if (scorePolicy) raw = scorePolicy.final_score;
   return {
     ...(taskAssessment ? { task_assessment: taskAssessment, score_policy: scorePolicy } : {}),
+    rubric_snapshot: rubricSnapshot,
     ...(task.course_grading_policy === 'course-evidence-v1' && row.course_task_verification?.verified === true ? { course_task_verification: row.course_task_verification } : {}),
     grading_version: profile.version,
     grading_standard: profile.standard,
@@ -587,6 +584,5 @@ export function validatedWritingResult(output: unknown, task: WritingTask) {
     ...arrays,
     grammar_errors: deduplicateWritingCorrections(errors),
     improved_version: row.improved_version,
-    rubric_snapshot: profile,
   };
 }

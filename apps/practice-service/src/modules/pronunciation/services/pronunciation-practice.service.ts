@@ -15,6 +15,166 @@ import { CreatePronunciationExerciseDto, SubmitPronunciationAttemptDto } from '.
 import { UserSpeakingProfileService } from '../../core/services/user-speaking-profile.service';
 import { UserPracticeProfileService } from '../../core/services/user-practice-profile.service';
 
+const INTERACTIVE_PRONUNCIATION_FILTER: Record<string, unknown> = {
+  status: 'PUBLISHED',
+  isDeleted: { $ne: true },
+  $or: [
+    {
+      'minimal_pair.word_a': { $exists: true, $ne: '' },
+      'minimal_pair.word_b': { $exists: true, $ne: '' },
+    },
+    {
+      'options.0': { $exists: true },
+    },
+  ],
+};
+
+function looksLikeIpaToken(value?: string | null): boolean {
+  const raw = (value || '').trim();
+  if (!raw) return false;
+  if (raw.startsWith('/') && raw.endsWith('/') && raw.length >= 3) return true;
+  // Contains non-ASCII IPA characters (e.g. ɪ, ː, θ, ð, ʃ, ʒ, æ, ʌ, ə, ŋ, ʊ, ɔ, ɑ, ɒ, ɜ)
+  return /[^\x00-\x7F]/.test(raw);
+}
+
+function parseContrastPhonemes(contrast?: string | null): [string, string] | null {
+  const raw = (contrast || '').trim();
+  if (!raw) return null;
+  const parts = raw
+    .split(/\s+(?:vs\.?|versus|\/)\s+/i)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (parts.length >= 2) {
+    return [parts[0], parts[1]];
+  }
+  const slashMatches = raw.match(/\/[^/]+\//g);
+  if (slashMatches && slashMatches.length >= 2) {
+    return [slashMatches[0], slashMatches[1]];
+  }
+  return null;
+}
+
+export function resolvePronunciationAttemptEvaluation(
+  exercise: any,
+  dto: Pick<
+    SubmitPronunciationAttemptDto,
+    'ai_evaluation' | 'user_selected_option' | 'user_guess' | 'actual_phoneme'
+  >,
+): {
+  isCorrect: boolean;
+  expectedPhoneme: string;
+  actualPhoneme: string;
+} {
+  let isCorrect = false;
+  const { ai_evaluation, user_selected_option, user_guess } = dto;
+
+  if (ai_evaluation) {
+    isCorrect = (ai_evaluation.overall_score ?? 0) >= 70;
+  } else if (
+    user_selected_option !== undefined &&
+    user_selected_option !== null &&
+    String(user_selected_option).trim() !== ''
+  ) {
+    const cleanUser = String(user_selected_option).trim().toLowerCase();
+    const cleanCorrect = String(exercise.correct_answer || '').trim().toLowerCase();
+    const cleanTargetIpa = String(exercise.target_ipa || '').trim().toLowerCase();
+    isCorrect =
+      (cleanCorrect !== '' && cleanUser === cleanCorrect) ||
+      (cleanTargetIpa !== '' && cleanUser === cleanTargetIpa);
+  } else if (
+    user_guess !== undefined &&
+    user_guess !== null &&
+    String(user_guess).trim() !== ''
+  ) {
+    const cleanGuess = String(user_guess).trim().toLowerCase();
+    const cleanCorrect = String(exercise.correct_answer || '').trim().toLowerCase();
+    const cleanTargetIpa = String(exercise.target_ipa || '').trim().toLowerCase();
+    isCorrect =
+      (cleanCorrect !== '' && cleanGuess === cleanCorrect) ||
+      (cleanTargetIpa !== '' && cleanGuess === cleanTargetIpa);
+  }
+
+  let expectedPhoneme = exercise.target_phonemes?.[0] || '';
+  let actualPhoneme = '';
+
+  if (!isCorrect) {
+    const rawActual = (dto.actual_phoneme || '').trim();
+
+    if (exercise.exercise_type === 'MINIMAL_PAIR_LISTEN' && exercise.minimal_pair) {
+      const pair = exercise.minimal_pair;
+      const wordA = String(pair.word_a || '').trim().toLowerCase();
+      const wordB = String(pair.word_b || '').trim().toLowerCase();
+      const userChoice = String(user_selected_option || user_guess || '').trim().toLowerCase();
+      const isChoiceA = wordA !== '' && userChoice === wordA;
+      const isChoiceB = wordB !== '' && userChoice === wordB;
+      const isCorrectA =
+        wordA !== '' &&
+        String(exercise.correct_answer || '').trim().toLowerCase() === wordA;
+
+      const pairPhonemes =
+        exercise.target_phonemes?.length >= 2
+          ? [exercise.target_phonemes[0], exercise.target_phonemes[1]]
+          : parseContrastPhonemes(pair.phoneme_contrast);
+
+      if (pairPhonemes) {
+        if (isCorrectA && isChoiceB) {
+          expectedPhoneme = pairPhonemes[0];
+          actualPhoneme = pairPhonemes[1];
+        } else if (!isCorrectA && isChoiceA) {
+          expectedPhoneme = pairPhonemes[1];
+          actualPhoneme = pairPhonemes[0];
+        }
+      }
+
+      // Only accept client actual_phoneme on minimal pairs if it is actually an IPA token (not word_a / word_b)
+      if (
+        !actualPhoneme &&
+        rawActual &&
+        rawActual.toLowerCase() !== wordA &&
+        rawActual.toLowerCase() !== wordB &&
+        looksLikeIpaToken(rawActual)
+      ) {
+        actualPhoneme = rawActual;
+      }
+    } else if (
+      exercise.exercise_type === 'PHONEME_LISTEN' ||
+      exercise.exercise_type === 'WORD_TRANSCRIPTION' ||
+      exercise.exercise_type === 'WORD_CHOOSE_IPA'
+    ) {
+      const candidate = rawActual || String(user_selected_option || user_guess || '').trim();
+      if (candidate && looksLikeIpaToken(candidate)) {
+        actualPhoneme = candidate;
+      }
+    } else if (rawActual && looksLikeIpaToken(rawActual)) {
+      actualPhoneme = rawActual;
+    }
+  }
+
+  return { isCorrect, expectedPhoneme, actualPhoneme };
+}
+
+export function sanitizePronunciationSessionExercise(exercise: any): Record<string, any> {
+  if (!exercise) return exercise;
+  const plain = typeof exercise.toObject === 'function' ? exercise.toObject() : { ...exercise };
+  const cleanCorrect = String(plain.correct_answer || '').trim().toLowerCase();
+  const wordB = String(plain.minimal_pair?.word_b || '').trim().toLowerCase();
+  const isCorrectB = Boolean(wordB && cleanCorrect === wordB);
+
+  const prompt_audio_url = plain.minimal_pair
+    ? (isCorrectB ? plain.minimal_pair.audio_b : plain.minimal_pair.audio_a) || undefined
+    : undefined;
+  const prompt_tts_word = plain.minimal_pair
+    ? (isCorrectB ? plain.minimal_pair.word_b : plain.minimal_pair.word_a) || undefined
+    : plain.target_words?.[0] || undefined;
+
+  const { correct_answer: _strippedCorrectAnswer, ...safeExercise } = plain;
+  return {
+    ...safeExercise,
+    prompt_audio_url,
+    prompt_tts_word,
+  };
+}
+
 @Injectable()
 export class PronunciationPracticeService {
   private readonly logger = new Logger(PronunciationPracticeService.name);
@@ -93,55 +253,16 @@ export class PronunciationPracticeService {
     const exercise = await this.exerciseModel.findOne({ _id: exercise_id, status: 'PUBLISHED', isDeleted: { $ne: true } }).lean() as any;
     if (!exercise) throw new NotFoundException('Không tìm thấy bài tập phát âm');
 
-    let isCorrect = false;
+    const { isCorrect, expectedPhoneme, actualPhoneme } =
+      resolvePronunciationAttemptEvaluation(exercise, dto);
+
     let ipaAccuracy = 0;
     let stressAccuracy = 0;
-
     if (ai_evaluation) {
-      isCorrect = ai_evaluation.overall_score >= 70;
       ipaAccuracy = this.calculateIpaAccuracy(user_transcription, exercise.target_ipa);
-      stressAccuracy = exercise.stress_pattern ? this.calculateStressAccuracy(user_transcription, exercise.stress_pattern) : 0;
-    } else if (user_selected_option !== undefined && user_selected_option !== null && String(user_selected_option).trim() !== '') {
-      const cleanUser = String(user_selected_option).trim().toLowerCase();
-      const cleanCorrect = String(exercise.correct_answer || '').trim().toLowerCase();
-      const cleanTargetIpa = String(exercise.target_ipa || '').trim().toLowerCase();
-      isCorrect = cleanUser === cleanCorrect || cleanUser === cleanTargetIpa;
-    } else if (user_guess !== undefined && user_guess !== null && String(user_guess).trim() !== '') {
-      const cleanGuess = String(user_guess).trim().toLowerCase();
-      const cleanCorrect = String(exercise.correct_answer || '').trim().toLowerCase();
-      const cleanTargetIpa = String(exercise.target_ipa || '').trim().toLowerCase();
-      isCorrect = cleanGuess === cleanCorrect || cleanGuess === cleanTargetIpa;
-    }
-
-    // Xác định expected_phoneme và actual_phoneme
-    let expectedPhoneme = exercise.target_phonemes?.[0] || '';
-    let actualPhoneme = dto.actual_phoneme || '';
-
-    if (!isCorrect && !actualPhoneme) {
-      if (exercise.exercise_type === 'MINIMAL_PAIR_LISTEN' && exercise.minimal_pair) {
-        const pair = exercise.minimal_pair;
-        const userChoice = String(user_selected_option || user_guess || '').trim().toLowerCase();
-        const isChoiceA = userChoice === String(pair.word_a || '').toLowerCase();
-        const isChoiceB = userChoice === String(pair.word_b || '').toLowerCase();
-        const isCorrectA = String(exercise.correct_answer || '').toLowerCase() === String(pair.word_a || '').toLowerCase();
-
-        if (isCorrectA && isChoiceB) {
-          if (exercise.target_phonemes?.length >= 2) {
-            expectedPhoneme = exercise.target_phonemes[0];
-            actualPhoneme = exercise.target_phonemes[1];
-          }
-        } else if (!isCorrectA && isChoiceA) {
-          if (exercise.target_phonemes?.length >= 2) {
-            expectedPhoneme = exercise.target_phonemes[1];
-            actualPhoneme = exercise.target_phonemes[0];
-          }
-        }
-      } else if (exercise.exercise_type === 'PHONEME_LISTEN' || exercise.exercise_type === 'WORD_TRANSCRIPTION') {
-        const userChoice = String(user_selected_option || user_guess || '').trim();
-        if (userChoice) {
-          actualPhoneme = userChoice;
-        }
-      }
+      stressAccuracy = exercise.stress_pattern
+        ? this.calculateStressAccuracy(user_transcription, exercise.stress_pattern)
+        : 0;
     }
 
     const replaysCount = Math.max(1, Number(dto.audio_replays_count) || 1);
@@ -230,7 +351,18 @@ export class PronunciationPracticeService {
       duration_seconds: timeSpent,
     });
 
-    return attempt;
+    const attemptObj =
+      typeof (attempt as any).toObject === 'function'
+        ? (attempt as any).toObject()
+        : attempt;
+
+    return {
+      ...attemptObj,
+      is_correct: isCorrect,
+      correct_answer: exercise.correct_answer || exercise.target_ipa || '',
+      expected_phoneme: expectedPhoneme || undefined,
+      actual_phoneme: actualPhoneme || undefined,
+    };
   }
 
   /**
@@ -240,18 +372,15 @@ export class PronunciationPracticeService {
     const size = Math.min(20, Math.max(3, Number(options?.size) || 10));
     const targetPhoneme = options?.phoneme?.trim();
 
-    // Helper xáo trộn ngẫu nhiên và lấy N phần tử (Fisher-Yates)
+    // Helper xáo trộn ngẫu nhiên công bằng và lấy N phần tử (Fisher-Yates)
     const pickRandom = <T>(items: T[], count: number): T[] => {
       if (!items || items.length === 0) return [];
-      if (items.length <= count) {
-        return [...items].sort(() => Math.random() - 0.5);
-      }
       const copy = [...items];
       for (let i = copy.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [copy[i], copy[j]] = [copy[j], copy[i]];
       }
-      return copy.slice(0, count);
+      return copy.slice(0, Math.min(count, copy.length));
     };
 
     // Lấy danh sách ID các bài tập người dùng vừa làm gần đây (cooldown) để tránh lặp lại
@@ -287,12 +416,16 @@ export class PronunciationPracticeService {
 
       const candidates = await this.exerciseModel
         .find({
-          status: 'PUBLISHED',
-          $or: [
-            { target_phonemes: { $regex: exactPhonemeRegex } },
-            { 'minimal_pair.phoneme_contrast': { $regex: contrastRegex } },
-            { title: { $regex: `/${escapedPhoneme}/`, $options: 'i' } },
-            { prompt_text: { $regex: `/${escapedPhoneme}/`, $options: 'i' } },
+          $and: [
+            INTERACTIVE_PRONUNCIATION_FILTER,
+            {
+              $or: [
+                { target_phonemes: { $regex: exactPhonemeRegex } },
+                { 'minimal_pair.phoneme_contrast': { $regex: contrastRegex } },
+                { title: { $regex: `/${escapedPhoneme}/`, $options: 'i' } },
+                { prompt_text: { $regex: `/${escapedPhoneme}/`, $options: 'i' } },
+              ],
+            },
           ],
         })
         .lean()
@@ -317,11 +450,13 @@ export class PronunciationPracticeService {
         selected = candidates;
       }
 
-      return pickRandom(selected, selected.length);
+      return pickRandom(selected, selected.length).map(sanitizePronunciationSessionExercise);
     }
 
     // 2. Chế độ Random / Free Practice thích ứng (Learning-Aware Adaptive Sampling)
     try {
+      const mode = String(options?.mode || 'ADAPTIVE').toUpperCase();
+      const weakRatio = mode === 'FREE_PRACTICE' ? 0.4 : 0.7;
       const profile = await this.speakingProfileService.getOrCreateProfile(userId);
       const phonemeSkills = profile.phoneme_skills || {};
 
@@ -340,17 +475,21 @@ export class PronunciationPracticeService {
         const cleanPool = targetPhonemePool.map((p) => p.replace(/^\/+|\/+$/g, ''));
         weakCandidates = await this.exerciseModel
           .find({
-            status: 'PUBLISHED',
-            $or: [
-              { target_phonemes: { $in: cleanPool } },
-              { target_phonemes: { $in: targetPhonemePool } },
+            $and: [
+              INTERACTIVE_PRONUNCIATION_FILTER,
+              {
+                $or: [
+                  { target_phonemes: { $in: cleanPool } },
+                  { target_phonemes: { $in: targetPhonemePool } },
+                ],
+              },
             ],
           })
           .lean()
           .exec();
       }
 
-      const targetedCount = Math.min(Math.ceil(size * 0.7), weakCandidates.length);
+      const targetedCount = Math.min(Math.ceil(size * weakRatio), weakCandidates.length);
       let selectedWeak: any[] = [];
       if (weakCandidates.length > 0 && targetedCount > 0) {
         const unpracticedWeak = weakCandidates.filter((c) => !recentIds.has(String(c._id)));
@@ -366,10 +505,12 @@ export class PronunciationPracticeService {
       const neededMore = size - selectedWeak.length;
       const selectedWeakIds = new Set(selectedWeak.map((e) => String(e._id)));
 
-      let generalCandidates = await this.exerciseModel
+      const generalCandidates = await this.exerciseModel
         .find({
-          status: 'PUBLISHED',
-          _id: { $nin: Array.from(selectedWeakIds) },
+          $and: [
+            INTERACTIVE_PRONUNCIATION_FILTER,
+            { _id: { $nin: Array.from(selectedWeakIds) } },
+          ],
         })
         .lean()
         .exec();
@@ -385,11 +526,11 @@ export class PronunciationPracticeService {
       }
 
       const combined = [...selectedWeak, ...selectedGeneral];
-      return pickRandom(combined, combined.length);
+      return pickRandom(combined, combined.length).map(sanitizePronunciationSessionExercise);
     } catch (err) {
       this.logger.warn(`Lỗi tạo session adaptive: ${err}`);
-      const fallbackList = await this.exerciseModel.find({ status: 'PUBLISHED' }).lean().exec();
-      return pickRandom(fallbackList, size);
+      const fallbackList = await this.exerciseModel.find(INTERACTIVE_PRONUNCIATION_FILTER).lean().exec();
+      return pickRandom(fallbackList, size).map(sanitizePronunciationSessionExercise);
     }
   }
 
@@ -557,11 +698,20 @@ export class PronunciationPracticeService {
 
   async getAttemptHistory(userId: string, options?: { exercise_id?: string; exercise_type?: string; limit?: number }) {
     const { exercise_id, limit = 20 } = options || {};
-    const matchStage: Record<string, any> = { user_id: userId, status: 'COMPLETED' };
-    if (exercise_id) matchStage.exercise_id = exercise_id;
+    const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
+    const matchStage: Record<string, any> = {
+      user_id: userId,
+      status: 'COMPLETED',
+      isDeleted: { $ne: true },
+    };
+    if (exercise_id) {
+      matchStage.exercise_id = Types.ObjectId.isValid(exercise_id)
+        ? new Types.ObjectId(exercise_id)
+        : exercise_id;
+    }
 
     return this.attemptModel.aggregate([
-      { $match: matchStage }, { $sort: { completed_at: -1 } }, { $limit: limit },
+      { $match: matchStage }, { $sort: { completed_at: -1 } }, { $limit: safeLimit },
       { $lookup: { from: 'pronunciation_exercises', localField: 'exercise_id', foreignField: '_id', as: 'exercise' } },
       { $unwind: { path: '$exercise', preserveNullAndEmptyArrays: true } },
     ]);

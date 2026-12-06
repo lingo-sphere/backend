@@ -1,6 +1,10 @@
 import { DiscoveryClientService } from '@libs/config/src';
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { practiceRange } from '../utils/practice-period';
+import {
+  loadAttemptStatsByQuestionId,
+  selectFairRandom,
+} from '../utils/fair-random-selection';
 import { grammarAnswer } from '@libs/common/src/utils/grammar-answer.util';
 import {
   Injectable, Optional,
@@ -15,7 +19,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ClientSession, Types } from 'mongoose';
-import { randomUUID, randomInt } from 'crypto';
+import { randomUUID } from 'crypto';
 import { InjectModel } from '@nestjs/mongoose';
 import {
   PracticeItem,
@@ -69,8 +73,25 @@ const CEFR_LEVEL_METADATA: Record<
     display_name: 'Advanced',
     meaning: 'Cấu trúc nâng cao, sắc thái và văn viết',
   },
-  C2: { display_name: 'Proficiency', meaning: 'Ngữ pháp thành thạo' },
 };
+
+export function countGrammarAnsweredQuestions(row: {
+  answers?: Record<string, unknown> | null;
+  grammar_checked?: Record<string, unknown> | null;
+  total_questions?: number;
+}): number {
+  const answeredKeys = new Set<string>();
+  for (const [key, value] of Object.entries(row.answers || {})) {
+    if (typeof value === 'string' ? value.trim().length > 0 : value !== null && value !== undefined) {
+      answeredKeys.add(key);
+    }
+  }
+  for (const key of Object.keys(row.grammar_checked || {})) {
+    answeredKeys.add(key);
+  }
+  const total = Number(row.total_questions || 0);
+  return total > 0 ? Math.min(total, answeredKeys.size) : answeredKeys.size;
+}
 
 @Injectable()
 export class GrammarPracticeService {
@@ -497,11 +518,18 @@ export class GrammarPracticeService {
         'Chủ điểm cần ít nhất 6 câu hỏi đã xuất bản',
       );
     if (source && candidates.length < 10) throw new BadRequestException('Bài luyện từ Speaking cần đủ 10 câu đã xuất bản');
-    for (let i = candidates.length - 1; i > 0; i--) {
-      const j = randomInt(i + 1);
-      [candidates[i], candidates[j]] = [candidates[j], candidates[i]];
-    }
-    const selected = candidates.slice(0, count);
+    const attemptStats = await loadAttemptStatsByQuestionId(
+      this.attemptModel,
+      userId,
+      candidates.map((c: any) => c._id),
+      'GRAMMAR',
+    );
+    const selected = selectFairRandom(
+      candidates as any[],
+      count,
+      (c: any) => String(c._id),
+      attemptStats,
+    );
     const snapshot = {
       topic_name_en: topic?.name_en || `${level} Grammar Practice`,
       topic_name_vi:
@@ -903,7 +931,7 @@ export class GrammarPracticeService {
       current = Math.max(1, Math.floor(Number(page) || 1));
     if (status && !['IN_PROGRESS', 'COMPLETED', 'ABANDONED'].includes(status))
       throw new BadRequestException('Trạng thái phiên không hợp lệ');
-    if (level && !['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(level))
+    if (level && !['A1', 'A2', 'B1', 'B2', 'C1'].includes(level))
       throw new BadRequestException('Cấp độ ngữ pháp không hợp lệ');
     const filter = {
       user_id: userId, domain: 'GRAMMAR', isDeleted: { $ne: true },
@@ -930,7 +958,7 @@ export class GrammarPracticeService {
         topic_name_en: row.grammar_snapshot?.topic_name_en || 'Grammar practice',
         cefr_level: row.cefr_level,
         total_questions: row.total_questions,
-        answered_questions: Object.keys(row.grammar_checked || {}).length,
+        answered_questions: countGrammarAnsweredQuestions(row),
         score_percent: row.score_percent,
         correct_count: row.correct_answers || 0,
         total_time_seconds: row.time_spent_seconds || 0,

@@ -159,6 +159,14 @@ export class UserServiceController {
     return this.userServiceService.cancelUserSubscription(userId, dto);
   }
 
+  @Patch('admin/:userId/subscription')
+  async adminSetUserPlan(
+    @Param('userId') userId: string,
+    @Body() body: { plan_slug: string; admin_id?: string },
+  ) {
+    return this.userServiceService.adminSetUserPlan(userId, body.plan_slug, body.admin_id);
+  }
+
   @Get('subscriptions/:userId/history')
   async getSubscriptionHistory(@Param('userId') userId: string) {
     return this.userServiceService.getSubscriptionHistory(userId);

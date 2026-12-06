@@ -282,17 +282,70 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     return this.submissionModel.findById(submission._id);
   }
 
-  async getMySubmissions(userId: string, limit = 20, page = 1) {
-    const skip = (page - 1) * limit;
+  async getMySubmissions(
+    userId: string,
+    limit = 20,
+    page = 1,
+    filters?: {
+      exerciseId?: string;
+      gradingStandard?: string;
+      writingLevel?: string;
+      sortBy?: string;
+    },
+  ) {
+    const safeLimit = Math.min(100, Math.max(1, Number.isFinite(limit) ? Number(limit) : 20));
+    const safePage = Math.max(1, Number.isFinite(page) ? Number(page) : 1);
+    const skip = (safePage - 1) * safeLimit;
+
+    const query: Record<string, unknown> = { user_id: userId, isDeleted: { $ne: true } };
+    if (filters?.exerciseId) {
+      query.exercise_id = filters.exerciseId;
+    }
+    if (filters?.gradingStandard && filters.gradingStandard !== 'all') {
+      if (filters.gradingStandard === 'PRACTICAL') {
+        query.$or = [
+          { grading_standard: 'PRACTICAL' },
+          { grading_standard: { $exists: false } },
+          { grading_standard: null },
+        ];
+      } else {
+        query.grading_standard = filters.gradingStandard;
+      }
+    }
+    if (filters?.writingLevel && filters.writingLevel !== 'all') {
+      const targetLevel = filters.writingLevel;
+      const toWritingLevel = (difficulty?: string, cefr?: string) => {
+        if (difficulty === 'EASY' || cefr === 'A2') return 'BASIC';
+        if (difficulty === 'HARD' || cefr === 'B2' || cefr === 'C1' || cefr === 'C2') return 'ADVANCED';
+        return 'INTERMEDIATE';
+      };
+      const allExercises = await this.exerciseModel
+        .find(filters?.exerciseId ? { _id: filters.exerciseId } : {})
+        .select('_id difficulty_level cefr_level')
+        .lean()
+        .exec();
+      const matchingIds = allExercises
+        .filter((ex: any) => toWritingLevel(ex.difficulty_level, ex.cefr_level) === targetLevel)
+        .map((ex: any) => String(ex._id));
+      query.exercise_id = { $in: matchingIds };
+    }
+
+    const sortSpec: Record<string, 1 | -1> =
+      filters?.sortBy === 'highest_score'
+        ? { overall_score: -1, created_at: -1 }
+        : filters?.sortBy === 'lowest_score'
+          ? { overall_score: 1, created_at: -1 }
+          : { created_at: -1 };
+
     const [items, total] = await Promise.all([
       this.submissionModel
-        .find({ user_id: userId, isDeleted: { $ne: true } })
-        .sort({ created_at: -1 })
+        .find(query)
+        .sort(sortSpec)
         .skip(skip)
-        .limit(limit)
+        .limit(safeLimit)
         .populate('exercise_id')
         .exec(),
-      this.submissionModel.countDocuments({ user_id: userId, isDeleted: { $ne: true } }).exec(),
+      this.submissionModel.countDocuments(query).exec(),
     ]);
 
     const score_groups = await this.submissionModel.collection.aggregate([
@@ -304,9 +357,9 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
       score_groups,
       items,
       total,
-      page,
-      limit,
-      total_pages: Math.ceil(total / limit),
+      page: safePage,
+      limit: safeLimit,
+      total_pages: Math.max(1, Math.ceil(total / safeLimit)),
     };
   }
 
