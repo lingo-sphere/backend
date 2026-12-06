@@ -261,24 +261,7 @@ export async function readDictationPractice(
         relaxed ? null : attempt.practice_state?.time_per_segment ||
         config.time_per_segment ||
         60,
-      replay_remaining:
-        relaxed ? null : config.allow_replay === false
-          ? 0
-          : Math.max(
-              0,
-              listeningReplayLimit('dictation', config) -
-                Math.max(
-                  attempt.practice_state?.replays?.[
-                    String(segment.segment_index)
-                  ] || 0,
-                  Math.max(
-                    0,
-                    (attempt.practice_state?.media_state?.[
-                      String(segment.segment_index)
-                    ]?.starts || 1) - 1,
-                  ),
-                ),
-            ),
+      replay_remaining: null,
       play_count:
         attempt.practice_state?.media_state?.[String(segment.segment_index)]
           ?.starts || 0,
@@ -294,8 +277,8 @@ export async function readDictationPractice(
       ),
       settings: {
         untimed: relaxed,
-        unlimited_replay: relaxed,
-        allow_replay: relaxed || (config.allow_replay ?? true),
+        unlimited_replay: true,
+        allow_replay: true,
         replay_limit: listeningReplayLimit('dictation', config),
       },
       checked_result:
@@ -340,11 +323,11 @@ export async function readDictationPractice(
     settings: {
       ...source.settings,
       untimed: relaxed,
-      unlimited_replay: relaxed,
+      unlimited_replay: true,
       enable_hints:
         source.settings?.enable_hints !== false &&
         (attempt.practice_state?.enable_hints ?? true),
-      allow_replay: relaxed || (config.allow_replay ?? true),
+      allow_replay: true,
     },
   };
 }

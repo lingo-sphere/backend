@@ -170,7 +170,7 @@ export class DashboardDiagnosisService
       );
     if (!samples.length || w.total_attempts < 3) return null;
     return {
-      topic_id: `${w.weakness_type}:${w.target_id}`,
+      topic_id: `${w.weakness_type}:${skill}:${w.target_id}`,
       topic_name: w.topic_name,
       skill,
       total_attempts: w.total_attempts,

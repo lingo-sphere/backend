@@ -127,32 +127,29 @@ export function listeningPolicyView(
     ? 'conversations'
     : 'talks';
   if (!policy?.groups) {
-    // Keep legacy timing intact, but restore the same playback state enforced by the API.
-    const allowReplay = response.part_number !== 2;
     response[field] = (response[field] || []).map((row, index) => ({
       ...row,
-      settings: { ...row.settings, allow_replay: allowReplay, replay_limit: 1 },
+      settings: { ...row.settings, allow_replay: true, unlimited_replay: true, replay_limit: 1 },
       play_count: media[index]?.starts || 0,
       playback_completed: Boolean(media[index]?.completed),
       has_listened: Boolean(media[index]?.completed || media[index]?.starts > 1),
-      replay_remaining: allowReplay ? Math.max(0, 1 - Math.max(0, (media[index]?.starts || 0) - 1)) : 0,
+      replay_remaining: null,
     }));
     return response;
   }
   response[field] = response[field].map((row, index) => {
     const config = policy.groups[index];
     const { segments, media: sourceMedia, ...settings } = config;
+    const mergedSettings = { ...settings, allow_replay: true, unlimited_replay: true };
     return {
       ...row,
       ...sourceMedia,
       transcript: undefined,
-      ...settings,
-      settings,
+      ...mergedSettings,
+      settings: mergedSettings,
       play_count: media[index]?.starts || 0,
       playback_completed: Boolean(media[index]?.completed),
-      replay_remaining: config.allow_replay === false
-        ? 0
-        : Math.max(0, (config.replay_limit ?? 1) - Math.max(0, (media[index]?.starts || 0) - 1)),
+      replay_remaining: null,
       has_listened: Boolean(
         media[index]?.completed || media[index]?.starts > 1,
       ),

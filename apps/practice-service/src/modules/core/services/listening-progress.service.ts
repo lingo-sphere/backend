@@ -14,7 +14,6 @@ import {
   SaveListeningProgressDto,
 } from '../dto/listening-progress.dto';
 import { ownedPartSession, PART_EXERCISE_TYPES } from './listening-part-submit';
-import { isRelaxedDictation, listeningReplayLimit } from './listening-playback-policy';
 
 @Injectable()
 export class ListeningProgressService {
@@ -29,7 +28,7 @@ export class ListeningProgressService {
     const row = await target.collection.findOne(target.where);
     if (!row || row.status !== 'IN_PROGRESS')
       throw new NotFoundException('Phiên luyện không còn hoạt động');
-    const relaxed = kind === 'dictation' && isRelaxedDictation(row.difficulty);
+    const unlimitedReplay = true;
     let index = dto.group_index;
     let config: any;
     if (kind === 'dictation') {
@@ -74,18 +73,9 @@ export class ListeningProgressService {
       previous?.starts || 0,
       legacyReplays ? legacyReplays + 1 : 0,
     );
-    const replayLimit = listeningReplayLimit(kind, config);
     if (dto.action === 'complete' && !starts)
       throw new BadRequestException('Chưa bắt đầu nghe');
-    if (
-      dto.action === 'start' &&
-      !relaxed &&
-      previous?.completed &&
-      (config.allow_replay === false ||
-        starts >= replayLimit + 1)
-    )
-      throw new BadRequestException('Đã hết lượt nghe lại');
-    // Resuming a paused first/replayed listen does not consume another replay.
+    // Unlimited replays enabled for listening practice; still track `starts` for avg_replays analytics.
     const next =
       dto.action === 'complete'
         ? { starts, completed: true }
@@ -113,14 +103,8 @@ export class ListeningProgressService {
       );
     return {
       ...next,
-      unlimited_replay: relaxed,
-      remaining:
-        relaxed ? null : config.allow_replay === false
-          ? 0
-          : Math.max(
-              0,
-              replayLimit - Math.max(0, next.starts - 1),
-            ),
+      unlimited_replay: unlimitedReplay,
+      remaining: null,
     };
   }
   private location(kind: string, id: string, userId?: string) {

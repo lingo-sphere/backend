@@ -793,7 +793,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       attempt_id: String(attempt._id),
       domain: 'SPEAKING',
       grading_version: aiOutput.grading_version,
-      xp_earned: Math.round(overallScore * 10),
+      xp_earned: Math.round(overallScore),
       overall_score: overallScore,
       duration_seconds: duration,
     });
@@ -946,11 +946,22 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     const profileData = (profile as any).toObject ? (profile as any).toObject() : profile;
 
     // 1. Tính toán Practice Efficiency & Score Gain (Runtime Aggregation từ attempts)
+    const calibratedOrTeacherGradedFilter: Record<string, any> = {
+      $or: [
+        { grading_version: SPEAKING_CALIBRATED_GRADING_VERSION },
+        { final_score: { $ne: null } },
+      ],
+    };
     const attempts = await this.speakingAttemptModel
-      .find({ user_id: userId, status: 'COMPLETED', grading_version: { $in: [SPEAKING_CALIBRATED_GRADING_VERSION] } })
-      .select('exercise_id attempt_number is_best_attempt overall_score pronunciation_score fluency_score grammar_score vocabulary_score content_score coherence_score recording_duration_seconds created_at exercise_type context_id')
+      .find({ user_id: userId, status: 'COMPLETED', ...calibratedOrTeacherGradedFilter })
+      .select('exercise_id attempt_number is_best_attempt overall_score final_score grading_origin pronunciation_score fluency_score grammar_score vocabulary_score content_score coherence_score recording_duration_seconds created_at exercise_type context_id')
       .sort({ created_at: -1 })
       .lean();
+
+    const effectiveScore = (item: any) =>
+      typeof item?.final_score === 'number' && Number.isFinite(item.final_score)
+        ? item.final_score
+        : item?.overall_score;
 
     const exerciseAttemptsMap = new Map<string, { firstScore?: number; bestScore?: number; totalTakes: number }>();
     let totalRetries = 0;
@@ -961,10 +972,13 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
         exerciseAttemptsMap.set(exId, { totalTakes: 0 });
       }
       const item = exerciseAttemptsMap.get(exId)!;
+      const score = effectiveScore(att);
       item.totalTakes += 1;
       // Iteration is newest first, so the last value is the first take of this rubric version.
-      item.firstScore = att.overall_score;
-      item.bestScore = Math.max(item.bestScore ?? 0, att.overall_score);
+      if (typeof score === 'number' && Number.isFinite(score)) {
+        item.firstScore = score;
+        item.bestScore = Math.max(item.bestScore ?? 0, score);
+      }
       if (item.totalTakes > 1) totalRetries += 1;
     }
 
@@ -991,8 +1005,11 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     // 2. Lăng kính Controlled vs Spontaneous Speaking (Performance Lens)
     const exStats: Record<string, { attempts: number; avg_score: number }> = {};
     for (const attempt of attempts) {
+      if (!attempt.exercise_type) continue;
+      const score = effectiveScore(attempt);
+      if (typeof score !== 'number' || !Number.isFinite(score)) continue;
       const current = exStats[attempt.exercise_type] || { attempts: 0, avg_score: 0 };
-      exStats[attempt.exercise_type] = { attempts: current.attempts + 1, avg_score: (current.avg_score * current.attempts + attempt.overall_score) / (current.attempts + 1) };
+      exStats[attempt.exercise_type] = { attempts: current.attempts + 1, avg_score: (current.avg_score * current.attempts + score) / (current.attempts + 1) };
     }
     const controlledTypes = ['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'];
     const spontaneousTypes = ['DESCRIBE_PICTURE', 'ANSWER_QUESTION', 'OPINION_RESPONSE', 'SHORT_DIALOGUE'];
@@ -1104,7 +1121,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
           user_id: userId,
           audio_url: { $exists: true, $ne: '' },
           status: 'COMPLETED',
-          grading_version: { $in: [SPEAKING_CALIBRATED_GRADING_VERSION] },
+          ...calibratedOrTeacherGradedFilter,
         })
         .sort({ overall_score: -1, created_at: -1 })
         .lean();
@@ -1112,7 +1129,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       if (bestAudioAttempt && bestAudioAttempt.audio_url) {
         const ex = await this.speakingModel.findById(bestAudioAttempt.exercise_id).select('title title_vi').lean();
         profileData.best_sample_audio_url = bestAudioAttempt.audio_url;
-        profileData.best_sample_score = bestAudioAttempt.overall_score || 0;
+        profileData.best_sample_score = effectiveScore(bestAudioAttempt) || 0;
         profileData.best_sample_exercise_title = (ex as any)?.title || (ex as any)?.title_vi || 'Bài luyện nói';
 
         this.speakingProfileService.updateBestSample(
@@ -1125,18 +1142,27 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     }
 
     const mean = (field: string) => {
-      const values = attempts.map(item => item[field]).filter(value => typeof value === 'number' && Number.isFinite(value));
+      const values = attempts
+        .filter((item: any) => item.grading_origin !== 'TEACHER')
+        .map((item: any) => item[field])
+        .filter((value) => typeof value === 'number' && Number.isFinite(value));
       return values.length ? Math.round(values.reduce((sum, value) => sum + value, 0) / values.length * 10) / 10 : 0;
     };
+    const overallScores = attempts
+      .map((item: any) => effectiveScore(item))
+      .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+    const overallMean = overallScores.length
+      ? Math.round((overallScores.reduce((sum, value) => sum + value, 0) / overallScores.length) * 10) / 10
+      : 0;
     const radar = { pronunciation: mean('pronunciation_score'), fluency: mean('fluency_score'), grammar: mean('grammar_score'), vocabulary: mean('vocabulary_score'), task_achievement: mean('content_score'), naturalness: mean('coherence_score') };
     return {
       ...profileData,
-      grading_version: { $in: [SPEAKING_CALIBRATED_GRADING_VERSION] },
+      grading_version: SPEAKING_CALIBRATED_GRADING_VERSION,
       total_practice_sessions: attempts.length,
       total_attempts: attempts.length,
       total_speaking_duration_seconds: attempts.reduce((sum, item) => sum + (item.recording_duration_seconds || 0), 0),
-      overall_speaking_score: mean('overall_score'),
-      overall_proficiency_score: mean('overall_score'),
+      overall_speaking_score: overallMean,
+      overall_proficiency_score: overallMean,
       radar_skills: radar,
       radar_scores: radar,
       exercise_type_stats: exStats,

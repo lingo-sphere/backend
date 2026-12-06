@@ -500,17 +500,29 @@ export class VocabularyServiceService {
       return { success: false, message: 'Thiếu userId' };
     }
 
+    let reviewSessionIds: unknown[] = [];
+    try {
+      const sessions = await this.connection
+        .collection('review_sessions')
+        .find({ user_id: userId }, { projection: { _id: 1 } })
+        .toArray();
+      reviewSessionIds = sessions.flatMap((s) => [s._id, String(s._id)]);
+    } catch {
+      reviewSessionIds = [];
+    }
+
     const collections = [
       'flashcard_deck_enrollments',
       'review_sessions',
       'user_learning_settings',
       'user_vocabulary_items',
-      'user_vocabulary_progresses',
+      'user_vocabulary_progress',
       'user_wrong_words',
+      'vocabulary_daily_stats',
       'vocabulary_search_histories',
     ];
 
-    const tasks = collections.map(async (colName) => {
+    const tasks: Array<Promise<unknown>> = collections.map(async (colName) => {
       try {
         const col = this.connection.collection(colName);
         return await col.deleteMany({ user_id: userId });
@@ -518,6 +530,26 @@ export class VocabularyServiceService {
         return null;
       }
     });
+
+    tasks.push(
+      (async () => {
+        try {
+          const col = this.connection.collection('review_session_items');
+          const filter =
+            reviewSessionIds.length > 0
+              ? {
+                  $or: [
+                    { review_session_id: { $in: reviewSessionIds } },
+                    { user_id: userId },
+                  ],
+                }
+              : { user_id: userId };
+          return await col.deleteMany(filter);
+        } catch {
+          return null;
+        }
+      })(),
+    );
 
     await Promise.all(tasks);
 

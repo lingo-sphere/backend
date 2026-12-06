@@ -359,7 +359,17 @@ export class UserGamificationService {
 
   @ValidateObjectId()
   async getDailyActivities(userId: string, days: number = 30) {
-    return this.dailyActivityModel.find({ user_id: userId }).sort({ activity_date: -1 }).limit(days).exec();
+    const safeDays = Math.max(1, Math.floor(Number(days) || 30));
+    const startDateVn = this.getVietnamDateString(-(safeDays - 1));
+    return this.dailyActivityModel
+      .find({
+        user_id: userId,
+        isDeleted: { $ne: true },
+        activity_date: { $gte: startDateVn },
+      })
+      .sort({ activity_date: -1 })
+      .limit(safeDays)
+      .exec();
   }
 
   async setDailyGoal(userId: string, dto: SetDailyGoalDto) {
