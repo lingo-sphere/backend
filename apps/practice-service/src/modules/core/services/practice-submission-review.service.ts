@@ -5,7 +5,7 @@ import { gradingComparison } from '@libs/common/src/utils/grading-comparison.uti
 import { holdSubmittedRecordings, RECORDING_RETENTION_MS } from '@libs/common/src/utils/submitted-recording.util';
 import { IndependentGradingService } from '@libs/common/src/independent-grading/independent-grading.service';
 
-import { availableTeacherRubric, gradeByTeacher } from '@libs/common/src/utils/teacher-grading.util';
+import { availableTeacherRubric, gradeByTeacher, teacherRubric } from '@libs/common/src/utils/teacher-grading.util';
 import {
   BadRequestException,
   ConflictException,
@@ -305,7 +305,7 @@ export class PracticeSubmissionReviewService {
         score: row.teacher_consensus_summary.score, outcome: row.teacher_consensus_summary.outcome, feedback: row.teacher_consensus_summary.feedback,
         ratings: (row.teacher_consensus_summary.ratings || []).map(r => ({ label: r.label, score: r.score, outcome: r.outcome, feedback: r.feedback })),
       } : null,
-      teacher_rubric: availableTeacherRubric(skill, row.task_snapshot),
+      teacher_rubric: availableTeacherRubric(skill, row.task_snapshot, row.ai_evaluation),
       requires_teacher_grading: row.task_snapshot?.grading_version === 'writing-v4' ||
         row.task_snapshot?.task_policy_version === 'speaking-task-gate-v1',
       review: row.practice_review || null,
@@ -753,7 +753,7 @@ export class PracticeSubmissionReviewService {
       const previous = toeic ? row.raw_score : row.overall_score;
       if ((row.task_snapshot?.grading_version === 'writing-v4' || row.task_snapshot?.task_policy_version === 'speaking-task-gate-v1') && dto.decision === 'ADJUST' && !dto.teacher_grading)
         throw new BadRequestException('Bài này cần phiếu chấm và đánh giá đáp ứng đề');
-      const teacherGrade = dto.decision === 'ADJUST' && dto.teacher_grading ? gradeByTeacher(skill, { ...row.task_snapshot, student_submission: row.content }, dto.teacher_grading) : null;
+      const teacherGrade = dto.decision === 'ADJUST' && dto.teacher_grading ? gradeByTeacher(skill, { ...row.task_snapshot, student_submission: row.content }, dto.teacher_grading, 'TEACHER_AUDIO_REVIEW', teacherRubric(skill, row.task_snapshot, row.ai_evaluation)) : null;
       if (teacherGrade && (teacherGrade.rubric_snapshot.standard !== (row.grading_standard || 'PRACTICAL') || teacherGrade.max_score !== (row.max_score ?? 100)))
         throw new BadRequestException('Rubric gốc không khớp chuẩn hoặc thang điểm của bài');
       const raw = dto.decision === 'KEEP' ? previous : teacherGrade?.raw_score ?? dto.score;

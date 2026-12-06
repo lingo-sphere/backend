@@ -39,6 +39,7 @@
     "test:writing-grading": "jest --runInBand --runTestsByPath libs/common/src/utils/writing-grading.spec.ts apps/practice-service/src/modules/core/services/writing-grading.integration.spec.ts",
     "test:writing-admin": "jest --runInBand --runTestsByPath apps/practice-service/src/modules/core/services/writing-admin.integration.spec.ts",
     "test:reading-admin": "jest --runInBand --runTestsByPath apps/practice-service/src/modules/core/services/reading-admin.integration.spec.ts",
+    "test:reading-lifecycle": "jest --runInBand --runTestsByPath apps/practice-service/src/modules/core/services/reading-sessions.integration.spec.ts",
     "test:grammar-admin": "jest --runInBand --runTestsByPath apps/practice-service/src/modules/core/services/grammar-admin.integration.spec.ts",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",

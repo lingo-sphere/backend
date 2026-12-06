@@ -3,7 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { randomUUID } from 'crypto';
 import { independentSourceHash } from './independent-grading.util';
-import { gradeFixedRubric } from './fixed-rubric.util';
+import { gradeSharedIndependentRubric } from './shared-rubric.util';
 import { singleTeacherDecision } from './single-teacher-decision.util';
 
 const LEASE_MS = 20 * 60_000;
@@ -33,6 +33,20 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
         workflow_version: 'single-teacher-v1', revision: 0, grading_status: 'OPEN', votes: [], leases: [], excluded_reviewers: [], rubric: evidence.fixed_rubric || evidence.rubric,
         context, ai_baseline: { score: context.ai_score ?? null, outcome: context.ai_outcome ?? null }, delivery_status: 'NONE' } }, { upsert: true, new: true }).lean();
     } catch (e) { if (e?.code !== 11000) throw e; row = await this.cases.findOne({ source_key: key }).lean(); }
+    if (row && row.source_hash !== hash && row.grading_status !== 'FINALIZED' && row.rubric?.version?.startsWith('independent-fixed-') && evidence.rubric?.version?.startsWith('assessment-rubric-v1:')) {
+      // Only replace the known old form when the original task/content/audio hash is unchanged.
+      const { rubric_error, ...oldEvidence } = evidence;
+      oldEvidence.rubric = row.rubric;
+      oldEvidence.fixed_rubric = row.rubric;
+      if (independentSourceHash(oldEvidence) === row.source_hash) {
+        const updated = await this.cases.findOneAndUpdate({ _id: row._id, revision: row.revision, source_hash: row.source_hash, grading_status: { $ne: 'FINALIZED' } }, {
+          $set: { source_hash: hash, rubric: evidence.rubric, grading_status: 'OPEN', votes: [], leases: [], consensus: null, delivery_status: 'NONE' },
+          $push: { legacy_history: { rubric: row.rubric, source_hash: row.source_hash, votes: row.votes || [], grading_status: row.grading_status, reason: 'SHARED_TASK_RUBRIC', archived_at: new Date() } },
+          $inc: { revision: 1 },
+        }, { new: true }).lean();
+        row = updated || await this.cases.findOne({ source_key: key }).lean();
+      }
+    }
     if (!row || (row.source_hash !== hash && row.grading_status !== 'FINALIZED')) throw new ConflictException('Đề/bài làm/rubric đã thay đổi; không trộn phiếu từ hai phiên bản. Cần kiểm tra dữ liệu gốc.');
     return this.normalizePending(row);
   }
@@ -92,6 +106,11 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
   }
 
   async open(key: string, reviewer: string, evidence: any, context: any = {}, reviewerName?: string, viewOnly = false) {
+    const finalized: any = await this.cases.findOne({ source_key: key, grading_status: 'FINALIZED' }).lean();
+    if (finalized) {
+      const record: any = await this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean();
+      return this.view(finalized, reviewer, evidence, record);
+    }
     if (evidence.skill === 'OBJECTIVE' && evidence.submissions?.length) {
       const related: any[] = await this.cases.find({ source_key: { $in: [key, ...evidence.submissions.map(s => `COURSE_SKILL:${s.id}`)] } }).lean();
       const parentRecord: any = await this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean();
@@ -108,7 +127,7 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
         grading_status: existing?.grading_status || 'OPEN', review_count: 0, can_submit: false, read_only: readOnly,
         grading_claims: existing ? this.claimInfo(existing, reviewer) : [],
         can_view_comparison: Boolean(readOnly || old?.ai_viewed || old?.submitted_at || existing?.grading_status === 'FINALIZED'), ai_viewed: Boolean(old?.ai_viewed),
-        blocked_reason: 'Form chuẩn đã có sẵn nhưng thiếu đề/văn bản/mục tiêu lượt gốc. Cần khôi phục dữ liệu trước khi nhận suất chấm.' };
+        blocked_reason: evidence.rubric_error || 'Thiếu đề/văn bản/mục tiêu lượt gốc. Cần khôi phục dữ liệu trước khi nhận suất chấm.' };
     }
     if (evidence.skill === 'OBJECTIVE' && !evidence.questions.length && evidence.submissions?.length) {
       if (viewOnly) await this.markObserverKey(key, reviewer);
@@ -146,7 +165,8 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
   private view(job: any, reviewer: string, evidence: any, record: any, blocked = '') {
     const own = this.own(job, reviewer), lease = this.active(job).find((l: any) => l.reviewer_id === reviewer);
     const old = record?.submitted_at && !own && !this.historicalSubmission(job, reviewer);
-    return { ...evidence, fixed_rubric: evidence.fixed_rubric || evidence.rubric, source_hash: job.source_hash,
+    const storedRubric = own?.assessment?.rubric_snapshot || (old ? record?.assessment?.rubric_snapshot : null) || job.rubric || evidence.fixed_rubric || evidence.rubric;
+    return { ...evidence, rubric: storedRubric, fixed_rubric: storedRubric, source_hash: job.source_hash,
       own_assessment: own?.assessment || (old ? record?.assessment : null) || null, submitted_at: own?.submitted_at || (old ? record?.submitted_at : null) || null,
       ai_viewed: Boolean(record?.ai_viewed || job.excluded_reviewers?.includes(reviewer)), grading_status: job.grading_status === 'FINALIZED' ? 'FINALIZED' : this.active(job).length ? 'IN_PROGRESS' : 'OPEN', review_count: job.votes.length,
       target_review_count: 1, read_only: this.observer(job, reviewer, record), grading_claims: this.claimInfo(job, reviewer),
@@ -186,7 +206,8 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
   preview(evidence: any, task: any, dto: any) {
     if (evidence.task_available === false) throw new BadRequestException('Cần khôi phục đề gốc trước khi tính điểm.');
     if (evidence.skill === 'OBJECTIVE') throw new BadRequestException('Trắc nghiệm được chấm theo từng câu');
-    return gradeFixedRubric(evidence.skill, { ...task, student_submission: evidence.content }, dto.teacher_grading, evidence.fixed_rubric);
+    const rubric = evidence.fixed_rubric || evidence.rubric;
+    return gradeSharedIndependentRubric(evidence.skill, { ...task, student_submission: evidence.content }, dto.teacher_grading, rubric);
   }
   async submit(key: string, reviewer: string, evidence: any, task: any, dto: any, context: any = {}) {
     const job = await this.ensure(key, evidence, context);
@@ -236,7 +257,7 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
 
   private async repairAudit(job: any) {
     for (const v of job.votes) await this.records.updateOne({ source_key: job.source_key, reviewer_id: v.reviewer_id },
-      { $set: { assessment: v.assessment, submitted_at: v.submitted_at }, $setOnInsert: { source_hash: job.source_hash, opened_at: v.submitted_at, ai_viewed: false } }, { upsert: true });
+      { $set: { assessment: v.assessment, submitted_at: v.submitted_at, source_hash: job.source_hash }, $setOnInsert: { opened_at: v.submitted_at, ai_viewed: false } }, { upsert: true });
   }
   async comparison(key: string, reviewer: string, baseline?: any) {
     const job: any = await this.cases.findOne({ source_key: key }).lean();

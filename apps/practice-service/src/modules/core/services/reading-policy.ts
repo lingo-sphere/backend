@@ -10,10 +10,13 @@ export function readingAnswers(questions: any[], answers: Record<string, string>
   return Object.fromEntries(questions.map(q => [String(q._id), answers[String(q._id)] || '']));
 }
 
-export function learnerReadingPassage(snapshot: any) {
+export function learnerReadingPassage(snapshot: any, completed = false) {
   return { ...snapshot, questions: (snapshot.questions || []).map(q => ({
-    ...q, correct_answer: undefined, alternative_answers: undefined, explanation: undefined, explanation_vi: undefined,
-    question_data: { options: (q.question_data?.options || []).map(o => ({ key: o.key, text: o.text })) },
+    ...q, correct_answer: completed ? q.question_data?.correct_answer : undefined, alternative_answers: undefined, explanation: undefined, explanation_vi: undefined,
+    question_data: {
+      options: (q.question_data?.options || []).map(o => ({ key: o.key, text: o.text })),
+      ...(completed ? { correct_answer: q.question_data?.correct_answer, explanation: q.question_data?.explanation, explanation_vi: q.question_data?.explanation_vi } : {}),
+    },
   })) };
 }
 
@@ -44,7 +47,7 @@ export function gradeReading(snapshot: any, answers: Record<string, string>, sec
     answers: processed, skill_scores: skills, correct_count: correct, total_questions: processed.length,
     score_percent: processed.length ? Math.round(correct / processed.length * 100) : 0,
     time_spent_seconds: seconds, passage_id: String(snapshot._id), passage_title: snapshot.title, passage_title_vi: snapshot.title_vi,
-    reading_type: snapshot.reading_type, cefr_level: snapshot.cefr_level, difficulty_level: snapshot.difficulty_level,
+    reading_type: snapshot.reading_type ?? null, cefr_level: snapshot.cefr_level ?? null, difficulty_level: snapshot.difficulty_level ?? null,
     context: snapshot.context_info || null,
     skill_breakdown: breakdown, wrong_answers: wrong, wrong_count: wrong.length,
     weakest_skill: weakest?.exercise_type, weakest_skill_vi: weakest?.label_vi,

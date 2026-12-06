@@ -12,6 +12,7 @@ import { speakingAudio } from '@libs/common/src/utils/speaking-audio.util';
 import {
   availableTeacherRubric,
   gradeByTeacher,
+  teacherRubric,
 } from '@libs/common/src/utils/teacher-grading.util';
 // Course submissions retain their input on failure; only validated AI output becomes a grade.
 import {
@@ -721,7 +722,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       if (row.status !== 'TEACHER_GRADING' || (row.teacher_claimed_by !== actor.user_id && actor.role !== 'ADMIN'))
         throw new ConflictException('Chỉ người đang nhận chấm hoặc quản trị viên được trả bài');
     } else if (row.status === 'TEACHER_GRADING' && row.teacher_claimed_by === actor.user_id) {
-      return { ...row.toObject(), teacher_rubric: availableTeacherRubric(row.skill, row.task_snapshot) };
+      return { ...row.toObject(), teacher_rubric: availableTeacherRubric(row.skill, row.task_snapshot, row.ai_evaluation) };
     }
     const updated = await this.skillSubmissionModel.findOneAndUpdate({ _id: id, isDeleted: { $ne: true },
       status: release ? 'TEACHER_GRADING' : 'WAITING_TEACHER',
@@ -733,7 +734,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       teacher_claimed_name: actor.name || actor.user_id, teacher_claimed_at: new Date(),
     }, $inc: { review_revision: 1 } }, { new: true });
     if (!updated) throw new ConflictException('Bài đã được giáo viên khác nhận hoặc trạng thái đã thay đổi');
-    return { ...updated.toObject(), teacher_rubric: availableTeacherRubric(updated.skill, updated.task_snapshot) };
+    return { ...updated.toObject(), teacher_rubric: availableTeacherRubric(updated.skill, updated.task_snapshot, updated.ai_evaluation) };
   }
 
   private async readAudio(
@@ -798,7 +799,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       .lean();
     const items = rows.map((row) => ({
       ...row,
-      teacher_rubric: availableTeacherRubric(row.skill, row.task_snapshot),
+      teacher_rubric: availableTeacherRubric(row.skill, row.task_snapshot, row.ai_evaluation),
     }));
     return actor && this.independent ? this.independent.protectLegacyRows(items, actor.user_id, row => `COURSE_SKILL:${row._id}`) : items;
   }
@@ -910,6 +911,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
           },
           dto.teacher_grading,
           dto.decision === 'KEEP_AI' ? 'AI_TRANSCRIPT' : 'TEACHER_AUDIO_REVIEW',
+          teacherRubric(submission.skill, submission.task_snapshot, submission.ai_evaluation),
         )
       : null;
     const effectiveScore = teacherGrade?.overall_score ?? dto.teacher_score;

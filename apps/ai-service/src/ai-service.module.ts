@@ -22,7 +22,6 @@ import { AiModel, AiModelSchema } from '@apps/ai-service/src/schemas/ai-model.sc
 import { AiPrompt, AiPromptSchema } from '@apps/ai-service/src/schemas/ai-prompt.schema';
 import { AiEvaluationResult, AiEvaluationResultSchema } from '@apps/ai-service/src/schemas/ai-evaluation-result.schema';
 import { AiResponseFeedback, AiResponseFeedbackSchema } from '@apps/ai-service/src/schemas/ai-response-feedback.schema';
-import { AiRecommendation, AiRecommendationSchema } from '@apps/ai-service/src/schemas/ai-recommendation.schema';
 import {
   AiTranslationMemory,
   AiTranslationMemorySchema,
@@ -50,7 +49,6 @@ import { AiEngineService } from '@apps/ai-service/src/services/ai-engine.service
 import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
 import { AiCacheService } from '@apps/ai-service/src/services/ai-cache.service';
 import { AiEvaluationService } from '@apps/ai-service/src/services/ai-evaluation.service';
-import { AiRecommendationService } from '@apps/ai-service/src/services/ai-recommendation.service';
 import { AiTranslationService } from '@apps/ai-service/src/services/ai-translation.service';
 import { AiChatService } from '@apps/ai-service/src/services/ai-chat.service';
 import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learning-profile.service';
@@ -91,7 +89,6 @@ import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/voca
       { name: AiEvaluationResult.name, schema: AiEvaluationResultSchema },
       { name: AiWritingRequest.name, schema: AiWritingRequestSchema },
       { name: AiResponseFeedback.name, schema: AiResponseFeedbackSchema },
-      { name: AiRecommendation.name, schema: AiRecommendationSchema },
       { name: AiTranslationSession.name, schema: AiTranslationSessionSchema },
       { name: AiTranslationMemory.name, schema: AiTranslationMemorySchema },
       { name: AiChatSession.name, schema: AiChatSessionSchema },
@@ -125,7 +122,6 @@ import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/voca
     AiQuotaConsumer,
     AiCacheService,
     AiEvaluationService,
-    AiRecommendationService,
     AiTranslationService,
     AiChatService,
     AiLearningProfileService,
@@ -147,7 +143,6 @@ import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/voca
     AiQuotaService,
     AiQuotaConsumer,
     AiEvaluationService,
-    AiRecommendationService,
     VocabularyGenerationService,
   ],
 })

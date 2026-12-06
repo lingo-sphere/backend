@@ -849,20 +849,88 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Lấy danh sách lịch sử bài làm nói của user
+   * Lấy danh sách lịch sử bài làm nói của user (hỗ trợ phân trang & sắp xếp khi truyền page/sortBy)
    */
-  async getUserSpeakingAttempts(userId: string, limit = 20) {
-    const list = await this.speakingAttemptModel
-      .find({ user_id: userId, isDeleted: { $ne: true } })
-      .sort({ created_at: -1 })
-      .limit(limit)
-      .lean();
+  async getUserSpeakingAttempts(
+    userId: string,
+    limit = 20,
+    page?: number,
+    sortBy?: string,
+  ) {
+    const safeLimit = Math.min(100, Math.max(1, Number.isFinite(limit) ? Number(limit) : 20));
+    const filter = { user_id: userId, isDeleted: { $ne: true } };
+    const sortSpec: Record<string, 1 | -1> =
+      sortBy === 'highest'
+        ? { overall_score: -1, created_at: -1 }
+        : sortBy === 'lowest'
+          ? { overall_score: 1, created_at: -1 }
+          : { created_at: -1 };
 
-    return list.map((a: any) => ({
-      ...a,
-      id: a._id?.toString() || a.id,
-      grading_version: a.grading_version || 'legacy',
-    }));
+    const shouldPaginate = page !== undefined || sortBy !== undefined;
+    const safePage = Math.max(1, Number.isFinite(page) ? Number(page) : 1);
+    const skip = shouldPaginate ? (safePage - 1) * safeLimit : 0;
+
+    const [list, total] = await Promise.all([
+      this.speakingAttemptModel
+        .find(filter)
+        .sort(sortSpec)
+        .skip(skip)
+        .limit(safeLimit)
+        .lean(),
+      shouldPaginate ? this.speakingAttemptModel.countDocuments(filter).exec() : Promise.resolve(0),
+    ]);
+
+    const missingExerciseIds = [
+      ...new Set(
+        list
+          .filter((a: any) => !a.task_snapshot && a.exercise_id && /^[a-f\d]{24}$/i.test(String(a.exercise_id)))
+          .map((a: any) => String(a.exercise_id)),
+      ),
+    ];
+    const exerciseMap = new Map<string, any>();
+    if (missingExerciseIds.length > 0) {
+      const exercises = await this.speakingModel
+        .find({ _id: { $in: missingExerciseIds } })
+        .select('title title_vi cefr_level exercise_type difficulty_level')
+        .lean();
+      for (const ex of exercises) {
+        exerciseMap.set(String((ex as any)._id), ex);
+      }
+    }
+
+    const mapped = list.map((a: any) => {
+      const ex = a.task_snapshot || exerciseMap.get(String(a.exercise_id));
+      return {
+        ...a,
+        id: a._id?.toString() || a.id,
+        grading_version: a.grading_version || 'legacy',
+        ...(ex
+          ? {
+              exercise: {
+                id: String(a.exercise_id),
+                _id: String(a.exercise_id),
+                title: ex.title,
+                title_vi: ex.title_vi,
+                cefr_level: ex.cefr_level,
+                exercise_type: ex.exercise_type,
+                difficulty_level: ex.difficulty_level,
+              },
+            }
+          : {}),
+      };
+    });
+
+    if (!shouldPaginate) {
+      return mapped;
+    }
+
+    return {
+      items: mapped,
+      total,
+      page: safePage,
+      limit: safeLimit,
+      total_pages: Math.max(1, Math.ceil(total / safeLimit)),
+    };
   }
 
   /**

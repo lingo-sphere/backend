@@ -381,6 +381,10 @@ export class UserServiceService implements OnModuleInit {
     return this.subscriptionService.cancelUserSubscription(userId, dto);
   }
 
+  adminSetUserPlan(userId: string, planSlug: string, adminId?: string) {
+    return this.subscriptionService.adminSetUserPlan(userId, planSlug, adminId);
+  }
+
   getSubscriptionHistory(userId: string) {
     return this.subscriptionService.getSubscriptionHistory(userId);
   }

@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { fixedRubric } from './fixed-rubric.util';
+import { sharedIndependentRubric } from './shared-rubric.util';
 import { resolveCourseQuestionSkill } from '../utils/course-question-skill.util';
 
 // An allowlist, not deletion from an AI-rich document. Never send model
@@ -34,9 +34,15 @@ export function independentTask(task: any = {}) {
 }
 export function independentSkillSource(row: any) {
   const skill = row.skill;
-  const originalTask = row.task_snapshot || { ...row.exercise, title: row.title, exercise_type: row.exercise_type,
+  const originalTask = row.task_snapshot ? { ...row.task_snapshot } : { ...row.exercise, title: row.title, exercise_type: row.exercise_type,
     task_prompt: row.exercise?.task_prompt || row.exercise?.prompt_text_en || row.exercise?.prompt_text };
-  const rubric = fixedRubric(skill, { ...originalTask, exercise_type: originalTask.exercise_type || row.exercise_type });
+  originalTask.exercise_type ||= row.exercise_type;
+  let rubric: ReturnType<typeof sharedIndependentRubric> = null;
+  let rubricError = '';
+  try {
+    if (!row.task_snapshot) throw new Error('Thiếu snapshot đề/rubric lịch sử; cần khôi phục trước khi chấm');
+    rubric = sharedIndependentRubric(skill, originalTask, row.ai_evaluation);
+  } catch (error) { rubricError = error.message; }
   const taskAvailable = ['task_prompt', 'prompt_text_en', 'prompt_text', 'source_text', 'reference_text', 'prompt_image_id', 'prompt_file_url'].some(k => strings(originalTask[k]).trim()) ||
     Boolean(originalTask.dialogue_scenario?.turns?.length);
   const storedText = typeof row.content === 'string' || typeof row.essay_text === 'string';
@@ -44,7 +50,7 @@ export function independentSkillSource(row: any) {
   const empty = skill === 'WRITING' ? storedText && !strings(row.content || row.essay_text).trim()
     : row.is_empty_submission === true || row.recording_duration_seconds === 0 && !hasAudio && !row.audio_deleted_at;
   return {
-    skill, task: independentTask(originalTask), rubric, fixed_rubric: rubric, task_available: taskAvailable,
+    skill, task: independentTask(originalTask), rubric, fixed_rubric: rubric, task_available: taskAvailable && Boolean(rubric), rubric_error: rubricError,
     task_source: row.task_snapshot ? 'SAVED_SNAPSHOT' : row.exercise ? 'CURRENT_EXERCISE_LEGACY_FALLBACK' : 'MISSING',
     empty_submission: Boolean(empty),
     content: skill === 'WRITING' ? strings(row.content || row.essay_text) : '',

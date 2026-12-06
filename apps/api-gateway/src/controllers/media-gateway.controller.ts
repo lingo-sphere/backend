@@ -302,7 +302,6 @@ export class MediaGatewayController {
     return this.apiGatewayService.forwardRequest('media', 'GET', `/media/storage/quota/${user.user_id}`, undefined, headers);
   }
 
-  @Public()
   @ResponseMessage('Tạo hoặc lấy audio luyện tập thành công')
   @Post('practice/audio/generate')
   async generatePracticeAudio(@Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {

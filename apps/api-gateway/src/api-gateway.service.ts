@@ -139,7 +139,13 @@ export class ApiGatewayService {
       method,
       url: targetUrl,
       data: body,
-      timeout: serviceName === 'ai' || serviceName === 'practice' || serviceName === 'progress' ? 120000 : 30000,
+      timeout:
+        serviceName === 'ai' ||
+        serviceName === 'practice' ||
+        serviceName === 'progress' ||
+        serviceName === 'exam'
+          ? 120000
+          : 30000,
       headers: {
         'content-type': 'application/json',
         'x-correlation-id': correlationId,

@@ -529,12 +529,13 @@ export class PracticeGatewayController {
   async getMySpeakingAttempts(
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
-    @Query('limit') limit?: number,
+    @Query() query: Record<string, string>,
   ) {
+    const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest(
       'practice',
       'GET',
-      `/practice/speaking/attempts/my/${user.user_id}${limit ? `?limit=${limit}` : ''}`,
+      `/practice/speaking/attempts/my/${user.user_id}${queryString ? `?${queryString}` : ''}`,
       undefined,
       headers,
     );
@@ -585,86 +586,124 @@ export class PracticeGatewayController {
     );
   }
 
-  @Public()
   @ResponseMessage('Lấy độ thành thạo âm vị thành công')
   @Get('pronunciation/phoneme-mastery/:userId')
   async getPhonemeMastery(
     @Param('userId') userId: string,
+    @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    const targetUserId =
+      user.role === UserRole.ADMIN || user.role === UserRole.INSTRUCTOR
+        ? userId
+        : user.user_id;
     return this.apiGatewayService.forwardRequest(
       'practice',
       'GET',
-      `/practice/pronunciation/phoneme-mastery/${userId}`,
+      `/practice/pronunciation/phoneme-mastery/${targetUserId}`,
       undefined,
       headers,
     );
   }
 
-  @Public()
   @ResponseMessage('Lấy gợi ý luyện tập phát âm thành công')
   @Get('pronunciation/recommendations/:userId')
   async getPronunciationRecommendations(
     @Param('userId') userId: string,
+    @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    const targetUserId =
+      user.role === UserRole.ADMIN || user.role === UserRole.INSTRUCTOR
+        ? userId
+        : user.user_id;
     return this.apiGatewayService.forwardRequest(
       'practice',
       'GET',
-      `/practice/pronunciation/recommendations/${userId}`,
+      `/practice/pronunciation/recommendations/${targetUserId}`,
       undefined,
       headers,
     );
   }
 
-  @Public()
   @ResponseMessage('Lấy dữ liệu phân tích ngữ âm chi tiết thành công')
   @Get('pronunciation/analytics/:userId')
   async getPronunciationAnalytics(
     @Param('userId') userId: string,
+    @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
     @Query('period') period?: string,
   ) {
+    const targetUserId =
+      user.role === UserRole.ADMIN || user.role === UserRole.INSTRUCTOR
+        ? userId
+        : user.user_id;
     return this.apiGatewayService.forwardRequest(
       'practice',
       'GET',
-      `/practice/pronunciation/analytics/${userId}${period ? `?period=${encodeURIComponent(period)}` : ''}`,
+      `/practice/pronunciation/analytics/${targetUserId}${period ? `?period=${encodeURIComponent(period)}` : ''}`,
       undefined,
       headers,
     );
   }
 
-  @Public()
   @ResponseMessage('Tạo phiên luyện tập phát âm thành công')
   @Get('pronunciation/session/:userId')
   async getPronunciationPracticeSession(
     @Param('userId') userId: string,
     @Query() query: Record<string, string>,
+    @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    const targetUserId =
+      user.role === UserRole.ADMIN || user.role === UserRole.INSTRUCTOR
+        ? userId
+        : user.user_id;
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest(
       'practice',
       'GET',
-      `/practice/pronunciation/session/${userId}${queryString ? '?' + queryString : ''}`,
+      `/practice/pronunciation/session/${targetUserId}${queryString ? '?' + queryString : ''}`,
       undefined,
       headers,
     );
   }
 
-  @Public()
   @ResponseMessage('Nộp kết quả bài luyện phát âm thành công')
   @Post('pronunciation/attempts/:userId')
   async submitPronunciationAttempt(
-    @Param('userId') userId: string,
+    @Param('userId') _userId: string,
     @Body() body: Record<string, unknown>,
+    @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
     return this.apiGatewayService.forwardRequest(
       'practice',
       'POST',
-      `/practice/pronunciation/attempts/${userId}`,
+      `/practice/pronunciation/attempts/${user.user_id}`,
       body,
+      headers,
+    );
+  }
+
+  @ResponseMessage('Lấy lịch sử luyện tập phát âm thành công')
+  @Get('pronunciation/attempts/:userId')
+  async getPronunciationAttemptHistory(
+    @Param('userId') userId: string,
+    @Query() query: Record<string, string>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const targetUserId =
+      user.role === UserRole.ADMIN || user.role === UserRole.INSTRUCTOR
+        ? userId
+        : user.user_id;
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest(
+      'practice',
+      'GET',
+      `/practice/pronunciation/attempts/${targetUserId}${queryString ? '?' + queryString : ''}`,
+      undefined,
       headers,
     );
   }

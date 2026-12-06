@@ -61,10 +61,13 @@ export class ExamAnswer {
   ai_feedback?: {
     pronunciation_score?: number;
     fluency_score?: number;
+    task_achievement_score?: number;
+    coherence_score?: number;
     grammar_score?: number;
     vocabulary_score?: number;
     detailed_comment?: string;
     improvement_tips?: string[];
+    evaluation_failed?: boolean;
   };
 
   @Prop({ default: false })

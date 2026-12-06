@@ -1,5 +1,9 @@
 import { DiscoveryClientService } from '@libs/config/src';
 import { AiWorkflow } from '@libs/common/src/utils/ai-telemetry.util';
+import {
+  loadAttemptStatsByQuestionId,
+  selectFairRandom,
+} from '../utils/fair-random-selection';
 /**
  * @file listening-session.service.ts
  * @description Service quản lý Listening Practice Session
@@ -115,46 +119,20 @@ export class ListeningSessionService {
 
     const effectiveUserId = userId || dto?.user_id || '';
 
-    // Fair Distribution Selection (Least-Attempted Randomizer)
+    // Fair Distribution Selection (Unseen-first, unbiased Fisher-Yates within tiers)
     if (random && practiceItems.length > limit) {
-      const itemIds = practiceItems.map(item => item._id);
-
-      // Query past attempt counts for effectiveUserId across these items
-      const userAttemptStats = await this.attemptModel.aggregate([
-        {
-          $match: {
-            user_id: effectiveUserId,
-            question_id: { $in: itemIds },
-          },
-        },
-        {
-          $group: {
-            _id: '$question_id',
-            attemptCount: { $sum: 1 },
-          },
-        },
-      ]);
-
-      const attemptMap = new Map<string, number>();
-      for (const stat of userAttemptStats) {
-        attemptMap.set(stat._id.toString(), stat.attemptCount);
-      }
-
-      // Group practice items by attempt count
-      const itemsWithAttempts = practiceItems.map(item => ({
-        item,
-        attempts: attemptMap.get(item._id.toString()) || 0,
-      }));
-
-      // Sort tiers: items with fewer attempts first, shuffle randomly within the same attempt tier
-      itemsWithAttempts.sort((a, b) => {
-        if (a.attempts !== b.attempts) {
-          return a.attempts - b.attempts;
-        }
-        return Math.random() - 0.5;
-      });
-
-      practiceItems = itemsWithAttempts.map(entry => entry.item);
+      const attemptStats = await loadAttemptStatsByQuestionId(
+        this.attemptModel,
+        effectiveUserId,
+        practiceItems.map((item) => item._id as any),
+        'LISTENING',
+      );
+      practiceItems = selectFairRandom(
+        practiceItems,
+        limit,
+        (item) => String(item._id),
+        attemptStats,
+      );
     } else if (random) {
       practiceItems = this.shuffleArray(practiceItems);
     }

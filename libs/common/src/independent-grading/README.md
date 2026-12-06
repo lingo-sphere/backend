@@ -22,7 +22,17 @@ Chế độ chỉ xem được lưu bằng `read_only` ở bản ghi kiểm toá
 
 ## Phiếu không có AI
 
-API trả danh sách trường cho phép: đề, ảnh/audio gốc, bài làm và rubric tĩnh. Không trả điểm/nhận xét/bản sửa của AI, ASR, đáp án mẫu hoặc danh tính học viên. Điểm, kết luận và nhận xét trong form bắt đầu trống.
+API trả danh sách trường cho phép: đề, ảnh/audio gốc, bài làm và rubric snapshot dùng chung với AI. Không trả điểm/nhận xét/bản sửa của AI, ASR, đáp án mẫu hoặc danh tính học viên. Điểm, kết luận và nhận xét trong form bắt đầu trống.
+
+### Một rubric cho AI và người chấm
+
+Kết quả AI mới lưu `rubric_snapshot` theo `assessment-rubric-v1`: tiêu chí, trọng số gốc và trọng số hiển thị, tiêu chí không áp dụng, chuẩn Practical/TOEIC, band, checklist và ngữ cảnh policy (gồm cap của bài khóa học). AI và người chấm cùng dùng bộ dựng snapshot, hàm weighted score và hàm áp policy. Người chấm tự nhập điểm/dẫn chứng; không kế thừa kết luận hoặc điểm AI.
+
+Phiếu độc lập, phúc khảo luyện tập và phần kỹ năng khóa học ưu tiên snapshot này thay cho cấu hình hiện tại. Writing lịch sử đã lưu profile có thể khôi phục từ chính profile đó. Bài chỉ có snapshot đề được dựng lại theo helper chung và kiểm tra điểm trước policy khi có; bài đọc lịch sử còn naturalness hoặc không khớp phép tính sẽ bị chặn để khôi phục rubric gốc. Không lấy bài tập đang chỉnh sửa thay snapshot đã mất.
+
+Đọc/nhại dùng điểm đáp ứng đề làm tỷ lệ hoàn thành văn bản và cap, không nhập thêm tỷ lệ thứ hai khác nghĩa. Audio lỗi kỹ thuật vẫn cần khôi phục, không chốt 0 cho học viên. TOEIC giữ holistic/band và thang tác vụ gốc.
+
+Case FINALIZED giữ rubric và quyết định cũ. Case chưa chốt dùng `independent-fixed-v2` chỉ đổi sang rubric dùng chung nếu hash đề/bài làm/audio cũ vẫn khớp; snapshot, phiếu và trạng thái cũ được ghi vào `legacy_history`, suất cũ được hủy. Người chấm cần mở lại form và nhập phiếu theo rubric mới; tab cũ không thể lưu bằng hash/token cũ. Không tự tính lại các phiếu đã chốt để làm dữ liệu nghiên cứu trông đồng nhất.
 
 Giáo viên nghe/đọc bài gốc, đánh giá từng tiêu chí và yêu cầu, nhập nhận xét và xác nhận chưa xem AI. Backend tính lại điểm và kiểm tra dẫn chứng Writing thuộc bài gốc. Với Speaking, dẫn chứng do người chấm nghe và nhập. Lỗi audio hoặc mất đề khóa nộp để khôi phục, không tự cho 0; bài thực sự trống đã lưu có thể nhận UNGRADABLE.
 

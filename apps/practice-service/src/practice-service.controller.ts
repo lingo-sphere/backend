@@ -2,7 +2,7 @@ import { VocabularyStatsConsumer } from './modules/core/services/vocabulary-stat
 import { SaveGrammarDraftDto } from './modules/core/dto/grammar-practice.dto';
 import { ReadingSessionsService } from './modules/core/services/reading-sessions.service';
 import { ReadingExplanationService } from './modules/core/services/reading-explanation.service';
-import { StartReadingSessionDto, SaveReadingDraftDto } from './modules/core/dto/reading-session.dto';
+import { StartReadingSessionDto, SaveReadingDraftDto, ReadingHistoryQueryDto } from './modules/core/dto/reading-session.dto';
 import { SpeakingSessionDto, SpeakingTakeDto } from './modules/core/dto/speaking-session.dto';
 // Controller xử lý API cho practice-service bao gồm 4 kỹ năng, SRS và Sổ tay lỗi sai.
 
@@ -191,8 +191,8 @@ export class PracticeServiceController {
   }
 
   @Get('reading/attempts/:userId')
-  async getReadingAttemptHistory(@Param('userId') userId: string, @Query('passage_id') passageId?: string, @Query('limit') limit?: number, @Query('page') page?: number) {
-    return this.readingService.getAttemptHistory(userId, passageId, limit, page);
+  async getReadingAttemptHistory(@Param('userId') userId: string, @Query() query: ReadingHistoryQueryDto) {
+    return this.readingService.getAttemptHistory(userId, query.passage_id, query.limit, query.page, query);
   }
 
   // ============================================================================
@@ -1039,8 +1039,20 @@ export class PracticeServiceController {
   }
 
   @Get('speaking/attempts/my/:userId')
-  async getMySpeakingAttempts(@Param('userId') userId: string, @Query('limit') limit?: number) {
-    return this.speakingService.getUserSpeakingAttempts(userId, limit ? Number(limit) : 20);
+  async getMySpeakingAttempts(
+    @Param('userId') userId: string,
+    @Query('limit') limit?: string,
+    @Query('page') page?: string,
+    @Query('sort_by') sortBy?: string,
+  ) {
+    const parsedLimit = limit ? Number(limit) : undefined;
+    const parsedPage = page ? Number(page) : undefined;
+    return this.speakingService.getUserSpeakingAttempts(
+      userId,
+      parsedLimit ?? (parsedPage !== undefined ? 10 : 20),
+      parsedPage,
+      sortBy,
+    );
   }
 
   @Get('speaking/profile/:userId')
@@ -1062,8 +1074,12 @@ export class PracticeServiceController {
   }
 
   @Get('writing/exercises')
-  async getAllWritingExercises(@Query('writing_level') writingLevel?: string, @Query('exercise_type') exerciseType?: string) {
-    return this.writingService.getAllWritingExercises(writingLevel, exerciseType);
+  async getAllWritingExercises(
+    @Query('writing_level') writingLevel?: string,
+    @Query('exercise_type') exerciseType?: string,
+    @Query('context_id') contextId?: string,
+  ) {
+    return this.writingService.getAllWritingExercises(writingLevel, exerciseType, contextId);
   }
 
   // ============================================================================
@@ -1102,8 +1118,17 @@ export class PracticeServiceController {
     @Param('userId') userId: string,
     @Query('limit') limit?: number,
     @Query('page') page?: number,
+    @Query('exercise_id') exerciseId?: string,
+    @Query('grading_standard') gradingStandard?: string,
+    @Query('writing_level') writingLevel?: string,
+    @Query('sort_by') sortBy?: string,
   ) {
-    return this.writingService.getMySubmissions(userId, limit ? Number(limit) : 20, page ? Number(page) : 1);
+    return this.writingService.getMySubmissions(userId, limit ? Number(limit) : 20, page ? Number(page) : 1, {
+      exerciseId,
+      gradingStandard,
+      writingLevel,
+      sortBy,
+    });
   }
 
   @Get('writing/submissions/:id/comparison')

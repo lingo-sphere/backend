@@ -421,4 +421,22 @@ export class UserGatewayController {
       details,
     };
   }
+
+  @Roles(UserRole.ADMIN)
+  @ResponseMessage('Cập nhật gói học cho học viên thành công')
+  @Patch('admin/:userId/subscription')
+  async adminSetUserSubscription(
+    @Param('userId') userId: string,
+    @User() admin: IUser,
+    @Body() body: { plan_slug: string },
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    return this.apiGatewayService.forwardRequest(
+      'user',
+      'PATCH',
+      `/users/admin/${userId}/subscription`,
+      { plan_slug: body.plan_slug, admin_id: admin?.user_id },
+      headers,
+    );
+  }
 }

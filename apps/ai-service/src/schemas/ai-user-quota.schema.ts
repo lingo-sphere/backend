@@ -48,7 +48,7 @@ export class AiUserQuota {
   @Prop({ default: false })
   has_full_access: boolean;
 
-  @Prop({ default: 10 })
+  @Prop({ default: 15 })
   evaluation_quota_monthly: number;
 
   @Prop({ default: 0 })
@@ -78,10 +78,10 @@ export class AiUserQuota {
   @Prop({ default: false })
   translation_unlimited: boolean;
 
-  @Prop({ default: 5 })
+  @Prop({ default: 30 })
   chat_quota_monthly: number;
 
-  @Prop({ default: 5 })
+  @Prop({ default: 30 })
   chat_messages_limit: number;
 
   @Prop({ default: 0 })
