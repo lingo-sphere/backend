@@ -1,4 +1,8 @@
 import { DiscoveryClientService } from '@libs/config/src';
+import {
+  parseCsvFilter,
+  toMongoStringFilter,
+} from '@libs/common/src/utils/multi-filter.util';
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { practiceRange } from '../utils/practice-period';
 import {
@@ -929,20 +933,26 @@ export class GrammarPracticeService {
     this.authenticated(userId);
     const count = Math.min(50, Math.max(1, Math.floor(Number(limit) || 10))),
       current = Math.max(1, Math.floor(Number(page) || 1));
-    if (status && !['IN_PROGRESS', 'COMPLETED', 'ABANDONED'].includes(status))
+    const statuses = parseCsvFilter(status);
+    if (statuses.some((s) => !['IN_PROGRESS', 'COMPLETED', 'ABANDONED'].includes(s)))
       throw new BadRequestException('Trạng thái phiên không hợp lệ');
-    if (level && !['A1', 'A2', 'B1', 'B2', 'C1'].includes(level))
+    const levels = parseCsvFilter(level);
+    if (levels.some((l) => !['A1', 'A2', 'B1', 'B2', 'C1', 'C2'].includes(l)))
       throw new BadRequestException('Cấp độ ngữ pháp không hợp lệ');
+    const statusFilter = toMongoStringFilter(statuses);
+    const levelFilter = toMongoStringFilter(levels);
     const filter = {
       user_id: userId, domain: 'GRAMMAR', isDeleted: { $ne: true },
-      ...(status ? { status } : {}), ...(level ? { cefr_level: level } : {}),
+      ...(statusFilter ? { status: statusFilter } : {}),
+      ...(levelFilter ? { cefr_level: levelFilter } : {}),
       ...(period ? { completed_at: { $gte: practiceRange(period).gte, $lte: practiceRange(period).lte }, status: 'COMPLETED' } : {}),
     };
+    const sortByCompleted = statuses.length === 1 && statuses[0] === 'COMPLETED';
     const [total, rows] = await Promise.all([
       this.sessionModel.countDocuments(filter),
       this.sessionModel
         .find(filter)
-        .sort(status === 'COMPLETED' ? { completed_at: -1, _id: -1 } : { updated_at: -1, _id: -1 })
+        .sort(sortByCompleted ? { completed_at: -1, _id: -1 } : { updated_at: -1, _id: -1 })
         .skip((current - 1) * count)
         .limit(count)
         .lean(),

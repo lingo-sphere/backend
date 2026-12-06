@@ -1,4 +1,8 @@
 import { AiWorkflow } from '@libs/common/src/utils/ai-telemetry.util';
+import {
+  parseCsvFilter,
+  toMongoStringFilter,
+} from '@libs/common/src/utils/multi-filter.util';
 import { practiceMediaPayload } from '@libs/common/src/utils/practice-media.util';
 import { createDictationPractice, readDictationPractice, finishDictationPractice, dictationPracticeAction, checkDictationBlank } from './dictation-session.lifecycle';
 /**
@@ -266,17 +270,22 @@ export class ListeningDictationService {
   ): Promise<{ items: any[]; pagination: any }> {
     const filter: Record<string, any> = { status: 'PUBLISHED', isDeleted: { $ne: true } };
 
-    if (query.context_id) {
-      const descendantIds =
-        await this.contextService.getContextDescendantIds(query.context_id);
-      const contextIds = descendantIds.flatMap((id) =>
+    const requestedContexts = parseCsvFilter(query.context_id);
+    if (requestedContexts.length) {
+      const descendantGroups = await Promise.all(
+        requestedContexts.map((id) => this.contextService.getContextDescendantIds(id)),
+      );
+      const uniqueIds = Array.from(new Set(descendantGroups.flat()));
+      const contextIds = uniqueIds.flatMap((id) =>
         Types.ObjectId.isValid(id) ? [id, new Types.ObjectId(id)] : [id],
       );
       filter.context_id = { $in: contextIds };
     }
 
-    if (query.cefr_level) filter.cefr_level = query.cefr_level;
-    if (query.difficulty_level) filter.difficulty_level = query.difficulty_level;
+    const cefrLevels = parseCsvFilter(query.cefr_level);
+    if (cefrLevels.length) filter.cefr_level = toMongoStringFilter(cefrLevels);
+    const difficulties = parseCsvFilter(query.difficulty_level);
+    if (difficulties.length) filter.difficulty_level = toMongoStringFilter(difficulties);
 
     if (query.min_duration_seconds || query.max_duration_seconds) {
       filter.duration_seconds = {};

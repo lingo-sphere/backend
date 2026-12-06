@@ -605,6 +605,7 @@ export class MistakeService {
       status?: string;
       tag?: string;
       topic?: string;
+      topics?: string;
       domain?: string;
       is_due?: boolean;
       due_only?: boolean;
@@ -614,37 +615,68 @@ export class MistakeService {
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
     const skip = (page - 1) * limit;
 
-    const filter: Record<string, unknown> = { user_id: userId, isDeleted: false };
+    const domainFilter = mistakeDomainFilter(query.domain);
+    const topicFilter = query.tag || query.topic;
+    let parsedTopics: string[] = [];
+    if (query.topics) {
+      try {
+        const raw = JSON.parse(query.topics);
+        if (Array.isArray(raw)) {
+          parsedTopics = raw
+            .filter((item): item is string => typeof item === 'string')
+            .map((item) => item.trim())
+            .filter((item) => Boolean(item) && item !== 'ALL');
+        }
+      } catch {
+        parsedTopics = [];
+      }
+    }
+    const summaryBaseFilter: Record<string, unknown> = {
+      user_id: userId,
+      isDeleted: false,
+      ...domainFilter,
+    };
+    if (parsedTopics.length > 0) {
+      summaryBaseFilter.topic_name_vi =
+        parsedTopics.length === 1 ? parsedTopics[0] : { $in: parsedTopics };
+    } else if (topicFilter && topicFilter !== 'ALL') {
+      summaryBaseFilter.topic_name_vi = topicFilter;
+    }
+
+    const filter: Record<string, unknown> = { ...summaryBaseFilter };
 
     if (query.status && query.status !== 'ALL' && query.status !== 'DUE') {
-      filter.status = query.status;
+      if (query.status === 'IN_PRACTICE') {
+        filter.status = { $in: [MistakeStatus.NEED_PRACTICE, MistakeStatus.PRACTICING] };
+      } else if (query.status.includes(',')) {
+        const statuses = query.status
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean);
+        if (statuses.length > 0) {
+          filter.status = { $in: statuses };
+        }
+      } else {
+        filter.status = query.status;
+      }
     }
 
-    // Filter by domain (LISTENING, READING, GRAMMAR, etc.)
-    Object.assign(filter, mistakeDomainFilter(query.domain));
-
-    const topicFilter = query.tag || query.topic;
-    if (topicFilter && topicFilter !== 'ALL') {
-      filter.topic_name_vi = topicFilter;
-    }
-
-    if (query.is_due || query.due_only) {
-      filter.next_due_at = { $lte: new Date() };
+    const now = new Date();
+    if (query.is_due || query.due_only || query.status === 'DUE') {
+      filter.next_due_at = { $lte: now };
       filter.status = { $ne: MistakeStatus.MASTERED };
     }
 
-    // Build domain filter for summary queries
-    const domainFilter = mistakeDomainFilter(query.domain);
-
-    const [items, total, dueCount, needPracticeCount, practicingCount, masteredCount, topicAggregation] = await Promise.all([
+    const [items, total, totalAllCount, dueCount, needPracticeCount, practicingCount, masteredCount, topicAggregation] = await Promise.all([
       this.mistakeModel.find(filter).sort({ next_due_at: 1, created_at: -1 }).skip(skip).limit(limit).lean().exec(),
       this.mistakeModel.countDocuments(filter),
-      this.mistakeModel.countDocuments({ user_id: userId, isDeleted: false, next_due_at: { $lte: new Date() }, status: { $ne: MistakeStatus.MASTERED }, ...domainFilter }),
-      this.mistakeModel.countDocuments({ user_id: userId, isDeleted: false, status: MistakeStatus.NEED_PRACTICE, ...domainFilter }),
-      this.mistakeModel.countDocuments({ user_id: userId, isDeleted: false, status: MistakeStatus.PRACTICING, ...domainFilter }),
-      this.mistakeModel.countDocuments({ user_id: userId, isDeleted: false, status: MistakeStatus.MASTERED, ...domainFilter }),
+      this.mistakeModel.countDocuments(summaryBaseFilter),
+      this.mistakeModel.countDocuments({ ...summaryBaseFilter, next_due_at: { $lte: now }, status: { $ne: MistakeStatus.MASTERED } }),
+      this.mistakeModel.countDocuments({ ...summaryBaseFilter, status: MistakeStatus.NEED_PRACTICE }),
+      this.mistakeModel.countDocuments({ ...summaryBaseFilter, status: MistakeStatus.PRACTICING }),
+      this.mistakeModel.countDocuments({ ...summaryBaseFilter, status: MistakeStatus.MASTERED }),
       this.mistakeModel.aggregate([
-        { $match: { user_id: userId, isDeleted: false, status: { $ne: MistakeStatus.MASTERED }, ...domainFilter } },
+        { $match: { user_id: userId, isDeleted: false, ...domainFilter } },
         { $group: { _id: '$topic_name_vi', count: { $sum: 1 } } },
         { $sort: { count: -1 } },
       ]),
@@ -663,7 +695,7 @@ export class MistakeService {
     }));
 
     const summaryData = {
-      total_all: total,
+      total_all: totalAllCount,
       total_due_today: dueCount,
       total_need_practice: needPracticeCount,
       total_practicing: practicingCount,

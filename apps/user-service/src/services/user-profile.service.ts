@@ -5,7 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { Cron } from '@nestjs/schedule';
-import { normalizeToRelativePath, OutboxService, RabbitMQService, ValidateObjectId } from '@libs/common/src';
+import { normalizeToRelativePath, OutboxService, parseCsvFilter, RabbitMQService, ValidateObjectId } from '@libs/common/src';
 import { UserProfile, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
 import { UserGamification, UserGamificationModel } from '@apps/user-service/src/schemas/user-gamification.schema';
 import { UserSetting, UserSettingModel } from '@apps/user-service/src/schemas/user-setting.schema';
@@ -511,17 +511,32 @@ export class UserProfileService {
       };
     }
 
-    if (query.status && query.status !== 'ALL') {
-      filter.status = new RegExp(`^${query.status.trim()}$`, 'i');
+    const statusValues = parseCsvFilter(query.status);
+    if (statusValues.length === 1) {
+      filter.status = new RegExp(`^${statusValues[0]}$`, 'i');
+    } else if (statusValues.length > 1) {
+      filter.status = {
+        $in: statusValues.map((s) => new RegExp(`^${s}$`, 'i')),
+      };
     }
 
-    if (query.plan && query.plan !== 'ALL') {
-      if (query.plan.toLowerCase() === 'vip' || query.plan.toLowerCase() === 'premium') {
-        filter.is_premium = true;
-      } else if (query.plan.toLowerCase() === 'free') {
-        filter.is_premium = false;
-      } else {
-        filter.current_plan_slug = query.plan.toLowerCase();
+    const planValues = parseCsvFilter(query.plan).map((p) => p.toLowerCase());
+    if (planValues.length > 0) {
+      const planOrClauses: Record<string, unknown>[] = [];
+      for (const planItem of planValues) {
+        if (planItem === 'vip' || planItem === 'premium') {
+          planOrClauses.push({ is_premium: true });
+        } else if (planItem === 'free') {
+          planOrClauses.push({ is_premium: false });
+        } else {
+          planOrClauses.push({ current_plan_slug: planItem });
+        }
+      }
+      if (planOrClauses.length === 1) {
+        Object.assign(filter, planOrClauses[0]);
+      } else if (planOrClauses.length > 1) {
+        const existingAnd = Array.isArray(filter.$and) ? filter.$and : [];
+        filter.$and = [...existingAnd, { $or: planOrClauses }];
       }
     }
 

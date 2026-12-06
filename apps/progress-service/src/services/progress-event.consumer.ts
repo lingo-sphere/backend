@@ -8,6 +8,7 @@ export interface ProgressEventPayload {
   event: string;
   user_id?: string;
   course_id?: string;
+  course_ids?: string[];
   lesson_id?: string;
   module_id?: string;
   remaining_lessons_count?: number;
@@ -45,8 +46,16 @@ export class ProgressEventConsumer implements OnModuleInit {
       this.logger.log(`[Progress Queue] Đang xử lý sự kiện: [${data.event}]`);
 
       try {
-        if (data.event === 'COURSE_ENROLLED' && data.user_id && data.course_id) {
-          await this.courseProgressService.initializeCourseProgress(data.user_id, data.course_id);
+        if (data.event === 'COURSE_ENROLLED' && data.user_id) {
+          const targetCourseIds = Array.from(
+            new Set([
+              ...(data.course_id ? [data.course_id] : []),
+              ...(Array.isArray(data.course_ids) ? data.course_ids : []),
+            ].filter(Boolean)),
+          );
+          for (const targetCourseId of targetCourseIds) {
+            await this.courseProgressService.initializeCourseProgress(data.user_id, targetCourseId);
+          }
         } else if (data.event === 'LESSON_COMPLETED' && data.user_id && data.course_id && data.lesson_id) {
           await this.courseProgressService.completeLesson(data.user_id, {
             course_id: data.course_id,

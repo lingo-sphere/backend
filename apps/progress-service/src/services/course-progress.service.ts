@@ -6,8 +6,8 @@ import { Types } from 'mongoose';
 import { OutboxService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { CourseMeasurementService } from './course-measurement.service';
-import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
-import { UserModuleProgress, UserModuleProgressModel, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
+import { UserCourseProgress, UserCourseProgressDocument, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
+import { UserModuleProgress, UserModuleProgressDocument, UserModuleProgressModel, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { UserLessonRecord, UserLessonRecordModel } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
 import { UserSkillSubmission, UserSkillSubmissionModel } from '@apps/progress-service/src/schemas/user-skill-submission.schema';
 import { CourseTestSession, CourseTestSessionModel } from '@apps/progress-service/src/schemas/course-test-session.schema';
@@ -134,12 +134,49 @@ export class CourseProgressService {
     return progress;
   }
 
+  private hasGenuineCourseActivity(
+    cp: UserCourseProgressDocument | undefined,
+    userMods: UserModuleProgressDocument[],
+    completedLessonsCount: number,
+  ): boolean {
+    if (completedLessonsCount > 0) return true;
+    if (cp) {
+      if ((cp.completed_lessons_count || 0) > 0) return true;
+      if (cp.is_baseline_established) return true;
+      if (cp.final_test_attempt_id) return true;
+      if (Array.isArray(cp.final_test_attempts) && cp.final_test_attempts.length > 0) return true;
+      if (cp.last_video_watched_at) return true;
+      if (cp.study_schedule?.is_reminder_enabled) return true;
+    }
+    return userMods.some(
+      (m) =>
+        Boolean(m.challenge_taken) ||
+        Boolean(m.challenge_attempt_id) ||
+        Boolean(m.post_mini_attempt_id) ||
+        (Array.isArray(m.attempts) && m.attempts.length > 0) ||
+        m.status === ModuleProgressStatus.COMPLETED ||
+        m.status === ModuleProgressStatus.SKIPPED_BY_CHALLENGE,
+    );
+  }
+
   async establishBaseline(userId: string, courseId: string, dto: EstablishBaselineDto) {
     const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
     const { baseline_source, baseline_score } = dto;
-    const progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
+    let progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
     if (!progress) {
-      throw new NotFoundException('Học viên chưa ghi danh khóa học này');
+      const enrollmentStatus = await this.discoveryClientService
+        .callService<{ is_enrolled?: boolean }>(
+          'course-service',
+          `/courses/${targetCourseId}/enrollment-status`,
+          { timeout: 3000, headers: { 'x-user-id': userId } },
+        )
+        .catch(() => null);
+
+      if (enrollmentStatus?.is_enrolled) {
+        progress = await this.enrollCourse(userId, { course_id: targetCourseId });
+      } else {
+        throw new NotFoundException('Học viên chưa ghi danh khóa học này');
+      }
     }
 
     if (progress.is_baseline_established || progress.completed_lessons_count > 0 || await this.measurements.hasAssessments(userId, targetCourseId))
@@ -180,13 +217,16 @@ export class CourseProgressService {
     const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
     let progress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
     if (!progress) {
-      const enrollmentStatus = await this.discoveryClientService.callService<{ is_enrolled?: boolean }>(
+      const enrollmentStatus = await this.discoveryClientService.callService<{
+        is_enrolled?: boolean;
+        enrolled_at?: string;
+      }>(
         'course-service',
         `/courses/${targetCourseId}/enrollment-status`,
         { timeout: 3000, headers: { 'x-user-id': userId } },
       ).catch(() => null);
 
-      if (enrollmentStatus?.is_enrolled) {
+      if (enrollmentStatus?.is_enrolled && enrollmentStatus?.enrolled_at) {
         progress = await this.enrollCourse(userId, { course_id: targetCourseId });
       } else {
         throw new NotFoundException('Chưa tìm thấy dữ liệu tiến độ của khóa học này');
@@ -197,7 +237,12 @@ export class CourseProgressService {
 
   async getCourseProgressDetail(userId: string, courseId: string) {
     const targetCourseId = await this.resolveCourseIdForUser(userId, courseId);
-    const enrollmentStatus = await this.discoveryClientService.callService<{ is_enrolled?: boolean }>(
+    const enrollmentStatus = await this.discoveryClientService.callService<{
+      is_enrolled?: boolean;
+      is_premium?: boolean;
+      role?: string;
+      enrolled_at?: string;
+    }>(
       'course-service',
       `/courses/${targetCourseId}/enrollment-status`,
       { timeout: 3000, headers: { 'x-user-id': userId } },
@@ -212,7 +257,7 @@ export class CourseProgressService {
     }
 
     let courseProgress = await this.courseProgressModel.findOne({ user_id: userId, course_id: targetCourseId });
-    if (!courseProgress && enrollmentStatus?.is_enrolled) {
+    if (!courseProgress && enrollmentStatus?.is_enrolled && enrollmentStatus?.enrolled_at) {
       courseProgress = await this.enrollCourse(userId, { course_id: targetCourseId });
     }
 
@@ -389,7 +434,35 @@ export class CourseProgressService {
   }
 
   async getUserProgress(userId: string) {
-    return this.courseProgressModel.find({ user_id: userId }).exec();
+    const [courseProgresses, moduleProgresses, completedLessons, enrollmentsRes] = await Promise.all([
+      this.courseProgressModel.find({ user_id: userId }).exec(),
+      this.moduleProgressModel.find({ user_id: userId }).exec().catch(() => []),
+      this.lessonRecordModel.find({ user_id: userId, is_completed: true }).exec().catch(() => []),
+      this.discoveryClientService
+        .callService<Array<{ _id?: string; course_id?: string }>>(
+          'course-service',
+          '/courses/my/enrolled',
+          { timeout: 3000, headers: { 'x-user-id': userId } },
+        )
+        .catch(() => null),
+    ]);
+
+    const realEnrolledCourseIds = new Set<string>();
+    if (Array.isArray(enrollmentsRes)) {
+      for (const item of enrollmentsRes) {
+        const recordId = item._id ? String(item._id) : '';
+        if (item.course_id && !recordId.startsWith('vip_')) {
+          realEnrolledCourseIds.add(String(item.course_id));
+        }
+      }
+    }
+
+    return courseProgresses.filter((cp) => {
+      if (realEnrolledCourseIds.has(cp.course_id)) return true;
+      const courseMods = moduleProgresses.filter((m) => m.course_id === cp.course_id);
+      const completedCount = completedLessons.filter((l) => l.course_id === cp.course_id).length;
+      return this.hasGenuineCourseActivity(cp, courseMods, completedCount);
+    });
   }
 
   async getAllUserTestAttempts(userId: string) {
@@ -553,32 +626,44 @@ export class CourseProgressService {
       ],
     };
 
-    const [courseProgresses, moduleProgresses, lessonRecords] = await Promise.all([
+    const [courseProgresses, moduleProgresses, lessonRecords, enrolledStudentsRes] = await Promise.all([
       this.courseProgressModel.find(courseFilter).exec().catch(() => []),
       this.moduleProgressModel.find(courseFilter).exec().catch(() => []),
       this.lessonRecordModel.find(courseFilter).exec().catch(() => []),
+      this.discoveryClientService
+        .callService<Array<{ user_id?: string }>>(
+          'course-service',
+          `/courses/${courseId}/students`,
+          { timeout: 5000 },
+        )
+        .catch(() => null),
     ]);
 
     const measurementSummaries = await this.measurements.summaries(courseProgresses);
 
-    const userIdsSet = new Set<string>([
+    const enrolledUserIds = new Set<string>();
+    if (Array.isArray(enrolledStudentsRes)) {
+      enrolledStudentsRes.forEach((e) => {
+        if (e.user_id) enrolledUserIds.add(String(e.user_id));
+      });
+    }
+
+    const userIdsSet = new Set<string>(enrolledUserIds);
+    const candidateUserIds = new Set<string>([
       ...courseProgresses.map((c) => c.user_id),
       ...moduleProgresses.map((m) => m.user_id),
       ...lessonRecords.map((l) => l.user_id),
     ]);
 
-    try {
-      const res = await this.discoveryClientService.callService<Array<{ user_id?: string }>>(
-        'course-service',
-        `/courses/${courseId}/students`,
-        { timeout: 2000 },
-      );
-      if (Array.isArray(res)) {
-        res.forEach((e) => {
-          if (e.user_id) userIdsSet.add(String(e.user_id));
-        });
+    for (const uid of candidateUserIds) {
+      if (!uid || userIdsSet.has(uid)) continue;
+      const cp = courseProgresses.find((c) => c.user_id === uid);
+      const userMods = moduleProgresses.filter((m) => m.user_id === uid);
+      const completedCount = lessonRecords.filter((l) => l.user_id === uid && l.is_completed).length;
+      if (this.hasGenuineCourseActivity(cp, userMods, completedCount)) {
+        userIdsSet.add(uid);
       }
-    } catch {}
+    }
 
     const curriculumData = await this.getCourseCurriculumFromService(courseId);
     const realCurriculumModules = Array.isArray(curriculumData?.curriculum) ? curriculumData.curriculum : [];
@@ -599,16 +684,15 @@ export class CourseProgressService {
     const allUserIds = Array.from(userIdsSet).filter(Boolean);
     const totalStudents = allUserIds.length;
 
-    const userProfilesMap = new Map<string, Record<string, unknown>>();
+    const userProfilesMap = new Map<string, { user_id?: string; full_name?: string; email?: string; avatar_url?: string }>();
     try {
-      interface UserProfileResponse {
-        profile: {
-          user_id: string;
-          full_name?: string;
-          email?: string;
-          avatar_url?: string;
-        };
+      interface UserProfilePayload {
+        user_id?: string;
+        full_name?: string;
+        email?: string;
+        avatar_url?: string;
       }
+      type UserProfileResponse = UserProfilePayload | { profile: UserProfilePayload };
       const profilesRes = await Promise.all(
         allUserIds.map((uid) =>
           this.discoveryClientService
@@ -621,8 +705,8 @@ export class CourseProgressService {
         ),
       );
       profilesRes.forEach((p, idx) => {
-        if (p) {
-          const prof = (p && typeof p === "object" && "profile" in p) ? (p as any).profile : p;
+        if (p && typeof p === 'object') {
+          const prof = 'profile' in p && p.profile ? p.profile : (p as UserProfilePayload);
           userProfilesMap.set(allUserIds[idx], prof);
         }
       });

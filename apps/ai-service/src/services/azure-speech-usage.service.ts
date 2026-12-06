@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
 import { Model } from 'mongoose';
 import { AZURE_USAGE_STATUSES, AzureSpeechUsage, AzureSpeechUsageDocument, AzureUsageStatus } from '../schemas/azure-speech-usage.schema';
+import { parseCsvFilter, toMongoStringFilter } from '@libs/common/src/utils/multi-filter.util';
 import { aiAuditQuery } from './ai-audit-query';
 
 export interface AzureUsageContext {
@@ -82,8 +83,20 @@ export class AzureSpeechUsageService {
     if (Object.values(query).some(value => typeof value !== 'string')) throw new BadRequestException('Tham số bộ lọc phải là chuỗi');
     const paginationAndDates = Object.fromEntries(['page', 'page_size', 'from', 'to'].filter(key => query[key] !== undefined).map(key => [key, query[key]]));
     const { match, page, pageSize } = aiAuditQuery(paginationAndDates);
-    if (query.status) { if (!(AZURE_USAGE_STATUSES as readonly string[]).includes(query.status)) throw new BadRequestException('Trạng thái Azure không hợp lệ'); match.status = query.status; }
-    if (query.mode) { if (!['SCRIPTED', 'UNSCRIPTED'].includes(query.mode)) throw new BadRequestException('Chế độ Azure không hợp lệ'); match.mode = query.mode; }
+    const statuses = parseCsvFilter(query.status);
+    if (statuses.length > 0) {
+      if (statuses.some((s) => !(AZURE_USAGE_STATUSES as readonly string[]).includes(s))) {
+        throw new BadRequestException('Trạng thái Azure không hợp lệ');
+      }
+      match.status = toMongoStringFilter(statuses);
+    }
+    const modes = parseCsvFilter(query.mode);
+    if (modes.length > 0) {
+      if (modes.some((m) => !['SCRIPTED', 'UNSCRIPTED'].includes(m))) {
+        throw new BadRequestException('Chế độ Azure không hợp lệ');
+      }
+      match.mode = toMongoStringFilter(modes);
+    }
     if (query.q?.trim()) {
       if (query.q.length > 200) throw new BadRequestException('Từ khóa tối đa 200 ký tự');
       const literal = query.q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

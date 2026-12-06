@@ -7,6 +7,7 @@ import {
   BadRequestException,
   Logger,
 } from '@nestjs/common';
+import { parseCsvFilter, toMongoStringFilter } from '@libs/common/src/utils/multi-filter.util';
 import { InjectModel } from '@nestjs/mongoose';
 import { ConfigService } from '@nestjs/config';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
@@ -94,8 +95,10 @@ export class GrammarService {
       is_published: true,
       isDeleted: { $ne: true },
     };
-    if (grammarType && grammarType !== 'ALL') filter.category = grammarType;
-    if (cefrLevel && cefrLevel !== 'ALL') filter.cefr_level = cefrLevel;
+    const types = parseCsvFilter(grammarType);
+    if (types.length > 0) filter.category = toMongoStringFilter(types);
+    const levels = parseCsvFilter(cefrLevel);
+    if (levels.length > 0) filter.cefr_level = toMongoStringFilter(levels);
     if (isFeatured !== undefined) filter.is_featured = isFeatured;
     return this.grammarModel.find(filter).sort({ toeic_relevance: -1, created_at: -1 }).exec();
   }
@@ -154,12 +157,14 @@ export class GrammarService {
       ];
     }
 
-    if (category && category !== 'ALL') {
-      filter.category = category;
+    const categories = parseCsvFilter(category);
+    if (categories.length > 0) {
+      filter.category = toMongoStringFilter(categories);
     }
 
-    if (cefr_level && cefr_level !== 'ALL') {
-      filter.cefr_level = cefr_level;
+    const cefrLevels = parseCsvFilter(cefr_level);
+    if (cefrLevels.length > 0) {
+      filter.cefr_level = toMongoStringFilter(cefrLevels);
     }
 
     if (is_published !== undefined) {
