@@ -1,6 +1,6 @@
 import { AiStage, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { AiProviderLimiterService } from './ai-provider-limiter.service';
-import { budgetSignal, currentRequestBudget, runWithRequestBudget, throwIfBudgetExpired, DEFAULT_MULTIMODAL_BUDGET_MS, PROVIDER_HTTP_TIMEOUT_MS } from '@libs/common/src/utils/request-budget.util';
+import { budgetDelay, budgetSignal, currentRequestBudget, runWithRequestBudget, throwIfBudgetExpired, DEFAULT_MULTIMODAL_BUDGET_MS, PROVIDER_HTTP_TIMEOUT_MS } from '@libs/common/src/utils/request-budget.util';
 import { ProviderTextResponse, geminiTextResponse, estimateProviderCost } from '@libs/common/src/utils/ai-provider-usage.util';
 /**
  * @file ai-engine.service.ts
@@ -392,6 +392,21 @@ export class AiEngineService implements OnModuleInit {
       });
     }
 
+    const hasBinaryMedia = parts.some((part) => Boolean(part.inlineData));
+    if (!hasBinaryMedia && this.groqApiKey) {
+      const textPrompt = parts.map((part) => part.text || '').filter(Boolean).join('\n\n').trim();
+      if (textPrompt) {
+        const groqText = await this.executeGroq(textPrompt, systemPrompt, options);
+        if (groqText) {
+          return this.buildCompletionResult<T>(groqText, `groq (${this.groqModel})`, inputTokens, startTime, {
+            provider: 'groq',
+            primary_provider: 'gemini-multimodal',
+            fallback_used: true,
+          });
+        }
+      }
+    }
+
     return this.buildFailureResult<T>(
       options?.model_override || this.geminiModel,
       inputTokens,
@@ -437,8 +452,9 @@ export class AiEngineService implements OnModuleInit {
 
   private markGeminiCooldown(apiKey: string, model: string, status: number, label: string): void {
     if (status === 429 || status === 503 || status === 529) {
-      this.geminiCooldownUntil.set(`${apiKey}:${model}`, Date.now() + 20000);
-      this.logger.warn(`Gemini [${label}] (${model}) hit HTTP ${status}; cooling down 20s before retry.`);
+      const cooldownMs = status === 429 ? 20000 : 5000;
+      this.geminiCooldownUntil.set(`${apiKey}:${model}`, Date.now() + cooldownMs);
+      this.logger.warn(`Gemini [${label}] (${model}) hit HTTP ${status}; cooling down ${Math.round(cooldownMs / 1000)}s before retry.`);
     }
   }
 
@@ -451,6 +467,7 @@ export class AiEngineService implements OnModuleInit {
 
     const ready = targets.filter((t) => !this.isGeminiCoolingDown(t.apiKey, t.model));
     const ordered = ready.length > 0 ? ready : targets;
+    let sawTransientError = false;
 
     for (const target of ordered) {
       throwIfBudgetExpired();
@@ -460,8 +477,37 @@ export class AiEngineService implements OnModuleInit {
       }
       if (outcome.status) {
         this.markGeminiCooldown(target.apiKey, target.model, outcome.status, target.label);
+        if (outcome.status === 429 || outcome.status === 503 || outcome.status === 529) {
+          sawTransientError = true;
+        }
       }
     }
+
+    if (sawTransientError) {
+      const budget = currentRequestBudget();
+      const remainingMs = budget ? budget.deadlineAt - Date.now() : 60000;
+      if (remainingMs >= 12000) {
+        const waitSignal = budgetSignal(2500);
+        try {
+          await budgetDelay(2500, waitSignal.signal);
+        } catch {
+          // budgetDelay rejected only if request budget expired; throwIfBudgetExpired below handles it.
+        } finally {
+          waitSignal.dispose();
+        }
+        for (const target of targets) {
+          throwIfBudgetExpired();
+          const outcome = await runner(target);
+          if (outcome.response !== null) {
+            return { response: outcome.response, model: target.model };
+          }
+          if (outcome.status) {
+            this.markGeminiCooldown(target.apiKey, target.model, outcome.status, target.label);
+          }
+        }
+      }
+    }
+
     return null;
   }
 
@@ -530,7 +576,7 @@ export class AiEngineService implements OnModuleInit {
           ...(options?.response_schema && systemPrompt ? { systemInstruction: { parts: [{ text: systemPrompt }] } } : {}),
           generationConfig: {
             temperature: options?.temperature ?? 0.7,
-            maxOutputTokens: options?.max_tokens ?? 1024,
+            maxOutputTokens: options?.max_tokens ?? 4096,
             ...(options?.response_schema ? { responseMimeType: 'application/json', responseJsonSchema: options.response_schema } : {}),
           },
         }),
@@ -570,7 +616,7 @@ export class AiEngineService implements OnModuleInit {
             { role: 'user', content: prompt },
           ],
           temperature: options?.temperature ?? 0.7,
-          max_tokens: options?.max_tokens ?? 1024,
+          max_tokens: Math.min(options?.max_tokens ?? 4096, 8192),
           ...(options?.response_schema ? { response_format: { type: 'json_object' } } : {}),
         }),
       });
@@ -602,7 +648,7 @@ export class AiEngineService implements OnModuleInit {
           model: this.groqModel,
           messages,
           temperature: 0.7,
-          max_tokens: 1024,
+          max_tokens: 2048,
         }),
       });
 
@@ -649,8 +695,9 @@ export class AiEngineService implements OnModuleInit {
         const text = await response.text();
         if ([429, 503, 529].includes(response.status)) {
           const retry = response.headers.get('retry-after');
-          const seconds = retry && /^\d+(\.\d+)?$/.test(retry) ? Number(retry) * 1000 : retry ? Date.parse(retry) - Date.now() : 20000;
-          await this.limiter?.cooldown(provider, model, Math.max(1000, Math.min(300000, Number.isFinite(seconds) ? seconds : 20000)));
+          const defaultCooldownMs = response.status === 429 ? 20000 : 5000;
+          const seconds = retry && /^\d+(\.\d+)?$/.test(retry) ? Number(retry) * 1000 : retry ? Date.parse(retry) - Date.now() : defaultCooldownMs;
+          await this.limiter?.cooldown(provider, model, Math.max(1000, Math.min(300000, Number.isFinite(seconds) ? seconds : defaultCooldownMs)));
         }
         return new Response([204, 205, 304].includes(response.status) ? null : text, { status: response.status, statusText: response.statusText, headers: response.headers });
       } finally { call.dispose(); }

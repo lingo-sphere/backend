@@ -14,6 +14,10 @@ import { SaveWritingAdminDto } from '../dto/writing-admin.dto';
 import { Injectable, Logger, NotFoundException, ServiceUnavailableException, BadRequestException, ConflictException, ForbiddenException, OnModuleInit, OnModuleDestroy, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService, RedisService, ValidateObjectId } from '@libs/common/src';
+import {
+  isAiQuotaExceededText,
+  nextMonthlyAiResetIso,
+} from '@libs/common/src/utils/ai-quota-reset.util';
 import { DiscoveryClientService, DiscoveryHttpError } from '@libs/config/src';
 import { WritingExercise, WritingExerciseModel } from '../schemas/writing-exercise.schema';
 import { WritingSubmission, WritingSubmissionModel } from '../schemas/writing-submission.schema';
@@ -123,14 +127,22 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
   }
 
   async writingGradingStatus(userId: string, requestId: string) {
-    const request = await this.gradingRequests.findOne({ user_id: userId, request_id: requestId }).select('status request_id error').lean();
+    const request: any = await this.gradingRequests.findOne({ user_id: userId, request_id: requestId }).select('status request_id error error_code').lean();
     if (!request) throw new NotFoundException('Không tìm thấy bài nộp của bạn');
     if (request.status === 'COMPLETED') {
       const result = await this.submissionModel.findOne({ user_id: userId, request_id: requestId }).lean();
       if (result) return result;
     }
-    return { status: request.status === 'COMPLETED' ? 'PROCESSING' : request.status, request_id: requestId,
-      error: request.status === 'FAILED' ? request.error : undefined };
+    const isQuotaExceeded =
+      request.status === 'FAILED' &&
+      (request.error_code === 'AI_QUOTA_EXCEEDED' || isAiQuotaExceededText(request.error));
+    return {
+      status: request.status === 'COMPLETED' ? 'PROCESSING' : request.status,
+      request_id: requestId,
+      error_code: isQuotaExceeded ? 'AI_QUOTA_EXCEEDED' : request.status === 'FAILED' ? request.error_code : undefined,
+      quota_resets_at: isQuotaExceeded ? nextMonthlyAiResetIso() : undefined,
+      error: request.status === 'FAILED' ? request.error : undefined,
+    };
   }
 
   async submitWritingSubmission(userId: string, dto: SubmitWritingSubmissionDto) {
@@ -159,7 +171,7 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException('Mã nộp bài đã dùng cho nội dung khác');
     if (dto.async_grading) {
       void this.processQueuedWriting();
-      return { status: request.status, request_id: requestId, error: request.error };
+      return this.writingGradingStatus(userId, requestId);
     }
     const token = randomUUID();
     const locked = await this.gradingRequests.findOneAndUpdate({ ...filter, $or: [
@@ -182,14 +194,19 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     heartbeat.unref();
     try {
       const result = await this.gradeWritingSubmission(userId, locked.input as SubmitWritingSubmissionDto, locked.context, assertLease);
-      await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', notification_pending: true, submission_id: String(result._id) }, $unset: { error: 1 } });
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', notification_pending: true, submission_id: String(result._id) }, $unset: { error: 1, error_code: 1 } });
       return result;
     } catch (error) {
+      const response = typeof (error as any)?.getResponse === 'function' ? ((error as any).getResponse() as Record<string, any>) : null;
+      const errorCode = response?.error_code;
       const errorMessage =
         error instanceof ServiceUnavailableException || error instanceof ForbiddenException
           ? error.message
           : 'Chưa chấm được bài viết. Nội dung đã lưu để thử lại; chưa ghi nhận điểm.';
-      await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { status: 'FAILED', notification_pending: true, error: errorMessage } });
+      await this.gradingRequests.updateOne(
+        { ...filter, processing_token: token, status: 'PROCESSING' },
+        { $set: { status: 'FAILED', notification_pending: true, error: errorMessage, ...(errorCode ? { error_code: errorCode } : {}) } },
+      );
       throw error;
     } finally { clearInterval(heartbeat); }
   }
@@ -218,7 +235,7 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
           statusCode: 403,
           error_code: quotaDenied ? 'AI_QUOTA_EXCEEDED' : 'AI_ACCESS_DENIED',
           message: quotaDenied
-            ? 'Bạn đã hết lượt chấm AI cho bài mới. Bài viết vẫn được lưu; hãy thử chấm lại bài cũ đã giữ quota hoặc nâng cấp gói trước khi nộp bài mới.'
+            ? 'Bạn đã hết lượt chấm AI gói Miễn phí trong tháng. Bài viết vẫn được lưu — hãy chờ đợt reset tiếp theo hoặc đăng ký gói VIP để tiếp tục chấm AI không giới hạn.'
             : message || 'Tài khoản chưa được phép chấm bài bằng AI. Bài viết vẫn được lưu; hãy kiểm tra quyền sử dụng AI.',
         });
       }

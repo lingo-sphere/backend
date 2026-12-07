@@ -278,6 +278,7 @@ export class UserProfileService {
       'placement_4skills_writing_score',
       'target_toeic_4skills_score',
       'current_estimated_score',
+      'estimated_level',
       'is_score_manually_edited',
     ];
 

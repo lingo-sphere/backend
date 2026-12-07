@@ -73,9 +73,22 @@ export class CourseGatewayController {
   @Public()
   @ResponseMessage('Lấy danh sách khóa học đề xuất thành công')
   @Get('recommendations')
-  async getRecommendedCourses(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
+  async getRecommendedCourses(
+    @Query() query: Record<string, string>,
+    @User() user: IUser | undefined,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
     const queryString = new URLSearchParams(query).toString();
-    const res = await this.apiGatewayService.forwardRequest('course', 'GET', `/courses/recommendations${queryString ? '?' + queryString : ''}`, undefined, headers);
+    const forwardHeaders = user?.user_id
+      ? { ...headers, 'x-user-id': user.user_id }
+      : headers;
+    const res = await this.apiGatewayService.forwardRequest(
+      'course',
+      'GET',
+      `/courses/recommendations${queryString ? '?' + queryString : ''}`,
+      undefined,
+      forwardHeaders,
+    );
     return this.courseAuthorEnrichmentService.enrichCourseResponse(res, headers);
   }
 

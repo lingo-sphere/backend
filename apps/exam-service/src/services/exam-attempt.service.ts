@@ -467,6 +467,14 @@ export class ExamAttemptService {
     let writingAnsweredCount = 0;
     let speakingAiFailedCount = 0;
     let writingAiFailedCount = 0;
+    const failedAiItems: Array<{
+      ansItem: (typeof savedAnswers)[number];
+      aiKind: 'SPEAKING_AUDIO' | 'WRITING_TEXT';
+      rawSel: string;
+      promptText: string;
+      questionSourceId: string;
+      questionContext: { instruction?: string; sourceText?: string };
+    }> = [];
 
     await this.runWithConcurrency(savedAnswers, 2, async (ansItem) => {
       const rawSel = ansItem.selected_option;
@@ -481,8 +489,9 @@ export class ExamAttemptService {
       });
       if (aiKind === 'NONE') return;
 
+      let promptText = '';
+      let questionContext: { instruction?: string; sourceText?: string } = {};
       try {
-        let promptText = '';
         let instructionText = '';
         let sourceText = '';
         if (examQuestions.length > 0) {
@@ -517,7 +526,7 @@ export class ExamAttemptService {
           promptText = emb?.question_text || emb?.question_text_vi || '';
         }
 
-        const questionContext = {
+        questionContext = {
           instruction: instructionText || undefined,
           sourceText: sourceText || undefined,
         };
@@ -557,12 +566,14 @@ export class ExamAttemptService {
               if (partStats[ansItem.part_number]) partStats[ansItem.part_number].correct += 1;
             }
           } else {
-            speakingAiFailedCount += 1;
-            ansItem.ai_feedback = {
-              evaluation_failed: true,
-              detailed_comment:
-                'Không thể hoàn tất chấm điểm AI cho câu Speaking này do gián đoạn dịch vụ AI. Điểm phần nói chưa được ghi nhận cho câu này.',
-            };
+            failedAiItems.push({
+              ansItem,
+              aiKind: 'SPEAKING_AUDIO',
+              rawSel,
+              promptText,
+              questionSourceId,
+              questionContext,
+            });
           }
         } else if (aiKind === 'WRITING_TEXT') {
           writingAnsweredCount += 1;
@@ -586,27 +597,106 @@ export class ExamAttemptService {
               if (partStats[ansItem.part_number]) partStats[ansItem.part_number].correct += 1;
             }
           } else {
+            failedAiItems.push({
+              ansItem,
+              aiKind: 'WRITING_TEXT',
+              rawSel,
+              promptText,
+              questionSourceId,
+              questionContext,
+            });
+          }
+        }
+      } catch (err: unknown) {
+        this.logger.warn(
+          `[ExamAI] Lỗi chấm câu ${ansItem.question_number} (${aiKind}) ở lượt 1: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        if (aiKind === 'SPEAKING_AUDIO' || aiKind === 'WRITING_TEXT') {
+          failedAiItems.push({
+            ansItem,
+            aiKind,
+            rawSel,
+            promptText,
+            questionSourceId: `${attemptId}:q:${ansItem.question_number}`,
+            questionContext,
+          });
+        }
+      }
+    });
+
+    if (failedAiItems.length > 0) {
+      this.logger.warn(
+        `[ExamAI] Thử chấm lại tuần tự ${failedAiItems.length} câu gặp lỗi tạm thời (attempt ${attemptId})...`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      for (const item of failedAiItems) {
+        try {
+          if (item.aiKind === 'SPEAKING_AUDIO') {
+            const evalResult = await this.evaluateSpeakingAnswer(
+              item.rawSel,
+              item.promptText,
+              userId,
+              item.questionSourceId,
+              item.questionContext,
+            );
+            if (evalResult && typeof evalResult.ai_score === 'number') {
+              item.ansItem.whisper_transcript = evalResult.whisper_transcript;
+              item.ansItem.ai_score = evalResult.ai_score;
+              item.ansItem.ai_feedback = evalResult.ai_feedback;
+              speakingAiScores.push(evalResult.ai_score);
+              if (evalResult.ai_score >= 50) {
+                item.ansItem.is_correct = true;
+                correctCount += 1;
+                if (partStats[item.ansItem.part_number]) partStats[item.ansItem.part_number].correct += 1;
+              }
+              continue;
+            }
+            speakingAiFailedCount += 1;
+            item.ansItem.ai_feedback = {
+              evaluation_failed: true,
+              detailed_comment:
+                'Không thể hoàn tất chấm điểm AI cho câu Speaking này do gián đoạn dịch vụ AI. Điểm phần nói chưa được ghi nhận cho câu này.',
+            };
+          } else {
+            const evalResult = await this.evaluateWritingAnswer(
+              item.rawSel,
+              item.promptText,
+              userId,
+              item.questionSourceId,
+              item.questionContext,
+            );
+            if (evalResult && typeof evalResult.ai_score === 'number') {
+              item.ansItem.ai_score = evalResult.ai_score;
+              item.ansItem.ai_feedback = evalResult.ai_feedback;
+              writingAiScores.push(evalResult.ai_score);
+              if (evalResult.ai_score >= 50) {
+                item.ansItem.is_correct = true;
+                correctCount += 1;
+                if (partStats[item.ansItem.part_number]) partStats[item.ansItem.part_number].correct += 1;
+              }
+              continue;
+            }
             writingAiFailedCount += 1;
-            ansItem.ai_feedback = {
+            item.ansItem.ai_feedback = {
               evaluation_failed: true,
               detailed_comment:
                 'Không thể hoàn tất chấm điểm AI cho câu Writing này do gián đoạn dịch vụ AI. Điểm phần viết chưa được ghi nhận cho câu này.',
             };
           }
+        } catch (err: unknown) {
+          this.logger.warn(
+            `[ExamAI] Lỗi chấm lại câu ${item.ansItem.question_number} (${item.aiKind}): ${err instanceof Error ? err.message : String(err)}`,
+          );
+          if (item.aiKind === 'SPEAKING_AUDIO') speakingAiFailedCount += 1;
+          if (item.aiKind === 'WRITING_TEXT') writingAiFailedCount += 1;
+          item.ansItem.ai_feedback = {
+            evaluation_failed: true,
+            detailed_comment:
+              'Không thể hoàn tất chấm điểm AI cho câu này do lỗi hệ thống.',
+          };
         }
-      } catch (err: unknown) {
-        this.logger.warn(
-          `[ExamAI] Lỗi chấm câu ${ansItem.question_number} (${aiKind}): ${err instanceof Error ? err.message : String(err)}`,
-        );
-        if (aiKind === 'SPEAKING_AUDIO') speakingAiFailedCount += 1;
-        if (aiKind === 'WRITING_TEXT') writingAiFailedCount += 1;
-        ansItem.ai_feedback = {
-          evaluation_failed: true,
-          detailed_comment:
-            'Không thể hoàn tất chấm điểm AI cho câu này do lỗi hệ thống.',
-        };
       }
-    });
+    }
 
     if (savedAnswers.length > 0) {
       await this.answerModel.deleteMany({ attempt_id: attemptId });
@@ -749,6 +839,12 @@ export class ExamAttemptService {
       scaledScores.total_scaled,
       scaledScores.listening_scaled,
       scaledScores.reading_scaled,
+      partAnalysisList.map((pa) => ({
+        part_number: pa.part_number,
+        raw_score: pa.raw_score,
+        accuracy_percent: pa.accuracy_percent,
+        section: pa.section,
+      })),
     );
 
     const eventPayload = {

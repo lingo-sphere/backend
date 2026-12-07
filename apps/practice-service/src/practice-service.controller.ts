@@ -1182,6 +1182,15 @@ export class PracticeServiceController {
     return this.profileService.getAnalysisStatus(userId,period || '7d');
   }
 
+  @Post('dashboard/:userId/analyze')
+  async analyzeDashboard(
+    @Param('userId') userId: string,
+    @Query('period') period?: string,
+    @Body() body?: { period?: string },
+  ) {
+    return this.profileService.triggerDashboardDiagnosis(userId, period || body?.period || '7d');
+  }
+
   /**
    * Get daily stats for a skill
    */
@@ -1348,6 +1357,18 @@ export class PracticeServiceController {
   // ============================================================================
   // CROSS-SKILL INSIGHTS (Phase 4)
   // ============================================================================
+
+  /**
+   * Get adaptive cross-skill practice recommendations for a user
+   */
+  @Get('recommendations/:userId')
+  async getAdaptiveRecommendations(
+    @Param('userId') userId: string,
+    @Query('limit') limit?: string,
+  ) {
+    const limitNum = limit ? parseInt(limit, 10) : 8;
+    return this.profileService.getAdaptiveRecommendations(userId, limitNum);
+  }
 
   /**
    * Get cross-skill insights

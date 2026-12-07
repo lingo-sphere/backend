@@ -814,6 +814,27 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/writing/submissions/${id}/comparison${userIdQuery}`, undefined, headers);
   }
 
+  @ResponseMessage('Lấy gợi ý bài luyện tập cá nhân hóa thành công')
+  @Get('recommendations/:userId')
+  async getAdaptivePracticeRecommendations(
+    @Param('userId') userId: string,
+    @User() user: IUser,
+    @Query() query: Record<string, string>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
+    const queryString = Object.keys(query).length > 0 ? '?' + new URLSearchParams(query).toString() : '';
+    return this.apiGatewayService.forwardRequest(
+      'practice',
+      'GET',
+      `/practice/recommendations/${userId}${queryString}`,
+      undefined,
+      headers,
+    );
+  }
+
   @ResponseMessage('Lấy gợi ý bài viết cá nhân hóa thành công')
   @Get('writing/recommendations/:userId')
   async getWritingRecommendations(
@@ -1113,6 +1134,28 @@ export class PracticeGatewayController {
       'GET',
       `/practice/dashboard/${userId}/analysis-status${queryString ? '?' + queryString : ''}`,
       undefined,
+      headers,
+    );
+  }
+
+  @ResponseMessage('Chẩn đoán điểm yếu bằng AI thành công')
+  @Post('dashboard/:userId/analyze')
+  async analyzeDashboard(
+    @Param('userId') userId: string,
+    @User() user: IUser,
+    @Query() query: Record<string, string>,
+    @Body() body: Record<string, unknown>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest(
+      'practice',
+      'POST',
+      `/practice/dashboard/${userId}/analyze${queryString ? '?' + queryString : ''}`,
+      body,
       headers,
     );
   }
