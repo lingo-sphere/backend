@@ -35,9 +35,23 @@ export class AuthGatewayController {
     private readonly sessionStreamService: SessionStreamService,
   ) {}
 
-  private setRefreshTokenCookie(res: Response, token?: string, rememberMe: boolean = true) {
+  private resolveRefreshCookieName(headers?: IncomingHttpHeaders): string {
+    const rawApp = headers?.['x-client-app'];
+    const app = (Array.isArray(rawApp) ? rawApp[0] : rawApp || '').trim().toLowerCase();
+    if (app === 'admin') return 'admin_refresh_token';
+    if (app === 'web') return 'web_refresh_token';
+    return 'refresh_token';
+  }
+
+  private setRefreshTokenCookie(
+    res: Response,
+    token?: string,
+    rememberMe: boolean = true,
+    headers?: IncomingHttpHeaders,
+  ) {
+    const cookieName = this.resolveRefreshCookieName(headers);
     if (!token) {
-      res.clearCookie('refresh_token', { path: '/' });
+      res.clearCookie(cookieName, { path: '/' });
       return;
     }
 
@@ -59,7 +73,7 @@ export class AuthGatewayController {
       }
     }
 
-    res.cookie('refresh_token', token, cookieOptions);
+    res.cookie(cookieName, token, cookieOptions);
   }
 
   @Public()
@@ -80,7 +94,7 @@ export class AuthGatewayController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/verify-email-otp', body, headers)) as AuthResponsePayload;
-    this.setRefreshTokenCookie(res, result?.refresh_token);
+    this.setRefreshTokenCookie(res, result?.refresh_token, true, headers);
 
     if (result?.user?.user_id && result?.session_id) {
       this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id, result?.user?.role);
@@ -98,7 +112,7 @@ export class AuthGatewayController {
     @Res({ passthrough: true }) res: Response,
   ) {
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/verify-email-token', body, headers)) as AuthResponsePayload;
-    this.setRefreshTokenCookie(res, result?.refresh_token);
+    this.setRefreshTokenCookie(res, result?.refresh_token, true, headers);
 
     if (result?.user?.user_id && result?.session_id) {
       this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id, result?.user?.role);
@@ -126,7 +140,7 @@ export class AuthGatewayController {
   ) {
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/login', body, headers)) as AuthResponsePayload;
     const isRemember = body?.remember_me !== false && body?.rememberMe !== false;
-    this.setRefreshTokenCookie(res, result?.refresh_token, isRemember);
+    this.setRefreshTokenCookie(res, result?.refresh_token, isRemember, headers);
 
     if (result?.user?.user_id && result?.session_id) {
       this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id, result?.user?.role);
@@ -145,7 +159,7 @@ export class AuthGatewayController {
   ) {
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/social-login', body, headers)) as AuthResponsePayload;
     const isRemember = body?.remember_me !== false && body?.rememberMe !== false;
-    this.setRefreshTokenCookie(res, result?.refresh_token, isRemember);
+    this.setRefreshTokenCookie(res, result?.refresh_token, isRemember, headers);
 
     if (result?.user?.user_id && result?.session_id) {
       this.sessionStreamService.terminateUserOldSessions(result.user.user_id, result.session_id, result?.user?.role);
@@ -155,9 +169,18 @@ export class AuthGatewayController {
   }
 
   private resolveRefreshToken(req: Request, headers: IncomingHttpHeaders): string | undefined {
-    const cookieToken = typeof req.cookies?.refresh_token === 'string' && req.cookies.refresh_token.length > 0
-      ? req.cookies.refresh_token
-      : undefined;
+    const cookieName = this.resolveRefreshCookieName(headers);
+    const scopedCookie =
+      typeof req.cookies?.[cookieName] === 'string' && req.cookies[cookieName].length > 0
+        ? req.cookies[cookieName]
+        : undefined;
+    const legacyCookie =
+      cookieName === 'refresh_token' &&
+      typeof req.cookies?.refresh_token === 'string' &&
+      req.cookies.refresh_token.length > 0
+        ? req.cookies.refresh_token
+        : undefined;
+    const cookieToken = scopedCookie ?? legacyCookie;
     const rawHeader = headers['x-refresh-token'];
     const headerToken = typeof rawHeader === 'string' && rawHeader.length > 0 ? rawHeader : undefined;
 
@@ -165,8 +188,16 @@ export class AuthGatewayController {
       if (headerToken === cookieToken) {
         return headerToken;
       }
-      const headerIat = this.jwtService.decode<{ iat?: number }>(headerToken)?.iat ?? 0;
-      const cookieIat = this.jwtService.decode<{ iat?: number }>(cookieToken)?.iat ?? 0;
+      const decodedHeader = this.jwtService.decode<{ iat?: number; sub?: string; user_id?: string }>(headerToken);
+      const decodedCookie = this.jwtService.decode<{ iat?: number; sub?: string; user_id?: string }>(cookieToken);
+      const headerOwner = decodedHeader?.user_id || decodedHeader?.sub || '';
+      const cookieOwner = decodedCookie?.user_id || decodedCookie?.sub || '';
+      // Tuyệt đối không tráo sang cookie của tài khoản khác (tránh xung đột Web vs Admin trên cùng trình duyệt)
+      if (headerOwner && cookieOwner && headerOwner !== cookieOwner) {
+        return headerToken;
+      }
+      const headerIat = decodedHeader?.iat ?? 0;
+      const cookieIat = decodedCookie?.iat ?? 0;
       return cookieIat > headerIat ? cookieToken : headerToken;
     }
 
@@ -188,7 +219,7 @@ export class AuthGatewayController {
     }
 
     const result = (await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/refresh-token', { refresh_token: refreshToken }, headers)) as AuthResponsePayload;
-    this.setRefreshTokenCookie(res, result?.refresh_token);
+    this.setRefreshTokenCookie(res, result?.refresh_token, true, headers);
     return result;
   }
 
@@ -203,7 +234,7 @@ export class AuthGatewayController {
     const refreshToken = this.resolveRefreshToken(req, headers);
 
     const result = await this.apiGatewayService.forwardRequest('auth', 'POST', '/auth/logout', { refresh_token: refreshToken }, headers);
-    this.setRefreshTokenCookie(res, undefined);
+    this.setRefreshTokenCookie(res, undefined, true, headers);
     return result;
   }
 

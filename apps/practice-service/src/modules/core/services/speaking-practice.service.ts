@@ -14,6 +14,10 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { ConfigService } from '@nestjs/config';
 import { OutboxService, RedisService, ValidateObjectId, normalizeToRelativePath } from '@libs/common/src';
+import {
+  isAiQuotaExceededText,
+  nextMonthlyAiResetIso,
+} from '@libs/common/src/utils/ai-quota-reset.util';
 import { DiscoveryClientService, DiscoveryHttpError } from '@libs/config/src';
 import { SpeakingExercise, SpeakingExerciseModel } from '../schemas/speaking-exercise.schema';
 import { SpeakingAttempt, SpeakingAttemptModel } from '../schemas/speaking-attempt.schema';
@@ -77,10 +81,14 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       const attempt = await this.speakingAttemptModel.findOne({ user_id: userId, request_id: requestId }).lean();
       if (attempt) return { status: 'COMPLETED', request_id: requestId, attempt, analysis: await this.speakingAnalysisModel.findById(attempt.analysis_id).lean() };
     }
+    const isQuotaExceeded =
+      request.status === 'FAILED' &&
+      (request.error_code === 'AI_QUOTA_EXCEEDED' || isAiQuotaExceededText(request.error));
     return { status: request.status, request_id: requestId, completed_turns: request.completed_turns || [], pending_turns: request.pending_turns || [],
       next_grading_at: request.next_grading_at, grading_attempts: request.grading_attempts,
-      error_code: request.status === 'FAILED' ? request.error_code : undefined,
-      error: request.status === 'FAILED' ? request.error_code === 'AI_QUOTA_EXCEEDED' ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : request.error_code === 'AI_ACCESS_DENIED' ? SPEAKING_ACCESS_DENIED_MESSAGE : request.error || SPEAKING_UNAVAILABLE_MESSAGE : undefined };
+      error_code: isQuotaExceeded ? 'AI_QUOTA_EXCEEDED' : request.status === 'FAILED' ? request.error_code : undefined,
+      quota_resets_at: isQuotaExceeded ? nextMonthlyAiResetIso() : undefined,
+      error: request.status === 'FAILED' ? isQuotaExceeded ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : request.error_code === 'AI_ACCESS_DENIED' ? SPEAKING_ACCESS_DENIED_MESSAGE : request.error || SPEAKING_UNAVAILABLE_MESSAGE : undefined };
   }
   private sessionIndex?: Promise<string>;
   private readonly logger = new Logger(SpeakingPracticeService.name);

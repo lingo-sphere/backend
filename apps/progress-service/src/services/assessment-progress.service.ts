@@ -1034,7 +1034,7 @@ export class AssessmentProgressService {
             test_type: test_type || 'POST_MINI_TEST',
             wrong_questions: safeWrongQuestions,
           },
-          timeout: 10000,
+          timeout: 45000,
         },
       );
 

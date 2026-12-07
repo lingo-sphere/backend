@@ -151,7 +151,8 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
           if (evidence.submissions?.length) await Promise.all(evidence.submissions.map(s => this.markObserverKey(`COURSE_SKILL:${s.id}`, reviewer)));
           return this.view(job, reviewer, evidence, { ...record, read_only: true }, 'Bài đang được giáo viên khác chấm. Bạn chỉ được xem bài làm và đánh giá AI.');
         }
-        const lease = { reviewer_id: reviewer, reviewer_name: reviewerName || reviewer, token: randomUUID(), until: new Date(Date.now() + LEASE_MS) };
+        const existingLease = leases.find((l: any) => l.reviewer_id === reviewer);
+        const lease = { reviewer_id: reviewer, reviewer_name: reviewerName || reviewer, token: existingLease?.token || randomUUID(), until: new Date(Date.now() + LEASE_MS) };
         const updated: any = await this.cases.findOneAndUpdate({ _id: job._id, revision: job.revision, grading_status: { $ne: 'FINALIZED' },
           'votes.reviewer_id': { $ne: reviewer }, excluded_reviewers: { $ne: reviewer }, view_only_reviewers: { $ne: reviewer } }, { $set: { grading_status: 'IN_PROGRESS', leases: [...leases.filter((l: any) => l.reviewer_id !== reviewer), lease] }, $inc: { revision: 1 } }, { new: true }).lean();
         if (updated) { job = updated; break; }

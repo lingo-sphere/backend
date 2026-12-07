@@ -115,6 +115,10 @@ export class UpdateUserProfileDto {
   @IsOptional()
   current_estimated_score?: number;
 
+  @IsString({ message: 'Trình độ ước tính phải là chuỗi ký tự' })
+  @IsOptional()
+  estimated_level?: string;
+
   @IsBoolean({ message: 'is_score_manually_edited phải là boolean' })
   @IsOptional()
   is_score_manually_edited?: boolean;

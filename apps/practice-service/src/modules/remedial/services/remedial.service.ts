@@ -234,13 +234,14 @@ export class RemedialService {
       submittedAnswer === correctAnswer ||
       alternativeAnswers.some((alt: string) => alt.toUpperCase().trim() === submittedAnswer);
 
-    // 5. Find associated mistake_id for this question
+    // 5. Find associated mistake_id for this question (exact question_id first, then target match)
     let sourceMistakeId: string | undefined;
     if (session.metadata?.mistake_ids?.length) {
-      const associatedMistake = await this.mistakeModel.findOne({
-        _id: { $in: session.metadata.mistake_ids },
-        question_id: question._id.toString(),
-      });
+      const associatedMistake = await this.findAssociatedMistake(
+        userId,
+        session.metadata.mistake_ids,
+        question,
+      );
       sourceMistakeId = associatedMistake?._id?.toString();
     }
 
@@ -272,8 +273,9 @@ export class RemedialService {
       mistakeProgress = await this.updateMistakeProgressFromQuestion(
         userId,
         session.metadata.mistake_ids,
-        question._id.toString(),
+        question,
         isCorrect,
+        sourceMistakeId,
       );
     }
 
@@ -468,21 +470,104 @@ export class RemedialService {
   }
 
   /**
+   * Tìm mistake tương ứng với câu hỏi remedial:
+   * Ưu tiên trùng question_id gốc; nếu remedial chọn câu mới cùng chủ điểm (loại trừ question_id gốc),
+   * khớp theo grammar_knowledge_id -> (exercise_type + context_id) -> context_id -> exercise_type -> domain.
+   */
+  private async findAssociatedMistake(
+    userId: string,
+    mistakeIds: string[],
+    question: any,
+  ) {
+    const baseFilter = {
+      _id: { $in: mistakeIds },
+      user_id: userId,
+      isDeleted: false,
+    };
+
+    const exact = await this.mistakeModel.findOne({
+      ...baseFilter,
+      question_id: question._id.toString(),
+    });
+    if (exact) return exact;
+
+    const activeFilter = {
+      ...baseFilter,
+      status: { $ne: MistakeStatus.MASTERED },
+    };
+    const sortOrder = { consecutive_correct: 1 as const, last_reviewed_at: 1 as const };
+
+    if (question.grammar_knowledge_id) {
+      const byGrammar = await this.mistakeModel
+        .findOne({
+          ...activeFilter,
+          'classification_snapshot.grammar_knowledge_id': question.grammar_knowledge_id,
+        })
+        .sort(sortOrder);
+      if (byGrammar) return byGrammar;
+    }
+
+    if (question.exercise_type && question.context_id) {
+      const byTypeAndContext = await this.mistakeModel
+        .findOne({
+          ...activeFilter,
+          'classification_snapshot.exercise_type': question.exercise_type,
+          'classification_snapshot.context_id': question.context_id,
+        })
+        .sort(sortOrder);
+      if (byTypeAndContext) return byTypeAndContext;
+    }
+
+    if (question.context_id) {
+      const byContext = await this.mistakeModel
+        .findOne({
+          ...activeFilter,
+          'classification_snapshot.context_id': question.context_id,
+        })
+        .sort(sortOrder);
+      if (byContext) return byContext;
+    }
+
+    if (question.exercise_type) {
+      const byType = await this.mistakeModel
+        .findOne({
+          ...activeFilter,
+          'classification_snapshot.exercise_type': question.exercise_type,
+        })
+        .sort(sortOrder);
+      if (byType) return byType;
+    }
+
+    if (question.domain) {
+      const byDomain = await this.mistakeModel
+        .findOne({
+          ...activeFilter,
+          'classification_snapshot.domain': question.domain,
+        })
+        .sort(sortOrder);
+      if (byDomain) return byDomain;
+    }
+
+    return this.mistakeModel.findOne(activeFilter).sort(sortOrder);
+  }
+
+  /**
    * Update mistake progress từ practice attempt
    */
   private async updateMistakeProgressFromQuestion(
     userId: string,
     mistakeIds: string[],
-    questionId: string,
+    question: any,
     isCorrect: boolean,
+    preferredMistakeId?: string,
   ) {
-    // Tìm mistake có cùng question_id
-    const mistake = await this.mistakeModel.findOne({
-      _id: { $in: mistakeIds },
-      user_id: userId,
-      question_id: questionId,
-      isDeleted: false,
-    });
+    const mistake = preferredMistakeId
+      ? await this.mistakeModel.findOne({
+          _id: preferredMistakeId,
+          user_id: userId,
+          isDeleted: false,
+        })
+      : await this.findAssociatedMistake(userId, mistakeIds, question);
 
     if (!mistake) {
       return null;

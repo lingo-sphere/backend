@@ -168,17 +168,27 @@ export class PracticeMetricsService implements OnModuleInit {
     const grammarNames = await this.taxonomy(
       'grammar_knowledge',
       [
-        ...new Set(
-          flat('dimensions')
+        ...new Set([
+          ...flat('dimensions')
             .filter((r) => r._id.skill === 'grammar')
-            .map((r) => r._id.topic),
-        ),
+            .map((r) => String(r._id.topic)),
+          ...flat('rolling')
+            .filter((r) => r.skill === 'grammar' && r.topic)
+            .map((r) => String(r.topic)),
+        ]),
       ],
       session,
     );
     const contextNames = await this.taxonomy(
       'practice_contexts',
-      [...new Set(flat('contexts').map((r) => r._id.context))],
+      [
+        ...new Set([
+          ...flat('contexts').map((r) => String(r._id.context)),
+          ...flat('rolling')
+            .filter((r) => r.context)
+            .map((r) => String(r.context)),
+        ]),
+      ],
       session,
     );
     const unsupportedVocabularyReceipts = await this.attempts.db
@@ -401,6 +411,7 @@ export class PracticeMetricsService implements OnModuleInit {
       type: string,
       grammar?: any,
       accuracyOverride?: number,
+      extra?: Record<string, any>,
     ) => {
       const last = history
         .filter((h) => typeof h.correct === 'boolean')
@@ -423,7 +434,7 @@ export class PracticeMetricsService implements OnModuleInit {
         total_attempts: total,
         attempts: total,
         questions: total,
-        total_mistakes: total - correct,
+        total_mistakes: Math.max(0, total - correct),
         accuracy,
         accuracy_rate: accuracy,
         stats_version: 2,
@@ -440,10 +451,11 @@ export class PracticeMetricsService implements OnModuleInit {
           total < 5
             ? ['Làm thêm bài để có đủ bằng chứng']
             : ['Xem lại câu sai và luyện đúng chủ đề'],
+        ...(extra || {}),
       };
     };
     const weaknesses = dimensions
-      .filter((d) => d.correct < d.total)
+      .filter((d) => d.correct < d.total && percentage(d.correct, d.total) < 80)
       .map((d) =>
         weak(
           d.id,
@@ -466,7 +478,7 @@ export class PracticeMetricsService implements OnModuleInit {
       .filter((c) => c.context_id !== 'general')
       .flatMap((c) =>
         Object.entries<any>(c.by_skill)
-          .filter(([, s]) => s.correct < s.total)
+          .filter(([, s]) => s.correct < s.total && s.accuracy < 80)
           .map(([skill, s]) =>
             weak(
               c.context_id,
@@ -476,14 +488,18 @@ export class PracticeMetricsService implements OnModuleInit {
               s.total,
               s.correct,
               s.last_5,
-              'context',
-              undefined,
-              s.graded > 0 && s.questions === 0 && s.words === 0
-                ? s.accuracy
-                : undefined,
-            ),
+            'context',
+            undefined,
+            s.graded > 0 && s.questions === 0 && s.words === 0
+              ? s.accuracy
+              : undefined,
+            {
+              is_rubric: s.graded > 0 && s.questions === 0 && s.words === 0,
+              is_dictation: s.words > 0 && s.questions === 0,
+            },
           ),
-      );
+        ),
+    );
     const grammarContext = {
       by_grammar_topic: {} as Record<string, any>,
       by_context: {} as Record<string, any>,
@@ -572,7 +588,28 @@ export class PracticeMetricsService implements OnModuleInit {
     }
     const rolling = flat('rolling')
       .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
-      .slice(0, 20);
+      .slice(0, 20)
+      .map((r) => {
+        const rawTopic = r.topic ? String(r.topic) : '';
+        const grammar =
+          r.skill === 'grammar' && rawTopic ? grammarNames.get(rawTopic) : null;
+        const rawContext = r.context ? String(r.context) : '';
+        const ctxDoc =
+          rawContext && !isUnclassifiedContext(rawContext)
+            ? contextNames.get(rawContext)
+            : null;
+        const contextName =
+          ctxDoc?.name_vi ||
+          ctxDoc?.name_en ||
+          (!isUnclassifiedContext(rawContext) ? rawContext : undefined);
+        return {
+          ...r,
+          topic: grammar?.name_vi || grammar?.name_en || rawTopic,
+          topic_vi: grammar?.name_vi || undefined,
+          topic_en: grammar?.name_en || undefined,
+          context_name: contextName,
+        };
+      });
     const quality = flat('quality').reduce(
       (acc, row) => ({
         invalid_units: acc.invalid_units + row.invalid_units,
@@ -716,6 +753,16 @@ export class PracticeMetricsService implements OnModuleInit {
       'replays',
       'replay_records',
     ]);
+    const RUBRIC_AXIS_LABELS: Record<string, string> = {
+      task_achievement: 'Hoàn thành yêu cầu',
+      coherence: 'Mạch lạc & liên kết',
+      lexical_resource: 'Vốn từ vựng',
+      grammatical_accuracy: 'Độ chính xác ngữ pháp',
+      naturalness: 'Diễn đạt tự nhiên',
+      register: 'Văn phong',
+      pronunciation: 'Phát âm',
+      fluency: 'Độ trôi chảy',
+    };
     for (const skill of ['speaking', 'writing']) {
       const m = measurements[skill] || {};
       const axes = RADAR_AXES[skill] || [];
@@ -728,7 +775,80 @@ export class PracticeMetricsService implements OnModuleInit {
       for (const [key, value] of Object.entries(m))
         if (!NON_SCORE_MEASUREMENT_KEYS.has(key) && typeof value === 'number')
           skills[skill][`avg_${key}_score`] = Math.round(value * 100) / 100;
+
+      const s = skills[skill];
+      if (s.graded_attempts > 0) {
+        const sortedAxes = [...s.radar_chart].sort(
+          (a: any, b: any) => a.value - b.value,
+        );
+        const lowestAxis = sortedAxes[0];
+        const RUBRIC_WEAK_THRESHOLD = 75;
+        const isLowestAxisWeak = Boolean(lowestAxis && lowestAxis.value < RUBRIC_WEAK_THRESHOLD);
+        if (s.avg_score < RUBRIC_WEAK_THRESHOLD || isLowestAxisWeak) {
+          const targetId = lowestAxis?.key || 'overall';
+          const topicName = lowestAxis
+            ? `${LABELS[skill]} — ${
+                RUBRIC_AXIS_LABELS[lowestAxis.key] || lowestAxis.key
+              }`
+            : `Kỹ năng ${LABELS[skill]}`;
+          const displayedScore = isLowestAxisWeak
+            ? Math.round(lowestAxis.value * 100) / 100
+            : s.avg_score;
+          weaknesses.push(
+            weak(
+              targetId,
+              [targetId, skill, 'overall'],
+              skill,
+              topicName,
+              s.graded_attempts,
+              s.correct_count,
+              [],
+              skill,
+              undefined,
+              displayedScore,
+              {
+                is_rubric: true,
+                avg_score: s.avg_score,
+                graded_attempts: s.graded_attempts,
+                weakest_criterion: lowestAxis?.key,
+                weakest_criterion_score: lowestAxis?.value,
+              },
+            ),
+          );
+        }
+      }
     }
+
+    if (
+      totals.listening?.words > 0 &&
+      totals.listening.words_correct < totals.listening.words &&
+      percentage(totals.listening.words_correct, totals.listening.words) < 80 &&
+      !weaknesses.some(
+        (w) => w.skill === 'listening' && w.dimension_id === 'dictation',
+      )
+    ) {
+      weaknesses.push(
+        weak(
+          'dictation',
+          ['dictation', 'DICTATION'],
+          'listening',
+          'Chép chính tả (Dictation)',
+          totals.listening.words,
+          totals.listening.words_correct,
+          [],
+          'dictation',
+          undefined,
+          undefined,
+          { is_dictation: true, unit: 'WORD' },
+        ),
+      );
+    }
+
+    weaknesses.sort(
+      (a, b) =>
+        b.weakness_score - a.weakness_score ||
+        a.dimension_id.localeCompare(b.dimension_id),
+    );
 
     const snapshot = {
       levels,
@@ -1175,6 +1295,10 @@ export class PracticeMetricsService implements OnModuleInit {
             skill: r.skill,
             skill_label: LABELS[r.skill],
             topic: r.topic,
+            topic_vi: r.topic_vi,
+            topic_en: r.topic_en,
+            context_name: r.context_name,
+            cefr_level: r.cefr || undefined,
             created_at: new Date(r.at).toISOString(),
             time_spent_seconds: r.seconds,
           })),

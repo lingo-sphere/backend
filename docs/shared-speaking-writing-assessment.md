@@ -4,7 +4,7 @@ Practice và kiểm tra khóa học dùng cùng nhánh AI chuyên biệt. Nguồ
 
 ## Quy tắc điểm
 
-- `speaking-v2`: AI trả điểm tổng theo nhiệm vụ và phản hồi chẩn đoán. Backend kiểm tra đầu ra; không lấy điểm từ client, không lấy trung bình trọng số, không áp dụng công thức WPM hay tỷ lệ khớp văn bản để thay điểm AI.
+- `speaking-v2`: mặc định AI trả điểm tổng theo nhiệm vụ và phản hồi chẩn đoán. Backend kiểm tra đầu ra; không lấy điểm từ client, không áp dụng công thức WPM hay tỷ lệ khớp văn bản để thay điểm AI. Riêng bài Practice có rubric tùy chỉnh tổng 100, backend áp dụng trọng số lên tiêu chí AI có thể đánh giá, giữ điểm gốc trong `ai_overall_score` và lưu chính sách đã áp dụng. `overall_score` vẫn là phần trăm; `raw_score/max_score` thể hiện điểm bài. Xem [thiết lập Speaking](speaking-settings.md). Bài kiểm tra khóa học không thay đổi công thức.
 - AI lỗi/timeout/quota hoặc JSON sai: chưa có điểm. Audio không giải mã được không được chuyển sang chấm transcript. Điểm 0 hợp lệ được giữ nguyên.
 - Practical Speaking dùng thang nội bộ 0–100. Rubric tham chiếu TOEIC lưu điểm nhiệm vụ nguyên 0–3 hoặc 0–5 và thang gốc. Phần trăm hiển thị của band không phải điểm TOEIC 0–200.
 - Writing tiếp tục dùng `writing-v2`: Practical tính điểm theo rubric đã xác định, TOEIC dùng band theo nhiệm vụ; điểm chẩn đoán và điểm nhiệm vụ độc lập.

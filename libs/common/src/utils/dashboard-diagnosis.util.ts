@@ -1,4 +1,4 @@
-export const DASHBOARD_DIAGNOSIS_VERSION = 'dashboard-diagnosis-v4';
+export const DASHBOARD_DIAGNOSIS_VERSION = 'dashboard-diagnosis-v5';
 export const DIAGNOSIS_SKILLS = [
   'grammar',
   'reading',
@@ -52,7 +52,7 @@ export function safeDiagnosisUrl(value: unknown): value is string {
     /[\\\s\x00-\x1f]/.test(value)
   )
     return false;
-  return /^\/(grammar|reading|listening|speaking|writing|practice(?:\/mistakes)?|vocabulary\/notebook)(?:\?[^#]*)?$/.test(
+  return /^\/(grammar|reading|listening|speaking|writing|ipa|practice(?:\/mistakes)?|vocabulary\/(?:notebook|wrong-words))(?:\?[^#]*)?$/.test(
     value,
   );
 }
@@ -67,7 +67,6 @@ export function validateDiagnosis(
     value.error ||
     !text(value.headline) ||
     !Array.isArray(value.diagnosed_weaknesses) ||
-    value.diagnosed_weaknesses.length !== topics.length ||
     topics.length === 0
   )
     return null;
@@ -76,22 +75,25 @@ export function validateDiagnosis(
   for (const item of value.diagnosed_weaknesses) {
     const topic = topics.find((t) => t.topic_id === item?.topic_id);
     if (!topic || seen.has(topic.topic_id) || item.skill !== topic.skill)
-      return null;
+      continue;
     if (
       !['root_cause', 'exam_trap', 'context_hint', 'next_morning_step'].every(
-        (key) => text(item[key]),
+        (key) => text(item[key], 1500),
       )
     )
-      return null;
-    if (
-      !Array.isArray(item.evidence_ids) ||
-      item.evidence_ids.length === 0 ||
-      item.evidence_ids.length > 3 ||
-      !item.evidence_ids.every((id) =>
-        topic.sample_mistakes.some((m) => m.id === id),
-      )
-    )
-      return null;
+      continue;
+    const validIds = Array.isArray(item.evidence_ids)
+      ? [
+          ...new Set<string>(
+            item.evidence_ids.filter(
+              (id: unknown) =>
+                typeof id === 'string' &&
+                topic.sample_mistakes.some((m) => m.id === id),
+            ),
+          ),
+        ].slice(0, 3)
+      : [];
+    if (validIds.length === 0) continue;
     seen.add(topic.topic_id);
     diagnosed.push({
       topic_id: topic.topic_id,
@@ -100,33 +102,32 @@ export function validateDiagnosis(
       exam_trap: item.exam_trap.trim(),
       context_hint: item.context_hint.trim(),
       next_morning_step: item.next_morning_step.trim(),
-      evidence_ids: [...new Set<string>(item.evidence_ids)],
+      evidence_ids: validIds,
     });
   }
-  if (
-    !Array.isArray(value.next_morning_plan) ||
-    value.next_morning_plan.length < 1 ||
-    value.next_morning_plan.length > 3
-  )
-    return null;
+  if (diagnosed.length === 0) return null;
+  if (!Array.isArray(value.next_morning_plan)) return null;
   const plan = [];
-  for (const [index, step] of value.next_morning_plan.entries()) {
+  for (const step of value.next_morning_plan.slice(0, 3)) {
     if (
       !step ||
       !['duration', 'title', 'action_text'].every((key) =>
-        text(step[key], 200),
-      ) ||
-      !safeDiagnosisUrl(step.action_url)
+        text(step[key], 300),
+      )
     )
-      return null;
+      continue;
+    const safeUrl = safeDiagnosisUrl(step.action_url)
+      ? step.action_url
+      : '/practice';
     plan.push({
-      step: index + 1,
+      step: plan.length + 1,
       duration: step.duration.trim(),
       title: step.title.trim(),
       action_text: step.action_text.trim(),
-      action_url: step.action_url,
+      action_url: safeUrl,
     });
   }
+  if (plan.length === 0) return null;
   return {
     headline: value.headline.trim(),
     diagnosed_weaknesses: diagnosed,

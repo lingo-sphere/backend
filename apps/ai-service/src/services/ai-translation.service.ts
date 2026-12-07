@@ -138,7 +138,12 @@ NGUYÊN TẮC BẮT BUỘC:
 
     const userPrompt = `Dịch từ ${srcLang === 'en' ? 'Tiếng Anh' : 'Tiếng Việt'} sang ${tgtLang === 'vi' ? 'Tiếng Việt' : 'Tiếng Anh'}:\n"${cleanSourceText}"`;
 
-    const completion = await this.aiEngineService.generateCompletion(userPrompt, systemPrompt);
+    const completion = await this.aiEngineService.generateCompletion(
+      userPrompt,
+      systemPrompt,
+      undefined,
+      { temperature: 0.3, max_tokens: 2500 },
+    );
     await this.aiQuotaService.recordExecution(quota.accessLogId, completion);
     const transResult = completion.json || {
       translated_text: completion.text,

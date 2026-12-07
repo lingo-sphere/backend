@@ -7,13 +7,39 @@ import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
 import { OutboxService } from '@libs/common/src';
+import { nextMonthlyAiResetIso } from '@libs/common/src/utils/ai-quota-reset.util';
 import { ReadingAttempt, ReadingAttemptModel } from '../schemas/reading-attempt.schema';
 import { ReadingAIExplanation, ReadingAIExplanationDocument } from '../schemas/reading-ai-explanation.schema';
 
 @Injectable()
 export class ReadingExplanationService {
   private validResult(result: any, numbers: number[]) {
-    return Boolean(result && typeof result.summary === 'string' && result.summary.trim() && Array.isArray(result.explanations) && result.explanations.length === numbers.length && new Set(result.explanations.map(r => r.question_number)).size === numbers.length && result.explanations.every(r => numbers.includes(r.question_number) && ['why_wrong', 'why_correct'].every(key => typeof r[key] === 'string' && r[key].trim())));
+    if (
+      !result ||
+      typeof result.summary !== 'string' ||
+      !result.summary.trim() ||
+      !Array.isArray(result.explanations) ||
+      result.explanations.length !== numbers.length
+    ) {
+      return false;
+    }
+    const normalized = result.explanations.map((r: any) => ({
+      ...r,
+      question_number: Number(r?.question_number),
+    }));
+    const uniqueNumbers = new Set(normalized.map((r: any) => r.question_number));
+    if (uniqueNumbers.size !== numbers.length) return false;
+    const validItems = normalized.every(
+      (r: any) =>
+        numbers.includes(r.question_number) &&
+        ['why_wrong', 'why_correct'].every(
+          (key) => typeof r[key] === 'string' && r[key].trim(),
+        ),
+    );
+    if (validItems) {
+      result.explanations = normalized;
+    }
+    return validItems;
   }
   constructor(
     @InjectModel(ReadingAttempt.name) private readonly attempts: ReadingAttemptModel,
@@ -28,26 +54,53 @@ export class ReadingExplanationService {
   }
   async get(userId: string, id: string) {
     const attempt = await this.own(userId, id);
-    const explanation = await this.explanations.findOne({ attempt_id: id, user_id: userId }).select('-processing_token').lean();
+    const explanation: any = await this.explanations.findOne({ attempt_id: id, user_id: userId }).select('-processing_token').lean();
     const invalidCompleted = explanation?.status === 'COMPLETED' && !this.validResult(explanation.ai_result, attempt.answers.filter(a => !a.is_correct).map(a => a.question_number));
     const status = invalidCompleted ? 'FAILED' : explanation?.status || 'FAILED';
-    return { status, explanation: invalidCompleted ? null : explanation || null, retry_after_seconds: 5, can_retry: !explanation || (status === 'FAILED' && (explanation.retry_count || 0) < 3) };
+    const rawError = String(explanation?.error_message || '');
+    const isQuotaExceeded =
+      status === 'FAILED' &&
+      (explanation?.error_code === 'QUOTA_EXCEEDED' ||
+        /hết.*lượt|quota|nâng cấp vip|status code 403/i.test(rawError));
+    const friendlyError = isQuotaExceeded && /status code 403/i.test(rawError)
+      ? 'Bạn đã sử dụng hết lượt chấm bài & giải thích AI miễn phí trong tháng.'
+      : explanation?.error_message || null;
+    return {
+      status,
+      explanation: invalidCompleted ? null : explanation || null,
+      error_message: status === 'FAILED' ? friendlyError : null,
+      error_code: status === 'FAILED' ? (isQuotaExceeded ? 'QUOTA_EXCEEDED' : explanation?.error_code || null) : null,
+      quota_resets_at: isQuotaExceeded ? nextMonthlyAiResetIso() : null,
+      retry_after_seconds: 5,
+      can_retry: !explanation || (status === 'FAILED' && (explanation.retry_count || 0) < 10),
+    };
   }
   async retry(userId: string, id: string) {
     const attempt = await this.own(userId, id);
     if (!attempt.answers.some(a => !a.is_correct)) throw new BadRequestException('Bài không có câu sai cần phân tích');
     const session = await this.attempts.db.startSession();
+    let queuedExplanationId: string | null = null;
     try {
       await session.withTransaction(async () => {
-        let row = await this.explanations.findOne({ attempt_id: id, user_id: userId }).session(session);
-        if (row && (['PENDING', 'PROCESSING'].includes(row.status) || (row.status === 'COMPLETED' && this.validResult(row.ai_result, attempt.answers.filter(a => !a.is_correct).map(a => a.question_number))))) return;
-        if (row && (row.retry_count || 0) >= 3) throw new BadRequestException('Đã hết số lần phân tích AI cho bài này');
+        let row: any = await this.explanations.findOne({ attempt_id: id, user_id: userId }).session(session);
+        const completedValid = row?.status === 'COMPLETED' && this.validResult(row.ai_result, attempt.answers.filter(a => !a.is_correct).map(a => a.question_number));
+        const activeProcessing = row?.status === 'PROCESSING' && row.started_at && new Date(row.started_at).getTime() >= Date.now() - 120000;
+        const freshPending = row?.status === 'PENDING' && row.updated_at && new Date(row.updated_at).getTime() >= Date.now() - 15000;
+        if (completedValid || activeProcessing || freshPending) return;
+        if (row && (row.retry_count || 0) >= 10) throw new BadRequestException('Đã hết số lần phân tích AI cho bài này');
         if (!row) {
           [row] = await this.explanations.create([{ user_id: userId, attempt_id: id, passage_id: String(attempt.passage_id), passage_title: attempt.passage_snapshot?.title || 'Reading', status: 'PENDING', retry_count: 0 }], { session });
-        } else { row.status = 'PENDING' as any; row.error_message = undefined; await row.save({ session }); }
-        await this.outbox.createEvent('ai_reading_explanation', 'PENDING', { explanation_id: String(row._id), user_id: userId, attempt_id: id }, session);
+        } else { row.status = 'PENDING' as any; row.error_message = undefined; row.error_code = undefined; await row.save({ session }); }
+        queuedExplanationId = String(row._id);
+        await this.outbox.createEvent('ai_reading_explanation', 'PENDING', { explanation_id: queuedExplanationId, user_id: userId, attempt_id: id }, session);
       });
     } finally { await session.endSession(); }
+    if (queuedExplanationId) {
+      const targetId = queuedExplanationId;
+      setTimeout(() => {
+        void this.process({ explanation_id: targetId, user_id: userId, attempt_id: id }).catch(() => {});
+      }, 150).unref();
+    }
     return this.get(userId, id);
   }
   @AiWorkflow('PRACTICE', 'READING', 'EXPLANATION', a => ({ user_id: a[0]?.user_id, source_id: a[0]?.attempt_id }))
@@ -55,7 +108,7 @@ export class ReadingExplanationService {
     // Old queued messages can be restored through the same owned retry path.
     if (!job.explanation_id) { await this.retry(job.user_id, job.attempt_id); return; }
     const token = randomUUID();
-    const row = await this.explanations.findOneAndUpdate({ _id: job.explanation_id, user_id: job.user_id, attempt_id: job.attempt_id, $or: [{ status: 'PENDING' }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 120000) } }], retry_count: { $lt: 3 } }, { $set: { status: 'PROCESSING', started_at: new Date(), processing_token: token }, $inc: { retry_count: 1 } }, { new: true }).lean();
+    const row = await this.explanations.findOneAndUpdate({ _id: job.explanation_id, user_id: job.user_id, attempt_id: job.attempt_id, $or: [{ status: 'PENDING' }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 120000) } }], retry_count: { $lt: 10 } }, { $set: { status: 'PROCESSING', started_at: new Date(), processing_token: token }, $inc: { retry_count: 1 } }, { new: true }).lean();
     if (!row) return;
     try {
       const attempt = await this.own(job.user_id, job.attempt_id);
@@ -77,10 +130,28 @@ export class ReadingExplanationService {
       const response = await measureAiStage('AI_SERVICE_REQUEST', () => this.http.axiosRef.post(`http://${host}:${port}/ai/evaluations/explain-test-errors/${encodeURIComponent(job.user_id)}`, { test_title: snapshot.title, test_type: `Reading - ${snapshot.reading_type}`, reading_context: { content: snapshot.content, metadata: snapshot.passage_metadata, has_media: Boolean(snapshot.media_id) }, wrong_questions: wrongQuestions }, { timeout: 60000, headers: { 'Content-Type': 'application/json', 'x-internal-secret': secret, authorization: `Bearer internal_${secret}`, 'x-ai-trace-id': currentAiTrace()?.trace_id || randomUUID(), 'x-ai-source-service': 'PRACTICE' } }), 'AI_CLIENT');
       const result = response.data?.data || response.data;
       if (!this.validResult(result, wrongQuestions.map(q => q.question_number))) throw new Error('AI chưa trả về giải thích đầy đủ');
-      await this.explanations.updateOne({ _id: row._id, processing_token: token }, { $set: { status: 'COMPLETED', ai_result: result, processed_at: new Date() }, $unset: { processing_token: 1, error_message: 1 } });
-    } catch (error) {
+      await this.explanations.updateOne({ _id: row._id, processing_token: token }, { $set: { status: 'COMPLETED', ai_result: result, processed_at: new Date() }, $unset: { processing_token: 1, error_message: 1, error_code: 1 } });
+    } catch (error: any) {
       markAiTraceFailure(error);
-      await this.explanations.updateOne({ _id: row._id, processing_token: token }, { $set: { status: 'FAILED', error_message: error instanceof Error ? error.message : 'Chưa phân tích được bài' }, $unset: { processing_token: 1 } });
+      const axiosStatus = error?.response?.status;
+      const rawMsg = error?.response?.data?.message || (error instanceof Error ? error.message : 'Chưa phân tích được bài');
+      const errorMessage = (Array.isArray(rawMsg) ? rawMsg.join('. ') : String(rawMsg)).slice(0, 500);
+      const isQuotaExceeded = axiosStatus === 403 && /hết.*lượt|quota|vip|tạm khóa/i.test(errorMessage);
+      await this.explanations.updateOne(
+        { _id: row._id, processing_token: token },
+        {
+          $set: {
+            status: 'FAILED',
+            error_message: errorMessage,
+            ...(isQuotaExceeded ? { error_code: 'QUOTA_EXCEEDED' } : {}),
+          },
+          ...(isQuotaExceeded ? { $inc: { retry_count: -1 } } : {}),
+          $unset: {
+            processing_token: 1,
+            ...(isQuotaExceeded ? {} : { error_code: 1 }),
+          },
+        },
+      );
     }
   }
   async history(userId: string, limit = 20, page = 1) {
@@ -89,9 +160,17 @@ export class ReadingExplanationService {
     return { items, total, page: current, limit: count, total_pages: Math.ceil(total / count) };
   }
   async recoverStale() {
-    const rows = await this.explanations.find({ status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 120000) } }).limit(10).lean();
+    const rows = await this.explanations
+      .find({
+        $or: [
+          { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 120000) } },
+          { status: 'PENDING', updated_at: { $lt: new Date(Date.now() - 20000) } },
+        ],
+      })
+      .limit(10)
+      .lean();
     for (const row of rows) {
-      if ((row.retry_count || 0) >= 3) { await this.explanations.updateOne({ _id: row._id, processing_token: row.processing_token }, { $set: { status: 'FAILED', error_message: 'Lượt phân tích bị gián đoạn' } }); continue; }
+      if ((row.retry_count || 0) >= 10) { await this.explanations.updateOne({ _id: row._id }, { $set: { status: 'FAILED', error_message: 'Lượt phân tích bị gián đoạn' }, $unset: { processing_token: 1 } }); continue; }
       await this.process({ explanation_id: String(row._id), user_id: row.user_id, attempt_id: row.attempt_id });
     }
   }

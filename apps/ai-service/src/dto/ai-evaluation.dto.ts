@@ -174,14 +174,14 @@ export class WeaknessToDiagnoseDto {
   @IsIn(['grammar', 'reading', 'listening', 'writing', 'speaking', 'vocabulary', 'pronunciation']) skill: string;
   @IsNumber() @Min(0) @Max(100) accuracy_rate: number;
   @IsInt() @Min(0) total_mistakes: number;
-  @IsInt() @Min(3) total_attempts: number;
+  @IsInt() @Min(1) total_attempts: number;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(3) @ValidateNested({ each: true }) @Type(() => SampleMistakeItemDto)
   sample_mistakes: SampleMistakeItemDto[];
 }
 
 export class DiagnoseWeaknessesDto {
   @IsString() @IsNotEmpty() @MaxLength(200) request_id: string;
-  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(5) @ValidateNested({ each: true }) @Type(() => WeaknessToDiagnoseDto)
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => WeaknessToDiagnoseDto)
   weaknesses: WeaknessToDiagnoseDto[];
   @IsOptional() @IsInt() @Min(0) blind_spots_count?: number;
 }

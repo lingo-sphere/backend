@@ -220,6 +220,8 @@ export class UserWrongWordService {
           },
         },
       },
+      // Aggregation does not apply Mongoose defaults to legacy documents.
+      { $set: { meaning_index: { $ifNull: ['$meaning_index', 0] } } },
       { $set: { meaning: { $arrayElemAt: ['$vocab.m', '$meaning_index'] } } },
       {
         $match: {
@@ -263,6 +265,8 @@ export class UserWrongWordService {
         audio_url: vocab.us || vocab.uk || '',
         part_of_speech: meaning.p || '',
         cefr: vocab.l || '',
+        cefr_level: vocab.l || '',
+        example_en: meaning.ex?.[0]?.e || '',
       })),
       pagination: {
         page,

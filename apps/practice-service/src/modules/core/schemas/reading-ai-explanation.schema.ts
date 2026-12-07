@@ -100,6 +100,9 @@ export class ReadingAIExplanation {
   error_message?: string;
 
   @Prop({ required: false })
+  error_code?: string;
+
+  @Prop({ required: false })
   retry_count: number;
 
   @Prop({ required: false })

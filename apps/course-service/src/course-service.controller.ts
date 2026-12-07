@@ -50,6 +50,8 @@ export class CourseServiceController {
 
   @Get('recommendations')
   async getRecommendedCourses(
+    @User() user: IUser,
+    @Query('user_id') userIdQuery?: string,
     @Query('total_score') totalScore?: number,
     @Query('listening_score') listeningScore?: number,
     @Query('reading_score') readingScore?: number,
@@ -60,6 +62,7 @@ export class CourseServiceController {
   ) {
     const parsedWeakSkills = weakSkills ? weakSkills.split(',') : [];
     return this.courseServiceService.getRecommendedCourses({
+      user_id: user?.user_id || userIdQuery,
       total_score: totalScore ? Number(totalScore) : undefined,
       listening_score: listeningScore ? Number(listeningScore) : undefined,
       reading_score: readingScore ? Number(readingScore) : undefined,
