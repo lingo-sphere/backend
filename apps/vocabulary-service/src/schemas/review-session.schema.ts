@@ -108,9 +108,6 @@ export class ReviewSession {
   @Prop({ default: 0 })
   hints_used_total: number;
 
-  @Prop({ default: 0 })
-  xp_earned: number;
-
   @Prop({ required: false })
   device_type?: string;
 

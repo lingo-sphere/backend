@@ -57,8 +57,6 @@ export interface UpdateDailyStatsInput {
   avgGrammaticalAccuracyScore?: number;
   avgNaturalnessScore?: number;
   avgRegisterScore?: number;
-  // XP
-  xpEarned?: number;
 }
 
 @Injectable()
@@ -102,9 +100,7 @@ export class UserSkillDailyService {
       // This is handled by recalculateAverages() after all increments
     }
 
-    // Speaking / Writing
     if (input.submissions !== undefined) incFields['submissions'] = input.submissions;
-    if (input.xpEarned !== undefined) incFields['xp_earned'] = input.xpEarned;
 
     await this.dailyModel.findOneAndUpdate(
       { user_id: input.userId, skill: input.skill, date },
@@ -385,7 +381,6 @@ export class UserSkillDailyService {
           totalQuestions: { $sum: '$questions_attempted' },
           totalCorrectQuestions: { $sum: '$questions_correct' },
           totalSubmissions: { $sum: '$submissions' },
-          totalXp: { $sum: '$xp_earned' },
           avgOverallScore: { $avg: '$avg_overall_score' },
           avgPronunciation: { $avg: '$avg_pronunciation_score' },
           avgFluency: { $avg: '$avg_fluency_score' },

@@ -582,7 +582,6 @@ export async function finishDictationPractice(
         exercise_id: String(effects.attempt.dictation_id),
         domain: 'LISTENING',
         exercise_type: 'DICTATION',
-        xp_earned: Math.round(result.score_percent / 10),
         overall_score: result.score_percent,
         duration_seconds: result.total_time_seconds,
       });

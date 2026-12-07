@@ -2,7 +2,6 @@
 
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { IdempotencyService, OutboxService, RabbitMQService } from '@libs/common/src';
-import { XpSourceType } from '@apps/user-service/src/schemas/user-xp-log.schema';
 import { CreateUserProfileDto } from '@apps/user-service/src/dto/create-user-profile.dto';
 import { UpdateUserProfileDto } from '@apps/user-service/src/dto/update-user-profile.dto';
 import { UpdateUserSettingsDto } from '@apps/user-service/src/dto/update-user-settings.dto';
@@ -34,7 +33,6 @@ interface UserProfileQueueData {
 interface UserLearningActivityQueueData {
   event_id?: string;
   user_id: string;
-  xp_earned?: number;
   event?: string;
   session_id?: string;
   attempt_id?: string;
@@ -45,14 +43,9 @@ interface UserLearningActivityQueueData {
   module_id?: string;
   course_id?: string;
   duration_seconds?: number;
-}
-
-interface UserXpQueueData {
-  event_id?: string;
-  user_id: string;
-  xp_gained: number;
-  source_id?: string;
-  description?: string;
+  score_percent?: number;
+  placement_test_score?: number;
+  vocab_reviewed?: number;
 }
 
 const SESSION_LEVEL_EVENTS = new Set<string>([
@@ -122,7 +115,6 @@ export class UserServiceService implements OnModuleInit {
     await this.rabbitMQService.consume<UserLearningActivityQueueData>('user_queue', async (data) => {
       if (!data || !data.user_id) return;
       const userId = data.user_id;
-      const xp = typeof data.xp_earned === 'number' ? data.xp_earned : 0;
       const event = data.event ? data.event : 'PRACTICE_COMPLETED';
       const fallbackId =
         data.session_id ||
@@ -143,19 +135,31 @@ export class UserServiceService implements OnModuleInit {
       }
 
       try {
-        this.logger.log(`📥 Nhận sự kiện [${event}] cho User: ${userId}, XP: +${xp}`);
+        this.logger.log(`📥 Nhận sự kiện [${event}] cho User: ${userId}`);
 
-        if (xp && xp > 0) {
-          let sourceType = XpSourceType.PRACTICE_COMPLETE;
-          if (event === 'LESSON_COMPLETED') sourceType = XpSourceType.LESSON_COMPLETE;
-          else if (event === 'MODULE_COMPLETED') sourceType = XpSourceType.MODULE_COMPLETE;
-          else if (event === 'COURSE_COMPLETED') sourceType = XpSourceType.COURSE_COMPLETE;
-          else if (event === 'CHALLENGE_TEST_PASSED' || event === 'POST_MINI_TEST_COMPLETED') sourceType = XpSourceType.CHALLENGE_PASSED;
-          else if (event === 'TOEIC_ATTEMPT_SUBMITTED') sourceType = XpSourceType.EXAM_PASS;
+        const rawDurationSeconds =
+          typeof data.duration_seconds === 'number' &&
+          Number.isFinite(data.duration_seconds) &&
+          data.duration_seconds > 0
+            ? data.duration_seconds
+            : 0;
 
-          const sourceId = data.session_id ? data.session_id : (data.exercise_id ? data.exercise_id : (data.lesson_id ? data.lesson_id : ''));
-          await this.gamificationService.addXp(userId, xp, sourceType, sourceId, `Hoàn thành ${event}`);
+        const eventData: Record<string, unknown> = {};
+        const sourceId = data.session_id || data.attempt_id || data.submission_id || data.exercise_id || data.lesson_id || data.course_id;
+        if (sourceId) eventData.source_id = sourceId;
+        if (typeof data.score_percent === 'number' && Number.isFinite(data.score_percent)) {
+          eventData.score_percent = data.score_percent;
         }
+        if (typeof data.placement_test_score === 'number' && Number.isFinite(data.placement_test_score)) {
+          eventData.placement_test_score = data.placement_test_score;
+        }
+
+        await this.noteService.trackBehavior(userId, {
+          event_type: event,
+          event_data: eventData,
+          session_duration_seconds: rawDurationSeconds,
+          platform: 'WEB',
+        });
 
         const streakResult = await this.gamificationService.updateStreak(userId);
         if (streakResult && streakResult.streakUpdated) {
@@ -169,17 +173,11 @@ export class UserServiceService implements OnModuleInit {
               timestamp: new Date().toISOString(),
             });
             this.logger.log(`🔥 [Streak] Đã gửi thông báo cập nhật chuỗi Streak ${streakResult.current_streak} ngày cho User: ${userId}`);
-          } catch (notifErr: any) {
-            this.logger.warn(`Không thể gửi notification STREAK_UPDATED: ${notifErr?.message}`);
+          } catch (notifErr: unknown) {
+            this.logger.warn(`Không thể gửi notification STREAK_UPDATED: ${(notifErr as Error)?.message}`);
           }
         }
 
-        const rawDurationSeconds =
-          typeof data.duration_seconds === 'number' &&
-          Number.isFinite(data.duration_seconds) &&
-          data.duration_seconds > 0
-            ? data.duration_seconds
-            : 0;
         const isSessionLevelEvent =
           SESSION_LEVEL_EVENTS.has(event) || event.endsWith('_SUBMITTED');
         const minutes = isSessionLevelEvent
@@ -190,12 +188,11 @@ export class UserServiceService implements OnModuleInit {
             ? Math.round(rawDurationSeconds / 60)
             : 0;
         await this.gamificationService.recordDailyActivity(userId, {
-          xpEarned: xp,
           minutesSpent: minutes,
           practicesCompleted: event.includes('PRACTICE') || event.includes('LISTENING') || event.includes('SPEAKING') || event.includes('WRITING') || event.includes('READING') || event.includes('GRAMMAR') || event.includes('VOCABULARY') || event.includes('PRONUNCIATION') || event.includes('SRS') ? 1 : 0,
           lessonsCompleted: event === 'LESSON_COMPLETED' ? 1 : 0,
           examsCompleted: event === 'TOEIC_ATTEMPT_SUBMITTED' ? 1 : 0,
-          vocabReviewed: (data as any).vocab_reviewed || 0,
+          vocabReviewed: typeof data.vocab_reviewed === 'number' ? data.vocab_reviewed : 0,
         });
 
         if (event === 'USER_PLACEMENT_COMPLETED') {
@@ -241,26 +238,6 @@ export class UserServiceService implements OnModuleInit {
         await this.idempotencyService.unlock(`user_queue:${eventKey}`);
         const msg = (err as Error)?.message || 'Lỗi không xác định';
         this.logger.error(`Error processing user_queue: ${msg}`);
-        throw err;
-      }
-    });
-
-    await this.rabbitMQService.consume<UserXpQueueData>('user_xp_queue', async (data) => {
-      if (!data || !data.user_id || !data.xp_gained) return;
-      const xpKey = data.event_id || `xp:${data.user_id}:${data.source_id || data.description || 'single'}`;
-      const isAllowed = await this.idempotencyService.checkAndLock(`user_xp_queue:${xpKey}`);
-      if (!isAllowed) {
-        this.logger.warn(`[User XP Queue] Bỏ qua sự kiện cộng XP trùng lặp: [${xpKey}]`);
-        return;
-      }
-
-      try {
-        await this.gamificationService.addXp(data.user_id, data.xp_gained, XpSourceType.PRACTICE_COMPLETE, data.source_id, data.description);
-        await this.idempotencyService.markSuccess(`user_xp_queue:${xpKey}`);
-      } catch (err: unknown) {
-        await this.idempotencyService.unlock(`user_xp_queue:${xpKey}`);
-        const msg = (err as Error)?.message || 'Lỗi không xác định';
-        this.logger.error(`Error processing user_xp_queue: ${msg}`);
         throw err;
       }
     });
@@ -316,22 +293,8 @@ export class UserServiceService implements OnModuleInit {
     return this.gamificationService.getGamification(userId);
   }
 
-  addXp(
-    userId: string,
-    amount: number,
-    source: XpSourceType = XpSourceType.PRACTICE_COMPLETE,
-    sourceId?: string,
-    description?: string,
-  ) {
-    return this.gamificationService.addXp(userId, amount, source, sourceId, description);
-  }
-
-  getLeaderboard(period: 'all' | 'weekly' | 'monthly' | 'streak' | 'study_time' = 'weekly', limit: number = 20) {
+  getLeaderboard(period: 'streak' | 'study_time' = 'streak', limit: number = 20) {
     return this.gamificationService.getLeaderboard(period, limit);
-  }
-
-  getXpLogs(userId: string, limit: number = 30) {
-    return this.gamificationService.getXpLogs(userId, limit);
   }
 
   getDailyActivities(userId: string, days: number = 30) {

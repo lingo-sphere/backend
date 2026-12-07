@@ -128,10 +128,6 @@ export class UserSkillDaily {
   @Prop({ default: 0 })
   avg_register_score: number;
 
-  // XP & Streak
-  @Prop({ default: 0 })
-  xp_earned: number;
-
   @Prop({ default: false })
   isDeleted?: boolean;
 }

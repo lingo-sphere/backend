@@ -23,7 +23,6 @@ import { UserProfile, UserProfileSchema } from '@apps/user-service/src/schemas/u
 import { UserGamification, UserGamificationSchema } from '@apps/user-service/src/schemas/user-gamification.schema';
 import { UserSetting, UserSettingSchema } from '@apps/user-service/src/schemas/user-setting.schema';
 import { UserBehaviorTracking, UserBehaviorTrackingSchema } from '@apps/user-service/src/schemas/user-behavior-tracking.schema';
-import { UserXpLog, UserXpLogSchema } from '@apps/user-service/src/schemas/user-xp-log.schema';
 import { UserDailyActivity, UserDailyActivitySchema } from '@apps/user-service/src/schemas/user-daily-activity.schema';
 import { UserDailyGoal, UserDailyGoalSchema } from '@apps/user-service/src/schemas/user-daily-goal.schema';
 import { Achievement, AchievementSchema } from '@apps/user-service/src/schemas/achievement.schema';
@@ -61,7 +60,6 @@ import { SupportFaqVote, SupportFaqVoteSchema } from '@apps/user-service/src/sch
       { name: UserGamification.name, schema: UserGamificationSchema },
       { name: UserSetting.name, schema: UserSettingSchema },
       { name: UserBehaviorTracking.name, schema: UserBehaviorTrackingSchema },
-      { name: UserXpLog.name, schema: UserXpLogSchema },
       { name: UserDailyActivity.name, schema: UserDailyActivitySchema },
       { name: UserDailyGoal.name, schema: UserDailyGoalSchema },
       { name: Achievement.name, schema: AchievementSchema },

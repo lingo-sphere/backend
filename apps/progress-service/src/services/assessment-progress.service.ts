@@ -559,7 +559,6 @@ export class AssessmentProgressService {
         user_id: userId,
         course_id: targetCourseId,
         module_id: moduleId,
-        xp_earned: wasAlreadyPassed ? 10 : 50,
         timestamp: new Date().toISOString(),
       });
 
@@ -820,7 +819,6 @@ export class AssessmentProgressService {
       course_id: targetCourseId,
       module_id: moduleId,
       score,
-      xp_earned: 35,
       timestamp: new Date().toISOString(),
     });
 
@@ -975,7 +973,6 @@ export class AssessmentProgressService {
         user_id: userId,
         course_id: targetCourseId,
         final_score: score,
-        xp_earned: 100,
         timestamp: new Date().toISOString(),
       });
       this.logger.log(`Học viên [${userId}] đã TỐT NGHIỆP khóa học [${targetCourseId}] với Final Score: ${score}`);

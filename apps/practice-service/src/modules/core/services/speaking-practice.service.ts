@@ -784,7 +784,6 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`Failed to update general speaking profile stats: ${profileErr}`);
     }
 
-    // 9. Bắn event Outbox sang user_queue để gamification cộng XP, cập nhật streak & số phút học dashboard
     await this.outboxService.createEvent('user_queue', 'SPEAKING_COMPLETED', {
       event_id: `speaking:${String(attempt._id)}`,
       event: 'SPEAKING_COMPLETED',
@@ -793,7 +792,6 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       attempt_id: String(attempt._id),
       domain: 'SPEAKING',
       grading_version: aiOutput.grading_version,
-      xp_earned: Math.round(overallScore),
       overall_score: overallScore,
       duration_seconds: duration,
     });

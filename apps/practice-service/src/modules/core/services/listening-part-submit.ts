@@ -478,7 +478,6 @@ export async function finishListeningPart(
         domain: 'LISTENING',
         toeic_part: part,
         context_id: effects.session.context_id,
-        xp_earned: Math.round(result.score_percent / 10),
         overall_score: result.score_percent,
         duration_seconds: result.total_time_seconds,
       });

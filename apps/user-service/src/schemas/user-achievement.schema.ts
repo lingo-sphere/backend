@@ -1,7 +1,4 @@
-/**
- * @file user-achievement.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể user-achievement
- */
+// Schema Mongoose định nghĩa tiến độ mở khóa danh hiệu của người học.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document, Schema as MongooseSchema } from 'mongoose';
@@ -32,12 +29,6 @@ export class UserAchievement {
 
   @Prop({ required: true, default: 'IN_PROGRESS', index: true })
   status: string;
-
-  @Prop({ default: 0 })
-  xp_earned: number;
-
-
-
 
   @Prop({ required: false })
   unlocked_at?: Date;

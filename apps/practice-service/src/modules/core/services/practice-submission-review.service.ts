@@ -1059,7 +1059,6 @@ export class PracticeSubmissionReviewService {
     if (!row.grading_version) return;
     const model = this.model(skill),
       domain = skill.toLowerCase();
-    // Rebuild score projections without incrementing attempts, XP, streak or SRS.
     const version = row.grading_version || { $exists: false };
     const filter: any = {
       user_id: row.user_id,

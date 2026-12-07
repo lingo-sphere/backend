@@ -3377,7 +3377,7 @@ export const INIT_PERMISSIONS = [
     "api_path": "/progress/lessons/complete",
     "method": "POST",
     "module": "PROGRESS",
-    "description": "Ghi nhận tiến độ xem video bài học và cộng điểm thưởng XP",
+    "description": "Ghi nhận tiến độ hoàn thành bài học",
     "is_active": true
   },
   {
@@ -3747,24 +3747,6 @@ export const INIT_PERMISSIONS = [
     "method": "POST",
     "module": "USERS",
     "description": "Kích hoạt Streak Freeze (POST /users/gamification/streak/freeze)",
-    "is_active": true
-  },
-  {
-    "_id": "6b12a9cbb88f7a5afe2c7787",
-    "name": "Lấy lịch sử biến động XP",
-    "api_path": "/users/gamification/xp-logs",
-    "method": "GET",
-    "module": "USERS",
-    "description": "Lấy lịch sử biến động XP (GET /users/gamification/xp-logs)",
-    "is_active": true
-  },
-  {
-    "_id": "6b12a9cbb88f7a5afe2c7788",
-    "name": "Cộng điểm XP",
-    "api_path": "/users/gamification/xp",
-    "method": "POST",
-    "module": "USERS",
-    "description": "Cộng điểm XP (POST /users/gamification/xp)",
     "is_active": true
   },
   {
@@ -4876,8 +4858,6 @@ export const INIT_ROLES = [
       "6b12a9cbb88f7a5afe2c7784",
       "6b12a9cbb88f7a5afe2c7785",
       "6b12a9cbb88f7a5afe2c7786",
-      "6b12a9cbb88f7a5afe2c7787",
-      "6b12a9cbb88f7a5afe2c7788",
       "6b12a9cbb88f7a5afe2c7789",
       "6b12a9cbb88f7a5afe2c778a",
       "6b12a9cbb88f7a5afe2c778b",

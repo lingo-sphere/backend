@@ -1,7 +1,4 @@
-/**
- * @file user-daily-goal.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể user-daily-goal
- */
+// Schema Mongoose định nghĩa cấu trúc dữ liệu mục tiêu học tập hằng ngày.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
@@ -11,7 +8,6 @@ export type UserDailyGoalDocument = UserDailyGoal & Document;
 export type UserDailyGoalModel = SoftDeleteModel<UserDailyGoalDocument>;
 
 export enum GoalType {
-  XP = 'XP',
   TIME = 'TIME',
   PRACTICE = 'PRACTICE',
   STREAK = 'STREAK',

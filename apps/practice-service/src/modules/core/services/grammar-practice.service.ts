@@ -882,7 +882,6 @@ export class GrammarPracticeService {
             user_id: userId,
             session_id: dto.session_id,
             domain: 'GRAMMAR',
-            xp_earned: correct * 5,
             duration_seconds: seconds,
             accuracy_percent: result.accuracy_rate,
             correct_count: correct,

@@ -412,7 +412,6 @@ export class LessonService {
       lesson_title: lesson.title,
       is_completed: true,
       score: 100,
-      xp_earned: 50,
       duration_seconds: timeSpent,
       time_spent_seconds: timeSpent,
       timestamp: new Date().toISOString(),

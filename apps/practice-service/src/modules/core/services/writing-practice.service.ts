@@ -292,7 +292,6 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
       submission_id: String(submission._id),
       domain: 'WRITING',
       grading_standard: evalOutput.grading_standard, raw_score: evalOutput.raw_score, max_score: evalOutput.max_score,
-      xp_earned: Math.round(overallScore),
       overall_score: overallScore,
       duration_seconds: time_spent_seconds || 0,
     });

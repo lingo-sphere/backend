@@ -346,7 +346,6 @@ export class PronunciationPracticeService {
       exercise_id,
       session_id,
       domain: 'PRONUNCIATION',
-      xp_earned: Math.round((ai_evaluation?.overall_score || (isCorrect ? 100 : 0)) / 10),
       overall_score: ai_evaluation?.overall_score || (isCorrect ? 100 : 0),
       duration_seconds: timeSpent,
     });

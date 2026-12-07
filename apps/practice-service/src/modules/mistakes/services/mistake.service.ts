@@ -933,7 +933,6 @@ export class MistakeService {
         session_id: mistakeId,
         exercise_id: mistake.question_id,
         domain: (mistake as any).classification_snapshot?.domain || 'MISTAKE_REVIEW',
-        xp_earned: isCorrect ? 5 : 1,
         duration_seconds: 30,
         correct_count: isCorrect ? 1 : 0,
         total_questions: 1,

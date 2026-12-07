@@ -142,7 +142,6 @@ export class QuizService {
       lesson_title: lesson.title,
       is_completed: isCompleted,
       score,
-      xp_earned: isCompleted ? 50 : 0,
       correct_count: correctCount,
       total_questions: questions.length,
       duration_seconds: time_spent_seconds,

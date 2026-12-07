@@ -5,7 +5,6 @@ import { UserServiceService } from '@apps/user-service/src/user-service.service'
 import { CreateUserProfileDto } from '@apps/user-service/src/dto/create-user-profile.dto';
 import { UpdateUserProfileDto } from '@apps/user-service/src/dto/update-user-profile.dto';
 import { UpdateUserSettingsDto } from '@apps/user-service/src/dto/update-user-settings.dto';
-import { AddXpDto } from '@apps/user-service/src/dto/update-gamification.dto';
 import { TrackBehaviorDto } from '@apps/user-service/src/dto/track-behavior.dto';
 import { CreateAchievementDto } from '@apps/user-service/src/dto/create-achievement.dto';
 import { CreateSubscriptionPlanDto, UpdateSubscriptionPlanDto } from '@apps/user-service/src/dto/subscription-plan.dto';
@@ -59,23 +58,13 @@ export class UserServiceController {
     return this.userServiceService.getGamification(userId);
   }
 
-  @Post('gamification/add-xp/:userId')
-  async addXp(@Param('userId') userId: string, @Body() dto: AddXpDto) {
-    const amount = dto.xp_amount !== undefined ? dto.xp_amount : (dto.amount !== undefined ? dto.amount : 10);
-    return this.userServiceService.addXp(userId, amount, dto.source, dto.source_id, dto.description);
-  }
-
   @Get('gamification/leaderboard/top')
   async getLeaderboard(
-    @Query('timeframe') timeframe?: 'all' | 'weekly' | 'monthly' | 'streak' | 'study_time',
+    @Query('timeframe') timeframe?: 'streak' | 'study_time',
     @Query('limit') limit?: number,
   ) {
-    return this.userServiceService.getLeaderboard(timeframe, limit ? Number(limit) : 20);
-  }
-
-  @Get('gamification/:userId/xp-logs')
-  async getXpLogs(@Param('userId') userId: string, @Query('limit') limit?: number) {
-    return this.userServiceService.getXpLogs(userId, limit ? Number(limit) : 30);
+    const resolvedTimeframe = timeframe === 'study_time' ? 'study_time' : 'streak';
+    return this.userServiceService.getLeaderboard(resolvedTimeframe, limit ? Number(limit) : 20);
   }
 
   @Get('achievements')
