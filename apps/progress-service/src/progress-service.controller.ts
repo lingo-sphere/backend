@@ -32,15 +32,24 @@ export class ProgressServiceController {
     return this.progressServiceService.getCourseTestSession(courseId, sessionId, actor);
   }
 
+  @UseGuards(JwtAuthGuard)
   @Post('teacher/courses/:courseId/test-sessions/:sessionId/review')
   reviewCourseTestSession(
     @Param('courseId') courseId: string,
     @Param('sessionId') sessionId: string,
+    @User() actor: IUser,
     @Body() dto: ReviewCourseTestSessionDto & { teacher_id?: string; teacher_name?: string; teacher_role?: string },
   ) {
-    const teacherId = dto.teacher_id || 'admin';
-    const teacherName = dto.teacher_name || 'Quản trị viên';
-    return this.progressServiceService.reviewCourseTestSession(courseId, sessionId, teacherId, teacherName, dto);
+    const teacherId = actor.user_id;
+    const teacherName = actor.email ? actor.email.split('@')[0] : actor.user_id;
+    return this.progressServiceService.reviewCourseTestSession(
+      courseId,
+      sessionId,
+      teacherId,
+      teacherName,
+      dto,
+      actor,
+    );
   }
 
   @Get('courses/:courseId/schedule/:userId')

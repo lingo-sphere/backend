@@ -278,13 +278,41 @@ export class PracticeAnalyticsService {
   // G5: CEFR ESTIMATION
   // ============================================================================
 
-  private readonly LEVEL_THRESHOLDS = {
-    A1: { minAttempts: 20, accuracy: 70 },
-    A2: { minAttempts: 25, accuracy: 72 },
-    B1: { minAttempts: 30, accuracy: 75, lowerLevelAccuracy: 85 },
-    B2: { minAttempts: 35, accuracy: 70, lowerLevelAccuracy: 82 },
-    C1: { minAttempts: 40, accuracy: 65, lowerLevelAccuracy: 78 },
-    C2: { minAttempts: 45, accuracy: 60, lowerLevelAccuracy: 75 },
+  private readonly LEVEL_THRESHOLDS: Record<
+    'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2',
+    {
+      minQuestions: number;
+      minRubricAttempts: number;
+      accuracy: number;
+      lowerLevelAccuracy?: number;
+    }
+  > = {
+    A1: { minQuestions: 5, minRubricAttempts: 2, accuracy: 65 },
+    A2: { minQuestions: 5, minRubricAttempts: 2, accuracy: 68 },
+    B1: {
+      minQuestions: 5,
+      minRubricAttempts: 2,
+      accuracy: 70,
+      lowerLevelAccuracy: 70,
+    },
+    B2: {
+      minQuestions: 8,
+      minRubricAttempts: 2,
+      accuracy: 70,
+      lowerLevelAccuracy: 72,
+    },
+    C1: {
+      minQuestions: 10,
+      minRubricAttempts: 3,
+      accuracy: 68,
+      lowerLevelAccuracy: 70,
+    },
+    C2: {
+      minQuestions: 10,
+      minRubricAttempts: 3,
+      accuracy: 65,
+      lowerLevelAccuracy: 70,
+    },
   };
 
   /**
@@ -303,31 +331,57 @@ export class PracticeAnalyticsService {
       'A2',
       'A1',
     ];
+    const isRubric = skill === 'speaking' || skill === 'writing';
 
     try {
-      // Get level stats from attempts
+      // Get level stats from canonical snapshot
       const levelStats = await this.getLevelStats(userId, skill, period);
+      const getEvidence = (stats?: {
+        attempts: number;
+        correct: number;
+        total: number;
+        graded?: number;
+        accuracy?: number;
+      }) => {
+        if (!stats) return { count: 0, accuracy: 0 };
+        const count = isRubric
+          ? stats.graded ?? stats.total ?? stats.attempts ?? 0
+          : stats.total ?? 0;
+        const accuracy =
+          typeof stats.accuracy === 'number'
+            ? stats.accuracy
+            : stats.total > 0
+            ? Math.round((stats.correct / stats.total) * 10000) / 100
+            : 0;
+        return { count, accuracy };
+      };
 
       for (const level of levels) {
         const stats = levelStats[level];
         const threshold = this.LEVEL_THRESHOLDS[level];
-        const accuracy = stats ? (stats.correct / stats.total) * 100 : 0;
+        const minEvidence = isRubric
+          ? threshold.minRubricAttempts
+          : threshold.minQuestions;
+        const { count, accuracy } = getEvidence(stats);
 
-        const currentMet =
-          stats &&
-          stats.attempts >= threshold.minAttempts &&
-          accuracy >= threshold.accuracy;
+        const currentMet = count >= minEvidence && accuracy >= threshold.accuracy;
 
-        // Check lower level accuracy for B1+
+        // Only enforce lower-level mastery on lower levels that actually have evidence
         let lowerMet = true;
-        if ('lowerLevelAccuracy' in threshold && threshold.lowerLevelAccuracy) {
+        if (threshold.lowerLevelAccuracy) {
           const lowerLevels = levels.slice(levels.indexOf(level) + 1);
           for (const lower of lowerLevels) {
-            const lowerStats = levelStats[lower];
-            const lowerAcc = lowerStats
-              ? (lowerStats.correct / lowerStats.total) * 100
-              : 0;
-            if (lowerAcc < threshold.lowerLevelAccuracy) {
+            const lowerThreshold = this.LEVEL_THRESHOLDS[lower];
+            const lowerMinEvidence = isRubric
+              ? lowerThreshold.minRubricAttempts
+              : lowerThreshold.minQuestions;
+            const { count: lowerCount, accuracy: lowerAcc } = getEvidence(
+              levelStats[lower],
+            );
+            if (
+              lowerCount >= lowerMinEvidence &&
+              lowerAcc < threshold.lowerLevelAccuracy
+            ) {
               lowerMet = false;
               break;
             }
@@ -335,16 +389,13 @@ export class PracticeAnalyticsService {
         }
 
         if (currentMet && lowerMet) {
-          const confidence = this.calculateCEFRConfidence(
-            stats?.attempts || 0,
-            threshold.minAttempts,
-          );
+          const confidence = this.calculateCEFRConfidence(count, minEvidence);
           return {
             estimated_level: level,
             confidence,
             level_attempted_meet: currentMet,
             lower_level_meet: lowerMet,
-            attempts_at_level: stats?.attempts || 0,
+            attempts_at_level: count,
           };
         }
       }
@@ -399,7 +450,16 @@ export class PracticeAnalyticsService {
     skill: SkillType,
     period: TimePeriod = '7d',
   ): Promise<
-    Record<string, { attempts: number; correct: number; total: number }>
+    Record<
+      string,
+      {
+        attempts: number;
+        correct: number;
+        total: number;
+        graded?: number;
+        accuracy?: number;
+      }
+    >
   > {
     const snapshot = await this.metrics.read(userId, period);
     return snapshot.levels[skill] || {};
@@ -422,11 +482,12 @@ export class PracticeAnalyticsService {
     weaknesses: WeaknessAnalysisResult[];
     cefr: CEFREstimation;
   } | null> {
+    const effectivePeriod: TimePeriod = period || '7d';
     try {
       const [stats, weaknesses, cefr] = await Promise.all([
-        this.getSkillStats(userId, skill, period),
-        this.analyzeWeaknesses(userId, skill, period),
-        this.estimateCEFR(userId, skill, period),
+        this.getSkillStats(userId, skill, effectivePeriod),
+        this.analyzeWeaknesses(userId, skill, effectivePeriod),
+        this.estimateCEFR(userId, skill, effectivePeriod),
       ]);
 
       return { stats, weaknesses, cefr };

@@ -326,6 +326,13 @@ export class PracticeGatewayController {
     return this.apiGatewayService.forwardRequest('practice', 'POST', `/practice/listening/sessions?userId=${user.user_id}`, body, headers);
   }
 
+  @ResponseMessage('Lấy danh sách phiên luyện nghe thành công')
+  @Get('listening/sessions')
+  async getListeningSessions(@Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const params = new URLSearchParams({ ...query, userId: user.user_id });
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/listening/sessions?${params}`, undefined, headers);
+  }
+
   @ResponseMessage('Lấy phiên luyện nghe thành công')
   @Get('listening/sessions/:sessionId')
   async getListeningSession(@Param('sessionId') sessionId: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -1089,6 +1096,27 @@ export class PracticeGatewayController {
     );
   }
 
+  @ResponseMessage('Lấy trạng thái phân tích dashboard thành công')
+  @Get('dashboard/:userId/analysis-status')
+  async getDashboardAnalysisStatus(
+    @Param('userId') userId: string,
+    @User() user: IUser,
+    @Query() query: Record<string, string>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest(
+      'practice',
+      'GET',
+      `/practice/dashboard/${userId}/analysis-status${queryString ? '?' + queryString : ''}`,
+      undefined,
+      headers,
+    );
+  }
+
   @ResponseMessage('Lấy thống kê theo ngày thành công')
   @Get('dashboard/:userId/daily')
   async getDailyStats(
@@ -1184,12 +1212,14 @@ export class PracticeGatewayController {
     @Param('userId') userId: string,
     @Param('skill') skill: string,
     @User() user: IUser,
+    @Query() query: Record<string, string>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
     if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
       throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
     }
-    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/skill/${skill}/cefr`, undefined, headers);
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/skill/${skill}/cefr${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
 
   @ResponseMessage('Lấy phân tích toàn diện kỹ năng thành công')
@@ -1198,12 +1228,14 @@ export class PracticeGatewayController {
     @Param('userId') userId: string,
     @Param('skill') skill: string,
     @User() user: IUser,
+    @Query() query: Record<string, string>,
     @Headers() headers: IncomingHttpHeaders,
   ) {
     if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
       throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
     }
-    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/skill/${skill}/full`, undefined, headers);
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/skill/${skill}/full${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
 
   @ResponseMessage('Lấy thống kê kỹ năng thành công')
@@ -1220,6 +1252,27 @@ export class PracticeGatewayController {
     }
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/analytics/${userId}/skill/${skill}${queryString ? '?' + queryString : ''}`, undefined, headers);
+  }
+
+  @ResponseMessage('Lấy phân tích ngữ pháp theo ngữ cảnh thành công')
+  @Get('analytics/:userId/grammar/context-breakdown')
+  async getGrammarContextBreakdown(
+    @Param('userId') userId: string,
+    @User() user: IUser,
+    @Query() query: Record<string, string>,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    if (user.user_id !== userId && user.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Bạn không có quyền truy cập dữ liệu của người dùng khác');
+    }
+    const queryString = new URLSearchParams(query).toString();
+    return this.apiGatewayService.forwardRequest(
+      'practice',
+      'GET',
+      `/practice/analytics/${userId}/grammar/context-breakdown${queryString ? '?' + queryString : ''}`,
+      undefined,
+      headers,
+    );
   }
 
   @ResponseMessage('Lấy danh sách từ vựng cần ôn thành công')

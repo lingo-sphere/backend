@@ -173,6 +173,8 @@ export class VocabularyDashboardService {
         estimatedRetainedSum += r;
       } else if (isMastered) {
         estimatedRetainedSum += 0.9;
+      } else if (interval === 0 && reps === 0) {
+        estimatedRetainedSum += 0;
       } else {
         estimatedRetainedSum += 0.4;
       }
@@ -257,19 +259,26 @@ export class VocabularyDashboardService {
       this.progressModel.db,
       wrongWordsList.map((item) => String(item.lexical_item_id)),
     );
-    for (const item of wrongWordsList)
-      item.lexical_item_id = (weakWords.get(String(item.lexical_item_id)) ||
-        (item as any).custom_snapshot) as any;
     let activeWeakCount = 0;
     let recoveredWeakCount = 0;
     const topWeakList: Array<any> = [];
 
     for (const item of wrongWordsList) {
+      const rawLexicalId =
+        typeof item.lexical_item_id === 'string'
+          ? item.lexical_item_id
+          : (item.lexical_item_id as any)?._id
+            ? String((item.lexical_item_id as any)._id)
+            : item.lexical_item_id && String(item.lexical_item_id) !== '[object Object]'
+              ? String(item.lexical_item_id)
+              : '';
+      const vocab = (weakWords.get(rawLexicalId) ||
+        (item as any).custom_snapshot) as any;
+
       if (item.status === 'RECOVERED') {
         recoveredWeakCount++;
       } else {
         activeWeakCount++;
-        const vocab = item.lexical_item_id as any;
         if (vocab) {
           const wrongCount = item.wrong_count || 1;
           const consecutive = item.consecutive_correct || 0;
@@ -281,7 +290,7 @@ export class VocabularyDashboardService {
           const meaningVi = meaning?.sm || meaning?.d || '';
 
           topWeakList.push({
-            lexical_item_id: String(vocab._id || item.lexical_item_id),
+            lexical_item_id: String(vocab._id || rawLexicalId || item._id || ''),
             word: vocab.w || '',
             ipa: vocab.p || vocab.pronunciation || '',
             part_of_speech: meaning?.p || '',

@@ -140,12 +140,13 @@ export class ApiGatewayService {
       url: targetUrl,
       data: body,
       timeout:
-        serviceName === 'ai' ||
-        serviceName === 'practice' ||
-        serviceName === 'progress' ||
         serviceName === 'exam'
-          ? 120000
-          : 30000,
+          ? 180000
+          : serviceName === 'ai' ||
+              serviceName === 'practice' ||
+              serviceName === 'progress'
+            ? 120000
+            : 30000,
       headers: {
         'content-type': 'application/json',
         'x-correlation-id': correlationId,
@@ -237,47 +238,33 @@ export class ApiGatewayService {
       }
     }
 
-    const isDev = process.env.NODE_ENV !== 'production';
-    const maxRetries = isDev ? 8 : 2;
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        const currentBaseUrl = attempt > 1 ? await this.getServiceUrl(serviceName) : baseUrl;
-        const currentTargetUrl = `${currentBaseUrl}${path}`;
-        const response = await firstValueFrom(
-          this.httpService.post(currentTargetUrl, formData, {
-            headers: {
-              'x-correlation-id': correlationId,
-              'x-internal-secret': this.configService.getOrThrow<string>('INTERNAL_GATEWAY_SECRET'),
-              ...(headers?.authorization ? { authorization: String(headers.authorization) } : {}),
-              ...(headers?.['x-user-id'] ? { 'x-user-id': String(headers['x-user-id']) } : {}),
-              ...(headers?.['x-user-email'] ? { 'x-user-email': String(headers['x-user-email']) } : {}),
-              ...(headers?.['x-user-role'] ? { 'x-user-role': String(headers['x-user-role']) } : {}),
-            },
-          }),
-        );
-        return response.data;
-      } catch (error: unknown) {
-        const axiosError = error as AxiosError;
-        if (axiosError.response) {
-          throw new HttpException(axiosError.response.data as Record<string, unknown>, axiosError.response.status);
-        }
-        const isConnectionError =
-          axiosError.code === 'ECONNREFUSED' ||
-          axiosError.code === 'ETIMEDOUT' ||
-          axiosError.code === 'ECONNRESET' ||
-          (typeof axiosError.message === 'string' && axiosError.message.includes('ECONNREFUSED'));
-
-        if (isConnectionError && attempt < maxRetries) {
-          const delayMs = isDev ? 1200 : 800;
-          await new Promise((resolve) => setTimeout(resolve, delayMs));
-          continue;
-        }
-
-        throw new HttpException(
-          `Service ${serviceName} is unavailable`,
-          HttpStatus.SERVICE_UNAVAILABLE,
-        );
+    try {
+      const response = await firstValueFrom(
+        this.httpService.post(targetUrl, formData, {
+          timeout: 120000,
+          headers: {
+            'x-correlation-id': correlationId,
+            'x-internal-secret': this.configService.getOrThrow<string>('INTERNAL_GATEWAY_SECRET'),
+            ...(headers?.authorization ? { authorization: String(headers.authorization) } : {}),
+            ...(headers?.['x-user-id'] ? { 'x-user-id': String(headers['x-user-id']) } : {}),
+            ...(headers?.['x-user-email'] ? { 'x-user-email': String(headers['x-user-email']) } : {}),
+            ...(headers?.['x-user-role'] ? { 'x-user-role': String(headers['x-user-role']) } : {}),
+          },
+        }),
+      );
+      return response.data;
+    } catch (error: unknown) {
+      const axiosError = error as AxiosError;
+      if (axiosError.response) {
+        throw new HttpException(axiosError.response.data as Record<string, unknown>, axiosError.response.status);
       }
+
+      // A disconnected upload may already have been received upstream; never auto-retry non-idempotent POST uploads.
+      this.logger.error(`Forward upload failed [POST] ${targetUrl}: ${axiosError.message}`, axiosError.stack);
+      throw new HttpException(
+        `Service ${serviceName} is unavailable: ${axiosError.message}`,
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
     }
   }
 

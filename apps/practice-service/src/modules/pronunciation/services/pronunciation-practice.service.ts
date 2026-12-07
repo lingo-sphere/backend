@@ -570,8 +570,29 @@ export class PronunciationPracticeService {
    */
   async getPhonemeAnalytics(userId: string, period = 'all') {
     const range = practiceRange(period);
-    const filter = { user_id: userId, status: 'COMPLETED', isDeleted: { $ne: true },
-      $expr: { $and: [{ $gte: [{ $ifNull: ['$completed_at', '$created_at'] }, range.gte] }, { $lte: [{ $ifNull: ['$completed_at', '$created_at'] }, range.lte] }] } };
+    const filter: Record<string, any> = {
+      user_id: userId,
+      status: 'COMPLETED',
+      isDeleted: { $ne: true },
+      source_type: {
+        $nin: [
+          'COURSE',
+          'EXAM',
+          'PLACEMENT',
+          'COURSE_TEST',
+          'TOEIC_EXAM',
+          'COURSE_LESSON_QUIZ',
+          'COURSE_CHAPTER_TEST',
+          'COURSE_FINAL_TEST',
+        ],
+      },
+      $expr: {
+        $and: [
+          { $gte: [{ $ifNull: ['$completed_at', '$created_at'] }, range.gte] },
+          { $lte: [{ $ifNull: ['$completed_at', '$created_at'] }, range.lte] },
+        ],
+      },
+    };
     const recentAttempts = await this.attemptModel
         .find(filter)
         .sort({ completed_at: -1, created_at: -1 })
@@ -586,22 +607,35 @@ export class PronunciationPracticeService {
       .lean()
       .exec();
 
+    const resolveReplays = (att: any) => {
+      const value = Number(att.audio_replays_count || 0);
+      return Number.isFinite(value) ? Math.max(0, value) : 0;
+    };
+    const resolveTimeSpent = (att: any) => {
+      const value = Number(att.time_spent_seconds || att.preparation_time_seconds || 0);
+      return Number.isFinite(value) ? Math.max(0, value) : 0;
+    };
+
     // 1. Phân tích Hành vi & Tốc độ thực hành
     const totalAttempts = allRecentAttempts.length;
     let totalReplays = 0;
     let totalTimeSpent = 0;
+    let timedAttemptsCount = 0;
     let firstListenCorrect = 0;
     const phonemeReplaysMap = new Map<string, { totalReplays: number; count: number }>();
 
     for (const att of allRecentAttempts) {
-      const replays = Math.max(1, Number(att.audio_replays_count) || 1);
-      const timeSpent = Math.max(1, Number(att.time_spent_seconds) || Number(att.preparation_time_seconds) || 5);
+      const replays = resolveReplays(att);
+      const timeSpent = resolveTimeSpent(att);
       const isCorrect = pronunciationCorrect(att);
 
       totalReplays += replays;
-      totalTimeSpent += timeSpent;
+      if (timeSpent > 0) {
+        totalTimeSpent += timeSpent;
+        timedAttemptsCount++;
+      }
 
-      if (replays === 1 && isCorrect) {
+      if (replays <= 1 && isCorrect) {
         firstListenCorrect++;
       }
 
@@ -617,8 +651,8 @@ export class PronunciationPracticeService {
       }
     }
 
-    const avgReplays = totalAttempts > 0 ? Number((totalReplays / totalAttempts).toFixed(1)) : 1.0;
-    const avgTimeSpent = totalAttempts > 0 ? Math.round(totalTimeSpent / totalAttempts) : 0;
+    const avgReplays = totalAttempts > 0 ? Number((totalReplays / totalAttempts).toFixed(1)) : 0;
+    const avgTimeSpent = timedAttemptsCount > 0 ? Math.round(totalTimeSpent / timedAttemptsCount) : 0;
     const firstListenAccuracy = totalAttempts > 0 ? Math.round((firstListenCorrect / totalAttempts) * 100) : 0;
 
     const topReplayedPhonemes = Array.from(phonemeReplaysMap.entries())
@@ -677,8 +711,8 @@ export class PronunciationPracticeService {
         actual_phoneme: att.actual_phoneme,
         is_correct: isCorrect,
         score: att.overall_score || 0,
-        audio_replays_count: Math.max(1, Number(att.audio_replays_count) || 1),
-        time_spent_seconds: Math.max(1, Number(att.time_spent_seconds) || Number(att.preparation_time_seconds) || 5),
+        audio_replays_count: resolveReplays(att),
+        time_spent_seconds: resolveTimeSpent(att),
         completed_at: att.completed_at || att.created_at,
       };
     });

@@ -258,7 +258,12 @@ export function practiceMetricPipeline(
         {
           $and: [{ $isNumber: '$raw_score' }, { $gt: [num('$max_score'), 0] }],
         },
-        { $multiply: [{ $divide: ['$raw_score', '$max_score'] }, 100] },
+        {
+          $multiply: [
+            { $divide: [num('$raw_score'), num('$max_score')] },
+            100,
+          ],
+        },
         null,
       ],
     };
@@ -408,9 +413,19 @@ export function practiceMetricPipeline(
           '$_items.classification_snapshot.context_id',
           '$classification_snapshot.context_id',
           '$context_id',
+          '$task_snapshot.context_id',
           '$session_context_id',
           '$metadata.context_id',
           'general',
+        ),
+        _cefr: first(
+          '$_items.classification_snapshot.cefr_level',
+          '$_items.cefr_level',
+          '$classification_snapshot.cefr_level',
+          '$task_snapshot.cefr_level',
+          '$cefr_level',
+          '$estimated_cefr',
+          '$ai_evaluation.estimated_cefr',
         ),
         _activity: {
           $concat: [
@@ -585,17 +600,91 @@ export function metricFacets(gte: Date, lte: Date): any[] {
           },
         },
         last_at: { $max: '$_occurred' },
-        cefr: {
-          $first: first(
-            '$classification_snapshot.cefr_level',
-            '$cefr_level',
-            '$estimated_cefr',
-          ),
-        },
+        cefr: { $first: '$_cefr' },
       },
     },
     { $set: { attempts: { $size: '$activities' } } },
   ];
+  const rubricMetric = (key: string) => {
+    const base = first(
+      `$raw.${key}_score`,
+      `$raw.ai_evaluation.criteria_scores.${key}`,
+      `$raw.ai_evaluation.${key}_score`,
+    );
+    let expr: any = base;
+    if (key === 'pronunciation' || key === 'fluency') {
+      expr = {
+        $cond: [
+          { $eq: ['$_id.skill', 'speaking'] },
+          first(
+            `$raw.ai_evaluation.criteria_scores.${key}`,
+            `$raw.${key}_score`,
+            `$raw.ai_evaluation.${key}_score`,
+          ),
+          base,
+        ],
+      };
+    } else if (key === 'task_achievement') {
+      expr = {
+        $cond: [
+          { $eq: ['$_id.skill', 'speaking'] },
+          first(
+            '$raw.ai_evaluation.criteria_scores.task_achievement',
+            '$raw.task_achievement_score',
+            '$raw.content_score',
+            '$raw.ai_evaluation.task_achievement_score',
+            '$raw.ai_evaluation.content_score',
+          ),
+          base,
+        ],
+      };
+    } else if (key === 'naturalness') {
+      expr = {
+        $cond: [
+          { $eq: ['$_id.skill', 'speaking'] },
+          first(
+            '$raw.ai_evaluation.criteria_scores.naturalness',
+            '$raw.naturalness_score',
+            '$raw.coherence_score',
+            '$raw.ai_evaluation.naturalness_score',
+            '$raw.ai_evaluation.coherence_score',
+          ),
+          base,
+        ],
+      };
+    } else if (key === 'grammatical_accuracy') {
+      expr = {
+        $cond: [
+          { $eq: ['$_id.skill', 'speaking'] },
+          first(
+            '$raw.ai_evaluation.criteria_scores.grammatical_accuracy',
+            '$raw.grammatical_accuracy_score',
+            '$raw.grammar_score',
+            '$raw.ai_evaluation.grammatical_accuracy_score',
+            '$raw.ai_evaluation.grammar_score',
+          ),
+          base,
+        ],
+      };
+    } else if (key === 'lexical_resource') {
+      expr = {
+        $cond: [
+          { $eq: ['$_id.skill', 'speaking'] },
+          first(
+            '$raw.ai_evaluation.criteria_scores.lexical_resource',
+            '$raw.lexical_resource_score',
+            '$raw.vocabulary_score',
+            '$raw.ai_evaluation.lexical_resource_score',
+            '$raw.ai_evaluation.vocabulary_score',
+          ),
+          base,
+        ],
+      };
+    }
+    return {
+      $cond: [{ $ne: ['$raw.grading_origin', 'TEACHER'] }, expr, null],
+    };
+  };
   return [
     {
       $facet: {
@@ -608,10 +697,135 @@ export function metricFacets(gte: Date, lte: Date): any[] {
           skill: '$_skill',
           topic: { $toString: '$_topic' },
         }),
-        contexts: dimension({
-          skill: '$_skill',
-          context: { $toString: '$_context' },
-        }),
+        contexts: [
+          {
+            $match: {
+              ...inWindow,
+              _invalid: false,
+              $or: [
+                { _unit: { $in: ['QUESTION', 'WORD'] } },
+                { _unit: 'RUBRIC', _graded: true },
+              ],
+            },
+          },
+          {
+            $group: {
+              _id: {
+                skill: '$_skill',
+                context: { $toString: '$_context' },
+              },
+              questions: {
+                $sum: { $cond: [{ $eq: ['$_unit', 'QUESTION'] }, '$_units', 0] },
+              },
+              correct_questions: {
+                $sum: {
+                  $cond: [{ $eq: ['$_unit', 'QUESTION'] }, '$_correct', 0],
+                },
+              },
+              words: {
+                $sum: { $cond: [{ $eq: ['$_unit', 'WORD'] }, '$_units', 0] },
+              },
+              words_correct: {
+                $sum: { $cond: [{ $eq: ['$_unit', 'WORD'] }, '$_correct', 0] },
+              },
+              graded: {
+                $sum: {
+                  $cond: [
+                    { $and: [{ $eq: ['$_unit', 'RUBRIC'] }, '$_graded'] },
+                    1,
+                    0,
+                  ],
+                },
+              },
+              score_sum: {
+                $sum: {
+                  $cond: [
+                    { $and: [{ $eq: ['$_unit', 'RUBRIC'] }, '$_graded'] },
+                    '$_score',
+                    0,
+                  ],
+                },
+              },
+              rubric_passed: {
+                $sum: {
+                  $cond: [
+                    {
+                      $and: [
+                        { $eq: ['$_unit', 'RUBRIC'] },
+                        '$_graded',
+                        { $gte: ['$_score', 60] },
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+              },
+              activities: { $addToSet: '$_activity' },
+              last_5: {
+                $firstN: {
+                  input: {
+                    correct: {
+                      $switch: {
+                        branches: [
+                          {
+                            case: { $eq: ['$_unit', 'RUBRIC'] },
+                            then: { $gte: ['$_score', 60] },
+                          },
+                          {
+                            case: { $eq: ['$_unit', 'WORD'] },
+                            then: {
+                              $cond: [
+                                bool('$_items.is_correct'),
+                                '$_items.is_correct',
+                                {
+                                  $gte: [
+                                    '$_correct',
+                                    { $multiply: ['$_units', 0.6] },
+                                  ],
+                                },
+                              ],
+                            },
+                          },
+                        ],
+                        default: '$_items.is_correct',
+                      },
+                    },
+                    at: '$_occurred',
+                  },
+                  n: 5,
+                },
+              },
+              last_at: { $max: '$_occurred' },
+              cefr: { $first: '$_cefr' },
+            },
+          },
+          {
+            $set: {
+              attempts: { $size: '$activities' },
+              total: {
+                $cond: [
+                  { $gt: ['$questions', 0] },
+                  '$questions',
+                  { $cond: [{ $gt: ['$words', 0] }, '$words', '$graded'] },
+                ],
+              },
+              correct: {
+                $cond: [
+                  { $gt: ['$questions', 0] },
+                  '$correct_questions',
+                  {
+                    $cond: [
+                      { $gt: ['$words', 0] },
+                      '$words_correct',
+                      '$rubric_passed',
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        ],
         grammar_context: [
           ...dimension({
             skill: '$_skill',
@@ -684,23 +898,103 @@ export function metricFacets(gte: Date, lte: Date): any[] {
           },
         ],
         levels: [
-          { $match: { ...inWindow, _unit: 'QUESTION', _invalid: false } },
+          {
+            $match: {
+              ...inWindow,
+              _invalid: false,
+              $or: [
+                { _unit: { $in: ['QUESTION', 'WORD'] } },
+                { _unit: 'RUBRIC', _graded: true },
+              ],
+            },
+          },
           {
             $group: {
               _id: {
                 skill: '$_skill',
-                level: first(
-                  '$classification_snapshot.cefr_level',
-                  '$cefr_level',
-                  '$estimated_cefr',
-                ),
+                level: {
+                  $cond: [
+                    { $eq: [{ $type: '$_cefr' }, 'string'] },
+                    { $toUpper: '$_cefr' },
+                    '',
+                  ],
+                },
               },
-              total: { $sum: '$_units' },
-              correct: { $sum: '$_correct' },
+              questions: {
+                $sum: { $cond: [{ $eq: ['$_unit', 'QUESTION'] }, '$_units', 0] },
+              },
+              correct_questions: {
+                $sum: {
+                  $cond: [{ $eq: ['$_unit', 'QUESTION'] }, '$_correct', 0],
+                },
+              },
+              words: {
+                $sum: { $cond: [{ $eq: ['$_unit', 'WORD'] }, '$_units', 0] },
+              },
+              words_correct: {
+                $sum: { $cond: [{ $eq: ['$_unit', 'WORD'] }, '$_correct', 0] },
+              },
+              graded: {
+                $sum: {
+                  $cond: [
+                    { $and: [{ $eq: ['$_unit', 'RUBRIC'] }, '$_graded'] },
+                    1,
+                    0,
+                  ],
+                },
+              },
+              score_sum: {
+                $sum: {
+                  $cond: [
+                    { $and: [{ $eq: ['$_unit', 'RUBRIC'] }, '$_graded'] },
+                    '$_score',
+                    0,
+                  ],
+                },
+              },
+              rubric_passed: {
+                $sum: {
+                  $cond: [
+                    {
+                      $and: [
+                        { $eq: ['$_unit', 'RUBRIC'] },
+                        '$_graded',
+                        { $gte: ['$_score', 60] },
+                      ],
+                    },
+                    1,
+                    0,
+                  ],
+                },
+              },
               activities: { $addToSet: '$_activity' },
             },
           },
-          { $set: { attempts: { $size: '$activities' } } },
+          {
+            $set: {
+              attempts: { $size: '$activities' },
+              total: {
+                $cond: [
+                  { $gt: ['$questions', 0] },
+                  '$questions',
+                  { $cond: [{ $gt: ['$words', 0] }, '$words', '$graded'] },
+                ],
+              },
+              correct: {
+                $cond: [
+                  { $gt: ['$questions', 0] },
+                  '$correct_questions',
+                  {
+                    $cond: [
+                      { $gt: ['$words', 0] },
+                      '$words_correct',
+                      '$rubric_passed',
+                    ],
+                  },
+                ],
+              },
+            },
+          },
           { $unset: 'activities' },
         ],
         measurements: [
@@ -750,31 +1044,16 @@ export function metricFacets(gte: Date, lte: Date): any[] {
                   'grammatical_accuracy',
                   'naturalness',
                   'register',
-                ].map((key) => [
-                  key,
-                  {
-                    $avg: {
-                      $cond: [
-                        {
-                          $and: [
-                            '$raw._graded',
-                            {
-                              $isNumber: first(
-                                `$raw.${key}_score`,
-                                `$raw.ai_evaluation.${key}_score`,
-                              ),
-                            },
-                          ],
-                        },
-                        first(
-                          `$raw.${key}_score`,
-                          `$raw.ai_evaluation.${key}_score`,
-                        ),
-                        null,
-                      ],
-                    },
-                  },
-                ]),
+                ].flatMap((key) => {
+                  const valueExpr = rubricMetric(key);
+                  const valid = {
+                    $and: ['$raw._graded', { $isNumber: valueExpr }],
+                  };
+                  return [
+                    [key, { $avg: { $cond: [valid, valueExpr, null] } }],
+                    [`${key}_count`, { $sum: { $cond: [valid, 1, 0] } }],
+                  ];
+                }),
               ),
             },
           },

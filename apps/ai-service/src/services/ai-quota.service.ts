@@ -21,6 +21,8 @@ export interface FreeTierAiLimits {
   context_token_limit: number;
   translation_quota_monthly: number;
   evaluation_quota_monthly: number;
+  free_owned_decks_limit: number;
+  free_saved_decks_limit: number;
 }
 
 export const DEFAULT_FREE_LIMITS: FreeTierAiLimits = {
@@ -28,6 +30,8 @@ export const DEFAULT_FREE_LIMITS: FreeTierAiLimits = {
   context_token_limit: 1000,
   translation_quota_monthly: 5,
   evaluation_quota_monthly: 15,
+  free_owned_decks_limit: 2,
+  free_saved_decks_limit: 3,
 };
 
 @Injectable()
@@ -68,12 +72,25 @@ export class AiQuotaService {
       const setting = await this.aiSettingModel.findOne({ key: 'FREE_TIER_AI_LIMITS' }).lean();
       if (setting && setting.value) {
         const parsed = JSON.parse(setting.value);
-        return {
+        const resolved: FreeTierAiLimits = {
           chat_messages_limit: Number(parsed.chat_messages_limit) || DEFAULT_FREE_LIMITS.chat_messages_limit,
           context_token_limit: Number(parsed.context_token_limit) || DEFAULT_FREE_LIMITS.context_token_limit,
           translation_quota_monthly: Number(parsed.translation_quota_monthly) || DEFAULT_FREE_LIMITS.translation_quota_monthly,
           evaluation_quota_monthly: Number(parsed.evaluation_quota_monthly) || DEFAULT_FREE_LIMITS.evaluation_quota_monthly,
+          free_owned_decks_limit: Math.max(1, Number(parsed.free_owned_decks_limit) || DEFAULT_FREE_LIMITS.free_owned_decks_limit),
+          free_saved_decks_limit: Math.max(1, Number(parsed.free_saved_decks_limit) || DEFAULT_FREE_LIMITS.free_saved_decks_limit),
         };
+        await this.redisService
+          ?.set(
+            'config:free_vocab_limits',
+            {
+              free_owned_decks_limit: resolved.free_owned_decks_limit,
+              free_saved_decks_limit: resolved.free_saved_decks_limit,
+            },
+            86400,
+          )
+          .catch(() => null);
+        return resolved;
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Lỗi đọc giới hạn miễn phí';
@@ -89,6 +106,14 @@ export class AiQuotaService {
       context_token_limit: limits.context_token_limit !== undefined ? Number(limits.context_token_limit) : current.context_token_limit,
       translation_quota_monthly: limits.translation_quota_monthly !== undefined ? Number(limits.translation_quota_monthly) : current.translation_quota_monthly,
       evaluation_quota_monthly: limits.evaluation_quota_monthly !== undefined ? Number(limits.evaluation_quota_monthly) : current.evaluation_quota_monthly,
+      free_owned_decks_limit:
+        limits.free_owned_decks_limit !== undefined
+          ? Math.max(1, Math.round(Number(limits.free_owned_decks_limit)))
+          : current.free_owned_decks_limit,
+      free_saved_decks_limit:
+        limits.free_saved_decks_limit !== undefined
+          ? Math.max(1, Math.round(Number(limits.free_saved_decks_limit)))
+          : current.free_saved_decks_limit,
     };
 
     await this.aiSettingModel.findOneAndUpdate(
@@ -96,11 +121,22 @@ export class AiQuotaService {
       {
         key: 'FREE_TIER_AI_LIMITS',
         value: JSON.stringify(updated),
-        description: 'Cấu hình hạn mức AI mặc định cho học viên gói Miễn Phí',
+        description: 'Cấu hình hạn mức AI và Bộ thẻ từ vựng mặc định cho học viên gói Miễn Phí',
         updated_by: adminId ? adminId : 'system',
       },
       { upsert: true, new: true },
     );
+
+    await this.redisService
+      ?.set(
+        'config:free_vocab_limits',
+        {
+          free_owned_decks_limit: updated.free_owned_decks_limit,
+          free_saved_decks_limit: updated.free_saved_decks_limit,
+        },
+        86400,
+      )
+      .catch(() => null);
 
     return updated;
   }

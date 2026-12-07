@@ -84,7 +84,7 @@ export class VocabStudyService {
 
   @ValidateObjectId()
   async getUserVocabProgress(userId: string, status?: string) {
-    const filter: Record<string, unknown> = { user_id: userId };
+    const filter: Record<string, unknown> = { user_id: userId, isDeleted: { $ne: true } };
     if (status) filter.status = status;
     const rows = await this.progressModel.find(filter).lean();
     const words = await readVocabularyMap(

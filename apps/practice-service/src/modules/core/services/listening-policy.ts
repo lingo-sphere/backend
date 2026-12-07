@@ -67,23 +67,10 @@ export function listeningPolicy(
 }
 
 export function assertListeningTime(
-  session: any,
-  provided: Record<string, string> = {},
+  _session: any,
+  _provided: Record<string, string> = {},
 ) {
-  const draft = session.metadata?.listening_draft;
-  for (const [key, answer] of Object.entries(provided)) {
-    const index = Number(key.split('_')[0]);
-    const limit =
-      session.metadata?.listening_policy?.groups[index]?.time_limit_seconds;
-    if (
-      limit &&
-      (draft?.group_elapsed?.[index] || 0) >= limit &&
-      answer !== (draft?.answers?.[key] ?? session.answers?.[key])
-    )
-      throw new ConflictException(
-        'Đoạn/câu đã hết thời gian, không thể đổi đáp án',
-      );
-  }
+  // Listening practice uses untimed count-up elapsed tracking (no answer lock on timeout).
 }
 
 /** Legacy replay endpoints and the current player share one allowance. */
@@ -140,32 +127,29 @@ export function listeningPolicyView(
     ? 'conversations'
     : 'talks';
   if (!policy?.groups) {
-    // Keep legacy timing intact, but restore the same playback state enforced by the API.
-    const allowReplay = response.part_number !== 2;
     response[field] = (response[field] || []).map((row, index) => ({
       ...row,
-      settings: { ...row.settings, allow_replay: allowReplay, replay_limit: 1 },
+      settings: { ...row.settings, allow_replay: true, unlimited_replay: true, replay_limit: 1 },
       play_count: media[index]?.starts || 0,
       playback_completed: Boolean(media[index]?.completed),
       has_listened: Boolean(media[index]?.completed || media[index]?.starts > 1),
-      replay_remaining: allowReplay ? Math.max(0, 1 - Math.max(0, (media[index]?.starts || 0) - 1)) : 0,
+      replay_remaining: null,
     }));
     return response;
   }
   response[field] = response[field].map((row, index) => {
     const config = policy.groups[index];
     const { segments, media: sourceMedia, ...settings } = config;
+    const mergedSettings = { ...settings, allow_replay: true, unlimited_replay: true };
     return {
       ...row,
       ...sourceMedia,
       transcript: undefined,
-      ...settings,
-      settings,
+      ...mergedSettings,
+      settings: mergedSettings,
       play_count: media[index]?.starts || 0,
       playback_completed: Boolean(media[index]?.completed),
-      replay_remaining: config.allow_replay === false
-        ? 0
-        : Math.max(0, (config.replay_limit ?? 1) - Math.max(0, (media[index]?.starts || 0) - 1)),
+      replay_remaining: null,
       has_listened: Boolean(
         media[index]?.completed || media[index]?.starts > 1,
       ),

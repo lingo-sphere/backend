@@ -320,6 +320,11 @@ export class LearningEngineService {
     if (dto.source_type === 'DECK') {
       if (!dto.source_id) throw new BadRequestException('Thiếu bộ thẻ');
       await this.flashcards.assertAccess(dto.source_id, userId, role);
+      await this.flashcards.assertCanSaveOrEnrollDeck(
+        userId,
+        dto.source_id,
+        role,
+      );
     }
     const settings = await this.db
       .collection('user_learning_settings')
@@ -1044,7 +1049,7 @@ export class LearningEngineService {
             q.mode === 'FLASHCARD'
               ? 'Đã lưu mức tự đánh giá.'
               : isRecoveredNow
-                ? 'Xuất sắc! Bạn đã phục hồi thành công từ vựng này (+3 XP kiên trì) 🎯'
+                ? 'Xuất sắc! Bạn đã phục hồi thành công từ vựng này 🎯'
                 : evaluation.message,
           progress: this.progress(row),
           revision: state.revision + 1,

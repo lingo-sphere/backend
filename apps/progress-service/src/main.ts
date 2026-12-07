@@ -6,6 +6,7 @@
 import { NestFactory } from '@nestjs/core';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { json, urlencoded } from 'express';
 import { ProgressServiceModule } from '@apps/progress-service/src/progress-service.module';
 import { PROGRESS_SERVICE_ENV, validateEnv } from '@libs/config/src/env.validator';
 import { AllExceptionsFilter, fixDnsForAtlas, BetterStackService } from '@libs/common/src';
@@ -17,6 +18,8 @@ async function bootstrap() {
   validateEnv(PROGRESS_SERVICE_ENV);
 
   const app = await NestFactory.create(ProgressServiceModule);
+  app.use(json({ limit: '50mb' }));
+  app.use(urlencoded({ extended: true, limit: '50mb' }));
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

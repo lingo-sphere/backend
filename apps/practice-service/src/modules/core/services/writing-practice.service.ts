@@ -11,10 +11,10 @@ import { WritingTask, validatedWritingResult, validateWritingTask, WRITING_PROMP
 
 import { WritingAdminService } from './writing-admin.service';
 import { SaveWritingAdminDto } from '../dto/writing-admin.dto';
-import { Injectable, Logger, NotFoundException, ServiceUnavailableException, BadRequestException, ConflictException, OnModuleInit, OnModuleDestroy, Optional } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, ServiceUnavailableException, BadRequestException, ConflictException, ForbiddenException, OnModuleInit, OnModuleDestroy, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService, RedisService, ValidateObjectId } from '@libs/common/src';
-import { DiscoveryClientService } from '@libs/config/src';
+import { DiscoveryClientService, DiscoveryHttpError } from '@libs/config/src';
 import { WritingExercise, WritingExerciseModel } from '../schemas/writing-exercise.schema';
 import { WritingSubmission, WritingSubmissionModel } from '../schemas/writing-submission.schema';
 import { CreateWritingExerciseDto, SubmitWritingSubmissionDto } from '../dto/writing-exercise.dto';
@@ -185,7 +185,11 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
       await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', notification_pending: true, submission_id: String(result._id) }, $unset: { error: 1 } });
       return result;
     } catch (error) {
-      await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { status: 'FAILED', notification_pending: true, error: error instanceof ServiceUnavailableException ? error.message : 'Chưa chấm được bài viết. Nội dung đã lưu để thử lại; chưa ghi nhận điểm.' } });
+      const errorMessage =
+        error instanceof ServiceUnavailableException || error instanceof ForbiddenException
+          ? error.message
+          : 'Chưa chấm được bài viết. Nội dung đã lưu để thử lại; chưa ghi nhận điểm.';
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { status: 'FAILED', notification_pending: true, error: errorMessage } });
       throw error;
     } finally { clearInterval(heartbeat); }
   }
@@ -200,9 +204,26 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     const { exercise, parent } = frozen;
     const task: WritingTask = { ...frozen.task, grading_version: 'writing-v4', prompt_version: WRITING_PROMPT_VERSION };
     validateWritingTask(task);
-    const evaluationResult = await this.discoveryClientService.callService<{ _id: string; status: string; model_id: string; prompt_id?: string; output_data: unknown; provider_metrics?: { failure_code?: string } }>(
-      'ai-service', `/ai/evaluations/evaluate/${userId}`, { method: 'POST', timeout: 155000, deadlineAt: Date.now() + 150000,
-        body: { exercise_id: String(exercise_id), exercise_title: exercise.title, source_service: 'PRACTICE', source_type: 'WRITING_SUBMISSION', source_id: dto.request_id || exercise_id, evaluation_type: 'WRITING', input_data: task } }).catch(() => null);
+    let evaluationResult: { _id: string; status: string; model_id: string; prompt_id?: string; output_data: unknown; provider_metrics?: { failure_code?: string } } | null = null;
+    try {
+      evaluationResult = await this.discoveryClientService.callService<{ _id: string; status: string; model_id: string; prompt_id?: string; output_data: unknown; provider_metrics?: { failure_code?: string } }>(
+        'ai-service', `/ai/evaluations/evaluate/${userId}`, { method: 'POST', timeout: 155000, deadlineAt: Date.now() + 150000, throwOnHttpError: true,
+          body: { exercise_id: String(exercise_id), exercise_title: exercise.title, source_service: 'PRACTICE', source_type: 'WRITING_SUBMISSION', source_id: dto.request_id || exercise_id, evaluation_type: 'WRITING', input_data: task } });
+    } catch (error) {
+      if (error instanceof DiscoveryHttpError && error.status === 403) {
+        const body = error.responseBody as Record<string, any> | null;
+        const message = typeof body?.message === 'string' ? body.message : '';
+        const quotaDenied = /hết.*(lượt|quota)|sử dụng hết|quota.exceeded/i.test(message);
+        throw new ForbiddenException({
+          statusCode: 403,
+          error_code: quotaDenied ? 'AI_QUOTA_EXCEEDED' : 'AI_ACCESS_DENIED',
+          message: quotaDenied
+            ? 'Bạn đã hết lượt chấm AI cho bài mới. Bài viết vẫn được lưu; hãy thử chấm lại bài cũ đã giữ quota hoặc nâng cấp gói trước khi nộp bài mới.'
+            : message || 'Tài khoản chưa được phép chấm bài bằng AI. Bài viết vẫn được lưu; hãy kiểm tra quyền sử dụng AI.',
+        });
+      }
+      evaluationResult = null;
+    }
     if (!evaluationResult || evaluationResult.status !== 'COMPLETED') throw new ServiceUnavailableException(evaluationResult?.provider_metrics?.failure_code === 'TASK_ASSESSMENT_UNRESOLVED' ? WRITING_TASK_REVIEW_MESSAGE : 'Chưa chấm được bài viết. Nội dung đã được lưu để thử lại; bài chưa được tính điểm.');
     if (evaluationResult.prompt_id !== WRITING_PROMPT_VERSION)
       throw new ServiceUnavailableException('Dịch vụ chấm Writing đang chạy phiên bản cũ. Nội dung đã lưu; vui lòng thử lại sau khi hệ thống cập nhật.');
@@ -577,7 +598,13 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     }>();
 
     for (const sub of submissions) {
-      const contextId = sub.context_id || 'unknown';
+      const contextId = sub.context_id ? String(sub.context_id).trim() : '';
+      if (
+        !contextId ||
+        ['general', 'unknown', 'unclassified'].includes(contextId.toLowerCase())
+      ) {
+        continue;
+      }
       if (!contextMap.has(contextId)) {
         contextMap.set(contextId, {
           context_id: contextId,

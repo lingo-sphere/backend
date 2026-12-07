@@ -107,6 +107,24 @@ export async function finishListeningPart(
         { $set: { 'metadata.listening_submitting': true } },
         { session: transaction },
       );
+      const dtoTime = Number(dto.total_time_seconds);
+      const draftElapsed = Number(
+        session.metadata?.listening_draft?.elapsed_seconds,
+      );
+      const totalTimeSeconds = Math.max(
+        0,
+        Math.round(
+          Number.isFinite(dtoTime) && dtoTime > 0
+            ? dtoTime
+            : Number.isFinite(draftElapsed) && draftElapsed > 0
+            ? draftElapsed
+            : 0,
+        ),
+      );
+      const totalQuestions = Math.max(
+        1,
+        session.exercise_ids.length * (part === 2 ? 1 : 3),
+      );
       const details: any[] = [],
         itemIds: string[] = [],
         summaries: any[] = [],
@@ -217,6 +235,10 @@ export async function finishListeningPart(
             item = snapshot;
           }
           itemIds.push(String(item._id));
+          const questionIdx = itemIds.length - 1;
+          const questionTimeSpentSeconds =
+            Math.floor(totalTimeSeconds / totalQuestions) +
+            (questionIdx < totalTimeSeconds % totalQuestions ? 1 : 0);
           const classification = {
             domain: 'LISTENING',
             exercise_type: PART_EXERCISE_TYPES[part],
@@ -235,7 +257,8 @@ export async function finishListeningPart(
                 correct_answer: correctAnswer,
                 is_correct: isCorrect,
                 was_skipped: wasSkipped,
-                question_index: itemIds.length - 1,
+                question_index: questionIdx,
+                time_spent_seconds: questionTimeSpentSeconds,
                 domain: 'LISTENING',
                 classification_snapshot: classification,
               },
@@ -281,18 +304,57 @@ export async function finishListeningPart(
             explanation: question.explanation,
           });
         }
-        if (reviewQuestions.some(q => q.was_incorrect)) mistakes.push({
-          user_id: userId,
-          question_id: `listening:${part}:${source._id}`,
-          source_type: 'PRACTICE_SESSION',
-          source_id: dto.session_id,
-          source_title: source.title || `Part ${part}`,
-          question_text: source.title || reviewQuestions[0].question_text || `Listening Part ${part}`,
-          user_answer: JSON.stringify(reviewQuestions.map(q => q.user_answer)),
-          correct_answer: JSON.stringify(reviewQuestions.map(q => q.correct_answer)),
-          question_data: { listening_review: { part, audio_url: source.audio_url, image_url: source.image_url, questions: reviewQuestions } },
-          classification_snapshot: { domain: 'LISTENING', exercise_type: PART_EXERCISE_TYPES[part], context_id: source.context_id, cefr_level: source.cefr_level, listening_exercise_id: String(source._id) },
-        });
+        if (reviewQuestions.some(q => q.was_incorrect)) {
+          const transcriptText = String(
+            source.transcript ||
+              (Array.isArray(source.segments)
+                ? source.segments
+                    .map((seg: any) =>
+                      seg?.text
+                        ? seg.speaker
+                          ? `${seg.speaker}: ${seg.text}`
+                          : String(seg.text)
+                        : '',
+                    )
+                    .filter(Boolean)
+                    .join('\n')
+                : ''),
+          ).trim();
+          const fallbackContext = !transcriptText
+            ? reviewQuestions
+                .map((q) => {
+                  const opts = Array.isArray(q.options)
+                    ? q.options
+                        .filter((o: any) => typeof o?.text === 'string' && o.text.trim())
+                        .map((o: any) => `${o.key}. ${o.text.trim()}`)
+                        .join(' | ')
+                    : '';
+                  return [q.question_text, opts].filter(Boolean).join(' — ');
+                })
+                .filter(Boolean)
+                .join('\n')
+                .trim() || String(source.title || '').trim()
+            : '';
+          mistakes.push({
+            user_id: userId,
+            question_id: `listening:${part}:${source._id}`,
+            source_type: 'PRACTICE_SESSION',
+            source_id: dto.session_id,
+            source_title: source.title || `Part ${part}`,
+            question_text: source.title || reviewQuestions[0].question_text || `Listening Part ${part}`,
+            user_answer: JSON.stringify(reviewQuestions.map(q => q.user_answer)),
+            correct_answer: JSON.stringify(reviewQuestions.map(q => q.correct_answer)),
+            question_data: {
+              ...(transcriptText
+                ? { transcript: transcriptText.slice(0, 4000) }
+                : fallbackContext
+                ? { context: fallbackContext.slice(0, 4000) }
+                : {}),
+              listening_review: { part, audio_url: source.audio_url, image_url: source.image_url, questions: reviewQuestions },
+            },
+            classification_snapshot: { domain: 'LISTENING', exercise_type: PART_EXERCISE_TYPES[part], context_id: source.context_id, cefr_level: source.cefr_level, listening_exercise_id: String(source._id) },
+          });
+        }
         if (part !== 2)
           summaries.push({
             [`${part === 3 ? 'conversation' : 'talk'}_index`]: index,
@@ -309,10 +371,7 @@ export async function finishListeningPart(
         score = total ? Math.round((correct / total) * 100) : 0;
       for (const row of Object.values(breakdown))
         row.percent = Math.round((row.correct / row.total) * 100);
-      const elapsed =
-        dto.total_time_seconds ??
-        session.metadata?.listening_draft?.elapsed_seconds ??
-        0;
+      const elapsed = totalTimeSeconds;
       result = {
         session_id: dto.session_id,
         part_number: part,
@@ -383,6 +442,9 @@ export async function finishListeningPart(
             answered_questions: total - skipped,
             correct_answers: correct,
             score_percent: score,
+            ...(totalTimeSeconds > 0
+              ? { time_spent_seconds: totalTimeSeconds }
+              : {}),
             completed_at: result.completed_at,
             'metadata.listening_result': result,
           },

@@ -121,6 +121,9 @@ export class ExamAttempt {
   @Prop({ required: true, enum: AttemptStatus, default: AttemptStatus.IN_PROGRESS, index: true })
   status: string;
 
+  @Prop({ default: false })
+  is_submitting?: boolean;
+
   @Prop({ default: false, index: true })
   is_best_attempt: boolean;
 
