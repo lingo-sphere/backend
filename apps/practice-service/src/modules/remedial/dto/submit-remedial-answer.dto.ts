@@ -47,7 +47,6 @@ export class SubmitRemedialAnswerResponseDto {
     consecutive_correct: number;
     status: string;
   };
-  xp_earned?: number;
   is_session_complete?: boolean;
   session_summary?: {
     total_questions: number;

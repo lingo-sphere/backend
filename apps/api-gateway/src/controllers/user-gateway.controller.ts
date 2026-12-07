@@ -62,25 +62,12 @@ export class UserGatewayController {
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/gamification/${user.user_id}`, undefined, headers);
   }
 
-  @ResponseMessage('Cộng điểm XP thành công')
-  @Post('gamification/xp')
-  async addXp(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('user', 'POST', `/users/gamification/${user.user_id}/xp`, body, headers);
-  }
-
   @Public()
   @ResponseMessage('Lấy bảng xếp hạng Leaderboard thành công')
   @Get('gamification/leaderboard')
   async getLeaderboard(@Query() query: Record<string, string>, @Headers() headers: IncomingHttpHeaders) {
     const queryString = new URLSearchParams(query).toString();
     return this.apiGatewayService.forwardRequest('user', 'GET', `/users/gamification/leaderboard/top${queryString ? '?' + queryString : ''}`, undefined, headers);
-  }
-
-  @ResponseMessage('Lấy lịch sử biến động XP thành công')
-  @Get('gamification/xp-logs')
-  async getMyXpLogs(@Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const queryString = new URLSearchParams(query).toString();
-    return this.apiGatewayService.forwardRequest('user', 'GET', `/users/gamification/${user.user_id}/xp-logs${queryString ? '?' + queryString : ''}`, undefined, headers);
   }
 
   @ResponseMessage('Kích hoạt Streak Freeze thành công')

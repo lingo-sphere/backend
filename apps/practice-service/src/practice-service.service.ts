@@ -111,7 +111,6 @@ export class PracticeServiceService {
     if (!profile) {
       profile = await this.profileModel.create({
         user_id: userId,
-        total_xp: 0,
         level: 1,
         streak_days: 0,
         total_practice_sessions: 0,

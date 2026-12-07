@@ -6,13 +6,13 @@
  *
  * ENGLISH:
  *   Represents a user's practice session. A session contains multiple questions
- *   that the user practices in one go. Tracks overall progress, score, time,
- *   and XP earned. A session can be IN_PROGRESS, COMPLETED, or ABANDONED.
+ *   that the user practices in one go. Tracks overall progress, score, and time.
+ *   A session can be IN_PROGRESS, COMPLETED, or ABANDONED.
  *
  * VIETNAMESE:
  *   Đại diện cho một phiên luyện tập của người dùng. Một phiên chứa nhiều câu hỏi
- *   mà người dùng luyện tập trong một lần. Theo dõi tiến độ, điểm số, thời gian,
- *   và XP kiếm được. Phiên có thể là IN_PROGRESS, COMPLETED, hoặc ABANDONED.
+ *   mà người dùng luyện tập trong một lần. Theo dõi tiến độ, điểm số và thời gian.
+ *   Phiên có thể là IN_PROGRESS, COMPLETED, hoặc ABANDONED.
  *
  * EXAMPLE / VÍ DỤ:
  *   User practice 10 grammar questions in "Random" mode
@@ -111,9 +111,6 @@ export class PracticeSession {
 
   @Prop({ default: 0 })
   time_spent_seconds: number; // Thời gian làm (giây)
-
-  @Prop({ default: 0 })
-  xp_earned: number; // XP kiếm được
 
   // ==========================================================================
   // EN: Timing / VI: Thời gian

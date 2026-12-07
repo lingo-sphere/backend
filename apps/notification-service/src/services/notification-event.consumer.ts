@@ -275,15 +275,14 @@ export class NotificationEventConsumer implements OnModuleInit {
   private async handleLessonCompleted(data: NotificationEventData) {
     if (!data.user_id) return;
     const lessonTitle = data.lesson_title ? data.lesson_title : 'Bài học';
-    const xpScore = data.score !== undefined ? data.score : 0;
     await this.inAppNotificationService.createNotification({
       recipient_id: data.user_id,
       notification_type: 'LESSON_COMPLETED',
       notification_category: NotificationCategory.COURSE,
       title: 'Hoàn thành bài học xuất sắc! 🎉',
       title_vi: 'Hoàn thành bài học xuất sắc! 🎉',
-      content: `Chúc mừng bạn đã hoàn thành bài học "${lessonTitle}" và nhận được +${xpScore} XP!`,
-      content_vi: `Chúc mừng bạn đã hoàn thành bài học "${lessonTitle}" và nhận được +${xpScore} XP!`,
+      content: `Chúc mừng bạn đã hoàn thành bài học "${lessonTitle}"!`,
+      content_vi: `Chúc mừng bạn đã hoàn thành bài học "${lessonTitle}"!`,
       source_service: 'COURSE',
       source_id: data.lesson_id,
       action_type: 'NAVIGATE',

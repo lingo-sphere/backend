@@ -3377,7 +3377,7 @@ export const INIT_PERMISSIONS = [
     "api_path": "/progress/lessons/complete",
     "method": "POST",
     "module": "PROGRESS",
-    "description": "Ghi nhận tiến độ xem video bài học và cộng điểm thưởng XP",
+    "description": "Ghi nhận tiến độ hoàn thành bài học",
     "is_active": true
   },
   {
@@ -3747,24 +3747,6 @@ export const INIT_PERMISSIONS = [
     "method": "POST",
     "module": "USERS",
     "description": "Kích hoạt Streak Freeze (POST /users/gamification/streak/freeze)",
-    "is_active": true
-  },
-  {
-    "_id": "6b12a9cbb88f7a5afe2c7787",
-    "name": "Lấy lịch sử biến động XP",
-    "api_path": "/users/gamification/xp-logs",
-    "method": "GET",
-    "module": "USERS",
-    "description": "Lấy lịch sử biến động XP (GET /users/gamification/xp-logs)",
-    "is_active": true
-  },
-  {
-    "_id": "6b12a9cbb88f7a5afe2c7788",
-    "name": "Cộng điểm XP",
-    "api_path": "/users/gamification/xp",
-    "method": "POST",
-    "module": "USERS",
-    "description": "Cộng điểm XP (POST /users/gamification/xp)",
     "is_active": true
   },
   {
@@ -4450,6 +4432,33 @@ export const INIT_PERMISSIONS = [
     "module": "VOCABULARY",
     "description": "Lấy danh sách từ sai (GET /vocabulary/wrong-words)",
     "is_active": true
+  },
+  {
+    "_id": "6b158f71a7cc7a454ca77b2f",
+    "name": "Lấy danh sách phiên luyện nghe",
+    "api_path": "/practice/listening/sessions",
+    "method": "GET",
+    "module": "PRACTICE_LISTENING",
+    "description": "Quyền truy cập endpoint [GET /practice/listening/sessions]",
+    "is_active": true
+  },
+  {
+    "_id": "6b158f71a7cc7a454ca77b30",
+    "name": "Lấy phân tích ngữ pháp theo ngữ cảnh",
+    "api_path": "/practice/analytics/:userId/grammar/context-breakdown",
+    "method": "GET",
+    "module": "PRACTICE",
+    "description": "Quyền truy cập endpoint [GET /practice/analytics/:userId/grammar/context-breakdown]",
+    "is_active": true
+  },
+  {
+    "_id": "6b158f71a7cc7a454ca77b31",
+    "name": "Lấy trạng thái phân tích dashboard",
+    "api_path": "/practice/dashboard/:userId/analysis-status",
+    "method": "GET",
+    "module": "PRACTICE",
+    "description": "Quyền truy cập endpoint [GET /practice/dashboard/:userId/analysis-status]",
+    "is_active": true
   }
 ];
 
@@ -4876,8 +4885,6 @@ export const INIT_ROLES = [
       "6b12a9cbb88f7a5afe2c7784",
       "6b12a9cbb88f7a5afe2c7785",
       "6b12a9cbb88f7a5afe2c7786",
-      "6b12a9cbb88f7a5afe2c7787",
-      "6b12a9cbb88f7a5afe2c7788",
       "6b12a9cbb88f7a5afe2c7789",
       "6b12a9cbb88f7a5afe2c778a",
       "6b12a9cbb88f7a5afe2c778b",
@@ -4953,7 +4960,10 @@ export const INIT_ROLES = [
       "6b12a9cbb88f7a5afe2c77ad",
       "6b12a9cbb88f7a5afe2c77ae",
       "6b12a9cbb88f7a5afe2c77af",
-      "6b12a9cbb88f7a5afe2c77b0"
+      "6b12a9cbb88f7a5afe2c77b0",
+      "6b158f71a7cc7a454ca77b2f",
+      "6b158f71a7cc7a454ca77b30",
+      "6b158f71a7cc7a454ca77b31"
     ]
   },
   {

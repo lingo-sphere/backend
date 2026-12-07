@@ -1,12 +1,26 @@
-// Service xử lý thông tin tài khoản, thống kê học tập, thành tích và gamification của học viên.
+// Service xử lý chuỗi ngày học (streak), hoạt động hằng ngày, mục tiêu và bảng xếp hạng học viên.
+
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { ValidateObjectId } from '@libs/common/src';
-import { UserGamification, UserGamificationModel } from '@apps/user-service/src/schemas/user-gamification.schema';
-import { UserXpLog, UserXpLogModel, XpSourceType } from '@apps/user-service/src/schemas/user-xp-log.schema';
-import { UserDailyActivity, UserDailyActivityModel } from '@apps/user-service/src/schemas/user-daily-activity.schema';
-import { UserDailyGoal, UserDailyGoalModel } from '@apps/user-service/src/schemas/user-daily-goal.schema';
-import { UserProfile, UserProfileDocument, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
+import {
+  UserGamification,
+  UserGamificationDocument,
+  UserGamificationModel,
+} from '@apps/user-service/src/schemas/user-gamification.schema';
+import {
+  UserDailyActivity,
+  UserDailyActivityModel,
+} from '@apps/user-service/src/schemas/user-daily-activity.schema';
+import {
+  UserDailyGoal,
+  UserDailyGoalModel,
+} from '@apps/user-service/src/schemas/user-daily-goal.schema';
+import {
+  UserProfile,
+  UserProfileDocument,
+  UserProfileModel,
+} from '@apps/user-service/src/schemas/user-profile.schema';
 import { SetDailyGoalDto } from '@apps/user-service/src/dto/user-daily-goal.dto';
 
 @Injectable()
@@ -14,11 +28,14 @@ export class UserGamificationService {
   private readonly logger = new Logger(UserGamificationService.name);
 
   constructor(
-    @InjectModel(UserGamification.name) private readonly userGamificationModel: UserGamificationModel,
-    @InjectModel(UserXpLog.name) private readonly xpLogModel: UserXpLogModel,
-    @InjectModel(UserDailyActivity.name) private readonly dailyActivityModel: UserDailyActivityModel,
-    @InjectModel(UserDailyGoal.name) private readonly dailyGoalModel: UserDailyGoalModel,
-    @InjectModel(UserProfile.name) private readonly userProfileModel: UserProfileModel,
+    @InjectModel(UserGamification.name)
+    private readonly userGamificationModel: UserGamificationModel,
+    @InjectModel(UserDailyActivity.name)
+    private readonly dailyActivityModel: UserDailyActivityModel,
+    @InjectModel(UserDailyGoal.name)
+    private readonly dailyGoalModel: UserDailyGoalModel,
+    @InjectModel(UserProfile.name)
+    private readonly userProfileModel: UserProfileModel,
   ) {}
 
   @ValidateObjectId()
@@ -27,9 +44,6 @@ export class UserGamificationService {
     if (!gamification) {
       gamification = await this.userGamificationModel.create({
         user_id: userId,
-        total_xp: 0,
-        weekly_xp: 0,
-        monthly_xp: 0,
         level: 1,
         current_streak: 0,
         longest_streak: 0,
@@ -40,56 +54,6 @@ export class UserGamificationService {
     return gamification;
   }
 
-  @ValidateObjectId()
-  async addXp(
-    userId: string,
-    amount: number,
-    source: XpSourceType = XpSourceType.PRACTICE_COMPLETE,
-    sourceId?: string,
-    description?: string,
-  ) {
-    let gamification = await this.userGamificationModel.findOne({ user_id: userId });
-    if (!gamification) {
-      gamification = await this.userGamificationModel.create({
-        user_id: userId,
-        total_xp: 0,
-        weekly_xp: 0,
-        monthly_xp: 0,
-        level: 1,
-        current_streak: 0,
-        longest_streak: 0,
-        streak_freezes_left: 2,
-        league: 'BRONZE',
-      });
-    }
-
-    const newTotalXp = gamification.total_xp + amount;
-    const newWeeklyXp = (gamification.weekly_xp !== undefined ? gamification.weekly_xp : 0) + amount;
-    const newMonthlyXp = (gamification.monthly_xp !== undefined ? gamification.monthly_xp : 0) + amount;
-    const newLevel = Math.floor(newTotalXp / 100) + 1;
-
-    gamification.total_xp = newTotalXp;
-    gamification.weekly_xp = newWeeklyXp;
-    gamification.monthly_xp = newMonthlyXp;
-    gamification.level = newLevel;
-    gamification.last_active_date = new Date();
-    await gamification.save();
-
-    await this.xpLogModel.create({
-      user_id: userId,
-      amount: amount,
-      source: source,
-      source_id: sourceId,
-      description: description ? description : `Nhận ${amount} XP từ ${source}`,
-      balance_after: newTotalXp,
-    });
-
-    return gamification;
-  }
-
-  /**
-   * Lấy chuỗi ngày theo múi giờ Việt Nam (UTC+7) để tính streak/daily activity chính xác theo ngày địa phương.
-   */
   private getVietnamDateString(offsetDays: number = 0): string {
     const vnOffsetMs = 7 * 60 * 60 * 1000;
     const targetMs = Date.now() + vnOffsetMs + offsetDays * 24 * 60 * 60 * 1000;
@@ -97,7 +61,7 @@ export class UserGamificationService {
   }
 
   async updateStreak(userId: string): Promise<{
-    gamification: any;
+    gamification: UserGamificationDocument;
     streakUpdated: boolean;
     current_streak: number;
     longest_streak: number;
@@ -105,8 +69,10 @@ export class UserGamificationService {
   }> {
     const today = this.getVietnamDateString(0);
     const gamification = await this.getGamification(userId);
+    gamification.last_active_date = new Date();
 
     if (gamification.last_streak_date === today) {
+      await gamification.save();
       return {
         gamification,
         streakUpdated: false,
@@ -129,18 +95,16 @@ export class UserGamificationService {
       gamification.current_streak = 1;
       gamification.longest_streak = 1;
       isNewRecord = true;
-    } else {
-      if (gamification.streak_freezes_left > 0) {
-        gamification.streak_freezes_left -= 1;
-        gamification.current_streak += 1;
-        this.logger.log(`🛡️ User ${userId} đã kích hoạt Streak Freeze để cứu chuỗi Streak!`);
-        if (gamification.current_streak > gamification.longest_streak) {
-          gamification.longest_streak = gamification.current_streak;
-          isNewRecord = true;
-        }
-      } else {
-        gamification.current_streak = 1;
+    } else if (gamification.streak_freezes_left > 0) {
+      gamification.streak_freezes_left -= 1;
+      gamification.current_streak += 1;
+      this.logger.log(`User ${userId} đã kích hoạt Streak Freeze để cứu chuỗi Streak`);
+      if (gamification.current_streak > gamification.longest_streak) {
+        gamification.longest_streak = gamification.current_streak;
+        isNewRecord = true;
       }
+    } else {
+      gamification.current_streak = 1;
     }
 
     gamification.last_streak_date = today;
@@ -153,7 +117,7 @@ export class UserGamificationService {
     try {
       await this.userProfileModel.updateOne(
         { user_id: userId },
-        { $set: { streak_count: gamification.current_streak } }
+        { $set: { streak_count: gamification.current_streak } },
       );
     } catch (profErr) {
       this.logger.warn(`Không thể đồng bộ streak_count sang user_profiles: ${profErr}`);
@@ -176,7 +140,7 @@ export class UserGamificationService {
   }
 
   async getLeaderboard(
-    period: 'all' | 'weekly' | 'monthly' | 'streak' | 'study_time' = 'weekly',
+    period: 'streak' | 'study_time' = 'streak',
     limit: number = 20,
   ) {
     const safeLimit = Math.max(1, Math.min(limit || 20, 100));
@@ -184,25 +148,9 @@ export class UserGamificationService {
       return this.getMonthlyStudyTimeLeaderboard(safeLimit);
     }
 
-    const sortQuery: Record<string, 1 | -1> =
-      period === 'streak'
-        ? { current_streak: -1, longest_streak: -1, total_xp: -1 }
-        : period === 'all'
-          ? { total_xp: -1 }
-          : period === 'monthly'
-            ? { monthly_xp: -1 }
-            : { weekly_xp: -1 };
-
-    const xpField: 'total_xp' | 'monthly_xp' | 'weekly_xp' =
-      period === 'all' || period === 'streak'
-        ? 'total_xp'
-        : period === 'monthly'
-          ? 'monthly_xp'
-          : 'weekly_xp';
-
     const topGamers = await this.userGamificationModel
       .find()
-      .sort(sortQuery)
+      .sort({ current_streak: -1, longest_streak: -1, updated_at: -1 })
       .limit(safeLimit * 3)
       .exec();
 
@@ -226,7 +174,6 @@ export class UserGamificationService {
         user_id: g.user_id,
         full_name: profile.full_name,
         avatar_url: profile.avatar_url ?? null,
-        xp: g[xpField] !== undefined ? g[xpField] : 0,
         level: g.level,
         current_streak: effectiveStreak,
         longest_streak: Math.max(g.longest_streak ?? 0, effectiveStreak),
@@ -305,7 +252,6 @@ export class UserGamificationService {
         avatar_url: profile.avatar_url ?? null,
         study_minutes: Math.max(0, Math.round(row.study_minutes || 0)),
         month_key: monthKey,
-        xp: 0,
         level: g?.level ?? 1,
         current_streak: effectiveStreak,
         longest_streak: Math.max(g?.longest_streak ?? 0, effectiveStreak),
@@ -318,15 +264,9 @@ export class UserGamificationService {
     return result;
   }
 
-  @ValidateObjectId()
-  async getXpLogs(userId: string, limit: number = 30) {
-    return this.xpLogModel.find({ user_id: userId }).sort({ created_at: -1 }).limit(limit).exec();
-  }
-
   async recordDailyActivity(
     userId: string,
     data: {
-      xpEarned?: number;
       minutesSpent?: number;
       practicesCompleted?: number;
       lessonsCompleted?: number;
@@ -340,7 +280,6 @@ export class UserGamificationService {
       { user_id: userId, activity_date: today },
       {
         $inc: {
-          xp_gained: data.xpEarned || 0,
           minutes_spent: data.minutesSpent || 0,
           practice_questions_count: data.practicesCompleted || 0,
           lessons_completed_count: data.lessonsCompleted || 0,
@@ -394,14 +333,15 @@ export class UserGamificationService {
   private async updateDailyGoalProgress(
     userId: string,
     date: string,
-    data: { xpEarned?: number; minutesSpent?: number; practicesCompleted?: number },
+    data: { minutesSpent?: number; practicesCompleted?: number },
   ) {
     const goals = await this.dailyGoalModel.find({ user_id: userId, date }).exec();
     for (const goal of goals) {
       let increment = 0;
-      if (goal.goal_type === 'XP' && data.xpEarned) increment = data.xpEarned;
-      else if (goal.goal_type === 'TIME' && data.minutesSpent) increment = data.minutesSpent;
-      else if (goal.goal_type === 'PRACTICE' && data.practicesCompleted) increment = data.practicesCompleted;
+      if (goal.goal_type === 'TIME' && data.minutesSpent) increment = data.minutesSpent;
+      else if (goal.goal_type === 'PRACTICE' && data.practicesCompleted) {
+        increment = data.practicesCompleted;
+      }
 
       if (increment > 0) {
         const newVal = goal.current_value + increment;
@@ -422,24 +362,22 @@ export class UserGamificationService {
       return { success: false, message: 'Thiếu userId' };
     }
     await Promise.all([
-      this.userGamificationModel.findOneAndUpdate(
-        { user_id: userId },
-        {
-          $set: {
-            total_xp: 0,
-            weekly_xp: 0,
-            monthly_xp: 0,
-            level: 1,
-            current_streak: 0,
-            longest_streak: 0,
-            streak_freezes_left: 2,
-            league: 'BRONZE',
-            unlocked_badges: [],
+      this.userGamificationModel
+        .findOneAndUpdate(
+          { user_id: userId },
+          {
+            $set: {
+              level: 1,
+              current_streak: 0,
+              longest_streak: 0,
+              streak_freezes_left: 2,
+              league: 'BRONZE',
+              unlocked_badges: [],
+            },
           },
-        },
-        { upsert: true },
-      ).exec(),
-      this.xpLogModel.deleteMany({ user_id: userId }).exec(),
+          { upsert: true },
+        )
+        .exec(),
       this.dailyActivityModel.deleteMany({ user_id: userId }).exec(),
       this.dailyGoalModel.deleteMany({ user_id: userId }).exec(),
     ]);

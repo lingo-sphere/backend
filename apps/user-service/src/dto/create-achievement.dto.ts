@@ -45,14 +45,6 @@ export class CreateAchievementDto {
 
   @IsOptional()
   @IsNumber()
-  xp_reward?: number;
-
-
-
-
-
-  @IsOptional()
-  @IsNumber()
   display_order?: number;
 
   @IsNotEmpty()

@@ -11,6 +11,19 @@ import { UserGamification, UserGamificationModel } from '@apps/user-service/src/
 import { UserSetting, UserSettingModel } from '@apps/user-service/src/schemas/user-setting.schema';
 import { UserBehaviorTracking, UserBehaviorTrackingModel } from '@apps/user-service/src/schemas/user-behavior-tracking.schema';
 import { UserSubscription, UserSubscriptionModel } from '@apps/user-service/src/schemas/user-subscription.schema';
+import { SubscriptionPlan, SubscriptionPlanModel } from '@apps/user-service/src/schemas/subscription-plan.schema';
+import { UserDailyActivity, UserDailyActivityModel } from '@apps/user-service/src/schemas/user-daily-activity.schema';
+import { PaymentOrder, PaymentOrderModel, PaymentOrderStatus } from '@apps/user-service/src/schemas/payment-order.schema';
+import {
+  AdminActivityLogItem,
+  AdminActivityPlanRef,
+  AdminActivityProfileRef,
+  getVietnamTodayBounds,
+  mapBehaviorToActivity,
+  mapPaidOrderToActivity,
+  mapSubscriptionToActivity,
+  mergeRecentActivities,
+} from '@apps/user-service/src/utils/admin-activity.mapper';
 import { CreateUserProfileDto } from '@apps/user-service/src/dto/create-user-profile.dto';
 import { UpdateUserProfileDto } from '@apps/user-service/src/dto/update-user-profile.dto';
 import { UpdateUserSettingsDto } from '@apps/user-service/src/dto/update-user-settings.dto';
@@ -25,6 +38,9 @@ export class UserProfileService {
     @InjectModel(UserSetting.name) private readonly userSettingModel: UserSettingModel,
     @InjectModel(UserBehaviorTracking.name) private readonly behaviorModel: UserBehaviorTrackingModel,
     @InjectModel(UserSubscription.name) private readonly subscriptionModel: UserSubscriptionModel,
+    @InjectModel(SubscriptionPlan.name) private readonly subscriptionPlanModel: SubscriptionPlanModel,
+    @InjectModel(UserDailyActivity.name) private readonly dailyActivityModel: UserDailyActivityModel,
+    @InjectModel(PaymentOrder.name) private readonly paymentOrderModel: PaymentOrderModel,
     private readonly rabbitMQService: RabbitMQService,
     private readonly configService: ConfigService,
     private readonly outboxService: OutboxService,
@@ -134,9 +150,6 @@ export class UserProfileService {
         {
           $setOnInsert: {
             user_id,
-            total_xp: 0,
-            weekly_xp: 0,
-            monthly_xp: 0,
             level: 1,
             current_streak: 0,
             longest_streak: 0,
@@ -187,9 +200,6 @@ export class UserProfileService {
     if (!gamification) {
       gamification = await this.userGamificationModel.create({
         user_id: userId,
-        total_xp: 0,
-        weekly_xp: 0,
-        monthly_xp: 0,
         level: 1,
         current_streak: 0,
         longest_streak: 0,
@@ -399,75 +409,163 @@ export class UserProfileService {
   }
 
   async getAdminSystemAnalytics() {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const { todayVn, dayStartUtc } = getVietnamTodayBounds();
+    const notDeletedFilter = { isDeleted: { $ne: true } };
 
     const [
       totalUsers,
       totalVipUsers,
-      activeTodayBehaviors,
+      activeTodayBehaviorIds,
+      activeTodayDailyIds,
+      activeTodayPaymentIds,
       gamificationStats,
       totalSubscriptions,
       recentBehaviors,
+      recentSubscriptions,
+      recentPaidOrders,
     ] = await Promise.all([
       this.userProfileModel.countDocuments({
         $or: [{ role: 'STUDENT' }, { role: { $exists: false } }, { role: '' }],
-        isDeleted: { $ne: true },
+        ...notDeletedFilter,
       }),
       this.userProfileModel.countDocuments({
         $or: [{ role: 'STUDENT' }, { role: { $exists: false } }, { role: '' }],
         is_premium: true,
-        isDeleted: { $ne: true },
+        ...notDeletedFilter,
       }),
-      this.behaviorModel.distinct('user_id', { created_at: { $gte: today } }),
-      this.userGamificationModel.aggregate([
+      this.behaviorModel.distinct('user_id', {
+        created_at: { $gte: dayStartUtc },
+        ...notDeletedFilter,
+      }),
+      this.dailyActivityModel.distinct('user_id', {
+        activity_date: todayVn,
+        ...notDeletedFilter,
+      }),
+      this.paymentOrderModel.distinct('user_id', {
+        status: PaymentOrderStatus.PAID,
+        paid_at: { $gte: dayStartUtc },
+        ...notDeletedFilter,
+      }),
+      this.userGamificationModel.aggregate<{
+        _id: null;
+        avg_streak: number;
+        max_streak: number;
+      }>([
         {
           $group: {
             _id: null,
-            total_xp: { $sum: '$total_xp' },
             avg_streak: { $avg: '$current_streak' },
             max_streak: { $max: '$longest_streak' },
           },
         },
       ]),
-      this.subscriptionModel.countDocuments({ status: 'ACTIVE' }),
-      this.behaviorModel.find().sort({ created_at: -1 }).limit(10).lean(),
+      this.subscriptionModel.countDocuments({ status: 'ACTIVE', ...notDeletedFilter }),
+      this.behaviorModel
+        .find(notDeletedFilter)
+        .sort({ created_at: -1 })
+        .limit(30)
+        .lean()
+        .exec(),
+      this.subscriptionModel
+        .find({ status: 'ACTIVE', ...notDeletedFilter })
+        .sort({ started_at: -1, created_at: -1 })
+        .limit(15)
+        .lean()
+        .exec(),
+      this.paymentOrderModel
+        .find({ status: PaymentOrderStatus.PAID, ...notDeletedFilter })
+        .sort({ paid_at: -1, created_at: -1 })
+        .limit(15)
+        .lean()
+        .exec(),
     ]);
+
+    const activeTodayUserIds = new Set<string>();
+    for (const group of [
+      activeTodayBehaviorIds,
+      activeTodayDailyIds,
+      activeTodayPaymentIds,
+    ]) {
+      for (const id of group) {
+        if (typeof id === 'string' && id.trim().length > 0) {
+          activeTodayUserIds.add(id);
+        }
+      }
+    }
 
     const gamification = gamificationStats[0];
 
-    const userIds: string[] = recentBehaviors.map((b) => b.user_id).filter((id): id is string => Boolean(id));
-    const profiles = await this.userProfileModel.find({ user_id: { $in: userIds } }).lean();
-    const profileMap = new Map<string, UserProfile>(profiles.map((p) => [p.user_id, p]));
+    const paidOrderCodes = new Set<string>(
+      recentPaidOrders.map((order) => order.order_code).filter((code): code is string => Boolean(code)),
+    );
+    const nonDuplicateSubscriptions = recentSubscriptions.filter(
+      (sub) => !sub.payment_id || !paidOrderCodes.has(sub.payment_id),
+    );
 
-    const mappedActivities = recentBehaviors.map((b) => {
-      const p = profileMap.get(b.user_id);
-      const eventData = (b.event_data && typeof b.event_data === 'object' ? b.event_data : {}) as Record<string, unknown>;
-      return {
-        id: b._id.toString(),
-        userId: b.user_id,
-        userName: p?.full_name,
-        userEmail: p?.email,
-        userAvatar: p?.avatar_url,
-        actionType: b.event_type,
-        actionNameVi: typeof eventData.title_vi === 'string' ? eventData.title_vi : undefined,
-        actionNameEn: typeof eventData.title_en === 'string' ? eventData.title_en : undefined,
-        detail: typeof eventData.detail === 'string' ? eventData.detail : undefined,
-        platform: b.platform,
-        timestamp: (b as { created_at?: Date }).created_at,
-        scoreOrXP: typeof eventData.xp === 'number' ? eventData.xp : undefined,
-      };
-    });
+    const allUserIds = Array.from(
+      new Set<string>(
+        [
+          ...recentBehaviors.map((b) => b.user_id),
+          ...nonDuplicateSubscriptions.map((s) => s.user_id),
+          ...recentPaidOrders.map((o) => o.user_id),
+        ].filter((id): id is string => typeof id === 'string' && id.length > 0),
+      ),
+    );
+
+    const planObjectIds = Array.from(
+      new Set<string>(
+        nonDuplicateSubscriptions
+          .map((s) => (s.plan_id ? s.plan_id.toString() : ''))
+          .filter((id) => id.length > 0 && Types.ObjectId.isValid(id)),
+      ),
+    ).map((id) => new Types.ObjectId(id));
+
+    const [profiles, plans] = await Promise.all([
+      allUserIds.length > 0
+        ? this.userProfileModel
+            .find({ user_id: { $in: allUserIds } })
+            .select('user_id full_name email avatar_url')
+            .lean()
+            .exec()
+        : Promise.resolve<AdminActivityProfileRef[]>([]),
+      planObjectIds.length > 0
+        ? this.subscriptionPlanModel
+            .find({ _id: { $in: planObjectIds } })
+            .select('_id name_vi name_en')
+            .lean()
+            .exec()
+        : Promise.resolve<AdminActivityPlanRef[]>([]),
+    ]);
+
+    const profileMap = new Map<string, AdminActivityProfileRef>(
+      profiles.map((p) => [p.user_id, p]),
+    );
+    const planMap = new Map<string, AdminActivityPlanRef>(
+      plans.map((p) => [p._id.toString(), p]),
+    );
+
+    const combinedActivities: AdminActivityLogItem[] = [
+      ...recentBehaviors.map((b) => mapBehaviorToActivity(b, profileMap.get(b.user_id))),
+      ...nonDuplicateSubscriptions.map((s) =>
+        mapSubscriptionToActivity(
+          s,
+          s.plan_id ? planMap.get(s.plan_id.toString()) : undefined,
+          profileMap.get(s.user_id),
+        ),
+      ),
+      ...recentPaidOrders.map((o) => mapPaidOrderToActivity(o, profileMap.get(o.user_id))),
+    ];
+
+    const mappedActivities = mergeRecentActivities(combinedActivities, 30);
 
     return {
       overview: {
         total_users: totalUsers,
         total_vip_users: totalVipUsers,
-        active_users_today: activeTodayBehaviors.length,
+        active_users_today: activeTodayUserIds.size,
         active_subscriptions: totalSubscriptions,
-        total_system_xp: gamification?.total_xp,
-        avg_user_streak: gamification?.avg_streak,
-        max_user_streak: gamification?.max_streak,
+        avg_user_streak: gamification?.avg_streak ?? 0,
+        max_user_streak: gamification?.max_streak ?? 0,
       },
       recent_activities: mappedActivities,
       timestamp: new Date(),
@@ -564,7 +662,6 @@ export class UserProfileService {
       const g = gamificationMap.get(p.user_id);
       return {
         ...p.toObject(),
-        total_xp: g?.total_xp !== undefined ? g.total_xp : 0,
         current_streak: g?.current_streak !== undefined ? g.current_streak : 0,
         level: g?.level !== undefined ? g.level : 1,
         league: g?.league ? g.league : 'BRONZE',

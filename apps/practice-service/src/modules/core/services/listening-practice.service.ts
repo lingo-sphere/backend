@@ -335,7 +335,6 @@ export class ListeningPracticeService {
       exercise_id,
       attempt_id: String(attempt._id),
       domain: 'LISTENING',
-      xp_earned: correctCount * 10,
       score_percent: attempt.score_percent,
       duration_seconds: time_spent_seconds || 0,
     });

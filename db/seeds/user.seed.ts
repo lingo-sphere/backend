@@ -46,7 +46,6 @@ export const INIT_USER_PROFILES = [
 export const INIT_GAMIFICATIONS = [
   {
     user_id: "usr_learner_001",
-    xp: 2850,
     level: 4,
     streak_count: 14,
     longest_streak: 21,
@@ -59,7 +58,6 @@ export const INIT_GAMIFICATIONS = [
   },
   {
     user_id: "usr_learner_002",
-    xp: 940,
     level: 2,
     streak_count: 4,
     longest_streak: 7,

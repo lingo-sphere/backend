@@ -762,7 +762,6 @@ export class ExamAttemptService {
       reading_scaled_score: scaledScores.reading_scaled,
       correct_questions: correctCount,
       total_questions: totalQuestionsCount,
-      xp_earned: Math.max(50, Math.round(scaledScores.total_scaled / 5)),
       duration_seconds: attempt.total_time_seconds,
       timestamp: new Date().toISOString(),
     };
@@ -787,7 +786,6 @@ export class ExamAttemptService {
         event: 'USER_PLACEMENT_COMPLETED',
         user_id: userId,
         attempt_id: attemptId,
-        xp_earned: 0,
         placement_test_score: scaledScores.total_scaled,
         placement_listening_score: scaledScores.listening_scaled,
         placement_reading_score: scaledScores.reading_scaled,

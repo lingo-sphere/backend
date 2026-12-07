@@ -303,7 +303,6 @@ export class RemedialService {
       },
     });
 
-    // 10. Phát sự kiện Outbox sang user_queue để cập nhật Streak & XP khi hoàn thành phiên remedial
     if (isSessionComplete) {
       try {
         await this.outboxService.createEvent('user_queue', 'PRACTICE_COMPLETED', {
@@ -311,7 +310,6 @@ export class RemedialService {
           user_id: userId,
           session_id: sessionId,
           domain: session.domain || 'REMEDIAL',
-          xp_earned: newCorrectCount * 10,
           duration_seconds: (session.time_spent_seconds || 0) + (timeSpentSeconds || 0),
           correct_count: newCorrectCount,
           total_questions: session.total_questions,
@@ -328,7 +326,6 @@ export class RemedialService {
       correct_answer: isCorrect ? undefined : correctAnswer,
       explanation: question.question_data?.explanation,
       mistake_progress: mistakeProgress,
-      xp_earned: isCorrect ? 10 : 0,
       is_session_complete: isSessionComplete,
       session_summary: isSessionComplete ? {
         total_questions: session.total_questions,

@@ -75,7 +75,6 @@ export class SrsService {
     if (srsItem.content_type === SrsContentType.WRITING && srsItem.writing) throw new BadRequestException('Mục Writing được cập nhật từ bài viết đã chấm, không tự đánh dấu đúng/sai');
     const updated = await this.srsModel.findByIdAndUpdate(srs_id, { $set: calculateSrsReview(srsItem, grade) }, { new: true });
 
-    // Phát sự kiện outbox sang user_queue để gamification cập nhật streak & XP
     try {
       await this.outboxService.createEvent('user_queue', 'SRS_REVIEW_COMPLETED', {
         event_id: `srs:${srs_id}:${Date.now()}`,
@@ -85,7 +84,6 @@ export class SrsService {
         content_type: srsItem.content_type,
         content_id: srsItem.content_id,
         grade,
-        xp_earned: grade >= 3 ? 5 : 1,
         timestamp: new Date().toISOString(),
       });
     } catch (evtErr) {

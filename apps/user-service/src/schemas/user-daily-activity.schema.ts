@@ -1,7 +1,4 @@
-/**
- * @file user-daily-activity.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể user-daily-activity
- */
+// Schema Mongoose định nghĩa cấu trúc dữ liệu hoạt động học tập hằng ngày của học viên.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
@@ -20,9 +17,6 @@ export class UserDailyActivity {
 
   @Prop({ required: true, index: true })
   activity_date: string;
-
-  @Prop({ default: 0 })
-  xp_gained: number;
 
   @Prop({ default: 0 })
   minutes_spent: number;

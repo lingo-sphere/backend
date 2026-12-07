@@ -407,7 +407,6 @@ export class UserPracticeProfileService {
     // 2. Update skill summary in profile
     await this.updateWritingSkillSummary(userId, scores);
 
-    // 3. Update XP & last practice
     await this.profileModel.updateOne(
       { user_id: userId },
       {
@@ -436,7 +435,6 @@ export class UserPracticeProfileService {
     // 2. Update skill summary in profile
     await this.updateSpeakingSkillSummary(userId, scores);
 
-    // 3. Update XP & last practice
     await this.profileModel.updateOne(
       { user_id: userId },
       {
@@ -630,7 +628,6 @@ export class UserPracticeProfileService {
     // 2. Update skill summary in profile
     await this.updateReadingSkillSummary(userId, data, session);
 
-    // 3. Update XP & last practice
     await this.profileModel.updateOne(
       { user_id: userId },
       {
@@ -668,7 +665,6 @@ export class UserPracticeProfileService {
     // 2. Update skill summary in profile
     await this.updateListeningSkillSummary(userId, data);
 
-    // 3. Update XP & last practice
     await this.profileModel.updateOne(
       { user_id: userId },
       {

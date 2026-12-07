@@ -422,12 +422,11 @@ export class CourseProgressService {
         user_id: userId,
         course_id,
         lesson_id,
-        xp_earned: 20,
         duration_seconds: time_spent_seconds,
         timestamp: new Date().toISOString(),
       });
 
-      this.logger.log(`Đã gửi sự kiện hoàn thành bài học: User [${userId}], Lesson [${lesson_id}], +20 XP`);
+      this.logger.log(`Đã gửi sự kiện hoàn thành bài học: User [${userId}], Lesson [${lesson_id}]`);
     }
 
     return record;

@@ -476,7 +476,6 @@ export class ListeningSessionService {
       time_spent_seconds: total_time_seconds || 0,
     });
 
-    // Phát sự kiện outbox sang user_queue để gamification cập nhật streak & XP
     const effectiveUserId = userId || (session as any).user_id || '';
     if (effectiveUserId) {
       try {
@@ -487,7 +486,6 @@ export class ListeningSessionService {
           domain: 'LISTENING',
           exercise_type: session.exercise_type || 'PART1',
           context_id: session.context_id,
-          xp_earned: correctCount * 5,
           duration_seconds: total_time_seconds || 0,
           score_percent: scorePercent,
           correct_count: correctCount,

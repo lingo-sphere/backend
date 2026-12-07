@@ -1013,7 +1013,6 @@ export class ListeningPart1Service {
             domain: 'LISTENING',
             toeic_part: 1,
             context_id: effects.contextId,
-            xp_earned: Math.round(result!.score_percent / 10),
             overall_score: result!.score_percent,
             duration_seconds: result!.total_time_seconds,
           },

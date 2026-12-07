@@ -1,7 +1,4 @@
-/**
- * @file user-gamification.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể user-gamification
- */
+// Schema Mongoose định nghĩa cấu trúc dữ liệu gamification của học viên.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
@@ -26,15 +23,6 @@ export class UserGamification {
   @Prop({ required: true, unique: true, index: true })
   user_id: string;
 
-  @Prop({ default: 0, index: -1 })
-  total_xp: number;
-
-  @Prop({ default: 0 })
-  weekly_xp: number;
-
-  @Prop({ default: 0 })
-  monthly_xp: number;
-
   @Prop({ default: 1 })
   level: number;
 
@@ -46,9 +34,6 @@ export class UserGamification {
 
   @Prop({ default: 2 })
   streak_freezes_left: number;
-
-
-
 
   @Prop({ required: false })
   last_active_date?: Date;
@@ -71,6 +56,4 @@ export class UserGamification {
 
 export const UserGamificationSchema = SchemaFactory.createForClass(UserGamification);
 UserGamificationSchema.plugin(softDeletePlugin);
-UserGamificationSchema.index({ total_xp: -1 });
-UserGamificationSchema.index({ weekly_xp: -1 });
 UserGamificationSchema.index({ current_streak: -1 });

@@ -1,7 +1,4 @@
-/**
- * @file achievement.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể achievement
- */
+// Schema Mongoose định nghĩa cấu trúc dữ liệu danh hiệu thành tích.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
@@ -54,12 +51,6 @@ export class Achievement {
   @Prop({ required: false })
   badge_color?: string;
 
-  @Prop({ default: 0 })
-  xp_reward: number;
-
-
-
-
   @Prop({ required: true, enum: AchievementRarity, default: AchievementRarity.COMMON })
   rarity: string;
 
@@ -67,7 +58,7 @@ export class Achievement {
   display_order: number;
 
   @Prop({ type: Object, required: true })
-  criteria: Record<string, any>;
+  criteria: Record<string, unknown>;
 
   @Prop({ default: true, index: true })
   is_active: boolean;

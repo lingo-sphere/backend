@@ -195,7 +195,6 @@ export class LearningEngineService {
           },
           weak_words: [],
           duration_seconds: row.duration_seconds || 0,
-          xp_earned: row.xp_earned || 0,
         },
       };
     }
@@ -1044,7 +1043,6 @@ export class LearningEngineService {
           meaning_vi: meaning.d,
           is_recovery: isRecoveryAttempt,
           is_recovered: isRecoveredNow,
-          bonus_xp: isRecoveredNow ? 3 : 0,
           message:
             q.mode === 'FLASHCARD'
               ? 'Đã lưu mức tự đánh giá.'
@@ -1131,9 +1129,6 @@ export class LearningEngineService {
       const totalItems = state.items.length;
       const firstTryCorrect = state.items.filter((i: any) => i.first_attempt_correct === true).length;
       const recoveredItems = state.items.filter((i: any) => i.recovered).length;
-      const recoveryBonusXp = recoveredItems * 3;
-      const baseXp = totalItems * 5;
-      const xpEarned = baseXp + recoveryBonusXp;
 
       const quiz = state.records.filter((r) => r.mode !== 'FLASHCARD'),
         correctItems = new Set(
@@ -1167,7 +1162,6 @@ export class LearningEngineService {
           correct_count: firstTryCorrect,
           first_try_correct_count: firstTryCorrect,
           recovered_count: recoveredItems,
-          recovery_bonus_xp: recoveryBonusXp,
           resolved_count: totalItems,
           accuracy_percent: accuracyPercent,
           assessment_type: quiz.length ? 'TESTED' : 'SELF_REPORTED',
@@ -1179,7 +1173,6 @@ export class LearningEngineService {
           duration_seconds: seconds,
           learning_time_seconds: row.session_type === 'LEARN_NEW' ? seconds : 0,
           review_time_seconds: row.session_type === 'REVIEW' ? seconds : 0,
-          xp_earned: xpEarned,
           weak_words: state.items
             .filter((i) => i.incorrect > 0)
             .map((i) => ({
@@ -1207,7 +1200,6 @@ export class LearningEngineService {
             cards_reviewed: state.items.length,
             correct_count: correctItems.size,
             accuracy_percent: summary.accuracy_percent,
-            xp_earned: summary.xp_earned,
           },
         },
         { session: transaction },
@@ -1245,7 +1237,6 @@ export class LearningEngineService {
         review_time_seconds: summary.review_time_seconds,
         vocab_reviewed: state.items.length,
         correct_count: correctItems.size,
-        xp_earned: summary.xp_earned,
         accuracy_percent: summary.accuracy_percent,
       };
       await this.outboxService.createEvent(
