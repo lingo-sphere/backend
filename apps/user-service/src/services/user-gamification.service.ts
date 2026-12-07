@@ -176,10 +176,14 @@ export class UserGamificationService {
   }
 
   async getLeaderboard(
-    period: 'all' | 'weekly' | 'monthly' | 'streak' = 'weekly',
+    period: 'all' | 'weekly' | 'monthly' | 'streak' | 'study_time' = 'weekly',
     limit: number = 20,
   ) {
     const safeLimit = Math.max(1, Math.min(limit || 20, 100));
+    if (period === 'study_time') {
+      return this.getMonthlyStudyTimeLeaderboard(safeLimit);
+    }
+
     const sortQuery: Record<string, 1 | -1> =
       period === 'streak'
         ? { current_streak: -1, longest_streak: -1, total_xp: -1 }
@@ -235,6 +239,85 @@ export class UserGamificationService {
     return result;
   }
 
+  private async getMonthlyStudyTimeLeaderboard(safeLimit: number) {
+    const todayVn = this.getVietnamDateString(0);
+    const [yearStr, monthStr] = todayVn.split('-');
+    const year = Number(yearStr);
+    const month = Number(monthStr);
+    const monthKey = `${yearStr}-${monthStr}`;
+    const monthStart = `${monthKey}-01`;
+    const nextYear = month === 12 ? year + 1 : year;
+    const nextMonthStr = String(month === 12 ? 1 : month + 1).padStart(2, '0');
+    const nextMonthStart = `${nextYear}-${nextMonthStr}-01`;
+
+    const aggregated = await this.dailyActivityModel
+      .aggregate<{ _id: string; study_minutes: number }>([
+        {
+          $match: {
+            isDeleted: { $ne: true },
+            activity_date: { $gte: monthStart, $lt: nextMonthStart },
+            minutes_spent: { $gt: 0 },
+          },
+        },
+        {
+          $group: {
+            _id: '$user_id',
+            study_minutes: { $sum: '$minutes_spent' },
+          },
+        },
+        { $sort: { study_minutes: -1, _id: 1 } },
+        { $limit: safeLimit * 3 },
+      ])
+      .exec();
+
+    const userIds = aggregated.map((row) => String(row._id)).filter(Boolean);
+    if (!userIds.length) return [];
+
+    const [profiles, gamifications] = await Promise.all([
+      this.userProfileModel
+        .find({ user_id: { $in: userIds } })
+        .select('user_id full_name avatar_url streak_count')
+        .exec(),
+      this.userGamificationModel
+        .find({ user_id: { $in: userIds } })
+        .select('user_id current_streak longest_streak level league')
+        .exec(),
+    ]);
+
+    const profileMap = new Map<string, UserProfileDocument>(
+      profiles.map((p) => [String(p.user_id), p]),
+    );
+    const gamificationMap = new Map<string, UserGamification>(
+      gamifications.map((g) => [String(g.user_id), g]),
+    );
+
+    const result = [];
+    for (const row of aggregated) {
+      const userId = String(row._id);
+      const profile = profileMap.get(userId);
+      if (!profile) continue;
+      const g = gamificationMap.get(userId);
+      const effectiveStreak = Math.max(g?.current_streak ?? 0, profile.streak_count ?? 0);
+      result.push({
+        rank: result.length + 1,
+        user_id: userId,
+        full_name: profile.full_name,
+        avatar_url: profile.avatar_url ?? null,
+        study_minutes: Math.max(0, Math.round(row.study_minutes || 0)),
+        month_key: monthKey,
+        xp: 0,
+        level: g?.level ?? 1,
+        current_streak: effectiveStreak,
+        longest_streak: Math.max(g?.longest_streak ?? 0, effectiveStreak),
+        streak_days: effectiveStreak,
+        league: g?.league ?? 'BRONZE',
+      });
+      if (result.length >= safeLimit) break;
+    }
+
+    return result;
+  }
+
   @ValidateObjectId()
   async getXpLogs(userId: string, limit: number = 30) {
     return this.xpLogModel.find({ user_id: userId }).sort({ created_at: -1 }).limit(limit).exec();
@@ -276,7 +359,17 @@ export class UserGamificationService {
 
   @ValidateObjectId()
   async getDailyActivities(userId: string, days: number = 30) {
-    return this.dailyActivityModel.find({ user_id: userId }).sort({ activity_date: -1 }).limit(days).exec();
+    const safeDays = Math.max(1, Math.floor(Number(days) || 30));
+    const startDateVn = this.getVietnamDateString(-(safeDays - 1));
+    return this.dailyActivityModel
+      .find({
+        user_id: userId,
+        isDeleted: { $ne: true },
+        activity_date: { $gte: startDateVn },
+      })
+      .sort({ activity_date: -1 })
+      .limit(safeDays)
+      .exec();
   }
 
   async setDailyGoal(userId: string, dto: SetDailyGoalDto) {

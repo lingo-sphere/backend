@@ -22,6 +22,18 @@ export class UpdateAttemptScoreDto {
   reading_scaled_score?: number;
 
   @IsOptional()
+  @IsNumber({}, { message: 'speaking_scaled_score phải là số' })
+  @Min(0, { message: 'Điểm nói không được nhỏ hơn 0' })
+  @Max(200, { message: 'Điểm nói không được vượt quá 200' })
+  speaking_scaled_score?: number;
+
+  @IsOptional()
+  @IsNumber({}, { message: 'writing_scaled_score phải là số' })
+  @Min(0, { message: 'Điểm viết không được nhỏ hơn 0' })
+  @Max(200, { message: 'Điểm viết không được vượt quá 200' })
+  writing_scaled_score?: number;
+
+  @IsOptional()
   @IsString({ message: 'teacher_feedback phải là chuỗi ký tự' })
   teacher_feedback?: string;
 

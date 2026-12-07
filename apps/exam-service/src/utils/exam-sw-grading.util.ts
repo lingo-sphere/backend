@@ -98,8 +98,9 @@ export function inferExamWritingExerciseType(
 
 /**
  * Computes TOEIC Speaking or Writing section score (0-200 in steps of 10)
- * over ALL questions in that section (so skipped questions count as 0 instead of
- * being excluded from the denominator).
+ * over graded and intentionally skipped questions in that section (so skipped
+ * questions count as 0, while transient AI failures are excluded from the
+ * denominator rather than silently penalizing the learner with 0).
  *
  * If the learner answered at least one question in the section and ALL AI evaluations
  * failed, returns undefined so the caller never fabricates a score.
@@ -134,9 +135,11 @@ export function calculateExamSkillSectionScore(params: {
     };
   }
 
-  const denominator = Math.max(total, validScores.length);
+  const failedAiCount = Math.max(0, Number(params.failedAiCount || 0));
+  const effectiveTotal = Math.max(validScores.length, total - failedAiCount);
+  if (effectiveTotal <= 0) return {};
   const sum = validScores.reduce((acc, value) => acc + Math.max(0, Math.min(100, value)), 0);
-  const avgRaw = Math.round((sum / denominator) * 100) / 100;
+  const avgRaw = Math.round((sum / effectiveTotal) * 100) / 100;
   return {
     raw_score: avgRaw,
     scaled_score: ToeicScoringUtil.calculateSpeakingOrWritingScaled(avgRaw),

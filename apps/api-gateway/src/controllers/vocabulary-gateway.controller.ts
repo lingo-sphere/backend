@@ -338,6 +338,13 @@ export class VocabularyGatewayController {
   }
 
   @Public()
+  @ResponseMessage('Lấy hạn mức bộ thẻ gói Miễn phí thành công')
+  @Get('flashcards/decks/free-limits')
+  async getFreeDeckLimits(@Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'GET', '/vocabulary/flashcards/decks/free-limits', undefined, headers);
+  }
+
+  @Public()
   @ResponseMessage('Lấy chi tiết bộ thẻ Flashcard thành công')
   @Get('flashcards/decks/:id')
   async getFlashcardDeckById(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders, @User() user: IUser) {

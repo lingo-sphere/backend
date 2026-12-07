@@ -14,7 +14,6 @@ import {
   SaveListeningProgressDto,
 } from '../dto/listening-progress.dto';
 import { ownedPartSession, PART_EXERCISE_TYPES } from './listening-part-submit';
-import { isRelaxedDictation, listeningReplayLimit } from './listening-playback-policy';
 
 @Injectable()
 export class ListeningProgressService {
@@ -29,7 +28,7 @@ export class ListeningProgressService {
     const row = await target.collection.findOne(target.where);
     if (!row || row.status !== 'IN_PROGRESS')
       throw new NotFoundException('Phiên luyện không còn hoạt động');
-    const relaxed = kind === 'dictation' && isRelaxedDictation(row.difficulty);
+    const unlimitedReplay = true;
     let index = dto.group_index;
     let config: any;
     if (kind === 'dictation') {
@@ -67,21 +66,6 @@ export class ListeningProgressService {
       };
     }
     const parent = kind === 'dictation' ? 'practice_state' : 'metadata';
-    const savedDraft =
-      kind === 'dictation'
-        ? row.practice_state?.draft
-        : row.metadata?.listening_draft;
-    const timeLimit =
-      kind === 'dictation'
-        ? row.practice_state?.time_per_segment
-        : config.time_limit_seconds;
-    if (
-      dto.action === 'start' &&
-      !relaxed &&
-      timeLimit &&
-      (savedDraft?.group_elapsed?.[dto.group_index] || 0) >= timeLimit
-    )
-      throw new BadRequestException('Đoạn/câu đã hết thời gian');
     const path = `${parent}.media_state.${index}`;
     const previous = row[parent]?.media_state?.[index];
     const legacyReplays = row[parent]?.replays?.[index] || 0;
@@ -89,18 +73,9 @@ export class ListeningProgressService {
       previous?.starts || 0,
       legacyReplays ? legacyReplays + 1 : 0,
     );
-    const replayLimit = listeningReplayLimit(kind, config);
     if (dto.action === 'complete' && !starts)
       throw new BadRequestException('Chưa bắt đầu nghe');
-    if (
-      dto.action === 'start' &&
-      !relaxed &&
-      previous?.completed &&
-      (config.allow_replay === false ||
-        starts >= replayLimit + 1)
-    )
-      throw new BadRequestException('Đã hết lượt nghe lại');
-    // Resuming a paused first/replayed listen does not consume another replay.
+    // Unlimited replays enabled for listening practice; still track `starts` for avg_replays analytics.
     const next =
       dto.action === 'complete'
         ? { starts, completed: true }
@@ -128,14 +103,8 @@ export class ListeningProgressService {
       );
     return {
       ...next,
-      unlimited_replay: relaxed,
-      remaining:
-        relaxed ? null : config.allow_replay === false
-          ? 0
-          : Math.max(
-              0,
-              replayLimit - Math.max(0, next.starts - 1),
-            ),
+      unlimited_replay: unlimitedReplay,
+      remaining: null,
     };
   }
   private location(kind: string, id: string, userId?: string) {
@@ -356,22 +325,6 @@ export class ListeningProgressService {
       throw new BadRequestException('Đáp án/vị trí nháp không hợp lệ');
     const expected = dto.expected_revision;
     const groupElapsed = { ...(draft?.group_elapsed || {}) };
-    for (const [key, value] of Object.entries(dto.answers)) {
-      const index = keyGroups.get(key);
-      const limit =
-        kind === 'dictation'
-          ? row.practice_state?.time_per_segment
-          : row.metadata?.listening_policy?.groups[index]?.time_limit_seconds;
-      if (
-        !(kind === 'dictation' && isRelaxedDictation(row.difficulty)) &&
-        limit &&
-        (draft?.group_elapsed?.[index] || 0) >= limit &&
-        value !== draft?.answers?.[key]
-      )
-        throw new ConflictException(
-          'Đoạn/câu đã hết thời gian, không thể đổi đáp án',
-        );
-    }
     for (const [key, value] of Object.entries(dto.group_elapsed || {})) {
       if (
         !/^\d+$/.test(key) ||

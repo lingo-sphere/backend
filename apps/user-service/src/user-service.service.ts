@@ -55,6 +55,21 @@ interface UserXpQueueData {
   description?: string;
 }
 
+const SESSION_LEVEL_EVENTS = new Set<string>([
+  'LESSON_COMPLETED',
+  'PRACTICE_COMPLETED',
+  'LISTENING_COMPLETED',
+  'READING_COMPLETED',
+  'GRAMMAR_COMPLETED',
+  'SPEAKING_COMPLETED',
+  'WRITING_COMPLETED',
+  'VOCABULARY_SESSION_COMPLETED',
+  'EXAM_COMPLETED',
+  'TOEIC_ATTEMPT_SUBMITTED',
+  'CHALLENGE_TEST_PASSED',
+  'POST_MINI_TEST_COMPLETED',
+]);
+
 @Injectable()
 export class UserServiceService implements OnModuleInit {
   private readonly logger = new Logger(UserServiceService.name);
@@ -159,7 +174,21 @@ export class UserServiceService implements OnModuleInit {
           }
         }
 
-        const minutes = data.duration_seconds ? Math.max(1, Math.round(data.duration_seconds / 60)) : 1;
+        const rawDurationSeconds =
+          typeof data.duration_seconds === 'number' &&
+          Number.isFinite(data.duration_seconds) &&
+          data.duration_seconds > 0
+            ? data.duration_seconds
+            : 0;
+        const isSessionLevelEvent =
+          SESSION_LEVEL_EVENTS.has(event) || event.endsWith('_SUBMITTED');
+        const minutes = isSessionLevelEvent
+          ? rawDurationSeconds > 0
+            ? Math.max(1, Math.round(rawDurationSeconds / 60))
+            : 1
+          : rawDurationSeconds >= 30
+            ? Math.round(rawDurationSeconds / 60)
+            : 0;
         await this.gamificationService.recordDailyActivity(userId, {
           xpEarned: xp,
           minutesSpent: minutes,
@@ -297,7 +326,7 @@ export class UserServiceService implements OnModuleInit {
     return this.gamificationService.addXp(userId, amount, source, sourceId, description);
   }
 
-  getLeaderboard(period: 'all' | 'weekly' | 'monthly' | 'streak' = 'weekly', limit: number = 20) {
+  getLeaderboard(period: 'all' | 'weekly' | 'monthly' | 'streak' | 'study_time' = 'weekly', limit: number = 20) {
     return this.gamificationService.getLeaderboard(period, limit);
   }
 

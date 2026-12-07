@@ -482,6 +482,7 @@ export class CourseProgressService {
       total_questions: number;
       is_passed: boolean;
       submitted_at: Date | string;
+      skill_scores?: Record<string, number>;
     }> = [];
 
     for (const cp of courseProgresses) {
@@ -496,6 +497,7 @@ export class CourseProgressService {
             total_questions: f.total_questions ?? 0,
             is_passed: f.is_passed,
             submitted_at: f.submitted_at,
+            ...(f.skill_scores ? { skill_scores: f.skill_scores } : {}),
           });
         }
       }
@@ -515,6 +517,7 @@ export class CourseProgressService {
             total_questions: a.total_questions ?? 0,
             is_passed: a.is_passed,
             submitted_at: a.submitted_at,
+            ...(a.skill_scores ? { skill_scores: a.skill_scores } : {}),
           });
         }
       }

@@ -98,7 +98,7 @@ export class ReadingSessionsService {
         result = { ...graded, attempt_id: String(attempt._id), profile_updated: true, submitted_after_deadline: false };
         await this.passages.updateOne({ _id: row.snapshot._id }, { $inc: { total_attempts: 1 } }, { session: transaction });
         await this.profiles.updateReadingStats(userId, { questionsAttempted: graded.total_questions, questionsCorrect: graded.correct_count, scorePercent: graded.score_percent, cefrLevel: row.snapshot.cefr_level, passageType: row.snapshot.reading_type, skillScores: graded.skill_scores }, transaction);
-        await this.outbox.createEvent('user_queue', 'READING_COMPLETED', { event_id: `reading:${dto.session_id}`, event: 'READING_COMPLETED', user_id: userId, attempt_id: String(attempt._id), passage_id: dto.passage_id, domain: 'READING', xp_earned: graded.correct_count * 10, score_percent: graded.score_percent }, transaction);
+        await this.outbox.createEvent('user_queue', 'READING_COMPLETED', { event_id: `reading:${dto.session_id}`, event: 'READING_COMPLETED', user_id: userId, attempt_id: String(attempt._id), passage_id: dto.passage_id, domain: 'READING', xp_earned: graded.correct_count * 10, score_percent: graded.score_percent, duration_seconds: elapsed }, transaction);
         if (graded.wrong_count) {
           const [explanation] = await this.explanations.create([{ user_id: userId, attempt_id: String(attempt._id), passage_id: dto.passage_id, passage_title: row.snapshot.title, passage_title_vi: row.snapshot.title_vi, reading_type: row.snapshot.reading_type, status: 'PENDING', retry_count: 0 }], { session: transaction });
           await this.outbox.createEvent('ai_reading_explanation', 'PENDING', { explanation_id: String(explanation._id), user_id: userId, attempt_id: String(attempt._id) }, transaction);
@@ -109,9 +109,29 @@ export class ReadingSessionsService {
     } catch (error) { if (error.code === 20 || /Transaction numbers|replica set/i.test(error.message || '')) throw new ServiceUnavailableException('Reading cần MongoDB replica set để lưu kết quả an toàn'); throw error; }
     finally { await transaction.endSession(); }
     if (created && this.mistakes) {
+      const passageText = String(
+        snapshot.content ||
+          snapshot.content_summary ||
+          snapshot.passage_metadata?.scenario ||
+          snapshot.passage_metadata?.text ||
+          snapshot.passage_metadata?.content ||
+          (Array.isArray(snapshot.passage_metadata?.documents)
+            ? snapshot.passage_metadata.documents
+                .map((doc: any) =>
+                  typeof doc === 'string'
+                    ? doc
+                    : doc?.content || doc?.text || doc?.body || '',
+                )
+                .filter(Boolean)
+                .join('\n\n')
+            : '') ||
+          '',
+      )
+        .trim()
+        .slice(0, 1500);
       for (const answer of result.wrong_answers) {
         const question = snapshot.questions.find(q => String(q._id) === answer.question_id);
-        try { await this.mistakes.createMistake({ user_id: userId, question_id: answer.question_id, source_type: MistakeSourceType.PRACTICE_SESSION, source_title: snapshot.title_vi || snapshot.title, question_text: question.question_text_en, question_text_vi: question.question_text_vi, options: question.question_data?.options || [], user_answer: answer.user_answer, correct_answer: answer.correct_answer, explanation: answer.explanation, explanation_vi: answer.explanation_vi, question_type: question.question_type, exercise_type: question.exercise_type, classification_snapshot: { domain: 'READING', passage_id: String(snapshot._id), context_id: snapshot.context_id, cefr_level: snapshot.cefr_level } }); } catch (error) { this.logger.warn('Chưa đồng bộ được lỗi Reading vào sổ tay'); }
+        try { await this.mistakes.createMistake({ user_id: userId, question_id: answer.question_id, source_type: MistakeSourceType.PRACTICE_SESSION, source_title: snapshot.title_vi || snapshot.title, question_text: question.question_text_en, question_text_vi: question.question_text_vi, options: question.question_data?.options || [], ...(passageText ? { question_data: { passage: passageText } } : {}), user_answer: answer.user_answer, correct_answer: answer.correct_answer, explanation: answer.explanation, explanation_vi: answer.explanation_vi, question_type: question.question_type, exercise_type: question.exercise_type, classification_snapshot: { domain: 'READING', passage_id: String(snapshot._id), context_id: snapshot.context_id, cefr_level: snapshot.cefr_level } }); } catch (error) { this.logger.warn('Chưa đồng bộ được lỗi Reading vào sổ tay'); }
       }
     }
     return result;

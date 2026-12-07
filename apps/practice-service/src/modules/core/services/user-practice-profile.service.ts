@@ -1282,11 +1282,12 @@ export class UserPracticeProfileService {
       const severity = critical ? 'CRITICAL' : blindSpot ? 'BLIND_SPOT' : 'MODERATE';
       const score = Math.round((statisticsVerified ? errorRate * 50 * Math.min(total / 5, 1) : 0) + recentFailures * 10 + Math.min(mistakes, 10));
       const domain = w.weakness_type === 'grammar' ? 'grammar' : w.domain;
+      const skill = domain || w.skill || 'context';
       const topic = sanitizeAndTranslateTopic(w.topic_name, w.target_id, domain || '');
       const recovered = last5.length >= 3 && last5.slice(-3).every(Boolean);
       const recurring = last5.length >= 2 && recentFailures === 2;
-      return { ...w, topic_id: `${w.weakness_type}:${w.target_id}`, topic_name: topic, display_topic: topic,
-        skill: domain || 'context', statistics_verified: statisticsVerified, severity_score: score, severity_level: severity,
+      return { ...w, topic_id: `${w.weakness_type}:${skill}:${w.target_id}`, topic_name: topic, display_topic: topic,
+        skill, statistics_verified: statisticsVerified, severity_score: score, severity_level: severity,
         severity_label: critical ? '🔴 Cần ưu tiên ôn tập' : blindSpot ? '🟠 Sai lặp lại gần đây' : total < 5 ? '📊 Cần thêm lượt làm' : '🟡 Cần củng cố',
         evidence_reliability: total >= 10 ? 'HIGH' : total >= 5 ? 'MEDIUM' : 'LOW',
         evidence_label: statisticsVerified ? `${total} lượt theo dõi — chưa phải độ tin cậy AI` : 'Số liệu lịch sử cần xác minh từ bài làm gốc',
@@ -1317,9 +1318,11 @@ export class UserPracticeProfileService {
     if (!top5.length) return { enrichedWeaknesses: [], aiDailySummary: baseSummary };
     try {
       const diagnosis = await this.dashboardDiagnosis.readOrQueue(userId, top5, blindSpotsCount, period, range);
-      const byTopic = new Map<string, any>(diagnosis.result?.diagnosed_weaknesses.map(w => [w.topic_id, w] as [string, any]) || []);
+      const byTopic = new Map<string, any>(
+        diagnosis.result?.diagnosed_weaknesses.map(d => [`${d.skill}:${d.topic_id}`, d] as [string, any]) || [],
+      );
       return { enrichedWeaknesses: top5.map(w => {
-        const item = byTopic.get(w.topic_id);
+        const item = byTopic.get(`${w.skill}:${w.topic_id}`);
         return item ? { ...w, ...item, diagnosis_source: 'AI' } : w;
       }), aiDailySummary: { ...baseSummary, source: diagnosis.source, diagnosis_status: diagnosis.status,
         generated_at: diagnosis.generated_at, quota: diagnosis.quota, is_stale: diagnosis.stale,

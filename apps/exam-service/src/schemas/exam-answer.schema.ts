@@ -68,6 +68,20 @@ export class ExamAnswer {
     detailed_comment?: string;
     improvement_tips?: string[];
     evaluation_failed?: boolean;
+    strengths?: string[];
+    weaknesses?: string[];
+    grammar_errors?: unknown[];
+    vocabulary_errors?: unknown[];
+    mispronounced_words?: string[];
+    improved_version?: string;
+    criteria_scores?: Record<string, number | null | undefined>;
+    criteria_feedback?: Record<string, unknown>;
+    azure_assessments?: unknown[];
+    learning_issues?: unknown[];
+    task_assessment?: Record<string, unknown>;
+    score_policy?: Record<string, unknown>;
+    evaluation_id?: string;
+    grading_version?: string;
   };
 
   @Prop({ default: false })

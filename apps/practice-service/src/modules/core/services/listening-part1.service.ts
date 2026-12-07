@@ -786,6 +786,21 @@ export class ListeningPart1Service {
           { $set: { 'metadata.part1_submitting': true } },
           { session: transaction },
         );
+        const dtoTime = Number(dto.total_time_seconds);
+        const draftElapsed = Number(
+          (session.metadata as any)?.listening_draft?.elapsed_seconds,
+        );
+        const totalTimeSeconds = Math.max(
+          0,
+          Math.round(
+            Number.isFinite(dtoTime) && dtoTime > 0
+              ? dtoTime
+              : Number.isFinite(draftElapsed) && draftElapsed > 0
+              ? draftElapsed
+              : 0,
+          ),
+        );
+        const totalQuestions = Math.max(1, session.total_questions);
         const details: any[] = [];
         let correctCount = 0,
           incorrectCount = 0,
@@ -809,6 +824,9 @@ export class ListeningPart1Service {
           if (isSkipped) skippedCount++;
           else if (isCorrect) correctCount++;
           else incorrectCount++;
+          const questionTimeSpentSeconds =
+            Math.floor(totalTimeSeconds / totalQuestions) +
+            (i < totalTimeSeconds % totalQuestions ? 1 : 0);
           details.push({
             question_index: i,
             question_id: String(exercise._id),
@@ -835,12 +853,13 @@ export class ListeningPart1Service {
                 is_correct: isCorrect,
                 was_skipped: isSkipped,
                 question_index: i,
+                time_spent_seconds: questionTimeSpentSeconds,
                 domain: 'LISTENING',
                 classification_snapshot: {
                   domain: 'LISTENING',
                   exercise_type: 'PICTURE_DESCRIPTION',
-                  context_id: exercise.context_id,
-                  cefr_level: exercise.cefr_level,
+                  context_id: exercise.context_id || session.context_id,
+                  cefr_level: exercise.cefr_level || session.cefr_level,
                 },
               },
             ],
@@ -858,7 +877,7 @@ export class ListeningPart1Service {
           incorrect_count: incorrectCount,
           skipped_count: skippedCount,
           score_percent: scorePercent,
-          total_time_seconds: dto.total_time_seconds || 0,
+          total_time_seconds: totalTimeSeconds,
           status: 'COMPLETED',
           completed_at: new Date(),
           details,
@@ -869,7 +888,7 @@ export class ListeningPart1Service {
               user_id: userId,
               session_id,
               part_number: 1,
-              answers: details.map((detail) => ({
+              answers: details.map((detail, idx) => ({
                 question_index: detail.question_index,
                 item_id: detail.question_id,
                 item_type: 'PICTURE_DESCRIPTION',
@@ -877,7 +896,9 @@ export class ListeningPart1Service {
                 correct_answer: detail.correct_answer,
                 is_correct: detail.is_correct,
                 was_skipped: detail.user_answer === '',
-                time_spent_seconds: 0,
+                time_spent_seconds:
+                  Math.floor(totalTimeSeconds / totalQuestions) +
+                  (idx < totalTimeSeconds % totalQuestions ? 1 : 0),
                 context_id: session.context_id,
               })),
               total_questions: session.total_questions,
@@ -887,7 +908,7 @@ export class ListeningPart1Service {
               score_percent: scorePercent,
               total_time_seconds: result.total_time_seconds,
               avg_time_per_question:
-                result.total_time_seconds / session.total_questions,
+                result.total_time_seconds / totalQuestions,
               status: 'COMPLETED',
             },
           ],
@@ -915,6 +936,16 @@ export class ListeningPart1Service {
             _id: new Types.ObjectId(detail.question_id),
           }, { session: transaction });
           if (!exercise) throw new NotFoundException('Không tìm thấy bài nghe Part 1');
+          const transcriptText = String(exercise?.transcript || detail.transcript || '').trim();
+          const optionsSummary = Array.isArray(exercise?.options)
+            ? exercise.options
+                .filter((option: any) => typeof option?.text === 'string' && option.text.trim())
+                .map((option: any) => `${option.key}. ${option.text.trim()}`)
+                .join('\n')
+            : '';
+          const fallbackContext =
+            optionsSummary ||
+            String(exercise?.description || exercise?.title || '').trim();
           await this.mistakeService.createMistake({
             user_id: userId,
             question_id: detail.question_id,
@@ -927,7 +958,14 @@ export class ListeningPart1Service {
               key: option.key,
               text: option.text,
             })),
-            question_data: { listening_review: { part: 1, audio_url: exercise?.audio_url, image_url: detail.image_url, questions: [{ question_text: 'Chọn mô tả phù hợp với hình ảnh', options: exercise?.options || [], correct_answer: exercise?.correct_answer, user_answer: detail.user_answer, was_incorrect: true }] } },
+            question_data: {
+              ...(transcriptText
+                ? { transcript: transcriptText.slice(0, 4000) }
+                : fallbackContext
+                ? { context: fallbackContext.slice(0, 4000) }
+                : {}),
+              listening_review: { part: 1, audio_url: exercise?.audio_url, image_url: detail.image_url, questions: [{ question_text: 'Chọn mô tả phù hợp với hình ảnh', options: exercise?.options || [], correct_answer: exercise?.correct_answer, user_answer: detail.user_answer, was_incorrect: true }] },
+            },
             user_answer: detail.user_answer,
             correct_answer: detail.correct_answer,
             explanation: detail.explanation,
@@ -935,8 +973,8 @@ export class ListeningPart1Service {
             classification_snapshot: {
               domain: 'LISTENING',
               exercise_type: 'PICTURE_DESCRIPTION',
-              context_id: session.context_id,
-              cefr_level: session.cefr_level,
+              context_id: exercise.context_id || session.context_id,
+              cefr_level: exercise.cefr_level || session.cefr_level,
               listening_exercise_id: detail.question_id,
             },
             topic_name_vi: 'Part 1 - Picture Description',

@@ -33,6 +33,9 @@ export class FlashcardDeck {
   @Prop({ default: 'SYSTEM' })
   creator_type: string;
 
+  @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'FlashcardDeck', index: true })
+  forked_from_deck_id?: string;
+
   @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'Topic', index: true })
   topic_id?: string;
 

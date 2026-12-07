@@ -747,10 +747,20 @@ export class PracticeServiceController {
     @Query('page') page?: number,
   ) {
     const effectiveUserId = userId || '';
+    const parsedLimit = Number(limit);
+    const parsedPage = Number(page);
+    const safeLimit = Math.min(
+      100,
+      Math.max(1, Math.floor((Number.isFinite(parsedLimit) ? parsedLimit : 10) || 10)),
+    );
+    const safePage = Math.max(
+      1,
+      Math.floor((Number.isFinite(parsedPage) ? parsedPage : 1) || 1),
+    );
     return this.listeningSessionService.getListeningSessions(
       effectiveUserId,
-      limit ? Number(limit) : 10,
-      page ? Number(page) : 1,
+      safeLimit,
+      safePage,
     );
   }
 
@@ -1278,8 +1288,13 @@ export class PracticeServiceController {
   async getFullSkillAnalysis(
     @Param('userId') userId: string,
     @Param('skill') skill: string,
+    @Query('period') period?: string,
   ) {
-    return this.analyticsService.getFullSkillAnalysis(userId, skill as any);
+    return this.analyticsService.getFullSkillAnalysis(
+      userId,
+      skill as any,
+      (period as any) || '7d',
+    );
   }
 
   /**

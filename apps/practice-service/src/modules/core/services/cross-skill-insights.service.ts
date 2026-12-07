@@ -85,7 +85,7 @@ const CROSS_SKILL_RULES: CrossSkillRule[] = [
   },
   {
     id: 'listening-part4-reading',
-    trigger: { skill: 'listening', dimension: 'PART_4', condition: 'LOW_ACCURACY', threshold: 55 },
+    trigger: { skill: 'listening', dimension: 'PART4', condition: 'LOW_ACCURACY', threshold: 55 },
     affected_skills: [
       { skill: 'reading', dimension: 'LONG_PASSAGE', impact_type: 'INDIRECT' },
     ],
@@ -144,18 +144,18 @@ export class CrossSkillInsightsService {
 
   private async getSkillStatsMap(userId: string): Promise<Record<string, any>> {
     const skills: SkillType[] = ['grammar', 'reading', 'listening', 'speaking', 'writing'];
-    const statsMap: Record<string, any> = {};
+    const entries = await Promise.all(
+      skills.map(async (skill) => {
+        try {
+          const stats = await this.analyticsService.getSkillStats(userId, skill, '30d');
+          return [skill, stats] as const;
+        } catch {
+          return [skill, null] as const;
+        }
+      }),
+    );
 
-    for (const skill of skills) {
-      try {
-        const stats = await this.analyticsService.getSkillStats(userId, skill, '30d');
-        statsMap[skill] = stats;
-      } catch {
-        statsMap[skill] = null;
-      }
-    }
-
-    return statsMap;
+    return Object.fromEntries(entries);
   }
 
   private async evaluateRule(
@@ -173,10 +173,19 @@ export class CrossSkillInsightsService {
     if (rule.trigger.dimension) {
       triggerDimension = rule.trigger.dimension;
       const dimStats = triggerStats.by_dimension?.[rule.trigger.dimension];
-      triggerValue = dimStats?.accuracy || 0;
+      if (!dimStats || (dimStats.total ?? 0) === 0) return null;
+      triggerValue = dimStats.accuracy ?? 0;
     } else {
+      if (
+        triggerStats.has_data === false ||
+        ((triggerStats.total_questions ?? 0) === 0 &&
+          (triggerStats.graded_attempts ?? 0) === 0 &&
+          (triggerStats.dictation_words ?? 0) === 0)
+      ) {
+        return null;
+      }
       triggerDimension = 'overall';
-      triggerValue = triggerStats.accuracy || 0;
+      triggerValue = triggerStats.accuracy ?? 0;
     }
 
     // Check if trigger condition is met
@@ -214,7 +223,7 @@ export class CrossSkillInsightsService {
 
     // Generate insight text
     const insight = rule.insight_template
-      .replace('{accuracy}', `${triggerValue.toFixed(0)}%`)
+      .replace('{accuracy}', triggerValue.toFixed(0))
       .replace('{affected_skill}', affectedSkills.map(s => s.skill).join(' & '));
 
     const recommendedAction = rule.action_template
@@ -243,6 +252,7 @@ export class CrossSkillInsightsService {
   private calculateImpact(impactType: 'DIRECT' | 'INDIRECT', triggerValue: number): number {
     // Simple impact calculation
     const baseImpact = (100 - triggerValue) * 0.1; // Higher impact for lower trigger value
-    return impactType === 'DIRECT' ? baseImpact : baseImpact * 0.5;
+    const impact = impactType === 'DIRECT' ? baseImpact : baseImpact * 0.5;
+    return Math.round(impact * 100) / 100;
   }
 }

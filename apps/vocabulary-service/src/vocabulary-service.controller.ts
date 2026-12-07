@@ -359,32 +359,46 @@ export class VocabularyServiceController {
     @Body()
     body: {
       lexical_item_id?: string;
-      word: string;
+      word?: string;
       accent?: 'us' | 'uk' | 'au';
       cefr_level?: string;
     },
   ) {
-    const { lexical_item_id, word, accent = 'us' } = body;
-    if (!word) {
-      return { success: false, message: 'Word is required' };
-    }
+    const { lexical_item_id, accent = 'us' } = body;
+    let effectiveWord = typeof body.word === 'string' ? body.word.trim() : '';
 
     try {
       let effectiveLevel = body.cefr_level;
-      if (!effectiveLevel && lexical_item_id) {
+      if ((!effectiveWord || !effectiveLevel) && lexical_item_id) {
         try {
           const vocab = await this.vocabularyService.getLexicalItemById(
             lexical_item_id,
           );
-          effectiveLevel = (vocab as any)?.cefr_level;
-          if (!effectiveLevel && (vocab as any)?.uk) {
-            const m = (vocab as any).uk.match(/\/(A1|A2|B1|B2|C1|C2)\//i);
-            if (m) effectiveLevel = m[1];
+          if (!effectiveWord) {
+            effectiveWord =
+              String((vocab as any)?.word || (vocab as any)?.w || '').trim();
+          }
+          if (!effectiveLevel) {
+            effectiveLevel = (vocab as any)?.cefr_level;
+            const audioSample =
+              (vocab as any)?.audio_url_uk ||
+              (vocab as any)?.uk ||
+              (vocab as any)?.audio_url_us ||
+              (vocab as any)?.us;
+            if (!effectiveLevel && typeof audioSample === 'string') {
+              const m = audioSample.match(/\/(A1|A2|B1|B2|C1|C2)\//i);
+              if (m) effectiveLevel = m[1];
+            }
           }
         } catch {
           // ignore lookup error
         }
       }
+
+      if (!effectiveWord) {
+        return { success: false, message: 'Word is required' };
+      }
+
       effectiveLevel = (effectiveLevel || 'B1').toUpperCase();
 
       const result = await this.discoveryClient.callService<{
@@ -400,7 +414,7 @@ export class VocabularyServiceController {
           method: 'POST',
           timeout: 60000,
           body: {
-            word,
+            word: effectiveWord,
             accent: (accent || 'us').toLowerCase(),
             cefr_level: effectiveLevel,
           },
@@ -655,6 +669,12 @@ export class VocabularyServiceController {
       cefrLevel,
       sortBy,
     );
+  }
+
+  @Public()
+  @Get('flashcards/decks/free-limits')
+  async getFreeDeckLimits() {
+    return this.vocabularyService.getFreeDeckLimits();
   }
 
   @Get('flashcards/decks/:id')
