@@ -53,7 +53,7 @@ import { ScaffoldingSelectorService } from './scaffolding-selector.service';
 import { UserWrongWordService } from './user-wrong-word.service';
 
 export interface StartLearningSessionDto {
-  source_type: 'DECK' | 'TOPIC' | 'WRONG_WORDS' | 'DUE_SRS';
+  source_type: 'DECK' | 'TOPIC' | 'WRONG_WORDS' | 'DUE_SRS' | 'SAVED';
   source_id?: string;
   session_mode?: string; // SMART_ADAPTIVE | FLASHCARD_ONLY | QUIZ_ONLY | TYPE_ONLY | LISTEN_ONLY | CONTEXT_ONLY
   session_type?: 'LEARN_NEW' | 'REVIEW';
@@ -288,7 +288,7 @@ export class LearningEngineService {
     await this.ready();
     if (
       !dto ||
-      !['DECK', 'TOPIC', 'WRONG_WORDS', 'DUE_SRS'].includes(dto.source_type)
+      !['DECK', 'TOPIC', 'WRONG_WORDS', 'DUE_SRS', 'SAVED'].includes(dto.source_type)
     )
       throw new BadRequestException('Nguồn học không hợp lệ');
     const key = dto.session_key || randomUUID();
@@ -349,6 +349,13 @@ export class LearningEngineService {
         lexical_item_id: String(v.lexical_item_id),
         meaning_index: 0,
       }));
+    else if (dto.source_type === 'SAVED')
+      sources = await this.db
+        .collection('user_vocabulary_items')
+        .find({ user_id: userId, isDeleted: { $ne: true } })
+        .sort({ updated_at: -1, created_at: -1 })
+        .limit(Math.min(size, Number(settings?.daily_review_limit) || 100))
+        .toArray();
     else {
       const collection =
         dto.source_type === 'WRONG_WORDS'
@@ -358,6 +365,15 @@ export class LearningEngineService {
         dto.source_type === 'WRONG_WORDS'
           ? { status: 'ACTIVE' }
           : { due_at: { $lte: new Date() } };
+      const limit = Math.min(size, Number(settings?.daily_review_limit) || 100);
+      const rawFocusId =
+        dto.source_type === 'WRONG_WORDS' && typeof dto.source_id === 'string'
+          ? dto.source_id.trim()
+          : '';
+      const focusWordId =
+        rawFocusId && rawFocusId !== 'wrong-words' && rawFocusId !== 'due-srs'
+          ? rawFocusId
+          : null;
       sources = await this.db
         .collection(collection)
         .find({ user_id: userId, isDeleted: { $ne: true }, ...filter })
@@ -366,8 +382,27 @@ export class LearningEngineService {
             ? { wrong_count: -1, last_wrong_at: 1 }
             : { due_at: 1 },
         )
-        .limit(Math.min(size, Number(settings?.daily_review_limit) || 100))
+        .limit(limit)
         .toArray();
+      if (focusWordId) {
+        const existingIdx = sources.findIndex(
+          (row) => String(row.lexical_item_id || '') === focusWordId,
+        );
+        if (existingIdx > 0) {
+          const [focused] = sources.splice(existingIdx, 1);
+          sources.unshift(focused);
+        } else if (existingIdx === -1) {
+          const focusedDoc = await this.db.collection(collection).findOne({
+            user_id: userId,
+            isDeleted: { $ne: true },
+            ...filter,
+            lexical_item_id: focusWordId,
+          });
+          if (focusedDoc) {
+            sources = [focusedDoc, ...sources.slice(0, Math.max(0, limit - 1))];
+          }
+        }
+      }
     }
     const memories = await this.db
       .collection('user_vocabulary_progress')
@@ -923,11 +958,42 @@ export class LearningEngineService {
         lapses: memory?.lapses || 0,
         evidence_weight: this.srsScheduler.getCognitiveWeight(q.mode),
       });
+      const existingTags: string[] = Array.isArray(memory?.weakness_tags)
+        ? memory.weakness_tags.map((t: unknown) => String(t))
+        : [];
+      const nextTagSet = new Set<string>(existingTags);
+      if (!evaluation.is_correct) {
+        if (evaluation.mistake_type === 'SPELLING' || q.mode === 'TYPE_WORD') {
+          nextTagSet.add('SPELLING');
+        } else if (evaluation.mistake_type === 'HEARING' || q.mode === 'LISTEN_TYPE') {
+          nextTagSet.add('LISTENING');
+        } else if (evaluation.mistake_type === 'GRAMMAR' || q.mode === 'CONTEXT') {
+          nextTagSet.add('CONTEXT');
+        } else {
+          nextTagSet.add('MEANING');
+        }
+      } else if (q.mode !== 'FLASHCARD') {
+        if (q.mode === 'TYPE_WORD') nextTagSet.delete('SPELLING');
+        if (q.mode === 'LISTEN_TYPE') {
+          nextTagSet.delete('LISTENING');
+          nextTagSet.delete('HEARING');
+        }
+        if (q.mode === 'CONTEXT') nextTagSet.delete('CONTEXT');
+        if (q.mode === 'MULTIPLE_CHOICE' || q.mode === 'REVERSE') {
+          nextTagSet.delete('MEANING');
+        }
+      }
+      const computedStability =
+        srs.interval_days > 0
+          ? Math.max(0.5, Math.round(srs.interval_days * ((srs.ease_factor || 2.5) / 2.5) * 10) / 10)
+          : 0.5;
       await memoryCollection.updateOne(
         memoryKey,
         {
           $set: {
             ...srs,
+            stability: computedStability,
+            weakness_tags: Array.from(nextTagSet).slice(0, 6),
             isDeleted: false,
             last_reviewed_at: new Date(),
             mastered_at:

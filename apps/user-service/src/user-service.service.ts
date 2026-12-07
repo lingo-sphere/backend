@@ -195,6 +195,31 @@ export class UserServiceService implements OnModuleInit {
           vocabReviewed: typeof data.vocab_reviewed === 'number' ? data.vocab_reviewed : 0,
         });
 
+        const resolveEstimatedLevelFromToeic = (score?: number): string => {
+          const val = Number(score || 0);
+          if (val >= 850) return 'ADVANCED';
+          if (val >= 650) return 'UPPER_INTERMEDIATE';
+          if (val >= 450) return 'INTERMEDIATE';
+          if (val >= 300) return 'ELEMENTARY';
+          return 'BEGINNER';
+        };
+
+        if (event === 'TOEIC_ATTEMPT_SUBMITTED') {
+          const examPayload = data as unknown as {
+            total_scaled_score?: number;
+          };
+          if (
+            typeof examPayload.total_scaled_score === 'number' &&
+            Number.isFinite(examPayload.total_scaled_score) &&
+            examPayload.total_scaled_score > 0
+          ) {
+            await this.profileService.updateProfile(userId, {
+              current_estimated_score: examPayload.total_scaled_score,
+              estimated_level: resolveEstimatedLevelFromToeic(examPayload.total_scaled_score),
+            });
+          }
+        }
+
         if (event === 'USER_PLACEMENT_COMPLETED') {
           const placementPayload = data as unknown as {
             placement_test_score?: number;
@@ -215,6 +240,7 @@ export class UserServiceService implements OnModuleInit {
             placement_skills_type: placementPayload.placement_skills_type,
             placement_tested_at: placementPayload.placement_tested_at,
             current_estimated_score: placementPayload.placement_test_score,
+            estimated_level: resolveEstimatedLevelFromToeic(placementPayload.placement_test_score),
           };
 
           if (is4Skills) {

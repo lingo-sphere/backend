@@ -121,6 +121,43 @@ export class UserVocabularyItemService {
       },
       { $push: { speaking_sources: { $each: [safeSource], $slice: -10 } } },
     );
+    // Tự động đưa từ vựng lỗi từ Speaking/Writing vào hàng đợi SRS (user_vocabulary_progress)
+    const now = new Date();
+    const weaknessTag =
+      safeSource.source_kind === 'WRITING' ? 'CONTEXT' : 'LISTENING';
+    await this.vocabularyModel.db
+      .collection('user_vocabulary_progress')
+      .updateOne(
+        {
+          user_id: userId,
+          lexical_item_id: input.lexical_item_id,
+          meaning_index: input.meaning_index,
+        },
+        {
+          $setOnInsert: {
+            user_id: userId,
+            lexical_item_id: input.lexical_item_id,
+            meaning_index: input.meaning_index,
+            status: 'LEARNING',
+            repetitions: 0,
+            interval_days: 0,
+            stability: 0.5,
+            ease_factor: 2.5,
+            lapses: 0,
+            total_reviews: 0,
+            total_quiz_attempts: 0,
+            total_quiz_correct: 0,
+            total_self_ratings: 0,
+            due_type: 'DUE',
+            isDeleted: false,
+            created_at: now,
+          },
+          $min: { due_at: now },
+          $addToSet: { weakness_tags: weaknessTag },
+          $set: { updated_at: now, isDeleted: false },
+        },
+        { upsert: true },
+      );
     return {
       ...saved,
       lexical_item_id: input.lexical_item_id,

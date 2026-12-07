@@ -16,6 +16,7 @@ export class WritingGradingRequest {
   @Prop() processing_token?: string;
   @Prop() submission_id?: string;
   @Prop() error?: string;
+  @Prop() error_code?: string;
 }
 export type WritingGradingRequestModel = Model<
   WritingGradingRequest & Document

@@ -1023,6 +1023,110 @@ export class UserPracticeProfileService {
     return Array.from(uniqueMap.values()).slice(0, limit);
   }
 
+  /**
+   * Gợi ý bài luyện tập thích ứng đa kỹ năng dựa trên canonical metrics + điểm yếu thực tế
+   */
+  async getAdaptiveRecommendations(userId: string, limit = 8) {
+    const safeLimit = Math.max(1, Math.min(20, Number(limit) || 8));
+    const [snapshot, questionRecommendations] = await Promise.all([
+      this.metrics.read(userId, '30d'),
+      this.recommendByWeakness(userId, safeLimit).catch(() => []),
+    ]);
+
+    const candidates = [
+      ...(Array.isArray(snapshot?.weaknesses) ? snapshot.weaknesses : []),
+      ...(Array.isArray(snapshot?.topic_weaknesses) ? snapshot.topic_weaknesses : []),
+    ];
+
+    const seen = new Set<string>();
+    const actionItems: Array<{
+      id: string;
+      skill: string;
+      topic_name: string;
+      accuracy: number;
+      total_attempts: number;
+      is_rubric: boolean;
+      priority: number;
+      reason: string;
+      action_url: string;
+    }> = [];
+
+    for (const w of candidates) {
+      const skill = String(w.weakness_type === 'grammar' ? 'grammar' : w.skill || w.domain || 'general').toLowerCase();
+      const rawTargetId = String(w.target_id || w.dimension_id || '').trim();
+      const dedupeKey = `${skill}:${rawTargetId.toLowerCase()}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+
+      const topic = sanitizeAndTranslateTopic(w.topic_name || w.dimension_name, rawTargetId, skill);
+      const isRubric = Boolean(w.is_rubric || skill === 'writing' || skill === 'speaking');
+      const acc = Math.round(Number(w.accuracy_rate ?? w.accuracy ?? 0));
+      const total = Number(w.total_attempts ?? w.questions ?? 0);
+
+      let actionUrl = '/practice';
+      if (skill === 'pronunciation') {
+        const cleanSym = rawTargetId.replace(/^\/+|\/+$/g, '').trim();
+        actionUrl = cleanSym && cleanSym !== 'general' && cleanSym.length <= 12
+          ? `/ipa?phoneme=${encodeURIComponent(cleanSym)}&action=practice`
+          : '/ipa';
+      } else if (skill === 'grammar') {
+        actionUrl = w.weakness_type === 'context' && rawTargetId
+          ? `/grammar?context_id=${encodeURIComponent(rawTargetId)}&topic_name=${encodeURIComponent(topic)}`
+          : rawTargetId && rawTargetId !== 'general'
+            ? `/grammar?grammar_knowledge_id=${encodeURIComponent(rawTargetId)}&topic_name=${encodeURIComponent(topic)}`
+            : '/grammar';
+      } else if (skill === 'listening') {
+        const upper = rawTargetId.toUpperCase().replace(/[\s-]+/g, '_');
+        if (w.weakness_type === 'context' && rawTargetId) {
+          actionUrl = `/listening?context_id=${encodeURIComponent(rawTargetId)}&topic_name=${encodeURIComponent(topic)}`;
+        } else if (upper.includes('DICTATION') || w.is_dictation) {
+          actionUrl = '/listening?tab=DICTATION';
+        } else {
+          const partMatch = /^(?:LISTENING_)?PART_?([1-4])$/.exec(upper);
+          actionUrl = partMatch ? `/listening?tab=PART_${partMatch[1]}` : '/listening';
+        }
+      } else if (skill === 'reading') {
+        actionUrl = w.weakness_type === 'context' && rawTargetId
+          ? `/reading?context_id=${encodeURIComponent(rawTargetId)}&topic_name=${encodeURIComponent(topic)}`
+          : rawTargetId && rawTargetId !== 'general'
+            ? `/reading?exercise_type=${encodeURIComponent(rawTargetId)}&topic_name=${encodeURIComponent(topic)}`
+            : '/reading';
+      } else if (skill === 'writing' || skill === 'speaking') {
+        actionUrl = w.weakness_type === 'context' && rawTargetId
+          ? `/${skill}?context_id=${encodeURIComponent(rawTargetId)}&topic_name=${encodeURIComponent(topic)}`
+          : `/${skill}`;
+      } else if (skill === 'vocabulary') {
+        actionUrl = '/vocabulary/learn/wrong-words';
+      }
+
+      const priority = Math.round(Math.max(10, (100 - acc) * Math.min(total / (isRubric ? 2 : 5), 1)));
+      const reason = isRubric
+        ? `Điểm tiêu chí hiện tại ${acc}/100 (${total} lượt chấm) — cần luyện cải thiện.`
+        : `Tỷ lệ đúng ${acc}% (${total} lượt làm) — nên ôn lại để đạt chuẩn ≥80%.`;
+
+      actionItems.push({
+        id: `${w.weakness_type || 'skill'}:${dedupeKey}`,
+        skill,
+        topic_name: topic,
+        accuracy: acc,
+        total_attempts: total,
+        is_rubric: isRubric,
+        priority,
+        reason,
+        action_url: actionUrl,
+      });
+    }
+
+    actionItems.sort((a, b) => b.priority - a.priority);
+
+    return {
+      user_id: userId,
+      generated_at: new Date().toISOString(),
+      recommended_actions: actionItems.slice(0, safeLimit),
+      recommended_questions: questionRecommendations,
+    };
+  }
+
   // ==========================================================================
   // DASHBOARD
   // ==========================================================================
@@ -1030,13 +1134,13 @@ export class UserPracticeProfileService {
   /**
    * Lấy dashboard data cho user kèm phân tích tăng trưởng toàn diện (growth_analytics & advanced insights)
    */
-  async getDashboard(userId: string, period = '7d') {
+  private async buildDashboard(userId: string, period = '7d', forceAnalyze = false) {
     const snapshot = await this.metrics.read(userId, period);
     const dashboard = this.metrics.dashboard(snapshot);
-    const candidates = [...snapshot.weaknesses.filter(w => w.skill === 'grammar'), ...snapshot.topic_weaknesses];
+    const candidates = [...snapshot.weaknesses, ...snapshot.topic_weaknesses];
     const { enrichedWeaknesses, aiDailySummary } = await this.generateDiagnosticInsights(userId, candidates,
       dashboard.growth_analytics.advanced_insights.confidence_accuracy.blind_spots_count, period,
-      { ...snapshot.range, observations: dashboard.growth_analytics.activity_overview.this_week_questions });
+      { ...snapshot.range, observations: dashboard.growth_analytics.activity_overview.this_week_questions }, forceAnalyze);
     const insights = new Map(enrichedWeaknesses.filter(w => w.diagnosis_source === 'AI')
       .map(w => [`${w.skill}:${w.target_id}`,w] as [string,any]));
     const weaknesses = dashboard.analytics.weaknesses.map(w => {
@@ -1045,6 +1149,12 @@ export class UserPracticeProfileService {
         context_hint:shared.context_hint,suggested_fix:shared.next_morning_step}} : w;
     });
     return { ...dashboard, analytics:{...dashboard.analytics,weaknesses}, top_weaknesses: enrichedWeaknesses, ai_daily_summary: aiDailySummary };
+  }
+  async getDashboard(userId: string, period = '7d') {
+    return this.buildDashboard(userId, period, false);
+  }
+  async triggerDashboardDiagnosis(userId: string, period = '7d') {
+    return this.buildDashboard(userId, period, true);
   }
   getAnalysisStatus(userId: string, period = '7d') {
     return this.dashboardDiagnosis.status(userId,period);
@@ -1264,69 +1374,209 @@ export class UserPracticeProfileService {
     );
   }
 
-  private async generateDiagnosticInsights(userId: string, topWeaknesses: any[], blindSpotsCount: number, period = '7d', range?: { start: string; end: string; timezone: string; observations?: number }) {
+  private selectBalancedTopWeaknesses(scored: any[], maxItems = 6): any[] {
+    const seenTopic = new Set<string>();
+    const deduped = scored.filter((item) => {
+      if (seenTopic.has(item.topic_id)) return false;
+      seenTopic.add(item.topic_id);
+      return true;
+    });
+    const picked: any[] = [];
+    const pickedIds = new Set<string>();
+    const seenSkills = new Set<string>();
+    // First pass: guarantee up to 1 top weakness per distinct practiced skill (Reading, Listening, Writing, Speaking, Grammar, Pronunciation)
+    for (const item of deduped) {
+      const s = String(item.skill || '').toLowerCase();
+      if (!s || seenSkills.has(s)) continue;
+      seenSkills.add(s);
+      picked.push(item);
+      pickedIds.add(item.topic_id);
+      if (picked.length >= maxItems) return picked;
+    }
+    // Second pass: fill remaining slots with highest overall severity items
+    for (const item of deduped) {
+      if (pickedIds.has(item.topic_id)) continue;
+      picked.push(item);
+      pickedIds.add(item.topic_id);
+      if (picked.length >= maxItems) break;
+    }
+    return picked;
+  }
+
+  private async generateDiagnosticInsights(userId: string, topWeaknesses: any[], blindSpotsCount: number, period = '7d', range?: { start: string; end: string; timezone: string; observations?: number }, forceNow = false) {
     const scored = (topWeaknesses || []).map(w => {
       const total = Math.max(0, Number(w.total_attempts) || 0);
       const mistakes = Math.max(0, Number(w.total_mistakes) || 0);
+      const isRubric = Boolean(w.is_rubric || ['writing', 'speaking'].includes(String(w.skill || '').toLowerCase()));
       const last5: boolean[] = w.history_version === 2 ? (w.last_5_attempts || []).filter(v => typeof v === 'boolean') : [];
       const recentFailures = last5.slice(-2).filter(v => !v).length;
-      const errorRate = total ? Math.min(mistakes / total, 1) : 0;
+      const errorRate = isRubric
+        ? Math.max(0, Math.min(1, (100 - Number(w.avg_score ?? w.accuracy_rate ?? 0)) / 100))
+        : (total ? Math.min(mistakes / total, 1) : 0);
       // A few errors in a large sample are not automatically critical.
       const statisticsVerified = w.stats_version === 2;
-      const critical = statisticsVerified && total >= 5 && last5.length >= 3 && mistakes >= 3 && errorRate >= 0.4 && recentFailures === 2;
+      const critical = statisticsVerified && (
+        (isRubric && total >= 1 && errorRate >= 0.4) ||
+        (total >= 5 && last5.length >= 3 && mistakes >= 3 && errorRate >= 0.4 && recentFailures === 2)
+      );
       const blindSpot = !critical && total >= 5 && last5.length >= 2 && recentFailures === 2;
       const severity = critical ? 'CRITICAL' : blindSpot ? 'BLIND_SPOT' : 'MODERATE';
-      const score = Math.round((statisticsVerified ? errorRate * 50 * Math.min(total / 5, 1) : 0) + recentFailures * 10 + Math.min(mistakes, 10));
-      const domain = w.weakness_type === 'grammar' ? 'grammar' : w.domain;
-      const skill = domain || w.skill || 'context';
+      const score = Math.round((statisticsVerified ? errorRate * 50 * Math.min(total / (isRubric ? 2 : 5), 1) : 0) + recentFailures * 10 + Math.min(mistakes, 10));
+      const domain = String((w.weakness_type === 'grammar' ? 'grammar' : w.skill || w.domain || '')).toLowerCase();
+      const skill = domain || 'context';
       const topic = sanitizeAndTranslateTopic(w.topic_name, w.target_id, domain || '');
       const recovered = last5.length >= 3 && last5.slice(-3).every(Boolean);
       const recurring = last5.length >= 2 && recentFailures === 2;
+      const rawTargetId = String(w.target_id || '').trim();
+      const buildTargetedActionUrl = (): string => {
+        if (skill === 'pronunciation') {
+          const cleanSym = rawTargetId.replace(/^\/+|\/+$/g, '').trim();
+          return cleanSym && cleanSym !== 'general' && cleanSym.length <= 12
+            ? `/ipa?phoneme=${encodeURIComponent(cleanSym)}&action=practice`
+            : '/ipa';
+        }
+        if (skill === 'grammar') {
+          if (w.weakness_type === 'context' && rawTargetId) {
+            return `/grammar?context_id=${encodeURIComponent(rawTargetId)}&topic_name=${encodeURIComponent(topic)}`;
+          }
+          return rawTargetId && rawTargetId !== 'general'
+            ? `/grammar?grammar_knowledge_id=${encodeURIComponent(rawTargetId)}&topic_name=${encodeURIComponent(topic)}`
+            : '/grammar';
+        }
+        if (skill === 'listening') {
+          if (w.weakness_type === 'context' && rawTargetId) {
+            return `/listening?context_id=${encodeURIComponent(rawTargetId)}&topic_name=${encodeURIComponent(topic)}`;
+          }
+          const upper = rawTargetId.toUpperCase().replace(/[\s-]+/g, '_');
+          if (upper.includes('DICTATION') || w.is_dictation) return '/listening?tab=DICTATION';
+          const partMatch = /^(?:LISTENING_)?PART_?([1-4])$/.exec(upper);
+          if (partMatch) return `/listening?tab=PART_${partMatch[1]}`;
+          const aliasMap: Record<string, string> = {
+            PICTURE_DESCRIPTION: 'PART_1',
+            QUESTION_RESPONSE: 'PART_2',
+            SHORT_CONVERSATION: 'PART_3',
+            CONVERSATION: 'PART_3',
+            CONVERSATIONS: 'PART_3',
+            SHORT_TALK: 'PART_4',
+            TALKS: 'PART_4',
+          };
+          if (aliasMap[upper]) return `/listening?tab=${aliasMap[upper]}`;
+          return '/listening';
+        }
+        if (skill === 'reading') {
+          if (w.weakness_type === 'context' && rawTargetId) {
+            return `/reading?context_id=${encodeURIComponent(rawTargetId)}&topic_name=${encodeURIComponent(topic)}`;
+          }
+          return rawTargetId && rawTargetId !== 'general'
+            ? `/reading?exercise_type=${encodeURIComponent(rawTargetId)}&topic_name=${encodeURIComponent(topic)}`
+            : '/reading';
+        }
+        if (skill === 'writing' || skill === 'speaking') {
+          if (w.weakness_type === 'context' && rawTargetId) {
+            return `/${skill}?context_id=${encodeURIComponent(rawTargetId)}&topic_name=${encodeURIComponent(topic)}`;
+          }
+          return `/${skill}`;
+        }
+        if (skill === 'vocabulary') {
+          return '/vocabulary/learn/wrong-words';
+        }
+        return domain && domain !== 'mixed'
+          ? `/practice?domain=${encodeURIComponent(domain)}&topic=${encodeURIComponent(topic)}`
+          : '/practice';
+      };
+      const actionUrl = buildTargetedActionUrl();
       return { ...w, topic_id: `${w.weakness_type}:${skill}:${w.target_id}`, topic_name: topic, display_topic: topic,
-        skill, statistics_verified: statisticsVerified, severity_score: score, severity_level: severity,
-        severity_label: critical ? '🔴 Cần ưu tiên ôn tập' : blindSpot ? '🟠 Sai lặp lại gần đây' : total < 5 ? '📊 Cần thêm lượt làm' : '🟡 Cần củng cố',
+        skill, is_rubric: isRubric, statistics_verified: statisticsVerified, severity_score: score, severity_level: severity,
+        severity_label: critical ? '🔴 Cần ưu tiên ôn tập' : blindSpot ? '🟠 Sai lặp lại gần đây' : total < 5 && !isRubric ? '📊 Cần thêm lượt làm' : '🟡 Cần củng cố',
         evidence_reliability: total >= 10 ? 'HIGH' : total >= 5 ? 'MEDIUM' : 'LOW',
         evidence_label: statisticsVerified ? `${total} lượt theo dõi — chưa phải độ tin cậy AI` : 'Số liệu lịch sử cần xác minh từ bài làm gốc',
         recovery_status: { status: recovered ? 'RECOVERING' : recurring ? 'RECURRENT' : last5.length >= 3 ? 'FLUCTUATING' : 'NEW',
           label: recovered ? '🟢 Đang khắc phục tốt' : recurring ? '🟠 Lỗi đang lặp lại' : last5.length >= 3 ? '🟡 Kết quả còn xen kẽ' : '⚪ Cần thêm dữ liệu',
-          desc: recovered ? '3 câu gần nhất được ghi nhận đều đúng' : recurring ? '2 câu gần nhất được ghi nhận đều sai' : 'Tiếp tục luyện tập để theo dõi tiến trình; lịch sử cũ chưa xác minh không được dùng để kết luận' },
-        practice_action_url: domain && domain !== 'mixed' ? `/practice?domain=${encodeURIComponent(domain)}&topic=${encodeURIComponent(topic)}` : '/practice',
+          desc: recovered ? '3 câu gần nhất được ghi nhận đều đúng' : recurring ? '2 câu gần nhất được ghi nhận đều sai' : 'Tiếp tục luyện tập để theo dõi tiến trình' },
+        practice_action_url: actionUrl,
         diagnosis_source: 'RULES',
-        root_cause: 'Chưa đủ bằng chứng để kết luận nguyên nhân cá nhân. Hãy đối chiếu câu sai với đáp án và phần giải thích.',
-        exam_trap: 'Đọc kỹ yêu cầu và đối chiếu các phương án trong đúng ngữ cảnh của câu hỏi.',
+        root_cause: isRubric
+          ? 'Điểm tiêu chí chấm bài còn thấp; cần AI phân tích bài nộp để xác định lỗi diễn đạt và cấu trúc cụ thể.'
+          : 'Chưa đủ bằng chứng để kết luận nguyên nhân cá nhân. Hãy đối chiếu câu sai với đáp án và phần giải thích.',
+        exam_trap: isRubric
+          ? 'Kiểm tra lại mạch ý, độ chính xác ngữ pháp và vốn từ học thuật theo yêu cầu đề bài.'
+          : 'Đọc kỹ yêu cầu và đối chiếu các phương án trong đúng ngữ cảnh của câu hỏi.',
         context_hint: 'Gợi ý ôn tập dựa trên chủ đề, chưa phải chẩn đoán đã xác nhận.',
-        next_morning_step: 'Làm lại các câu sai của chủ đề và ghi chú lý do chọn đáp án.',
+        next_morning_step: isRubric
+          ? 'Đọc lại nhận xét chi tiết của AI ở bài nộp gần nhất và viết/nói lại đoạn còn yếu.'
+          : 'Làm lại các câu sai của chủ đề và ghi chú lý do chọn đáp án.',
       };
     }).sort((a, b) => b.severity_score - a.severity_score);
-    const top5 = scored.slice(0, 5);
-    const criticalCount = top5.filter(w => w.severity_level === 'CRITICAL').length;
+    const topItems = this.selectBalancedTopWeaknesses(scored, 6);
+    const criticalCount = topItems.filter(w => w.severity_level === 'CRITICAL').length;
     const baseSummary = {
-      status_badge: criticalCount ? '🟠 Cần ưu tiên ôn tập' : top5.length ? '🟡 Cần củng cố' : '⚪ Chưa ghi nhận điểm yếu',
-      headline: top5.length ? `Có ${top5.length} chủ đề cần xem lại. Nhận xét dưới đây là gợi ý ôn tập, chưa xác nhận nguyên nhân cá nhân.`
+      status_badge: criticalCount ? '🟠 Cần ưu tiên ôn tập' : topItems.length ? '🟡 Cần củng cố' : '⚪ Chưa ghi nhận điểm yếu',
+      headline: topItems.length ? `Có ${topItems.length} chủ đề đa kỹ năng cần xem lại. Nhận xét dưới đây là gợi ý ôn tập, chưa xác nhận nguyên nhân cá nhân.`
         : 'Chưa ghi nhận điểm yếu để phân tích. Tiếp tục làm bài để có thêm dữ liệu đánh giá.',
-      total_critical_count: criticalCount, other_mistakes_count: Math.max(scored.length - 5, 0),
-      source: 'RULES', diagnosis_status: top5.length ? 'UNAVAILABLE' : 'INSUFFICIENT_EVIDENCE', generated_at: null,
+      total_critical_count: criticalCount, other_mistakes_count: Math.max(scored.length - topItems.length, 0),
+      source: 'RULES', diagnosis_status: topItems.length ? 'UNAVAILABLE' : 'INSUFFICIENT_EVIDENCE', generated_at: null,
       next_morning_plan: [
         { step: 1, duration: '5 phút', title: 'Xem lại câu sai và phần giải thích', action_text: 'Mở sổ tay câu sai', action_url: '/practice/mistakes' },
-        { step: 2, duration: '5 phút', title: 'Luyện thêm để kiểm tra kiến thức', action_text: 'Chọn bài luyện tập', action_url: '/practice' },
+        {
+          step: 2,
+          duration: '5 phút',
+          title: topItems[0]?.display_topic
+            ? `Luyện tập trọng tâm: ${topItems[0].display_topic}`
+            : 'Luyện thêm để kiểm tra kiến thức',
+          action_text: 'Ôn điểm yếu ưu tiên',
+          action_url: topItems[0]?.practice_action_url || '/practice',
+        },
       ],
     };
-    if (!top5.length) return { enrichedWeaknesses: [], aiDailySummary: baseSummary };
+    if (!topItems.length) return { enrichedWeaknesses: [], aiDailySummary: baseSummary };
     try {
-      const diagnosis = await this.dashboardDiagnosis.readOrQueue(userId, top5, blindSpotsCount, period, range);
+      const diagnosis = forceNow
+        ? await this.dashboardDiagnosis.triggerNow(userId, topItems, blindSpotsCount, period, range)
+        : await this.dashboardDiagnosis.readOrQueue(userId, topItems, blindSpotsCount, period, range);
       const byTopic = new Map<string, any>(
         diagnosis.result?.diagnosed_weaknesses.map(d => [`${d.skill}:${d.topic_id}`, d] as [string, any]) || [],
       );
-      return { enrichedWeaknesses: top5.map(w => {
+      const bestUrlBySkill = new Map<string, string>();
+      for (const w of topItems) {
+        if (w.skill && w.practice_action_url && !bestUrlBySkill.has(w.skill)) {
+          bestUrlBySkill.set(w.skill, w.practice_action_url);
+        }
+      }
+      const enrichPlanStepUrl = (rawUrl?: string): string => {
+        if (!rawUrl) return topItems[0]?.practice_action_url || '/practice';
+        if (rawUrl.includes('?')) return rawUrl;
+        const clean = rawUrl.trim().toLowerCase();
+        const skillByPath: Record<string, string> = {
+          '/grammar': 'grammar',
+          '/reading': 'reading',
+          '/listening': 'listening',
+          '/writing': 'writing',
+          '/speaking': 'speaking',
+          '/ipa': 'pronunciation',
+          '/vocabulary/wrong-words': 'vocabulary',
+        };
+        const matchedSkill = skillByPath[clean];
+        return (matchedSkill && bestUrlBySkill.get(matchedSkill)) || rawUrl;
+      };
+      const rawPlan = diagnosis.result?.next_morning_plan || baseSummary.next_morning_plan;
+      const enrichedPlan = Array.isArray(rawPlan)
+        ? rawPlan.map((step: any) => ({ ...step, action_url: enrichPlanStepUrl(step?.action_url) }))
+        : baseSummary.next_morning_plan;
+      return { enrichedWeaknesses: topItems.map(w => {
         const item = byTopic.get(`${w.skill}:${w.topic_id}`);
-        return item ? { ...w, ...item, diagnosis_source: 'AI' } : w;
+        if (!item) return w;
+        const mergedActionUrl =
+          typeof item.practice_action_url === 'string' && item.practice_action_url.includes('?')
+            ? item.practice_action_url
+            : w.practice_action_url;
+        return { ...w, ...item, practice_action_url: mergedActionUrl, diagnosis_source: 'AI' };
       }), aiDailySummary: { ...baseSummary, source: diagnosis.source, diagnosis_status: diagnosis.status,
         generated_at: diagnosis.generated_at, quota: diagnosis.quota, is_stale: diagnosis.stale,
         minimum_new_attempts: diagnosis.minimum_new_attempts, headline: diagnosis.result?.headline || baseSummary.headline,
-        next_morning_plan: diagnosis.result?.next_morning_plan || baseSummary.next_morning_plan } };
+        next_morning_plan: enrichedPlan } };
     } catch {
       this.logger.warn('Dashboard diagnosis unavailable; statistics remain available');
-      return { enrichedWeaknesses: top5, aiDailySummary: baseSummary };
+      return { enrichedWeaknesses: topItems, aiDailySummary: baseSummary };
     }
   }
 }

@@ -13,6 +13,10 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { OutboxService } from '@libs/common/src';
+import {
+  isAiQuotaExceededText,
+  nextMonthlyAiResetIso,
+} from '@libs/common/src/utils/ai-quota-reset.util';
 import { WritingGradingRequest } from '../schemas/writing-grading-request.schema';
 import { SpeakingGradingRequest } from '../schemas/speaking-grading-request.schema';
 
@@ -52,26 +56,33 @@ export class PracticeGradingJobsService
       .sort({ createdAt: -1 })
       .limit(100)
       .lean();
-    return rows.map((row) => ({
-      id: String(row._id),
-      request_id: row.request_id,
-      exercise_id: row.exercise_id,
-      status: row.status,
-      error: row.status === 'FAILED' ? row.error : undefined,
-      error_code: row.error_code,
-      next_retry_at: row.next_grading_at,
-      failure_category: row.failure_category,
-      retryable: row.retryable,
-      completed_turns: row.completed_turns,
-      pending_turns: row.pending_turns,
-      submitted_at: row.createdAt,
-      result_id: row.attempt_id || row.submission_id,
-      title:
-        row.context?.exercise?.title ||
-        row.exercise_snapshot?.title ||
-        'Bài luyện tập',
-      support_status: row.support_review?.status,
-    }));
+    return rows.map((row) => {
+      const isQuotaExceeded =
+        row.status === 'FAILED' &&
+        (row.error_code === 'AI_QUOTA_EXCEEDED' ||
+          isAiQuotaExceededText(row.error));
+      return {
+        id: String(row._id),
+        request_id: row.request_id,
+        exercise_id: row.exercise_id,
+        status: row.status,
+        error: row.status === 'FAILED' ? row.error : undefined,
+        error_code: isQuotaExceeded ? 'AI_QUOTA_EXCEEDED' : row.error_code,
+        quota_resets_at: isQuotaExceeded ? nextMonthlyAiResetIso() : undefined,
+        next_retry_at: row.next_grading_at,
+        failure_category: row.failure_category,
+        retryable: row.retryable,
+        completed_turns: row.completed_turns,
+        pending_turns: row.pending_turns,
+        submitted_at: row.createdAt,
+        result_id: row.attempt_id || row.submission_id,
+        title:
+          row.context?.exercise?.title ||
+          row.exercise_snapshot?.title ||
+          'Bài luyện tập',
+        support_status: row.support_review?.status,
+      };
+    });
   }
   private checkId(id: string) {
     if (!/^[a-f\d]{24}$/i.test(id))

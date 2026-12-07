@@ -38,6 +38,7 @@ export class CourseServiceService {
   }
 
   getRecommendedCourses(query: {
+    user_id?: string;
     total_score?: number;
     listening_score?: number;
     reading_score?: number;

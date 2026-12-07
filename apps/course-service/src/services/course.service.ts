@@ -1,9 +1,10 @@
 import { normalizeCourseQuestions, validateCourseQuestionPayload } from './course-question-normalizer';
 // Service xử lý logic lưu trữ, tạo mới, cập nhật và tìm kiếm khóa học.
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
+import { DiscoveryClientService } from '@libs/config/src';
 import { Course, CourseCategory, CourseDocument, CourseModel, SkillType } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleModel } from '@apps/course-service/src/schemas/course-module.schema';
 import { CourseLesson, CourseLessonModel } from '@apps/course-service/src/schemas/course-lesson.schema';
@@ -59,6 +60,7 @@ export class CourseService {
     private readonly redisService: RedisService,
     private readonly configService: ConfigService,
     private readonly outboxService: OutboxService,
+    @Optional() private readonly discoveryClientService?: DiscoveryClientService,
   ) {
     this.r2Context = createR2Client(this.configService);
   }
@@ -404,6 +406,7 @@ export class CourseService {
   }
 
   async getRecommendedCourses(query: {
+    user_id?: string;
     total_score?: number;
     listening_score?: number;
     reading_score?: number;
@@ -412,12 +415,87 @@ export class CourseService {
     category?: string;
     current_course_id?: string;
   }) {
-    const totalScore = Number(query.total_score || 0);
-    const listeningScore = Number(query.listening_score || 0);
-    const readingScore = Number(query.reading_score || 0);
-    const weakSkills = query.weak_skills || [];
+    const userId = query.user_id?.trim();
+    let totalScore = Number(query.total_score || 0);
+    let listeningScore = Number(query.listening_score || 0);
+    let readingScore = Number(query.reading_score || 0);
+    const weakSkillSet = new Set<string>(
+      (query.weak_skills || []).map((s) => String(s).trim().toUpperCase()).filter(Boolean),
+    );
     const category = query.category;
     const currentCourseId = query.current_course_id;
+    let enrolledCourseObjectIds: Types.ObjectId[] = [];
+
+    if (userId) {
+      const [enrollments, userProfileRes, weaknessesRes] = await Promise.all([
+        this.enrollmentModel
+          .find({ user_id: userId, isDeleted: { $ne: true } })
+          .select('course_id')
+          .lean()
+          .catch(() => []),
+        totalScore <= 0 && this.discoveryClientService
+          ? this.discoveryClientService
+              .callService<any>('user', `/users/profile/${encodeURIComponent(userId)}`, { timeout: 2000 })
+              .catch(() => null)
+          : Promise.resolve(null),
+        weakSkillSet.size === 0 && this.discoveryClientService
+          ? this.discoveryClientService
+              .callService<any>(
+                'practice',
+                `/practice/analytics/${encodeURIComponent(userId)}/weaknesses/all?period=30d`,
+                { timeout: 2000 },
+              )
+              .catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
+      enrolledCourseObjectIds = (enrollments || [])
+        .map((e: any) => String(e?.course_id || ''))
+        .filter((id) => Types.ObjectId.isValid(id))
+        .map((id) => new Types.ObjectId(id));
+
+      const prof = userProfileRes?.profile || userProfileRes?.data?.profile || userProfileRes || null;
+      if (prof) {
+        if (totalScore <= 0) {
+          totalScore = Number(
+            prof.current_estimated_score ||
+              prof.placement_test_score ||
+              prof.placement_4skills_test_score ||
+              prof.placement_2skills_test_score ||
+              0,
+          );
+        }
+        if (listeningScore <= 0) {
+          listeningScore = Number(
+            prof.placement_listening_score ||
+              prof.placement_4skills_listening_score ||
+              prof.placement_2skills_listening_score ||
+              0,
+          );
+        }
+        if (readingScore <= 0) {
+          readingScore = Number(
+            prof.placement_reading_score ||
+              prof.placement_4skills_reading_score ||
+              prof.placement_2skills_reading_score ||
+              0,
+          );
+        }
+      }
+
+      const rawWeaknesses: any[] = Array.isArray(weaknessesRes?.weaknesses)
+        ? weaknessesRes.weaknesses
+        : Array.isArray(weaknessesRes)
+          ? weaknessesRes
+          : [];
+      for (const w of rawWeaknesses.slice(0, 6)) {
+        const sk = String(w?.skill || w?.domain || '').trim().toUpperCase();
+        if (['LISTENING', 'READING', 'SPEAKING', 'WRITING', 'GRAMMAR', 'VOCABULARY'].includes(sk)) {
+          weakSkillSet.add(sk);
+        }
+      }
+    }
+    const weakSkills = Array.from(weakSkillSet);
 
     let targetBandMin = 450;
     let targetBandMax = 650;
@@ -477,11 +555,22 @@ export class CourseService {
         { approval_status: null },
       ],
     };
+    const excludedIds: Types.ObjectId[] = [...enrolledCourseObjectIds];
     if (currentCourse) {
-      filter._id = { $ne: currentCourse._id };
+      excludedIds.push(currentCourse._id as Types.ObjectId);
+    }
+    if (excludedIds.length > 0) {
+      filter._id = { $nin: excludedIds };
     }
 
-    const allPublished = await this.courseModel.find(filter).exec();
+    let allPublished = await this.courseModel.find(filter).exec();
+    if (allPublished.length === 0 && enrolledCourseObjectIds.length > 0) {
+      // Nếu user đã đăng ký tất cả khóa học, chỉ loại trừ currentCourse để vẫn trả danh sách tham khảo
+      const fallbackFilter = { ...filter };
+      if (currentCourse) fallbackFilter._id = { $ne: currentCourse._id };
+      else delete fallbackFilter._id;
+      allPublished = await this.courseModel.find(fallbackFilter).exec();
+    }
 
     const scoredCourses = allPublished.map((course) => {
       let matchScore = 0;

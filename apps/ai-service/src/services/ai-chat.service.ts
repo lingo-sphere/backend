@@ -20,6 +20,7 @@ import {
 import { CreateChatSessionDto, SendChatMessageDto } from '@apps/ai-service/src/dto/ai-chat.dto';
 import { AiEngineService } from '@apps/ai-service/src/services/ai-engine.service';
 import { AiQuotaService } from '@apps/ai-service/src/services/ai-quota.service';
+import { AiLearningProfileService } from '@apps/ai-service/src/services/ai-learning-profile.service';
 
 @Injectable()
 export class AiChatService {
@@ -29,6 +30,7 @@ export class AiChatService {
     @InjectModel(UserConversationContext.name) private readonly contextModel: Model<UserConversationContextDocument>,
     private readonly aiEngineService: AiEngineService,
     private readonly aiQuotaService: AiQuotaService,
+    private readonly aiLearningProfileService: AiLearningProfileService,
   ) {}
 
   async createSession(dto: CreateChatSessionDto, userId: string) {
@@ -106,8 +108,19 @@ export class AiChatService {
         content: m.message,
       }));
 
+    let learnerContext = '';
+    try {
+      learnerContext = await this.aiLearningProfileService.buildTutorContextPrompt(userId);
+    } catch {
+      learnerContext = '';
+    }
+
     const systemPrompt = `Bạn là Gia sư Tiếng Anh cá nhân (AI Tutor) tận tâm của LingoSphere.
-Phong cách giảng dạy: Thân thiện, giải thích cặn kẽ, đưa ví dụ thực tế trong đề thi TOEIC, chỉ ra lỗi sai và khuyến khích học viên.`;
+Phong cách giảng dạy: Thân thiện, giải thích cặn kẽ, điều chỉnh độ khó và ví dụ TOEIC phù hợp với trình độ hiện tại của học viên, chỉ ra lỗi sai và khuyến khích học viên.${
+      learnerContext
+        ? `\n\nHỒ SƠ HỌC TẬP THỰC TẾ CỦA HỌC VIÊN NÀY (chỉ dùng để cá nhân hóa giải thích và gợi ý luyện tập, không bịa thêm dữ liệu):\n${learnerContext}`
+        : ''
+    }`;
 
     const fullMessages = [
       { role: 'system' as const, content: systemPrompt },
