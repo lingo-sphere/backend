@@ -23,9 +23,6 @@ export class UserGamification {
   @Prop({ required: true, unique: true, index: true })
   user_id: string;
 
-  @Prop({ default: 1 })
-  level: number;
-
   @Prop({ default: 0, index: -1 })
   current_streak: number;
 

@@ -44,7 +44,6 @@ export class UserGamificationService {
     if (!gamification) {
       gamification = await this.userGamificationModel.create({
         user_id: userId,
-        level: 1,
         current_streak: 0,
         longest_streak: 0,
         streak_freezes_left: 2,
@@ -174,7 +173,6 @@ export class UserGamificationService {
         user_id: g.user_id,
         full_name: profile.full_name,
         avatar_url: profile.avatar_url ?? null,
-        level: g.level,
         current_streak: effectiveStreak,
         longest_streak: Math.max(g.longest_streak ?? 0, effectiveStreak),
         streak_days: effectiveStreak,
@@ -227,7 +225,7 @@ export class UserGamificationService {
         .exec(),
       this.userGamificationModel
         .find({ user_id: { $in: userIds } })
-        .select('user_id current_streak longest_streak level league')
+        .select('user_id current_streak longest_streak league')
         .exec(),
     ]);
 
@@ -252,7 +250,6 @@ export class UserGamificationService {
         avatar_url: profile.avatar_url ?? null,
         study_minutes: Math.max(0, Math.round(row.study_minutes || 0)),
         month_key: monthKey,
-        level: g?.level ?? 1,
         current_streak: effectiveStreak,
         longest_streak: Math.max(g?.longest_streak ?? 0, effectiveStreak),
         streak_days: effectiveStreak,
@@ -367,7 +364,6 @@ export class UserGamificationService {
           { user_id: userId },
           {
             $set: {
-              level: 1,
               current_streak: 0,
               longest_streak: 0,
               streak_freezes_left: 2,

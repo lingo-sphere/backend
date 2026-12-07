@@ -10,7 +10,6 @@ export interface EligibilityResult {
   is_eligible: boolean;
   role?: string;
   badge?: string;
-  level?: number;
   status?: string;
   banned_reason?: string;
   banned_at?: Date;
@@ -25,21 +24,6 @@ export class CommunityMemberService {
     @InjectModel(CommunityMember.name) private readonly communityMemberModel: CommunityMemberModel,
     private readonly discoveryClientService: DiscoveryClientService,
   ) {}
-
-  async fetchUserGamificationLevel(userId: string): Promise<number> {
-    interface UserGamificationResponse {
-      level: number;
-    }
-    const res = await this.discoveryClientService.callService<UserGamificationResponse>(
-      'user-service',
-      `/users/gamification/${userId}`,
-      { timeout: 4000 },
-    );
-    if (!res) {
-      return 1;
-    }
-    return res.level;
-  }
 
   async fetchUserProfile(userId: string): Promise<{ role?: string; full_name?: string; avatar_url?: string } | null> {
     interface UserProfileResponse {
@@ -70,12 +54,15 @@ export class CommunityMemberService {
       return { is_eligible: false, status: 'UNAUTHORIZED' };
     }
 
-    const userLevel = await this.fetchUserGamificationLevel(userId);
+    const profile = await this.fetchUserProfile(userId);
     const existingMember = await this.communityMemberModel.findOne({ user_id: userId }).exec();
+    const displayName = profile?.full_name?.trim() || existingMember?.user_name || userName;
+    const avatar = profile ? profile.avatar_url : existingMember?.user_avatar || userAvatar;
 
     if (existingMember) {
-      if (existingMember.level !== userLevel) {
-        existingMember.level = userLevel;
+      if (existingMember.user_name !== displayName || existingMember.user_avatar !== avatar) {
+        existingMember.user_name = displayName;
+        existingMember.user_avatar = avatar;
         await existingMember.save();
       }
 
@@ -102,7 +89,6 @@ export class CommunityMemberService {
         is_eligible: true,
         role: existingMember.role,
         badge: existingMember.badge,
-        level: userLevel,
         muted_until: existingMember.muted_until,
         member: existingMember,
       };
@@ -112,11 +98,10 @@ export class CommunityMemberService {
 
     const newMember = await this.communityMemberModel.create({
       user_id: userId,
-      user_name: userName,
-      user_avatar: userAvatar,
+      user_name: displayName,
+      user_avatar: avatar,
       role: isAdmin ? 'ADMIN' : 'MEMBER',
       badge: isAdmin ? 'ADMIN' : 'LEARNER',
-      level: userLevel,
       qualification_type: 'REGISTERED',
       moderator_permissions: isAdmin
         ? {
@@ -141,7 +126,6 @@ export class CommunityMemberService {
       is_eligible: true,
       role: newMember.role,
       badge: newMember.badge,
-      level: userLevel,
       member: newMember,
     };
   }
@@ -161,14 +145,12 @@ export class CommunityMemberService {
 
     let member = await this.communityMemberModel.findOne({ user_id: dto.user_id }).exec();
     if (!member) {
-      const userLevel = await this.fetchUserGamificationLevel(dto.user_id);
       member = await this.communityMemberModel.create({
         user_id: dto.user_id,
         user_name: userProfile?.full_name || 'Phó nhóm',
         user_avatar: userProfile?.avatar_url,
         role: 'MODERATOR',
         badge: 'MODERATOR',
-        level: userLevel,
         qualification_type: 'REGISTERED',
         moderator_permissions: {
           can_delete_messages: Boolean(dto.permissions.can_delete_messages),
@@ -237,14 +219,12 @@ export class CommunityMemberService {
   ): Promise<CommunityMember> {
     let target = await this.communityMemberModel.findOne({ user_id: targetUserId }).exec();
     if (!target) {
-      const userLevel = await this.fetchUserGamificationLevel(targetUserId);
       target = await this.communityMemberModel.create({
         user_id: targetUserId,
         user_name: userName || 'Học viên',
         user_avatar: userAvatar,
         role: 'MEMBER',
         badge: 'LEARNER',
-        level: userLevel,
         qualification_type: 'REGISTERED',
       });
     }
@@ -290,14 +270,12 @@ export class CommunityMemberService {
   ): Promise<CommunityMember> {
     let target = await this.communityMemberModel.findOne({ user_id: targetUserId }).exec();
     if (!target) {
-      const userLevel = await this.fetchUserGamificationLevel(targetUserId);
       target = await this.communityMemberModel.create({
         user_id: targetUserId,
         user_name: userName || 'Học viên',
         user_avatar: userAvatar,
         role: 'MEMBER',
         badge: 'LEARNER',
-        level: userLevel,
         qualification_type: 'REGISTERED',
       });
     }
@@ -332,14 +310,12 @@ export class CommunityMemberService {
   ): Promise<CommunityMember> {
     let target = await this.communityMemberModel.findOne({ user_id: targetUserId }).exec();
     if (!target) {
-      const userLevel = await this.fetchUserGamificationLevel(targetUserId);
       target = await this.communityMemberModel.create({
         user_id: targetUserId,
         user_name: userName || 'Học viên',
         user_avatar: userAvatar,
         role: 'MEMBER',
         badge: 'LEARNER',
-        level: userLevel,
         qualification_type: 'REGISTERED',
         is_banned: true,
         banned_reason: reason,

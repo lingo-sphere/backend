@@ -37,9 +37,6 @@ export class CommunityMember {
   @Prop({ required: true, default: 'LEARNER' })
   badge: string;
 
-  @Prop({ required: true, default: 1 })
-  level: number;
-
   @Prop({
     type: {
       can_delete_messages: { type: Boolean, default: false },

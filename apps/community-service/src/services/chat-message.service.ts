@@ -12,7 +12,6 @@ export interface ChatSenderContext {
   sender_avatar?: string;
   sender_role: string;
   sender_badge: string;
-  sender_level?: number;
 }
 
 export interface PaginatedMessagesResult {
@@ -78,7 +77,6 @@ export class ChatMessageService {
       sender_avatar: sender.sender_avatar ? normalizeToRelativePath(sender.sender_avatar) : undefined,
       sender_role: sender.sender_role,
       sender_badge: sender.sender_badge,
-      sender_level: sender.sender_level || 1,
       content: dto.content?.trim() || '',
       attachments: (dto.attachments || []).map((att) => normalizeToRelativePath(att) || att),
       reply_to: replyPayload,
