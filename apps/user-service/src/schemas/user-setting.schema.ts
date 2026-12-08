@@ -36,6 +36,12 @@ export class UserSetting {
   @Prop({ default: true })
   sound_effects_enabled: boolean;
 
+  @Prop({ default: true })
+  auto_play_audio: boolean;
+
+  @Prop({ default: 'Asia/Ho_Chi_Minh' })
+  reminder_timezone: string;
+
   @Prop({ default: false })
   dark_mode_enabled: boolean;
 

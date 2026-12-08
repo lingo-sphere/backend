@@ -4,7 +4,6 @@ import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel, InjectConnection } from '@nestjs/mongoose';
 import { Connection } from 'mongoose';
 import { RedisService } from '@libs/common/src';
-import { Cron } from '@nestjs/schedule';
 import { CreateNotificationDto } from '@apps/notification-service/src/dto/notification.dto';
 import { UpdateUserPreferenceDto } from '@apps/notification-service/src/dto/user-preference.dto';
 import { RegisterDeviceDto } from '@apps/notification-service/src/dto/device-registration.dto';
@@ -85,12 +84,6 @@ export class NotificationServiceService {
 
   async createCampaign(dto: CreateCampaignDto, adminId?: string) {
     return this.campaignService.createCampaign(dto, adminId);
-  }
-
-  @Cron('0 8 * * *', { name: 'daily-study-reminders' })
-  async handleDailyScheduledCron() {
-    this.logger.log('Bắt đầu quét và gửi thông báo nhắc nhở học tập buổi sáng (08:00 AM)...');
-    return this.triggerDailyReminders();
   }
 
   async triggerDailyReminders(userIds?: string[], title?: string, content?: string, channels?: string[]) {

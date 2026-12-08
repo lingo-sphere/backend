@@ -1,14 +1,13 @@
-/**
- * @file user-notification-preference.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể user-notification-preference
- */
+// Schema lưu trữ tùy chọn nhận thông báo theo kênh và danh mục của từng tài khoản.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 
-export type UserNotificationPreferenceDocument = UserNotificationPreference & Document;
-export type UserNotificationPreferenceModel = SoftDeleteModel<UserNotificationPreferenceDocument>;
+export type UserNotificationPreferenceDocument = UserNotificationPreference &
+  Document;
+export type UserNotificationPreferenceModel =
+  SoftDeleteModel<UserNotificationPreferenceDocument>;
 
 @Schema({
   collection: 'user_notification_preferences',
@@ -57,6 +56,9 @@ export class UserNotificationPreference {
   @Prop({ default: true })
   push_enabled: boolean;
 
+  @Prop({ default: false })
+  channel_preferences_migrated: boolean;
+
   @Prop({ type: Object, default: {} })
   notification_type_settings: Record<string, boolean>;
 
@@ -64,5 +66,7 @@ export class UserNotificationPreference {
   isDeleted?: boolean;
 }
 
-export const UserNotificationPreferenceSchema = SchemaFactory.createForClass(UserNotificationPreference);
+export const UserNotificationPreferenceSchema = SchemaFactory.createForClass(
+  UserNotificationPreference,
+);
 UserNotificationPreferenceSchema.plugin(softDeletePlugin);

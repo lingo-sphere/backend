@@ -863,6 +863,11 @@ export class ExamAttemptService {
     };
 
     await this.outboxService.createEvent('user_queue', 'TOEIC_ATTEMPT_SUBMITTED', eventPayload);
+    await this.outboxService.createEvent('notification_queue', 'TOEIC_ATTEMPT_SUBMITTED', {
+      ...eventPayload,
+      event_id: `toeic-notif:${attemptId}`,
+      exam_title: exam?.title || attempt.exam_title || 'Bài thi TOEIC',
+    });
 
     if (!isPlacement) {
       void this.syncExamMistakesToSrs(
@@ -1611,6 +1616,8 @@ export class ExamAttemptService {
 
     if (dto.send_email !== false && learnerEmail) {
       await this.outboxService.createEvent('notification_queue', 'EXAM_SCORE_UPDATED', {
+        event: 'EXAM_SCORE_UPDATED',
+        event_id: `exam-score-updated:${String(attempt._id)}:${Date.now()}`,
         user_id: attempt.user_id,
         email: learnerEmail,
         full_name: learnerName,

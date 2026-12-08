@@ -1,17 +1,34 @@
 // Service quản lý thông báo trong ứng dụng, tùy chọn nhận tin và đăng ký thiết bị người dùng.
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Notification, NotificationDocument, NotificationModel } from '@apps/notification-service/src/schemas/notification.schema';
-import { UserNotificationPreference, UserNotificationPreferenceModel } from '@apps/notification-service/src/schemas/user-notification-preference.schema';
-import { DeviceRegistration, DeviceRegistrationModel } from '@apps/notification-service/src/schemas/device-registration.schema';
-import { NotificationDeliveryLog, NotificationDeliveryLogModel } from '@apps/notification-service/src/schemas/notification-delivery-log.schema';
-import { CreateNotificationDto, NotificationChannel } from '@apps/notification-service/src/dto/notification.dto';
+import {
+  Notification,
+  NotificationDocument,
+  NotificationModel,
+} from '@apps/notification-service/src/schemas/notification.schema';
+import {
+  UserNotificationPreference,
+  UserNotificationPreferenceModel,
+} from '@apps/notification-service/src/schemas/user-notification-preference.schema';
+import {
+  DeviceRegistration,
+  DeviceRegistrationModel,
+} from '@apps/notification-service/src/schemas/device-registration.schema';
+import {
+  NotificationDeliveryLog,
+  NotificationDeliveryLogModel,
+} from '@apps/notification-service/src/schemas/notification-delivery-log.schema';
+import {
+  CreateNotificationDto,
+  NotificationChannel,
+} from '@apps/notification-service/src/dto/notification.dto';
 import { UpdateUserPreferenceDto } from '@apps/notification-service/src/dto/user-preference.dto';
 import { RegisterDeviceDto } from '@apps/notification-service/src/dto/device-registration.dto';
 import { ExpoPushService } from '@apps/notification-service/src/services/expo-push.service';
 import { EmailService } from '@apps/notification-service/src/email/email.service';
 import { DiscoveryClientService } from '@libs/config/src';
 import { isStaffRole } from '@libs/common/src';
+import { NotificationPreferencePolicy } from '@apps/notification-service/src/services/notification-preference.policy';
 
 interface ResolvedTargetUser {
   user_id: string;
@@ -24,14 +41,21 @@ interface ResolvedTargetUser {
 
 @Injectable()
 export class InAppNotificationService implements OnModuleInit {
+  private readonly logger = new Logger(InAppNotificationService.name);
+
   constructor(
-    @InjectModel(Notification.name) private readonly notificationModel: NotificationModel,
-    @InjectModel(UserNotificationPreference.name) private readonly preferenceModel: UserNotificationPreferenceModel,
-    @InjectModel(DeviceRegistration.name) private readonly deviceModel: DeviceRegistrationModel,
-    @InjectModel(NotificationDeliveryLog.name) private readonly deliveryLogModel: NotificationDeliveryLogModel,
+    @InjectModel(Notification.name)
+    private readonly notificationModel: NotificationModel,
+    @InjectModel(UserNotificationPreference.name)
+    private readonly preferenceModel: UserNotificationPreferenceModel,
+    @InjectModel(DeviceRegistration.name)
+    private readonly deviceModel: DeviceRegistrationModel,
+    @InjectModel(NotificationDeliveryLog.name)
+    private readonly deliveryLogModel: NotificationDeliveryLogModel,
     private readonly expoPushService: ExpoPushService,
     private readonly emailService: EmailService,
     private readonly discoveryClientService: DiscoveryClientService,
+    private readonly preferencePolicy: NotificationPreferencePolicy,
   ) {}
 
   async onModuleInit() {
@@ -54,8 +78,10 @@ export class InAppNotificationService implements OnModuleInit {
           channels: ['IN_APP'],
           title: '👤 Học viên mới đăng ký tài khoản',
           title_vi: '👤 Học viên mới đăng ký tài khoản',
-          content: 'Học viên Test (nguyentannghi2502@gmail.com) vừa hoàn tất đăng ký tài khoản trên hệ thống.',
-          content_vi: 'Học viên Test (nguyentannghi2502@gmail.com) vừa hoàn tất đăng ký tài khoản trên hệ thống.',
+          content:
+            'Học viên Test (nguyentannghi2502@gmail.com) vừa hoàn tất đăng ký tài khoản trên hệ thống.',
+          content_vi:
+            'Học viên Test (nguyentannghi2502@gmail.com) vừa hoàn tất đăng ký tài khoản trên hệ thống.',
           priority: 'NORMAL',
           is_read: false,
           is_pinned: false,
@@ -73,8 +99,10 @@ export class InAppNotificationService implements OnModuleInit {
           channels: ['IN_APP'],
           title: '🎓 Học viên mua khóa học thành công',
           title_vi: '🎓 Học viên mua khóa học thành công',
-          content: 'Học viên Tấn Nghị Nguyễn vừa thanh toán thành công khóa học "Khóa học TOEIC Căn Bản & Trung Cấp" (Đơn #LS1U6B2042 - 4.000 đ).',
-          content_vi: 'Học viên Tấn Nghị Nguyễn vừa thanh toán thành công khóa học "Khóa học TOEIC Căn Bản & Trung Cấp" (Đơn #LS1U6B2042 - 4.000 đ).',
+          content:
+            'Học viên Tấn Nghị Nguyễn vừa thanh toán thành công khóa học "Khóa học TOEIC Căn Bản & Trung Cấp" (Đơn #LS1U6B2042 - 4.000 đ).',
+          content_vi:
+            'Học viên Tấn Nghị Nguyễn vừa thanh toán thành công khóa học "Khóa học TOEIC Căn Bản & Trung Cấp" (Đơn #LS1U6B2042 - 4.000 đ).',
           priority: 'HIGH',
           is_read: false,
           is_pinned: true,
@@ -92,8 +120,10 @@ export class InAppNotificationService implements OnModuleInit {
           channels: ['IN_APP'],
           title: '🎓 Học viên mua khóa học thành công',
           title_vi: '🎓 Học viên mua khóa học thành công',
-          content: 'Học viên nguyennamtinh9999 vừa thanh toán thành công khóa học "Khóa học Luyện Thi TOEIC Cấp Tốc" (Đơn #LSVL3U2462 - 4.000 đ).',
-          content_vi: 'Học viên nguyennamtinh9999 vừa thanh toán thành công khóa học "Khóa học Luyện Thi TOEIC Cấp Tốc" (Đơn #LSVL3U2462 - 4.000 đ).',
+          content:
+            'Học viên nguyennamtinh9999 vừa thanh toán thành công khóa học "Khóa học Luyện Thi TOEIC Cấp Tốc" (Đơn #LSVL3U2462 - 4.000 đ).',
+          content_vi:
+            'Học viên nguyennamtinh9999 vừa thanh toán thành công khóa học "Khóa học Luyện Thi TOEIC Cấp Tốc" (Đơn #LSVL3U2462 - 4.000 đ).',
           priority: 'HIGH',
           is_read: false,
           is_pinned: false,
@@ -111,8 +141,10 @@ export class InAppNotificationService implements OnModuleInit {
           channels: ['IN_APP'],
           title: '👤 Học viên mới đăng ký tài khoản',
           title_vi: '👤 Học viên mới đăng ký tài khoản',
-          content: 'Học viên In consequatur Dolo (nguyennamtinh9999@gmail.com) vừa hoàn tất đăng ký tài khoản trên hệ thống.',
-          content_vi: 'Học viên In consequatur Dolo (nguyennamtinh9999@gmail.com) vừa hoàn tất đăng ký tài khoản trên hệ thống.',
+          content:
+            'Học viên In consequatur Dolo (nguyennamtinh9999@gmail.com) vừa hoàn tất đăng ký tài khoản trên hệ thống.',
+          content_vi:
+            'Học viên In consequatur Dolo (nguyennamtinh9999@gmail.com) vừa hoàn tất đăng ký tài khoản trên hệ thống.',
           priority: 'NORMAL',
           is_read: true,
           is_pinned: false,
@@ -130,8 +162,10 @@ export class InAppNotificationService implements OnModuleInit {
           channels: ['IN_APP'],
           title: '🛡️ Hệ thống giám sát vận hành ổn định',
           title_vi: '🛡️ Hệ thống giám sát vận hành ổn định',
-          content: 'Toàn bộ dịch vụ Backend Microservices và kết nối cơ sở dữ liệu hoạt động bình thường.',
-          content_vi: 'Toàn bộ dịch vụ Backend Microservices và kết nối cơ sở dữ liệu hoạt động bình thường.',
+          content:
+            'Toàn bộ dịch vụ Backend Microservices và kết nối cơ sở dữ liệu hoạt động bình thường.',
+          content_vi:
+            'Toàn bộ dịch vụ Backend Microservices và kết nối cơ sở dữ liệu hoạt động bình thường.',
           priority: 'NORMAL',
           is_read: true,
           is_pinned: false,
@@ -147,22 +181,26 @@ export class InAppNotificationService implements OnModuleInit {
     } catch {}
   }
 
-  private async resolveTargetUsers(targetRecipient: string): Promise<ResolvedTargetUser[]> {
-    const isGlobalBroadcast = targetRecipient === 'ALL' || targetRecipient === 'ALL_USERS';
-    const isTierBroadcast = targetRecipient === 'FREE_USERS' || targetRecipient === 'PREMIUM_USERS';
+  private async resolveTargetUsers(
+    targetRecipient: string,
+  ): Promise<ResolvedTargetUser[]> {
+    const isGlobalBroadcast =
+      targetRecipient === 'ALL' || targetRecipient === 'ALL_USERS';
+    const isTierBroadcast =
+      targetRecipient === 'FREE_USERS' || targetRecipient === 'PREMIUM_USERS';
 
     if (isGlobalBroadcast || isTierBroadcast) {
       const planParam =
         targetRecipient === 'PREMIUM_USERS'
           ? '&plan=premium'
           : targetRecipient === 'FREE_USERS'
-            ? '&plan=free'
-            : '';
+          ? '&plan=free'
+          : '';
       const collected: ResolvedTargetUser[] = [];
       let page = 1;
       let totalPages = 1;
 
-      while (page <= totalPages && page <= 20) {
+      while (page <= totalPages) {
         try {
           const res = await this.discoveryClientService.callService<{
             result?: ResolvedTargetUser[];
@@ -178,7 +216,8 @@ export class InAppNotificationService implements OnModuleInit {
               collected.push(item);
             }
           }
-          totalPages = res?.meta?.pages && res.meta.pages > 0 ? res.meta.pages : 1;
+          totalPages =
+            res?.meta?.pages && res.meta.pages > 0 ? res.meta.pages : 1;
           if (batch.length === 0) break;
           page += 1;
         } catch {
@@ -191,7 +230,11 @@ export class InAppNotificationService implements OnModuleInit {
     try {
       const res = await this.discoveryClientService.callService<
         { profile?: ResolvedTargetUser } | ResolvedTargetUser
-      >('user-service', `/users/profile/${encodeURIComponent(targetRecipient)}`, { timeout: 4000 });
+      >(
+        'user-service',
+        `/users/profile/${encodeURIComponent(targetRecipient)}`,
+        { timeout: 4000 },
+      );
       const profile =
         res && typeof res === 'object' && 'profile' in res && res.profile
           ? res.profile
@@ -225,18 +268,70 @@ export class InAppNotificationService implements OnModuleInit {
     } = dto;
 
     const targetRecipient = recipient_id || 'ALL_USERS';
-    const isGlobalBroadcast = targetRecipient === 'ALL' || targetRecipient === 'ALL_USERS';
-    const isTierBroadcast = targetRecipient === 'FREE_USERS' || targetRecipient === 'PREMIUM_USERS';
+    const isGlobalBroadcast =
+      targetRecipient === 'ALL' || targetRecipient === 'ALL_USERS';
+    const isTierBroadcast =
+      targetRecipient === 'FREE_USERS' || targetRecipient === 'PREMIUM_USERS';
     const isBroadcast = isGlobalBroadcast || isTierBroadcast;
+
+    if (isBroadcast && recipient_type !== 'ADMIN') {
+      const users = await this.resolveTargetUsers(targetRecipient);
+      const summary = {
+        channels: channels || [
+          NotificationChannel.IN_APP,
+          NotificationChannel.PUSH,
+        ],
+        in_app_sent: 0,
+        push_sent: 0,
+        email_sent: 0,
+      };
+      for (const user of users) {
+        const result = await this.createNotification({
+          ...dto,
+          recipient_id: user.user_id,
+          recipient_type: 'USER',
+        });
+        summary.in_app_sent += result.delivery_summary.in_app_sent;
+        summary.push_sent += result.delivery_summary.push_sent;
+        summary.email_sent += result.delivery_summary.email_sent;
+      }
+      return { recipient_id: targetRecipient, delivery_summary: summary };
+    }
+
+    if (
+      !isBroadcast &&
+      recipient_type !== 'ADMIN' &&
+      !(await this.preferencePolicy.allows(
+        targetRecipient,
+        'IN_APP',
+        notification_category || 'SYSTEM',
+        notification_type,
+      ))
+    ) {
+      return {
+        recipient_id: targetRecipient,
+        skipped: true,
+        delivery_summary: {
+          channels: channels || [],
+          in_app_sent: 0,
+          push_sent: 0,
+          email_sent: 0,
+        },
+      };
+    }
 
     const hasExplicitChannels = Array.isArray(channels) && channels.length > 0;
     const resolvedChannels: NotificationChannel[] = hasExplicitChannels
       ? Array.from(new Set(channels))
       : [NotificationChannel.IN_APP, NotificationChannel.PUSH];
 
-    const shouldSendInApp = resolvedChannels.includes(NotificationChannel.IN_APP);
+    const shouldSendInApp = resolvedChannels.includes(
+      NotificationChannel.IN_APP,
+    );
     const shouldSendPush = resolvedChannels.includes(NotificationChannel.PUSH);
-    const shouldSendEmail = resolvedChannels.includes(NotificationChannel.EMAIL);
+    const shouldSendEmail = resolvedChannels.includes(
+      NotificationChannel.EMAIL,
+    );
 
     let notif: NotificationDocument | null = null;
     let inAppSent = 0;
@@ -247,7 +342,9 @@ export class InAppNotificationService implements OnModuleInit {
       notif = await this.notificationModel.create({
         recipient_id: targetRecipient,
         recipient_type: recipient_type || (isBroadcast ? 'BROADCAST' : 'USER'),
-        notification_type: notification_type || (isBroadcast ? 'SYSTEM_BROADCAST' : 'SYSTEM_ALERT'),
+        notification_type:
+          notification_type ||
+          (isBroadcast ? 'SYSTEM_BROADCAST' : 'SYSTEM_ALERT'),
         notification_category: notification_category || 'SYSTEM',
         channels: resolvedChannels,
         title,
@@ -276,8 +373,11 @@ export class InAppNotificationService implements OnModuleInit {
       inAppSent = 1;
     }
 
-    const needsTargetUsers = shouldSendEmail || (shouldSendPush && isTierBroadcast);
-    const targetUsers = needsTargetUsers ? await this.resolveTargetUsers(targetRecipient) : [];
+    const needsTargetUsers =
+      shouldSendEmail || (shouldSendPush && isTierBroadcast);
+    const targetUsers = needsTargetUsers
+      ? await this.resolveTargetUsers(targetRecipient)
+      : [];
     const targetUserIds = targetUsers.map((u) => u.user_id).filter(Boolean);
 
     type PreferenceFlags = Pick<
@@ -288,7 +388,9 @@ export class InAppNotificationService implements OnModuleInit {
       (shouldSendPush || shouldSendEmail) && targetUserIds.length > 0
         ? await this.preferenceModel
             .find({ user_id: { $in: targetUserIds } })
-            .select('user_id all_notifications_enabled push_enabled email_enabled')
+            .select(
+              'user_id all_notifications_enabled push_enabled email_enabled',
+            )
             .exec()
         : [];
     const preferenceMap = new Map<string, PreferenceFlags>(
@@ -317,12 +419,25 @@ export class InAppNotificationService implements OnModuleInit {
 
       if (canQueryDevices) {
         try {
-          const allDevices = await this.deviceModel.find(deviceFilter).lean().exec();
-          const devices = allDevices.filter((dev) => {
-            const pref = preferenceMap.get(dev.user_id);
-            if (!pref) return true;
-            return pref.all_notifications_enabled !== false && pref.push_enabled !== false;
-          });
+          const allDevices = await this.deviceModel
+            .find(deviceFilter)
+            .lean()
+            .exec();
+          const eligible = await Promise.all(
+            allDevices.map(async (dev) =>
+              (await this.preferencePolicy.allows(
+                dev.user_id,
+                'PUSH',
+                notification_category || 'SYSTEM',
+                notification_type,
+              ))
+                ? dev
+                : null,
+            ),
+          );
+          const devices = eligible.filter(
+            (dev): dev is NonNullable<typeof dev> => dev !== null,
+          );
 
           if (devices.length > 0) {
             const messages = devices.map((dev) => ({
@@ -330,6 +445,7 @@ export class InAppNotificationService implements OnModuleInit {
               title: pushTitle,
               body: pushBody,
               data: {
+                notification_category: notification_category || 'SYSTEM',
                 notification_id: notif ? String(notif._id) : undefined,
                 action_url,
                 action_type: action_type || 'NAVIGATE',
@@ -340,13 +456,14 @@ export class InAppNotificationService implements OnModuleInit {
               },
               sound: 'default',
               channelId: 'default',
-              priority: (priority === 'URGENT' || priority === 'HIGH' ? 'high' : 'default') as
-                | 'default'
-                | 'normal'
-                | 'high',
+              priority: (priority === 'URGENT' || priority === 'HIGH'
+                ? 'high'
+                : 'default') as 'default' | 'normal' | 'high',
             }));
 
-            const pushResult = await this.expoPushService.sendPushNotifications(messages);
+            const pushResult = await this.expoPushService.sendPushNotifications(
+              messages,
+            );
             pushSent = pushResult.successfulTokens.length;
 
             if (pushResult.unregisteredTokens.length > 0) {
@@ -360,13 +477,19 @@ export class InAppNotificationService implements OnModuleInit {
               notification_id: notif ? notif._id : undefined,
               user_id: targetRecipient,
               channel: 'PUSH',
-              status: pushResult.successfulTokens.length > 0 ? 'DELIVERED' : 'FAILED',
+              status:
+                pushResult.successfulTokens.length > 0 ? 'ACCEPTED' : 'FAILED',
               sent_at: new Date(),
               title: pushTitle,
               content: pushBody,
             });
           }
-        } catch {}
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : 'Unknown error';
+          this.logger.error(
+            `Push delivery failed for recipient ${targetRecipient}: ${message}`,
+          );
+        }
       }
     }
 
@@ -377,7 +500,10 @@ export class InAppNotificationService implements OnModuleInit {
         if (!u.email || !u.email.trim()) return false;
         const pref = preferenceMap.get(u.user_id);
         if (!pref) return true;
-        return pref.all_notifications_enabled !== false && pref.email_enabled !== false;
+        return (
+          pref.all_notifications_enabled !== false &&
+          pref.email_enabled !== false
+        );
       });
 
       const batchSize = 10;
@@ -387,13 +513,18 @@ export class InAppNotificationService implements OnModuleInit {
           batch.map(async (recipient) => {
             const recipientEmail = recipient.email as string;
             try {
-              await this.emailService.sendAdminBroadcastEmail({
-                email: recipientEmail,
-                fullName: recipient.full_name || 'Học viên LingoSphere',
-                title: emailTitle,
-                content: emailBody,
-                actionUrl: action_url,
-              });
+              const delivered = await this.emailService.sendAdminBroadcastEmail(
+                {
+                  userId: recipient.user_id,
+                  category: notification_category || 'SYSTEM',
+                  email: recipientEmail,
+                  fullName: recipient.full_name || 'Học viên LingoSphere',
+                  title: emailTitle,
+                  content: emailBody,
+                  actionUrl: action_url,
+                },
+              );
+              if (!delivered) return;
               emailSent += 1;
               await this.deliveryLogModel.create({
                 notification_id: notif ? notif._id : undefined,
@@ -442,7 +573,9 @@ export class InAppNotificationService implements OnModuleInit {
       _id: '',
       recipient_id: targetRecipient,
       recipient_type: recipient_type || (isBroadcast ? 'BROADCAST' : 'USER'),
-      notification_type: notification_type || (isBroadcast ? 'SYSTEM_BROADCAST' : 'SYSTEM_ALERT'),
+      notification_type:
+        notification_type ||
+        (isBroadcast ? 'SYSTEM_BROADCAST' : 'SYSTEM_ALERT'),
       notification_category: notification_category || 'SYSTEM',
       channels: resolvedChannels,
       title,
@@ -457,7 +590,12 @@ export class InAppNotificationService implements OnModuleInit {
     };
   }
 
-  async getUserNotifications(userId: string, isRead?: boolean, category?: string, role?: string) {
+  async getUserNotifications(
+    userId: string,
+    isRead?: boolean,
+    category?: string,
+    role?: string,
+  ) {
     const isGlobalOrAdmin =
       role === 'ADMIN' ||
       !userId ||
@@ -481,7 +619,11 @@ export class InAppNotificationService implements OnModuleInit {
       ? {
           $or: [
             ...(userId ? [{ recipient_id: userId }] : []),
-            { recipient_id: { $in: ['ADMIN', 'ALL_ADMINS', 'ALL', 'ALL_USERS'] } },
+            {
+              recipient_id: {
+                $in: ['ADMIN', 'ALL_ADMINS', 'ALL', 'ALL_USERS'],
+              },
+            },
             { recipient_type: { $in: ['ADMIN', 'BROADCAST'] } },
           ],
           notification_type: { $nin: LEARNER_SPECIFIC_TYPES },
@@ -504,8 +646,18 @@ export class InAppNotificationService implements OnModuleInit {
       .exec();
   }
 
-  async markAsRead(notificationId: string, userId?: string, role?: string, isRead = true) {
-    const isGlobalOrAdmin = role === 'ADMIN' || !userId || userId === 'admin' || userId.startsWith('adm_') || userId.includes('admin');
+  async markAsRead(
+    notificationId: string,
+    userId?: string,
+    role?: string,
+    isRead = true,
+  ) {
+    const isGlobalOrAdmin =
+      role === 'ADMIN' ||
+      !userId ||
+      userId === 'admin' ||
+      userId.startsWith('adm_') ||
+      userId.includes('admin');
     const filter: Record<string, unknown> = { _id: notificationId };
     if (userId && !isGlobalOrAdmin) {
       filter.recipient_id = userId;
@@ -542,7 +694,11 @@ export class InAppNotificationService implements OnModuleInit {
       ? {
           $or: [
             ...(userId ? [{ recipient_id: userId }] : []),
-            { recipient_id: { $in: ['ADMIN', 'ALL_ADMINS', 'ALL', 'ALL_USERS'] } },
+            {
+              recipient_id: {
+                $in: ['ADMIN', 'ALL_ADMINS', 'ALL', 'ALL_USERS'],
+              },
+            },
             { recipient_type: { $in: ['ADMIN', 'BROADCAST'] } },
           ],
           notification_type: { $nin: LEARNER_SPECIFIC_TYPES },
@@ -550,15 +706,18 @@ export class InAppNotificationService implements OnModuleInit {
         }
       : { recipient_id: userId, is_read: false };
 
-    return this.notificationModel.updateMany(
-      filter,
-      { $set: { is_read: true, read_at: new Date() } },
-    );
+    return this.notificationModel.updateMany(filter, {
+      $set: { is_read: true, read_at: new Date() },
+    });
   }
 
   async deleteNotification(id: string, userId?: string, role?: string) {
-    const isAdmin = role === 'ADMIN' || userId === 'admin' || (userId && (userId.startsWith('adm_') || userId.includes('admin')));
-    const filter = isAdmin || !userId ? { _id: id } : { _id: id, recipient_id: userId };
+    const isAdmin =
+      role === 'ADMIN' ||
+      userId === 'admin' ||
+      (userId && (userId.startsWith('adm_') || userId.includes('admin')));
+    const filter =
+      isAdmin || !userId ? { _id: id } : { _id: id, recipient_id: userId };
     return this.notificationModel.findOneAndDelete(filter).exec();
   }
 
@@ -582,65 +741,52 @@ export class InAppNotificationService implements OnModuleInit {
   }
 
   async togglePin(id: string, isPinned: boolean) {
-    return this.notificationModel.findByIdAndUpdate(id, { is_pinned: isPinned }, { new: true }).exec();
+    return this.notificationModel
+      .findByIdAndUpdate(id, { is_pinned: isPinned }, { new: true })
+      .exec();
   }
 
   async getUserPreferences(userId: string) {
-    let pref = await this.preferenceModel.findOne({ user_id: userId });
-    if (!pref) {
-      pref = await this.preferenceModel.create({
-        user_id: userId,
-        all_notifications_enabled: true,
-        marketing_enabled: false,
-        quiet_hours_enabled: false,
-        quiet_hours_start: '22:00',
-        quiet_hours_end: '07:00',
-        timezone: 'Asia/Ho_Chi_Minh',
-        email_enabled: true,
-        push_enabled: true,
-      });
-    }
-    return pref;
+    return this.preferencePolicy.get(userId);
   }
 
   async updateUserPreferences(userId: string, dto: UpdateUserPreferenceDto) {
-    const {
-      all_notifications_enabled,
-      marketing_enabled,
-      category_settings,
-      quiet_hours_enabled,
-      quiet_hours_start,
-      quiet_hours_end,
-      timezone,
-      disable_weekends,
-      preferred_language,
-      email_enabled,
-      push_enabled,
-    } = dto;
-
+    await this.preferencePolicy.get(userId);
+    const updates: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(dto)) {
+      if (value === undefined) continue;
+      if (key === 'category_settings') {
+        for (const [category, enabled] of Object.entries(
+          dto.category_settings || {},
+        )) {
+          updates[`category_settings.${category}`] = enabled;
+        }
+      } else {
+        updates[key] = value;
+      }
+    }
     return this.preferenceModel.findOneAndUpdate(
       { user_id: userId },
-      {
-        $set: {
-          all_notifications_enabled,
-          marketing_enabled,
-          category_settings,
-          quiet_hours_enabled,
-          quiet_hours_start,
-          quiet_hours_end,
-          timezone,
-          disable_weekends,
-          preferred_language,
-          email_enabled,
-          push_enabled,
-        },
-      },
-      { upsert: true, new: true },
+      { $set: updates },
+      { new: true },
     );
   }
 
   async registerDevice(userId: string, dto: RegisterDeviceDto) {
-    const { device_id, platform, platform_version, push_token, push_provider, device_name, device_model, app_version } = dto;
+    const {
+      device_id,
+      platform,
+      platform_version,
+      push_token,
+      push_provider,
+      device_name,
+      device_model,
+      app_version,
+    } = dto;
+    await this.deviceModel.updateMany(
+      { push_token, device_id: { $ne: device_id } },
+      { $set: { is_active: false, is_token_active: false } },
+    );
     return this.deviceModel.findOneAndUpdate(
       { device_id },
       {
@@ -655,6 +801,7 @@ export class InAppNotificationService implements OnModuleInit {
           app_version,
           is_active: true,
           is_token_active: true,
+          notifications_enabled: true,
           last_active_at: new Date(),
         },
       },
@@ -667,6 +814,9 @@ export class InAppNotificationService implements OnModuleInit {
       { device_id: deviceId, user_id: userId },
       { $set: { is_active: false, is_token_active: false } },
     );
-    return { message: 'Đã hủy đăng ký thiết bị thành công', device_id: deviceId };
+    return {
+      message: 'Đã hủy đăng ký thiết bị thành công',
+      device_id: deviceId,
+    };
   }
 }
