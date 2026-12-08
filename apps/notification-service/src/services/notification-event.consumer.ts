@@ -36,6 +36,8 @@ export interface NotificationEventData {
   total_scaled_score?: number;
   listening_scaled_score?: number;
   reading_scaled_score?: number;
+  speaking_scaled_score?: number;
+  writing_scaled_score?: number;
   exam_title?: string;
   teacher_feedback?: string;
   skill?: string;
@@ -397,21 +399,46 @@ export class NotificationEventConsumer implements OnModuleInit {
         : 0;
     const readingScore =
       data.reading_scaled_score !== undefined ? data.reading_scaled_score : 0;
+    const speakingScore =
+      typeof data.speaking_scaled_score === 'number'
+        ? data.speaking_scaled_score
+        : undefined;
+    const writingScore =
+      typeof data.writing_scaled_score === 'number'
+        ? data.writing_scaled_score
+        : undefined;
+    const examTitle = data.exam_title || 'Bài thi TOEIC';
+    const hasSw = speakingScore !== undefined || writingScore !== undefined;
+    const swSuffix = hasSw
+      ? `${speakingScore !== undefined ? `, Speaking: ${speakingScore}/200` : ''}${writingScore !== undefined ? `, Writing: ${writingScore}/200` : ''}`
+      : '';
     await this.inAppNotificationService.createNotification({
       recipient_id: data.user_id,
       notification_type: 'TOEIC_RESULT_READY',
       notification_category: NotificationCategory.EXAM,
-      title: 'Kết quả thi thử TOEIC đã sẵn sàng! 📊',
-      title_vi: 'Kết quả thi thử TOEIC đã sẵn sàng! 📊',
-      content: `Bạn đã đạt ${totalScore}/990 điểm TOEIC (Listening: ${listeningScore}, Reading: ${readingScore}). Nhấn để xem chi tiết!`,
-      content_vi: `Bạn đã đạt ${totalScore}/990 điểm TOEIC (Listening: ${listeningScore}, Reading: ${readingScore}). Nhấn để xem chi tiết!`,
+      title: `Exam result ready: ${examTitle}`,
+      title_vi: `Kết quả "${examTitle}" đã sẵn sàng! 📊`,
+      content: `Score: ${totalScore}/990 (Listening: ${listeningScore}, Reading: ${readingScore}${swSuffix}). Open to view detailed feedback.`,
+      content_vi: `Bạn đạt ${totalScore}/990 (Listening: ${listeningScore}, Reading: ${readingScore}${swSuffix}). Nhấn để xem chi tiết!`,
       source_service: 'EXAM',
       source_id: data.attempt_id,
       action_type: 'NAVIGATE',
-      action_url: data.attempt_id
-        ? `/exam-history/${data.attempt_id}`
-        : '/exam-history',
+      action_url:
+        data.action_url ||
+        (data.attempt_id ? `/exam-history/${data.attempt_id}` : '/exam-history'),
       priority: 'HIGH',
+      data: {
+        attempt_id: data.attempt_id,
+        total_scaled_score: totalScore,
+        listening_scaled_score: listeningScore,
+        reading_scaled_score: readingScore,
+        ...(speakingScore !== undefined
+          ? { speaking_scaled_score: speakingScore }
+          : {}),
+        ...(writingScore !== undefined
+          ? { writing_scaled_score: writingScore }
+          : {}),
+      },
     });
   }
 

@@ -869,6 +869,16 @@ export class ExamAttemptService {
       exam_title: exam?.title || attempt.exam_title || 'Bài thi TOEIC',
     });
 
+    await this.outboxService.createEvent('notification_queue', 'TOEIC_ATTEMPT_SUBMITTED', {
+      ...eventPayload,
+      event_id: `exam-result:${attemptId}`,
+      idempotency_key: `exam-result:${attemptId}`,
+      exam_title: attempt.exam_title || exam?.title || 'Bài thi TOEIC',
+      speaking_scaled_score: attempt.speaking_scaled_score,
+      writing_scaled_score: attempt.writing_scaled_score,
+      action_url: `/exam-history/${attemptId}`,
+    });
+
     if (!isPlacement) {
       void this.syncExamMistakesToSrs(
         attemptId,
