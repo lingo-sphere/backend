@@ -73,13 +73,14 @@ describe('AI and independent review share the frozen task rubric', () => {
     expect(gradeSharedIndependentRubric('WRITING', writing, input, frozen).score_policy).toEqual(output.score_policy);
   });
 
-  it.each([false, true])('preserves frozen Writing course cap=%s even if the current task metadata changes', course => {
+  it.each([false, true])('applies unified writing-task-gate-v2 PARTIAL cap 79 for all Writing tasks (course=%s)', course => {
     const task = { ...writing, ...(course ? { course_grading_policy: 'course-evidence-v1' } : {}) };
     const rubric = teacherRubric('WRITING', task), input: any = inputFor(rubric, 'PARTIAL');
     const changed = { ...task, course_grading_policy: course ? undefined : 'course-evidence-v1' };
     const reviewed = gradeSharedIndependentRubric('WRITING', changed, input, rubric);
-    expect(reviewed.score_policy).toEqual(applyWritingScorePolicy('PRACTICAL', task.exercise_type, rubricWeightedScore(rubric, input.criteria_scores), input.task_assessment, course));
-    expect(reviewed.score_policy.applied_cap).toBe(course ? 79 : null);
+    expect(reviewed.score_policy.version).toBe('writing-task-gate-v2');
+    expect(reviewed.score_policy.applied_cap).toBe(79);
+    expect(reviewed.score_policy.final_score).toBeLessThanOrEqual(79);
   });
 
   it('keeps the original rubric when task weights are subsequently edited', () => {

@@ -15,7 +15,7 @@ const legacy = {
 } as const;
 export const WRITING_DEFAULT_WEIGHTS = {
   DESCRIBE_PICTURE: [30, 20, 15, 15, 10, 10],
-  WRITE_EMAIL: [35, 15, 10, 15, 10, 15],
+  WRITE_EMAIL: [30, 25, 15, 12, 8, 10],
   EXPRESS_OPINION: [30, 20, 15, 15, 10, 10],
   SENTENCE_COMPLETION: [45, 35, 10, 0, 10, 0],
 } as const;

@@ -2,8 +2,16 @@ import { currentSpeakingTask, SPEAKING_CALIBRATED_GRADING_VERSION } from './spea
 import { assessmentRubricSnapshot, rubricWeightedScore, restoredAssessmentRubric } from './assessment-rubric.util';
 import { BadRequestException } from '@nestjs/common';
 import { speakingProfile } from './speaking-grading.util';
-import { writingProfile } from './writing-grading.util';
-import { applyWritingScorePolicy, usesWritingTaskPolicy, validateWritingTaskAssessment, writingRequirements, WritingTaskAssessment } from './writing-score-policy.util';
+import { WRITING_GRADING_VERSION, writingProfile } from './writing-grading.util';
+import {
+  applyWritingScorePolicy,
+  bandForWritingScore,
+  estimateWritingCefr,
+  usesWritingTaskPolicy,
+  validateWritingTaskAssessment,
+  WritingTaskAssessment,
+} from './writing-score-policy.util';
+import { writingLengthFacts } from './writing-length.util';
 import { controlledSpeaking, usesSpeakingTaskPolicy, speakingTaskWeights, speakingRequirements, validateSpeakingTaskAssessment, applySpeakingScorePolicy } from './speaking-score-policy.util';
 
 export interface TeacherGradingInput { ungradable_reason?: string; reference_coverage?: number; criteria_scores: Record<string, number | null>; raw_score?: number; task_assessment?: WritingTaskAssessment; feedback_tags?: string[]; reviewed_ai_feedback?: Record<string, string>; teacher_notes?: string }
@@ -16,7 +24,7 @@ export function teacherRubric(skill: string, task: Record<string, any>, ai?: any
     throw new BadRequestException('Thiếu đề gốc đã lưu để chấm theo rubric');
   const standard = task.grading_standard || 'PRACTICAL';
   let profile: { max_score: number; version: string; applicable: readonly string[]; weights: Record<string, number>; bands: readonly string[] };
-  if (skill === 'WRITING') profile = writingProfile({ ...task, grading_version: task.grading_version || 'writing-v2' } as any);
+  if (skill === 'WRITING') profile = writingProfile({ ...task, grading_version: WRITING_GRADING_VERSION } as any);
   else if (skill === 'SPEAKING') {
     const base = speakingProfile(task.exercise_type, standard);
     const controlled = ['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(task.exercise_type);
@@ -74,8 +82,43 @@ export function gradeByTeacher(skill: string, task: Record<string, any>, input: 
   const assessment = skill === 'WRITING' && usesWritingTaskPolicy(task)
     ? validateWritingTaskAssessment(input.task_assessment, task, scores.task_achievement, 1)
     : skill === 'SPEAKING' && usesSpeakingTaskPolicy(task) ? validateSpeakingTaskAssessment(input.task_assessment, task, scores.task_achievement, speakingEvidence, 1) : undefined;
-  const policy = assessment ? skill === 'WRITING' ? applyWritingScorePolicy(rubric.standard, task.exercise_type, raw, assessment, task.course_grading_policy === 'course-evidence-v1') : applySpeakingScorePolicy(raw, rubric.standard, task, assessment, scores.task_achievement) : undefined;
+  const writingDiagnostics =
+    skill === 'WRITING' && typeof task.student_submission === 'string'
+      ? writingLengthFacts(task as any)
+      : undefined;
+  const policy = assessment
+    ? skill === 'WRITING'
+      ? applyWritingScorePolicy(
+          rubric.standard,
+          task.exercise_type,
+          raw,
+          assessment,
+          true,
+          {
+            ...(writingDiagnostics
+              ? {
+                  word_count: writingDiagnostics.word_count,
+                  min_words: writingDiagnostics.min_words,
+                  length_ratio: writingDiagnostics.length_ratio,
+                  unique_word_ratio: writingDiagnostics.unique_word_ratio,
+                  prompt_overlap_ratio: writingDiagnostics.prompt_overlap_ratio,
+                  missing_keywords_count: writingDiagnostics.missing_keywords.length,
+                }
+              : {}),
+            task_achievement: scores.task_achievement,
+            grammatical_accuracy: scores.grammatical_accuracy,
+            coherence: scores.coherence,
+            register: scores.register,
+          },
+        )
+      : applySpeakingScorePolicy(raw, rubric.standard, task, assessment, scores.task_achievement)
+    : undefined;
   if (policy) raw = policy.final_score;
-  return { ...(input.teacher_notes !== undefined ? { teacher_notes: input.teacher_notes } : {}), reviewed_ai_feedback: reviewedAi, feedback_tags: feedbackTags, ...(assessment ? { task_assessment: assessment, score_policy: policy } : {}), raw_score: raw, max_score: rubric.max_score, overall_score: rubric.standard === 'TOEIC' ? Math.round(raw / rubric.max_score * 100) : raw,
+  const overallScore = rubric.standard === 'TOEIC' ? Math.round(raw / rubric.max_score * 100) : raw;
+  const criteriaBands = Object.fromEntries(
+    Object.entries(scores).map(([k, v]) => [k, typeof v === 'number' ? bandForWritingScore(v) : null]),
+  );
+  return { ...(input.teacher_notes !== undefined ? { teacher_notes: input.teacher_notes } : {}), reviewed_ai_feedback: reviewedAi, feedback_tags: feedbackTags, ...(assessment ? { task_assessment: assessment, score_policy: policy } : {}), raw_score: raw, max_score: rubric.max_score, overall_score: overallScore,
+    ...(skill === 'WRITING' ? { criteria_bands: criteriaBands, estimated_cefr: estimateWritingCefr(task.writing_level || task.cefr_level, overallScore, scores) } : {}),
     criteria_scores: scores, rubric_snapshot: rubric };
 }

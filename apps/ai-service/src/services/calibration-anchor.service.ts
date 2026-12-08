@@ -25,7 +25,7 @@ export interface CalibrationAnchorLookup {
 }
 
 const DEFAULT_CACHE_TTL_SECONDS = 21600; // 6 hours
-const CACHE_KEY_PREFIX = 'ai:calibration_anchors:v1';
+const CACHE_KEY_PREFIX = 'ai:calibration_anchors:v2';
 const ALL_SCORE_BANDS: CalibrationScoreBand[] = ['LOW', 'MID', 'HIGH'];
 
 @Injectable()
