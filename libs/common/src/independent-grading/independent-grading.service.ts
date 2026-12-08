@@ -271,8 +271,8 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
     if (!this.observer(job, reviewer, record) && !this.own(job, reviewer) && !job.excluded_reviewers?.includes(reviewer) && !record?.ai_viewed && (!record?.submitted_at || this.historicalSubmission(job, reviewer)) && job.grading_status !== 'FINALIZED') throw new ConflictException('Chưa nộp phiếu, không được xem điểm đối chiếu.');
     if (this.observer(job, reviewer, record) && !record?.ai_viewed) await this.noteExposure(key, reviewer);
     return { grading_status: job.grading_status, read_only: this.observer(job, reviewer, record), grading_claims: this.claimInfo(job, reviewer), ai_score: job.ai_baseline?.score ?? null, ai_outcome: job.ai_baseline?.outcome ?? null,
-      ratings: job.votes.filter((v: any) => job.grading_status === 'FINALIZED' || v.reviewer_id === reviewer)
-        .map((v: any) => ({ label: 'Giáo viên', reviewer_id: v.reviewer_id, score: v.score, outcome: v.outcome, feedback: v.assessment.feedback })),
+      ratings: (job.votes || []).filter((v: any) => job.grading_status === 'FINALIZED' || v.reviewer_id === reviewer)
+        .map((v: any) => ({ label: 'Giáo viên', reviewer_id: v.reviewer_id, score: v.score, outcome: v.outcome, feedback: v.assessment?.feedback ?? '' })),
       consensus: job.grading_status === 'FINALIZED' ? job.consensus : null, delivery_status: job.delivery_status };
   }
   async assertNotFinalized(key: string) {
@@ -318,7 +318,12 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
       const key = keyOf(row), ownJob: any = byKey.get(key);
       const related = key.startsWith('COURSE_SESSION:') ? jobs.filter((j: any) => j.context?.session_id === key.slice('COURSE_SESSION:'.length) && j.source_key !== key) : [];
       const claims = [...(ownJob ? this.claimInfo(ownJob, reviewer) : []), ...related.flatMap((j: any) => this.claimInfo(j, reviewer))];
-      const metadata = { grading_claims: claims, read_only: (claims.some(c => !c.is_mine) && !claims.some(c => c.is_mine)) || Boolean(ownJob?.view_only_reviewers?.includes(reviewer)) };
+      const isFinalizedNonSession = !key.startsWith('COURSE_SESSION:') && ownJob?.grading_status === 'FINALIZED';
+      const metadata = {
+        grading_claims: claims,
+        ...(ownJob?.grading_status ? { grading_status: ownJob.grading_status } : {}),
+        read_only: isFinalizedNonSession || (claims.some(c => !c.is_mine) && !claims.some(c => c.is_mine)) || Boolean(ownJob?.view_only_reviewers?.includes(reviewer)),
+      };
       if (visible.has(key) && !claims.some(c => c.is_mine)) return { ...row, ...metadata };
       const result = { ...row, ...metadata, blind_required: true };
       for (const key of ['ai_score', 'overall_score', 'score', 'final_score', 'raw_score', 'original_ai_score', 'original_ai_raw_score',
