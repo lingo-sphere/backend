@@ -14,15 +14,40 @@ import { ExpoPushService } from '@apps/notification-service/src/services/expo-pu
 import { configOptions } from '@libs/config/configuration';
 import { NOTIFICATION_SERVICE_CONFIG } from '@libs/config/ports.config';
 import { DiscoveryClientService } from '@libs/config/src';
-import { IdempotencyModule, InternalSecretGuard, RabbitMQModule, RedisModule, BetterStackModule } from '@libs/common/src';
+import {
+  IdempotencyModule,
+  InternalSecretGuard,
+  RabbitMQModule,
+  RedisModule,
+  BetterStackModule,
+} from '@libs/common/src';
 import { EmailService } from '@apps/notification-service/src/email/email.service';
 
-import { Notification, NotificationSchema } from '@apps/notification-service/src/schemas/notification.schema';
-import { NotificationTemplate, NotificationTemplateSchema } from '@apps/notification-service/src/schemas/notification-template.schema';
-import { UserNotificationPreference, UserNotificationPreferenceSchema } from '@apps/notification-service/src/schemas/user-notification-preference.schema';
-import { DeviceRegistration, DeviceRegistrationSchema } from '@apps/notification-service/src/schemas/device-registration.schema';
-import { NotificationCampaign, NotificationCampaignSchema } from '@apps/notification-service/src/schemas/notification-campaign.schema';
-import { NotificationDeliveryLog, NotificationDeliveryLogSchema } from '@apps/notification-service/src/schemas/notification-delivery-log.schema';
+import {
+  Notification,
+  NotificationSchema,
+} from '@apps/notification-service/src/schemas/notification.schema';
+import {
+  NotificationTemplate,
+  NotificationTemplateSchema,
+} from '@apps/notification-service/src/schemas/notification-template.schema';
+import {
+  UserNotificationPreference,
+  UserNotificationPreferenceSchema,
+} from '@apps/notification-service/src/schemas/user-notification-preference.schema';
+import {
+  DeviceRegistration,
+  DeviceRegistrationSchema,
+} from '@apps/notification-service/src/schemas/device-registration.schema';
+import {
+  NotificationCampaign,
+  NotificationCampaignSchema,
+} from '@apps/notification-service/src/schemas/notification-campaign.schema';
+import {
+  NotificationDeliveryLog,
+  NotificationDeliveryLogSchema,
+} from '@apps/notification-service/src/schemas/notification-delivery-log.schema';
+import { NotificationPreferencePolicy } from '@apps/notification-service/src/services/notification-preference.policy';
 
 @Module({
   imports: [
@@ -46,10 +71,16 @@ import { NotificationDeliveryLog, NotificationDeliveryLogSchema } from '@apps/no
     MongooseModule.forFeature([
       { name: Notification.name, schema: NotificationSchema },
       { name: NotificationTemplate.name, schema: NotificationTemplateSchema },
-      { name: UserNotificationPreference.name, schema: UserNotificationPreferenceSchema },
+      {
+        name: UserNotificationPreference.name,
+        schema: UserNotificationPreferenceSchema,
+      },
       { name: DeviceRegistration.name, schema: DeviceRegistrationSchema },
       { name: NotificationCampaign.name, schema: NotificationCampaignSchema },
-      { name: NotificationDeliveryLog.name, schema: NotificationDeliveryLogSchema },
+      {
+        name: NotificationDeliveryLog.name,
+        schema: NotificationDeliveryLogSchema,
+      },
     ]),
     RedisModule,
     RabbitMQModule,
@@ -57,6 +88,7 @@ import { NotificationDeliveryLog, NotificationDeliveryLogSchema } from '@apps/no
   ],
   controllers: [NotificationServiceController],
   providers: [
+    NotificationPreferencePolicy,
     NotificationServiceService,
     InAppNotificationService,
     ExpoPushService,
@@ -69,7 +101,8 @@ import { NotificationDeliveryLog, NotificationDeliveryLogSchema } from '@apps/no
     },
     {
       provide: DiscoveryClientService,
-      useFactory: (configService: ConfigService) => new DiscoveryClientService(configService, 'notification'),
+      useFactory: (configService: ConfigService) =>
+        new DiscoveryClientService(configService, 'notification'),
       inject: [ConfigService],
     },
   ],

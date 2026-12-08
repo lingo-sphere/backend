@@ -1,19 +1,58 @@
 // Service xử lý thông tin tài khoản, thống kê học tập, thành tích và gói cước.
 
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
+import { DiscoveryClientService } from '@libs/config/src';
+import { IdempotencyService } from '@libs/common/src/idempotency/idempotency.service';
+import { studyReminderScheduleKey } from '@libs/common/src/utils/study-reminder-schedule.util';
 import { Cron } from '@nestjs/schedule';
-import { normalizeToRelativePath, OutboxService, parseCsvFilter, RabbitMQService, ValidateObjectId } from '@libs/common/src';
-import { UserProfile, UserProfileModel } from '@apps/user-service/src/schemas/user-profile.schema';
-import { UserGamification, UserGamificationModel } from '@apps/user-service/src/schemas/user-gamification.schema';
-import { UserSetting, UserSettingModel } from '@apps/user-service/src/schemas/user-setting.schema';
-import { UserBehaviorTracking, UserBehaviorTrackingModel } from '@apps/user-service/src/schemas/user-behavior-tracking.schema';
-import { UserSubscription, UserSubscriptionModel } from '@apps/user-service/src/schemas/user-subscription.schema';
-import { SubscriptionPlan, SubscriptionPlanModel } from '@apps/user-service/src/schemas/subscription-plan.schema';
-import { UserDailyActivity, UserDailyActivityModel } from '@apps/user-service/src/schemas/user-daily-activity.schema';
-import { PaymentOrder, PaymentOrderModel, PaymentOrderStatus } from '@apps/user-service/src/schemas/payment-order.schema';
+import {
+  normalizeToRelativePath,
+  OutboxService,
+  parseCsvFilter,
+  RabbitMQService,
+  ValidateObjectId,
+} from '@libs/common/src';
+import {
+  UserProfile,
+  UserProfileModel,
+} from '@apps/user-service/src/schemas/user-profile.schema';
+import {
+  UserGamification,
+  UserGamificationModel,
+} from '@apps/user-service/src/schemas/user-gamification.schema';
+import {
+  UserSetting,
+  UserSettingModel,
+} from '@apps/user-service/src/schemas/user-setting.schema';
+import {
+  UserBehaviorTracking,
+  UserBehaviorTrackingModel,
+} from '@apps/user-service/src/schemas/user-behavior-tracking.schema';
+import {
+  UserSubscription,
+  UserSubscriptionModel,
+} from '@apps/user-service/src/schemas/user-subscription.schema';
+import {
+  SubscriptionPlan,
+  SubscriptionPlanModel,
+} from '@apps/user-service/src/schemas/subscription-plan.schema';
+import {
+  UserDailyActivity,
+  UserDailyActivityModel,
+} from '@apps/user-service/src/schemas/user-daily-activity.schema';
+import {
+  PaymentOrder,
+  PaymentOrderModel,
+  PaymentOrderStatus,
+} from '@apps/user-service/src/schemas/payment-order.schema';
 import {
   AdminActivityLogItem,
   AdminActivityPlanRef,
@@ -33,71 +72,116 @@ export class UserProfileService {
   private readonly logger = new Logger(UserProfileService.name);
 
   constructor(
-    @InjectModel(UserProfile.name) private readonly userProfileModel: UserProfileModel,
-    @InjectModel(UserGamification.name) private readonly userGamificationModel: UserGamificationModel,
-    @InjectModel(UserSetting.name) private readonly userSettingModel: UserSettingModel,
-    @InjectModel(UserBehaviorTracking.name) private readonly behaviorModel: UserBehaviorTrackingModel,
-    @InjectModel(UserSubscription.name) private readonly subscriptionModel: UserSubscriptionModel,
-    @InjectModel(SubscriptionPlan.name) private readonly subscriptionPlanModel: SubscriptionPlanModel,
-    @InjectModel(UserDailyActivity.name) private readonly dailyActivityModel: UserDailyActivityModel,
-    @InjectModel(PaymentOrder.name) private readonly paymentOrderModel: PaymentOrderModel,
+    @InjectModel(UserProfile.name)
+    private readonly userProfileModel: UserProfileModel,
+    @InjectModel(UserGamification.name)
+    private readonly userGamificationModel: UserGamificationModel,
+    @InjectModel(UserSetting.name)
+    private readonly userSettingModel: UserSettingModel,
+    @InjectModel(UserBehaviorTracking.name)
+    private readonly behaviorModel: UserBehaviorTrackingModel,
+    @InjectModel(UserSubscription.name)
+    private readonly subscriptionModel: UserSubscriptionModel,
+    @InjectModel(SubscriptionPlan.name)
+    private readonly subscriptionPlanModel: SubscriptionPlanModel,
+    @InjectModel(UserDailyActivity.name)
+    private readonly dailyActivityModel: UserDailyActivityModel,
+    @InjectModel(PaymentOrder.name)
+    private readonly paymentOrderModel: PaymentOrderModel,
     private readonly rabbitMQService: RabbitMQService,
     private readonly configService: ConfigService,
     private readonly outboxService: OutboxService,
+    private readonly discovery: DiscoveryClientService,
+    private readonly reminderLocks: IdempotencyService,
   ) {}
 
   @Cron('*/1 * * * *', { name: 'study-reminder-scheduler' })
   async handleStudyReminderCron() {
     try {
       const now = new Date();
-      const timeStr = now.toLocaleTimeString('en-GB', {
-        timeZone: 'Asia/Ho_Chi_Minh',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      });
-
-      const dayOfWeek = now.getDay();
-      const dayMap: Record<number, string> = {
-        0: 'CN',
-        1: 'T2',
-        2: 'T3',
-        3: 'T4',
-        4: 'T5',
-        5: 'T6',
-        6: 'T7',
-      };
-      const todayCode = dayMap[dayOfWeek];
-
       const activeSettings = await this.userSettingModel.find({
         is_reminder_enabled: true,
-        reminder_time: timeStr,
-        $or: [
-          { reminder_days: { $size: 0 } },
-          { reminder_days: { $in: [todayCode, 'ALL', 'daily', 'everyday'] } },
-        ],
       });
-
-      if (!activeSettings || activeSettings.length === 0) return;
-
-      this.logger.log(`⏰ [Study Reminder Cron] Phát hiện ${activeSettings.length} học viên có lịch nhắc học vào lúc [${timeStr}] (${todayCode})`);
-
       for (const setting of activeSettings) {
-        const profile = await this.userProfileModel.findOne({ user_id: setting.user_id });
+        const timezone = setting.reminder_timezone || 'Asia/Ho_Chi_Minh';
+        let parts: Intl.DateTimeFormatPart[];
+        try {
+          parts = new Intl.DateTimeFormat('en-GB', {
+            timeZone: timezone,
+            hour: '2-digit',
+            minute: '2-digit',
+            hourCycle: 'h23',
+            weekday: 'short',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+          }).formatToParts(now);
+        } catch {
+          this.logger.warn(`Invalid reminder timezone for ${setting.user_id}`);
+          continue;
+        }
+        const value = (type: Intl.DateTimeFormatPartTypes) =>
+          parts.find((part) => part.type === type)?.value || '';
+        const timeStr = `${value('hour')}:${value('minute')}`;
+        const todayCode = {
+          Mon: 'T2',
+          Tue: 'T3',
+          Wed: 'T4',
+          Thu: 'T5',
+          Fri: 'T6',
+          Sat: 'T7',
+          Sun: 'CN',
+        }[value('weekday')];
+        const days = setting.reminder_days;
+        const normalizedSettingTime = setting.reminder_time
+          ? setting.reminder_time
+              .split(':')
+              .map((segment) => segment.padStart(2, '0'))
+              .join(':')
+          : null;
+        if (
+          timeStr !== normalizedSettingTime ||
+          (days.length > 0 &&
+            !days.some((day) =>
+              [todayCode, 'ALL', 'daily', 'everyday'].includes(day),
+            ))
+        )
+          continue;
+        const profile = await this.userProfileModel.findOne({
+          user_id: setting.user_id,
+        });
         if (!profile || !profile.email) continue;
 
-        const gamification = await this.userGamificationModel.findOne({ user_id: setting.user_id });
-
-        await this.outboxService.createEvent('notification_queue', 'STUDY_REMINDER', {
-          event: 'STUDY_REMINDER',
+        const gamification = await this.userGamificationModel.findOne({
           user_id: setting.user_id,
-          email: setting.is_email_notification_enabled ? profile.email : undefined,
-          full_name: profile.full_name,
-          reminder_time: setting.reminder_time || timeStr,
-          duration_minutes: setting.study_duration_minutes || 30,
-          streak_days: gamification?.current_streak || 1,
-          app_url: this.configService.getOrThrow<string>('frontendUrl'),
         });
+
+        const reminderId = `study-reminder:${setting.user_id}:${value(
+          'year',
+        )}-${value('month')}-${value('day')}:${timeStr}`;
+        if (!(await this.reminderLocks.checkAndLock(reminderId, 172800)))
+          continue;
+        try {
+          await this.outboxService.createEvent(
+            'notification_queue',
+            'STUDY_REMINDER',
+            {
+              event_id: reminderId,
+              reminder_schedule_key: studyReminderScheduleKey(setting),
+              event: 'STUDY_REMINDER',
+              user_id: setting.user_id,
+              email: profile.email,
+              full_name: profile.full_name,
+              reminder_time: setting.reminder_time || timeStr,
+              duration_minutes: setting.study_duration_minutes || 30,
+              streak_days: gamification?.current_streak || 1,
+              app_url: this.configService.getOrThrow<string>('frontendUrl'),
+            },
+          );
+        } catch (error) {
+          await this.reminderLocks.unlock(reminderId);
+          throw error;
+        }
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Lỗi không xác định';
@@ -129,7 +213,9 @@ export class UserProfileService {
       }
       if (isChanged) {
         await existing.save();
-        this.logger.log(`🔄 Đã đồng bộ thông tin chính xác từ Auth sang User Profile: [${user_id}] - [${full_name}]`);
+        this.logger.log(
+          `🔄 Đã đồng bộ thông tin chính xác từ Auth sang User Profile: [${user_id}] - [${full_name}]`,
+        );
       }
       return existing;
     }
@@ -163,6 +249,7 @@ export class UserProfileService {
         {
           $setOnInsert: {
             user_id,
+            study_duration_minutes: 20,
             is_reminder_enabled: false,
             reminder_time: null,
             reminder_days: [],
@@ -178,16 +265,19 @@ export class UserProfileService {
 
   @ValidateObjectId()
   async getProfile(userId: string, userEmail?: string) {
-    const [foundProfile, foundGamification, foundSettings, subscription] = await Promise.all([
-      this.userProfileModel.findOne({ user_id: userId }),
-      this.userGamificationModel.findOne({ user_id: userId }),
-      this.userSettingModel.findOne({ user_id: userId }),
-      this.subscriptionModel.findOne({ user_id: userId, status: 'ACTIVE' }),
-    ]);
+    const [foundProfile, foundGamification, foundSettings, subscription] =
+      await Promise.all([
+        this.userProfileModel.findOne({ user_id: userId }),
+        this.userGamificationModel.findOne({ user_id: userId }),
+        this.userSettingModel.findOne({ user_id: userId }),
+        this.subscriptionModel.findOne({ user_id: userId, status: 'ACTIVE' }),
+      ]);
 
     let profile = foundProfile;
     if (!profile) {
-      this.logger.warn(`[Self-Healing] 🛡️ Phát hiện thiếu Profile cho [${userId}] -> Đang tự động tạo bù ngay lập tức!`);
+      this.logger.warn(
+        `[Self-Healing] 🛡️ Phát hiện thiếu Profile cho [${userId}] -> Đang tự động tạo bù ngay lập tức!`,
+      );
       profile = await this.createProfile({
         user_id: userId,
         email: userEmail ? userEmail : `${userId}@lingosphere.local`,
@@ -206,31 +296,56 @@ export class UserProfileService {
       });
     }
 
-    let settings = foundSettings;
-    if (!settings) {
-      settings = await this.userSettingModel.create({
-        user_id: userId,
-        is_reminder_enabled: false,
-        reminder_time: null,
-        reminder_days: [],
-      });
-    }
+    const settings =
+      foundSettings ||
+      (await this.userSettingModel.findOneAndUpdate(
+        { user_id: userId },
+        {
+          $setOnInsert: {
+            user_id: userId,
+            study_duration_minutes: profile.learning_goal_minutes_per_day,
+            is_reminder_enabled: false,
+            reminder_time: null,
+            reminder_days: [],
+          },
+        },
+        { upsert: true, new: true },
+      ));
 
     const isPremium = profile?.is_premium || !!subscription;
-    const expiresAt = profile?.subscription_expires_at || subscription?.expires_at;
+    const expiresAt =
+      profile?.subscription_expires_at || subscription?.expires_at;
     const plan = profile?.subscription_plan || subscription?.billing_cycle;
 
     const profileObj = profile.toObject();
-    const createdAt = profileObj.created_at || (profile._id instanceof Types.ObjectId ? profile._id.getTimestamp() : new Date());
-    const streakCount = gamification ? gamification.current_streak : (profileObj.streak_count || 0);
+    const createdAt =
+      profileObj.created_at ||
+      (profile._id instanceof Types.ObjectId
+        ? profile._id.getTimestamp()
+        : new Date());
+    const streakCount = gamification
+      ? gamification.current_streak
+      : profileObj.streak_count || 0;
 
-    if (profile && gamification && profileObj.streak_count !== gamification.current_streak) {
-      this.userProfileModel.updateOne({ user_id: userId }, { $set: { streak_count: gamification.current_streak } }).catch(() => {});
+    if (
+      profile &&
+      gamification &&
+      profileObj.streak_count !== gamification.current_streak
+    ) {
+      this.userProfileModel
+        .updateOne(
+          { user_id: userId },
+          { $set: { streak_count: gamification.current_streak } },
+        )
+        .catch(() => {});
     }
 
     return {
       profile: {
         ...profileObj,
+        learning_goal_minutes_per_day:
+          settings?.study_duration_minutes ??
+          profileObj.learning_goal_minutes_per_day,
         streak_count: streakCount,
         created_at: createdAt,
         is_premium: isPremium,
@@ -290,6 +405,13 @@ export class UserProfileService {
       }
     });
 
+    if (dto.learning_goal_minutes_per_day !== undefined) {
+      await this.userSettingModel.findOneAndUpdate(
+        { user_id: userId },
+        { $set: { study_duration_minutes: dto.learning_goal_minutes_per_day } },
+        { upsert: true },
+      );
+    }
     return this.userProfileModel.findOneAndUpdate(
       { user_id: userId },
       { $set: updatePayload },
@@ -303,6 +425,7 @@ export class UserProfileService {
       { user_id: userId },
       {
         $set: {
+          study_duration_minutes: 20,
           is_reminder_enabled: false,
           reminder_time: null,
           reminder_days: [],
@@ -352,38 +475,112 @@ export class UserProfileService {
 
   @ValidateObjectId()
   async getSettings(userId: string) {
-    let settings = await this.userSettingModel.findOne({ user_id: userId });
-    if (!settings) {
-      settings = await this.userSettingModel.create({
-        user_id: userId,
-        is_reminder_enabled: false,
-        reminder_time: null,
-        reminder_days: [],
-      });
+    const snapshot = await this.getProfile(userId);
+    const settings = snapshot.settings;
+    const preferences = await this.discovery.callService<{
+      email_enabled: boolean;
+      push_enabled: boolean;
+      all_notifications_enabled: boolean;
+      category_settings?: Record<string, boolean>;
+    }>('notification-service', `/notifications/preferences/my/${userId}`, {
+      timeout: 5000,
+      throwOnHttpError: true,
+    });
+    if (!preferences) {
+      throw new ServiceUnavailableException(
+        'Cannot load notification preferences',
+      );
     }
-    return settings;
+    return {
+      ...settings?.toObject(),
+      is_email_notification_enabled: preferences.email_enabled,
+      is_push_notification_enabled: preferences.push_enabled,
+      all_notifications_enabled: preferences.all_notifications_enabled,
+      exam_notification_enabled:
+        preferences.category_settings?.EXAM !== false &&
+        preferences.category_settings?.MARKETING !== false,
+    };
   }
 
   @ValidateObjectId()
   async updateSettings(userId: string, dto: UpdateUserSettingsDto) {
     const updateFields: Record<string, unknown> = {};
-    if (dto.reminder_time !== undefined) updateFields.reminder_time = dto.reminder_time;
-    if (dto.reminder_days !== undefined) updateFields.reminder_days = dto.reminder_days;
-    if (dto.is_reminder_enabled !== undefined) updateFields.is_reminder_enabled = dto.is_reminder_enabled;
-    if (dto.study_duration_minutes !== undefined) updateFields.study_duration_minutes = dto.study_duration_minutes;
-    if (dto.is_email_notification_enabled !== undefined) updateFields.is_email_notification_enabled = dto.is_email_notification_enabled;
-    if (dto.is_push_notification_enabled !== undefined) updateFields.is_push_notification_enabled = dto.is_push_notification_enabled;
-    if (dto.sound_effects_enabled !== undefined) updateFields.sound_effects_enabled = dto.sound_effects_enabled;
-    if (dto.dark_mode_enabled !== undefined) updateFields.dark_mode_enabled = dto.dark_mode_enabled;
+    if (dto.reminder_time !== undefined) {
+      updateFields.reminder_time = dto.reminder_time
+        .split(':')
+        .map((segment) => segment.padStart(2, '0'))
+        .join(':');
+    }
+    if (dto.reminder_days !== undefined)
+      updateFields.reminder_days = dto.reminder_days;
+    if (dto.is_reminder_enabled !== undefined)
+      updateFields.is_reminder_enabled = dto.is_reminder_enabled;
+    if (dto.study_duration_minutes !== undefined)
+      updateFields.study_duration_minutes = dto.study_duration_minutes;
+    if (dto.is_email_notification_enabled !== undefined)
+      updateFields.is_email_notification_enabled =
+        dto.is_email_notification_enabled;
+    if (dto.is_push_notification_enabled !== undefined)
+      updateFields.is_push_notification_enabled =
+        dto.is_push_notification_enabled;
+    if (dto.sound_effects_enabled !== undefined)
+      updateFields.sound_effects_enabled = dto.sound_effects_enabled;
+    if (dto.dark_mode_enabled !== undefined)
+      updateFields.dark_mode_enabled = dto.dark_mode_enabled;
+    if (dto.auto_play_audio !== undefined)
+      updateFields.auto_play_audio = dto.auto_play_audio;
+    if (dto.reminder_timezone !== undefined)
+      updateFields.reminder_timezone = dto.reminder_timezone;
 
-    return this.userSettingModel.findOneAndUpdate(
+    if (
+      dto.is_email_notification_enabled !== undefined ||
+      dto.is_push_notification_enabled !== undefined ||
+      dto.exam_notification_enabled !== undefined
+    ) {
+      const preferences = await this.discovery.callService(
+        'notification-service',
+        `/notifications/preferences/my/${userId}`,
+        {
+          method: 'PUT',
+          throwOnHttpError: true,
+          body: {
+            email_enabled: dto.is_email_notification_enabled,
+            push_enabled: dto.is_push_notification_enabled,
+            category_settings:
+              dto.exam_notification_enabled === undefined
+                ? undefined
+                : {
+                    EXAM: dto.exam_notification_enabled,
+                    MARKETING: dto.exam_notification_enabled,
+                  },
+          },
+        },
+      );
+      if (!preferences) {
+        throw new ServiceUnavailableException(
+          'Cannot update notification preferences',
+        );
+      }
+    }
+    await this.userSettingModel.findOneAndUpdate(
       { user_id: userId },
       { $set: updateFields },
       { new: true, upsert: true },
     );
+    if (dto.study_duration_minutes !== undefined) {
+      await this.userProfileModel.updateOne(
+        { user_id: userId },
+        { $set: { learning_goal_minutes_per_day: dto.study_duration_minutes } },
+      );
+    }
+    return this.getSettings(userId);
   }
 
-  async updateUserAccountStatus(userId: string, status: string, reason?: string) {
+  async updateUserAccountStatus(
+    userId: string,
+    status: string,
+    reason?: string,
+  ) {
     const isObjId = Types.ObjectId.isValid(userId);
     const filter = isObjId
       ? { $or: [{ _id: new Types.ObjectId(userId) }, { user_id: userId }] }
@@ -394,11 +591,14 @@ export class UserProfileService {
       { $set: { status } },
       { new: true },
     );
-    if (!profile) throw new NotFoundException('Không tìm thấy tài khoản người dùng');
+    if (!profile)
+      throw new NotFoundException('Không tìm thấy tài khoản người dùng');
 
     const matchedUserId = profile.user_id;
     const reasonText = reason ? reason : 'Không có';
-    this.logger.log(`🛡️ Admin đã cập nhật trạng thái tài khoản User [${matchedUserId}] -> ${status} (Lý do: ${reasonText})`);
+    this.logger.log(
+      `🛡️ Admin đã cập nhật trạng thái tài khoản User [${matchedUserId}] -> ${status} (Lý do: ${reasonText})`,
+    );
     return {
       message: `Cập nhật trạng thái tài khoản thành ${status} thành công`,
       user_id: matchedUserId,
@@ -458,7 +658,10 @@ export class UserProfileService {
           },
         },
       ]),
-      this.subscriptionModel.countDocuments({ status: 'ACTIVE', ...notDeletedFilter }),
+      this.subscriptionModel.countDocuments({
+        status: 'ACTIVE',
+        ...notDeletedFilter,
+      }),
       this.behaviorModel
         .find(notDeletedFilter)
         .sort({ created_at: -1 })
@@ -495,7 +698,9 @@ export class UserProfileService {
     const gamification = gamificationStats[0];
 
     const paidOrderCodes = new Set<string>(
-      recentPaidOrders.map((order) => order.order_code).filter((code): code is string => Boolean(code)),
+      recentPaidOrders
+        .map((order) => order.order_code)
+        .filter((code): code is string => Boolean(code)),
     );
     const nonDuplicateSubscriptions = recentSubscriptions.filter(
       (sub) => !sub.payment_id || !paidOrderCodes.has(sub.payment_id),
@@ -544,7 +749,9 @@ export class UserProfileService {
     );
 
     const combinedActivities: AdminActivityLogItem[] = [
-      ...recentBehaviors.map((b) => mapBehaviorToActivity(b, profileMap.get(b.user_id))),
+      ...recentBehaviors.map((b) =>
+        mapBehaviorToActivity(b, profileMap.get(b.user_id)),
+      ),
       ...nonDuplicateSubscriptions.map((s) =>
         mapSubscriptionToActivity(
           s,
@@ -552,7 +759,9 @@ export class UserProfileService {
           profileMap.get(s.user_id),
         ),
       ),
-      ...recentPaidOrders.map((o) => mapPaidOrderToActivity(o, profileMap.get(o.user_id))),
+      ...recentPaidOrders.map((o) =>
+        mapPaidOrderToActivity(o, profileMap.get(o.user_id)),
+      ),
     ];
 
     const mappedActivities = mergeRecentActivities(combinedActivities, 30);
@@ -583,7 +792,10 @@ export class UserProfileService {
     sortOrder?: 'asc' | 'desc';
   }) {
     const page = query.page && Number(query.page) > 0 ? Number(query.page) : 1;
-    const limit = query.limit && Number(query.limit) > 0 ? Math.min(100, Number(query.limit)) : 20;
+    const limit =
+      query.limit && Number(query.limit) > 0
+        ? Math.min(100, Number(query.limit))
+        : 20;
     const skip = (page - 1) * limit;
 
     const filter: Record<string, unknown> = {};
@@ -597,9 +809,12 @@ export class UserProfileService {
       ];
     }
 
-    const escapeRegex = (val: string) => val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const escapeRegex = (val: string) =>
+      val.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-    const isStaffOnly = query.staffOnly === true || String(query.staffOnly || '').toLowerCase() === 'true';
+    const isStaffOnly =
+      query.staffOnly === true ||
+      String(query.staffOnly || '').toLowerCase() === 'true';
     const roleValues = parseCsvFilter(query.role);
     if (roleValues.length === 1) {
       filter.role = new RegExp(`^${escapeRegex(roleValues[0])}$`, 'i');
@@ -650,12 +865,21 @@ export class UserProfileService {
 
     const [total, profiles] = await Promise.all([
       this.userProfileModel.countDocuments(filter),
-      this.userProfileModel.find(filter).sort(sort).skip(skip).limit(limit).exec(),
+      this.userProfileModel
+        .find(filter)
+        .sort(sort)
+        .skip(skip)
+        .limit(limit)
+        .exec(),
     ]);
 
     const userIds = profiles.map((p) => p.user_id);
-    const gamifications = await this.userGamificationModel.find({ user_id: { $in: userIds } }).exec();
-    const gamificationMap = new Map<string, UserGamification>(gamifications.map((g) => [g.user_id, g]));
+    const gamifications = await this.userGamificationModel
+      .find({ user_id: { $in: userIds } })
+      .exec();
+    const gamificationMap = new Map<string, UserGamification>(
+      gamifications.map((g) => [g.user_id, g]),
+    );
 
     const items = profiles.map((p) => {
       const g = gamificationMap.get(p.user_id);

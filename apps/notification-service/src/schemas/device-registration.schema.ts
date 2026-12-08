@@ -1,14 +1,12 @@
-/**
- * @file device-registration.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể device-registration
- */
+// Schema lưu trữ thiết bị đăng ký nhận Push Notification và trạng thái biên lai Expo.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 
 export type DeviceRegistrationDocument = DeviceRegistration & Document;
-export type DeviceRegistrationModel = SoftDeleteModel<DeviceRegistrationDocument>;
+export type DeviceRegistrationModel =
+  SoftDeleteModel<DeviceRegistrationDocument>;
 
 export enum DevicePlatform {
   IOS = 'IOS',
@@ -28,7 +26,12 @@ export class DeviceRegistration {
   @Prop({ required: true, unique: true, index: true })
   device_id: string;
 
-  @Prop({ required: true, enum: DevicePlatform, default: DevicePlatform.WEB, index: true })
+  @Prop({
+    required: true,
+    enum: DevicePlatform,
+    default: DevicePlatform.WEB,
+    index: true,
+  })
   platform: string;
 
   @Prop({ required: false })
@@ -45,6 +48,19 @@ export class DeviceRegistration {
 
   @Prop({ default: true })
   is_token_active: boolean;
+
+  @Prop({
+    type: [
+      { ticket_id: String, token: String, user_id: String, created_at: Date },
+    ],
+    default: [],
+  })
+  push_receipts: {
+    ticket_id: string;
+    token: string;
+    user_id: string;
+    created_at: Date;
+  }[];
 
   @Prop({ required: false })
   device_name?: string;
@@ -77,6 +93,7 @@ export class DeviceRegistration {
   deletedAt?: Date;
 }
 
-export const DeviceRegistrationSchema = SchemaFactory.createForClass(DeviceRegistration);
+export const DeviceRegistrationSchema =
+  SchemaFactory.createForClass(DeviceRegistration);
 DeviceRegistrationSchema.plugin(softDeletePlugin);
 DeviceRegistrationSchema.index({ user_id: 1, is_active: 1 });

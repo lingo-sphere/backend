@@ -1,9 +1,13 @@
-/**
- * @file user-preference.dto.ts
- * @description DTO tùy chọn nhận thông báo của người dùng
- */
+// DTO cập nhật tùy chọn nhận thông báo và cấu hình kênh của người dùng.
 
-import { IsBoolean, IsOptional, IsString } from 'class-validator';
+import { NotificationCategory } from '@apps/notification-service/src/schemas/notification.schema';
+import {
+  IsBoolean,
+  IsObject,
+  IsOptional,
+  IsString,
+  ValidateBy,
+} from 'class-validator';
 
 export class UpdateUserPreferenceDto {
   @IsOptional()
@@ -15,6 +19,22 @@ export class UpdateUserPreferenceDto {
   marketing_enabled?: boolean;
 
   @IsOptional()
+  @IsObject()
+  @ValidateBy({
+    name: 'notificationCategories',
+    validator: {
+      validate: (value: unknown) =>
+        typeof value === 'object' &&
+        value !== null &&
+        !Array.isArray(value) &&
+        Object.entries(value).every(
+          ([key, enabled]) =>
+            Object.values(NotificationCategory).includes(
+              key as NotificationCategory,
+            ) && typeof enabled === 'boolean',
+        ),
+    },
+  })
   category_settings?: Record<string, boolean>;
 
   @IsOptional()

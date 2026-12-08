@@ -38,7 +38,7 @@ export class EnrollmentService {
     return false;
   }
 
-  private async checkVipStatus(userId: string): Promise<boolean> {
+  async checkVipStatus(userId: string): Promise<boolean> {
     const isPremiumCached = await this.redisService.get(`user:premium:${userId}`).catch(() => null);
     if (this.isVipUser(isPremiumCached)) {
       return true;

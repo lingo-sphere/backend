@@ -6,12 +6,19 @@ import { EnrollmentService } from '@apps/course-service/src/services/enrollment.
 import { CartService } from '@apps/course-service/src/services/cart.service';
 
 export interface CourseOrderPaidEventData {
-  event: string;
+  event: 'ORDER_PAID';
   user_id: string;
   order_code: string;
   course_ids: string[];
   amount?: number;
   paid_at?: string;
+}
+
+export interface CourseVipActivatedEventData {
+  event: 'VIP_ACTIVATED';
+  user_id: string;
+  subscription_id: string;
+  expires_at: string;
 }
 
 @Injectable()
@@ -31,8 +38,20 @@ export class CourseEventConsumer implements OnModuleInit {
   }
 
   private async listenToCourseQueue() {
-    await this.rabbitMQService.consume<CourseOrderPaidEventData>('course_queue', async (data) => {
+    await this.rabbitMQService.consume<
+      CourseOrderPaidEventData | CourseVipActivatedEventData
+    >('course_queue', async (data) => {
       if (!data || !data.event) return;
+
+      if (data.event === 'VIP_ACTIVATED') {
+        if (
+          new Date(data.expires_at).getTime() > Date.now() &&
+          (await this.enrollmentService.checkVipStatus(data.user_id))
+        ) {
+          await this.cartService.clearCart(data.user_id);
+        }
+        return;
+      }
 
       const deduplicationKey = data.order_code || `${data.event}:${data.user_id}`;
       const isAllowed = await this.idempotencyService.checkAndLock(`course_event:${deduplicationKey}`);

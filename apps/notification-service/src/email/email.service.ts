@@ -1,6 +1,7 @@
 // Service xử lý kết nối SMTP Nodemailer, biên dịch EJS template và gửi thư điện tử.
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { NotificationPreferencePolicy } from '@apps/notification-service/src/services/notification-preference.policy';
 import * as nodemailer from 'nodemailer';
 import * as ejs from 'ejs';
 import * as path from 'path';
@@ -8,6 +9,9 @@ import * as fs from 'fs';
 
 export interface SendMailOptions {
   to: string;
+  userId?: string;
+  category?: string;
+  notificationType?: string;
   subject: string;
   templateName: string;
   context: Record<string, unknown>;
@@ -19,7 +23,10 @@ export class EmailService {
   private transporter: nodemailer.Transporter | null = null;
   private readonly fromAddress: string;
 
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    private readonly preferencePolicy: NotificationPreferencePolicy,
+  ) {
     const host = this.configService.getOrThrow<string>('mail.host');
     const port = this.configService.getOrThrow<number>('mail.port');
     const user = this.configService.getOrThrow<string>('mail.user');
@@ -34,9 +41,13 @@ export class EmailService {
         auth: { user, pass },
         tls: { rejectUnauthorized: false },
       });
-      this.logger.log(`📧 Mailer đã sẵn sàng gửi email qua SMTP: [${host}:${port}] (Tài khoản: ${user})`);
+      this.logger.log(
+        `📧 Mailer đã sẵn sàng gửi email qua SMTP: [${host}:${port}] (Tài khoản: ${user})`,
+      );
     } else {
-      this.logger.warn('⚠️ Mailer chưa có thông tin MAIL_USER/MAIL_PASS trong .env! Chế độ gửi mail sẽ ở dạng Mock/Dry-run.');
+      this.logger.warn(
+        'SMTP chưa cấu hình đầy đủ. Email sẽ báo lỗi và không được đánh dấu đã gửi.',
+      );
     }
   }
 
@@ -44,11 +55,45 @@ export class EmailService {
     const candidates = [
       path.join(__dirname, '..', 'templates', `${templateName}.ejs`),
       path.join(__dirname, 'templates', `${templateName}.ejs`),
-      path.join(process.cwd(), 'apps', 'notification-service', 'src', 'templates', `${templateName}.ejs`),
-      path.join(process.cwd(), 'dist', 'apps', 'notification-service', 'templates', `${templateName}.ejs`),
-      path.join(process.cwd(), 'dist', 'apps', 'notification-service', 'apps', 'notification-service', 'src', 'templates', `${templateName}.ejs`),
+      path.join(
+        process.cwd(),
+        'apps',
+        'notification-service',
+        'src',
+        'templates',
+        `${templateName}.ejs`,
+      ),
+      path.join(
+        process.cwd(),
+        'dist',
+        'apps',
+        'notification-service',
+        'templates',
+        `${templateName}.ejs`,
+      ),
+      path.join(
+        process.cwd(),
+        'dist',
+        'apps',
+        'notification-service',
+        'apps',
+        'notification-service',
+        'src',
+        'templates',
+        `${templateName}.ejs`,
+      ),
       path.join(process.cwd(), 'templates', `${templateName}.ejs`),
-      path.join(__dirname, '..', '..', '..', 'apps', 'notification-service', 'src', 'templates', `${templateName}.ejs`),
+      path.join(
+        __dirname,
+        '..',
+        '..',
+        '..',
+        'apps',
+        'notification-service',
+        'src',
+        'templates',
+        `${templateName}.ejs`,
+      ),
     ];
 
     for (const p of candidates) {
@@ -69,12 +114,19 @@ export class EmailService {
       .replace(/'/g, '&#39;');
   }
 
-  private generateFallbackHtml(templateName: string, context: Record<string, unknown>): string {
+  private generateFallbackHtml(
+    templateName: string,
+    context: Record<string, unknown>,
+  ): string {
     const fullName = String(context.full_name || 'Quý học viên');
     const otp = String(context.otp || '');
-    const verificationUrl = context.verification_url ? String(context.verification_url) : '';
+    const verificationUrl = context.verification_url
+      ? String(context.verification_url)
+      : '';
     const expireMinutes = context.expire_minutes || 15;
-    const appUrl = context.app_url ? String(context.app_url) : 'https://lingosphere.online';
+    const appUrl = context.app_url
+      ? String(context.app_url)
+      : this.configService.getOrThrow<string>('frontendUrl');
 
     if (templateName === 'otp-verification') {
       return `<!DOCTYPE html>
@@ -94,7 +146,9 @@ export class EmailService {
       <div style="background:#f8fafc;border:2px dashed #cbd5e1;border-radius:12px;padding:16px;margin:20px auto;display:inline-block;min-width:220px;">
         <span style="font-family:'Courier New',monospace;font-size:32px;font-weight:800;letter-spacing:6px;color:#1d4ed8;">${otp}</span>
       </div>
-      ${verificationUrl ? `
+      ${
+        verificationUrl
+          ? `
       <div style="margin:20px 0;">
         <a href="${verificationUrl}" target="_blank" style="display:inline-block;background:#2563eb;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;">Kích Hoạt Tài Khoản Ngay</a>
       </div>
@@ -102,7 +156,9 @@ export class EmailService {
         Nếu không bấm được nút trên, hãy sao chép liên kết này:<br/>
         <a href="${verificationUrl}" target="_blank" style="color:#2563eb;text-decoration:underline;">${verificationUrl}</a>
       </div>
-      ` : ''}
+      `
+          : ''
+      }
       <p style="font-size:12px;color:#dc2626;background:#fef2f2;display:inline-block;padding:6px 14px;border-radius:16px;font-weight:600;">⏱️ Mã này có hiệu lực trong vòng ${expireMinutes} phút</p>
     </div>
     <div style="background:#f9fafb;border-top:1px solid #e5e7eb;padding:16px;text-align:center;font-size:11px;color:#9ca3af;">
@@ -150,11 +206,15 @@ export class EmailService {
       <div style="background:#f8fafc;border:2px dashed #cbd5e1;border-radius:12px;padding:16px;margin:20px auto;display:inline-block;min-width:220px;">
         <span style="font-family:'Courier New',monospace;font-size:32px;font-weight:800;letter-spacing:6px;color:#d97706;">${otp}</span>
       </div>
-      ${resetUrl ? `
+      ${
+        resetUrl
+          ? `
       <div style="margin:20px 0;">
         <a href="${resetUrl}" target="_blank" style="display:inline-block;background:#d97706;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:700;font-size:14px;">Đặt Lại Mật Khẩu</a>
       </div>
-      ` : ''}
+      `
+          : ''
+      }
       <p style="font-size:12px;color:#dc2626;background:#fef2f2;display:inline-block;padding:6px 14px;border-radius:16px;font-weight:600;">⏱️ Mã này có hiệu lực trong vòng ${expireMinutes} phút</p>
     </div>
   </div>
@@ -164,9 +224,15 @@ export class EmailService {
 
     if (templateName === 'admin-broadcast') {
       const safeFullName = this.escapeHtml(fullName);
-      const safeTitle = this.escapeHtml(String(context.title || 'Thông báo từ LingoSphere'));
-      const safeContent = this.escapeHtml(String(context.content || '')).replace(/\n/g, '<br/>');
-      const actionFullUrl = context.action_full_url ? this.escapeHtml(String(context.action_full_url)) : '';
+      const safeTitle = this.escapeHtml(
+        String(context.title || 'Thông báo từ LingoSphere'),
+      );
+      const safeContent = this.escapeHtml(
+        String(context.content || ''),
+      ).replace(/\n/g, '<br/>');
+      const actionFullUrl = context.action_full_url
+        ? this.escapeHtml(String(context.action_full_url))
+        : '';
       return `<!DOCTYPE html>
 <html lang="vi">
 <head><meta charset="UTF-8"><title>${safeTitle} - LingoSphere</title></head>
@@ -179,7 +245,11 @@ export class EmailService {
     <div style="padding:26px 24px;">
       <p style="margin:0 0 14px 0;font-size:15px;font-weight:700;color:#0f172a;">Xin chào ${safeFullName},</p>
       <div style="font-size:14px;line-height:1.7;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:16px 18px;">${safeContent}</div>
-      ${actionFullUrl ? `<div style="margin:24px 0 8px 0;text-align:center;"><a href="${actionFullUrl}" target="_blank" style="display:inline-block;background:#4f46e5;color:#ffffff;padding:12px 26px;border-radius:10px;text-decoration:none;font-weight:700;font-size:14px;">Xem Chi Tiết Trên LingoSphere</a></div>` : ''}
+      ${
+        actionFullUrl
+          ? `<div style="margin:24px 0 8px 0;text-align:center;"><a href="${actionFullUrl}" target="_blank" style="display:inline-block;background:#4f46e5;color:#ffffff;padding:12px 26px;border-radius:10px;text-decoration:none;font-weight:700;font-size:14px;">Xem Chi Tiết Trên LingoSphere</a></div>`
+          : ''
+      }
     </div>
     <div style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:16px 24px;text-align:center;font-size:11px;color:#64748b;">
       <p style="margin:0;">Bạn nhận được email này từ hệ thống thông báo chính thức của LingoSphere Academy.</p>
@@ -199,25 +269,60 @@ export class EmailService {
 
   async sendMail(options: SendMailOptions): Promise<boolean> {
     try {
+      const requiredTemplates = [
+        'otp-verification',
+        'forgot-password',
+        'payment-success',
+        'course-purchase-success',
+      ];
+      if (!requiredTemplates.includes(options.templateName)) {
+        if (!options.userId) {
+          this.logger.warn(
+            `Skipped ${options.templateName}: missing notification recipient identity`,
+          );
+          return false;
+        }
+        if (
+          !(await this.preferencePolicy.allows(
+            options.userId,
+            'EMAIL',
+            options.category || 'SYSTEM',
+            options.notificationType,
+          ))
+        )
+          return false;
+      }
       const templatePath = this.resolveTemplatePath(options.templateName);
       let html = '';
 
       if (templatePath) {
         try {
-          html = await ejs.renderFile(templatePath, options.context, { async: true });
+          html = await ejs.renderFile(templatePath, options.context, {
+            async: true,
+          });
         } catch (ejsErr: unknown) {
-          const ejsMsg = ejsErr instanceof Error ? ejsErr.message : String(ejsErr);
-          this.logger.warn(`Lỗi render file EJS [${templatePath}], chuyển sang fallback template: ${ejsMsg}`);
-          html = this.generateFallbackHtml(options.templateName, options.context);
+          const ejsMsg =
+            ejsErr instanceof Error ? ejsErr.message : String(ejsErr);
+          this.logger.warn(
+            `Lỗi render file EJS [${templatePath}], chuyển sang fallback template: ${ejsMsg}`,
+          );
+          html = this.generateFallbackHtml(
+            options.templateName,
+            options.context,
+          );
         }
       } else {
-        this.logger.warn(`Không tìm thấy file template [${options.templateName}.ejs], sử dụng fallback template.`);
+        this.logger.warn(
+          `Không tìm thấy file template [${options.templateName}.ejs], sử dụng fallback template.`,
+        );
         html = this.generateFallbackHtml(options.templateName, options.context);
       }
 
       if (!this.transporter) {
-        this.logger.warn(`[Mock Email] -> [${options.to}] Tiêu đề: "${options.subject}" (Không có SMTP credentials)`);
-        return true;
+        this.logger.warn(
+          `Email blocked: SMTP credentials are not configured (${options.templateName})`,
+        );
+        throw new Error('SMTP credentials are not configured');
       }
 
       const info = await this.transporter.sendMail({
@@ -227,20 +332,31 @@ export class EmailService {
         html,
       });
 
-      this.logger.log(`[Email Sent] Đã gửi thành công tới [${options.to}] - MessageId: ${info.messageId}`);
+      this.logger.log(
+        `[Email Sent] Đã gửi thành công tới [${options.to}] - MessageId: ${info.messageId}`,
+      );
       return true;
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : 'Lỗi không xác định';
-      this.logger.error(`[Email Error] Gửi mail thất bại tới [${options.to}]: ${msg}`);
+      this.logger.error(
+        `[Email Error] Gửi mail thất bại tới [${options.to}]: ${msg}`,
+      );
       throw new Error(`Gửi email tới [${options.to}] thất bại: ${msg}`);
     }
   }
 
-  async sendWelcomeEmail(email: string, fullName: string, appUrl?: string): Promise<boolean> {
+  async sendWelcomeEmail(
+    email: string,
+    fullName: string,
+    appUrl?: string,
+    userId?: string,
+  ): Promise<boolean> {
     return this.sendMail({
       to: email,
       subject: '🚀 Chào mừng bạn đến với LingoSphere!',
       templateName: 'welcome-email',
+      userId,
+      category: 'AUTH',
       context: {
         email,
         full_name: fullName,
@@ -249,7 +365,13 @@ export class EmailService {
     });
   }
 
-  async sendOtpEmail(email: string, fullName: string, otp: string, expireMinutes: number = 5, verificationUrl?: string): Promise<boolean> {
+  async sendOtpEmail(
+    email: string,
+    fullName: string,
+    otp: string,
+    expireMinutes: number = 5,
+    verificationUrl?: string,
+  ): Promise<boolean> {
     return this.sendMail({
       to: email,
       subject: '🔐 Kích hoạt tài khoản LingoSphere của bạn',
@@ -296,7 +418,8 @@ export class EmailService {
   ): Promise<boolean> {
     return this.sendMail({
       to: email,
-      subject: '👑 Xác nhận thanh toán & Kích hoạt gói LingoSphere Premium thành công',
+      subject:
+        '👑 Xác nhận thanh toán & Kích hoạt gói LingoSphere Premium thành công',
       templateName: 'payment-success',
       context: {
         email,
@@ -305,7 +428,11 @@ export class EmailService {
         amount: amount || 499000,
         billing_cycle: billingCycle || '1 Năm',
         expires_at: expiresAt,
-        app_url: appUrl || (this.configService.getOrThrow<string>('frontendUrl').replace(/\/+$/, '') + '/home'),
+        app_url:
+          appUrl ||
+          this.configService
+            .getOrThrow<string>('frontendUrl')
+            .replace(/\/+$/, '') + '/home',
       },
     });
   }
@@ -317,11 +444,17 @@ export class EmailService {
     durationMinutes: number = 30,
     streakDays: number = 1,
     appUrl?: string,
+    userId?: string,
+    category: string = 'SYSTEM',
   ): Promise<boolean> {
     return this.sendMail({
       to: email,
       subject: `⏰ [${reminderTime}] Đã đến giờ học tiếng Anh hôm nay rồi! - LingoSphere`,
       templateName: 'study-reminder',
+      notificationType:
+        category === 'SYSTEM' ? 'DAILY_STUDY_REMINDER' : undefined,
+      userId,
+      category,
       context: {
         email,
         full_name: fullName || 'Học viên LingoSphere',
@@ -351,12 +484,17 @@ export class EmailService {
         order_code: orderCode,
         course_names: courseNames || 'Khóa học LingoSphere',
         amount: amount || 0,
-        app_url: appUrl || (this.configService.getOrThrow<string>('frontendUrl').replace(/\/+$/, '') + '/courses'),
+        app_url:
+          appUrl ||
+          this.configService
+            .getOrThrow<string>('frontendUrl')
+            .replace(/\/+$/, '') + '/courses',
       },
     });
   }
 
   async sendExamScoreUpdatedEmail(params: {
+    userId?: string;
     email: string;
     fullName: string;
     examTitle: string;
@@ -369,8 +507,11 @@ export class EmailService {
   }): Promise<boolean> {
     return this.sendMail({
       to: params.email,
-      subject: '📊 [LingoSphere] Điểm bài thi TOEIC của bạn đã được cập nhật bởi Giảng viên',
+      subject:
+        '📊 [LingoSphere] Điểm bài thi TOEIC của bạn đã được cập nhật bởi Giảng viên',
       templateName: 'exam-score-updated',
+      userId: params.userId,
+      category: 'EXAM',
       context: {
         email: params.email,
         full_name: params.fullName || 'Học viên',
@@ -381,30 +522,42 @@ export class EmailService {
         teacher_feedback: params.teacherFeedback || '',
         app_url:
           params.appUrl ||
-          `${this.configService.getOrThrow<string>('frontendUrl').replace(/\/+$/, '')}/exam-history/${params.attemptId}`,
+          `${this.configService
+            .getOrThrow<string>('frontendUrl')
+            .replace(/\/+$/, '')}/exam-history/${params.attemptId}`,
       },
     });
   }
 
   async sendAdminBroadcastEmail(params: {
+    userId: string;
+    category?: string;
     email: string;
     fullName: string;
     title: string;
     content: string;
     actionUrl?: string;
   }): Promise<boolean> {
-    const baseFrontendUrl = this.configService.getOrThrow<string>('frontendUrl').replace(/\/+$/, '');
+    const baseFrontendUrl = this.configService
+      .getOrThrow<string>('frontendUrl')
+      .replace(/\/+$/, '');
     const normalizedAction = params.actionUrl?.trim() || '';
     const actionFullUrl = normalizedAction
       ? /^https?:\/\//i.test(normalizedAction)
         ? normalizedAction
-        : `${baseFrontendUrl}${normalizedAction.startsWith('/') ? normalizedAction : `/${normalizedAction}`}`
+        : `${baseFrontendUrl}${
+            normalizedAction.startsWith('/')
+              ? normalizedAction
+              : `/${normalizedAction}`
+          }`
       : '';
 
     return this.sendMail({
       to: params.email,
       subject: `[LingoSphere] ${params.title}`,
       templateName: 'admin-broadcast',
+      userId: params.userId,
+      category: params.category,
       context: {
         email: params.email,
         full_name: params.fullName || 'Học viên LingoSphere',
