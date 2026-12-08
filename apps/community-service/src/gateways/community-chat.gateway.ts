@@ -24,7 +24,6 @@ interface SocketUserContext {
   user_avatar?: string;
   role: string;
   badge: string;
-  level: number;
 }
 
 @WebSocketGateway({
@@ -79,7 +78,7 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
         }>(rawToken, { secret });
 
         const userId = payload.user_id;
-        const userName = payload.full_name || payload.email.split('@')[0];
+        const userName = payload.full_name || 'Học viên';
         const userAvatar = payload.avatar_url;
 
         const eligibility = await this.memberService.checkEligibility(userId, payload.role, userName, userAvatar);
@@ -94,10 +93,9 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
         const userContext: SocketUserContext = {
           user_id: userId,
           user_name: eligibility.member?.user_name || userName,
-          user_avatar: eligibility.member?.user_avatar || userAvatar,
+          user_avatar: eligibility.member ? eligibility.member.user_avatar : userAvatar,
           role: eligibility.member?.role || 'MEMBER',
           badge: eligibility.member?.badge || 'LEARNER',
-          level: eligibility.member?.level || eligibility.level || 1,
         };
 
         client.data.user = userContext;
@@ -207,7 +205,6 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
       sender_avatar: user.user_avatar,
       sender_role: user.role,
       sender_badge: user.badge,
-      sender_level: user.level || 1,
     };
 
     const savedMessage = await this.chatMessageService.createMessage('general-lounge', senderContext, payload);

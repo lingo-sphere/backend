@@ -37,7 +37,7 @@ export class CommunityServiceController {
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userName = (headers['x-user-name'] as string) || (headers['x-user-email'] as string)?.split('@')[0] || 'Học viên';
+    const userName = 'Học viên';
     const userAvatar = headers['x-user-avatar'] as string | undefined;
     return this.memberService.checkEligibility(user.user_id, user.role, userName, userAvatar);
   }
@@ -139,10 +139,10 @@ export class CommunityServiceController {
     @Body('emoji') emoji: string,
     @Body('action') action: 'add' | 'remove' | undefined,
     @User() user: IUser,
-    @Headers() headers: IncomingHttpHeaders,
   ) {
-    const userName = (headers['x-user-name'] as string) || (headers['x-user-email'] as string)?.split('@')[0] || 'Học viên';
-    const userAvatar = headers['x-user-avatar'] as string | undefined;
+    const profile = await this.memberService.fetchUserProfile(user.user_id);
+    const userName = profile?.full_name || 'Học viên';
+    const userAvatar = profile?.avatar_url;
     const reactions = await this.messageService.toggleReaction(
       id,
       {

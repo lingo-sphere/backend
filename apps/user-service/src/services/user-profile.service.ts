@@ -150,7 +150,6 @@ export class UserProfileService {
         {
           $setOnInsert: {
             user_id,
-            level: 1,
             current_streak: 0,
             longest_streak: 0,
             streak_freezes_left: 2,
@@ -200,7 +199,6 @@ export class UserProfileService {
     if (!gamification) {
       gamification = await this.userGamificationModel.create({
         user_id: userId,
-        level: 1,
         current_streak: 0,
         longest_streak: 0,
         streak_freezes_left: 2,
@@ -664,7 +662,6 @@ export class UserProfileService {
       return {
         ...p.toObject(),
         current_streak: g?.current_streak !== undefined ? g.current_streak : 0,
-        level: g?.level !== undefined ? g.level : 1,
         league: g?.league ? g.league : 'BRONZE',
       };
     });

@@ -17,6 +17,7 @@ import { AzureSpeechUsageService, AzureUsageContext } from './azure-speech-usage
 import { AiCacheService } from './ai-cache.service';
 import { AiCacheType } from '../schemas/ai-cache.schema';
 import { AZURE_SPEAKING_VERSION, AzureAssessment, normalizeAzureAssessment } from '@libs/common/src/utils/azure-speaking.util';
+import { analyzeSpeakingAudioQuality } from '@libs/common/src/utils/speaking-audio-quality.util';
 
 let cachedFfmpegPath: string | null = null;
 const audioLogger = new Logger('SpeakingAudioDecode');
@@ -94,6 +95,7 @@ export async function decodeSpeakingAudio(base64: string): Promise<Buffer> {
 
 @Injectable()
 export class AzureSpeechService {
+  private readonly logger = new Logger(AzureSpeechService.name);
   constructor(private readonly config: ConfigService, private readonly audit: AzureSpeechUsageService, private readonly cache: AiCacheService,
     @InjectModel(AzureSpeechUsage.name) private readonly logs: Model<AzureSpeechUsageDocument>) {}
 
@@ -184,10 +186,23 @@ export class AzureSpeechService {
       }, 'QUEUE');
       const pcm = await this.decodeAudio(input.audio_data);
       const duration = pcm.length / 32000;
+      const audioQuality =
+        this.config.get<string>('SPEAKING_AUDIO_QUALITY_GATE_ENABLED') === 'false'
+          ? undefined
+          : analyzeSpeakingAudioQuality(pcm);
       await this.logs.updateOne({ _id: row._id, status: 'STARTED' }, { $set: { audio_duration_seconds: duration } });
+      if (audioQuality && !audioQuality.usable) {
+        this.logger.warn(
+          `SPEAKING_AUDIO_QUALITY_REJECTED: reason=${audioQuality.rejection_reason}, rms=${audioQuality.rms_dbfs}dBFS, speech=${audioQuality.speech_duration_seconds}s/${duration.toFixed(2)}s, clip=${audioQuality.clipping_ratio}`,
+        );
+        throw new Error('SPEAKING_AUDIO_REVIEW_REQUIRED');
+      }
       if (!await this.audit.dispatched(row._id)) throw new Error('AZURE_ALREADY_DISPATCHED');
       const result = await this.recognize(pcm, reference, region, locale, prosody);
-      const output = normalizeAzureAssessment(result.segments, duration, reference, locale, result.ids);
+      const output: AzureAssessment = {
+        ...normalizeAzureAssessment(result.segments, duration, reference, locale, result.ids),
+        ...(audioQuality ? { audio_quality: audioQuality } : {}),
+      };
       await this.audit.finish(row._id, { status: 'SUCCESS', provider_result_id: result.ids[0] });
       await this.cache.setCachedResponse(AiCacheType.EVALUATION, cacheKey, output, 7 * 86400);
       return output;

@@ -3,6 +3,10 @@ import { AiPerformanceService } from './services/ai-performance.service';
 import { AiPerformanceInterceptor } from './services/ai-performance.interceptor';
 import { AiProviderLimiterService } from './services/ai-provider-limiter.service';
 import { WritingImageService } from './services/writing-image.service';
+import { WritingGrammarCheckerService } from './services/writing-grammar-checker.service';
+import { CalibrationAnchor, CalibrationAnchorSchema } from './schemas/calibration-anchor.schema';
+import { CalibrationAnchorService } from './services/calibration-anchor.service';
+import { CalibrationAnchorConsumer } from './services/calibration-anchor.consumer';
 import { AiWritingRequest, AiWritingRequestSchema } from './schemas/ai-writing-request.schema';
 // Module cấu hình các thành phần controllers, providers và consumers cho dịch vụ ai-service.
 
@@ -100,6 +104,7 @@ import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/voca
       { name: AiUserQuota.name, schema: AiUserQuotaSchema },
       { name: AiPremiumAccessLog.name, schema: AiPremiumAccessLogSchema },
       { name: AiQuotaAlert.name, schema: AiQuotaAlertSchema },
+      { name: CalibrationAnchor.name, schema: CalibrationAnchorSchema },
     ]),
     RedisModule,
     RabbitMQModule,
@@ -110,6 +115,9 @@ import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/voca
     AiPerformanceService,
     { provide: APP_INTERCEPTOR, useClass: AiPerformanceInterceptor },
     WritingImageService,
+    WritingGrammarCheckerService,
+    CalibrationAnchorService,
+    CalibrationAnchorConsumer,
     PracticeAnalysisQuotaService,
     AiProviderLimiterService,
     AzureSpeechService,

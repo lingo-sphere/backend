@@ -44,9 +44,6 @@ export class ChatMessage {
   @Prop({ required: true, enum: ChatMemberBadge, default: ChatMemberBadge.LEARNER })
   sender_badge: string;
 
-  @Prop({ required: false, default: 1 })
-  sender_level: number;
-
   @Prop({ required: false, default: '' })
   content: string;
 
