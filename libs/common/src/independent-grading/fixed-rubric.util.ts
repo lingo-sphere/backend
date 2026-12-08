@@ -24,7 +24,7 @@ export function fixedRubric(skill: string, task: any = {}) {
     : (extras.length ? extras : ['Hoàn thành yêu cầu chính của đề bài']).map((r: string, i: number) => ({ id: `R${i}`, text: r }));
   const writing = skill === 'WRITING';
   const weights: Record<string, number> = writing
-    ? ['WRITE_EMAIL', 'EMAIL'].includes(type) ? { task_achievement: 35, grammatical_accuracy: 15, lexical_resource: 10, coherence: 15, naturalness: 10, register: 15 }
+    ? ['WRITE_EMAIL', 'EMAIL'].includes(type) ? { task_achievement: 30, grammatical_accuracy: 25, lexical_resource: 15, coherence: 12, naturalness: 8, register: 10 }
       : { task_achievement: 25, grammatical_accuracy: 25, lexical_resource: 25, coherence: 25, naturalness: 0, register: 0 }
     : { pronunciation: controlled(type) ? 50 : 25, fluency: controlled(type) ? 30 : 20, task_achievement: 20,
       grammatical_accuracy: controlled(type) ? 0 : 15, lexical_resource: controlled(type) ? 0 : 15, coherence: controlled(type) ? 0 : 5 };
@@ -66,7 +66,8 @@ export function gradeFixedRubric(skill: string, task: any, input: any, fixed?: R
     return { ...definition, requirement_id: r.requirement_id, status: r.status, evidence: r.evidence.map((q: string) => q.trim()) };
   });
   const achievement = scores.task_achievement!;
-  if (a.outcome === 'ON_TASK' && (achievement < 80 || requirements.some(r => r.status !== 'MET'))) fail('Đáp ứng đầy đủ cần mọi mục MET và điểm nhiệm vụ từ 80');
+  const onTaskFloor = skill === 'WRITING' ? 70 : 80;
+  if (a.outcome === 'ON_TASK' && (achievement < onTaskFloor || requirements.some(r => r.status !== 'MET'))) fail(`Đáp ứng đầy đủ cần mọi mục MET và điểm nhiệm vụ từ ${onTaskFloor}`);
   if (a.outcome === 'PARTIAL' && (achievement <= 0 || achievement >= 80 || requirements.find(r => r.id === 'R0')?.status === 'MISSING')) fail('Đáp ứng một phần cần 0 < điểm nhiệm vụ < 80 và R0 chưa được bỏ trống');
   if (['OFF_TOPIC', 'UNGRADABLE'].includes(a.outcome) && (achievement !== 0 || requirements.some(r => r.status !== 'MISSING'))) fail('Lệch đề/không có nội dung cần điểm nhiệm vụ 0 và mọi mục MISSING');
   if (skill === 'SPEAKING' && a.outcome === 'UNGRADABLE') {

@@ -368,7 +368,7 @@ describe('Phase 3 — Structured Calibration Anchors (MongoDB + Redis) & Offline
       const res = await service.upsertAnchor(makeAnchor({ skill: 'WRITING', source_submission_id: 'sub-live-1' }));
       expect(res.upserted).toBe(true);
       expect(updateOne).toHaveBeenCalledTimes(1);
-      expect(delByPattern).toHaveBeenCalledWith('ai:calibration_anchors:v1:WRITING:*');
+      expect(delByPattern).toHaveBeenCalledWith('ai:calibration_anchors:v2:WRITING:*');
     });
 
     it('consumes TEACHER_CALIBRATION_ANCHOR_SYNC with idempotency dedup', async () => {
