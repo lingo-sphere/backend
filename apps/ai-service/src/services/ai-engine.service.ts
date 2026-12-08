@@ -536,7 +536,10 @@ export class AiEngineService implements OnModuleInit {
 
   private compactSchemaOutline(node: any, depth = 0): any {
     if (!node || typeof node !== 'object' || depth > 4) return 'any';
-    if (Array.isArray(node.enum)) return node.enum.join('|');
+    if (Array.isArray(node.enum)) {
+      if (node.enum.length <= 8) return node.enum.join('|');
+      return node.enum.includes(null) ? 'string|null' : 'string';
+    }
     const types = Array.isArray(node.type) ? node.type : [node.type];
     const primary = types.find((t: unknown) => t !== 'null') || types[0];
     if (primary === 'object' && node.properties && typeof node.properties === 'object') {
@@ -667,7 +670,7 @@ export class AiEngineService implements OnModuleInit {
             { role: 'user', content: prompt },
           ],
           temperature: options?.temperature ?? 0.7,
-          max_tokens: Math.min(options?.max_tokens ?? 4096, 8192),
+          max_tokens: Math.min(options?.max_tokens ?? 4096, 4096),
           ...(options?.response_schema ? { response_format: { type: 'json_object' } } : {}),
           ...(supportsReasoningEffort ? { reasoning_effort: options?.reasoning_effort ?? 'low' } : {}),
         }),

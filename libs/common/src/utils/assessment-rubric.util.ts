@@ -1,6 +1,11 @@
 import { BadRequestException } from '@nestjs/common';
 import { teacherFeedbackOptions } from './teacher-feedback.util';
-import { usesWritingTaskPolicy, writingRequirements } from './writing-score-policy.util';
+import {
+  usesWritingTaskPolicy,
+  WRITING_BAND_RANGES,
+  WRITING_SCORE_POLICY,
+  writingRequirements,
+} from './writing-score-policy.util';
 import { controlledSpeaking, usesSpeakingTaskPolicy, speakingRequirements } from './speaking-score-policy.util';
 
 export interface AssessmentProfile {
@@ -28,7 +33,12 @@ export function assessmentRubricSnapshot(skill: string, task: Record<string, any
   const sum = Object.values(profile.weights).reduce((a, b) => a + b, 0);
   return {
     ...(skill === 'WRITING' && usesWritingTaskPolicy(task) ? {
-      task_policy: { version: 'writing-task-gate-v1', requirements: writingRequirements(task), partial_caps_enabled: task.course_grading_policy === 'course-evidence-v1' },
+      task_policy: {
+        version: WRITING_SCORE_POLICY,
+        requirements: writingRequirements(task),
+        partial_caps_enabled: true,
+      },
+      band_scale: WRITING_BAND_RANGES,
     } : {}),
     ...(skill === 'SPEAKING' && usesSpeakingTaskPolicy(task) ? { task_policy: { version: task.task_policy_version, requirements: speakingRequirements(task), partial_caps_enabled: true,
         requires_audio_failure_reason: true,
@@ -44,7 +54,7 @@ export function assessmentRubricSnapshot(skill: string, task: Record<string, any
     max_score: profile.max_score, aggregation: standard === 'TOEIC' ? 'HOLISTIC' : 'WEIGHTED',
     description: standard === 'TOEIC'
       ? 'Chọn điểm tác vụ theo mô tả mức điểm; điểm tiêu chí 0–100 là chẩn đoán riêng, không dùng để tính điểm tác vụ hay điểm thi TOEIC chính thức.'
-      : 'Chấm từng tiêu chí 0–100 theo bài gốc. Mốc tham khảo nội bộ: 0 không đáp ứng; 1–39 hạn chế nghiêm trọng; 40–59 đáp ứng một phần; 60–79 phần lớn đạt; 80–100 đạt tốt. Hệ thống tính tổng theo trọng số đề; đây không phải thang điểm chứng chỉ.' + (skill === 'WRITING' && usesWritingTaskPolicy(task) ? ' Bài hoàn toàn lệch đề hoặc không có nội dung có thể chấm nhận điểm cuối 0; điểm ngôn ngữ vẫn giữ để hướng dẫn học.' : ''),
+      : 'Chấm từng tiêu chí 0–100 theo thang 7 dải chống lạm phát (B0: 0; B1: 1–39; B2: 40–54; B3: 55–69; B4: 70–79; B5: 80–89; B6: 90–100). Hệ thống tính tổng theo trọng số đề và áp dụng thang trần xác định writing-task-gate-v2; đây không phải điểm chứng chỉ chính thức.' + (skill === 'WRITING' && usesWritingTaskPolicy(task) ? ' Bài lệch đề/không có nội dung nhận 0; bài thiếu độ dài, chép đề, nhiều lỗi ngữ pháp, mâu thuẫn ảnh/lập trường, sai giọng văn email hoặc PARTIAL bị áp trần tương ứng (25/39/49/65/75/79) có nén mượt.' : ''),
     criteria: Object.keys(profile.weights).map(key => ({ key, label: labels[key] || key,
       applicable: profile.applicable.includes(key), weight: sum ? profile.weights[key] / sum * 100 : 0,
       guidance: skill === 'SPEAKING' && controlledSpeaking(task.exercise_type) && key === 'task_achievement'
@@ -81,16 +91,19 @@ export function restoredAssessmentRubric(skill: string, task: Record<string, any
   if (skill === 'WRITING' && saved?.weights && Array.isArray(saved.applicable) && /^writing-v[234]$/.test(saved.version)) {
     if (saved.type !== task.exercise_type || !['PRACTICAL', 'TOEIC'].includes(saved.standard))
       throw new BadRequestException('Rubric Writing lịch sử không khớp bài nộp');
-    return assessmentRubricSnapshot(skill, { ...task, grading_version: saved.version, grading_standard: saved.standard,
-      ...(typeof ai.score_policy?.partial_caps_enabled === 'boolean' ? { course_grading_policy: ai.score_policy.partial_caps_enabled ? 'course-evidence-v1' : undefined } : {}) }, saved);
+    return assessmentRubricSnapshot(skill, { ...task, grading_version: 'writing-v4', grading_standard: saved.standard,
+      partial_caps_enabled: true,
+      ...(ai.score_policy?.partial_caps_enabled ? { course_grading_policy: 'course-evidence-v1' } : {}) }, { ...saved, version: 'writing-v4' });
   }
   if (saved?.version?.startsWith('assessment-rubric-v1:')) {
     if (saved.skill !== skill || saved.exercise_type !== task.exercise_type ||
       !['PRACTICAL', 'TOEIC'].includes(saved.standard) || !saved.scoring_weights || !Array.isArray(saved.criteria))
       throw new BadRequestException('Rubric snapshot không khớp bài nộp');
     const context = saved.policy_context || {};
-    const frozenTask = { ...task, grading_standard: saved.standard, grading_version: context.grading_version,
-      task_policy_version: context.task_policy_version, course_grading_policy: context.course_grading_policy };
+    const frozenTask = { ...task, grading_standard: saved.standard,
+      grading_version: skill === 'WRITING' ? 'writing-v4' : context.grading_version,
+      task_policy_version: context.task_policy_version, course_grading_policy: context.course_grading_policy,
+      ...(skill === 'WRITING' ? { partial_caps_enabled: true } : typeof saved.task_policy?.partial_caps_enabled === 'boolean' ? { partial_caps_enabled: saved.task_policy.partial_caps_enabled } : {}) };
     const profile = { max_score: saved.max_score, version: saved.version.slice('assessment-rubric-v1:'.length),
       weights: Object.fromEntries(saved.criteria.map((c: any) => [c.key, saved.scoring_weights[c.key]])),
       applicable: saved.criteria.filter((c: any) => c.applicable).map((c: any) => c.key), bands: saved.bands || [], rubric_policy: saved.rubric_policy };

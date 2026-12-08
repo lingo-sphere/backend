@@ -125,8 +125,10 @@ export class AiEvaluationService {
   }
 
   private async evaluateSubmissionInWorkload(dto: EvaluateSubmissionDto, userId: string) {
-    if (dto.evaluation_type === 'WRITING') assertWritingInput(dto.input_data?.student_submission);
-    if (dto.evaluation_type === 'WRITING' && ['PRACTICE', 'COURSE', 'EXAM'].includes(dto.source_service)) return this.evaluateWriting(dto, userId);
+    if (dto.evaluation_type === 'WRITING') {
+      assertWritingInput(dto.input_data?.student_submission);
+      return this.evaluateWriting(dto, userId);
+    }
     if (dto.evaluation_type === 'SPEAKING' && ['PRACTICE', 'COURSE', 'EXAM'].includes(dto.source_service)) return this.evaluateSpeaking(dto, userId);
     const { source_service, source_type, source_id, evaluation_type, input_data } = dto;
     const { task_prompt, student_submission, target_band } = input_data;

@@ -14,6 +14,8 @@ export class WritingGradingRequest {
   @Prop({ type: Object }) support_review?: Record<string, any>;
   @Prop() started_at?: Date;
   @Prop() processing_token?: string;
+  @Prop({ default: 0 }) auto_retry_count?: number;
+  @Prop() next_retry_at?: Date;
   @Prop() submission_id?: string;
   @Prop() error?: string;
   @Prop() error_code?: string;

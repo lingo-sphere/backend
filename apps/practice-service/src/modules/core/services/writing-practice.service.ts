@@ -37,10 +37,14 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     while (!this.stopping && this.gradingWorkers < this.maxGradingWorkers) {
       let job: any = null;
       try {
+        const now = new Date();
         job = await this.gradingRequests.findOne({
           _id: { $nin: Array.from(this.activeJobIds) },
           'input.async_grading': true,
-          $or: [{ status: 'PENDING' }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 180000) } }],
+          $and: [
+            { $or: [{ next_retry_at: { $exists: false } }, { next_retry_at: null }, { next_retry_at: { $lte: now } }] },
+            { $or: [{ status: 'PENDING' }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 180000) } }] },
+          ],
         }).sort({ createdAt: 1 }).lean();
       } catch {
         return;
@@ -194,18 +198,38 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     heartbeat.unref();
     try {
       const result = await this.gradeWritingSubmission(userId, locked.input as SubmitWritingSubmissionDto, locked.context, assertLease);
-      await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', notification_pending: true, submission_id: String(result._id) }, $unset: { error: 1, error_code: 1 } });
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', notification_pending: true, submission_id: String(result._id) }, $unset: { error: 1, error_code: 1, next_retry_at: 1 } });
       return result;
     } catch (error) {
       const response = typeof (error as any)?.getResponse === 'function' ? ((error as any).getResponse() as Record<string, any>) : null;
       const errorCode = response?.error_code;
+      const isTransientProviderError =
+        error instanceof ServiceUnavailableException &&
+        error.message !== WRITING_TASK_REVIEW_MESSAGE;
+      const retriesSoFar = Number((locked as any).auto_retry_count || 0);
+      if (isTransientProviderError && locked.input?.async_grading && retriesSoFar < 1) {
+        const retryAt = new Date(Date.now() + 15000);
+        await this.gradingRequests.updateOne(
+          { ...filter, processing_token: token, status: 'PROCESSING' },
+          {
+            $set: {
+              status: 'PENDING',
+              auto_retry_count: retriesSoFar + 1,
+              next_retry_at: retryAt,
+            },
+            $unset: { processing_token: 1, started_at: 1 },
+          },
+        );
+        this.logger.warn(`Writing grading hit transient error for request ${requestId}; scheduled automatic retry #${retriesSoFar + 1} at ${retryAt.toISOString()}`);
+        throw error;
+      }
       const errorMessage =
         error instanceof ServiceUnavailableException || error instanceof ForbiddenException
           ? error.message
           : 'Chưa chấm được bài viết. Nội dung đã lưu để thử lại; chưa ghi nhận điểm.';
       await this.gradingRequests.updateOne(
         { ...filter, processing_token: token, status: 'PROCESSING' },
-        { $set: { status: 'FAILED', notification_pending: true, error: errorMessage, ...(errorCode ? { error_code: errorCode } : {}) } },
+        { $set: { status: 'FAILED', notification_pending: true, error: errorMessage, ...(errorCode ? { error_code: errorCode } : {}) }, $unset: { next_retry_at: 1 } },
       );
       throw error;
     } finally { clearInterval(heartbeat); }
@@ -281,6 +305,7 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
       register_score: criteriaScores.register ?? null,
       writing_time_seconds: time_spent_seconds || 0,
       word_count: user_content.trim().split(/\s+/).filter(Boolean).length,
+      estimated_cefr: (evalOutput as any).estimated_cefr || exercise.cefr_level || 'B1',
       status: 'COMPLETED',
     }); } catch (error) {
       if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000 && dto.review_session_id) { const existingReview = await this.submissionModel.findOne({ user_id: userId, review_session_id: dto.review_session_id }); if (existingReview) { if (existingReview.content !== user_content) throw new ConflictException('Lượt ôn đã nộp nội dung khác'); await this.writingSrs.recordSafely(String(existingReview._id), userId); return this.submissionModel.findById(existingReview._id); } }

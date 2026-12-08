@@ -821,7 +821,7 @@ export class PracticeSubmissionReviewService {
       .lean();
     if (!row && isStaffRole(actor?.role) && await this.independent?.canReadLegacy(`PRACTICE:${skill}:${id}`, actor.user_id))
       row = await model.findOne({ _id: this.id(id), isDeleted: { $ne: true } }).lean();
-    if (!row && isStaffRole(actor?.role)) row = await model.findOne({ _id: this.id(id), isDeleted: { $ne: true }, score_source: { $in: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] } }).lean();
+    if (!row && isStaffRole(actor?.role)) row = await model.findOne({ _id: this.id(id), isDeleted: { $ne: true }, $or: [{ score_source: { $in: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT', 'ADMIN_APPROVED_AI'] } }, { 'practice_review.status': { $in: ['RESOLVED', 'FINALIZED'] } }] }).lean();
     if (!row) return this.failedDetail(skill, id, actor);
     if (!blindSource) await this.independent?.legacyAiAccess(row.teacher_consensus_summary?.source_key || `PRACTICE:${skill}:${id}`, actor.user_id);
     const [metadata] = await this.metadata([row], skill);
