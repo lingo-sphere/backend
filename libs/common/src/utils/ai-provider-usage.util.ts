@@ -53,7 +53,7 @@ export function estimateProviderCost(
   output: number,
   cached = 0,
 ) {
-  if (model === 'gemini-3.1-flash-lite')
+  if (/^gemini-3\.\d+-flash-lite/.test(model))
     return {
       cost_usd:
         (Math.max(0, input - cached) * 0.25 +
