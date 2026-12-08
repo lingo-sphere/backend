@@ -2,7 +2,7 @@
 
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { ValidateObjectId } from '@libs/common/src';
+import { isStaffRole, ValidateObjectId } from '@libs/common/src';
 import {
   UserGamification,
   UserGamificationDocument,
@@ -138,6 +138,37 @@ export class UserGamificationService {
     return gamification;
   }
 
+  private isEligibleLeaderboardProfile(
+    profile?: Pick<UserProfileDocument, 'role' | 'status' | 'isDeleted'> | null,
+  ): boolean {
+    if (!profile || profile.isDeleted === true) return false;
+    if (isStaffRole(profile.role)) return false;
+    const normalizedStatus = String(profile.status || '').trim().toUpperCase();
+    return !normalizedStatus || normalizedStatus === 'ACTIVE';
+  }
+
+  private async getExcludedLeaderboardUserIds(): Promise<string[]> {
+    const filter = {
+      $or: [
+        { role: { $exists: true, $nin: ['STUDENT', 'student', 'Student', '', null] } },
+        { isDeleted: true },
+        { status: { $exists: true, $nin: ['ACTIVE', 'active', 'Active', '', null] } },
+      ],
+    };
+    const rows = this.userProfileModel.collection?.find
+      ? await this.userProfileModel.collection
+          .find(filter, { projection: { user_id: 1 } })
+          .toArray()
+      : await this.userProfileModel.find(filter).select('user_id').lean().exec();
+    return Array.from(
+      new Set(
+        rows
+          .map((row) => (row?.user_id ? String(row.user_id) : ''))
+          .filter(Boolean),
+      ),
+    );
+  }
+
   async getLeaderboard(
     period: 'streak' | 'study_time' = 'streak',
     limit: number = 20,
@@ -147,8 +178,13 @@ export class UserGamificationService {
       return this.getMonthlyStudyTimeLeaderboard(safeLimit);
     }
 
+    const excludedUserIds = await this.getExcludedLeaderboardUserIds();
+    const gamerFilter = excludedUserIds.length
+      ? { user_id: { $nin: excludedUserIds } }
+      : {};
+
     const topGamers = await this.userGamificationModel
-      .find()
+      .find(gamerFilter)
       .sort({ current_streak: -1, longest_streak: -1, updated_at: -1 })
       .limit(safeLimit * 3)
       .exec();
@@ -156,7 +192,7 @@ export class UserGamificationService {
     const userIds = topGamers.map((g) => g.user_id).filter(Boolean);
     const profiles: UserProfileDocument[] = await this.userProfileModel
       .find({ user_id: { $in: userIds } })
-      .select('user_id full_name avatar_url streak_count')
+      .select('user_id full_name avatar_url streak_count role status isDeleted')
       .exec();
 
     const profileMap = new Map<string, UserProfileDocument>(
@@ -166,13 +202,13 @@ export class UserGamificationService {
 
     for (const g of topGamers) {
       const profile = profileMap.get(String(g.user_id));
-      if (!profile) continue;
-      const effectiveStreak = Math.max(g.current_streak ?? 0, profile.streak_count ?? 0);
+      if (!this.isEligibleLeaderboardProfile(profile)) continue;
+      const effectiveStreak = Math.max(g.current_streak ?? 0, profile!.streak_count ?? 0);
       result.push({
         rank: result.length + 1,
         user_id: g.user_id,
-        full_name: profile.full_name,
-        avatar_url: profile.avatar_url ?? null,
+        full_name: profile!.full_name,
+        avatar_url: profile!.avatar_url ?? null,
         current_streak: effectiveStreak,
         longest_streak: Math.max(g.longest_streak ?? 0, effectiveStreak),
         streak_days: effectiveStreak,
@@ -195,6 +231,8 @@ export class UserGamificationService {
     const nextMonthStr = String(month === 12 ? 1 : month + 1).padStart(2, '0');
     const nextMonthStart = `${nextYear}-${nextMonthStr}-01`;
 
+    const excludedUserIds = await this.getExcludedLeaderboardUserIds();
+
     const aggregated = await this.dailyActivityModel
       .aggregate<{ _id: string; study_minutes: number }>([
         {
@@ -202,6 +240,7 @@ export class UserGamificationService {
             isDeleted: { $ne: true },
             activity_date: { $gte: monthStart, $lt: nextMonthStart },
             minutes_spent: { $gt: 0 },
+            ...(excludedUserIds.length ? { user_id: { $nin: excludedUserIds } } : {}),
           },
         },
         {
@@ -221,7 +260,7 @@ export class UserGamificationService {
     const [profiles, gamifications] = await Promise.all([
       this.userProfileModel
         .find({ user_id: { $in: userIds } })
-        .select('user_id full_name avatar_url streak_count')
+        .select('user_id full_name avatar_url streak_count role status isDeleted')
         .exec(),
       this.userGamificationModel
         .find({ user_id: { $in: userIds } })
@@ -240,14 +279,14 @@ export class UserGamificationService {
     for (const row of aggregated) {
       const userId = String(row._id);
       const profile = profileMap.get(userId);
-      if (!profile) continue;
+      if (!this.isEligibleLeaderboardProfile(profile)) continue;
       const g = gamificationMap.get(userId);
-      const effectiveStreak = Math.max(g?.current_streak ?? 0, profile.streak_count ?? 0);
+      const effectiveStreak = Math.max(g?.current_streak ?? 0, profile!.streak_count ?? 0);
       result.push({
         rank: result.length + 1,
         user_id: userId,
-        full_name: profile.full_name,
-        avatar_url: profile.avatar_url ?? null,
+        full_name: profile!.full_name,
+        avatar_url: profile!.avatar_url ?? null,
         study_minutes: Math.max(0, Math.round(row.study_minutes || 0)),
         month_key: monthKey,
         current_streak: effectiveStreak,

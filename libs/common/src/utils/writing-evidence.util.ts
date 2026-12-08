@@ -65,7 +65,20 @@ export function locateWritingEvidence(
     }
     return result;
   };
-  const exact = find(content, quote);
+  const isWordChar = (ch?: string) => Boolean(ch && /[\p{L}\p{N}]/u.test(ch));
+  const filterWordBoundaries = (text: string, needle: string, matches: WritingLocation[]) => {
+    if (matches.length <= 1) return matches;
+    const startsWord = isWordChar(needle[0]);
+    const endsWord = isWordChar(needle[needle.length - 1]);
+    if (!startsWord && !endsWord) return matches;
+    const bounded = matches.filter(
+      (loc) =>
+        (!startsWord || !isWordChar(text[loc.start - 1])) &&
+        (!endsWord || !isWordChar(text[loc.end])),
+    );
+    return bounded.length ? bounded : matches;
+  };
+  const exact = filterWordBoundaries(content, quote, find(content, quote));
   if (exact.length)
     return {
       status: exact.length > 1 ? 'AMBIGUOUS' : 'EXACT',

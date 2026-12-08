@@ -93,7 +93,7 @@ module.exports = {
       script: 'dist/apps/ai-service/apps/ai-service/src/main.js',
       instances: 1,
       autorestart: true,
-      max_memory_restart: '400M',
+      max_memory_restart: '512M',
       env: {
         NODE_ENV: 'production',
       },

@@ -1,3 +1,5 @@
+import type { SpeakingAudioQualityReport } from './speaking-audio-quality.util';
+
 /** Acoustic measurements remain separate from language-model judgments. */
 export const AZURE_SPEAKING_VERSION = 'azure-speaking-v1';
 export type AzureWord = { word: string; offset_seconds: number; duration_seconds: number; accuracy: number | null; error_type: string; phonemes: Array<{ phoneme: string; accuracy: number | null }> };
@@ -6,6 +8,7 @@ export interface AzureAssessment {
   transcript: string; speech_status: 'SPEECH' | 'NO_SPEECH'; duration_seconds: number;
   accuracy: number; fluency: number; prosody: number | null; completeness: number | null;
   words: AzureWord[]; omitted_words: string[]; inserted_words: string[]; confidence: number | null;
+  audio_quality?: SpeakingAudioQualityReport;
 }
 const score = (v: unknown): number | null => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
 const tokens = (v: string): string[] => v.toLowerCase().replace(/[’]/g, "'").match(/[a-z0-9]+(?:'[a-z]+)?/g) || [];

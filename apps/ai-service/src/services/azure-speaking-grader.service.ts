@@ -14,11 +14,23 @@ import { SPEAKING_CRITERIA, speakingProfile } from '@libs/common/src/utils/speak
 import { azureSpeakingResponseSchema } from './azure-speaking-response-schema';
 import { reviewCourseTask } from './course-task-review';
 import { SPEAKING_CALIBRATION, assertCurrentSpeakingTask, assertSpeakingCalibration, SPEAKING_PROMPT_VERSION } from '@libs/common/src/utils/speaking-calibration.util';
+import {
+  buildMultimodalSpeakingAudioParts,
+  shouldVerifySpeakingWithMultimodalAudio,
+} from '@libs/common/src/utils/speaking-audio-quality.util';
+import { formatCalibrationAnchorsTextBlock } from '@libs/common/src/utils/calibration-anchor.util';
+import { CalibrationAnchorService } from './calibration-anchor.service';
 
 @Injectable()
 export class AzureSpeakingGraderService {
   private readonly logger = new Logger(AzureSpeakingGraderService.name);
-  constructor(private readonly azure: AzureSpeechService, private readonly engine: AiEngineService, @Optional() private readonly cache?: AiCacheService, @Optional() private readonly config?: ConfigService) { }
+  constructor(
+    private readonly azure: AzureSpeechService,
+    private readonly engine: AiEngineService,
+    @Optional() private readonly cache?: AiCacheService,
+    @Optional() private readonly config?: ConfigService,
+    @Optional() private readonly calibrationAnchors?: CalibrationAnchorService,
+  ) { }
   enabled() { return this.azure.enabled(); }
   onModuleInit() {
     const c = speakingCapacity(this.config ? key => this.config!.get(key) : undefined);
@@ -164,13 +176,39 @@ Các uncertain_words là từ Azure đo âm thanh rất yếu: không chắc nh�
 Trả JSON theo response schema. criteria_scores và criteria_feedback chỉ có bốn khóa grammatical_accuracy,lexical_resource,task_achievement,naturalness. Mỗi feedback là {comment:nhận xét tiếng Việt,evidence:[trích lời nghe được]}. Không tạo user_transcript, audio_evaluated hoặc điểm âm thanh: server tự gắn dữ liệu cố định.
 Với hội thoại trả đúng từng turn_evaluations theo ID, goal_accomplished,missing_content[],criteria_scores,criteria_feedback,feedback và better_alternative. Với bài đơn trả criteria_scores/criteria_feedback tại root. Luôn trả detailed_feedback,strengths[],weaknesses[],actionable_tips[],grammar_errors[],vocabulary_errors[],covered_ideas[],missing_ideas[]. PARTIAL/NO bắt buộc missing_content không rỗng. Không suy mục tiêu đã đạt từ phần lời nhận dạng đáng ngờ; ví dụ nói 'Industry saved' không chứng minh yêu cầu printed receipt. Câu cảm ơn hoặc 'pay with my credit card' cũng không thay thế yêu cầu hóa đơn. Lời nhận xét phải phù hợp điểm và mức hoàn thành; không khen phát âm nếu số Azure thấp. Giữ mỗi nhận xét, giải thích và gợi ý ngắn gọn súc tích (1-2 câu tiếng Việt) để tối ưu tốc độ phản hồi.`;
     const hasTaskImage = Boolean(input.task_image?.data && /^image\/(jpeg|png|webp)$/.test(input.task_image.mime_type));
+    const activeAssessments = assessments.filter((row) =>
+      modelHeard.some((h) => h.turn_number === row.turn_number),
+    );
+    const multimodalDecision =
+      this.config?.get<string>('SPEAKING_MULTIMODAL_UNCLEAR_VERIFY_ENABLED') === 'false'
+        ? { shouldAttachAudio: false, reasons: [], unclear_ratio: 0, min_confidence: null, affected_turns: [] }
+        : shouldVerifySpeakingWithMultimodalAudio(activeAssessments, input);
+    const audioVerifyParts: GeminiPart[] = multimodalDecision.shouldAttachAudio
+      ? buildMultimodalSpeakingAudioParts(input, multimodalDecision.affected_turns)
+      : [];
+    const multimodalAudioTriggered = audioVerifyParts.length > 0;
     const parts: GeminiPart[] = [{ text: 'Đánh giá nội dung và lỗi ngôn ngữ theo transcript cố định.' }];
     if (hasTaskImage) parts.push({ inlineData: { mimeType: input.task_image.mime_type, data: input.task_image.data } });
+    if (multimodalAudioTriggered) parts.push(...audioVerifyParts);
+    const audioVerifyInstruction = multimodalAudioTriggered
+      ? '\nXÁC MINH AUDIO VÙNG [unclear]: Audio gốc của học viên được đính kèm vì Azure có vùng [unclear] hoặc độ tin cậy nhận dạng thấp. Hãy nghe trực tiếp audio để xác nhận ý định giao tiếp thực tế và tránh bắt lỗi oan ở từ bị nhận dạng yếu. TUYỆT ĐỐI giữ nguyên transcript cố định của Azure cho mọi trích dẫn evidence/original, KHÔNG tự chấm lại pronunciation/fluency (server khóa theo Azure), và giữ nguyên cấu trúc JSON.'
+      : '';
+    const speakingAnchors =
+      !controlled && modelHeard.length && this.calibrationAnchors
+        ? await this.calibrationAnchors.findAnchors({
+            skill: 'SPEAKING',
+            exercise_id: checkpoint?.context?.exercise_id,
+            exercise_type: input.exercise_type,
+            cefr_level: input.cefr_level,
+            grading_standard: input.grading_standard || 'PRACTICAL',
+          })
+        : [];
+    const anchorBlock = formatCalibrationAnchorsTextBlock(speakingAnchors, 'SPEAKING');
     const taskInstruction = ' Với bài đơn tự do, bắt buộc goal_accomplished YES/PARTIAL/NO/UNCERTAIN và missing_content; YES nội dung80–100, PARTIAL >0 và <80, NO0–29. NO là không thực hiện mục tiêu chính/lệch đề, không phải chỉ thiếu một chi tiết. UNCERTAIN nếu lời nhận dạng không đủ tin cậy để kết luận. Server áp điều kiện đáp ứng đề sau điểm ngôn ngữ/âm thanh. Tuyệt đối không bịa nội dung thiếu hoặc lỗi ngôn ngữ.';
-    const llmSystemPrompt = prompt + taskInstruction + '\n' + SPEAKING_CALIBRATION;
+    const llmSystemPrompt = prompt + taskInstruction + audioVerifyInstruction + anchorBlock + '\n' + SPEAKING_CALIBRATION;
     const llmOptions = { temperature: 0, max_tokens: Math.min(16000, 4500 + modelHeard.length * 1800), response_schema: azureSpeakingResponseSchema(dialogue, controlled, input.grading_standard === 'TOEIC') };
     let completion: AiCompletionResult = modelHeard.length
-      ? hasTaskImage
+      ? hasTaskImage || multimodalAudioTriggered
         ? await this.engine.generateMultimodalCompletion(parts, llmSystemPrompt, llmOptions)
         : await this.engine.generateCompletion('Đánh giá nội dung và lỗi ngôn ngữ theo transcript cố định.', llmSystemPrompt, undefined, llmOptions)
       : { success: true, json: { turn_evaluations: [], grammar_errors: [], vocabulary_errors: [], strengths: [], weaknesses: [], actionable_tips: [], covered_ideas: [], missing_ideas: [], detailed_feedback: 'Khôi phục các lượt đã được kiểm tra.' }, text: '', model: 'speaking-turn-checkpoints', tokens_used: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, processing_time_ms: 0 };
@@ -304,6 +342,14 @@ Với hội thoại trả đúng từng turn_evaluations theo ID, goal_accomplis
         combined.course_task_verification = { version: 'course-task-review-v1', verified: true, method: controlled ? 'REFERENCE_ALIGNMENT' : dialogue ? 'STRUCTURED_TURNS' : 'INDEPENDENT_TASK_REVIEW' };
       }
       combined.assessment_method = dialogue ? 'AZURE_AND_LANGUAGE_TURN_CHECKPOINTS' : 'AZURE_AND_LANGUAGE';
+      combined.multimodal_audio_verification = {
+        triggered: multimodalAudioTriggered,
+        reasons: multimodalDecision.reasons,
+        unclear_ratio: multimodalDecision.unclear_ratio,
+        min_confidence: multimodalDecision.min_confidence,
+        affected_turns: multimodalDecision.affected_turns,
+      };
+      combined.calibration_anchor_count = speakingAnchors.length;
       combined.language_checkpoint = dialogue ? { reused_turns: heard.filter(t => !modelHeard.some(m => m.turn_number === t.turn_number)).map(t => t.turn_number) } : undefined;
       return { ...completion, speaking_progress: progress(), json: combined, text: JSON.stringify(combined), processing_time_ms: Date.now() - started };
     } catch (error) {

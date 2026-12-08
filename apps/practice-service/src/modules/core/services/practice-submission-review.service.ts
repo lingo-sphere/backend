@@ -8,6 +8,12 @@ import { IndependentGradingService } from '@libs/common/src/independent-grading/
 
 import { availableTeacherRubric, gradeByTeacher, teacherRubric } from '@libs/common/src/utils/teacher-grading.util';
 import {
+  AI_CALIBRATION_ANCHOR_EVENT,
+  AI_CALIBRATION_ANCHOR_QUEUE,
+  buildSpeakingCalibrationAnchor,
+  buildWritingCalibrationAnchor,
+} from '@libs/common/src/utils/calibration-anchor.util';
+import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -157,7 +163,42 @@ export class PracticeSubmissionReviewService {
       await this.outbox.createEvent('notification_queue', 'PRACTICE_REVIEW_RESOLVED', { event: 'PRACTICE_REVIEW_RESOLVED',
         event_id: `teacher-review:${job.source_key}`, user_id: row.user_id, submission_id: String(row._id), skill,
         score: consensus.score, feedback: consensus.feedback, action_url: `/${skill.toLowerCase()}/result/${row._id}` }, session);
+      await this.enqueueCalibrationAnchor(
+        skill,
+        saved,
+        job.votes?.[0]?.assessment,
+        `calibration-anchor:PRACTICE:${skill}:${saved._id}:r${saved.review_revision || 1}`,
+        session,
+      );
     });
+  }
+
+  private async enqueueCalibrationAnchor(
+    skill: string,
+    doc: Record<string, any>,
+    teacherAssessment: Record<string, any> | undefined,
+    eventId: string,
+    session?: ClientSession,
+  ) {
+    if (!this.outbox) return;
+    const anchor =
+      skill === 'WRITING'
+        ? buildWritingCalibrationAnchor(doc, teacherAssessment)
+        : skill === 'SPEAKING'
+          ? buildSpeakingCalibrationAnchor(doc, teacherAssessment)
+          : null;
+    if (!anchor) return;
+    await this.outbox.createEvent(
+      AI_CALIBRATION_ANCHOR_QUEUE,
+      AI_CALIBRATION_ANCHOR_EVENT,
+      {
+        event: AI_CALIBRATION_ANCHOR_EVENT,
+        event_id: eventId,
+        source_service: 'PRACTICE',
+        anchor,
+      },
+      session,
+    );
   }
 
   async workQueue(actor: IUser) {
@@ -877,6 +918,13 @@ export class PracticeSubmissionReviewService {
         submission_id: String(created._id), skill, score: grade.overall_score, feedback: review.feedback,
         action_url: `/${skill.toLowerCase()}/result/${created._id}`,
       }, session);
+      await this.enqueueCalibrationAnchor(
+        skill,
+        result,
+        grade,
+        `calibration-anchor:PRACTICE_MANUAL:${skill}:${created._id}`,
+        session,
+      );
     });
     noteAiTeacherPair({ ai_score: result.grading_origin === 'TEACHER' ? null : result.original_ai_score ?? result.ai_evaluation?.overall_score ?? null, teacher_score: result.overall_score, independent: false }, skill, result.user_id);
     return this.summary(result, skill);
@@ -1048,6 +1096,13 @@ export class PracticeSubmissionReviewService {
               ? `/speaking/result/${id}`
               : `/writing/result/${id}`,
         },
+        session,
+      );
+      await this.enqueueCalibrationAnchor(
+        skill,
+        result,
+        review.teacher_grading,
+        `calibration-anchor:PRACTICE_REVIEW:${skill}:${id}:r${result.review_revision}`,
         session,
       );
     });
