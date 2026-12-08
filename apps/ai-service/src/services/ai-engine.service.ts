@@ -48,6 +48,8 @@ export interface AiExecutionOptions {
   use_verification_model?: boolean;
   temperature?: number;
   max_tokens?: number;
+  thinking_budget?: number;
+  reasoning_effort?: 'none' | 'low' | 'medium';
 }
 
 export interface ChatMessagePayload {
@@ -518,6 +520,51 @@ export class AiEngineService implements OnModuleInit {
     return { model, apiKey };
   }
 
+  private buildGeminiThinkingConfig(model: string, options?: AiExecutionOptions): Record<string, unknown> {
+    if (!/^gemini-(2\.5|3\.)/i.test(model)) return {};
+    const defaultBudget = options?.use_verification_model
+      ? 256
+      : options?.response_schema
+        ? 512
+        : 256;
+    const rawBudget = typeof options?.thinking_budget === 'number' ? options.thinking_budget : defaultBudget;
+    // Gemini 3.x rejects thinkingBudget=0 with HTTP 400; enforce minimum 256 on 3.x models.
+    const minBudget = /^gemini-3\./i.test(model) ? 256 : 0;
+    const thinkingBudget = Math.max(minBudget, Math.round(rawBudget));
+    return { thinkingConfig: { thinkingBudget } };
+  }
+
+  private compactSchemaOutline(node: any, depth = 0): any {
+    if (!node || typeof node !== 'object' || depth > 4) return 'any';
+    if (Array.isArray(node.enum)) return node.enum.join('|');
+    const types = Array.isArray(node.type) ? node.type : [node.type];
+    const primary = types.find((t: unknown) => t !== 'null') || types[0];
+    if (primary === 'object' && node.properties && typeof node.properties === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(node.properties)) {
+        out[key] = this.compactSchemaOutline(value, depth + 1);
+      }
+      return out;
+    }
+    if (primary === 'array' && node.items) {
+      return [this.compactSchemaOutline(node.items, depth + 1)];
+    }
+    return types.filter(Boolean).join('|') || 'any';
+  }
+
+  private buildGroqSystemPrompt(systemPrompt?: string, schema?: Record<string, unknown>): string | undefined {
+    if (!schema) return systemPrompt;
+    let outline = '';
+    try {
+      outline = JSON.stringify(this.compactSchemaOutline(schema));
+    } catch {
+      return systemPrompt;
+    }
+    const contract =
+      `STRICT JSON OUTPUT CONTRACT: Return ONLY one valid JSON object matching this exact key outline (include every listed key; do not omit required fields):\n${outline}`;
+    return systemPrompt ? `${systemPrompt}\n\n${contract}` : contract;
+  }
+
   private async executeGeminiMultimodal(
     parts: GeminiPart[],
     systemPrompt?: string,
@@ -534,6 +581,7 @@ export class AiEngineService implements OnModuleInit {
           maxOutputTokens: options?.max_tokens ?? 2500,
           responseMimeType: 'application/json',
           ...(options?.response_schema ? { responseJsonSchema: options.response_schema } : {}),
+          ...this.buildGeminiThinkingConfig(model, options),
         },
       };
 
@@ -578,6 +626,7 @@ export class AiEngineService implements OnModuleInit {
             temperature: options?.temperature ?? 0.7,
             maxOutputTokens: options?.max_tokens ?? 4096,
             ...(options?.response_schema ? { responseMimeType: 'application/json', responseJsonSchema: options.response_schema } : {}),
+            ...this.buildGeminiThinkingConfig(model, options),
           },
         }),
       });
@@ -603,6 +652,8 @@ export class AiEngineService implements OnModuleInit {
     options?: AiExecutionOptions,
   ): Promise<string | null> {
     try {
+      const effectiveSystem = this.buildGroqSystemPrompt(systemPrompt, options?.response_schema);
+      const supportsReasoningEffort = /(?:qwen3|deepseek-r1|gpt-oss)/i.test(this.groqModel);
       const groqResponse = await this.providerFetch('https://api.groq.com/openai/v1/chat/completions', {
         method: 'POST',
         headers: {
@@ -612,12 +663,13 @@ export class AiEngineService implements OnModuleInit {
         body: JSON.stringify({
           model: this.groqModel,
           messages: [
-            ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
+            ...(effectiveSystem ? [{ role: 'system', content: effectiveSystem }] : []),
             { role: 'user', content: prompt },
           ],
           temperature: options?.temperature ?? 0.7,
           max_tokens: Math.min(options?.max_tokens ?? 4096, 8192),
           ...(options?.response_schema ? { response_format: { type: 'json_object' } } : {}),
+          ...(supportsReasoningEffort ? { reasoning_effort: options?.reasoning_effort ?? 'low' } : {}),
         }),
       });
 

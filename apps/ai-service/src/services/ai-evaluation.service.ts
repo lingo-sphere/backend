@@ -878,7 +878,17 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
           ...(writingAnchors.length ? { calibration_anchors: writingAnchors } : {}),
         })
       : prompts;
-    const executionOptions = { response_schema: writingOutputSchema(task), temperature: 0.2, max_tokens: task.exercise_type === 'SENTENCE_COMPLETION' ? (task.learning_targets?.length ? 3000 : 2400) : 7000 };
+    const executionOptions = {
+      response_schema: writingOutputSchema(task),
+      temperature: 0,
+      max_tokens: task.exercise_type === 'SENTENCE_COMPLETION' ? (task.learning_targets?.length ? 3000 : 2400) : 6000,
+      thinking_budget: 512,
+      reasoning_effort: 'low' as const,
+    };
+    const hasPostCheckBudget = (minRemainingMs = 25_000) => {
+      const budget = currentRequestBudget();
+      return !budget || budget.deadlineAt - Date.now() >= minRemainingMs;
+    };
     let completion = image
       ? await this.aiEngineService.generateMultimodalCompletion([{ inlineData: { mimeType: image.mime_type, data: image.data } }, { text: llmPrompts.user }], llmPrompts.system, executionOptions)
       : await this.aiEngineService.generateCompletion(llmPrompts.user, llmPrompts.system, undefined, executionOptions);
@@ -898,28 +908,30 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
       }
     }
     let verification: AiCompletionResult | undefined;
-    if (output) {
+    if (output && hasPostCheckBudget(25_000)) {
       try {
         const feedback = await reviewWritingFeedback(this.aiEngineService, output, task);
         output = feedback.output;
         if (feedback.verification) verifications.push({ stage: 'FEEDBACK_COVERAGE_VERIFICATION', completion: feedback.verification });
       } catch (error) {
         if ((error as any).verificationCompletion) verifications.push({ stage: 'FEEDBACK_COVERAGE_VERIFICATION', completion: (error as any).verificationCompletion });
-        output = null;
-        failureCode = 'WRITING_FEEDBACK_COVERAGE_FAILED';
+        this.logger.warn(`Optional FEEDBACK_COVERAGE_VERIFICATION failed; retaining validated primary writing grade: ${(error as Error)?.message || error}`);
       }
     }
     if (output) {
+      const runLangReview = hasPostCheckBudget(25_000);
       const [langResult, courseResult] = await Promise.all([
-        reviewWritingLanguage(this.aiEngineService, output, task).catch((error) => ({ error })),
+        runLangReview
+          ? reviewWritingLanguage(this.aiEngineService, output, task).catch((error) => ({ error }))
+          : Promise.resolve({ output, verification: undefined }),
         strictCourseGrading(task)
           ? reviewCourseTask(this.aiEngineService, 'WRITING', runtimeTask, (output as any).task_assessment, output.criteria_scores.task_achievement)
           : Promise.resolve(null),
       ]);
       if ('error' in langResult) {
         verification = (langResult.error as any)?.verificationCompletion;
-        output = null;
-        failureCode = 'SELECTIVE_VERIFICATION_FAILED';
+        if (verification) verifications.push({ stage: 'VERIFICATION', completion: verification });
+        this.logger.warn(`Optional VERIFICATION (language review) failed; retaining validated writing grade: ${(langResult.error as Error)?.message || langResult.error}`);
       } else {
         output = langResult.output;
         verification = langResult.verification;
@@ -933,15 +945,14 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
         }
       }
     }
-    if (output) {
+    if (output && hasPostCheckBudget(20_000)) {
       try {
         const localized = await localizeWritingFeedback(this.aiEngineService, output, task);
         output = localized.output;
         if (localized.verification) verifications.push({ stage: 'FEEDBACK_LOCALIZATION_VERIFICATION', completion: localized.verification });
       } catch (error) {
         if ((error as any).verificationCompletion) verifications.push({ stage: 'FEEDBACK_LOCALIZATION_VERIFICATION', completion: (error as any).verificationCompletion });
-        output = null;
-        failureCode = 'WRITING_FEEDBACK_LOCALIZATION_FAILED';
+        this.logger.warn(`Optional FEEDBACK_LOCALIZATION_VERIFICATION failed; retaining validated writing grade: ${(error as Error)?.message || error}`);
       }
     }
     const providerStageTimeMs = completion.processing_time_ms + verifications.reduce((sum, v) => sum + v.completion.processing_time_ms, 0);
