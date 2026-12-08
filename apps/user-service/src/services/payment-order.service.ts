@@ -33,6 +33,16 @@ export class PaymentOrderService {
     let price = 0;
 
     if (isCourseOrder) {
+      const profile = await this.userProfileModel.findOne({ user_id: userId });
+      if (
+        profile?.is_premium &&
+        (!profile.subscription_expires_at ||
+          profile.subscription_expires_at.getTime() > Date.now())
+      ) {
+        throw new BadRequestException(
+          'Tài khoản VIP đã có quyền học các khóa học. Bạn không cần thanh toán thêm.',
+        );
+      }
       if (!Array.isArray(dto.course_ids) || dto.course_ids.length === 0) {
         throw new BadRequestException('Danh sách khóa học không hợp lệ');
       }
@@ -196,6 +206,36 @@ export class PaymentOrderService {
     };
   }
 
+  async clearCourseCheckoutForVip(
+    userId: string,
+    subscriptionId: string,
+    expiresAt: Date,
+  ) {
+    await this.paymentOrderModel.updateMany(
+      {
+        user_id: userId,
+        order_type: 'COURSE',
+        status: PaymentOrderStatus.PENDING,
+        $or: [{ received_amount: 0 }, { received_amount: { $exists: false } }],
+      },
+      { $set: { status: PaymentOrderStatus.CANCELLED } },
+    );
+    await this.outboxService.createEvent('course_queue', 'VIP_ACTIVATED', {
+      event: 'VIP_ACTIVATED',
+      user_id: userId,
+      subscription_id: subscriptionId,
+      expires_at: expiresAt.toISOString(),
+    });
+    const result = await this.discoveryClientService
+      .callService('course-service', '/courses/cart/clear', {
+        method: 'DELETE',
+        user: { user_id: userId },
+        timeout: 4000,
+      })
+      .catch(() => null);
+    if (!result) this.logger.warn(`VIP cart cleanup queued for user ${userId}`);
+  }
+
   async getPaymentOrderStatus(orderCode: string) {
     const order = await this.paymentOrderModel.findOne({ order_code: orderCode.toUpperCase() });
     if (!order) {
@@ -246,6 +286,12 @@ export class PaymentOrderService {
         order_type: order.order_type,
         course_ids: order.course_ids,
       };
+    }
+
+    if (order.status === PaymentOrderStatus.CANCELLED) {
+      throw new BadRequestException(
+        'Đơn hàng đã hủy, không thể tiếp tục thanh toán.',
+      );
     }
 
     const paymentAmount = typeof simulateAmount === 'number' && simulateAmount > 0 ? simulateAmount : order.amount;
@@ -367,6 +413,40 @@ export class PaymentOrderService {
     const currentTransfer = typeof payload.transferAmount === 'number' ? payload.transferAmount : 0;
     const previousReceived = typeof order.received_amount === 'number' ? order.received_amount : 0;
     const totalReceived = previousReceived + currentTransfer;
+
+    if (order.status === PaymentOrderStatus.CANCELLED) {
+      const transactionId = String(payload.id ?? payload.referenceCode ?? '');
+      if (!transactionId)
+        throw new BadRequestException(
+          'Giao dịch cần mã định danh để đối soát đơn đã hủy.',
+        );
+      await this.paymentOrderModel.updateOne(
+        {
+          _id: order._id,
+          status: PaymentOrderStatus.CANCELLED,
+          'reconciliation_transfers.transaction_id': { $ne: transactionId },
+        },
+        {
+          $inc: { received_amount: currentTransfer },
+          $push: {
+            reconciliation_transfers: {
+              transaction_id: transactionId,
+              amount: currentTransfer,
+              received_at: new Date(),
+              payload: { ...payload },
+            },
+          },
+        },
+      );
+      this.logger.warn(
+        `Received transfer for cancelled order ${orderCode}; manual reconciliation required`,
+      );
+      return {
+        success: true,
+        message: 'Giao dịch cho đơn đã hủy được ghi nhận để đối soát thủ công',
+        order_code: orderCode,
+      };
+    }
 
     if (totalReceived < order.amount) {
       const remaining = order.amount - totalReceived;

@@ -72,6 +72,24 @@ export class PaymentOrder {
   @Prop({ type: Object, default: {} })
   raw_payload?: Record<string, unknown>;
 
+  @Prop({
+    type: [
+      {
+        transaction_id: String,
+        amount: Number,
+        received_at: Date,
+        payload: Object,
+      },
+    ],
+    default: [],
+  })
+  reconciliation_transfers?: Array<{
+    transaction_id: string;
+    amount: number;
+    received_at: Date;
+    payload: Record<string, unknown>;
+  }>;
+
   @Prop({ default: false })
   isDeleted?: boolean;
 

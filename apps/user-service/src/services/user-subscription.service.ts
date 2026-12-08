@@ -227,6 +227,12 @@ export class UserSubscriptionService {
       timestamp: new Date().toISOString(),
     });
 
+    await this.paymentOrderService.clearCourseCheckoutForVip(
+      userId,
+      subscription._id.toString(),
+      expiresAt,
+    );
+
     const userProfile = await this.userProfileModel.findOne({ user_id: userId });
 
     await this.outboxService.createEvent('notification_queue', 'PAYMENT_SUCCESS', {

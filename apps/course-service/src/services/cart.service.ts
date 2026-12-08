@@ -1,12 +1,14 @@
 // Service quản lý giỏ hàng của học viên bằng các thao tác MongoDB nguyên tử tránh xung đột phiên bản.
 import {
   ConflictException,
+  BadRequestException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
+import { EnrollmentService } from '@apps/course-service/src/services/enrollment.service';
 import {
   Course,
   CourseDocument,
@@ -24,6 +26,7 @@ export class CartService {
   constructor(
     @InjectModel(Cart.name) private readonly cartModel: CartModel,
     @InjectModel(Course.name) private readonly courseModel: CourseModel,
+    private readonly enrollmentService: EnrollmentService,
   ) {}
 
   private async findCourseByIdOrSlug(
@@ -97,6 +100,10 @@ export class CartService {
         total_amount: 0,
         total_items: 0,
       };
+    }
+
+    if (await this.enrollmentService.checkVipStatus(userId)) {
+      return this.clearCart(userId);
     }
 
     const cart = await this.ensureCartDocument(userId);
@@ -197,6 +204,12 @@ export class CartService {
     if (!userId) {
       throw new UnauthorizedException(
         'Vui lòng đăng nhập để thêm khóa học vào giỏ hàng',
+      );
+    }
+    if (await this.enrollmentService.checkVipStatus(userId)) {
+      await this.clearCart(userId);
+      throw new BadRequestException(
+        'Tài khoản VIP đã có quyền học các khóa học, không cần thêm vào giỏ hàng.',
       );
     }
     const course = await this.findCourseByIdOrSlug(courseId);
