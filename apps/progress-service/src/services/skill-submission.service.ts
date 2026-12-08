@@ -10,6 +10,11 @@ import { COURSE_GRADING_POLICY } from '@libs/common/src/utils/course-grading-evi
 import { courseGradingRetry } from '@libs/common/src/utils/course-grading-retry.util';
 import { speakingAudio } from '@libs/common/src/utils/speaking-audio.util';
 import {
+  AI_CALIBRATION_ANCHOR_EVENT,
+  AI_CALIBRATION_ANCHOR_QUEUE,
+  buildCourseSkillCalibrationAnchor,
+} from '@libs/common/src/utils/calibration-anchor.util';
+import {
   availableTeacherRubric,
   gradeByTeacher,
   teacherRubric,
@@ -705,6 +710,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
         score_source: scoreSource, grading_status: 'FINALIZED',
         teacher_consensus_summary: { ...c, source_key: job.source_key, case_id: String(job._id), score_scale: 'INTERNAL_100' },
         ...(c.method === 'SINGLE_TEACHER' ? { teacher_id: c.selected_reviewers[0] } : {}),
+        ...(c.method === 'SINGLE_TEACHER' && job.votes?.[0]?.assessment ? { teacher_grading: job.votes[0].assessment } : {}),
         teacher_feedback: c.feedback, is_teacher_reviewed: true, grading_owner: 'TEACHER', status: SubmissionStatus.TEACHER_REVIEWED,
         teacher_claimed_by: null, teacher_claimed_name: null,
       }, $inc: { review_revision: 1 }, $push: { review_history: { grading_method: scoreSource, previous_score: row.final_score,
@@ -715,6 +721,37 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     }
     if (row.session_id) await this.assessmentProgress?.finalizeReadySession(String(row.session_id));
     await this.assessmentService.refreshReviewedResult(row);
+    await this.enqueueCalibrationAnchor(
+      row,
+      job.votes?.[0]?.assessment,
+      `calibration-anchor:COURSE:${row.skill}:${row._id}:r${row.review_revision || 1}`,
+    );
+  }
+
+  private async enqueueCalibrationAnchor(
+    doc: Record<string, any>,
+    teacherAssessment: Record<string, any> | undefined,
+    eventId: string,
+  ) {
+    if (!this.outboxService) return;
+    try {
+      const plain = typeof doc?.toObject === 'function' ? doc.toObject() : doc;
+      const anchor = buildCourseSkillCalibrationAnchor(plain, teacherAssessment);
+      if (!anchor) return;
+      await this.outboxService.createEvent(
+        AI_CALIBRATION_ANCHOR_QUEUE,
+        AI_CALIBRATION_ANCHOR_EVENT,
+        {
+          event: AI_CALIBRATION_ANCHOR_EVENT,
+          event_id: eventId,
+          source_service: 'COURSE',
+          anchor,
+        },
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Calibration anchor outbox enqueue skipped for submission ${doc?._id}: ${msg}`);
+    }
   }
 
   async gradingQueue(courseId: string, actor: { user_id: string; role: string }) {
@@ -1037,6 +1074,11 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     noteAiTeacherPair({ ai_score: submission.ai_score ?? null, teacher_score: effectiveScore, independent: false }, submission.skill, submission.user_id);
     await this.assessmentService.refreshReviewedResult(submission);
     await this.finishSession(String(submission.session_id));
+    await this.enqueueCalibrationAnchor(
+      submission,
+      teacherGrade || undefined,
+      `calibration-anchor:COURSE_REVIEW:${submission.skill}:${submission._id}:r${submission.review_revision || 1}`,
+    );
 
     await this.outboxService.createEvent(
       'user_queue',

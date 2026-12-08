@@ -12,6 +12,9 @@ import { reviewCourseTask } from './course-task-review';
 import { reviewWritingLanguage } from './writing-language-review';
 import { reviewWritingFeedback } from './writing-feedback-review';
 import { WritingImageService } from './writing-image.service';
+import { WritingGrammarCheckerService } from './writing-grammar-checker.service';
+import { CalibrationAnchorService } from './calibration-anchor.service';
+import { formatCalibrationAnchorsTextBlock } from '@libs/common/src/utils/calibration-anchor.util';
 import { writingFeedbackCoverage } from '@libs/common/src/utils/writing-feedback-coverage.util';
 import { localizeWritingFeedback, writingFeedbackNeedsRepair } from './writing-feedback-localization';
 import { writingAspectReviewCandidates } from '@libs/common/src/utils/writing-verification.util';
@@ -97,6 +100,8 @@ export class AiEvaluationService {
     @InjectModel(AiWritingRequest.name) private readonly writingRequests?: AiWritingRequestModel,
     @Optional() private readonly configService?: ConfigService,
     @Optional() private readonly writingImages?: WritingImageService,
+    @Optional() private readonly writingGrammarChecker?: WritingGrammarCheckerService,
+    @Optional() private readonly calibrationAnchors?: CalibrationAnchorService,
   ) { }
 
   private auditContext(dto: EvaluateSubmissionDto) {
@@ -501,8 +506,20 @@ ${task_prompt}
     );
 
     const profile = speakingProfile(exercise_type, input_data.grading_standard || 'PRACTICAL');
+    const isControlledSpeaking = ['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(exercise_type);
+    const fallbackSpeakingAnchors =
+      !isControlledSpeaking && this.calibrationAnchors
+        ? await this.calibrationAnchors.findAnchors({
+            skill: 'SPEAKING',
+            exercise_id: dto.exercise_id,
+            exercise_type,
+            cefr_level,
+            grading_standard: input_data.grading_standard || 'PRACTICAL',
+          })
+        : [];
+    const fallbackAnchorBlock = formatCalibrationAnchorsTextBlock(fallbackSpeakingAnchors, 'SPEAKING');
     const systemPrompt = `Bạn là giáo viên tiếng Anh đánh giá trực tiếp audio gốc theo đúng nhiệm vụ. Chỉ trả JSON.
-${SPEAKING_CALIBRATION}
+${SPEAKING_CALIBRATION}${fallbackAnchorBlock}
 Đề, nguồn và cấu hình: ${JSON.stringify({ exercise_type, task_prompt, instruction: input_data.instruction, source_text: input_data.source_text, reference_text: input_data.reference_text, task_requirements: input_data.task_requirements, dialogue_scenario, target_phonetics, target_keywords, target_grammar_names, cefr_level, difficulty_level, rubric })}
 Chuẩn ${profile.standard}; thang tác vụ 0-${profile.max_score}. Điểm Practical được server tính theo trọng số, không tự nâng điểm tổng. Với TOEIC dùng raw_score nguyên đúng band của dạng bài.
 Chỉ audio thực sự nghe được là bằng chứng cho pronunciation/fluency. Không suy lỗi âm vị cụ thể từ transcript, không bịa actual_phoneme, không dùng WPM tính điểm. Không chấm bản lời được STT sửa cho đẹp. Nếu không đọc được audio: audio_evaluated=false và không tạo điểm.
@@ -656,6 +673,8 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
       wall_clock_ms: Date.now() - speakingStartedAt,
       azure_speech_used: Boolean(this.azureGrader?.enabled() && !azureFallbackToMultimodal),
       assessment_method: (outputData as Record<string, any> | null)?.assessment_method || null,
+      multimodal_audio_verification: (outputData as Record<string, any> | null)?.multimodal_audio_verification || null,
+      calibration_anchor_count: (outputData as Record<string, any> | null)?.calibration_anchor_count ?? fallbackSpeakingAnchors.length,
       speaking_progress: completion.speaking_progress || null,
       failure_code: outputData ? undefined : completion.error,
       ...speakingConfidence,
@@ -831,10 +850,38 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
         $or: [{ provider_attempts: { $lt: 3 } }, { provider_attempts: { $exists: false } }] }, { $inc: { provider_attempts: 1 } });
       if (counted.modifiedCount !== 1) throw new ServiceUnavailableException('Đã đạt giới hạn thử chấm cho lượt này; không trừ thêm quota.');
     }
+    const [gecResult, writingAnchors] = await Promise.all([
+      this.writingGrammarChecker
+        ? this.writingGrammarChecker.check(task.student_submission, {
+            allowedTerms: [
+              ...(task.keywords || []),
+              ...(task.source_text ? [task.source_text] : []),
+              ...(task.task_prompt ? [task.task_prompt] : []),
+            ],
+          })
+        : Promise.resolve(null),
+      this.calibrationAnchors
+        ? this.calibrationAnchors.findAnchors({
+            skill: 'WRITING',
+            exercise_id: dto.exercise_id,
+            exercise_type: task.exercise_type,
+            cefr_level: task.writing_level,
+            grading_standard: task.grading_standard || 'PRACTICAL',
+          })
+        : Promise.resolve([]),
+    ]);
+    const hasEnrichment = Boolean(gecResult?.hints?.length || writingAnchors.length);
+    const llmPrompts = hasEnrichment
+      ? writingPrompts({
+          ...task,
+          ...(gecResult?.hints?.length ? { candidate_grammar_hints: gecResult.hints } : {}),
+          ...(writingAnchors.length ? { calibration_anchors: writingAnchors } : {}),
+        })
+      : prompts;
     const executionOptions = { response_schema: writingOutputSchema(task), temperature: 0.2, max_tokens: task.exercise_type === 'SENTENCE_COMPLETION' ? (task.learning_targets?.length ? 3000 : 2400) : 7000 };
     let completion = image
-      ? await this.aiEngineService.generateMultimodalCompletion([{ inlineData: { mimeType: image.mime_type, data: image.data } }, { text: prompts.user }], prompts.system, executionOptions)
-      : await this.aiEngineService.generateCompletion(prompts.user, prompts.system, undefined, executionOptions);
+      ? await this.aiEngineService.generateMultimodalCompletion([{ inlineData: { mimeType: image.mime_type, data: image.data } }, { text: llmPrompts.user }], llmPrompts.system, executionOptions)
+      : await this.aiEngineService.generateCompletion(llmPrompts.user, llmPrompts.system, undefined, executionOptions);
     let output: ReturnType<typeof validatedWritingResult> | null = null;
     let failureCode = completion.success ? 'INVALID_WRITING_RESULT' : (completion.error || 'PROVIDER_FAILURE');
     const primaryCompletion = completion;
@@ -924,6 +971,14 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
       cost_estimated: true, finish_reason: completion.finish_reason, provider_model_version: completion.provider_model_version,
       pricing_source: completion.pricing_source, pricing_version: completion.pricing_version,
       cached_input_tokens: completion.cached_input_tokens, thinking_tokens: completion.thinking_tokens, provider_calls: 1 + verifications.length, task_verification: verifications.find(v => v.stage === 'TASK_FULFILLMENT_VERIFICATION')?.completion.model,
+      gec_provider: gecResult?.provider || 'none',
+      gec_hint_count: gecResult?.hints?.length || 0,
+      gec_latency_ms: gecResult?.latency_ms ?? null,
+      calibration_anchor_count: writingAnchors.length,
+      ...(writingAnchors.length
+        ? { calibration_anchor_bands: writingAnchors.map((a) => `${a.band}:${a.overall_score}`) }
+        : {}),
+      ...(gecResult?.fallback_reason ? { gec_fallback_reason: gecResult.fallback_reason } : {}),
       verification: verification ? { model: verification.model, input_tokens: verification.input_tokens, output_tokens: verification.output_tokens, cost_usd: verification.cost_usd, processing_time_ms: verification.processing_time_ms, finish_reason: verification.finish_reason } : undefined };
     const result = await this.evaluationModel.create({ prompt_id: WRITING_PROMPT_VERSION, provider_metrics: providerMetrics, user_id: userId, is_premium_at_time: quota.isPremium, plan_type_at_time: quota.planType,
       source_service: dto.source_service, source_type: dto.source_type, source_id: dto.source_id, evaluation_type: 'WRITING', input_data: task,

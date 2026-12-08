@@ -233,6 +233,11 @@ export const AI_SERVICE_ENV: ServiceEnvConfig = {
     { name: 'AZURE_SPEECH_MAX_CONCURRENT', required: false, description: 'Maximum concurrent Azure Speech leases' },
     { name: 'AZURE_SPEECH_ESTIMATED_USD_PER_HOUR', required: false, description: 'Estimated Azure Speech USD cost per audio hour' },
     { name: 'FFMPEG_PATH', required: false, description: 'Optional custom ffmpeg binary path for audio decoding' },
+    { name: 'WRITING_GEC_ENABLED', required: false, description: 'Enable in-process Harper WASM Writing GEC pre-check (default true)', validate: v => ['true', 'false'].includes(v.trim()) },
+    { name: 'SPEAKING_AUDIO_QUALITY_GATE_ENABLED', required: false, description: 'Enable PCM VAD/SNR/clipping audio quality gate before Azure Speech (default true)', validate: v => ['true', 'false'].includes(v.trim()) },
+    { name: 'SPEAKING_MULTIMODAL_UNCLEAR_VERIFY_ENABLED', required: false, description: 'Enable multimodal audio verification for low-confidence/unclear UNSCRIPTED speaking (default true)', validate: v => ['true', 'false'].includes(v.trim()) },
+    { name: 'CALIBRATION_ANCHORS_ENABLED', required: false, description: 'Enable MongoDB+Redis structured calibration anchors in Writing/Speaking prompts (default true)', validate: v => ['true', 'false'].includes(v.trim()) },
+    { name: 'CALIBRATION_ANCHORS_CACHE_TTL_SEC', required: false, description: 'Redis cache TTL in seconds for calibration anchors (default 21600)', validate: v => Number.isFinite(Number(v)) && Number(v) >= 60 },
     { name: 'INTERNAL_GATEWAY_SECRET', required: true, description: 'Internal secret for microservices communication' },
   ],
 };

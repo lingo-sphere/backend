@@ -59,6 +59,8 @@ scripts/*
 !scripts/patch-soft-delete.js
 !scripts/build-all.js
 !scripts/migrate-vocabulary-meaning-index.cjs
+!scripts/sync-calibration-anchors.ts
+!scripts/eval-grading-quality.cjs
 
 # Runtime data
 pids
