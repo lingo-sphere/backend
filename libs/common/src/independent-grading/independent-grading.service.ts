@@ -105,11 +105,18 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
     } catch (e) { if (e?.code !== 11000) throw e; return this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean(); }
   }
 
+  private findFinalizedRecord(key: string) {
+    return this.records.findOne({ source_key: key, submitted_at: { $type: 'date' } }, null, { sort: { submitted_at: -1 } }).lean();
+  }
+
   async open(key: string, reviewer: string, evidence: any, context: any = {}, reviewerName?: string, viewOnly = false) {
     const finalized: any = await this.cases.findOne({ source_key: key, grading_status: 'FINALIZED' }).lean();
     if (finalized) {
-      const record: any = await this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean();
-      return this.view(finalized, reviewer, evidence, record);
+      const [record, finalizedRecord]: any[] = await Promise.all([
+        this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean(),
+        finalized.votes?.length ? Promise.resolve(null) : this.findFinalizedRecord(key),
+      ]);
+      return this.view(finalized, reviewer, evidence, record, '', finalizedRecord);
     }
     if (evidence.skill === 'OBJECTIVE' && evidence.submissions?.length) {
       const related: any[] = await this.cases.find({ source_key: { $in: [key, ...evidence.submissions.map(s => `COURSE_SKILL:${s.id}`)] } }).lean();
@@ -163,18 +170,44 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
     if (!record && job.grading_status !== 'FINALIZED') record = await this.recordOpen(key, reviewer, job.source_hash);
     return this.view(job, reviewer, evidence, record);
   }
-  private view(job: any, reviewer: string, evidence: any, record: any, blocked = '') {
+  private view(job: any, reviewer: string, evidence: any, record: any, blocked = '', finalizedRecord: any = null) {
     const own = this.own(job, reviewer), lease = this.active(job).find((l: any) => l.reviewer_id === reviewer);
     const old = record?.submitted_at && !own && !this.historicalSubmission(job, reviewer);
-    const storedRubric = own?.assessment?.rubric_snapshot || (old ? record?.assessment?.rubric_snapshot : null) || job.rubric || evidence.fixed_rubric || evidence.rubric;
+    const storedRubric = own?.assessment?.rubric_snapshot || finalizedRecord?.assessment?.rubric_snapshot || (old ? record?.assessment?.rubric_snapshot : null) || job.rubric || evidence.fixed_rubric || evidence.rubric;
+    const isFinalized = job.grading_status === 'FINALIZED';
+    const finalizedSource = isFinalized ? (own || job.votes?.[0] || finalizedRecord) : null;
+    const finalizedReview = evidence?.practice_review || evidence?.review || null;
+    const finalizedConsensus = isFinalized ? job.consensus : null;
+    const rawFinalized = finalizedSource?.assessment || (isFinalized && (finalizedConsensus || finalizedReview?.teacher_grading) ? {
+      ...(finalizedReview?.teacher_grading || {}),
+      overall_score: finalizedConsensus?.final_score ?? finalizedConsensus?.overall_score ?? finalizedReview?.score ?? null,
+      raw_score: finalizedConsensus?.raw_score ?? finalizedConsensus?.final_score ?? finalizedReview?.raw_score ?? finalizedReview?.score ?? null,
+      max_score: finalizedConsensus?.max_score ?? finalizedReview?.max_score ?? storedRubric?.max_score ?? 100,
+      outcome: finalizedConsensus?.outcome ?? finalizedReview?.teacher_grading?.outcome ?? null,
+      feedback: finalizedConsensus?.feedback ?? finalizedReview?.feedback ?? '',
+      criteria_scores: finalizedConsensus?.criteria_scores ?? finalizedReview?.teacher_grading?.criteria_scores ?? null,
+      criteria_bands: finalizedConsensus?.criteria_bands ?? finalizedReview?.teacher_grading?.criteria_bands ?? null,
+      task_assessment: finalizedConsensus?.task_assessment ?? finalizedReview?.teacher_grading?.task_assessment ?? null,
+      rubric_snapshot: finalizedReview?.teacher_grading?.rubric_snapshot ?? storedRubric ?? null,
+    } : null);
+    const finalizedAssessment = isFinalized && rawFinalized ? {
+      ...rawFinalized,
+      reviewer_id: finalizedSource?.reviewer_id || finalizedConsensus?.reviewer_id || finalizedReview?.reviewer_id || null,
+      reviewer_name: finalizedSource?.reviewer_name || finalizedConsensus?.reviewer_name || finalizedReview?.reviewer_name || null,
+      submitted_at: finalizedSource?.submitted_at || finalizedConsensus?.decided_at || finalizedReview?.reviewed_at || job.updatedAt || null,
+    } : null;
+    const isObserver = this.observer(job, reviewer, record);
     return { ...evidence, rubric: storedRubric, fixed_rubric: storedRubric, source_hash: job.source_hash,
-      own_assessment: own?.assessment || (old ? record?.assessment : null) || null, submitted_at: own?.submitted_at || (old ? record?.submitted_at : null) || null,
-      ai_viewed: Boolean(record?.ai_viewed || job.excluded_reviewers?.includes(reviewer)), grading_status: job.grading_status === 'FINALIZED' ? 'FINALIZED' : this.active(job).length ? 'IN_PROGRESS' : 'OPEN', review_count: job.votes.length,
-      target_review_count: 1, read_only: this.observer(job, reviewer, record), grading_claims: this.claimInfo(job, reviewer),
-      can_submit: !own && !old && !this.observer(job, reviewer, record) && !record?.ai_viewed && !job.excluded_reviewers?.includes(reviewer) && job.grading_status !== 'FINALIZED' && Boolean(lease) && evidence.task_available !== false,
+      own_assessment: own?.assessment || (old ? record?.assessment : null) || null,
+      finalized_assessment: finalizedAssessment,
+      submitted_at: own?.submitted_at || (old ? record?.submitted_at : null) || finalizedAssessment?.submitted_at || null,
+      ai_viewed: Boolean(record?.ai_viewed || job.excluded_reviewers?.includes(reviewer)), grading_status: isFinalized ? 'FINALIZED' : this.active(job).length ? 'IN_PROGRESS' : 'OPEN',
+      review_count: job.votes.length || (finalizedAssessment ? 1 : 0),
+      target_review_count: 1, read_only: isFinalized || isObserver, grading_claims: this.claimInfo(job, reviewer),
+      can_submit: !own && !old && !isObserver && !record?.ai_viewed && !job.excluded_reviewers?.includes(reviewer) && !isFinalized && Boolean(lease) && evidence.task_available !== false,
       lease_token: lease?.token, lease_until: lease?.until,
-      can_view_comparison: Boolean(this.observer(job, reviewer, record) || own || old || record?.ai_viewed || job.excluded_reviewers?.includes(reviewer) || job.grading_status === 'FINALIZED'),
-      blocked_reason: blocked || (this.observer(job, reviewer, record) ? 'Chế độ chỉ xem: bạn không giữ suất chấm. Bạn được xem bài làm và đánh giá AI.' : '') || (evidence.task_available === false ? 'Form đã có sẵn nhưng thiếu đề gốc. Cần khôi phục đề để chấm có căn cứ.' : old ? 'Phiếu cũ được giữ trong lịch sử; cần kiểm tra lại bài gốc trước khi chốt điểm.' : record?.ai_viewed && !own ? 'Bạn đã tiếp xúc kết quả AI nên không thể tham gia chấm mù bài này.' : ''),
+      can_view_comparison: Boolean(isObserver || own || old || record?.ai_viewed || job.excluded_reviewers?.includes(reviewer) || isFinalized),
+      blocked_reason: blocked || (!isFinalized && isObserver ? 'Chế độ chỉ xem: bạn không giữ suất chấm. Bạn được xem bài làm và đánh giá AI.' : '') || (evidence.task_available === false ? 'Form đã có sẵn nhưng thiếu đề gốc. Cần khôi phục đề để chấm có căn cứ.' : old ? 'Phiếu cũ được giữ trong lịch sử; cần kiểm tra lại bài gốc trước khi chốt điểm.' : !isFinalized && record?.ai_viewed && !own ? 'Bạn đã tiếp xúc kết quả AI nên không thể tham gia chấm mù bài này.' : ''),
       delivery_status: job.delivery_status,
     };
   }
@@ -270,9 +303,42 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
     const record: any = await this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean();
     if (!this.observer(job, reviewer, record) && !this.own(job, reviewer) && !job.excluded_reviewers?.includes(reviewer) && !record?.ai_viewed && (!record?.submitted_at || this.historicalSubmission(job, reviewer)) && job.grading_status !== 'FINALIZED') throw new ConflictException('Chưa nộp phiếu, không được xem điểm đối chiếu.');
     if (this.observer(job, reviewer, record) && !record?.ai_viewed) await this.noteExposure(key, reviewer);
-    return { grading_status: job.grading_status, read_only: this.observer(job, reviewer, record), grading_claims: this.claimInfo(job, reviewer), ai_score: job.ai_baseline?.score ?? null, ai_outcome: job.ai_baseline?.outcome ?? null,
-      ratings: (job.votes || []).filter((v: any) => job.grading_status === 'FINALIZED' || v.reviewer_id === reviewer)
-        .map((v: any) => ({ label: 'Giáo viên', reviewer_id: v.reviewer_id, score: v.score, outcome: v.outcome, feedback: v.assessment?.feedback ?? '' })),
+    const finalizedRecord: any = job.grading_status === 'FINALIZED' && !(job.votes || []).length
+      ? await this.findFinalizedRecord(key)
+      : null;
+    const rawVotes = (job.votes || []).length
+      ? job.votes
+      : finalizedRecord
+        ? [{
+            reviewer_id: finalizedRecord.reviewer_id,
+            reviewer_name: finalizedRecord.reviewer_name,
+            score: finalizedRecord.score ?? finalizedRecord.assessment?.overall_score ?? job.consensus?.final_score ?? null,
+            outcome: finalizedRecord.outcome ?? finalizedRecord.assessment?.outcome ?? job.consensus?.outcome ?? null,
+            submitted_at: finalizedRecord.submitted_at,
+            assessment: finalizedRecord.assessment,
+          }]
+        : job.grading_status === 'FINALIZED' && job.consensus
+          ? [{
+              reviewer_id: job.consensus.reviewer_id || 'TEACHER',
+              reviewer_name: job.consensus.reviewer_name || 'Giáo viên',
+              score: job.consensus.final_score ?? null,
+              outcome: job.consensus.outcome ?? null,
+              submitted_at: job.consensus.decided_at ?? job.updatedAt ?? null,
+              assessment: { feedback: job.consensus.feedback ?? '', criteria_scores: job.consensus.criteria_scores ?? null },
+            }]
+          : [];
+    return { grading_status: job.grading_status, read_only: job.grading_status === 'FINALIZED' || this.observer(job, reviewer, record), grading_claims: this.claimInfo(job, reviewer), ai_score: job.ai_baseline?.score ?? null, ai_outcome: job.ai_baseline?.outcome ?? null,
+      ratings: rawVotes.filter((v: any) => job.grading_status === 'FINALIZED' || v.reviewer_id === reviewer)
+        .map((v: any) => ({
+          label: 'Giáo viên',
+          reviewer_id: v.reviewer_id,
+          reviewer_name: v.reviewer_name || v.assessment?.reviewer_name || null,
+          score: v.score,
+          outcome: v.outcome,
+          feedback: v.assessment?.feedback ?? '',
+          criteria_scores: v.assessment?.criteria_scores ?? null,
+          submitted_at: v.submitted_at ?? null,
+        })),
       consensus: job.grading_status === 'FINALIZED' ? job.consensus : null, delivery_status: job.delivery_status };
   }
   async assertNotFinalized(key: string) {

@@ -440,7 +440,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
         let input: any = {
           ...frozenTask,
           ...(skill === 'WRITING'
-            ? { grading_version: frozenTask.grading_version || 'writing-v2' }
+            ? { grading_version: frozenTask.grading_version || 'writing-v4' }
             : {}),
           student_submission: locked.essay_text,
         };

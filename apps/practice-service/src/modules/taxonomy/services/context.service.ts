@@ -19,11 +19,31 @@ const CONTEXT_RESOURCES = [
 ] as const;
 
 const POPULAR_7D_TTL_SECONDS = 7 * 24 * 60 * 60;
+const CONTEXT_LIST_CACHE_TTL_SECONDS = 60;
+const CONTEXT_CACHE_VER_KEY = 'practice:contexts:list_ver';
 
 @Injectable()
 export class ContextService {
   private readonly logger = new Logger(ContextService.name);
   private readonly popular7dInFlight = new Map<string, Promise<Record<string, number>>>();
+  private readonly contextsInFlight = new Map<string, Promise<any[]>>();
+
+  private async getContextCacheVersion(): Promise<string> {
+    try {
+      const ver = await this.redisService.get<string | number>(CONTEXT_CACHE_VER_KEY);
+      return ver !== null && ver !== undefined ? String(ver) : '1';
+    } catch {
+      return '1';
+    }
+  }
+
+  private async invalidateContextsCache(): Promise<void> {
+    try {
+      await this.redisService.set(CONTEXT_CACHE_VER_KEY, String(Date.now()), 7 * 24 * 60 * 60);
+    } catch {
+      // Fail-open if Redis is temporarily unavailable
+    }
+  }
 
   constructor(
     @InjectModel(PracticeContext.name) private readonly contextModel: PracticeContextModel,
@@ -108,7 +128,7 @@ export class ContextService {
       path_string = parent.path_string ? `${parent.path_string} > ${name_en.trim()}` : path.join(' > ');
     }
 
-    return this.contextModel.create({
+    const created = await this.contextModel.create({
       code,
       name_en: name_en.trim(),
       name_vi: name_vi?.trim(),
@@ -127,6 +147,8 @@ export class ContextService {
       sort_order,
       status: status || 'ACTIVE',
     });
+    await this.invalidateContextsCache();
+    return created;
   }
 
   /**
@@ -247,6 +269,7 @@ export class ContextService {
       await this.cascadeUpdateChildren(id, context.level, context.path, context.path_string);
     }
 
+    await this.invalidateContextsCache();
     return context;
   }
 
@@ -322,6 +345,7 @@ export class ContextService {
     context.isDeleted = true;
     context.deletedAt = new Date();
     await context.save();
+    await this.invalidateContextsCache();
 
     return { message: 'Đã xóa ngữ cảnh thành công', id };
   }
@@ -338,6 +362,7 @@ export class ContextService {
       },
     }));
     await this.contextModel.bulkWrite(bulkOps as any);
+    await this.invalidateContextsCache();
     return { success: true, count: items.length };
   }
 
@@ -458,6 +483,27 @@ export class ContextService {
 
   async getAllContexts(options?: { parent_id?: string; level?: number; is_selectable?: boolean; include_disabled?: boolean; status?: string; sort?: string; domain?: string; reading_type?: string }) {
     const { parent_id, level, is_selectable, include_disabled = false, status, sort, domain, reading_type } = options || {};
+    const cacheVer = await this.getContextCacheVersion();
+    const cacheKey = `practice:contexts:list:v${cacheVer}:${JSON.stringify({
+      parent_id: parent_id || '',
+      level: level ?? '',
+      is_selectable: is_selectable ?? '',
+      include_disabled,
+      status: status || '',
+      sort: sort || '',
+      domain: domain?.toUpperCase() || '',
+      reading_type: reading_type || '',
+    })}`;
+    try {
+      const cached = await this.redisService.get<any[]>(cacheKey);
+      if (Array.isArray(cached)) return cached;
+    } catch {
+      // Fail-open to DB query if Redis read fails
+    }
+    const existing = this.contextsInFlight.get(cacheKey);
+    if (existing) return existing;
+
+    const job = (async () => {
     const filter: Record<string, unknown> = { isDeleted: { $ne: true } };
     if (status) {
       filter.status = status;
@@ -582,10 +628,23 @@ export class ContextService {
         });
       }
 
+      try {
+        await this.redisService.set(cacheKey, enriched, CONTEXT_LIST_CACHE_TTL_SECONDS);
+      } catch {
+        // Fail-open on cache write error
+      }
       return enriched;
     } catch (e: unknown) {
       this.logger.warn(`[ContextService] Failed to aggregate item counts: ${(e as Error).message}`);
       return contexts;
+    }
+    })();
+
+    this.contextsInFlight.set(cacheKey, job);
+    try {
+      return await job;
+    } finally {
+      this.contextsInFlight.delete(cacheKey);
     }
   }
 

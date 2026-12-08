@@ -1,12 +1,13 @@
 import { BadRequestException } from '@nestjs/common';
 
+export const MAX_WRITING_WORDS = 1000;
 export type WritingInputIssue = 'EMPTY' | 'TOO_LONG' | 'NO_TEXT' | 'REPETITION' | 'NON_ENGLISH';
 const vietnameseMarkers = new Set('tôi chúng mình đang không được những của với cho này việc làm người các một rất cũng để nhưng vì nên phải trong bài viết tiếng việt là và có ở đã sẽ muốn bạn tôi'.split(' '));
 // A recognisable English fragment makes language uncertain: let the grader decide.
 const englishMarkers = new Set('i the is are was were am be been will would should could because please dear regards work working my we our they their this that with have has and but for from in on at it you your can do not to of'.split(' '));
 const messages: Record<WritingInputIssue, string> = {
   EMPTY: 'Bài viết đang trống. Hãy nhập nội dung tiếng Anh trước khi gửi chấm.',
-  TOO_LONG: 'Bài viết vượt quá 20.000 ký tự. Hãy rút gọn nội dung trước khi gửi chấm.',
+  TOO_LONG: `Bài viết vượt quá giới hạn tối đa ${MAX_WRITING_WORDS} từ. Hãy rút gọn nội dung trước khi gửi chấm.`,
   NO_TEXT: 'Bài viết chỉ có số, ký hiệu, emoji hoặc đường dẫn. Hãy nhập nội dung tiếng Anh để làm bài.',
   REPETITION: 'Nội dung chỉ là ký tự hoặc từ lặp lại. Hãy nhập câu trả lời tiếng Anh có ý nghĩa.',
   NON_ENGLISH: 'Nội dung hiện chưa có phần tiếng Anh để đánh giá. Hãy viết câu trả lời bằng tiếng Anh.',
@@ -21,6 +22,8 @@ export function writingInputIssue(value: unknown): WritingInputIssue | null {
   if (value.length > 20000) return 'TOO_LONG';
   const text = value.normalize('NFC').replace(/[\p{Cf}\p{Cc}]/gu, ' ').trim();
   if (!text) return 'EMPTY';
+  const wordCount = text.split(/\s+/).filter(Boolean).length;
+  if (wordCount > MAX_WRITING_WORDS) return 'TOO_LONG';
   const withoutLinks = text.replace(/\b(?:https?:\/\/|www\.)\S+/giu, ' ');
   const letters = withoutLinks.match(/\p{L}/gu) || [];
   if (!letters.length) return 'NO_TEXT';

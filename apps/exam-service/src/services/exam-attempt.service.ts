@@ -1811,15 +1811,32 @@ export class ExamAttemptService {
       const resolvedSourceText = (
         context?.sourceText?.trim() || (exerciseType === 'WRITE_EMAIL' ? taskPrompt : '')
       ).slice(0, 20000);
+      const combinedDirective = `${context?.instruction || ''}\n${taskPrompt}`;
+      const minWordsMatch = combinedDirective.match(
+        /(?:at least|minimum(?:\s+of)?|no fewer than|tối thiểu)\s+(\d{2,3})\s*(?:words|từ)|(\d{2,3})\s*[-–]\s*\d{2,3}\s*(?:words|từ)/i,
+      );
+      const parsedMinWords = Number(minWordsMatch?.[1] || minWordsMatch?.[2] || 0);
+      const minWords =
+        Number.isInteger(parsedMinWords) && parsedMinWords >= 10 && parsedMinWords <= 600
+          ? parsedMinWords
+          : exerciseType === 'EXPRESS_OPINION'
+            ? 150
+            : exerciseType === 'WRITE_EMAIL'
+              ? 50
+              : 0;
+      const cefrMatch = combinedDirective.match(/\b(A1|A2|B1|B2|C1|C2)\b/i);
+      const writingLevel = cefrMatch ? cefrMatch[1].toUpperCase() : 'B1';
 
       const aiResponse = await this.discoveryClientService.callService<{
         _id?: string;
         status?: string;
         output_data?: {
           overall_score?: number;
+          estimated_cefr?: string;
           score_reason?: string;
           detailed_feedback?: string;
           grading_version?: string;
+          criteria_bands?: Record<string, string | null>;
           criteria_scores?: {
             task_achievement?: number | null;
             grammatical_accuracy?: number | null;
@@ -1853,6 +1870,8 @@ export class ExamAttemptService {
               prompt_version: WRITING_PROMPT_VERSION,
               grading_standard: 'PRACTICAL',
               exercise_type: exerciseType,
+              writing_level: writingLevel,
+              ...(minWords > 0 ? { min_words: minWords } : {}),
               task_prompt: taskPrompt,
               ...(context?.instruction ? { instruction: context.instruction.slice(0, 20000) } : {}),
               ...(resolvedSourceText ? { source_text: resolvedSourceText } : {}),
@@ -1871,7 +1890,7 @@ export class ExamAttemptService {
       const c = aiData.criteria_scores;
       const [wTask, wGrammar, wLexical, wCoherence, wNaturalness, wRegister] =
         exerciseType === 'WRITE_EMAIL'
-          ? [35, 15, 10, 15, 10, 15]
+          ? [30, 25, 15, 12, 8, 10]
           : [30, 20, 15, 15, 10, 10];
       const weighted = Math.round(
         ((c.task_achievement ?? 0) * wTask +
@@ -1902,10 +1921,12 @@ export class ExamAttemptService {
           grammar_errors: aiData.grammar_errors || [],
           vocabulary_errors: aiData.vocabulary_errors || [],
           improved_version: aiData.improved_version,
+          criteria_bands: aiData.criteria_bands,
           criteria_scores: c,
           criteria_feedback: aiData.criteria_feedback,
           task_assessment: aiData.task_assessment,
           score_policy: aiData.score_policy,
+          estimated_cefr: aiData.estimated_cefr,
           evaluation_id: aiResponse._id ? String(aiResponse._id) : undefined,
           grading_version: aiData.grading_version,
         },
