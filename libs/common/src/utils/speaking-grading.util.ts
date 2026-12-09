@@ -3,7 +3,7 @@ import { BadRequestException } from '@nestjs/common';
 import { speakingTaskAssessment, applySpeakingScorePolicy, SPEAKING_TASK_POLICY } from './speaking-score-policy.util';
 import { SPEAKING_CRITERIA, SPEAKING_TYPES } from './speaking-criteria.constant';
 import { strictCourseGrading, assertCourseSpeakingEvidence } from './course-grading-evidence.util';
-import { assertSpeakingCalibration, SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION } from './speaking-calibration.util';
+import { assertSpeakingCalibration, SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION, spokenMeaningfulWords } from './speaking-calibration.util';
 import { assessmentRubricSnapshot, rubricWeightedScore } from './assessment-rubric.util';
 import { speakingTaskWeights } from './speaking-score-policy.util';
 
@@ -118,7 +118,31 @@ export function validatedSpeakingResult(
     applicable: SPEAKING_CRITERIA.filter(key => !(controlled && ['grammatical_accuracy', 'lexical_resource', 'naturalness'].includes(key))),
   });
   const baseScore = standard === 'PRACTICAL' ? rubricWeightedScore(rubricSnapshot, criteria) : score;
-  const policy = applySpeakingScorePolicy(baseScore, standard, { ...task, exercise_type: type }, assessment, criteria.task_achievement);
+  const grammarErrors = languageIssues ? languageIssues.filter(i => i.kind === 'GRAMMAR') : Array.isArray(row.grammar_errors) ? row.grammar_errors : [];
+  const vocabErrors = languageIssues ? languageIssues.filter(i => i.kind === 'VOCABULARY') : Array.isArray(row.vocabulary_errors) ? row.vocabulary_errors : [];
+  const turnAchievements = Array.isArray(row.turn_evaluations)
+    ? row.turn_evaluations.map((t: any) => Number(t?.criteria_scores?.task_achievement)).filter(Number.isFinite)
+    : undefined;
+  const spokenCount = spokenMeaningfulWords(String(row.transcript || '')).length;
+  const policy = applySpeakingScorePolicy(
+    baseScore,
+    standard,
+    { ...task, exercise_type: type },
+    assessment,
+    criteria.task_achievement,
+    {
+      transcript: String(row.transcript || ''),
+      spoken_word_count: spokenCount,
+      avg_turn_words: Array.isArray(row.turn_evaluations) && row.turn_evaluations.length ? spokenCount / row.turn_evaluations.length : undefined,
+      grammar_error_count: grammarErrors.length,
+      vocabulary_error_count: vocabErrors.length,
+      turn_achievements: turnAchievements,
+      grammatical_accuracy: criteria.grammatical_accuracy,
+      lexical_resource: criteria.lexical_resource,
+      naturalness: criteria.naturalness,
+    },
+    false,
+  );
   const finalScore = policy.final_score;
   return {
     ...row,

@@ -2,8 +2,11 @@ import {
   calculateExamSkillSectionScore,
   classifyExamAnswerForAi,
   extractAudioMimeType,
+  extractExamPictureKeywords,
+  extractExamReadAloudReference,
   inferExamSpeakingExerciseType,
   inferExamWritingExerciseType,
+  isImageMediaRef,
 } from './exam-sw-grading.util';
 
 describe('exam-sw-grading.util', () => {
@@ -60,11 +63,20 @@ describe('exam-sw-grading.util', () => {
   });
 
   describe('inferExamSpeakingExerciseType & inferExamWritingExerciseType', () => {
-    it('detects opinion speaking prompts and email writing prompts', () => {
+    it('detects all TOEIC Speaking and Writing prompt types accurately', () => {
+      expect(inferExamSpeakingExerciseType('[Read a text aloud] Read the following announcement aloud.\n\n"Welcome to the summit."')).toBe('READ_ALOUD');
+      expect(extractExamReadAloudReference('[Read a text aloud] Read the following announcement aloud.\n\n"Welcome to the annual technology summit in Tokyo."')).toBe('Welcome to the annual technology summit in Tokyo.');
+      expect(inferExamSpeakingExerciseType('[Describe a picture] Look at the image provided and describe everything you see in detail.', true)).toBe('DESCRIBE_PICTURE');
+      expect(inferExamSpeakingExerciseType('[Respond to questions using information provided] Look at the schedule for the summit:')).toBe('RESPOND_USING_INFORMATION');
+      expect(inferExamSpeakingExerciseType('[Propose a solution] Listen to the voicemail from Mr. Anderson and propose a solution.')).toBe('OPINION_RESPONSE');
       expect(inferExamSpeakingExerciseType('Do you agree or disagree that remote work improves productivity?')).toBe('OPINION_RESPONSE');
       expect(inferExamSpeakingExerciseType('Where is the meeting held and who will attend?')).toBe('ANSWER_QUESTION');
+      expect(inferExamWritingExerciseType('[Write a sentence based on a picture] Write ONE complete sentence using keywords: "passenger / wait".', true)).toBe('DESCRIBE_PICTURE');
+      expect(extractExamPictureKeywords('[Write a sentence based on a picture] Write ONE complete sentence using the two provided keywords: "passenger / wait".')).toEqual(['passenger', 'wait']);
       expect(inferExamWritingExerciseType('Write an email to customer support requesting a refund.')).toBe('WRITE_EMAIL');
       expect(inferExamWritingExerciseType('Some people prefer working in large companies. Discuss.')).toBe('EXPRESS_OPINION');
+      expect(isImageMediaRef('courses/foo/part1_cafe.jpg')).toBe(true);
+      expect(isImageMediaRef('exam-question-audio/q41_read_aloud.mp3')).toBe(false);
     });
   });
 

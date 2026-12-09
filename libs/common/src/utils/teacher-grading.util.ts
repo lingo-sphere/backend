@@ -111,7 +111,7 @@ export function gradeByTeacher(skill: string, task: Record<string, any>, input: 
             register: scores.register,
           },
         )
-      : applySpeakingScorePolicy(raw, rubric.standard, task, assessment, scores.task_achievement)
+      : applySpeakingScorePolicy(raw, rubric.standard, task, assessment, scores.task_achievement, undefined, true)
     : undefined;
   if (policy) raw = policy.final_score;
   const overallScore = rubric.standard === 'TOEIC' ? Math.round(raw / rubric.max_score * 100) : raw;

@@ -392,7 +392,10 @@ export function buildSpeakingCalibrationAnchor(
   const transcript = String(
     doc?.transcription || doc?.ai_evaluation?.transcript || dialogueTranscript || '',
   ).trim();
-  if (transcript.length < 10) return null;
+  const clearSpeech = transcript.replace(/\[(?:unintelligible|unclear)\]/gi, ' ').replace(/\s+/g, ' ').trim();
+  const unclearMatches = transcript.match(/\[(?:unintelligible|unclear)\]/gi) || [];
+  const clearWords = clearSpeech ? clearSpeech.split(/\s+/).filter(Boolean).length : 0;
+  if (clearSpeech.length < 10 || clearWords < 3 || unclearMatches.length >= clearWords) return null;
 
   const approvedScore = firstFiniteNumber(
     grading?.overall_score,

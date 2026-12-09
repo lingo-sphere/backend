@@ -1,7 +1,8 @@
 // Tiện ích đánh giá và chấm điểm hội thoại Speaking nhiều lượt
 import { SPEAKING_CRITERIA } from './speaking-criteria.constant';
+import { isSpeakingEvasion, spokenMeaningfulWords } from './speaking-calibration.util';
 
-export const DIALOGUE_ASSESSMENT_VERSION = 'dialogue-evidence-v1';
+export const DIALOGUE_ASSESSMENT_VERSION = 'dialogue-evidence-v2-strict';
 export const DIALOGUE_MIN_CONTENT_WEIGHT = 30;
 type Row = Record<string, any>;
 const fail = (reason: string): never => { throw new Error(`Không đủ căn cứ chấm hội thoại: ${reason}`); };
@@ -78,6 +79,7 @@ export function validatedDialogueAssessment(value: Row, ids: number[], heardInpu
     }
     const content = turn.criteria_scores.task_achievement;
     if (ungrounded.includes(turn.turn_number) && turn.goal_accomplished !== 'NO') fail(`lượt ${turn.turn_number} chỉ đồng ý chung chung, chưa chọn hoặc yêu cầu dịch vụ cụ thể`);
+    if ((isSpeakingEvasion(acoustic.transcript) || spokenMeaningfulWords(acoustic.transcript).length <= 1) && turn.goal_accomplished !== 'NO') fail(`lượt ${turn.turn_number} thoái thác hoặc quá ngắn, chưa thực hiện mục tiêu`);
     if ((turn.goal_accomplished === 'NO' && content > 29) || (turn.goal_accomplished === 'PARTIAL' && (content < 30 || content > 79)) || (turn.goal_accomplished === 'YES' && content < 80)) fail('điểm nội dung mâu thuẫn mức hoàn thành mục tiêu');
     if (acoustic.speech_status !== 'SPEECH' && (turn.goal_accomplished !== 'NO' || SPEAKING_CRITERIA.some(key => turn.criteria_scores[key] !== 0))) fail('không công nhận điểm dương khi chưa có lời nói hiểu được');
   }
@@ -87,7 +89,7 @@ export function validatedDialogueAssessment(value: Row, ids: number[], heardInpu
   const missing_ideas = turns.flatMap(turn => turn.missing_content.map(idea => `Lượt ${turn.turn_number}: ${idea}`));
   return {
     ...value, dialogue_assessment_version: DIALOGUE_ASSESSMENT_VERSION,
-    goal_grounding_policy: 'request-choice-v1', ungrounded_choice_turns: ungrounded,
+    goal_grounding_policy: 'request-choice-v2', ungrounded_choice_turns: ungrounded,
     ai_reported_overall_score: value.ai_reported_overall_score ?? value.overall_score,
     ai_reported_feedback: value.ai_reported_feedback ?? value.detailed_feedback,
     detailed_feedback: `Hoàn thành đầy đủ mục tiêu ${completed}/${turns.length} lượt; ${partial} lượt đạt một phần; ${turns.length - completed - partial} lượt chưa đạt. ${missing_ideas.length ? `Nội dung cần bổ sung: ${missing_ideas.join('; ')}.` : 'Không ghi nhận mục tiêu giao tiếp bắt buộc bị bỏ sót.'} Điểm phát âm và lưu loát được đánh giá riêng từ audio; xem căn cứ từng lượt bên dưới.`,
@@ -117,7 +119,7 @@ BÓC BĂNG CỐ ĐỊNH: ${JSON.stringify(heard)}
 CÁC LƯỢT CHỈ ĐỒNG Ý CHUNG CHUNG TRƯỚC CÂU HỎI LỰA CHỌN, TRONG KHI ĐỀ YÊU CẦU NÊU DỊCH VỤ CỤ THỂ: ${JSON.stringify(ungroundedChoiceReplies(input.dialogue_scenario?.turns || [], heard))}. Các lượt này chưa thực hiện yêu cầu chính: bắt buộc goal_accomplished=NO, task_achievement=0–29, chỉ rõ lựa chọn/yêu cầu còn thiếu. Điểm ngôn ngữ/phát âm vẫn đánh giá riêng, không tự trừ tất cả tiêu chí.
 Nghe lại audio để đánh giá phát âm và lưu loát. Giữ NGUYÊN transcript cố định cho từng lượt. Không suy nội dung người học từ câu mẫu hay lời BOT. Không phạt accent nếu vẫn dễ hiểu; transcript đúng KHÔNG chứng minh phát âm tốt. Nhận xét phải chỉ ra từ/cụm nghe được, phần khó hiểu và tác động giao tiếp; không bịa lỗi phoneme. Không dùng WPM hoặc thời lượng như công thức cho điểm.
 Đánh giá đủ từng lượt USER với ID ${JSON.stringify(ids)}. Các lượt quan trọng như nhau, không để một lượt tốt che lượt bị bỏ. Chỉ đánh giá audio USER, không chấm lời BOT. Không bắt buộc đọc nguyên văn mẫu; diễn đạt khác nhưng đủ ý vẫn đạt. Tuy nhiên trả lời chung chung "yes" khi cần lựa chọn hoặc yêu cầu cụ thể không phải hoàn thành mục tiêu.
-Sáu criteria_scores 0–100: ${SPEAKING_CRITERIA.join(', ')}. Phát âm và lưu loát đánh giá từ âm thanh, các tiêu chí ngôn ngữ/nội dung dựa vào lời thực sự nghe được. Cho 90–100 chỉ khi có bằng chứng chất lượng rất tốt; nêu rõ các phần chưa hoàn thành. Không mặc định điểm cao để động viên.
+Sáu criteria_scores 0–100: ${SPEAKING_CRITERIA.join(', ')}. Phát âm và lưu loát đánh giá từ âm thanh, các tiêu chí ngôn ngữ/nội dung dựa vào lời thực sự nghe được. Cho 90–100 chỉ khi diễn đạt tự nhiên, phát triển đầy đủ, đa dạng và KHÔNG có lỗi; câu đơn giản đúng mẫu ở mức A2/B1 đặt trong khoảng 70–79 (LOCAL_WEAKNESSES) hoặc 80–84, KHÔNG phát 95–100 chỉ vì không sai ngữ pháp. Lượt <= 5 từ không được 90–100. Không mặc định điểm cao để động viên.
 task_achievement phải theo band: NO=0–29 (không đạt ý chính/lạc đề/không có lời hiểu được); PARTIAL=30–79 (đáp ứng một phần, thiếu lựa chọn/chi tiết bắt buộc/ý chính); YES=80–100 (đủ mục tiêu giao tiếp). Nếu NO_SPEECH hoặc UNINTELLIGIBLE: goal=NO, tất cả điểm 0 và giải thích không có đủ lời hiểu được. Đây là band luyện tập nội bộ, không quy đổi TOEIC/IELTS. Nếu không phân tích được audio thì audio_evaluated=false, không tạo điểm.
 Phân biệt ý chính với phép lịch sự: nếu BOT hỏi lựa chọn A hay B mà người học chỉ nói "Yes, that would be helpful", chưa chọn A/B và chưa thực hiện yêu cầu chính => goal=NO, không cho điểm hoàn thành chỉ vì có phản hồi lịch sự. Nếu đã nói đúng ý chính nhưng thiếu chi tiết bắt buộc mới là PARTIAL. missing_content chỉ liệt kê mục tiêu bắt buộc chưa đạt, không phải từ trong câu mẫu không được lặp lại. YES phải có missing_content=[].
 Band phát âm: 0–29 khó hiểu phần lớn; 30–59 nhiều âm/từ khó hiểu ảnh hưởng nghĩa; 60–79 nhìn chung hiểu được nhưng còn lỗi rõ; 80–89 rõ phần lớn, lỗi ít; 90–100 nhất quán rõ âm, trọng âm, ngữ điệu, có bằng chứng nghe được. Band lưu loát: 0–29 rời rạc/gián đoạn nặng; 30–59 nhiều ngập ngừng/ngắt giữa cụm; 60–79 có ngắt hoặc lặp ảnh hưởng nhịp; 80–89 ít ngập ngừng; 90–100 trôi chảy nhất quán. Không cho điểm cao chỉ vì máy nhận ra đúng từ. Minh chứng phát âm phải mô tả điều nghe được ở từ/cụm cụ thể; chép nguyên transcript hay nói "clear/moderate pace" đơn thuần không đủ giải thích điểm.

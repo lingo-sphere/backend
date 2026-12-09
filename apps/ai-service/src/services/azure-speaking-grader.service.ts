@@ -13,7 +13,7 @@ import { dialogueAudioInput, validatedDialogueAssessment, ungroundedChoiceReplie
 import { SPEAKING_CRITERIA, speakingProfile } from '@libs/common/src/utils/speaking-grading.util';
 import { azureSpeakingResponseSchema } from './azure-speaking-response-schema';
 import { reviewCourseTask } from './course-task-review';
-import { SPEAKING_CALIBRATION, assertCurrentSpeakingTask, assertSpeakingCalibration, SPEAKING_PROMPT_VERSION } from '@libs/common/src/utils/speaking-calibration.util';
+import { assertCurrentSpeakingTask, assertSpeakingCalibration, clampSpeakingInflation, isSpeakingEvasion, speakingCalibrationPrompt, SPEAKING_PROMPT_VERSION, spokenMeaningfulWords } from '@libs/common/src/utils/speaking-calibration.util';
 import {
   buildMultimodalSpeakingAudioParts,
   shouldVerifySpeakingWithMultimodalAudio,
@@ -45,6 +45,17 @@ export class AzureSpeakingGraderService {
     if (controlled && !input.reference_text?.trim()) throw new Error('AZURE_REFERENCE_REQUIRED');
     const assessments: Array<{ turn_number: number; assessment: AzureAssessment }> = [];
     const { turns } = speakingCapacity(this.config ? key => this.config!.get(key) : undefined);
+    // Start calibration anchor lookup in parallel with Azure Speech so it adds 0ms to critical path.
+    const anchorsPromise =
+      !controlled && this.calibrationAnchors
+        ? this.calibrationAnchors.findAnchors({
+            skill: 'SPEAKING',
+            exercise_id: context.exercise_id,
+            exercise_type: input.exercise_type,
+            cefr_level: input.cefr_level,
+            grading_standard: input.grading_standard || 'PRACTICAL',
+          }).catch(() => [])
+        : Promise.resolve([]);
     for (let i = 0; i < recordings.length; i += turns) {
       const batch = recordings.slice(i, i + turns);
       const batchResults = await Promise.allSettled(
@@ -73,12 +84,13 @@ export class AzureSpeakingGraderService {
       return { success: true, json: value, text: JSON.stringify(value), model: 'azure-reference-assessment', provider: 'azure-speaking',
         tokens_used: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, processing_time_ms: Date.now() - started };
     }
-    return this.assessLanguage(input, assessments, started, '', { context, rows: new Map() });
+    const prefetchedAnchors = await anchorsPromise;
+    return this.assessLanguage(input, assessments, started, '', { context, rows: new Map(), anchors: prefetchedAnchors });
   }
 
   private turnCheckpointKey(input: Record<string, any>, context: Record<string, any>, row: { turn_number: number; assessment: AzureAssessment }) {
     // Cache identity contains hashes, never audio/base64; scope it to one learner and submission.
-    return { kind: 'SPEAKING_LANGUAGE_TURN_V1', user_id: context.user_id, request_id: context.request_id,
+    return { kind: 'SPEAKING_LANGUAGE_TURN_V2', user_id: context.user_id, request_id: context.request_id,
       exercise_id: context.exercise_id, turn_number: row.turn_number,
       task_hash: this.cache?.generateHash({ type: input.exercise_type, standard: input.grading_standard,
         scenario: input.dialogue_scenario, prompt: input.task_prompt, instruction: input.instruction,
@@ -120,17 +132,30 @@ export class AzureSpeakingGraderService {
           if (req && typeof req === 'object') { req.status = 'MISSING'; req.evidence = []; }
         }
       } else {
-        const outcome = ['ON_TASK', 'PARTIAL', 'OFF_TOPIC', 'UNGRADABLE'].includes(combined.task_assessment.outcome) ? combined.task_assessment.outcome : 'PARTIAL';
+        const evasion = isSpeakingEvasion(rootTranscript);
+        const rawTa = typeof combined.criteria_scores?.task_achievement === 'number' ? combined.criteria_scores.task_achievement : null;
+        let outcome = evasion
+          ? 'OFF_TOPIC'
+          : ['ON_TASK', 'PARTIAL', 'OFF_TOPIC', 'UNGRADABLE'].includes(combined.task_assessment.outcome)
+            ? combined.task_assessment.outcome
+            : 'PARTIAL';
+        if ((rawTa === 0 || (outcome === 'ON_TASK' && rawTa !== null && rawTa <= 29)) && outcome !== 'UNGRADABLE') {
+          outcome = 'OFF_TOPIC';
+        } else if (outcome === 'ON_TASK' && rawTa !== null && rawTa < 80) {
+          outcome = 'PARTIAL';
+        }
         combined.task_assessment.outcome = outcome;
         combined.goal_accomplished = outcome === 'ON_TASK' ? 'YES' : outcome === 'PARTIAL' ? 'PARTIAL' : 'NO';
         if (combined.criteria_scores && typeof combined.criteria_scores.task_achievement === 'number') {
           const s = combined.criteria_scores.task_achievement;
-          combined.criteria_scores.task_achievement = outcome === 'ON_TASK' ? Math.max(80, s) : outcome === 'PARTIAL' ? Math.min(79, Math.max(1, s)) : Math.min(29, s);
+          combined.criteria_scores.task_achievement =
+            evasion || outcome === 'OFF_TOPIC' ? 0 : outcome === 'ON_TASK' ? s : outcome === 'PARTIAL' ? Math.min(79, s) : Math.min(29, s);
         }
         for (const req of combined.task_assessment.requirements) {
           if (!req || typeof req !== 'object') continue;
           if (outcome === 'ON_TASK') req.status = 'MET';
           else if (outcome === 'OFF_TOPIC' || outcome === 'UNGRADABLE') req.status = 'MISSING';
+          else if (outcome === 'PARTIAL' && req.status === 'MET') req.status = 'PARTIAL';
           const valid = Array.isArray(req.evidence)
             ? req.evidence.filter((q: unknown): q is string => typeof q === 'string' && Boolean(norm(q)) && normRoot.includes(norm(q))).slice(0, 3)
             : [];
@@ -140,7 +165,7 @@ export class AzureSpeakingGraderService {
     }
   }
 
-  private async assessLanguage(input: Record<string, any>, assessments: Array<{ turn_number: number; assessment: AzureAssessment }>, started: number, repair = '', checkpoint?: { context: Record<string, any>; rows: Map<number, any> }): Promise<AiCompletionResult> {
+  private async assessLanguage(input: Record<string, any>, assessments: Array<{ turn_number: number; assessment: AzureAssessment }>, started: number, repair = '', checkpoint?: { context: Record<string, any>; rows: Map<number, any>; anchors?: any[] }): Promise<AiCompletionResult> {
     const dialogue = input.exercise_type === 'SHORT_DIALOGUE';
     const controlled = ['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(input.exercise_type);
     const heard = assessments.map(({ turn_number, assessment: a }) => ({
@@ -149,10 +174,14 @@ export class AzureSpeakingGraderService {
       fluency_observation: `Azure Fluency=${a.fluency}/100`, uncertain_words: a.words.filter(w => w.accuracy != null && w.accuracy < 40).map(w => w.word), reliable: a.speech_status === 'SPEECH' && (a.confidence === null || a.confidence >= 0.5)
     }));
     if (dialogue && checkpoint && this.cache) {
-      for (const row of assessments) {
-        if (checkpoint.rows.has(row.turn_number)) continue;
-        const saved = await this.cache.getCachedResponse<any>(AiCacheType.EVALUATION, this.turnCheckpointKey(input, checkpoint.context, row));
-        if (saved?.turn?.turn_number === row.turn_number) checkpoint.rows.set(row.turn_number, saved);
+      const missingRows = assessments.filter(row => !checkpoint.rows.has(row.turn_number));
+      if (missingRows.length) {
+        const cachedTurns = await Promise.all(
+          missingRows.map(row => this.cache!.getCachedResponse<any>(AiCacheType.EVALUATION, this.turnCheckpointKey(input, checkpoint.context, row)).catch(() => null)),
+        );
+        missingRows.forEach((row, idx) => {
+          if (cachedTurns[idx]?.turn?.turn_number === row.turn_number) checkpoint.rows.set(row.turn_number, cachedTurns[idx]);
+        });
       }
     }
     const modelHeard = dialogue && checkpoint ? heard.filter(t => !checkpoint.rows.has(t.turn_number)) : heard;
@@ -194,19 +223,26 @@ Với hội thoại trả đúng từng turn_evaluations theo ID, goal_accomplis
       ? '\nXÁC MINH AUDIO VÙNG [unclear]: Audio gốc của học viên được đính kèm vì Azure có vùng [unclear] hoặc độ tin cậy nhận dạng thấp. Hãy nghe trực tiếp audio để xác nhận ý định giao tiếp thực tế và tránh bắt lỗi oan ở từ bị nhận dạng yếu. TUYỆT ĐỐI giữ nguyên transcript cố định của Azure cho mọi trích dẫn evidence/original, KHÔNG tự chấm lại pronunciation/fluency (server khóa theo Azure), và giữ nguyên cấu trúc JSON.'
       : '';
     const speakingAnchors =
-      !controlled && modelHeard.length && this.calibrationAnchors
-        ? await this.calibrationAnchors.findAnchors({
-            skill: 'SPEAKING',
-            exercise_id: checkpoint?.context?.exercise_id,
-            exercise_type: input.exercise_type,
-            cefr_level: input.cefr_level,
-            grading_standard: input.grading_standard || 'PRACTICAL',
-          })
-        : [];
+      checkpoint?.anchors !== undefined
+        ? checkpoint.anchors
+        : !controlled && modelHeard.length && this.calibrationAnchors
+          ? await this.calibrationAnchors.findAnchors({
+              skill: 'SPEAKING',
+              exercise_id: checkpoint?.context?.exercise_id,
+              exercise_type: input.exercise_type,
+              cefr_level: input.cefr_level,
+              grading_standard: input.grading_standard || 'PRACTICAL',
+            })
+          : [];
     const anchorBlock = formatCalibrationAnchorsTextBlock(speakingAnchors, 'SPEAKING');
-    const taskInstruction = ' Với bài đơn tự do, bắt buộc goal_accomplished YES/PARTIAL/NO/UNCERTAIN và missing_content; YES nội dung80–100, PARTIAL >0 và <80, NO0–29. NO là không thực hiện mục tiêu chính/lệch đề, không phải chỉ thiếu một chi tiết. UNCERTAIN nếu lời nhận dạng không đủ tin cậy để kết luận. Server áp điều kiện đáp ứng đề sau điểm ngôn ngữ/âm thanh. Tuyệt đối không bịa nội dung thiếu hoặc lỗi ngôn ngữ.';
-    const llmSystemPrompt = prompt + taskInstruction + audioVerifyInstruction + anchorBlock + '\n' + SPEAKING_CALIBRATION;
-    const llmOptions = { temperature: 0, max_tokens: Math.min(16000, 4500 + modelHeard.length * 1800), response_schema: azureSpeakingResponseSchema(dialogue, controlled, input.grading_standard === 'TOEIC') };
+    const taskInstruction = !dialogue && !controlled ? ' Bài đơn tự do: bắt buộc goal_accomplished YES/PARTIAL/NO/UNCERTAIN và missing_content.' : '';
+    const calibrationBlock = speakingCalibrationPrompt({
+      standard: input.grading_standard || 'PRACTICAL',
+      dialogue,
+      controlled,
+    });
+    const llmSystemPrompt = prompt + taskInstruction + audioVerifyInstruction + anchorBlock + '\n' + calibrationBlock;
+    const llmOptions = { temperature: 0, max_tokens: Math.min(16000, 4500 + modelHeard.length * 1800), thinking_budget: 256, reasoning_effort: 'low' as const, response_schema: azureSpeakingResponseSchema(dialogue, controlled, input.grading_standard === 'TOEIC') };
     let completion: AiCompletionResult = modelHeard.length
       ? hasTaskImage || multimodalAudioTriggered
         ? await this.engine.generateMultimodalCompletion(parts, llmSystemPrompt, llmOptions)
@@ -258,6 +294,7 @@ Với hội thoại trả đúng từng turn_evaluations theo ID, goal_accomplis
       };
       if (dialogue) {
         let failed: Error | undefined;
+        const cacheWrites: Array<Promise<unknown>> = [];
         for (const { turn_number, assessment } of assessments) {
           try {
             const turn = value.turn_evaluations?.find((t: any) => t.turn_number === turn_number);
@@ -265,18 +302,25 @@ Với hội thoại trả đúng từng turn_evaluations theo ID, goal_accomplis
             turn.user_transcript = assessment.transcript; turn.audio_evaluated = true;
             lockAcoustics(turn, assessment);
             if (unsupported.includes(turn_number) && turn.goal_accomplished !== 'NO') throw new Error('SPEAKING_COURTESY_IS_NOT_A_SPECIFIC_REQUEST_GOAL_MUST_BE_NO');
+            const turnHeard = heard.filter(t => t.turn_number === turn_number);
             const fragment = { ...value, task_assessment: undefined, turn_evaluations: [turn], azure_assessments: [{ turn_number, assessment }],
               grammar_errors: value.grammar_errors.filter((e: any) => e.turn_number === turn_number),
               vocabulary_errors: value.vocabulary_errors.filter((e: any) => e.turn_number === turn_number) };
-            this.groundAzureEvidence(fragment, heard.filter(t => t.turn_number === turn_number));
+            this.groundAzureEvidence(fragment, turnHeard);
+            clampSpeakingInflation(fragment, input, turnHeard);
             assertSpeakingCalibration(fragment, input);
-            validatedDialogueAssessment(fragment, [turn_number], heard.filter(t => t.turn_number === turn_number), input.dialogue_scenario.turns);
+            validatedDialogueAssessment(fragment, [turn_number], turnHeard, input.dialogue_scenario.turns);
             const saved = { turn, grammar_errors: fragment.grammar_errors, vocabulary_errors: fragment.vocabulary_errors };
             checkpoint?.rows.set(turn_number, saved);
-            if (checkpoint && this.cache) await this.cache.setCachedResponse(AiCacheType.EVALUATION,
-              this.turnCheckpointKey(input, checkpoint.context, { turn_number, assessment }), saved, 86400);
+            if (checkpoint && this.cache) {
+              cacheWrites.push(
+                this.cache.setCachedResponse(AiCacheType.EVALUATION,
+                  this.turnCheckpointKey(input, checkpoint.context, { turn_number, assessment }), saved, 86400).catch(() => {}),
+              );
+            }
           } catch (error) { failed ||= error instanceof Error ? error : new Error(String(error)); }
         }
+        if (cacheWrites.length) await Promise.all(cacheWrites);
         if (failed) throw failed;
         value.strengths = value.turn_evaluations.filter((t: any) => t.goal_accomplished === 'YES').map((t: any) => `Lượt ${t.turn_number}: đã thực hiện mục tiêu giao tiếp.`);
         value.weaknesses = value.turn_evaluations.filter((t: any) => t.goal_accomplished !== 'YES').map((t: any) => `Lượt ${t.turn_number}: ${t.feedback}`);
@@ -323,13 +367,28 @@ Với hội thoại trả đúng từng turn_evaluations theo ID, goal_accomplis
       combined.acoustic_provider_version = AZURE_SPEAKING_VERSION;
       combined.language_model = completion.model;
       this.groundAzureEvidence(combined, heard);
+      clampSpeakingInflation(combined, input, heard);
       assertSpeakingCalibration(combined, input);
       combined.speaking_prompt_version = SPEAKING_PROMPT_VERSION;
       {
         combined.task_assessment = speakingTaskAssessment(combined, input); combined.task_policy_version = SPEAKING_TASK_POLICY;
         const standard = input.grading_standard || 'PRACTICAL';
         const base = standard === 'TOEIC' ? combined.raw_score : speakingWeightedScore(combined.criteria_scores, input);
-        combined.score_policy = applySpeakingScorePolicy(base, standard, input, combined.task_assessment, combined.criteria_scores.task_achievement);
+        const spokenCount = spokenMeaningfulWords(String(combined.transcript || '')).length;
+        const turnAchievements = dialogue && Array.isArray(combined.turn_evaluations)
+          ? assessments.map(({ turn_number }) => Number(combined.turn_evaluations.find((t: any) => t.turn_number === turn_number)?.criteria_scores?.task_achievement)).filter(Number.isFinite)
+          : undefined;
+        combined.score_policy = applySpeakingScorePolicy(base, standard, input, combined.task_assessment, combined.criteria_scores.task_achievement, {
+          transcript: String(combined.transcript || ''),
+          spoken_word_count: spokenCount,
+          avg_turn_words: dialogue && assessments.length ? spokenCount / assessments.length : undefined,
+          grammar_error_count: Array.isArray(combined.grammar_errors) ? combined.grammar_errors.length : 0,
+          vocabulary_error_count: Array.isArray(combined.vocabulary_errors) ? combined.vocabulary_errors.length : 0,
+          turn_achievements: turnAchievements,
+          grammatical_accuracy: combined.criteria_scores?.grammatical_accuracy ?? null,
+          lexical_resource: combined.criteria_scores?.lexical_resource ?? null,
+          naturalness: combined.criteria_scores?.naturalness ?? null,
+        }, false);
         combined.raw_score = combined.score_policy.final_score;
         combined.overall_score = standard === 'TOEIC' ? Math.round(combined.raw_score / speakingProfile(input.exercise_type, standard).max_score * 100) : combined.raw_score;
       }

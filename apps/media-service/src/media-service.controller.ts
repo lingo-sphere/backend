@@ -37,6 +37,10 @@ export class MediaServiceController {
   readSubmittedRecording(@Body() input: any) { return this.mediaServiceService.readSubmittedRecording(input); }
   @Post('internal/submitted-recordings/hold')
   holdSubmittedRecording(@Body() input: any) { return this.mediaServiceService.holdSubmittedRecording(input); }
+  @Post('internal/assessment-image')
+  assessmentImageByKey(@Body() body: { key?: string; url?: string }) {
+    return this.mediaServiceService.assessmentImageByKey(String(body?.key || body?.url || '').trim());
+  }
   @Post('practice/speaking/dialogue-tts')
   generateSpeakingDialogue(@Body() dto: SpeakingTtsDto) { return this.mediaServiceService.generateSpeakingDialogueAudio(dto); }
   constructor(

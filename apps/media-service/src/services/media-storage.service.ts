@@ -35,18 +35,48 @@ export class MediaStorageService {
     if (!/^[a-f\d]{24}$/i.test(id)) throw new BadRequestException('ID ảnh không hợp lệ');
     const file = await this.mediaFileModel.findOne({ _id: id, status: 'CONFIRMED', isDeleted: { $ne: true }, is_active: { $ne: false } }).lean();
     if (!file || !['image/jpeg', 'image/png', 'image/webp'].includes(file.mime_type) || file.file_size_bytes > 5 * 1024 * 1024) throw new BadRequestException('Ảnh chấm bài không khả dụng hoặc quá 5MB');
-    const object = await this.s3Client.send(new GetObjectCommand({ Bucket: this.bucketName, Key: file.storage_key }));
-    if (!object.Body || (object.ContentLength || 0) > 5 * 1024 * 1024) throw new BadRequestException('Không tải được ảnh chấm bài');
+    return this.readAssessmentImageFromR2(file.storage_key, file.mime_type, 5 * 1024 * 1024);
+  }
+
+  async assessmentImageByKey(storageKeyOrUrl: string) {
+    const cleanKey = extractR2StorageKey(storageKeyOrUrl);
+    if (!cleanKey || cleanKey.length > 2048 || /(?:^|\/)\.\.?(?:\/|$)/.test(cleanKey)) {
+      throw new BadRequestException('Đường dẫn ảnh chấm bài không hợp lệ');
+    }
+    return this.readAssessmentImageFromR2(cleanKey, undefined, 8 * 1024 * 1024);
+  }
+
+  private async readAssessmentImageFromR2(storageKey: string, knownMime?: string, maxBytes = 8 * 1024 * 1024) {
+    const object = await this.s3Client.send(new GetObjectCommand({ Bucket: this.bucketName, Key: storageKey }));
+    if (!object.Body || (object.ContentLength || 0) > maxBytes) {
+      throw new BadRequestException('Không tải được ảnh chấm bài hoặc ảnh vượt quá dung lượng cho phép');
+    }
+    const rawContentType = String(knownMime || object.ContentType || '').split(';')[0].trim().toLowerCase();
+    const mimeType =
+      rawContentType === 'image/jpg'
+        ? 'image/jpeg'
+        : /^image\/(jpeg|png|webp)$/.test(rawContentType)
+          ? rawContentType
+          : /\.png$/i.test(storageKey)
+            ? 'image/png'
+            : /\.webp$/i.test(storageKey)
+              ? 'image/webp'
+              : /\.(jpe?g)$/i.test(storageKey)
+                ? 'image/jpeg'
+                : '';
+    if (!mimeType) {
+      throw new BadRequestException('Tệp chấm bài không phải định dạng ảnh hỗ trợ (JPEG/PNG/WEBP)');
+    }
     const chunks: Uint8Array[] = [];
     let size = 0;
     const bodyStream = object.Body as AsyncIterable<Uint8Array>;
     for await (const chunk of bodyStream) {
       size += chunk.byteLength;
-      if (size > 5 * 1024 * 1024) throw new BadRequestException('Ảnh quá 5MB');
+      if (size > maxBytes) throw new BadRequestException('Ảnh vượt quá dung lượng cho phép');
       chunks.push(chunk);
     }
     if (!size) throw new BadRequestException('Ảnh trống');
-    return { mime_type: file.mime_type, data: Buffer.concat(chunks).toString('base64') };
+    return { mime_type: mimeType, data: Buffer.concat(chunks).toString('base64') };
   }
 
   async library(input: MediaLibraryDto) {

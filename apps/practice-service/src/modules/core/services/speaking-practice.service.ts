@@ -42,7 +42,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
   private stopping = false;
   private readonly activeJobIds = new Set<string>();
   private get maxGradingWorkers() { return speakingCapacity(key => this.configService?.get?.(key)).workers; }
-  onModuleInit() { const c = speakingCapacity(key => this.configService?.get?.(key)); this.logger.log(`SPEAKING_CAPACITY: workers=${c.workers}, turns_per_job=${c.turns}, azure=${c.azure}, gemini=${c.gemini}`); this.archiveTimer = setInterval(() => void this.backfillRecordings(), 60000); this.archiveTimer.unref(); this.gradingTimer = setInterval(() => { void this.processQueuedSpeaking().catch(() => this.logger.warn('Speaking queue temporarily unavailable')); }, 2000); this.gradingTimer.unref(); }
+  onModuleInit() { const c = speakingCapacity(key => this.configService?.get?.(key)); this.logger.log(`SPEAKING_CAPACITY: workers=${c.workers}, turns_per_job=${c.turns}, azure=${c.azure}, gemini=${c.gemini}`); this.archiveTimer = setInterval(() => void this.backfillRecordings(), 60000); this.archiveTimer.unref(); this.gradingTimer = setInterval(() => { void this.processQueuedSpeaking().catch(() => this.logger.warn('Speaking queue temporarily unavailable')); }, 1000); this.gradingTimer.unref(); }
   onModuleDestroy() { this.stopping = true; if (this.archiveTimer) clearInterval(this.archiveTimer); if (this.gradingTimer) clearInterval(this.gradingTimer); }
 
   async processQueuedSpeaking() {
@@ -370,10 +370,38 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     if (!locked) throw new ConflictException('Bài đang được chấm. Vui lòng thử lại sau.');
     const heartbeat = setInterval(() => { void this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: { started_at: new Date() } }).catch(() => {}); }, 30000);
     try {
-      const archived = await this.archiveRequest(locked.toObject ? locked.toObject() : locked);
+      const lockedPlain = locked.toObject ? locked.toObject() : locked;
+      const inMemoryInput = lockedPlain.input;
       const currentTask = currentSpeakingTask(locked.exercise_snapshot);
-      await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { 'exercise_snapshot.grading_version': SPEAKING_CALIBRATED_GRADING_VERSION, 'exercise_snapshot.speaking_prompt_version': SPEAKING_PROMPT_VERSION, 'exercise_snapshot.task_policy_version': currentTask.task_policy_version } });
-      const hydrated = await hydrateSubmittedInput(this.discoveryClientService, userId, archived.input, archived.recordings);
+      const [archived] = await Promise.all([
+        this.archiveRequest(lockedPlain),
+        this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { 'exercise_snapshot.grading_version': SPEAKING_CALIBRATED_GRADING_VERSION, 'exercise_snapshot.speaking_prompt_version': SPEAKING_PROMPT_VERSION, 'exercise_snapshot.task_policy_version': currentTask.task_policy_version } }),
+      ]);
+      const archivedRefs: any[] = Array.isArray(archived.recordings) ? archived.recordings : [];
+      const inMemoryTurns = new Map<number, any>(
+        (Array.isArray(inMemoryInput?.dialogue_turns_results) ? inMemoryInput.dialogue_turns_results : [])
+          .filter((t: any) => typeof t?.audio_data === 'string' && t.audio_data.length > 50)
+          .map((t: any) => [Number(t.turn_number), t]),
+      );
+      const hasAllInMemoryAudio = Boolean(
+        archivedRefs.length > 0 &&
+          archivedRefs.every((ref: any) =>
+            Number(ref.turn_number) === 0
+              ? typeof inMemoryInput?.audio_data === 'string' && inMemoryInput.audio_data.length > 50
+              : inMemoryTurns.has(Number(ref.turn_number)),
+          ),
+      );
+      const hydrated = hasAllInMemoryAudio
+        ? Array.isArray(archived.input?.dialogue_turns_results)
+          ? {
+              ...archived.input,
+              dialogue_turns_results: archived.input.dialogue_turns_results.map((row: any) => {
+                const orig = inMemoryTurns.get(Number(row.turn_number));
+                return orig ? { ...row, audio_data: orig.audio_data, mime_type: orig.mime_type || row.mime_type } : row;
+              }),
+            }
+          : { ...archived.input, audio_data: inMemoryInput.audio_data, mime_type: inMemoryInput.mime_type || archived.input?.mime_type }
+        : await hydrateSubmittedInput(this.discoveryClientService, userId, archived.input, archived.recordings);
       const result = await this.gradeSpeakingAttempt(userId, { ...hydrated, recording_refs: archived.recordings } as SubmitSpeakingAttemptDto, undefined, currentTask, async () => {
         if (!await this.gradingRequests.exists({ ...filter, processing_token: token, status: 'PROCESSING' })) throw new ConflictException('Lượt chấm đã được thay thế');
       });
@@ -466,11 +494,32 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     const duration = dialogueDuration ?? recording_duration_seconds ?? 0;
     let calculatedWpm = duration > 0 ? Math.round((wordCount / duration) * 60) : 0;
 
-    // 3. Xử lý Retry Policy & Attempt Number trước khi upload để gán đúng tên file R2
-    const previousAttempts = await this.speakingAttemptModel
-      .find({ user_id: userId, exercise_id: exercise._id.toString() })
-      .select('overall_score is_best_attempt grading_version')
-      .lean();
+    // 3. Tải song song lịch sử lần làm, target options và ảnh đề bài (nếu có) trước khi gọi AI
+    const targetKinds = [
+      ['lexical', 'target_lexical_item_ids'],
+      ['phonetics', 'target_phonetics_knowledge_ids'],
+      ['grammar', 'target_grammar_knowledge_ids'],
+    ] as const;
+    const [previousAttempts, targetEntries, picture] = await Promise.all([
+      this.speakingAttemptModel
+        .find({ user_id: userId, exercise_id: exercise._id.toString() })
+        .select('overall_score is_best_attempt grading_version')
+        .lean(),
+      Promise.all(
+        targetKinds.map(async ([kind, field]) => {
+          const ids = exercise[field] || [];
+          if (!ids.length) return [kind, [] as string[]] as const;
+          const options = await this.speakingAdminService.targetOptions(kind, { ids: ids.join(',') });
+          return [
+            kind,
+            options.items.filter(row => ids.includes(row.value) && !row.unavailable).map(row => row.label_en || row.label_vi).filter(Boolean),
+          ] as const;
+        }),
+      ),
+      exercise.exercise_type === 'DESCRIBE_PICTURE'
+        ? this.loadDescribePicture(exercise)
+        : Promise.resolve(undefined),
+    ]);
 
     const attemptNumber = previousAttempts.length + 1;
 
@@ -480,18 +529,10 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     const uploadedAudioUrl = mainRecording?.storage_key;
     const uploadedStorageKey = mainRecording?.storage_key;
 
-    // 3. Gọi AI Service để chấm điểm sâu 6 khía cạnh ngôn ngữ
     const targets: Record<string, string[]> = {};
-    for (const [kind, field] of [['lexical', 'target_lexical_item_ids'], ['phonetics', 'target_phonetics_knowledge_ids'], ['grammar', 'target_grammar_knowledge_ids']]) {
-      const ids = exercise[field] || [];
-      if (ids.length) {
-        const options = await this.speakingAdminService.targetOptions(kind, { ids: ids.join(',') });
-        targets[kind] = options.items.filter(row => ids.includes(row.value) && !row.unavailable).map(row => row.label_en || row.label_vi).filter(Boolean);
-      }
+    for (const [kind, labels] of targetEntries) {
+      if (labels.length) targets[kind] = labels;
     }
-    const picture = exercise.exercise_type === 'DESCRIBE_PICTURE'
-      ? await this.loadDescribePicture(exercise)
-      : undefined;
     if (exercise.exercise_type === 'DESCRIBE_PICTURE' && (!picture?.data || !picture?.mime_type)) {
       throw new ServiceUnavailableException('Chưa tải được ảnh để chấm bài. Vui lòng thử lại.');
     }
@@ -599,186 +640,146 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       Object.assign(turn, { recording_media_id: ref.media_id, recording_storage_key: ref.storage_key, audio_url: ref.storage_key });
     }
 
-    // 5. Lưu kết quả chi tiết vào SpeakingAnalysis (Phát âm không chứa dữ liệu hallucinate)
-    const analysisDoc = await this.speakingAnalysisModel.create({
-      attempt_id: new (require('mongoose').Types.ObjectId)(), // Placeholder, sẽ gán chính xác sau
-      user_id: userId,
-      exercise_id: exercise._id.toString(),
-      exercise_type: exercise.exercise_type,
-      context_id: exercise.context_id,
-      difficulty_chosen: difficulty_chosen || exercise.difficulty_level || 'MEDIUM',
-      transcript_clean: finalTranscript,
-      transcript_raw: finalTranscript,
-      pronunciation_analysis: {
-        score: pronunciationScore,
-        word_accuracy_rate: null,
-        phoneme_accuracy_rate: null,
-        phoneme_errors: Array.isArray(aiOutput?.phoneme_errors) ? aiOutput.phoneme_errors : [],
-        stress_errors: Array.isArray(aiOutput?.stress_errors) ? aiOutput.stress_errors : [],
-        mispronounced_words: Array.isArray(aiOutput?.mispronounced_words) ? aiOutput.mispronounced_words : [],
-      },
-      context_evaluation: aiOutput?.context_evaluation || undefined,
-      grammar_target_evaluation: aiOutput?.grammar_target_evaluation || undefined,
-      turn_evaluations: Array.isArray(aiOutput?.turn_evaluations) ? aiOutput.turn_evaluations : [],
-      fluency_analysis: {
-        score: fluencyScore,
-        words_per_minute: duration > 0 ? Math.round(finalTranscript.trim().split(/\s+/).filter(Boolean).length / duration * 60) : null,
-        total_pauses_count: null,
-        long_pauses_count: null,
-        average_pause_duration_ms: null,
-        hesitation_filler_words: Array.isArray(aiOutput?.hesitation_filler_words) ? aiOutput.hesitation_filler_words : [],
-        hesitation_count: Array.isArray(aiOutput?.hesitation_filler_words) ? aiOutput.hesitation_filler_words.length : 0,
-        repetition_count: null,
-      },
-      grammar_analysis: {
-        score: grammarScore,
-        total_grammatical_errors: Array.isArray(aiOutput?.grammar_errors) ? aiOutput.grammar_errors.length : 0,
-        error_breakdown: (Array.isArray(aiOutput?.grammar_errors) ? aiOutput.grammar_errors : []).map((ge: any) => ({
-          error_category: ge.category || 'OTHER',
-          original_phrase: ge.original || '',
-          corrected_phrase: ge.corrected || '',
-          rule_violated_vi: ge.explanation || '',
-        })),
-      },
-      vocabulary_analysis: {
-        error_breakdown: aiOutput.vocabulary_errors || [],
-        score: vocabularyScore,
-        type_token_ratio: null,
-        cefr_distribution: aiOutput?.cefr_distribution || null,
-        target_keywords_used: (exercise.expected_keywords || []).filter((keyword: string) => finalTranscript.toLowerCase().includes(keyword.toLowerCase())),
-        advanced_words_used: [],
-      },
-      task_achievement_analysis: {
-        score: contentScore,
-        completion_ratio: contentScore / 100,
-        required_ideas_total: (aiOutput?.covered_ideas?.length || 0) + (aiOutput?.missing_ideas?.length || 0) || 0,
-        covered_ideas: Array.isArray(aiOutput?.covered_ideas) ? aiOutput.covered_ideas : [],
-        missing_ideas: Array.isArray(aiOutput?.missing_ideas) ? aiOutput.missing_ideas : [],
-      },
-      naturalness_analysis: {
-        score: naturalnessScore,
-        vietnamese_english_translatisms: Array.isArray(aiOutput?.vietnamese_english_translatisms)
-          ? aiOutput.vietnamese_english_translatisms
-          : [],
-        coherence_connectors_used: [],
-      },
-      pedagogical_feedback: {
-        strengths: Array.isArray(aiOutput?.strengths) ? aiOutput.strengths : [],
-        priority_improvements: Array.isArray(aiOutput?.weaknesses) ? aiOutput.weaknesses : [],
-        actionable_tips: Array.isArray(aiOutput?.actionable_tips) ? aiOutput.actionable_tips : [],
-      },
-      ai_metadata: {
-        stt_engine: aiOutput.azure_assessments ? 'AZURE_SPEECH' : 'ai-acoustic',
-        model_version: aiOutput.language_model,
-        evaluation_engine: 'ai-service',
-        processing_time_ms: null,
-      },
-      raw_model_response: aiOutput || {},
-      learning_issues: aiOutput.learning_issues || [],
-      azure_assessments: aiOutput.azure_assessments || [],
-    });
-
-    // 6. Xử lý Best Attempt & Tạo SpeakingAttempt
+    // 5. Lưu kết quả chi tiết vào SpeakingAnalysis và SpeakingAttempt song song (pre-allocate attemptObjectId)
+    const attemptObjectId = new Types.ObjectId();
     const comparableAttempts = previousAttempts.filter(item => item.grading_version === aiOutput.grading_version);
     const highestPreviousScore = comparableAttempts.reduce((max, a) => Math.max(max, a.overall_score || 0), 0);
     const isBestAttempt = comparableAttempts.length === 0 || overallScore >= highestPreviousScore;
 
-    // Nếu bài nộp mới là điểm cao nhất, cập nhật các attempt cũ:
-    // - Attempt cũ != 1: chuyển is_best_attempt: false và đặt retention 60 ngày để dọn dẹp
-    // - Attempt 1 (Baseline): chỉ chuyển is_best_attempt: false, VẪN GIỮ AUDIO VĨNH VIỄN làm mốc nghiên cứu KLTN
     if (isBestAttempt && previousAttempts.length > 0) {
-      await this.speakingAttemptModel.updateMany(
-        {
-          user_id: userId,
-          exercise_id: exercise._id.toString(),
-          is_best_attempt: true,
-          grading_version: aiOutput.grading_version,
-          attempt_number: { $ne: 1 },
-        },
-        {
-          $set: {
-            is_best_attempt: false,
-            audio_retention_until: new Date(Date.now() + RECORDING_RETENTION_MS),
+      await Promise.all([
+        this.speakingAttemptModel.updateMany(
+          {
+            user_id: userId,
+            exercise_id: exercise._id.toString(),
+            is_best_attempt: true,
+            grading_version: aiOutput.grading_version,
+            attempt_number: { $ne: 1 },
           },
-        },
-      );
-      await this.speakingAttemptModel.updateOne(
-        {
-          user_id: userId,
-          exercise_id: exercise._id.toString(),
-          attempt_number: 1,
-          grading_version: aiOutput.grading_version,
-        },
-        { $set: { is_best_attempt: false } },
-      );
+          {
+            $set: {
+              is_best_attempt: false,
+              audio_retention_until: new Date(Date.now() + RECORDING_RETENTION_MS),
+            },
+          },
+        ),
+        this.speakingAttemptModel.updateOne(
+          {
+            user_id: userId,
+            exercise_id: exercise._id.toString(),
+            attempt_number: 1,
+            grading_version: aiOutput.grading_version,
+          },
+          { $set: { is_best_attempt: false } },
+        ),
+      ]);
     }
 
-    // Legacy display hint only. Actual R2 retention is decided by SubmittedRecordingsController:
-    // first submitted request (including grading failures), actual best score, otherwise 60 days.
-    // is_best_attempt remains version-specific for learner progress comparisons.
     const isPermanentResearchSample = isBestAttempt || attemptNumber === 1;
     const audioRetentionUntil = isPermanentResearchSample
       ? null
       : new Date(Date.now() + RECORDING_RETENTION_MS);
 
-    const attempt = await this.speakingAttemptModel.create({
-      user_id: userId,
-      request_id: dto.request_id,
-      task_snapshot: exercise.exercise_type === 'SHORT_DIALOGUE'
-        ? { ...(exercise.toObject ? exercise.toObject() : exercise), authored_rubric: exercise.authored_rubric || exercise.rubric || {}, rubric: aiOutput.applied_rubric, dialogue_assessment_version: aiOutput.dialogue_assessment_version }
-        : exercise.toObject ? exercise.toObject() : exercise,
-      original_ai_score: overallScore,
-      grading_version: aiOutput.grading_version,
-      exercise_id: exercise._id.toString(),
-      session_id,
-      recording_refs: recordingRefs,
-      recording_media_id: uploadedMediaId,
-      audio_url: normalizeToRelativePath(uploadedAudioUrl),
-      recording_storage_key: normalizeToRelativePath(uploadedStorageKey || uploadedAudioUrl),
-      recording_duration_seconds: duration,
-      preparation_time_seconds,
-      transcription: finalTranscript,
-      analysis_id: analysisDoc._id.toString(),
-      ai_evaluation: aiOutput || {},
-      pronunciation_score: pronunciationScore,
-      fluency_score: fluencyScore,
-      grammar_score: grammarScore,
-      vocabulary_score: vocabularyScore,
-      coherence_score: naturalnessScore,
-      content_score: contentScore,
-      overall_score: overallScore,
-      attempt_number: attemptNumber,
-      is_best_attempt: isBestAttempt,
-      audio_retention_until: audioRetentionUntil,
-      domain: 'SPEAKING',
-      exercise_type: exercise.exercise_type,
-      context_id: exercise.context_id,
-      difficulty_chosen: difficulty_chosen || exercise.difficulty_level || 'MEDIUM',
-      dialogue_turns_results: gradedTurns,
-      status: 'COMPLETED',
-      completed_at: new Date(),
-    });
-
-    // Cập nhật lại attempt_id chuẩn cho analysis
-    analysisDoc.attempt_id = attempt._id.toString();
-    await analysisDoc.save();
-    if (aiOutput.azure_assessments?.length && dto.request_id) {
-      try { await this.discoveryClientService.callService('ai-service', `/ai/internal/azure-speech/bind-attempt/${userId}`, { method: 'POST', timeout: 5000, body: { request_id: dto.request_id, exercise_id: String(exercise._id), attempt_id: String(attempt._id) } }); }
-      catch { this.logger.warn('Azure logs remain linked by submission request; attempt link will need reconciliation'); }
-    }
-
-    // 7. Cập nhật UserSpeakingProfile (Chỉ khi là Best Attempt để không làm loãng Profile khi retry)
-    if (isBestAttempt) {
-      try {
-        await this.speakingProfileService.updateProfileFromAnalysis(userId, exercise, attempt, analysisDoc);
-      } catch (spProfErr) {
-        this.logger.warn(`Failed to update user speaking profile: ${spProfErr}`);
-      }
-    }
-
-    // 8. Cập nhật UserPracticeProfile chung (kèm thời gian luyện tập thực tế)
-    try {
-      await this.profileService.updateSpeakingStats(userId, {
+    const analysisObjectId = new Types.ObjectId();
+    const [analysisDoc, attempt] = await Promise.all([
+      this.speakingAnalysisModel.create({
+        _id: analysisObjectId,
+        attempt_id: attemptObjectId.toString(),
+        user_id: userId,
+        exercise_id: exercise._id.toString(),
+        exercise_type: exercise.exercise_type,
+        context_id: exercise.context_id,
+        difficulty_chosen: difficulty_chosen || exercise.difficulty_level || 'MEDIUM',
+        transcript_clean: finalTranscript,
+        transcript_raw: finalTranscript,
+        pronunciation_analysis: {
+          score: pronunciationScore,
+          word_accuracy_rate: null,
+          phoneme_accuracy_rate: null,
+          phoneme_errors: Array.isArray(aiOutput?.phoneme_errors) ? aiOutput.phoneme_errors : [],
+          stress_errors: Array.isArray(aiOutput?.stress_errors) ? aiOutput.stress_errors : [],
+          mispronounced_words: Array.isArray(aiOutput?.mispronounced_words) ? aiOutput.mispronounced_words : [],
+        },
+        context_evaluation: aiOutput?.context_evaluation || undefined,
+        grammar_target_evaluation: aiOutput?.grammar_target_evaluation || undefined,
+        turn_evaluations: Array.isArray(aiOutput?.turn_evaluations) ? aiOutput.turn_evaluations : [],
+        fluency_analysis: {
+          score: fluencyScore,
+          words_per_minute: duration > 0 ? Math.round(finalTranscript.trim().split(/\s+/).filter(Boolean).length / duration * 60) : null,
+          total_pauses_count: null,
+          long_pauses_count: null,
+          average_pause_duration_ms: null,
+          hesitation_filler_words: Array.isArray(aiOutput?.hesitation_filler_words) ? aiOutput.hesitation_filler_words : [],
+          hesitation_count: Array.isArray(aiOutput?.hesitation_filler_words) ? aiOutput.hesitation_filler_words.length : 0,
+          repetition_count: null,
+        },
+        grammar_analysis: {
+          score: grammarScore,
+          total_grammatical_errors: Array.isArray(aiOutput?.grammar_errors) ? aiOutput.grammar_errors.length : 0,
+          error_breakdown: (Array.isArray(aiOutput?.grammar_errors) ? aiOutput.grammar_errors : []).map((ge: any) => ({
+            error_category: ge.category || 'OTHER',
+            original_phrase: ge.original || '',
+            corrected_phrase: ge.corrected || '',
+            rule_violated_vi: ge.explanation || '',
+          })),
+        },
+        vocabulary_analysis: {
+          error_breakdown: aiOutput.vocabulary_errors || [],
+          score: vocabularyScore,
+          type_token_ratio: null,
+          cefr_distribution: aiOutput?.cefr_distribution || null,
+          target_keywords_used: (exercise.expected_keywords || []).filter((keyword: string) => finalTranscript.toLowerCase().includes(keyword.toLowerCase())),
+          advanced_words_used: [],
+        },
+        task_achievement_analysis: {
+          score: contentScore,
+          completion_ratio: contentScore / 100,
+          required_ideas_total: (aiOutput?.covered_ideas?.length || 0) + (aiOutput?.missing_ideas?.length || 0) || 0,
+          covered_ideas: Array.isArray(aiOutput?.covered_ideas) ? aiOutput.covered_ideas : [],
+          missing_ideas: Array.isArray(aiOutput?.missing_ideas) ? aiOutput.missing_ideas : [],
+        },
+        naturalness_analysis: {
+          score: naturalnessScore,
+          vietnamese_english_translatisms: Array.isArray(aiOutput?.vietnamese_english_translatisms)
+            ? aiOutput.vietnamese_english_translatisms
+            : [],
+          coherence_connectors_used: [],
+        },
+        pedagogical_feedback: {
+          strengths: Array.isArray(aiOutput?.strengths) ? aiOutput.strengths : [],
+          priority_improvements: Array.isArray(aiOutput?.weaknesses) ? aiOutput.weaknesses : [],
+          actionable_tips: Array.isArray(aiOutput?.actionable_tips) ? aiOutput.actionable_tips : [],
+        },
+        ai_metadata: {
+          stt_engine: aiOutput.azure_assessments ? 'AZURE_SPEECH' : 'ai-acoustic',
+          model_version: aiOutput.language_model,
+          evaluation_engine: 'ai-service',
+          processing_time_ms: null,
+        },
+        raw_model_response: aiOutput || {},
+        learning_issues: aiOutput.learning_issues || [],
+        azure_assessments: aiOutput.azure_assessments || [],
+      }),
+      this.speakingAttemptModel.create({
+        _id: attemptObjectId,
+        user_id: userId,
+        request_id: dto.request_id,
+        task_snapshot: exercise.exercise_type === 'SHORT_DIALOGUE'
+          ? { ...(exercise.toObject ? exercise.toObject() : exercise), authored_rubric: exercise.authored_rubric || exercise.rubric || {}, rubric: aiOutput.applied_rubric, dialogue_assessment_version: aiOutput.dialogue_assessment_version }
+          : exercise.toObject ? exercise.toObject() : exercise,
+        original_ai_score: overallScore,
+        grading_version: aiOutput.grading_version,
+        exercise_id: exercise._id.toString(),
+        session_id,
+        recording_refs: recordingRefs,
+        recording_media_id: uploadedMediaId,
+        audio_url: normalizeToRelativePath(uploadedAudioUrl),
+        recording_storage_key: normalizeToRelativePath(uploadedStorageKey || uploadedAudioUrl),
+        recording_duration_seconds: duration,
+        preparation_time_seconds,
+        transcription: finalTranscript,
+        analysis_id: analysisObjectId.toString(),
+        ai_evaluation: aiOutput || {},
         pronunciation_score: pronunciationScore,
         fluency_score: fluencyScore,
         grammar_score: grammarScore,
@@ -786,49 +787,84 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
         coherence_score: naturalnessScore,
         content_score: contentScore,
         overall_score: overallScore,
+        attempt_number: attemptNumber,
+        is_best_attempt: isBestAttempt,
+        audio_retention_until: audioRetentionUntil,
+        domain: 'SPEAKING',
+        exercise_type: exercise.exercise_type,
+        context_id: exercise.context_id,
+        difficulty_chosen: difficulty_chosen || exercise.difficulty_level || 'MEDIUM',
+        dialogue_turns_results: gradedTurns,
+        status: 'COMPLETED',
+        completed_at: new Date(),
+      }),
+    ]);
+
+    // 7. Chạy song song toàn bộ tác vụ hậu xử lý (profile, stats, outbox, SRS, bind-attempt, counter)
+    await Promise.allSettled([
+      aiOutput.azure_assessments?.length && dto.request_id
+        ? this.discoveryClientService
+            .callService('ai-service', `/ai/internal/azure-speech/bind-attempt/${userId}`, {
+              method: 'POST',
+              timeout: 5000,
+              body: { request_id: dto.request_id, exercise_id: String(exercise._id), attempt_id: String(attempt._id) },
+            })
+            .catch(() => {
+              this.logger.warn('Azure logs remain linked by submission request; attempt link will need reconciliation');
+            })
+        : Promise.resolve(),
+      isBestAttempt
+        ? this.speakingProfileService.updateProfileFromAnalysis(userId, exercise, attempt, analysisDoc).catch((spProfErr) => {
+            this.logger.warn(`Failed to update user speaking profile: ${spProfErr}`);
+          })
+        : Promise.resolve(),
+      this.profileService
+        .updateSpeakingStats(userId, {
+          pronunciation_score: pronunciationScore,
+          fluency_score: fluencyScore,
+          grammar_score: grammarScore,
+          vocabulary_score: vocabularyScore,
+          coherence_score: naturalnessScore,
+          content_score: contentScore,
+          overall_score: overallScore,
+          duration_seconds: duration,
+        })
+        .catch((profileErr) => {
+          this.logger.warn(`Failed to update general speaking profile stats: ${profileErr}`);
+        }),
+      this.outboxService.createEvent('user_queue', 'SPEAKING_COMPLETED', {
+        event_id: `speaking:${String(attempt._id)}`,
+        event: 'SPEAKING_COMPLETED',
+        user_id: userId,
+        exercise_id,
+        attempt_id: String(attempt._id),
+        domain: 'SPEAKING',
+        grading_version: aiOutput.grading_version,
+        overall_score: overallScore,
         duration_seconds: duration,
-      });
-    } catch (profileErr) {
-      this.logger.warn(`Failed to update general speaking profile stats: ${profileErr}`);
-    }
-
-    await this.outboxService.createEvent('user_queue', 'SPEAKING_COMPLETED', {
-      event_id: `speaking:${String(attempt._id)}`,
-      event: 'SPEAKING_COMPLETED',
-      user_id: userId,
-      exercise_id,
-      attempt_id: String(attempt._id),
-      domain: 'SPEAKING',
-      grading_version: aiOutput.grading_version,
-      overall_score: overallScore,
-      duration_seconds: duration,
-    });
-
-
-    // 9.5 Lập lịch ôn tập ngắt quãng SRS SM-2 cho kỹ năng Luyện nói
-    try {
-      await this.srsService.recordSpeakingReview(
-        userId,
-        exercise._id.toString(),
-        aiOutput.learning_issues?.length ? Math.min(overallScore, 59) : overallScore,
-        exercise.context_id,
-        {
-          domain: 'SPEAKING',
-          content_type: 'SPEAKING',
-          context_id: exercise.context_id,
-          exercise_type: exercise.exercise_type,
-          cefr_level: exercise.cefr_level,
-          review_reason: aiOutput.learning_issues?.length ? 'EVIDENCED_SPEAKING_ERRORS' : 'OVERALL_PERFORMANCE',
-          actual_overall_score: overallScore,
-          focus_categories: [...new Set((aiOutput.learning_issues || []).map((issue: any) => issue.kind))],
-        },
-      );
-    } catch (srsErr) {
-      this.logger.warn(`Failed to record speaking review in SRS: ${srsErr}`);
-    }
-
-    // Tăng tổng số lượt làm bài
-    await this.speakingModel.findByIdAndUpdate(exercise._id, { $inc: { total_attempts: 1 } });
+      }),
+      this.srsService
+        .recordSpeakingReview(
+          userId,
+          exercise._id.toString(),
+          aiOutput.learning_issues?.length ? Math.min(overallScore, 59) : overallScore,
+          exercise.context_id,
+          {
+            domain: 'SPEAKING',
+            content_type: 'SPEAKING',
+            context_id: exercise.context_id,
+            exercise_type: exercise.exercise_type,
+            cefr_level: exercise.cefr_level,
+            review_reason: aiOutput.learning_issues?.length ? 'EVIDENCED_SPEAKING_ERRORS' : 'OVERALL_PERFORMANCE',
+            actual_overall_score: overallScore,
+            focus_categories: [...new Set((aiOutput.learning_issues || []).map((issue: any) => issue.kind))],
+          },
+        )
+        .catch((srsErr) => {
+          this.logger.warn(`Failed to record speaking review in SRS: ${srsErr}`);
+        }),
+      this.speakingModel.findByIdAndUpdate(exercise._id, { $inc: { total_attempts: 1 } }),
+    ]);
 
     return {
       attempt,
@@ -883,6 +919,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     const [list, total] = await Promise.all([
       this.speakingAttemptModel
         .find(filter)
+        .select('-ai_evaluation.azure_assessments -ai_evaluation.acoustic_transcripts -ai_evaluation.rubric_snapshot')
         .sort(sortSpec)
         .skip(skip)
         .limit(safeLimit)
