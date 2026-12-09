@@ -7,6 +7,7 @@ import { holdSubmittedRecordings, RECORDING_RETENTION_MS } from '@libs/common/sr
 import { IndependentGradingService } from '@libs/common/src/independent-grading/independent-grading.service';
 
 import { availableTeacherRubric, gradeByTeacher, teacherRubric } from '@libs/common/src/utils/teacher-grading.util';
+import { usesSpeakingTaskPolicy } from '@libs/common/src/utils/speaking-score-policy.util';
 import {
   AI_CALIBRATION_ANCHOR_EVENT,
   AI_CALIBRATION_ANCHOR_QUEUE,
@@ -383,7 +384,7 @@ export class PracticeSubmissionReviewService {
       } : null,
       teacher_rubric: availableTeacherRubric(skill, row.task_snapshot, row.ai_evaluation),
       requires_teacher_grading: row.task_snapshot?.grading_version === 'writing-v4' ||
-        row.task_snapshot?.task_policy_version === 'speaking-task-gate-v1',
+        usesSpeakingTaskPolicy(row.task_snapshot),
       review: row.practice_review || null,
       can_claim: !!actor && isStaffRole(actor.role) &&
         !['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'].includes(row.score_source) &&
@@ -994,7 +995,7 @@ export class PracticeSubmissionReviewService {
         );
       const toeic = row.grading_standard === 'TOEIC';
       const previous = toeic ? row.raw_score : row.overall_score;
-      if ((row.task_snapshot?.grading_version === 'writing-v4' || row.task_snapshot?.task_policy_version === 'speaking-task-gate-v1') && dto.decision === 'ADJUST' && !dto.teacher_grading)
+      if ((row.task_snapshot?.grading_version === 'writing-v4' || usesSpeakingTaskPolicy(row.task_snapshot)) && dto.decision === 'ADJUST' && !dto.teacher_grading)
         throw new BadRequestException('Bài này cần phiếu chấm và đánh giá đáp ứng đề');
       const teacherGrade = dto.decision === 'ADJUST' && dto.teacher_grading ? gradeByTeacher(skill, { ...row.task_snapshot, student_submission: row.content }, dto.teacher_grading, 'TEACHER_AUDIO_REVIEW', teacherRubric(skill, row.task_snapshot, row.ai_evaluation)) : null;
       if (teacherGrade && (teacherGrade.rubric_snapshot.standard !== (row.grading_standard || 'PRACTICAL') || teacherGrade.max_score !== (row.max_score ?? 100)))

@@ -2,11 +2,32 @@ import { BadRequestException } from '@nestjs/common';
 import type { WritingTaskAssessment } from './writing-score-policy.util';
 import { dialogueRubric } from './speaking-dialogue-grading.util';
 import { semanticSpeechEvidence } from './azure-speaking.util';
-import { SPEAKING_TASK_POLICY } from './speaking-calibration.util';
+import { isSpeakingEvasion, SPEAKING_TASK_POLICY, spokenMeaningfulWords } from './speaking-calibration.util';
 
 export { SPEAKING_TASK_POLICY };
 export const controlledSpeaking = (type: string) => ['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(type);
-export const usesSpeakingTaskPolicy = (task: Record<string, any>) => task?.task_policy_version === SPEAKING_TASK_POLICY;
+export const usesSpeakingTaskPolicy = (task: Record<string, any>) =>
+  task?.task_policy_version === SPEAKING_TASK_POLICY;
+
+export interface SpeakingCapReason {
+  code: string;
+  cap: number;
+  detail: string;
+}
+
+export interface SpeakingPolicyDiagnostics {
+  transcript?: string;
+  spoken_word_count?: number;
+  avg_turn_words?: number;
+  duration_seconds?: number;
+  azure_confidence?: number | null;
+  grammar_error_count?: number;
+  vocabulary_error_count?: number;
+  turn_achievements?: number[];
+  grammatical_accuracy?: number | null;
+  lexical_resource?: number | null;
+  naturalness?: number | null;
+}
 export function speakingTaskWeights(task: Record<string, any>) {
   const keys = ['pronunciation', 'fluency', 'grammatical_accuracy', 'lexical_resource', 'task_achievement', 'naturalness'];
   const aliases = ['pronunciation', 'fluency', 'grammar', 'vocabulary', 'content', 'coherence'];
@@ -91,6 +112,9 @@ export function speakingTaskAssessment(result: Record<string, any>, task: Record
     const content = r.criteria_scores?.task_achievement;
     if (!Number.isFinite(content) || (r.goal_accomplished === 'YES' && content < 80) || (r.goal_accomplished === 'NO' && content > 29) || (r.goal_accomplished === 'PARTIAL' && (content <= 0 || content >= 80))) throw new BadRequestException('Điểm nội dung Speaking mâu thuẫn mục tiêu');
     const transcript = dialogue ? r.user_transcript : result.transcript;
+    if (dialogue && (isSpeakingEvasion(String(transcript || '')) || spokenMeaningfulWords(String(transcript || '')).length <= 1) && r.goal_accomplished !== 'NO') {
+      throw new BadRequestException('Lượt nói thoái thác hoặc quá ngắn không đạt mục tiêu');
+    }
     return { requirement_id: dialogue ? `R${index + 1}` : 'R0', status: (r.goal_accomplished === 'YES' ? 'MET' : r.goal_accomplished === 'PARTIAL' ? 'PARTIAL' : 'MISSING') as 'MET' | 'PARTIAL' | 'MISSING', evidence: r.goal_accomplished === 'NO' ? [] : [String(transcript).slice(0, 1200)] };
   });
   const allMet = units.every(r => r.status === 'MET'), none = units.every(r => r.status === 'MISSING');
@@ -102,17 +126,180 @@ export function speakingTaskAssessment(result: Record<string, any>, task: Record
   const core = { requirement_id: 'R0', status: (none ? 'MISSING' : allMet ? 'MET' : 'PARTIAL') as 'MET' | 'PARTIAL' | 'MISSING', evidence: none ? [] : [String(result.transcript).slice(0, 1200)] };
   return validateSpeakingTaskAssessment({ outcome, reason: reason.slice(0, 3000), requirements: dialogue ? [core, ...units] : units }, { ...task, transcript: result.transcript }, result.criteria_scores.task_achievement);
 }
-export function applySpeakingScorePolicy(raw: number, standard: string, task: Record<string, any>, assessment: WritingTaskAssessment, achievement: number) {
-  const units = assessment.requirements.filter(r => r.requirement_id !== 'R0');
-  let cap: number | null = null;
-  if (assessment.outcome === 'OFF_TOPIC' || assessment.outcome === 'UNGRADABLE') cap = 0;
-  else if (standard === 'PRACTICAL' && controlledSpeaking(task.exercise_type)) cap = achievement;
-  // Existing Speaking goal bands already define PARTIAL below 80. Apply that
-  // upper bound to the assignment as well, rather than just its content diagnostic.
-  else if (standard === 'PRACTICAL' && task.exercise_type === 'SHORT_DIALOGUE' && units.length) cap = Math.round(units.reduce((sum, r) => sum + (r.status === 'MET' ? 100 : r.status === 'PARTIAL' ? 79 : 0), 0) / units.length);
-  else if (standard === 'PRACTICAL' && assessment.outcome === 'PARTIAL') cap = 79;
+function spokenLengthCap(exerciseType: string, words: number): { cap: number; reason: SpeakingCapReason } | null {
+  switch (exerciseType) {
+    case 'ANSWER_QUESTION':
+      if (words <= 2) return { cap: 29, reason: { code: 'MINIMAL_SPEECH', cap: 29, detail: `Câu trả lời quá ngắn (${words} từ); cần câu hoàn chỉnh có ý hỗ trợ.` } };
+      if (words <= 5) return { cap: 55, reason: { code: 'UNDERDEVELOPED_SPEECH', cap: 55, detail: `Câu trả lời ngắn (${words} từ), thiếu mở rộng ý cần thiết.` } };
+      if (words < 10) return { cap: 72, reason: { code: 'BRIEF_SPEECH', cap: 72, detail: `Câu trả lời còn ngắn (${words} từ); chưa phát triển đầy đủ lý do/ngữ cảnh.` } };
+      return null;
+    case 'RESPOND_USING_INFORMATION':
+      if (words <= 6) return { cap: 29, reason: { code: 'MINIMAL_SPEECH', cap: 29, detail: `Câu trả lời quá ngắn (${words} từ) so với lượng thông tin cần truyền đạt.` } };
+      if (words <= 12) return { cap: 58, reason: { code: 'UNDERDEVELOPED_SPEECH', cap: 58, detail: `Câu trả lời mới đạt ${words} từ, thiếu nhiều chi tiết thông tin.` } };
+      if (words < 20) return { cap: 74, reason: { code: 'BRIEF_SPEECH', cap: 74, detail: `Phát ngôn còn ngắn (${words} từ), cần giải thích thông tin đầy đủ hơn.` } };
+      return null;
+    case 'DESCRIBE_PICTURE':
+      if (words <= 8) return { cap: 29, reason: { code: 'MINIMAL_SPEECH', cap: 29, detail: `Mô tả tranh quá ngắn (${words} từ), chưa đủ căn cứ miêu tả bức ảnh.` } };
+      if (words <= 15) return { cap: 55, reason: { code: 'UNDERDEVELOPED_SPEECH', cap: 55, detail: `Mô tả tranh còn sơ sài (${words} từ), thiếu hành động và bối cảnh.` } };
+      if (words < 25) return { cap: 74, reason: { code: 'BRIEF_SPEECH', cap: 74, detail: `Mô tả tranh còn ngắn (${words} từ), cần bổ sung chi tiết nổi bật và bối cảnh.` } };
+      return null;
+    case 'OPINION_RESPONSE':
+      if (words <= 8) return { cap: 29, reason: { code: 'MINIMAL_SPEECH', cap: 29, detail: `Câu trả lời quan điểm quá ngắn (${words} từ), chưa thể hiện lập luận.` } };
+      if (words <= 18) return { cap: 58, reason: { code: 'UNDERDEVELOPED_SPEECH', cap: 58, detail: `Bài nói quan điểm ngắn (${words} từ), thiếu lý do và ví dụ minh họa.` } };
+      if (words < 30) return { cap: 75, reason: { code: 'BRIEF_SPEECH', cap: 75, detail: `Bài nói quan điểm dưới mức phát triển đầy đủ (${words} từ).` } };
+      return null;
+    default:
+      return null;
+  }
+}
+
+export function applySpeakingScorePolicy(
+  raw: number,
+  standard: string,
+  task: Record<string, any>,
+  assessment: WritingTaskAssessment,
+  achievement: number,
+  diagnostics?: SpeakingPolicyDiagnostics,
+  isHumanTeacherReview = false,
+) {
   if (!Number.isFinite(raw)) throw new BadRequestException('Thiếu điểm Speaking trước điều kiện');
-  if (standard === 'TOEIC' && cap === 0 && raw !== 0) throw new BadRequestException('Điểm tác vụ Speaking không khớp kết luận chưa thực hiện nhiệm vụ');
-  return { version: SPEAKING_TASK_POLICY, pre_policy_score: raw, final_score: cap === null ? raw : Math.min(raw, cap), applied_cap: cap,
-    reason_code: cap === 0 ? assessment.outcome : controlledSpeaking(task.exercise_type) ? 'REFERENCE_COVERAGE' : task.exercise_type === 'SHORT_DIALOGUE' ? 'TURN_COVERAGE' : cap === 79 ? 'PARTIAL_TASK' : 'RUBRIC' };
+  const units = assessment.requirements.filter(r => r.requirement_id !== 'R0');
+  const capReasons: SpeakingCapReason[] = [];
+  let cap: number | null = null;
+  const pushCap = (nextCap: number, reason: SpeakingCapReason) => {
+    capReasons.push(reason);
+    cap = cap === null ? nextCap : Math.min(cap, nextCap);
+  };
+
+  const controlled = controlledSpeaking(task.exercise_type);
+  const dialogue = task.exercise_type === 'SHORT_DIALOGUE';
+  const transcriptText = String(diagnostics?.transcript || '');
+  const spokenWords = typeof diagnostics?.spoken_word_count === 'number'
+    ? diagnostics.spoken_word_count
+    : transcriptText
+      ? spokenMeaningfulWords(transcriptText).length
+      : null;
+
+  if (assessment.outcome === 'OFF_TOPIC' || assessment.outcome === 'UNGRADABLE') {
+    pushCap(0, {
+      code: assessment.outcome,
+      cap: 0,
+      detail: assessment.outcome === 'OFF_TOPIC'
+        ? 'Nội dung nói lạc trọng tâm hoặc không thực hiện nhiệm vụ chính.'
+        : 'Bản thu không đủ lời nói hiểu được để chấm.',
+    });
+  } else if (!isHumanTeacherReview && !controlled && !dialogue && transcriptText && isSpeakingEvasion(transcriptText)) {
+    pushCap(0, {
+      code: 'EVASION_OR_REFUSAL',
+      cap: 0,
+      detail: 'Phát ngôn chỉ mang tính thoái thác/từ chối trả lời (ví dụ "I don\'t know"), không tính điểm hoàn thành.',
+    });
+  } else if (standard === 'PRACTICAL' && controlled) {
+    const refCap = achievement < 30 ? Math.min(Math.round(achievement), 25) : Math.round(achievement);
+    pushCap(refCap, {
+      code: 'REFERENCE_COVERAGE',
+      cap: refCap,
+      detail: `Điểm tối đa bị giới hạn theo mức khớp văn bản mẫu (${Math.round(achievement)}%).`,
+    });
+  } else if (standard === 'PRACTICAL' && dialogue && units.length) {
+    const turnAch = diagnostics?.turn_achievements || [];
+    const avgWords = diagnostics?.avg_turn_words;
+    const perTurnCeilings = units.map((r, index) => {
+      if (r.status === 'MISSING') return 0;
+      if (r.status === 'PARTIAL') {
+        const ach = turnAch[index];
+        return typeof ach === 'number' && Number.isFinite(ach) ? Math.min(74, Math.max(30, Math.round(ach))) : 72;
+      }
+      if (!isHumanTeacherReview && typeof avgWords === 'number' && avgWords > 0 && avgWords < 4) return 82;
+      return 100;
+    });
+    const dialogueCap = Math.round(perTurnCeilings.reduce((s, x) => s + x, 0) / units.length);
+    const missingTurns = units.filter(r => r.status === 'MISSING').length;
+    pushCap(dialogueCap, {
+      code: 'TURN_COVERAGE',
+      cap: dialogueCap,
+      detail: `Trần điểm theo mức hoàn thành từng lượt hội thoại (${units.filter(r => r.status === 'MET').length}/${units.length} lượt đạt).`,
+    });
+    if (missingTurns >= 2) {
+      pushCap(49, { code: 'MULTIPLE_MISSING_TURNS', cap: 49, detail: `Có ${missingTurns} lượt chưa thực hiện mục tiêu giao tiếp.` });
+    } else if (missingTurns === 1) {
+      pushCap(72, { code: 'MISSING_TURN_CAP', cap: 72, detail: 'Có lượt hội thoại chưa thực hiện mục tiêu chính nên tổng điểm không vượt quá 72.' });
+    }
+    if (!isHumanTeacherReview && spokenWords !== null && spokenWords <= 4) {
+      pushCap(35, { code: 'MINIMAL_DIALOGUE_SPEECH', cap: 35, detail: `Tổng lượng lời nói quá ít (${spokenWords} từ) cho cả hội thoại.` });
+    }
+  } else if (standard === 'PRACTICAL') {
+    if (assessment.outcome === 'PARTIAL') {
+      const missingCount = assessment.requirements.filter(r => r.status === 'MISSING').length;
+      let partialCap = 75;
+      if (achievement <= 20) partialCap = 29;
+      else if (achievement < 35) partialCap = 45;
+      else if (achievement < 50) partialCap = 59;
+      else if (achievement < 65 || missingCount >= 2) partialCap = 69;
+      pushCap(partialCap, {
+        code: 'PARTIAL_TASK',
+        cap: partialCap,
+        detail: `Bài chỉ đáp ứng một phần yêu cầu đề (mức hoàn thành ${Math.round(achievement)}%), trần tối đa ${partialCap}/100.`,
+      });
+    }
+    if (!isHumanTeacherReview && spokenWords !== null) {
+      const lengthGate = spokenLengthCap(String(task.exercise_type || ''), spokenWords);
+      if (lengthGate) pushCap(lengthGate.cap, lengthGate.reason);
+    }
+    if (!isHumanTeacherReview && diagnostics) {
+      const errCount = (diagnostics.grammar_error_count || 0) + (diagnostics.vocabulary_error_count || 0);
+      const gram = diagnostics.grammatical_accuracy;
+      const nat = diagnostics.naturalness;
+      if ((typeof gram === 'number' && gram < 45) || errCount >= 7) {
+        pushCap(59, { code: 'LANGUAGE_DEFECT_CAP', cap: 59, detail: 'Nhiều lỗi ngôn ngữ hệ thống ảnh hưởng khả năng diễn đạt.' });
+      } else if ((typeof gram === 'number' && gram < 60) || errCount >= 4) {
+        pushCap(72, { code: 'LANGUAGE_DEFECT_CAP', cap: 72, detail: 'Còn nhiều lỗi ngữ pháp/từ vựng cần khắc phục.' });
+      }
+      if (typeof nat === 'number' && nat < 50) {
+        pushCap(69, { code: 'LOW_NATURALNESS_CAP', cap: 69, detail: 'Diễn đạt còn rời rạc hoặc thiếu tự nhiên trong ngữ cảnh.' });
+      }
+    }
+  } else if (standard === 'TOEIC') {
+    const toeicMax = task.exercise_type === 'OPINION_RESPONSE' ? 5 : 3;
+    if (assessment.outcome === 'PARTIAL') {
+      const partialToeicCap = toeicMax === 5 ? 3 : 2;
+      pushCap(partialToeicCap, {
+        code: 'PARTIAL_TASK',
+        cap: partialToeicCap,
+        detail: `Bài chỉ đáp ứng một phần yêu cầu đề nên điểm TOEIC tối đa ${partialToeicCap}/${toeicMax}.`,
+      });
+    }
+    if (!isHumanTeacherReview && !controlled && spokenWords !== null && spokenWords <= 3) {
+      pushCap(1, {
+        code: 'MINIMAL_SPEECH',
+        cap: 1,
+        detail: `Câu trả lời quá ngắn (${spokenWords} từ), điểm TOEIC tối đa 1/${toeicMax}.`,
+      });
+    }
+  }
+
+  if (standard === 'TOEIC' && cap === 0 && raw !== 0) {
+    throw new BadRequestException('Điểm tác vụ Speaking không khớp kết luận chưa thực hiện nhiệm vụ');
+  }
+
+  let finalScore = cap === null ? raw : Math.min(raw, cap);
+  if (standard === 'PRACTICAL' && !isHumanTeacherReview && !controlled && finalScore > 86) {
+    finalScore = Math.round(86 + (finalScore - 86) * 0.72);
+  }
+
+  const primary = capReasons.find(r => r.cap === cap) || capReasons[0];
+  return {
+    version: SPEAKING_TASK_POLICY,
+    pre_policy_score: raw,
+    final_score: finalScore,
+    applied_cap: cap,
+    cap_reasons: capReasons,
+    reason_code: cap === 0
+      ? (primary?.code || assessment.outcome)
+      : controlled
+        ? 'REFERENCE_COVERAGE'
+        : dialogue
+          ? (primary?.code || 'TURN_COVERAGE')
+          : primary?.code || (cap !== null ? 'POLICY_CAP' : 'RUBRIC'),
+  };
 }

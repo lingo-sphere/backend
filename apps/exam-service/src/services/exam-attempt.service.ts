@@ -19,8 +19,11 @@ import {
   calculateExamSkillSectionScore,
   classifyExamAnswerForAi,
   extractAudioMimeType,
+  extractExamPictureKeywords,
+  extractExamReadAloudReference,
   inferExamSpeakingExerciseType,
   inferExamWritingExerciseType,
+  isImageMediaRef,
 } from '@apps/exam-service/src/utils/exam-sw-grading.util';
 import { ExamService } from '@apps/exam-service/src/services/exam.service';
 import { ExamProfileService } from '@apps/exam-service/src/services/exam-profile.service';
@@ -347,9 +350,13 @@ export class ExamAttemptService {
         const section =
           skillType === 'SPEAKING' || skillType === 'WRITING'
             ? skillType
-            : partNum <= 4
-              ? 'LISTENING'
-              : 'READING';
+            : partNum === 8
+              ? 'SPEAKING'
+              : partNum === 9
+                ? 'WRITING'
+                : partNum <= 4
+                  ? 'LISTENING'
+                  : 'READING';
         if (!partStats[partNum]) {
           partStats[partNum] = {
             total: 0,
@@ -473,10 +480,10 @@ export class ExamAttemptService {
       rawSel: string;
       promptText: string;
       questionSourceId: string;
-      questionContext: { instruction?: string; sourceText?: string };
+      questionContext: { instruction?: string; sourceText?: string; imageUrl?: string };
     }> = [];
 
-    await this.runWithConcurrency(savedAnswers, 2, async (ansItem) => {
+    await this.runWithConcurrency(savedAnswers, 3, async (ansItem) => {
       const rawSel = ansItem.selected_option;
       if (!rawSel) return;
 
@@ -490,10 +497,11 @@ export class ExamAttemptService {
       if (aiKind === 'NONE') return;
 
       let promptText = '';
-      let questionContext: { instruction?: string; sourceText?: string } = {};
+      let questionContext: { instruction?: string; sourceText?: string; imageUrl?: string } = {};
       try {
         let instructionText = '';
         let sourceText = '';
+        let imageUrl = '';
         if (examQuestions.length > 0) {
           const foundEq = examQuestions.find((eq) => String(eq.question_number) === String(ansItem.question_number));
           const qDoc = foundEq?.question_id as unknown as ToeicQuestionDocument | undefined;
@@ -505,6 +513,7 @@ export class ExamAttemptService {
                   content_en?: string;
                   content_vi?: string;
                   transcript_en?: string;
+                  image_url?: string;
                 })
               : undefined;
           const passageContent = [
@@ -518,17 +527,28 @@ export class ExamAttemptService {
           const basePrompt = (qDoc?.question_text_en || qDoc?.question_text_vi || '').trim();
           instructionText = questionInstruction;
           sourceText = passageContent;
+          const rawImg =
+            (qDoc as any)?.image_url ||
+            (qDoc as any)?.prompt_image_url ||
+            passage?.image_url ||
+            (isImageMediaRef((qDoc as any)?.media_url) ? (qDoc as any)?.media_url : '');
+          if (isImageMediaRef(rawImg)) imageUrl = String(rawImg).trim();
           promptText = [questionInstruction, passageContent, basePrompt]
             .filter((part, idx, arr) => part.length > 0 && arr.indexOf(part) === idx)
             .join('\n\n');
         } else if (exam && Array.isArray(exam.questions)) {
           const emb = (exam.questions as EmbeddedQuestionItem[]).find((q, idx) => Number(q.question_number ?? idx + 1) === ansItem.question_number);
           promptText = emb?.question_text || emb?.question_text_vi || '';
+          const rawImg =
+            emb?.image_url ||
+            (isImageMediaRef(emb?.media_url) ? emb?.media_url : '');
+          if (isImageMediaRef(rawImg)) imageUrl = String(rawImg).trim();
         }
 
         questionContext = {
           instruction: instructionText || undefined,
           sourceText: sourceText || undefined,
+          imageUrl: imageUrl || undefined,
         };
         const questionSourceId = `${attemptId}:q:${ansItem.question_number}`;
         if (aiKind === 'SPEAKING_NO_AUDIO') {
@@ -628,7 +648,7 @@ export class ExamAttemptService {
       this.logger.warn(
         `[ExamAI] Thử chấm lại tuần tự ${failedAiItems.length} câu gặp lỗi tạm thời (attempt ${attemptId})...`,
       );
-      await new Promise((resolve) => setTimeout(resolve, 3000));
+      await new Promise((resolve) => setTimeout(resolve, 1500));
       for (const item of failedAiItems) {
         try {
           if (item.aiKind === 'SPEAKING_AUDIO') {
@@ -863,12 +883,6 @@ export class ExamAttemptService {
     };
 
     await this.outboxService.createEvent('user_queue', 'TOEIC_ATTEMPT_SUBMITTED', eventPayload);
-    await this.outboxService.createEvent('notification_queue', 'TOEIC_ATTEMPT_SUBMITTED', {
-      ...eventPayload,
-      event_id: `toeic-notif:${attemptId}`,
-      exam_title: exam?.title || attempt.exam_title || 'Bài thi TOEIC',
-    });
-
     await this.outboxService.createEvent('notification_queue', 'TOEIC_ATTEMPT_SUBMITTED', {
       ...eventPayload,
       event_id: `exam-result:${attemptId}`,
@@ -1673,16 +1687,114 @@ export class ExamAttemptService {
     await Promise.all(runners);
   }
 
+  private async loadExamQuestionImage(
+    imageRef?: string,
+  ): Promise<{ data: string; mime_type: string } | undefined> {
+    const ref = String(imageRef || '').trim();
+    if (!ref || !isImageMediaRef(ref)) return undefined;
+    if (/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i.test(ref)) {
+      const m = ref.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i)!;
+      const mime = m[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : m[1].toLowerCase();
+      return { data: m[2].replace(/\s/g, ''), mime_type: mime };
+    }
+    if (/^[a-f\d]{24}$/i.test(ref)) {
+      try {
+        const res = await this.discoveryClientService.callService<{ data?: string; mime_type?: string }>(
+          'media',
+          `/media/files/${encodeURIComponent(ref)}/assessment-image`,
+          { timeout: 12000 },
+        );
+        if (res?.data && res?.mime_type && /^image\/(jpeg|png|webp)$/.test(res.mime_type)) {
+          return { data: res.data, mime_type: res.mime_type };
+        }
+      } catch (err) {
+        this.logger.warn(`[ExamAI] Không tải được ảnh từ media-service (${ref}): ${err instanceof Error ? err.message : String(err)}`);
+      }
+      return undefined;
+    }
+    const publicBase = (
+      this.configService.get<string>('MEDIA_PUBLIC_URL') ||
+      this.configService.get<string>('R2_PUBLIC_URL') ||
+      ''
+    ).replace(/\/+$/, '');
+    const isRelativeKeyOrManagedMedia =
+      !/^https?:\/\//i.test(ref) ||
+      /\/media\/stream\//i.test(ref) ||
+      (publicBase.length > 0 && ref.startsWith(publicBase));
+
+    if (isRelativeKeyOrManagedMedia) {
+      try {
+        const res = await this.discoveryClientService.callService<{ data?: string; mime_type?: string }>(
+          'media',
+          '/media/internal/assessment-image',
+          {
+            method: 'POST',
+            body: { key: ref },
+            timeout: 15000,
+          },
+        );
+        if (res?.data && res?.mime_type && /^image\/(jpeg|png|webp)$/.test(res.mime_type)) {
+          return { data: res.data, mime_type: res.mime_type };
+        }
+      } catch (err) {
+        this.logger.warn(
+          `[ExamAI] Không tải được ảnh qua media-service (${ref}): ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+      if (!/^https?:\/\//i.test(ref)) return undefined;
+    }
+
+    const resolvedUrl = ref;
+    try {
+      const response = await fetch(resolvedUrl, { signal: AbortSignal.timeout(12000) });
+      if (!response.ok) return undefined;
+      const rawMime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      const inferredMime = rawMime === 'image/jpg'
+        ? 'image/jpeg'
+        : /^image\/(jpeg|png|webp)$/.test(rawMime)
+          ? rawMime
+          : /\.png(\?|$)/i.test(resolvedUrl)
+            ? 'image/png'
+            : /\.webp(\?|$)/i.test(resolvedUrl)
+              ? 'image/webp'
+              : 'image/jpeg';
+      const buffer = Buffer.from(await response.arrayBuffer());
+      if (!buffer.length || buffer.length > 8 * 1024 * 1024) return undefined;
+      return { data: buffer.toString('base64'), mime_type: inferredMime };
+    } catch (err) {
+      this.logger.warn(`[ExamAI] Không tải được ảnh đề thi (${resolvedUrl}): ${err instanceof Error ? err.message : String(err)}`);
+      return undefined;
+    }
+  }
+
   private async evaluateSpeakingAnswer(
     audioData: string,
     prompt: string,
     userId: string,
     sourceId: string,
-    context?: { instruction?: string; sourceText?: string },
+    context?: { instruction?: string; sourceText?: string; imageUrl?: string },
   ): Promise<{ whisper_transcript?: string; ai_score?: number; ai_feedback?: Record<string, unknown> } | null> {
     if (!audioData || audioData.length < 100) return null;
     try {
       const taskPrompt = (prompt || 'Answer the question clearly in English.').slice(0, 20000);
+      const inferredType = inferExamSpeakingExerciseType(taskPrompt, Boolean(context?.imageUrl));
+      const readAloudRef = inferredType === 'READ_ALOUD'
+        ? extractExamReadAloudReference(taskPrompt, context?.sourceText)
+        : '';
+      const taskImage = inferredType === 'DESCRIBE_PICTURE'
+        ? await this.loadExamQuestionImage(context?.imageUrl)
+        : undefined;
+      // Fallback gracefully if a READ_ALOUD question has no extractable reference text or DESCRIBE_PICTURE has no image.
+      const exerciseType =
+        inferredType === 'READ_ALOUD' && readAloudRef.length < 15
+          ? 'ANSWER_QUESTION'
+          : inferredType === 'DESCRIBE_PICTURE' && !taskImage
+            ? 'ANSWER_QUESTION'
+            : inferredType;
+      const resolvedSourceText =
+        exerciseType === 'READ_ALOUD'
+          ? readAloudRef
+          : context?.sourceText?.trim() || (exerciseType === 'RESPOND_USING_INFORMATION' ? taskPrompt : '');
       const aiResponse = await this.discoveryClientService.callService<{
         _id?: string;
         status?: string;
@@ -1722,11 +1834,14 @@ export class ExamAttemptService {
             source_id: sourceId,
             evaluation_type: 'SPEAKING',
             input_data: currentSpeakingTask({
-              exercise_type: inferExamSpeakingExerciseType(taskPrompt),
+              exercise_type: exerciseType,
               grading_standard: 'PRACTICAL',
+              cefr_level: 'B1',
               task_prompt: taskPrompt,
+              ...(exerciseType === 'READ_ALOUD' ? { reference_text: readAloudRef.slice(0, 15000) } : {}),
+              ...(taskImage ? { task_image: taskImage } : {}),
               ...(context?.instruction ? { instruction: context.instruction.slice(0, 20000) } : {}),
-              ...(context?.sourceText ? { source_text: context.sourceText.slice(0, 20000) } : {}),
+              ...(resolvedSourceText ? { source_text: resolvedSourceText.slice(0, 20000) } : {}),
               audio_data: audioData,
               audio_mime_type: extractAudioMimeType(audioData),
             }),
@@ -1783,7 +1898,7 @@ export class ExamAttemptService {
     prompt: string,
     userId: string,
     sourceId: string,
-    context?: { instruction?: string; sourceText?: string },
+    context?: { instruction?: string; sourceText?: string; imageUrl?: string },
   ): Promise<{ ai_score?: number; ai_feedback?: Record<string, unknown> } | null> {
     try {
       assertWritingInput(textAnswer);
@@ -1807,7 +1922,12 @@ export class ExamAttemptService {
 
     try {
       const taskPrompt = (prompt || 'Write a response in English.').slice(0, 20000);
-      const exerciseType = inferExamWritingExerciseType(taskPrompt);
+      const inferredWritingType = inferExamWritingExerciseType(taskPrompt, Boolean(context?.imageUrl));
+      const taskImage = inferredWritingType === 'DESCRIBE_PICTURE'
+        ? await this.loadExamQuestionImage(context?.imageUrl)
+        : undefined;
+      const exerciseType = inferredWritingType === 'DESCRIBE_PICTURE' && !taskImage ? 'EXPRESS_OPINION' : inferredWritingType;
+      const pictureKeywords = exerciseType === 'DESCRIBE_PICTURE' ? extractExamPictureKeywords(taskPrompt) : [];
       const resolvedSourceText = (
         context?.sourceText?.trim() || (exerciseType === 'WRITE_EMAIL' ? taskPrompt : '')
       ).slice(0, 20000);
@@ -1817,13 +1937,15 @@ export class ExamAttemptService {
       );
       const parsedMinWords = Number(minWordsMatch?.[1] || minWordsMatch?.[2] || 0);
       const minWords =
-        Number.isInteger(parsedMinWords) && parsedMinWords >= 10 && parsedMinWords <= 600
-          ? parsedMinWords
-          : exerciseType === 'EXPRESS_OPINION'
-            ? 150
-            : exerciseType === 'WRITE_EMAIL'
-              ? 50
-              : 0;
+        inferredWritingType === 'DESCRIBE_PICTURE' || exerciseType === 'DESCRIBE_PICTURE'
+          ? 0
+          : Number.isInteger(parsedMinWords) && parsedMinWords >= 10 && parsedMinWords <= 600
+            ? parsedMinWords
+            : exerciseType === 'EXPRESS_OPINION'
+              ? 150
+              : exerciseType === 'WRITE_EMAIL'
+                ? 50
+                : 0;
       const cefrMatch = combinedDirective.match(/\b(A1|A2|B1|B2|C1|C2)\b/i);
       const writingLevel = cefrMatch ? cefrMatch[1].toUpperCase() : 'B1';
 
@@ -1872,6 +1994,8 @@ export class ExamAttemptService {
               exercise_type: exerciseType,
               writing_level: writingLevel,
               ...(minWords > 0 ? { min_words: minWords } : {}),
+              ...(taskImage ? { task_image: taskImage } : {}),
+              ...(pictureKeywords.length ? { keywords: pictureKeywords } : {}),
               task_prompt: taskPrompt,
               ...(context?.instruction ? { instruction: context.instruction.slice(0, 20000) } : {}),
               ...(resolvedSourceText ? { source_text: resolvedSourceText } : {}),

@@ -52,11 +52,38 @@ export function normalizeAzureAssessment(segments: any[], duration: number, refe
   const total = weighted.reduce((s, x) => s + x.weight, 0);
   const average = (field: 'fluency' | 'prosody' | 'confidence') => { const rows = weighted.filter(x => x[field] !== null); const weight = rows.reduce((s, x) => s + x.weight, 0); return weight ? Math.round(rows.reduce((s, x) => s + x[field]! * x.weight, 0) / weight * 100) / 100 : null; };
   const alignment = reference ? alignSpokenWords(reference, words.map(w => w.word)) : null;
+  const prosody = average('prosody');
+  const confidence = average('confidence');
+  const rawAccuracy = words.length ? words.reduce((s, w) => s + w.accuracy!, 0) / words.length : 0;
+  const rawFluency = total ? average('fluency')! : 0;
+  const weakRatio = words.length ? words.filter(w => (w.accuracy ?? 100) < 75 || w.error_type !== 'None').length / words.length : 0;
+  let calibratedAccuracy = prosody !== null
+    ? 0.82 * rawAccuracy + 0.18 * prosody
+    : rawAccuracy > 82
+      ? (confidence !== null && confidence >= 0.96 && weakRatio === 0 ? 84 + (rawAccuracy - 84) * 0.8 : 82 + (rawAccuracy - 82) * 0.7)
+      : rawAccuracy;
+  if (words.length) {
+    calibratedAccuracy -= Math.min(16, weakRatio * 26);
+    if (confidence !== null && confidence < 0.86) calibratedAccuracy -= (0.86 - confidence) * 32;
+  }
+  let calibratedFluency = prosody !== null
+    ? 0.85 * rawFluency + 0.15 * prosody
+    : rawFluency > 84
+      ? 84 + (rawFluency - 84) * 0.7
+      : rawFluency;
+  if (words.length && confidence !== null && confidence < 0.84) calibratedFluency -= (0.84 - confidence) * 20;
+  if (!reference && words.length > 0) {
+    if (words.length <= 2) calibratedFluency = Math.min(calibratedFluency, 25);
+    else if (words.length <= 4) calibratedFluency = Math.min(calibratedFluency, 45);
+    else if (words.length <= 7) calibratedFluency = Math.min(calibratedFluency, 68);
+  }
+  const accuracy = words.length ? Math.round(Math.max(0, Math.min(100, calibratedAccuracy)) * 100) / 100 : 0;
+  const fluency = total ? Math.round(Math.max(0, Math.min(100, calibratedFluency)) * 100) / 100 : 0;
   return { version: AZURE_SPEAKING_VERSION, provider: 'AZURE_SPEECH', result_ids: resultIds, mode: reference ? 'SCRIPTED' : 'UNSCRIPTED', locale,
     transcript: texts.join(' ').trim(), speech_status: words.length ? 'SPEECH' : 'NO_SPEECH', duration_seconds: duration,
-    accuracy: words.length ? Math.round(words.reduce((s, w) => s + w.accuracy!, 0) / words.length * 100) / 100 : 0,
-    fluency: total ? average('fluency')! : 0, prosody: average('prosody'), completeness: alignment?.completeness ?? null,
-    confidence: average('confidence'), words, omitted_words: alignment?.omitted || [], inserted_words: alignment?.inserted || [] };
+    accuracy,
+    fluency, prosody, completeness: alignment?.completeness ?? null,
+    confidence, words, omitted_words: alignment?.omitted || [], inserted_words: alignment?.inserted || [] };
 }
 
 export interface SpeakingLearningIssue {
