@@ -68,12 +68,47 @@ export function classifyExamAnswerForAi(params: {
   return 'NONE';
 }
 
+export type ExamSpeakingExerciseType =
+  | 'READ_ALOUD'
+  | 'DESCRIBE_PICTURE'
+  | 'RESPOND_USING_INFORMATION'
+  | 'OPINION_RESPONSE'
+  | 'ANSWER_QUESTION';
+
+export function isImageMediaRef(value?: string | null): boolean {
+  const raw = (value || '').trim();
+  if (!raw) return false;
+  if (/^[a-f\d]{24}$/i.test(raw)) return true;
+  if (/\.(mp3|wav|webm|ogg|m4a|aac|opus)(\?|$)/i.test(raw)) return false;
+  if (/^data:image\//i.test(raw)) return true;
+  return /\.(jpe?g|png|webp|gif)(\?|$)/i.test(raw) || /image|photo|picture/i.test(raw);
+}
+
 export function inferExamSpeakingExerciseType(
   prompt?: string | null,
-): 'OPINION_RESPONSE' | 'ANSWER_QUESTION' {
+  hasImage = false,
+): ExamSpeakingExerciseType {
   const text = (prompt || '').trim();
+  if (/^\[?\s*read a text aloud\b|\bread the following\b[^.\n]{0,80}\baloud\b/i.test(text)) {
+    return 'READ_ALOUD';
+  }
   if (
-    /\b(opinion|agree|disagree|prefer|discuss|do you think|advantages|disadvantages)\b/i.test(
+    /^\[?\s*describe a picture\b|\bdescribe everything you see\b|\blook at the (?:image|picture|photo) provided\b/i.test(
+      text,
+    ) ||
+    (hasImage && /\b(picture|image|photo)\b/i.test(text))
+  ) {
+    return 'DESCRIBE_PICTURE';
+  }
+  if (
+    /^\[?\s*respond to questions? using information\b|\busing information provided\b|\blook at the (?:schedule|table|itinerary|agenda|chart)\b/i.test(
+      text,
+    )
+  ) {
+    return 'RESPOND_USING_INFORMATION';
+  }
+  if (
+    /^\[?\s*(?:express an opinion|propose a solution)\b|\b(opinion|agree|disagree|prefer|discuss|do you think|advantages|disadvantages|propose a\b[^.\n]{0,40}\bsolution)\b/i.test(
       text,
     )
   ) {
@@ -82,18 +117,57 @@ export function inferExamSpeakingExerciseType(
   return 'ANSWER_QUESTION';
 }
 
+export function extractExamReadAloudReference(
+  prompt?: string | null,
+  sourceText?: string | null,
+): string {
+  const cleanSource = (sourceText || '').trim();
+  if (cleanSource.length >= 15) return cleanSource;
+  const text = (prompt || '').trim();
+  if (!text) return '';
+  const quoted = [...text.matchAll(/["“]([^"”]{15,})["”]/g)]
+    .map((m) => m[1].trim())
+    .sort((a, b) => b.length - a.length)[0];
+  if (quoted && quoted.length >= 15) return quoted;
+  const parts = text.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length >= 2) {
+    const body = parts.slice(1).join('\n').replace(/^["“]+|["”]+$/g, '').trim();
+    if (body.length >= 15) return body;
+  }
+  return '';
+}
+
 export function inferExamWritingExerciseType(
   prompt?: string | null,
-): 'WRITE_EMAIL' | 'EXPRESS_OPINION' {
+  hasImage = false,
+): 'DESCRIBE_PICTURE' | 'WRITE_EMAIL' | 'EXPRESS_OPINION' {
   const text = (prompt || '').trim();
   if (
-    /\b(write\s+an?\s+(email|e-mail|letter|reply|response)|respond\s+to\s+(the\s+|this\s+)?(email|written\s+request|message)|dear\s+)/i.test(
+    /^\[?\s*write a sentence based on a picture\b|\bbased on the (?:picture|image|photo)\b/i.test(
+      text,
+    ) ||
+    (hasImage && /\b(picture|image|photo)\b/i.test(text))
+  ) {
+    return 'DESCRIBE_PICTURE';
+  }
+  if (
+    /\b(write\s+an?\s+(email|e-mail|letter|reply|response)|respond\s+to\s+(the\s+|this\s+|a\s+)?(email|written\s+request|internal\s+request|message)|dear\s+)/i.test(
       text,
     )
   ) {
     return 'WRITE_EMAIL';
   }
   return 'EXPRESS_OPINION';
+}
+
+export function extractExamPictureKeywords(prompt?: string | null): string[] {
+  const text = (prompt || '').trim();
+  const match = text.match(/keywords?\s*:\s*["“]?([^"”\n.]{2,80})["”]?/i);
+  if (!match || !match[1]) return [];
+  return match[1]
+    .split(/[\/,;]+/)
+    .map((k) => k.trim())
+    .filter((k) => k.length > 0 && k.length <= 40);
 }
 
 /**

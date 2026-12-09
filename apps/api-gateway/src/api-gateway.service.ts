@@ -141,7 +141,7 @@ export class ApiGatewayService {
       data: body,
       timeout:
         serviceName === 'exam'
-          ? 180000
+          ? 240000
           : serviceName === 'ai' ||
               serviceName === 'practice' ||
               serviceName === 'progress'

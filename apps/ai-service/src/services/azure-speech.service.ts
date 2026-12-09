@@ -96,6 +96,7 @@ export async function decodeSpeakingAudio(base64: string): Promise<Buffer> {
 @Injectable()
 export class AzureSpeechService {
   private readonly logger = new Logger(AzureSpeechService.name);
+  private lastExpiredSweepAt = 0;
   constructor(private readonly config: ConfigService, private readonly audit: AzureSpeechUsageService, private readonly cache: AiCacheService,
     @InjectModel(AzureSpeechUsage.name) private readonly logs: Model<AzureSpeechUsageDocument>) {}
 
@@ -158,8 +159,6 @@ export class AzureSpeechService {
     if (prosody && locale !== 'en-US') throw new ServiceUnavailableException('AZURE_PROSODY_LOCALE_UNSUPPORTED');
     const reference = input.reference?.trim() || '';
     if (reference.length > 15000) throw new Error('AZURE_REFERENCE_TOO_LONG');
-    const expired = await this.logs.db.collection<any>('azure_speech_call_leases').find({ expires_at: { $lt: new Date() } }).limit(100).toArray();
-    for (const lease of expired) await this.audit.finish(lease.owner, { status: 'TIMED_OUT', error_code: 'AZURE_WORKER_LEASE_EXPIRED' });
     const audioHash = createHash('sha256').update(speakingAudioBytes(input.audio_data)).digest('hex');
     const context = { user_id: input.user_id, request_id: input.request_id, exercise_id: input.exercise_id, exercise_title: input.exercise_title, exercise_type: input.exercise_type, turn_number: input.turn_number, learner_quota_log_id: input.learner_quota_log_id,
       audio_sha256: audioHash, region, locale, mode: reference ? 'SCRIPTED' as const : 'UNSCRIPTED' as const, prosody_enabled: prosody, assessment_version: AZURE_SPEAKING_VERSION };
@@ -170,20 +169,19 @@ export class AzureSpeechService {
     const row = await this.begin({ ...context, ...(cached?.version === AZURE_SPEAKING_VERSION ? { audio_duration_seconds: cached.duration_seconds } : {}), estimated_rate_usd_per_hour: rate });
     if (cached?.version === AZURE_SPEAKING_VERSION) { await this.audit.cacheHit(row._id); return cached; }
     const slots = this.logs.db.collection<any>('azure_speech_call_leases');
+    const now = Date.now();
+    if (now - this.lastExpiredSweepAt > 15000) {
+      this.lastExpiredSweepAt = now;
+      const expired = await slots.find({ expires_at: { $lt: new Date(now) } }).limit(50).toArray();
+      if (expired.length) {
+        await Promise.all(expired.map(lease => this.audit.finish(lease.owner, { status: 'TIMED_OUT', error_code: 'AZURE_WORKER_LEASE_EXPIRED' }).catch(() => {})));
+      }
+    }
     const concurrency = azureSpeechCapacity(key => this.config.get(key));
     const waiting = budgetSignal(150000);
     let slot: string | undefined;
     try {
-      await measureAiStage('AZURE_QUEUE', async () => {
-      while (!slot && !waiting.signal.aborted) {
-        for (let i = 0; i < concurrency; i++) {
-          const slotId = `${region}:${i}`;
-          try { const lock = await slots.updateOne({ _id: slotId, expires_at: { $lt: new Date() } }, { $set: { owner: row._id, expires_at: new Date(Date.now() + this.timeout() + 60000) } }, { upsert: true }); if (lock.modifiedCount || lock.upsertedCount) { slot = slotId; break; } } catch (error) { if (error.code !== 11000) throw error; }
-        }
-        if (!slot) await budgetDelay(200 + Math.floor(Math.random() * 200), waiting.signal);
-      }
-      if (!slot || waiting.signal.aborted) throw new Error('AZURE_TIMEOUT');
-      }, 'QUEUE');
+      // Decode & run fast local VAD quality gate BEFORE occupying an Azure concurrency slot.
       const pcm = await this.decodeAudio(input.audio_data);
       const duration = pcm.length / 32000;
       const audioQuality =
@@ -197,14 +195,26 @@ export class AzureSpeechService {
         );
         throw new Error('SPEAKING_AUDIO_REVIEW_REQUIRED');
       }
+      await measureAiStage('AZURE_QUEUE', async () => {
+      while (!slot && !waiting.signal.aborted) {
+        for (let i = 0; i < concurrency; i++) {
+          const slotId = `${region}:${i}`;
+          try { const lock = await slots.updateOne({ _id: slotId, expires_at: { $lt: new Date() } }, { $set: { owner: row._id, expires_at: new Date(Date.now() + this.timeout() + 60000) } }, { upsert: true }); if (lock.modifiedCount || lock.upsertedCount) { slot = slotId; break; } } catch (error) { if (error.code !== 11000) throw error; }
+        }
+        if (!slot) await budgetDelay(100 + Math.floor(Math.random() * 120), waiting.signal);
+      }
+      if (!slot || waiting.signal.aborted) throw new Error('AZURE_TIMEOUT');
+      }, 'QUEUE');
       if (!await this.audit.dispatched(row._id)) throw new Error('AZURE_ALREADY_DISPATCHED');
       const result = await this.recognize(pcm, reference, region, locale, prosody);
       const output: AzureAssessment = {
         ...normalizeAzureAssessment(result.segments, duration, reference, locale, result.ids),
         ...(audioQuality ? { audio_quality: audioQuality } : {}),
       };
-      await this.audit.finish(row._id, { status: 'SUCCESS', provider_result_id: result.ids[0] });
-      await this.cache.setCachedResponse(AiCacheType.EVALUATION, cacheKey, output, 7 * 86400);
+      await Promise.all([
+        this.audit.finish(row._id, { status: 'SUCCESS', provider_result_id: result.ids[0] }),
+        this.cache.setCachedResponse(AiCacheType.EVALUATION, cacheKey, output, 7 * 86400).catch(() => {}),
+      ]);
       return output;
     } catch (error) {
       await this.audit.finish(row._id, { status: ['AZURE_TIMEOUT', 'REQUEST_BUDGET_EXHAUSTED'].includes(error.message) ? 'TIMED_OUT' : 'FAILED', error_code: error.message });

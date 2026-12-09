@@ -1,5 +1,6 @@
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION, currentSpeakingTask } from '@libs/common/src/utils/speaking-calibration.util';
+import { usesSpeakingTaskPolicy } from '@libs/common/src/utils/speaking-score-policy.util';
 import { createHash } from 'crypto';
 import { IndependentGradingService } from '@libs/common/src/independent-grading/independent-grading.service';
 import { archiveSubmittedInput, hydrateSubmittedInput } from '@libs/common/src/utils/submitted-recording.util';
@@ -445,9 +446,14 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
           student_submission: locked.essay_text,
         };
         if (skill === 'SPEAKING') {
+          const inlineAudioUrl = typeof locked.audio_url === 'string' && locked.audio_url.startsWith('data:audio/') ? locked.audio_url : '';
           const archived = await this.archiveCourseSubmission(locked);
-          const hydrated = await hydrateSubmittedInput(this.discoveryClientService, userId, {}, archived.recording_refs);
-          const audio = { data: hydrated.audio_data, mime: hydrated.mime_type };
+          const audio = inlineAudioUrl
+            ? await this.readAudio(inlineAudioUrl, frozenTask.audio_mime_type)
+            : await (async () => {
+                const hydrated = await hydrateSubmittedInput(this.discoveryClientService, userId, {}, archived.recording_refs);
+                return { data: hydrated.audio_data, mime: hydrated.mime_type };
+              })();
           input = {
             ...frozenTask,
             student_submission: '',
@@ -800,10 +806,45 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
         timeout: 15000,
       });
     }
-    const imageUrl =
+    const rawImageRef = String(
       frozenTask?.prompt_file_url ||
-      (/^https?:\/\//i.test(String(mediaId || '')) ? String(mediaId) : '');
-    if (!imageUrl) return undefined;
+      (/^https?:\/\//i.test(String(mediaId || '')) ? String(mediaId) : ''),
+    ).trim();
+    if (!rawImageRef) return undefined;
+    const publicBase = (
+      this.configService.get<string>('MEDIA_PUBLIC_URL') ||
+      this.configService.get<string>('R2_PUBLIC_URL') ||
+      ''
+    ).replace(/\/+$/, '');
+    const isManagedMedia =
+      !/^https?:\/\//i.test(rawImageRef) ||
+      /\/media\/stream\//i.test(rawImageRef) ||
+      (publicBase.length > 0 && rawImageRef.startsWith(publicBase));
+    if (isManagedMedia) {
+      try {
+        const res = await this.discoveryClientService.callService<{
+          data?: string;
+          mime_type?: string;
+        }>('media', '/media/internal/assessment-image', {
+          method: 'POST',
+          body: { key: rawImageRef },
+          timeout: 15000,
+        });
+        if (res?.data && res?.mime_type && /^image\/(jpeg|png|webp)$/.test(res.mime_type)) {
+          return { data: res.data, mime_type: res.mime_type };
+        }
+      } catch (err) {
+        if (!/^https?:\/\//i.test(rawImageRef)) {
+          throw err;
+        }
+      }
+    }
+    const imageUrl =
+      /^https?:\/\//i.test(rawImageRef) || rawImageRef.startsWith('/')
+        ? rawImageRef
+        : publicBase
+          ? `${publicBase}/${rawImageRef.replace(/^\/+/, '')}`
+          : rawImageRef;
     const picture = await this.readHostedMedia(imageUrl);
     const rawMime = String(picture.headers['content-type'] || '')
       .split(';')[0]
@@ -934,8 +975,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
         throw new BadRequestException('Chưa có điểm AI để giữ nguyên');
       if (
         submission.task_snapshot?.grading_version === 'writing-v4' ||
-        submission.task_snapshot?.task_policy_version ===
-          'speaking-task-gate-v1'
+        usesSpeakingTaskPolicy(submission.task_snapshot)
       ) {
         dto.teacher_grading = {
           ...dto.teacher_grading,
@@ -971,8 +1011,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       );
     if (
       (submission.task_snapshot?.grading_version === 'writing-v4' ||
-        submission.task_snapshot?.task_policy_version ===
-          'speaking-task-gate-v1') &&
+        usesSpeakingTaskPolicy(submission.task_snapshot)) &&
       !dto.teacher_grading
     )
       throw new BadRequestException(

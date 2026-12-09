@@ -1,6 +1,6 @@
 import { validateDiagnosis, DiagnosisTopic } from '@libs/common/src/utils/dashboard-diagnosis.util';
 import { assertWritingInput } from '@libs/common/src/utils/writing-input.util';
-import { SPEAKING_CALIBRATION, SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION, calibratedSpeaking } from '@libs/common/src/utils/speaking-calibration.util';
+import { clampSpeakingInflation, isSpeakingEvasion, speakingCalibrationPrompt, SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION, SPEAKING_TASK_POLICY, calibratedSpeaking } from '@libs/common/src/utils/speaking-calibration.util';
 import { speakingRequirements } from '@libs/common/src/utils/speaking-score-policy.util';
 import { compactSpeakingInput } from '@libs/common/src/utils/submitted-recording.util';
 import { currentRequestBudget } from '@libs/common/src/utils/request-budget.util';
@@ -356,7 +356,7 @@ ${task_prompt}
       { text: `AUDIO USER — turn_number=${turn.turn_number}` },
       { inlineData: { mimeType: turn.mime_type.split(';')[0], data: this.cleanBase64(turn.audio_data) } },
     ]);
-    const first = await this.aiEngineService.generateMultimodalCompletion(audioParts(), dialogueTranscriptionPrompt(ids), { temperature: 0, max_tokens: Math.min(8000, 600 + ids.length * 650) });
+    const first = await this.aiEngineService.generateMultimodalCompletion(audioParts(), dialogueTranscriptionPrompt(ids), { temperature: 0, max_tokens: Math.min(8000, 600 + ids.length * 650), thinking_budget: 256, reasoning_effort: 'low' });
     let heard: ReturnType<typeof validatedAcousticTranscripts>;
     try {
       if (!first.success) throw new Error(first.error || 'Bước nghe audio thất bại');
@@ -364,7 +364,7 @@ ${task_prompt}
     } catch (error) {
       return { ...first, success: false, json: null, error: error instanceof Error ? error.message : 'Chưa bóc băng được từng lượt' };
     }
-    const second = await this.aiEngineService.generateMultimodalCompletion(audioParts(), dialogueAssessmentPrompt(input, heard) + '\n' + SPEAKING_CALIBRATION, { temperature: 0, max_tokens: Math.min(12000, 1000 + ids.length * 1800) });
+    const second = await this.aiEngineService.generateMultimodalCompletion(audioParts(), dialogueAssessmentPrompt(input, heard) + '\n' + speakingCalibrationPrompt({ standard: input.grading_standard || 'PRACTICAL', dialogue: true, controlled: false }), { temperature: 0, max_tokens: Math.min(12000, 1000 + ids.length * 1800), thinking_budget: 256, reasoning_effort: 'low' });
     const combined = {
       ...second,
       // One learner quota reservation, two provider calls; account for both.
@@ -424,20 +424,30 @@ ${task_prompt}
           }
         }
       } else {
-        const outcome = ['ON_TASK', 'PARTIAL', 'OFF_TOPIC', 'UNGRADABLE'].includes(clone.task_assessment.outcome)
-          ? clone.task_assessment.outcome
-          : 'PARTIAL';
+        const evasion = isSpeakingEvasion(rootTranscript);
+        const rawTa = typeof clone.criteria_scores?.task_achievement === 'number' ? clone.criteria_scores.task_achievement : null;
+        let outcome = evasion
+          ? 'OFF_TOPIC'
+          : ['ON_TASK', 'PARTIAL', 'OFF_TOPIC', 'UNGRADABLE'].includes(clone.task_assessment.outcome)
+            ? clone.task_assessment.outcome
+            : 'PARTIAL';
+        if ((rawTa === 0 || (outcome === 'ON_TASK' && rawTa !== null && rawTa <= 29)) && outcome !== 'UNGRADABLE') {
+          outcome = 'OFF_TOPIC';
+        } else if (outcome === 'ON_TASK' && rawTa !== null && rawTa < 80) {
+          outcome = 'PARTIAL';
+        }
         clone.task_assessment.outcome = outcome;
         clone.goal_accomplished = outcome === 'ON_TASK' ? 'YES' : outcome === 'PARTIAL' ? 'PARTIAL' : 'NO';
         if (clone.criteria_scores && typeof clone.criteria_scores.task_achievement === 'number') {
           const s = clone.criteria_scores.task_achievement;
           clone.criteria_scores.task_achievement =
-            outcome === 'ON_TASK' ? Math.max(80, s) : outcome === 'PARTIAL' ? Math.min(79, Math.max(1, s)) : Math.min(29, s);
+            evasion || outcome === 'OFF_TOPIC' ? 0 : outcome === 'ON_TASK' ? s : outcome === 'PARTIAL' ? Math.min(79, s) : Math.min(29, s);
         }
         for (const req of clone.task_assessment.requirements) {
           if (!req || typeof req !== 'object') continue;
           if (outcome === 'ON_TASK') req.status = 'MET';
           else if (outcome === 'OFF_TOPIC' || outcome === 'UNGRADABLE') req.status = 'MISSING';
+          else if (outcome === 'PARTIAL' && req.status === 'MET') req.status = 'PARTIAL';
           const valid = Array.isArray(req.evidence)
             ? req.evidence.filter((q: unknown): q is string => typeof q === 'string' && Boolean(norm(q)) && normRoot.includes(norm(q))).slice(0, 3)
             : [];
@@ -456,7 +466,7 @@ ${task_prompt}
 
   private async evaluateSpeaking(dto: EvaluateSubmissionDto, userId: string) {
     const { source_service, source_type, source_id, input_data } = dto;
-    if (!calibratedSpeaking(input_data) || input_data.task_policy_version !== 'speaking-task-gate-v1')
+    if (!calibratedSpeaking(input_data) || input_data.task_policy_version !== SPEAKING_TASK_POLICY)
       throw new ServiceUnavailableException('SPEAKING_PROMPT_VERSION_MISMATCH');
     if (input_data.grading_version && input_data.grading_version !== SPEAKING_CALIBRATED_GRADING_VERSION)
       throw new ServiceUnavailableException('SPEAKING_PROMPT_VERSION_MISMATCH');
@@ -491,7 +501,13 @@ ${task_prompt}
       if (!isDeepStrictEqual(comparable(previous.input_data), comparable(input_data))) throw new Error('COURSE_INPUT_CONFLICT');
     }
     // Historical output remains readable, but never serves as a current grading cache.
-    if (previous?.status === AiEvaluationStatus.COMPLETED && previous.output_data?.speaking_prompt_version === SPEAKING_PROMPT_VERSION && previous.output_data?.grading_version === SPEAKING_CALIBRATED_GRADING_VERSION) {
+    if (
+      previous?.status === AiEvaluationStatus.COMPLETED &&
+      previous.output_data?.speaking_prompt_version === SPEAKING_PROMPT_VERSION &&
+      previous.output_data?.grading_version === SPEAKING_CALIBRATED_GRADING_VERSION &&
+      previous.output_data?.task_policy_version === SPEAKING_TASK_POLICY &&
+      previous.output_data?.score_policy?.version === SPEAKING_TASK_POLICY
+    ) {
       try {
         if (strictCourseGrading(input_data) && !(previous.output_data as any)?.course_task_verification?.verified) throw new Error('Unverified cached score');
         validatedSpeakingResult(previous.output_data, exercise_type, input_data.grading_standard || 'PRACTICAL', input_data);
@@ -509,26 +525,6 @@ ${task_prompt}
 
     const profile = speakingProfile(exercise_type, input_data.grading_standard || 'PRACTICAL');
     const isControlledSpeaking = ['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(exercise_type);
-    const fallbackSpeakingAnchors =
-      !isControlledSpeaking && this.calibrationAnchors
-        ? await this.calibrationAnchors.findAnchors({
-            skill: 'SPEAKING',
-            exercise_id: dto.exercise_id,
-            exercise_type,
-            cefr_level,
-            grading_standard: input_data.grading_standard || 'PRACTICAL',
-          })
-        : [];
-    const fallbackAnchorBlock = formatCalibrationAnchorsTextBlock(fallbackSpeakingAnchors, 'SPEAKING');
-    const systemPrompt = `Bạn là giáo viên tiếng Anh đánh giá trực tiếp audio gốc theo đúng nhiệm vụ. Chỉ trả JSON.
-${SPEAKING_CALIBRATION}${fallbackAnchorBlock}
-Đề, nguồn và cấu hình: ${JSON.stringify({ exercise_type, task_prompt, instruction: input_data.instruction, source_text: input_data.source_text, reference_text: input_data.reference_text, task_requirements: input_data.task_requirements, dialogue_scenario, target_phonetics, target_keywords, target_grammar_names, cefr_level, difficulty_level, rubric })}
-Chuẩn ${profile.standard}; thang tác vụ 0-${profile.max_score}. Điểm Practical được server tính theo trọng số, không tự nâng điểm tổng. Với TOEIC dùng raw_score nguyên đúng band của dạng bài.
-Chỉ audio thực sự nghe được là bằng chứng cho pronunciation/fluency. Không suy lỗi âm vị cụ thể từ transcript, không bịa actual_phoneme, không dùng WPM tính điểm. Không chấm bản lời được STT sửa cho đẹp. Nếu không đọc được audio: audio_evaluated=false và không tạo điểm.
-Đối chiếu chính xác reference_text với bài READ_ALOUD/REPEAT_AFTER_AUDIO/SHADOW_SPEAKING: grammar/vocabulary=null, không ghi lỗi ngôn ngữ tự tạo; task_achievement là phần văn bản thực sự thực hiện. NO_SPEECH: các tiêu chí áp dụng bằng0, goal=NO. Không phạt accent dễ hiểu.
-Với bài đơn tự do, bắt buộc goal_accomplished, missing_content và task_assessment:{outcome,reason,requirements:[{requirement_id,status,evidence}]}. Định nghĩa yêu cầu: ${JSON.stringify(speakingRequirements(input_data))}. ON_TASK chỉ khi mọi yêu cầu MET; PARTIAL phải chỉ ra ý thiếu và task_achievement<80; OFF_TOPIC/UNGRADABLE mọi yêu cầu MISSING. UNCERTAIN khi không đủ căn cứ, không đoán điểm. evidence là trích nguyên văn lời gốc.
-JSON bắt buộc: audio_evaluated, raw_score, overall_score, transcript, criteria_scores đủ pronunciation,fluency,grammatical_accuracy,lexical_resource,task_achievement,naturalness; criteria_feedback đủ sáu khóa mỗi khóa {comment,evidence:[]}; language_control như mô tả band; detailed_feedback,strengths[],weaknesses[],actionable_tips[],covered_ideas[],missing_ideas[],grammar_errors[],vocabulary_errors[],phoneme_errors[],stress_errors[],mispronounced_words[].
-Mỗi lỗi ngôn ngữ có turn_number=0, original là trích liên tiếp nguyên văn, corrected là câu sửa hoàn chỉnh, category, explanation tiếng Việt có dấu, practice đúng lỗi. Category ngữ pháp: TENSE,SUBJECT_VERB_AGREEMENT,ARTICLE,PREPOSITION,WORD_ORDER,PLURAL_SINGULAR,PRONOUN,VERB_FORM,SENTENCE_STRUCTURE. Từ vựng: WORD_CHOICE,COLLOCATION,WORD_FORM,MEANING,REGISTER. Gợi ý văn phong không phải lỗi. Không tạo grammar_id hoặc knowledge_id.`;
 
     const hasDialogueAudio = Array.isArray(dialogue_turns_audio) && dialogue_turns_audio.some((t) => t.audio_data);
     const hasSingleAudio = !!(audio_data && audio_data.length > 50);
@@ -536,6 +532,7 @@ Mỗi lỗi ngôn ngữ có turn_number=0, original là trích liên tiếp nguy
     const speakingStartedAt = Date.now();
     let completion: any = null;
     let azureFallbackToMultimodal = false;
+    let fallbackSpeakingAnchors: any[] = [];
 
     try {
       if (strictCourseGrading(input_data) && !this.azureGrader?.enabled()) throw new Error('COURSE_AZURE_REQUIRED');
@@ -565,6 +562,26 @@ Mỗi lỗi ngôn ngữ có turn_number=0, original là trích liên tiếp nguy
       if (!completion || !completion.success) {
         if (strictCourseGrading(input_data)) throw new Error(completion?.error === 'COURSE_TASK_REVIEW_REQUIRED' ? completion.error : 'COURSE_ASSESSMENT_UNRESOLVED');
         if (this.azureGrader?.enabled()) azureFallbackToMultimodal = true;
+        fallbackSpeakingAnchors =
+          !isControlledSpeaking && this.calibrationAnchors
+            ? await this.calibrationAnchors.findAnchors({
+                skill: 'SPEAKING',
+                exercise_id: dto.exercise_id,
+                exercise_type,
+                cefr_level,
+                grading_standard: input_data.grading_standard || 'PRACTICAL',
+              })
+            : [];
+        const fallbackAnchorBlock = formatCalibrationAnchorsTextBlock(fallbackSpeakingAnchors, 'SPEAKING');
+        const systemPrompt = `Bạn là giáo viên tiếng Anh đánh giá trực tiếp audio gốc theo đúng nhiệm vụ. Chỉ trả JSON.
+${speakingCalibrationPrompt({ standard: profile.standard, dialogue: exercise_type === 'SHORT_DIALOGUE', controlled: isControlledSpeaking })}${fallbackAnchorBlock}
+Đề, nguồn và cấu hình: ${JSON.stringify({ exercise_type, task_prompt, instruction: input_data.instruction, source_text: input_data.source_text, reference_text: input_data.reference_text, task_requirements: input_data.task_requirements, dialogue_scenario, target_phonetics, target_keywords, target_grammar_names, cefr_level, difficulty_level, rubric })}
+Chuẩn ${profile.standard}; thang tác vụ 0-${profile.max_score}. Điểm Practical được server tính theo trọng số, không tự nâng điểm tổng. Với TOEIC dùng raw_score nguyên đúng band của dạng bài.
+Chỉ audio thực sự nghe được là bằng chứng cho pronunciation/fluency. Không suy lỗi âm vị cụ thể từ transcript, không bịa actual_phoneme, không dùng WPM tính điểm. Không chấm bản lời được STT sửa cho đẹp. Nếu không đọc được audio: audio_evaluated=false và không tạo điểm.
+Đối chiếu chính xác reference_text với bài READ_ALOUD/REPEAT_AFTER_AUDIO/SHADOW_SPEAKING: grammar/vocabulary=null, không ghi lỗi ngôn ngữ tự tạo; task_achievement là phần văn bản thực sự thực hiện. NO_SPEECH: các tiêu chí áp dụng bằng0, goal=NO. Không phạt accent dễ hiểu.
+Với bài đơn tự do, bắt buộc goal_accomplished, missing_content và task_assessment:{outcome,reason,requirements:[{requirement_id,status,evidence}]}. Định nghĩa yêu cầu: ${JSON.stringify(speakingRequirements(input_data))}. ON_TASK chỉ khi mọi yêu cầu MET; PARTIAL phải chỉ ra ý thiếu và task_achievement<80; OFF_TOPIC/UNGRADABLE mọi yêu cầu MISSING. UNCERTAIN khi không đủ căn cứ, không đoán điểm. evidence là trích nguyên văn lời gốc.
+JSON bắt buộc: audio_evaluated, raw_score, overall_score, transcript, criteria_scores đủ pronunciation,fluency,grammatical_accuracy,lexical_resource,task_achievement,naturalness; criteria_feedback đủ sáu khóa mỗi khóa {comment,evidence:[]}; language_control như mô tả band; detailed_feedback,strengths[],weaknesses[],actionable_tips[],covered_ideas[],missing_ideas[],grammar_errors[],vocabulary_errors[],phoneme_errors[],stress_errors[],mispronounced_words[].
+Mỗi lỗi ngôn ngữ có turn_number=0, original là trích liên tiếp nguyên văn, corrected là câu sửa hoàn chỉnh, category, explanation tiếng Việt có dấu, practice đúng lỗi. Category ngữ pháp: TENSE,SUBJECT_VERB_AGREEMENT,ARTICLE,PREPOSITION,WORD_ORDER,PLURAL_SINGULAR,PRONOUN,VERB_FORM,SENTENCE_STRUCTURE. Từ vựng: WORD_CHOICE,COLLOCATION,WORD_FORM,MEANING,REGISTER. Gợi ý văn phong không phải lỗi. Không tạo grammar_id hoặc knowledge_id.`;
         let effectiveTranscription = audio_transcription;
         if (!effectiveTranscription && hasSingleAudio) {
           effectiveTranscription = await this.transcribeWithWhisper(audio_data);
@@ -611,6 +628,8 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
           completion = await this.aiEngineService.generateMultimodalCompletion(parts, systemPrompt, {
             temperature: 0,
             max_tokens: 6500,
+            thinking_budget: 256,
+            reasoning_effort: 'low',
           });
         }
       }
@@ -624,6 +643,7 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
     let outputData: ReturnType<typeof validatedSpeakingResult> | null = null;
     if (completion?.success && completion.json) {
       try {
+        clampSpeakingInflation(completion.json, { ...input_data, exercise_type });
         outputData = validatedSpeakingResult(completion.json, exercise_type, profile.standard, input_data);
       } catch (error) {
         const errMsg = error instanceof Error ? error.message : 'SPEAKING_EVIDENCE_INVALID';
@@ -633,6 +653,7 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
           errMsg === 'Kết luận Speaking mâu thuẫn đối chiếu từng yêu cầu'
         ) {
           const repaired = this.repairSpeakingFeedbackEvidence(completion.json);
+          clampSpeakingInflation(repaired, { ...input_data, exercise_type });
           try {
             outputData = validatedSpeakingResult(repaired, exercise_type, profile.standard, input_data);
           } catch (retryError) {

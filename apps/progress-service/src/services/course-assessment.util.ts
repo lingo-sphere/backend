@@ -1,4 +1,4 @@
-import { currentSpeakingTask } from '@libs/common/src/utils/speaking-calibration.util';
+import { currentSpeakingTask, SPEAKING_TASK_POLICY } from '@libs/common/src/utils/speaking-calibration.util';
 import { BadRequestException } from '@nestjs/common';
 import { resolveCourseQuestionSkill } from '@libs/common/src/utils/course-question-skill.util';
 import { speakingProfile } from '@libs/common/src/utils/speaking-grading.util';
@@ -48,7 +48,7 @@ export function courseAssessmentSnapshot(
     cefr_level: 'B1',
     ...config.speaking,
     course_grading_policy: 'course-evidence-v1',
-    task_policy_version: 'speaking-task-gate-v1',
+    task_policy_version: SPEAKING_TASK_POLICY,
     prompt_file_url: source[`${prefix}speaking_file_url`] || source[`${prefix}speaking_prompt_file_url`] || config.speaking?.prompt_file_url,
     task_prompt: source[`${prefix}speaking_prompt`] || '',
   });

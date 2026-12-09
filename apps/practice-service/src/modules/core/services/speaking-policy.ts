@@ -1,4 +1,4 @@
-import { controlledSpeaking, speakingTaskWeights } from '@libs/common/src/utils/speaking-score-policy.util';
+import { controlledSpeaking, SPEAKING_TASK_POLICY, speakingTaskWeights } from '@libs/common/src/utils/speaking-score-policy.util';
 import { SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION } from '@libs/common/src/utils/speaking-calibration.util';
 import { BadRequestException } from '@nestjs/common';
 import { dialogueRubric } from '@libs/common/src/utils/speaking-dialogue-grading.util';
@@ -36,7 +36,7 @@ export function speakingPolicy(exercise: any, difficulty = 'MEDIUM') {
 }
 
 export function applySpeakingRubric(result: any, exercise: any) {
-  if (result.score_policy?.version !== 'speaking-task-gate-v1' || result.grading_version !== SPEAKING_CALIBRATED_GRADING_VERSION || result.speaking_prompt_version !== SPEAKING_PROMPT_VERSION)
+  if (result.score_policy?.version !== SPEAKING_TASK_POLICY || result.grading_version !== SPEAKING_CALIBRATED_GRADING_VERSION || result.speaking_prompt_version !== SPEAKING_PROMPT_VERSION)
     throw new BadRequestException('Phiên bản chấm Speaking không khớp phiên bản hiện tại');
   return { ...result, scoring_policy: result.score_policy.version, authored_rubric: exercise.authored_rubric || exercise.rubric || {}, applied_rubric: controlledSpeaking(exercise.exercise_type) ? speakingTaskWeights(exercise) : exercise.exercise_type === 'SHORT_DIALOGUE' ? dialogueRubric(exercise.rubric) : exercise.rubric || {} };
 }
