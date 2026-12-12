@@ -545,14 +545,17 @@ export class WritingSrsService {
     return { processed, remaining, retry_needed: remaining > 0 };
   }
   async list(user: string, query: Row = {}) {
-    const page = Math.max(1, Math.min(100000, Number(query.page) || 1)),
-      limit = 12;
+    const page = Math.max(1, Math.min(100000, Number(query.page) || 1));
+    const parsedLimit = query.limit === undefined ? 12 : Number(query.limit);
+    const limit = Math.max(1, Math.min(50, parsedLimit));
     const rawStatus = query.status === undefined ? 'DUE' : String(query.status);
     const statuses = parseCsvFilter(rawStatus);
     const kinds = parseCsvFilter(query.kind);
     const contextIdsInput = parseCsvFilter(query.context_id);
     if (
       !Number.isInteger(page) ||
+      !Number.isInteger(parsedLimit) ||
+      parsedLimit < 1 ||
       query.search?.length > 120 ||
       statuses.some((s) => !['DUE', 'PAUSED', 'STABLE'].includes(s)) ||
       kinds.some((k) => !['GRAMMAR', 'VOCABULARY', 'COMMUNICATION'].includes(k))

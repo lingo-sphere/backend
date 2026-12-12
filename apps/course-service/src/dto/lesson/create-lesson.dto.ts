@@ -1,8 +1,4 @@
-/**
- * @file create-lesson.dto.ts
- * @description DTO xác thực dữ liệu khi tạo mới bài học video/lý thuyết
- */
-
+// DTO xác thực dữ liệu khi tạo mới bài học video trong chương học.
 import { IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
 import { LessonType } from '@apps/course-service/src/schemas/course-lesson.schema';
 
@@ -18,14 +14,6 @@ export class CreateLessonDto {
   @IsString({ message: 'Đường dẫn Video bài giảng phải là chuỗi ký tự' })
   @IsOptional()
   video_url?: string;
-
-  @IsString({ message: 'URL file lý thuyết của bài học phải là chuỗi' })
-  @IsOptional()
-  theory_file_url?: string;
-
-  @IsString({ message: 'Tên file lý thuyết của bài học phải là chuỗi' })
-  @IsOptional()
-  theory_file_name?: string;
 
   @IsString({ message: 'Nội dung bài học HTML phải là chuỗi ký tự' })
   @IsOptional()

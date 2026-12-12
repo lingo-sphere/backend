@@ -8,7 +8,6 @@ import { CourseServiceController } from '@apps/course-service/src/course-service
 import { CourseServiceService } from '@apps/course-service/src/course-service.service';
 import { CourseService } from '@apps/course-service/src/services/course.service';
 import { LessonService } from '@apps/course-service/src/services/lesson.service';
-import { QuizService } from '@apps/course-service/src/services/quiz.service';
 import { CartService } from '@apps/course-service/src/services/cart.service';
 import { WishlistService } from '@apps/course-service/src/services/wishlist.service';
 import { EnrollmentService } from '@apps/course-service/src/services/enrollment.service';
@@ -24,7 +23,6 @@ import { IdempotencyModule, InternalSecretGuard, OutboxModule, RabbitMQModule, R
 import { Course, CourseSchema } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleSchema } from '@apps/course-service/src/schemas/course-module.schema';
 import { CourseLesson, CourseLessonSchema } from '@apps/course-service/src/schemas/course-lesson.schema';
-import { LessonQuestion, LessonQuestionSchema } from '@apps/course-service/src/schemas/lesson-question.schema';
 import { Cart, CartSchema } from '@apps/course-service/src/schemas/cart.schema';
 import { Wishlist, WishlistSchema } from '@apps/course-service/src/schemas/wishlist.schema';
 import { CourseReview, CourseReviewSchema } from '@apps/course-service/src/schemas/course-review.schema';
@@ -54,7 +52,6 @@ import { CourseEnrollment, CourseEnrollmentSchema } from '@apps/course-service/s
       { name: Course.name, schema: CourseSchema },
       { name: CourseModule.name, schema: CourseModuleSchema },
       { name: CourseLesson.name, schema: CourseLessonSchema },
-      { name: LessonQuestion.name, schema: LessonQuestionSchema },
       { name: Cart.name, schema: CartSchema },
       { name: Wishlist.name, schema: WishlistSchema },
       { name: CourseReview.name, schema: CourseReviewSchema },
@@ -71,7 +68,6 @@ import { CourseEnrollment, CourseEnrollmentSchema } from '@apps/course-service/s
   providers: [
     CourseService,
     LessonService,
-    QuizService,
     CartService,
     WishlistService,
     EnrollmentService,
@@ -93,7 +89,6 @@ import { CourseEnrollment, CourseEnrollmentSchema } from '@apps/course-service/s
   exports: [
     CourseService,
     LessonService,
-    QuizService,
     CartService,
     WishlistService,
     EnrollmentService,

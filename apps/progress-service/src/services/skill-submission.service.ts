@@ -58,6 +58,7 @@ import {
   TeacherReviewSubmissionDto,
 } from '../dto/skill-submission.dto';
 import { CourseAssessmentService } from './course-assessment.service';
+import { stripHtmlToPlainText } from './course-assessment.util';
 import { CourseProgressService } from './course-progress.service';
 
 const COURSE_AI_GRADING_LIMIT_MS = 5 * 60 * 1000;
@@ -438,8 +439,10 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
           ? { ...currentSpeakingTask(locked.task_snapshot), course_grading_policy: COURSE_GRADING_POLICY }
           : { ...locked.task_snapshot, course_grading_policy: COURSE_GRADING_POLICY };
         if (skill === 'SPEAKING') await this.skillSubmissionModel.updateOne(owner, { $set: { 'task_snapshot.grading_version': SPEAKING_CALIBRATED_GRADING_VERSION, 'task_snapshot.speaking_prompt_version': SPEAKING_PROMPT_VERSION, 'task_snapshot.task_policy_version': frozenTask.task_policy_version } });
+        const plainTaskPrompt = stripHtmlToPlainText(frozenTask.task_prompt);
         let input: any = {
           ...frozenTask,
+          ...(typeof frozenTask.task_prompt === 'string' ? { task_prompt: plainTaskPrompt } : {}),
           ...(skill === 'WRITING'
             ? { grading_version: frozenTask.grading_version || 'writing-v4' }
             : {}),
@@ -456,17 +459,18 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
               })();
           input = {
             ...frozenTask,
+            ...(typeof frozenTask.task_prompt === 'string' ? { task_prompt: plainTaskPrompt } : {}),
             student_submission: '',
             audio_data: audio.data,
             audio_recordings: archived.recording_refs,
             audio_mime_type: frozenTask.audio_mime_type || audio.mime,
             reference_text:
-              frozenTask.reference_text ||
-              frozenTask.source_text ||
+              stripHtmlToPlainText(frozenTask.reference_text) ||
+              stripHtmlToPlainText(frozenTask.source_text) ||
               (['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(
                 frozenTask.exercise_type,
               )
-                ? frozenTask.task_prompt
+                ? plainTaskPrompt
                 : ''),
           };
         }

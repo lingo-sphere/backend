@@ -1,8 +1,4 @@
-/**
- * @file update-lesson.dto.ts
- * @description DTO xác thực dữ liệu khi cập nhật nội dung bài học
- */
-
+// DTO xác thực dữ liệu khi cập nhật nội dung bài học video.
 import { IsInt, IsOptional, IsString, Min } from 'class-validator';
 
 export class UpdateLessonDto {
@@ -13,14 +9,6 @@ export class UpdateLessonDto {
   @IsString({ message: 'Đường dẫn Video bài giảng phải là chuỗi ký tự' })
   @IsOptional()
   video_url?: string;
-
-  @IsString({ message: 'URL file lý thuyết của bài học phải là chuỗi' })
-  @IsOptional()
-  theory_file_url?: string;
-
-  @IsString({ message: 'Tên file lý thuyết của bài học phải là chuỗi' })
-  @IsOptional()
-  theory_file_name?: string;
 
   @IsString({ message: 'Nội dung bài học HTML phải là chuỗi ký tự' })
   @IsOptional()

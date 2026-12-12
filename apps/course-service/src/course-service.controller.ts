@@ -8,9 +8,6 @@ import { CreateModuleDto } from '@apps/course-service/src/dto/module/create-modu
 import { CreateLessonDto } from '@apps/course-service/src/dto/lesson/create-lesson.dto';
 import { UpdateLessonDto } from '@apps/course-service/src/dto/lesson/update-lesson.dto';
 import { CompleteLessonDto } from '@apps/course-service/src/dto/lesson/complete-lesson.dto';
-import { CreateLessonQuestionDto } from '@apps/course-service/src/dto/question/create-lesson-question.dto';
-import { UpdateLessonQuestionDto } from '@apps/course-service/src/dto/question/update-lesson-question.dto';
-import { SubmitLessonQuizDto } from '@apps/course-service/src/dto/question/submit-lesson-quiz.dto';
 import { User, IUser } from '@libs/common/src';
 
 @Controller('courses')
@@ -331,26 +328,6 @@ export class CourseServiceController {
     return this.courseServiceService.deleteLesson(lessonId);
   }
 
-  @Post('lessons/:lessonId/questions')
-  async createQuestion(@Param('lessonId') lessonId: string, @Body() dto: CreateLessonQuestionDto) {
-    return this.courseServiceService.createQuestion(lessonId, dto);
-  }
-
-  @Get('lessons/:lessonId/questions')
-  async getLessonQuestions(@Param('lessonId') lessonId: string) {
-    return this.courseServiceService.getLessonQuestions(lessonId);
-  }
-
-  @Put('questions/:questionId')
-  async updateQuestion(@Param('questionId') questionId: string, @Body() dto: UpdateLessonQuestionDto) {
-    return this.courseServiceService.updateQuestion(questionId, dto);
-  }
-
-  @Delete('questions/:questionId')
-  async deleteQuestion(@Param('questionId') questionId: string) {
-    return this.courseServiceService.deleteQuestion(questionId);
-  }
-
   @Post('lessons/:lessonId/complete')
   async completeLesson(
     @Param('lessonId') lessonId: string,
@@ -358,15 +335,6 @@ export class CourseServiceController {
     @Body() dto?: CompleteLessonDto,
   ) {
     return this.courseServiceService.completeLesson(lessonId, user?.user_id, dto);
-  }
-
-  @Post('lessons/:lessonId/quiz/submit')
-  async submitLessonQuiz(
-    @Param('lessonId') lessonId: string,
-    @User() user: IUser,
-    @Body() dto: SubmitLessonQuizDto,
-  ) {
-    return this.courseServiceService.submitLessonQuiz(lessonId, user?.user_id, dto);
   }
 
   @Post('admin/users/:userId/reset')
