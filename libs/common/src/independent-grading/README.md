@@ -8,7 +8,8 @@ Cập nhật 04/12/2026. Áp dụng cho luyện tập Speaking/Writing, phần k
 
 - Mọi INSTRUCTOR/ADMIN được nhận bài độc lập. Quyền sửa nội dung khóa học không thay đổi.
 - Mỗi bài chỉ có một suất chấm đang hoạt động, hạn 20 phút và gia hạn khi mở phiếu. Revision và token ngăn nhận trùng, nộp trùng hoặc tab cũ trả suất của tab mới.
-- Phiếu đã nộp chốt điểm ngay bằng kết quả tính từ rubric của giáo viên. Không đợi người thứ hai, không lấy trung bình, không yêu cầu trọng tài và không ưu tiên dựa trên chênh lệch AI–giáo viên.
+- Phiếu đã nộp chốt điểm ngay bằng kết quả tính từ rubric của giáo viên khi chênh lệch không vượt ngưỡng lớn. Không đợi người thứ hai, không lấy trung bình và không yêu cầu trọng tài.
+- **Cổng nhắc rà soát khi chênh lệch lớn (Option A)**: Khi độ lệch giữa giáo viên và AI vượt ngưỡng lớn (`> 15` điểm trên thang 100 cho Practical/Objective, `> 1` bậc raw cho TOEIC thang 0–3/0–5, hoặc ngược hẳn kết luận đáp ứng đề `ON_TASK` ↔ `OFF_TOPIC`/`UNGRADABLE`), lần bấm nộp đầu tiên không chốt ngay mà trả `recheck_required: true` kèm `recheck_token`, danh sách mục/tiêu chí/câu hỏi lệch trọng tâm `flagged_areas` để giáo viên nhảy thẳng tới đúng chỗ cần rà soát (tuyệt đối không lộ điểm AI hay hướng lệch để bảo toàn chấm mù) và tự động gia hạn suất chấm 20 phút. Giáo viên kiểm tra lại các mục được đánh dấu để chỉnh sửa phiếu hoặc tick xác nhận kèm lý do rà soát (tối thiểu 10 ký tự) để chốt lần cuối. Sau khi chốt, tab Đối chiếu AI hiển thị chi tiết chênh lệch từng tiêu chí `criteria_comparison` cùng dấu vết rà soát `discrepancy_recheck`; các bài lệch lớn từ 1 giáo viên được tự động đặt `is_active: false` ở `calibration_anchors` để tránh kéo lệch AI.
 - Sau chốt, bài bị khóa để tránh ghi đè qua các API cũ. Tab AI dùng để đối chiếu kết quả sau chấm.
 - Hàng đợi: bài chính bạn đang chấm, bài có khiếu nại, kiểm tra khóa học, luyện tập; cùng nhóm xếp bài chờ lâu trước. Ẩn bài đã chốt, bài người khác đang giữ suất và bài người chấm đã tiếp xúc AI.
 

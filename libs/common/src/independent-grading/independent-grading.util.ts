@@ -81,13 +81,75 @@ export function independentSourceHash(source: unknown) {
   return createHash('sha256').update(JSON.stringify(frozen)).digest('hex');
 }
 
+function extractAiCriteriaScores(row: any): Record<string, number> | null {
+  if (!row || row.grading_origin === 'TEACHER') return null;
+  const raw = row.ai_evaluation?.criteria_scores;
+  const result: Record<string, number> = {};
+  const put = (key: string, val: unknown) => {
+    if (typeof val === 'number' && Number.isFinite(val) && val >= 0 && val <= 100) {
+      result[key] = val;
+    }
+  };
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    for (const [key, val] of Object.entries(raw)) put(key, val);
+  }
+  if (Object.keys(result).length === 0) {
+    if (row.skill === 'SPEAKING') {
+      put('pronunciation', row.pronunciation_score);
+      put('fluency', row.fluency_score);
+      put('grammatical_accuracy', row.grammar_score);
+      put('lexical_resource', row.vocabulary_score);
+      put('task_achievement', row.content_score);
+      put('naturalness', row.coherence_score);
+    } else if (row.skill === 'WRITING') {
+      put('task_achievement', row.task_achievement_score);
+      put('grammatical_accuracy', row.grammatical_accuracy_score);
+      put('lexical_resource', row.lexical_resource_score);
+      put('coherence', row.coherence_score);
+      put('naturalness', row.naturalness_score);
+      put('register', row.register_score);
+    }
+  }
+  return Object.keys(result).length > 0 ? result : null;
+}
+
+function extractAutoQuestionGrades(row: any): Array<{ index: number; is_correct: boolean }> | null {
+  if (!Array.isArray(row?.raw_questions) || !row.raw_questions.length) return null;
+  return row.raw_questions.map((q: any, index: number) => {
+    const answer = (row.interim_answers || []).find((a: any) => a.question_index === index);
+    const options = Array.isArray(q.options) ? q.options : [];
+    const selectedOption =
+      strings(answer?.selected_option) ||
+      (Number.isInteger(answer?.selected_index) ? String.fromCharCode(65 + answer.selected_index) : '');
+    const correctAns = strings(q.correct_answer || q.correct_option);
+    let isCorrect = false;
+    if (selectedOption && correctAns) {
+      if (selectedOption.trim().toUpperCase() === correctAns.trim().toUpperCase()) {
+        isCorrect = true;
+      } else if (Number.isInteger(answer?.selected_index)) {
+        const optValue = options[answer.selected_index];
+        const optText = typeof optValue === 'object' && optValue ? strings(optValue.text || optValue.content) : strings(optValue);
+        if (optText.trim().toLowerCase() === correctAns.trim().toLowerCase()) {
+          isCorrect = true;
+        }
+      }
+    }
+    return { index, is_correct: isCorrect };
+  });
+}
+
 export function independentContext(row: any, kind: string, id: string) {
   const ai = row.original_ai_score ?? row.ai_score ?? row.ai_evaluation?.overall_score ?? (row.skill === 'OBJECTIVE' ? row.score : row.grading_origin !== 'TEACHER' ? row.overall_score : null);
   const originalOutcome = row.ai_evaluation?.task_assessment?.outcome;
   const outcome = ({ ON_TOPIC: 'ON_TASK', PARTIAL_TASK: 'PARTIAL' } as Record<string, string>)[originalOutcome] || originalOutcome;
+  const aiCriteriaScores = row.skill === 'OBJECTIVE' ? null : extractAiCriteriaScores(row);
+  const aiQuestionGrades = row.skill === 'OBJECTIVE' ? extractAutoQuestionGrades(row) : null;
   return { kind, id, skill: row.skill, course_id: row.course_id, session_id: row.session_id, user_id: row.user_id,
     ai_score: typeof ai === 'number' && Number.isFinite(ai) ? ai : null,
     ai_outcome: ['ON_TASK', 'PARTIAL', 'OFF_TOPIC', 'UNGRADABLE'].includes(outcome) ? outcome : null,
+    ai_criteria_scores: aiCriteriaScores,
+    ai_question_grades: aiQuestionGrades,
     original_ai_raw_score: row.original_ai_raw_score ?? row.ai_evaluation?.raw_score ?? row.raw_score ?? null,
-    original_max_score: row.max_score ?? 100, grading_standard: row.grading_standard || 'PRACTICAL' };
+    original_max_score: row.max_score ?? row.ai_evaluation?.max_score ?? 100,
+    grading_standard: row.grading_standard || row.task_snapshot?.grading_standard || row.ai_evaluation?.rubric_snapshot?.standard || 'PRACTICAL' };
 }

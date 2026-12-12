@@ -797,6 +797,7 @@ export class CourseProgressService {
               challenge_score: m.challenge_score,
               challenge_taken: m.challenge_taken,
               is_passed_by_challenge: m.is_passed_by_challenge,
+              next_chapter_unlocked_at: m.next_chapter_unlocked_at,
               post_mini_score: m.post_mini_score,
               best_score: maxScore >= 0 ? maxScore : undefined,
             };

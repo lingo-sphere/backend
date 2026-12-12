@@ -29,7 +29,27 @@ import { GrammarKnowledge } from '../../taxonomy/schemas/grammar-knowledge.schem
 import { ContextService } from '../../taxonomy/services/context.service';
 
 type Row = Record<string, any>;
+export type WritingSrsSourceType = 'PRACTICE' | 'EXAM' | 'COURSE';
+export interface ExternalWritingSrsEntry {
+  submission_id: string;
+  exercise_id: string;
+  exercise_title: string;
+  exercise_type: string;
+  grading_standard?: string;
+  cefr_level?: string;
+  context_id?: string | null;
+  observed_at?: string;
+  ai_evaluation: Record<string, any>;
+  source_meta?: Record<string, any>;
+}
+export interface ExternalWritingSrsIngestPayload {
+  event_id: string;
+  user_id: string;
+  source_type: 'EXAM' | 'COURSE';
+  entries: ExternalWritingSrsEntry[];
+}
 const DAY = 86400000;
+const OBJECT_ID_RE = /^[a-f\d]{24}$/i;
 const communication = {
   task_achievement: [
     'Hoàn thành mục đích giao tiếp',
@@ -380,6 +400,8 @@ export class WritingSrsService {
           data.last_error_exercise_title = current.writing_source?.title || '';
           data.last_error_at = now;
           data.last_error_exercise_id = String(current.exercise_id);
+          data.last_error_source_type = 'PRACTICE';
+          data.last_error_source_meta = null;
           data.last_independent_at = null;
           data.original = observation.evidence?.[0] || '';
           data.corrected = observation.corrected || data.corrected || '';
@@ -413,6 +435,8 @@ export class WritingSrsService {
         data.last_submission_id = submissionId;
         data.last_exercise_id = String(current.exercise_id);
         data.last_exercise_title = current.writing_source?.title || '';
+        data.last_source_type = 'PRACTICE';
+        data.last_source_meta = null;
         const ctxKey = current.context_id || 'GENERAL',
           ctxs = [...(data.context_stats || [])];
         let ctx = ctxs.find((row) => row.context_id === ctxKey);
@@ -477,6 +501,7 @@ export class WritingSrsService {
             exercise_id: String(current.exercise_id),
             context_id: current.context_id,
             review_session_id: current.review_session_id,
+            source_type: 'PRACTICE',
             observed_at: now,
             observations: applied,
           },
@@ -519,6 +544,271 @@ export class WritingSrsService {
       return false;
     }
   }
+  /** Idempotent server-to-server ingestion for Exam Writing and Course Test Writing. */
+  async ingestExternal(payload: ExternalWritingSrsIngestPayload) {
+    if (
+      !payload ||
+      !/^(?:exam|course)-writing-srs:[a-f\d]{24}$/i.test(payload.event_id || '') ||
+      !payload.user_id ||
+      !['EXAM', 'COURSE'].includes(payload.source_type) ||
+      !Array.isArray(payload.entries)
+    ) {
+      throw new BadRequestException('Dữ liệu đồng bộ Writing SRS không hợp lệ');
+    }
+    const receipts = this.submissions.db.collection<any>(
+      'writing_srs_external_receipts',
+    );
+    const validEntries = payload.entries.filter(
+      (entry) =>
+        entry &&
+        typeof entry.submission_id === 'string' &&
+        entry.submission_id.trim().length > 0 &&
+        typeof entry.exercise_id === 'string' &&
+        entry.exercise_id.trim().length > 0 &&
+        entry.ai_evaluation &&
+        typeof entry.ai_evaluation === 'object',
+    );
+    const preparedEntries = await Promise.all(
+      validEntries.map(async (entry) => {
+        const synthetic: Row = {
+          exercise_type: entry.exercise_type || 'EXPRESS_OPINION',
+          context_id: entry.context_id || null,
+          grading_standard: entry.grading_standard || 'PRACTICAL',
+          ai_evaluation: entry.ai_evaluation,
+        };
+        const observations = this.observations(synthetic);
+        const context =
+          entry.context_id && OBJECT_ID_RE.test(String(entry.context_id))
+            ? await this.contexts
+                .getContextById(String(entry.context_id))
+                .catch(() => null)
+            : null;
+        return { entry, observations, context };
+      }),
+    );
+    const allRuleCodes = Array.from(
+      new Set(
+        preparedEntries.flatMap((row) =>
+          row.observations.map((ob) => ob.rule_code).filter(Boolean),
+        ),
+      ),
+    );
+    const grammarRows = allRuleCodes.length
+      ? await this.grammar
+          .find({
+            code: { $in: allRuleCodes },
+            status: 'ACTIVE',
+            isDeleted: { $ne: true },
+          })
+          .select('_id code')
+          .lean()
+      : [];
+    const grammarIds = new Map(
+      grammarRows.map((row) => [row.code, String(row._id)]),
+    );
+
+    let recordedTargets = 0;
+    try {
+      await this.submissions.db.transaction(async (session) => {
+        if (await receipts.findOne({ _id: payload.event_id }, { session })) {
+          return;
+        }
+        await receipts.insertOne(
+          {
+            _id: payload.event_id,
+            user_id: payload.user_id,
+            source_type: payload.source_type,
+            created_at: new Date(),
+          },
+          { session },
+        );
+        const clock = new Date();
+        for (const { entry, observations, context } of preparedEntries) {
+          if (!observations.length) continue;
+          const parsedDate = entry.observed_at ? new Date(entry.observed_at) : clock;
+          const now = Number.isFinite(parsedDate.getTime()) ? parsedDate : clock;
+          const existingEvidence = await this.evidence
+            .findOne({ submission_id: entry.submission_id })
+            .session(session)
+            .lean();
+          if (existingEvidence) continue;
+
+          const applied: Row[] = [];
+          for (const observation of observations) {
+            if (observation.outcome !== 'ERROR') continue;
+            if (!observation.kind || !observation.label) continue;
+
+            let item = (await this.schedules
+              .findOne({ ...this.base(payload.user_id), content_id: observation.key })
+              .session(session)
+              .lean()) as Row;
+            if (!item) {
+              item = {
+                user_id: payload.user_id,
+                content_type: 'WRITING',
+                content_id: observation.key,
+                context_id:
+                  entry.context_id && OBJECT_ID_RE.test(String(entry.context_id))
+                    ? String(entry.context_id)
+                    : null,
+                grammar_knowledge_id: grammarIds.get(observation.rule_code),
+                isDeleted: false,
+                status: 'PENDING',
+                due_at: new Date(now.getTime() + DAY),
+                due_type: 'LEARNING',
+                interval_days: 1,
+                repetitions: 0,
+                ease_factor: 2.5,
+                lapses: 0,
+                total_reviews: 0,
+                correct_reviews: 0,
+                estimated_minutes: 5,
+                priority: 50,
+                writing: {
+                  kind: observation.kind,
+                  label: observation.label,
+                  label_en: observation.label_en,
+                  rule_code: observation.rule_code,
+                  phrase: observation.phrase,
+                  criterion: observation.criterion,
+                  exercise_type: entry.exercise_type || 'EXPRESS_OPINION',
+                  cefr_level: entry.cefr_level || 'B1',
+                  grading_standard: entry.grading_standard || 'PRACTICAL',
+                  error_count: 0,
+                  applied_count: 0,
+                  assisted_count: 0,
+                  independent_successes: 0,
+                  independent_exercise_ids: [],
+                  context_stats: [],
+                  state: 'MONITORING',
+                },
+              };
+            }
+
+            const data = { ...item.writing };
+            const ctxKey =
+              entry.context_id && OBJECT_ID_RE.test(String(entry.context_id))
+                ? String(entry.context_id)
+                : 'GENERAL';
+            const ctxs = [...(data.context_stats || [])];
+            let ctx = ctxs.find((row) => row.context_id === ctxKey);
+            if (!ctx) {
+              ctx = {
+                context_id: ctxKey,
+                name: context?.name_vi || context?.name_en || '',
+                name_en: context?.name_en || '',
+                errors: 0,
+                applications: 0,
+                independent_successes: 0,
+              };
+              ctxs.push(ctx);
+            }
+            ctx.errors++;
+            data.context_stats = ctxs;
+
+            if (data.last_observed_at && new Date(data.last_observed_at) > now) {
+              data.error_count++;
+              await this.schedules.updateOne(
+                { _id: item._id },
+                { $set: { writing: data } },
+                { session },
+              );
+              applied.push({
+                ...observation,
+                credited: false,
+                reason: 'OLDER_EVIDENCE',
+              });
+              continue;
+            }
+
+            data.error_count++;
+            data.independent_successes = 0;
+            data.independent_exercise_ids = [];
+            data.state = data.error_count >= 2 ? 'NEEDS_PRACTICE' : 'MONITORING';
+            data.last_error_submission_id = entry.submission_id;
+            data.last_error_exercise_title = entry.exercise_title || '';
+            data.last_error_at = now;
+            data.last_error_exercise_id = entry.exercise_id;
+            data.last_error_source_type = payload.source_type;
+            data.last_error_source_meta = entry.source_meta || null;
+            data.last_independent_at = null;
+            data.original = observation.evidence?.[0] || '';
+            data.corrected = observation.corrected || data.corrected || '';
+            data.explanation = observation.explanation;
+            data.last_observed_at = now;
+            data.last_submission_id = entry.submission_id;
+            data.last_exercise_id = entry.exercise_id;
+            data.last_exercise_title = entry.exercise_title || '';
+            data.last_source_type = payload.source_type;
+            data.last_source_meta = entry.source_meta || null;
+
+            const transition = calculateSrsReview(
+              item as Parameters<typeof calculateSrsReview>[0],
+              2,
+              now,
+            );
+            const { _id, __v, created_at, updated_at, ...fields } = item;
+            const stored = {
+              ...fields,
+              ...transition,
+              status: item.status,
+              writing: data,
+              priority: Math.min(
+                100,
+                40 + data.error_count * 5 - data.independent_successes * 10,
+              ),
+              updated_at: clock,
+            };
+            await this.schedules.updateOne(
+              { ...this.base(payload.user_id), content_id: observation.key },
+              { $set: stored },
+              { upsert: true, session },
+            );
+            applied.push({
+              ...observation,
+              credited: false,
+              reason: 'ERROR',
+            });
+            recordedTargets++;
+          }
+
+          if (applied.length > 0) {
+            await this.evidence.create(
+              [
+                {
+                  user_id: payload.user_id,
+                  submission_id: entry.submission_id,
+                  exercise_id: entry.exercise_id,
+                  context_id:
+                    entry.context_id && OBJECT_ID_RE.test(String(entry.context_id))
+                      ? String(entry.context_id)
+                      : undefined,
+                  source_type: payload.source_type,
+                  source_meta: entry.source_meta || undefined,
+                  observed_at: now,
+                  observations: applied,
+                },
+              ],
+              { session },
+            );
+          }
+        }
+      });
+    } catch (error) {
+      if (
+        error?.code !== 11000 ||
+        !(await receipts.findOne({ _id: payload.event_id }))
+      ) {
+        throw error;
+      }
+    }
+    return {
+      accepted: true,
+      event_id: payload.event_id,
+      recorded: recordedTargets,
+    };
+  }
+
   async sync(user: string) {
     const pending = await this.submissions
       .find({
@@ -707,6 +997,15 @@ export class WritingSrsService {
       clauses.push({ grammar_knowledge_id: item.grammar_knowledge_id });
     if (data.rule_code)
       clauses.push({ target_grammar_structures: { $in: [data.rule_code] } });
+    const hasValidPracticeExerciseId = OBJECT_ID_RE.test(
+      String(data.last_error_exercise_id || ''),
+    );
+    const isPracticeSource =
+      (data.last_error_source_type || 'PRACTICE') === 'PRACTICE' &&
+      hasValidPracticeExerciseId;
+    const excludeExerciseFilter = hasValidPracticeExerciseId
+      ? { _id: { $ne: new Types.ObjectId(data.last_error_exercise_id) } }
+      : {};
     const candidates = clauses.length
       ? await this.exercises
           .find({
@@ -721,32 +1020,70 @@ export class WritingSrsService {
                 'SENTENCE_COMPLETION',
               ],
             },
-            _id: { $ne: new Types.ObjectId(data.last_error_exercise_id) },
+            ...excludeExerciseFilter,
             $or: clauses,
           })
           .sort({ created_at: -1 })
           .limit(12)
           .lean()
       : [];
-    const usable = candidates.filter(
+    let usable = candidates.filter(
       (row) =>
         this.usable(row) &&
         (data.kind !== 'COMMUNICATION' ||
           (row.exercise_type === data.exercise_type &&
             (row.grading_standard || 'PRACTICAL') === data.grading_standard)),
     );
-    const source = (await this.exercises
-      .findOne({
-        _id: this.id(data.last_error_exercise_id),
-        status: 'PUBLISHED',
-        isDeleted: { $ne: true },
-      })
-      .lean()) as Row;
+    // For external sources (Exam / Course) or items without context/taxonomy links,
+    // suggest matching published Practice writing exercises so learners can complete TRANSFER review.
+    if (usable.length === 0) {
+      const fallbackCandidates = await this.exercises
+        .find({
+          status: 'PUBLISHED',
+          isDeleted: { $ne: true },
+          ...(data.kind === 'COMMUNICATION' && data.exercise_type
+            ? { exercise_type: data.exercise_type }
+            : {
+                exercise_type: {
+                  $in: [
+                    'DESCRIBE_PICTURE',
+                    'WRITE_EMAIL',
+                    'EXPRESS_OPINION',
+                    'SENTENCE_COMPLETION',
+                  ],
+                },
+              }),
+          ...excludeExerciseFilter,
+        })
+        .sort({ created_at: -1 })
+        .limit(8)
+        .lean();
+      usable = fallbackCandidates
+        .filter(
+          (row) =>
+            this.usable(row) &&
+            (data.kind !== 'COMMUNICATION' ||
+              (row.grading_standard || 'PRACTICAL') ===
+                (data.grading_standard || 'PRACTICAL')),
+        )
+        .slice(0, 6);
+    }
+    const source = isPracticeSource
+      ? ((await this.exercises
+          .findOne({
+            _id: this.id(data.last_error_exercise_id),
+            status: 'PUBLISHED',
+            isDeleted: { $ne: true },
+          })
+          .lean()) as Row)
+      : null;
     return {
       item,
       history: history.map((row) => ({
         submission_id: row.submission_id,
         exercise_id: row.exercise_id,
+        source_type: row.source_type || 'PRACTICE',
+        source_meta: row.source_meta || null,
         created_at: row.observed_at || row.created_at,
         observations: row.observations.filter(
           (ob) => ob.key === item.content_id,
@@ -761,7 +1098,7 @@ export class WritingSrsService {
         context_id: row.context_id,
         match: contexts.includes(row.context_id) ? 'CONTEXT' : 'TARGET',
       })),
-      can_rewrite: this.usable(source),
+      can_rewrite: isPracticeSource && this.usable(source),
     };
   }
   async start(user: string, id: string, input: Row) {

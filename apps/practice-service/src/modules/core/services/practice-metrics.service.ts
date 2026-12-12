@@ -224,6 +224,13 @@ export class PracticeMetricsService implements OnModuleInit {
       current.activities ||= new Set();
       for (const id of row.activities || []) current.activities.add(id);
       current.aliases.push(row._id.topic);
+      if (
+        row._id.skill === 'reading' &&
+        String(row._id.topic || '').toUpperCase() === 'INFO_MATCHING' &&
+        !current.aliases.includes('PARAGRAPH_MATCHING')
+      ) {
+        current.aliases.push('PARAGRAPH_MATCHING');
+      }
       current.total += row.total;
       current.correct += row.correct;
       current.attempts = current.activities.size;

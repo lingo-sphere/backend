@@ -594,11 +594,19 @@ export class AiEngineService implements OnModuleInit {
         };
       }
 
-      const response = await this.providerFetch(geminiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
+      const estimatedInputTokens =
+        parts.reduce((sum, part) => sum + this.estimateTokens(part.text || '') + (part.inlineData ? Math.max(100, Math.ceil(part.inlineData.data.length / 100)) : 0), 0) +
+        (systemPrompt ? this.estimateTokens(systemPrompt) : 0);
+
+      const response = await this.providerFetch(
+        geminiUrl,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        },
+        { provider: 'gemini', model, inputTokens: estimatedInputTokens },
+      );
 
       if (!response.ok) {
         const errText = await response.text();
@@ -619,20 +627,27 @@ export class AiEngineService implements OnModuleInit {
     try {
       const { model, apiKey } = this.resolveGeminiTarget(options);
       const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-      const response = await this.providerFetch(geminiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: options?.response_schema ? (userPrompt || fullPrompt) : fullPrompt }] }],
-          ...(options?.response_schema && systemPrompt ? { systemInstruction: { parts: [{ text: systemPrompt }] } } : {}),
-          generationConfig: {
-            temperature: options?.temperature ?? 0.7,
-            maxOutputTokens: options?.max_tokens ?? 4096,
-            ...(options?.response_schema ? { responseMimeType: 'application/json', responseJsonSchema: options.response_schema } : {}),
-            ...this.buildGeminiThinkingConfig(model, options),
-          },
-        }),
-      });
+      const userText = options?.response_schema ? (userPrompt || fullPrompt) : fullPrompt;
+      const sysText = options?.response_schema && systemPrompt ? systemPrompt : '';
+      const estimatedInputTokens = this.estimateTokens(userText) + (sysText ? this.estimateTokens(sysText) : 0);
+      const response = await this.providerFetch(
+        geminiUrl,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: userText }] }],
+            ...(sysText ? { systemInstruction: { parts: [{ text: sysText }] } } : {}),
+            generationConfig: {
+              temperature: options?.temperature ?? 0.7,
+              maxOutputTokens: options?.max_tokens ?? 4096,
+              ...(options?.response_schema ? { responseMimeType: 'application/json', responseJsonSchema: options.response_schema } : {}),
+              ...this.buildGeminiThinkingConfig(model, options),
+            },
+          }),
+        },
+        { provider: 'gemini', model, inputTokens: estimatedInputTokens },
+      );
 
       if (!response.ok) {
         const errText = await response.text();
@@ -657,24 +672,30 @@ export class AiEngineService implements OnModuleInit {
     try {
       const effectiveSystem = this.buildGroqSystemPrompt(systemPrompt, options?.response_schema);
       const supportsReasoningEffort = /(?:qwen3|deepseek-r1|gpt-oss)/i.test(this.groqModel);
-      const groqResponse = await this.providerFetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${this.groqApiKey}`,
+      const messages = [
+        ...(effectiveSystem ? [{ role: 'system', content: effectiveSystem }] : []),
+        { role: 'user', content: prompt },
+      ];
+      const estimatedInputTokens = this.estimateTokens(prompt) + (effectiveSystem ? this.estimateTokens(effectiveSystem) : 0);
+      const groqResponse = await this.providerFetch(
+        'https://api.groq.com/openai/v1/chat/completions',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${this.groqApiKey}`,
+          },
+          body: JSON.stringify({
+            model: this.groqModel,
+            messages,
+            temperature: options?.temperature ?? 0.7,
+            max_tokens: Math.min(options?.max_tokens ?? 4096, 4096),
+            ...(options?.response_schema ? { response_format: { type: 'json_object' } } : {}),
+            ...(supportsReasoningEffort ? { reasoning_effort: options?.reasoning_effort ?? 'low' } : {}),
+          }),
         },
-        body: JSON.stringify({
-          model: this.groqModel,
-          messages: [
-            ...(effectiveSystem ? [{ role: 'system', content: effectiveSystem }] : []),
-            { role: 'user', content: prompt },
-          ],
-          temperature: options?.temperature ?? 0.7,
-          max_tokens: Math.min(options?.max_tokens ?? 4096, 4096),
-          ...(options?.response_schema ? { response_format: { type: 'json_object' } } : {}),
-          ...(supportsReasoningEffort ? { reasoning_effort: options?.reasoning_effort ?? 'low' } : {}),
-        }),
-      });
+        { provider: 'groq', model: this.groqModel, inputTokens: estimatedInputTokens },
+      );
 
       if (!groqResponse.ok) {
         const errText = await groqResponse.text();
@@ -693,19 +714,24 @@ export class AiEngineService implements OnModuleInit {
 
   private async executeGroqChat(messages: ChatMessagePayload[]): Promise<string | null> {
     try {
-      const groqResponse = await this.providerFetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${this.groqApiKey}`,
+      const estimatedInputTokens = messages.reduce((sum, m) => sum + this.estimateTokens(m.content || ''), 0);
+      const groqResponse = await this.providerFetch(
+        'https://api.groq.com/openai/v1/chat/completions',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${this.groqApiKey}`,
+          },
+          body: JSON.stringify({
+            model: this.groqModel,
+            messages,
+            temperature: 0.7,
+            max_tokens: 2048,
+          }),
         },
-        body: JSON.stringify({
-          model: this.groqModel,
-          messages,
-          temperature: 0.7,
-          max_tokens: 2048,
-        }),
-      });
+        { provider: 'groq', model: this.groqModel, inputTokens: estimatedInputTokens },
+      );
 
       if (!groqResponse.ok) {
         const errText = await groqResponse.text();
@@ -722,12 +748,25 @@ export class AiEngineService implements OnModuleInit {
     }
   }
 
-  private async providerFetch(url: string, init: RequestInit): Promise<Response> {
-    const provider = url.includes('generativelanguage.googleapis.com') ? 'gemini' : 'groq';
-    const body = JSON.parse(String(init.body || '{}'));
-    const model = provider === 'gemini' ? /models\/([^:]+):/.exec(url)?.[1] || this.geminiModel : String(body.model);
-    const parts = [...(body.contents || []).flatMap((c: any) => c.parts || []), ...(body.systemInstruction?.parts || [])];
-    const inputTokens = provider === 'gemini' ? parts.reduce((sum: number, part: any) => sum + this.estimateTokens(part.text || '') + (part.inlineData ? Math.max(100, Math.ceil(part.inlineData.data.length / 100)) : 0), 0) : this.estimateTokens(JSON.stringify(body.messages || []));
+  private async providerFetch(
+    url: string,
+    init: RequestInit,
+    meta?: { provider: 'gemini' | 'groq'; model: string; inputTokens: number },
+  ): Promise<Response> {
+    let provider: 'gemini' | 'groq';
+    let model: string;
+    let inputTokens: number;
+    if (meta) {
+      provider = meta.provider;
+      model = meta.model;
+      inputTokens = meta.inputTokens;
+    } else {
+      provider = url.includes('generativelanguage.googleapis.com') ? 'gemini' : 'groq';
+      const body = JSON.parse(String(init.body || '{}'));
+      model = provider === 'gemini' ? /models\/([^:]+):/.exec(url)?.[1] || this.geminiModel : String(body.model);
+      const parts = [...(body.contents || []).flatMap((c: any) => c.parts || []), ...(body.systemInstruction?.parts || [])];
+      inputTokens = provider === 'gemini' ? parts.reduce((sum: number, part: any) => sum + this.estimateTokens(part.text || '') + (part.inlineData ? Math.max(100, Math.ceil(part.inlineData.data.length / 100)) : 0), 0) : this.estimateTokens(JSON.stringify(body.messages || []));
+    }
     const queued = budgetSignal(60000, init.signal || undefined);
     let permit: Awaited<ReturnType<AiProviderLimiterService['acquire']>> | undefined;
     try {
@@ -742,19 +781,18 @@ export class AiEngineService implements OnModuleInit {
       try {
         const context = currentRequestBudget();
         if (context) context.providerAttempts++;
-        const response = await measureAiStage('PROVIDER_HTTP', async () => {
+        const fetched = await measureAiStage('PROVIDER_HTTP', async () => {
           const raw = await fetch(url, { ...init, signal: call.signal });
-          const responseText = await raw.text();
-          return new Response([204, 205, 304].includes(raw.status) ? null : responseText, { status: raw.status, statusText: raw.statusText, headers: raw.headers });
+          const text = await raw.text();
+          return { status: raw.status, statusText: raw.statusText, headers: raw.headers, text };
         }, 'PROVIDER_HTTP', { model, provider });
-        const text = await response.text();
-        if ([429, 503, 529].includes(response.status)) {
-          const retry = response.headers.get('retry-after');
-          const defaultCooldownMs = response.status === 429 ? 20000 : 5000;
+        if ([429, 503, 529].includes(fetched.status)) {
+          const retry = fetched.headers.get('retry-after');
+          const defaultCooldownMs = fetched.status === 429 ? 20000 : 5000;
           const seconds = retry && /^\d+(\.\d+)?$/.test(retry) ? Number(retry) * 1000 : retry ? Date.parse(retry) - Date.now() : defaultCooldownMs;
           await this.limiter?.cooldown(provider, model, Math.max(1000, Math.min(300000, Number.isFinite(seconds) ? seconds : defaultCooldownMs)));
         }
-        return new Response([204, 205, 304].includes(response.status) ? null : text, { status: response.status, statusText: response.statusText, headers: response.headers });
+        return new Response([204, 205, 304].includes(fetched.status) ? null : fetched.text, { status: fetched.status, statusText: fetched.statusText, headers: fetched.headers });
       } finally { call.dispose(); }
     } finally { queued.dispose(); await permit?.release().catch(() => this.logger.warn('Provider permit release deferred to lease expiry')); }
   }

@@ -126,6 +126,10 @@ export class UserModuleProgress {
   @Prop({ default: false })
   is_passed_by_challenge: boolean;
 
+  // Access granted by a passing assessment survives later corrections to its score.
+  @Prop({ required: false })
+  next_chapter_unlocked_at?: Date;
+
   @Prop({ required: false })
   post_mini_attempt_id?: string;
 

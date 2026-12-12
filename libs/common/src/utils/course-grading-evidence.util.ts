@@ -1,8 +1,10 @@
+import { confirmedSilentCourseAudio } from './course-silent-speaking.util';
+
 export const COURSE_GRADING_POLICY = 'course-evidence-v1';
 export const strictCourseGrading = (task: Record<string, any>) =>
   task?.course_grading_policy === COURSE_GRADING_POLICY;
 
-/** Uncertain recognition is a review condition, not evidence for a failing grade. */
+/** Uncertain recognition requires another AI evidence pass, not an invented failing grade. */
 export function assertCourseAcoustics(
   rows: any[],
   expectedTurns: number[] = [0],
@@ -58,6 +60,21 @@ export function assertCourseSpeakingEvidence(
   result: Record<string, any>,
   task: Record<string, any>,
 ) {
+  if (result.assessment_method === 'MULTIMODAL_AUDIO') {
+    if (result.audio_evaluated !== true || result.acoustic_provider_version !== 'multimodal-audio-v1' ||
+      !/^[a-f\d]{64}$/.test(result.audio_sha256 || '') ||
+      result.course_task_verification?.verified !== true || result.course_task_verification?.method !== 'MULTIMODAL_AUDIO')
+      throw new Error('COURSE_AUDIO_EVIDENCE_INVALID');
+    return;
+  }
+  if (result.assessment_method === 'LOCAL_SILENCE_ANALYSIS') {
+    if (!confirmedSilentCourseAudio(result.audio_quality) || !/^[a-f\d]{64}$/.test(result.audio_sha256 || '') ||
+      result.transcript !== '' || result.speech_status !== 'NO_SPEECH' ||
+      result.overall_score !== 0 || result.raw_score !== 0 ||
+      !Object.values(result.criteria_scores || {}).every(score => score === 0 || score === null))
+      throw new Error('COURSE_SILENCE_EVIDENCE_INVALID');
+    return;
+  }
   const turns =
     task.exercise_type === 'SHORT_DIALOGUE'
       ? (task.dialogue_scenario?.turns || [])
