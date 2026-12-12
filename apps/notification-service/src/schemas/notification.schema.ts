@@ -1,7 +1,4 @@
-/**
- * @file notification.schema.ts
- * @description Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể notification
- */
+// Schema Mongoose định nghĩa cấu trúc dữ liệu thực thể thông báo trong ứng dụng.
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { Document } from 'mongoose';
@@ -38,7 +35,12 @@ export class Notification {
   @Prop({ required: true, index: true })
   notification_type: string;
 
-  @Prop({ required: false, enum: NotificationCategory, default: NotificationCategory.SYSTEM, index: true })
+  @Prop({
+    required: false,
+    enum: NotificationCategory,
+    default: NotificationCategory.SYSTEM,
+    index: true,
+  })
   notification_category: string;
 
   @Prop({ type: [String], required: true, default: ['IN_APP'] })
@@ -57,7 +59,7 @@ export class Notification {
   content_vi?: string;
 
   @Prop({ type: Object, default: {} })
-  data: Record<string, any>;
+  data: Record<string, unknown>;
 
   @Prop({ required: false, default: 'NAVIGATE' })
   action_type?: string;
@@ -66,7 +68,7 @@ export class Notification {
   action_url?: string;
 
   @Prop({ type: Object, default: {} })
-  action_params?: Record<string, any>;
+  action_params?: Record<string, unknown>;
 
   @Prop({ required: false })
   action_label?: string;
@@ -86,11 +88,14 @@ export class Notification {
   @Prop({ default: 'NORMAL', index: true })
   priority: string;
 
-  @Prop({ default: false })
+  @Prop({ default: false, index: true })
   is_pinned: boolean;
 
+  @Prop({ type: Date, required: false, default: null })
+  pinned_at?: Date | null;
+
   @Prop({ type: Object, default: {} })
-  delivery_status: Record<string, any>;
+  delivery_status: Record<string, unknown>;
 
   @Prop({ default: false, index: true })
   is_read: boolean;
@@ -115,4 +120,9 @@ export const NotificationSchema = SchemaFactory.createForClass(Notification);
 NotificationSchema.plugin(softDeletePlugin);
 NotificationSchema.index({ recipient_id: 1, is_read: 1 });
 NotificationSchema.index({ recipient_id: 1, notification_category: 1 });
-NotificationSchema.index({ recipient_id: 1, created_at: -1 });
+NotificationSchema.index({
+  recipient_id: 1,
+  is_pinned: -1,
+  pinned_at: -1,
+  created_at: -1,
+});

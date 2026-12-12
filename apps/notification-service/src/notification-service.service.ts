@@ -7,11 +7,20 @@ import { RedisService } from '@libs/common/src';
 import { CreateNotificationDto } from '@apps/notification-service/src/dto/notification.dto';
 import { UpdateUserPreferenceDto } from '@apps/notification-service/src/dto/user-preference.dto';
 import { RegisterDeviceDto } from '@apps/notification-service/src/dto/device-registration.dto';
-import { CreateCampaignDto, CreateNotificationTemplateDto } from '@apps/notification-service/src/dto/notification-campaign.dto';
+import {
+  CreateCampaignDto,
+  CreateNotificationTemplateDto,
+} from '@apps/notification-service/src/dto/notification-campaign.dto';
 import { InAppNotificationService } from '@apps/notification-service/src/services/in-app-notification.service';
 import { NotificationCampaignService } from '@apps/notification-service/src/services/notification-campaign.service';
-import { NotificationDeliveryLog, NotificationDeliveryLogModel } from '@apps/notification-service/src/schemas/notification-delivery-log.schema';
-import { Notification, NotificationModel } from '@apps/notification-service/src/schemas/notification.schema';
+import {
+  NotificationDeliveryLog,
+  NotificationDeliveryLogModel,
+} from '@apps/notification-service/src/schemas/notification-delivery-log.schema';
+import {
+  Notification,
+  NotificationModel,
+} from '@apps/notification-service/src/schemas/notification.schema';
 
 @Injectable()
 export class NotificationServiceService {
@@ -20,8 +29,10 @@ export class NotificationServiceService {
   constructor(
     private readonly inAppNotificationService: InAppNotificationService,
     private readonly campaignService: NotificationCampaignService,
-    @InjectModel(NotificationDeliveryLog.name) private readonly deliveryLogModel: NotificationDeliveryLogModel,
-    @InjectModel(Notification.name) private readonly notificationModel: NotificationModel,
+    @InjectModel(NotificationDeliveryLog.name)
+    private readonly deliveryLogModel: NotificationDeliveryLogModel,
+    @InjectModel(Notification.name)
+    private readonly notificationModel: NotificationModel,
     @InjectConnection() private readonly connection: Connection,
     @Optional() private readonly redisService?: RedisService,
   ) {}
@@ -34,28 +45,68 @@ export class NotificationServiceService {
     return this.inAppNotificationService.createNotification(dto);
   }
 
-  async getUserNotifications(userId: string, isRead?: boolean, category?: string, role?: string) {
-    return this.inAppNotificationService.getUserNotifications(userId, isRead, category, role);
+  async getUserNotifications(
+    userId: string,
+    isRead?: boolean,
+    category?: string,
+    role?: string,
+  ) {
+    return this.inAppNotificationService.getUserNotifications(
+      userId,
+      isRead,
+      category,
+      role,
+    );
   }
 
-  async markAsRead(notificationId: string, userId?: string, role?: string, isRead = true) {
-    return this.inAppNotificationService.markAsRead(notificationId, userId, role, isRead);
+  async markAsRead(
+    notificationId: string,
+    userId?: string,
+    role?: string,
+    isRead = true,
+  ) {
+    return this.inAppNotificationService.markAsRead(
+      notificationId,
+      userId,
+      role,
+      isRead,
+    );
   }
 
   async markAllAsRead(userId: string, role?: string) {
     return this.inAppNotificationService.markAllAsRead(userId, role);
   }
 
-  async deleteNotification(notificationId: string, userId?: string, role?: string) {
-    return this.inAppNotificationService.deleteNotification(notificationId, userId, role);
+  async deleteNotification(
+    notificationId: string,
+    userId?: string,
+    role?: string,
+  ) {
+    return this.inAppNotificationService.deleteNotification(
+      notificationId,
+      userId,
+      role,
+    );
   }
 
   async deleteAllNotifications(userId?: string, role?: string) {
     return this.inAppNotificationService.deleteAllNotifications(userId, role);
   }
 
-  async togglePin(notificationId: string, isPinned: boolean) {
-    return this.inAppNotificationService.togglePin(notificationId, isPinned);
+  async togglePin(
+    notificationId: string,
+    isPinned: boolean,
+    options?: {
+      replaceNotificationId?: string;
+      userId?: string;
+      role?: string;
+    },
+  ) {
+    return this.inAppNotificationService.togglePin(
+      notificationId,
+      isPinned,
+      options,
+    );
   }
 
   async getUserPreferences(userId: string) {
@@ -86,24 +137,55 @@ export class NotificationServiceService {
     return this.campaignService.createCampaign(dto, adminId);
   }
 
-  async triggerDailyReminders(userIds?: string[], title?: string, content?: string, channels?: string[]) {
-    return this.campaignService.triggerDailyReminders(userIds, title, content, channels);
+  async triggerDailyReminders(
+    userIds?: string[],
+    title?: string,
+    content?: string,
+    channels?: string[],
+  ) {
+    return this.campaignService.triggerDailyReminders(
+      userIds,
+      title,
+      content,
+      channels,
+    );
   }
 
   async getLearnerReminderTimeline(userId: string, courseId?: string) {
     const deliveryFilter: any = { user_id: userId };
     const notifFilter: any = {
       recipient_id: userId,
-      notification_type: { $in: ['COURSE_STUDY_REMINDER', 'COURSE_CHAPTER_UNLOCKED', 'DAILY_STUDY_REMINDER'] },
+      notification_type: {
+        $in: [
+          'COURSE_STUDY_REMINDER',
+          'COURSE_CHAPTER_UNLOCKED',
+          'DAILY_STUDY_REMINDER',
+        ],
+      },
     };
 
     if (courseId) {
-      deliveryFilter.$or = [{ course_id: courseId }, { course_id: { $exists: false } }];
+      deliveryFilter.$or = [
+        { course_id: courseId },
+        { course_id: { $exists: false } },
+      ];
     }
 
     const [logs, notifs] = await Promise.all([
-      this.deliveryLogModel.find(deliveryFilter).sort({ sent_at: -1 }).limit(100).lean().exec().catch(() => []),
-      this.notificationModel.find(notifFilter).sort({ created_at: -1 }).limit(100).lean().exec().catch(() => []),
+      this.deliveryLogModel
+        .find(deliveryFilter)
+        .sort({ sent_at: -1 })
+        .limit(100)
+        .lean()
+        .exec()
+        .catch(() => []),
+      this.notificationModel
+        .find(notifFilter)
+        .sort({ created_at: -1 })
+        .limit(100)
+        .lean()
+        .exec()
+        .catch(() => []),
     ]);
 
     const timeline: Array<{
@@ -131,15 +213,21 @@ export class NotificationServiceService {
     }));
 
     notifs.forEach((n: any) => {
-      const exists = timeline.some((t) =>
-        Math.abs(new Date(t.sent_at).getTime() - new Date(n.created_at).getTime()) < 3000 &&
-        t.title === (n.title_vi || n.title)
+      const exists = timeline.some(
+        (t) =>
+          Math.abs(
+            new Date(t.sent_at).getTime() - new Date(n.created_at).getTime(),
+          ) < 3000 && t.title === (n.title_vi || n.title),
       );
       if (!exists) {
         timeline.push({
           id: n._id?.toString() || `notif_${Math.random()}`,
           channel: 'IN_APP',
-          event_type: n.data?.reminder_type || (n.notification_type === 'COURSE_CHAPTER_UNLOCKED' ? 'CHAPTER_UNLOCKED' : 'REMINDER'),
+          event_type:
+            n.data?.reminder_type ||
+            (n.notification_type === 'COURSE_CHAPTER_UNLOCKED'
+              ? 'CHAPTER_UNLOCKED'
+              : 'REMINDER'),
           title: n.title_vi || n.title,
           content: n.content_vi || n.content,
           violation_count: n.data?.violation_count,
@@ -151,7 +239,9 @@ export class NotificationServiceService {
       }
     });
 
-    timeline.sort((a, b) => new Date(b.sent_at).getTime() - new Date(a.sent_at).getTime());
+    timeline.sort(
+      (a, b) => new Date(b.sent_at).getTime() - new Date(a.sent_at).getTime(),
+    );
     return timeline;
   }
 
@@ -163,8 +253,12 @@ export class NotificationServiceService {
     await Promise.all([
       this.notificationModel.deleteMany({ recipient_id: userId }).exec(),
       this.deliveryLogModel.deleteMany({ user_id: userId }).exec(),
-      this.connection.collection('user_notification_preferences').deleteMany({ user_id: userId }),
-      this.connection.collection('device_registrations').deleteMany({ user_id: userId }),
+      this.connection
+        .collection('user_notification_preferences')
+        .deleteMany({ user_id: userId }),
+      this.connection
+        .collection('device_registrations')
+        .deleteMany({ user_id: userId }),
     ]);
 
     if (this.redisService) {
@@ -173,6 +267,9 @@ export class NotificationServiceService {
       } catch {}
     }
 
-    return { success: true, message: 'Đã xóa toàn bộ thông báo của học viên thành công' };
+    return {
+      success: true,
+      message: 'Đã xóa toàn bộ thông báo của học viên thành công',
+    };
   }
 }
