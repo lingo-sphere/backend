@@ -699,33 +699,6 @@ export const INIT_PERMISSIONS = [
     "is_active": true
   },
   {
-    "_id": "6b12a9cbb88f7a5afe2c76db",
-    "name": "Lấy danh sách câu hỏi trắc nghiệm bài học",
-    "api_path": "/courses/lessons/:lessonId/questions",
-    "method": "GET",
-    "module": "COURSES",
-    "description": "Lấy danh sách câu hỏi trắc nghiệm bài học (GET /courses/lessons/:lessonId/questions)",
-    "is_active": true
-  },
-  {
-    "_id": "660000000000000000000089",
-    "name": "Tạo bài học mới trong chương",
-    "api_path": "/courses/lessons/:lessonId/questions",
-    "method": "POST",
-    "module": "COURSES",
-    "description": "Phân quyền truy cập endpoint [POST /courses/lessons/:lessonId/questions] cho vai trò quản trị/giảng viên",
-    "is_active": true
-  },
-  {
-    "_id": "6b12a9cbb88f7a5afe2c76dc",
-    "name": "Nộp bài trắc nghiệm bài học",
-    "api_path": "/courses/lessons/:lessonId/quiz/submit",
-    "method": "POST",
-    "module": "COURSES",
-    "description": "Nộp bài trắc nghiệm bài học (POST /courses/lessons/:lessonId/quiz/submit)",
-    "is_active": true
-  },
-  {
     "_id": "660000000000000000000084",
     "name": "Xóa chương học khỏi khóa học",
     "api_path": "/courses/modules/:moduleId",
@@ -786,24 +759,6 @@ export const INIT_PERMISSIONS = [
     "method": "POST",
     "module": "COURSES",
     "description": "Upvote câu hỏi Q&A (POST /courses/qna/:qnaId/upvote)",
-    "is_active": true
-  },
-  {
-    "_id": "66000000000000000000008b",
-    "name": "Xóa câu hỏi trắc nghiệm bài học",
-    "api_path": "/courses/questions/:questionId",
-    "method": "DELETE",
-    "module": "COURSES",
-    "description": "Phân quyền truy cập endpoint [DELETE /courses/questions/:questionId] cho vai trò quản trị/giảng viên",
-    "is_active": true
-  },
-  {
-    "_id": "66000000000000000000008a",
-    "name": "Cập nhật câu hỏi trắc nghiệm bài học",
-    "api_path": "/courses/questions/:questionId",
-    "method": "PUT",
-    "module": "COURSES",
-    "description": "Phân quyền truy cập endpoint [PUT /courses/questions/:questionId] cho vai trò quản trị/giảng viên",
     "is_active": true
   },
   {
@@ -4546,9 +4501,6 @@ export const INIT_ROLES = [
       "6b12a9cbb88f7a5afe2c76d9",
       "660000000000000000000087",
       "6b12a9cbb88f7a5afe2c76da",
-      "6b12a9cbb88f7a5afe2c76db",
-      "660000000000000000000089",
-      "6b12a9cbb88f7a5afe2c76dc",
       "660000000000000000000084",
       "660000000000000000000085",
       "66000000000000000000003d",
@@ -4556,8 +4508,6 @@ export const INIT_ROLES = [
       "6b12a9cbb88f7a5afe2c76de",
       "6b12a9cbb88f7a5afe2c76df",
       "6b12a9cbb88f7a5afe2c76e0",
-      "66000000000000000000008b",
-      "66000000000000000000008a",
       "660000000000000000000081",
       "66000000000000000000003a",
       "66000000000000000000003b",
@@ -5027,9 +4977,6 @@ export const INIT_ROLES = [
       "660000000000000000000086",
       "660000000000000000000087",
       "660000000000000000000088",
-      "660000000000000000000089",
-      "66000000000000000000008a",
-      "66000000000000000000008b",
       "66000000000000000000008c",
       "66000000000000000000008d",
       "66000000000000000000008e",

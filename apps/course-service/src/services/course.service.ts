@@ -8,7 +8,6 @@ import { DiscoveryClientService } from '@libs/config/src';
 import { Course, CourseCategory, CourseDocument, CourseModel, SkillType } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleModel } from '@apps/course-service/src/schemas/course-module.schema';
 import { CourseLesson, CourseLessonModel } from '@apps/course-service/src/schemas/course-lesson.schema';
-import { LessonQuestion, LessonQuestionModel } from '@apps/course-service/src/schemas/lesson-question.schema';
 import { Cart, CartModel } from '@apps/course-service/src/schemas/cart.schema';
 import { Wishlist, WishlistModel } from '@apps/course-service/src/schemas/wishlist.schema';
 import { CourseReview, CourseReviewModel } from '@apps/course-service/src/schemas/course-review.schema';
@@ -46,7 +45,6 @@ export class CourseService {
     @InjectModel(Course.name) private readonly courseModel: CourseModel,
     @InjectModel(CourseModule.name) private readonly courseModuleModel: CourseModuleModel,
     @InjectModel(CourseLesson.name) private readonly courseLessonModel: CourseLessonModel,
-    @InjectModel(LessonQuestion.name) private readonly questionModel: LessonQuestionModel,
     @InjectModel(Cart.name) private readonly cartModel: CartModel,
     @InjectModel(Wishlist.name) private readonly wishlistModel: WishlistModel,
     @InjectModel(CourseReview.name) private readonly reviewModel: CourseReviewModel,
@@ -181,50 +179,17 @@ export class CourseService {
           totalLessons += lessonsPayload.length;
           for (let lIdx = 0; lIdx < lessonsPayload.length; lIdx++) {
             const lesData = lessonsPayload[lIdx];
-            const createdLesson = await this.courseLessonModel.create({
+            await this.courseLessonModel.create({
               course_id: courseId,
               module_id: createdModule._id.toString(),
               title: lesData.title as string,
               lesson_type: lesData.lesson_type as string,
               video_url: normalizeToRelativePath(lesData.video_url as string),
-              theory_file_url: normalizeToRelativePath(lesData.theory_file_url as string),
-              theory_file_name: lesData.theory_file_name as string,
               content_html: (lesData.content_html as string) || '',
               duration_seconds: typeof lesData.duration_seconds === 'number' ? lesData.duration_seconds : 0,
               is_free_preview: Boolean(lesData.is_free_preview),
               order_index: typeof lesData.order_index === 'number' ? lesData.order_index : lIdx + 1,
             });
-
-            const questionsPayload = lesData.questions as Array<Record<string, unknown>> | undefined;
-            if (Array.isArray(questionsPayload) && questionsPayload.length > 0) {
-              for (let qIdx = 0; qIdx < questionsPayload.length; qIdx++) {
-                const q = questionsPayload[qIdx];
-                const rawOptions = Array.isArray(q.options) ? q.options : [];
-                const formattedOptions = rawOptions.map((opt: any, optIdx: number) => {
-                  if (typeof opt === 'string') {
-                    const keys = ['A', 'B', 'C', 'D', 'E', 'F'];
-                    return { key: keys[optIdx] || String(optIdx + 1), text: opt };
-                  }
-                  return { key: String(opt?.key || optIdx + 1), text: String(opt?.text || '') };
-                });
-                await this.questionModel.create({
-                  lesson_id: createdLesson._id.toString(),
-                  question_type: (q.question_type as string) || 'MULTIPLE_CHOICE',
-                  domain: q.domain as string | undefined,
-                  skill_type: q.skill_type as string | undefined,
-                  context_id: q.context_id as string | undefined,
-                  grammar_knowledge_id: q.grammar_knowledge_id as string | undefined,
-                  exercise_type: q.exercise_type as string | undefined,
-                  audio_url: normalizeToRelativePath(q.audio_url as string | undefined) || undefined,
-                  image_url: normalizeToRelativePath(q.image_url as string | undefined) || undefined,
-                  prompt: (q.prompt || q.question_text) as string,
-                  options: formattedOptions,
-                  correct_option: String(q.correct_option || q.correct_answer || ''),
-                  explanation: (q.explanation as string) || '',
-                  order_index: typeof q.order_index === 'number' ? q.order_index : qIdx + 1,
-                });
-              }
-            }
           }
         }
       }
@@ -1003,56 +968,21 @@ export class CourseService {
               title: lesData.title as string,
               lesson_type: lesData.lesson_type as string,
               video_url: normalizeToRelativePath(lesData.video_url as string),
-              theory_file_url: normalizeToRelativePath(lesData.theory_file_url as string),
-              theory_file_name: lesData.theory_file_name as string,
               content_html: (lesData.content_html as string) || '',
               is_free_preview: Boolean(lesData.is_free_preview),
               duration_seconds: typeof lesData.duration_seconds === 'number' ? lesData.duration_seconds : 0,
               order_index: typeof lesData.order_index === 'number' ? lesData.order_index : lIdx + 1,
             };
 
-            let resolvedLessonId = candidateLesId;
             if (isExistingLesson) {
-              await this.courseLessonModel.findByIdAndUpdate(candidateLesId, { $set: lessonFields });
+              await this.courseLessonModel.findByIdAndUpdate(candidateLesId, {
+                $set: lessonFields,
+                $unset: { theory_file_url: '', theory_file_name: '' },
+              });
               preservedLessonIds.add(candidateLesId);
             } else {
               const createdLesson = await this.courseLessonModel.create(lessonFields);
-              resolvedLessonId = createdLesson._id.toString();
-              preservedLessonIds.add(resolvedLessonId);
-            }
-
-            const questionsPayload = lesData.questions as Array<Record<string, unknown>> | undefined;
-            if (Array.isArray(questionsPayload)) {
-              await this.questionModel.deleteMany({ lesson_id: resolvedLessonId });
-              if (questionsPayload.length > 0) {
-                const questionDocs = questionsPayload.map((q, qIdx) => {
-                  const rawOptions = Array.isArray(q.options) ? q.options : [];
-                  const formattedOptions = rawOptions.map((opt: any, optIdx: number) => {
-                    if (typeof opt === 'string') {
-                      const keys = ['A', 'B', 'C', 'D', 'E', 'F'];
-                      return { key: keys[optIdx] || String(optIdx + 1), text: opt };
-                    }
-                    return { key: String(opt?.key || optIdx + 1), text: String(opt?.text || '') };
-                  });
-                  return {
-                    lesson_id: resolvedLessonId,
-                    question_type: (q.question_type as string) || 'MULTIPLE_CHOICE',
-                  domain: q.domain as string | undefined,
-                  skill_type: q.skill_type as string | undefined,
-                  context_id: q.context_id as string | undefined,
-                  grammar_knowledge_id: q.grammar_knowledge_id as string | undefined,
-                  exercise_type: q.exercise_type as string | undefined,
-                  audio_url: normalizeToRelativePath(q.audio_url as string | undefined) || undefined,
-                  image_url: normalizeToRelativePath(q.image_url as string | undefined) || undefined,
-                    prompt: (q.prompt || q.question_text) as string,
-                    options: formattedOptions,
-                    correct_option: String(q.correct_option || q.correct_answer || ''),
-                    explanation: (q.explanation as string) || '',
-                    order_index: typeof q.order_index === 'number' ? q.order_index : qIdx + 1,
-                  };
-                });
-                await this.questionModel.insertMany(questionDocs);
-              }
+              preservedLessonIds.add(createdLesson._id.toString());
             }
           }
         }
@@ -1065,11 +995,7 @@ export class CourseService {
 
       const staleLessons = oldLessons.filter((l) => !preservedLessonIds.has(l._id.toString()));
       if (staleLessons.length > 0) {
-        const staleLessonIds = staleLessons.map((l) => l._id.toString());
-        await Promise.all([
-          this.courseLessonModel.deleteMany({ _id: { $in: staleLessons.map((l) => l._id) } }),
-          this.questionModel.deleteMany({ lesson_id: { $in: staleLessonIds } }),
-        ]);
+        await this.courseLessonModel.deleteMany({ _id: { $in: staleLessons.map((l) => l._id) } });
       }
 
       if (updated) {
@@ -1119,11 +1045,6 @@ export class CourseService {
 
     const lessons = await this.courseLessonModel
       .find({ $or: [{ course_id: id }, { module_id: { $in: moduleIds } }] })
-      .exec();
-    const lessonIds = lessons.map((l) => l._id);
-
-    const questions = await this.questionModel
-      .find({ lesson_id: { $in: lessonIds } })
       .exec();
 
     const mediaKeys: string[] = [];
@@ -1182,12 +1103,6 @@ export class CourseService {
 
     for (const lesson of lessons) {
       addKey(lesson.video_url);
-      if (lesson.theory_file_url) addKey(lesson.theory_file_url);
-    }
-
-    for (const q of questions) {
-      addKey(q.audio_url);
-      addKey(q.image_url);
     }
 
     for (const prefix of folderPrefixes) {
@@ -1220,7 +1135,6 @@ export class CourseService {
       deleted_files_count: mediaKeys.length,
       deleted_lessons_count: lessons.length,
       deleted_modules_count: modules.length,
-      deleted_questions_count: questions.length,
     };
   }
 
@@ -1340,12 +1254,6 @@ export class CourseService {
       .sort({ order_index: 1 })
       .exec();
 
-    const lessonIds = lessons.map((l) => l._id.toString());
-    const lessonQuestions = await this.questionModel
-      .find({ lesson_id: { $in: lessonIds } })
-      .sort({ order_index: 1 })
-      .exec();
-
     const sanitizeQuestion = (q: unknown) => {
       const qObj = (q && typeof (q as { toObject?: () => Record<string, unknown> }).toObject === 'function')
         ? (q as { toObject: () => Record<string, unknown> }).toObject()
@@ -1365,22 +1273,16 @@ export class CourseService {
       const moduleLessons = lessons
         .filter((les) => les.module_id.toString() === mod._id.toString())
         .map((les) => {
-          const qCount = lessonQuestions.filter(
-            (q) => q.lesson_id.toString() === les._id.toString()
-          ).length;
-          const lesObj = les.toObject ? les.toObject() : les;
+          const lesObj = (les.toObject ? les.toObject() : les) as unknown as Record<string, unknown>;
+          const {
+            theory_file_url: _removedTheoryUrl,
+            theory_file_name: _removedTheoryName,
+            ...cleanLesson
+          } = lesObj;
           const isPreview = Boolean(les.is_free_preview);
-          const rawLessonQuestions = sanitize
-            ? []
-            : lessonQuestions
-                .filter((q) => q.lesson_id.toString() === les._id.toString())
-                .map((q) => (q.toObject ? q.toObject() : q));
           return {
-            ...lesObj,
+            ...cleanLesson,
             video_url: sanitize ? (isPreview ? lesObj.video_url : null) : lesObj.video_url,
-            theory_file_url: sanitize ? (isPreview ? lesObj.theory_file_url : null) : lesObj.theory_file_url,
-            questions: rawLessonQuestions,
-            question_count: qCount,
           };
         });
       return {

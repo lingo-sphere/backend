@@ -578,33 +578,6 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/lessons/${lessonId}`, undefined, headers);
   }
 
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
-  @ResponseMessage('Thêm câu hỏi trắc nghiệm bài học thành công')
-  @Post('lessons/:lessonId/questions')
-  async createCourseLessonQuestion(@Param('lessonId') lessonId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/lessons/${lessonId}/questions`, body, headers);
-  }
-
-  @ResponseMessage('Lấy danh sách câu hỏi trắc nghiệm bài học thành công')
-  @Get('lessons/:lessonId/questions')
-  async getCourseLessonQuestions(@Param('lessonId') lessonId: string, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/lessons/${lessonId}/questions`, undefined, headers);
-  }
-
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
-  @ResponseMessage('Cập nhật câu hỏi trắc nghiệm bài học thành công')
-  @Put('questions/:questionId')
-  async updateCourseLessonQuestion(@Param('questionId') questionId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'PUT', `/courses/questions/${questionId}`, body, headers);
-  }
-
-  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
-  @ResponseMessage('Xóa câu hỏi trắc nghiệm bài học thành công')
-  @Delete('questions/:questionId')
-  async deleteCourseLessonQuestion(@Param('questionId') questionId: string, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/questions/${questionId}`, undefined, headers);
-  }
-
   @ResponseMessage('Hoàn thành bài học thành công')
   @Post('lessons/:lessonId/complete')
   async completeCourseLesson(@Param('lessonId') lessonId: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
@@ -615,17 +588,5 @@ export class CourseGatewayController {
       ...(user?.role ? { 'x-user-role': user.role } : {}),
     };
     return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/lessons/${lessonId}/complete`, body, customHeaders);
-  }
-
-  @ResponseMessage('Nộp bài trắc nghiệm bài học thành công')
-  @Post('lessons/:lessonId/quiz/submit')
-  async submitCourseLessonQuiz(@Param('lessonId') lessonId: string, @Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
-    const customHeaders = {
-      ...headers,
-      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
-      ...(user?.email ? { 'x-user-email': user.email } : {}),
-      ...(user?.role ? { 'x-user-role': user.role } : {}),
-    };
-    return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/lessons/${lessonId}/quiz/submit`, body, customHeaders);
   }
 }
