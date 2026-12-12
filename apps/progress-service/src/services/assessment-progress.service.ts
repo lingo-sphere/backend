@@ -490,6 +490,7 @@ export class AssessmentProgressService {
     }
 
     const challengeAttempt: TestAttemptRecord = {
+      passing_score: minPassingScore,
       attempt_id: attemptId,
       test_type: 'challenge',
       score,
@@ -727,6 +728,7 @@ export class AssessmentProgressService {
     }
 
     const postMiniAttempt: TestAttemptRecord = {
+      passing_score: postMiniPassingScore,
       attempt_id: attemptId,
       test_type: 'post-mini',
       score,
@@ -948,6 +950,7 @@ export class AssessmentProgressService {
     ];
 
     const finalAttempt: FinalTestAttemptRecord = {
+      passing_score: passingScore,
       attempt_id: courseProgress.final_test_attempt_id,
       score,
       correct_count: correctCount,
