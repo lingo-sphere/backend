@@ -105,6 +105,9 @@ export class UserProfile {
   @Prop({ default: 20 })
   learning_goal_minutes_per_day: number;
 
+  @Prop({ required: false, trim: true })
+  academic_title?: string;
+
   @Prop({ required: false })
   bio?: string;
 

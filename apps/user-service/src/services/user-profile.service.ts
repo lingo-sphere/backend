@@ -372,6 +372,7 @@ export class UserProfileService {
       'date_of_birth',
       'target_toeic_score',
       'learning_goal_minutes_per_day',
+      'academic_title',
       'bio',
       'placement_test_score',
       'placement_listening_score',

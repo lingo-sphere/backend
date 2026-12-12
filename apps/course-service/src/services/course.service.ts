@@ -835,8 +835,8 @@ export class CourseService {
           ...(updatePayload.author_name ? { author_name: updatePayload.author_name } : {}),
           ...(updatePayload.author_email ? { author_email: updatePayload.author_email } : {}),
           ...(updatePayload.author_avatar ? { author_avatar: normalizeToRelativePath(updatePayload.author_avatar as string) } : {}),
-          ...(updatePayload.author_title ? { author_title: updatePayload.author_title } : {}),
-          ...(updatePayload.author_bio ? { author_bio: updatePayload.author_bio } : {}),
+          ...(typeof updatePayload.author_title === 'string' ? { author_title: updatePayload.author_title } : {}),
+          ...(typeof updatePayload.author_bio === 'string' ? { author_bio: updatePayload.author_bio } : {}),
           ...(Array.isArray(final_test_questions)
             ? { final_test_questions: normalizeCourseQuestions(final_test_questions as Array<Record<string, unknown>>) }
             : {}),

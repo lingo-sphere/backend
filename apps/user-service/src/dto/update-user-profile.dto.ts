@@ -79,6 +79,10 @@ export class UpdateUserProfileDto {
   @IsOptional()
   learning_goal_minutes_per_day?: number;
 
+  @IsString({ message: 'Chức danh / Học vị phải là chuỗi ký tự' })
+  @IsOptional()
+  academic_title?: string;
+
   @IsString({ message: 'Tiểu sử cá nhân phải là chuỗi ký tự' })
   @IsOptional()
   bio?: string;
