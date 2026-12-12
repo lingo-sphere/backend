@@ -7,6 +7,34 @@ import {
   WritingTask,
 } from '@libs/common/src/utils/writing-grading.util';
 
+const HTML_ENTITY_MAP: Record<string, string> = {
+  '&nbsp;': ' ',
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+  '&#x27;': "'",
+};
+
+export function stripHtmlToPlainText(value: unknown): string {
+  if (typeof value !== 'string' || !value) return '';
+  if (!/<\/?[a-z][\s\S]*?>/i.test(value)) return value.trim();
+  return value
+    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|h[1-6]|blockquote)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(
+      /&(?:nbsp|amp|lt|gt|quot|#39|#x27);/gi,
+      (entity) => HTML_ENTITY_MAP[entity.toLowerCase()] ?? entity,
+    )
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export type CourseSkill = 'LISTENING' | 'READING' | 'SPEAKING' | 'WRITING';
 export interface CourseAssessmentSnapshot {
   version: string;
