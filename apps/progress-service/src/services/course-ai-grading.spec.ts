@@ -63,6 +63,39 @@ function harness(skill = 'SPEAKING', fail = false, status = 'PENDING', extra: an
 }
 
 describe('automatic course Speaking/Writing grading', () => {
+  it.each([
+    [new Error('AZURE_TIMEOUT'), 'AZURE_TIMEOUT'],
+    [{ message: 'AZURE_TIMEOUT' }, 'AZURE_TIMEOUT'],
+    ['AZURE_TIMEOUT', 'AZURE_TIMEOUT'],
+    [null, 'PROVIDER_UNAVAILABLE'],
+    [{ message: 42 }, 'PROVIDER_UNAVAILABLE'],
+  ])('safely extracts the retry code from an unknown error (%p)', async (failure, expectedCode) => {
+    const test = harness();
+    (test.service as any).discoveryClientService.callService.mockRejectedValue(failure);
+    const result = await (test.service as any).gradeSubmission('submission');
+    expect(result.status).toBe('PENDING');
+    expect(test.row().grading_error_code).toBe(expectedCode);
+    expect(test.row().final_score).toBeNull();
+  });
+
+  it('sends the prefetched Speaking picture and plain prompt together without loading or updating metadata twice', async () => {
+    const test = harness('SPEAKING', true, 'PENDING', {
+      task_snapshot: currentSpeakingTask({ exercise_type: 'DESCRIBE_PICTURE', grading_standard: 'PRACTICAL',
+        task_prompt: '<p>Describe the picture.</p>', prompt_file_url: '/media/stream/picture' }),
+    });
+    const image = { data: 'cGljdHVyZQ==', mime_type: 'image/png' };
+    const loadImage = jest.spyOn(test.service as any, 'loadTaskImage').mockResolvedValue(image);
+    await (test.service as any).gradeSubmission('submission');
+    const discovery = (test.service as any).discoveryClientService;
+    const evaluationCall = discovery.callService.mock.calls.find((args: any[]) => args[1].includes('/ai/evaluations/evaluate/'));
+    expect(evaluationCall[2].body.input_data).toMatchObject({
+      task_image: image, task_prompt: 'Describe the picture.',
+    });
+    expect(loadImage).toHaveBeenCalledTimes(1);
+    const metadataUpdates = test.model.updateOne.mock.calls.filter((args: any[]) => args[1].$set?.['task_snapshot.grading_version']);
+    expect(metadataUpdates).toHaveLength(1);
+  });
+
   it.each(['SPEAKING', 'WRITING'])('stores a validated zero for %s and finalizes course progress without a teacher', async skill => {
     const test = harness(skill);
     const result = await (test.service as any).gradeSubmission('submission');
