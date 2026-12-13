@@ -8,6 +8,7 @@ import { CourseModule, CourseModuleModel } from '@apps/course-service/src/schema
 import { CourseLesson, CourseLessonModel, LessonType } from '@apps/course-service/src/schemas/course-lesson.schema';
 import { CourseEnrollment, CourseEnrollmentModel } from '@apps/course-service/src/schemas/course-enrollment.schema';
 import { CreateModuleDto } from '@apps/course-service/src/dto/module/create-module.dto';
+import { assertCourseTestLimits, moduleTestQuestions } from '@apps/course-service/src/services/course-test-limits';
 import { CreateLessonDto } from '@apps/course-service/src/dto/lesson/create-lesson.dto';
 import { UpdateLessonDto } from '@apps/course-service/src/dto/lesson/update-lesson.dto';
 import { CompleteLessonDto } from '@apps/course-service/src/dto/lesson/complete-lesson.dto';
@@ -100,6 +101,20 @@ export class LessonService {
   @ValidateObjectId()
   async updateModule(moduleId: string, dto: Record<string, unknown>) {
     const payload = { ...dto };
+    const nextTestQuestions = moduleTestQuestions(payload);
+    if (nextTestQuestions) {
+      const existingModule = await this.courseModuleModel.findById(moduleId).lean().exec();
+      if (existingModule) {
+        const parentCourse = await this.courseModel.findById(existingModule.course_id).select('category').lean().exec();
+        assertCourseTestLimits(
+          'CHAPTER',
+          parentCourse?.category,
+          nextTestQuestions,
+          moduleTestQuestions(existingModule as unknown as Record<string, unknown>),
+          `Bài kiểm tra "${existingModule.title || 'chương học'}"`,
+        );
+      }
+    }
     if (typeof payload.theory_file_url === 'string') {
       payload.theory_file_url = normalizeToRelativePath(payload.theory_file_url) || undefined;
     }

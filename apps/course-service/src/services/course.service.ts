@@ -1,4 +1,5 @@
 import { normalizeCourseQuestions, validateCourseQuestionPayload } from './course-question-normalizer';
+import { assertCourseTestLimits, moduleTestQuestions } from './course-test-limits';
 // Service xử lý logic lưu trữ, tạo mới, cập nhật và tìm kiếm khóa học.
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -96,8 +97,27 @@ export class CourseService {
     return finalSlug;
   }
 
+  /** Kiểm tra giới hạn số câu đề cuối khóa và đề cuối từng chương trong payload. */
+  private assertTestQuestionLimits(
+    payload: Record<string, unknown>,
+    category: unknown,
+    previousFinalQuestions?: unknown[],
+    previousModules: Array<Record<string, unknown>> = [],
+  ) {
+    assertCourseTestLimits('FINAL', category, payload.final_test_questions as unknown[] | undefined, previousFinalQuestions);
+    const modules = payload.modules;
+    if (!Array.isArray(modules)) return;
+    const previousById = new Map(previousModules.map((m) => [String(m._id), m]));
+    (modules as Array<Record<string, unknown>>).forEach((mod, idx) => {
+      const prev = previousById.get(String(mod._id || mod.id || ''));
+      const title = typeof mod.title === 'string' && mod.title.trim() ? mod.title.trim() : `Chương ${idx + 1}`;
+      assertCourseTestLimits('CHAPTER', category, moduleTestQuestions(mod), moduleTestQuestions(prev), `Bài kiểm tra "${title}"`);
+    });
+  }
+
   async createCourse(dto: CreateCourseDto, authorId?: string) {
     validateCourseQuestionPayload(dto as unknown as Record<string, unknown>);
+    this.assertTestQuestionLimits(dto as unknown as Record<string, unknown>, dto.category);
     const finalSlug = await this.generateUniqueSlug(dto.slug || dto.title);
     const { category, skills } = dto;
 
@@ -717,6 +737,18 @@ export class CourseService {
     } = dto;
     const updatePayload = dto as unknown as Record<string, unknown>;
     validateCourseQuestionPayload(updatePayload);
+    {
+      const hasModulesPayload = Array.isArray(updatePayload.modules) && (updatePayload.modules as unknown[]).length > 0;
+      const previousModules = hasModulesPayload
+        ? await this.courseModuleModel.find({ course_id: course._id.toString() }).lean().exec()
+        : [];
+      this.assertTestQuestionLimits(
+        updatePayload,
+        category ?? course.category,
+        course.final_test_questions as unknown[] | undefined,
+        previousModules as unknown as Array<Record<string, unknown>>,
+      );
+    }
     const final_test_questions = updatePayload.final_test_questions;
     const final_test_passing_score = updatePayload.final_test_passing_score;
     const final_test_audio_url = updatePayload.final_test_audio_url;
