@@ -36,8 +36,8 @@ export class WritingImageService {
     try {
       const image = await request;
       this.cache.delete(id);
-      while (this.cache.size >= 32) this.cache.delete(this.cache.keys().next().value!);
-      this.cache.set(id, { expires: Date.now() + 60_000, image });
+      while (this.cache.size >= 64) this.cache.delete(this.cache.keys().next().value!);
+      this.cache.set(id, { expires: Date.now() + 30 * 60_000, image });
       return image;
     } finally { this.pending.delete(id); }
   }

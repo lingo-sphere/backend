@@ -34,6 +34,7 @@ export class IndependentGradingCase {
   @Prop() workflow_version?: string;
   @Prop({ type: [Object], default: [] }) legacy_history: Record<string, any>[];
   @Prop({ type: Object, default: null }) consensus: Record<string, any>;
+  @Prop({ type: Object, default: null }) pending_recheck?: Record<string, any> | null;
   @Prop({ default: 'NONE', index: true }) delivery_status: string;
   @Prop() delivery_lease_until?: Date;
   @Prop() delivery_token?: string;

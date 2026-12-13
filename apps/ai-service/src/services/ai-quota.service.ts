@@ -37,6 +37,9 @@ export const DEFAULT_FREE_LIMITS: FreeTierAiLimits = {
 @Injectable()
 export class AiQuotaService {
   private readonly logger = new Logger(AiQuotaService.name);
+  private freeLimitsCache: { value: FreeTierAiLimits; expiresAt: number } | null = null;
+  private freeLimitsPending?: Promise<FreeTierAiLimits>;
+  private static readonly FREE_LIMITS_CACHE_TTL_MS = 60_000;
 
   constructor(
     @InjectModel(AiUserQuota.name) private readonly quotaModel: Model<AiUserQuotaDocument>,
@@ -46,61 +49,82 @@ export class AiQuotaService {
     @Optional() private readonly redisService?: RedisService,
   ) {}
 
-  async isUserPremium(userId: string): Promise<boolean> {
-    if (this.redisService) {
-      try {
-        const cached = await this.redisService.get(`user:premium:${userId}`);
-        if (cached) {
-          if (typeof cached === 'string') {
-            return cached === 'true' || cached === '1' || cached.includes('"is_premium":true');
-          }
-          if (typeof cached === 'object' && cached !== null && 'is_premium' in cached && Boolean((cached as Record<string, unknown>).is_premium)) {
-            return true;
-          }
+  private async readPremiumFlagFromRedis(userId: string): Promise<boolean> {
+    if (!this.redisService) return false;
+    try {
+      const cached = await this.redisService.get(`user:premium:${userId}`);
+      if (cached) {
+        if (typeof cached === 'string') {
+          return cached === 'true' || cached === '1' || cached.includes('"is_premium":true');
         }
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : 'Lỗi kiểm tra cache';
-        this.logger.warn(`Could not check premium cache for user ${userId}: ${msg}`);
+        if (typeof cached === 'object' && cached !== null && 'is_premium' in cached && Boolean((cached as Record<string, unknown>).is_premium)) {
+          return true;
+        }
       }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Lỗi kiểm tra cache';
+      this.logger.warn(`Could not check premium cache for user ${userId}: ${msg}`);
     }
+    return false;
+  }
+
+  async isUserPremium(userId: string): Promise<boolean> {
+    if (await this.readPremiumFlagFromRedis(userId)) return true;
     const quota = await this.quotaModel.findOne({ user_id: userId });
     return Boolean(quota?.is_premium);
   }
 
-  async getFreeTierLimits(): Promise<FreeTierAiLimits> {
-    try {
-      const setting = await this.aiSettingModel.findOne({ key: 'FREE_TIER_AI_LIMITS' }).lean();
-      if (setting && setting.value) {
-        const parsed = JSON.parse(setting.value);
-        const resolved: FreeTierAiLimits = {
-          chat_messages_limit: Number(parsed.chat_messages_limit) || DEFAULT_FREE_LIMITS.chat_messages_limit,
-          context_token_limit: Number(parsed.context_token_limit) || DEFAULT_FREE_LIMITS.context_token_limit,
-          translation_quota_monthly: Number(parsed.translation_quota_monthly) || DEFAULT_FREE_LIMITS.translation_quota_monthly,
-          evaluation_quota_monthly: Number(parsed.evaluation_quota_monthly) || DEFAULT_FREE_LIMITS.evaluation_quota_monthly,
-          free_owned_decks_limit: Math.max(1, Number(parsed.free_owned_decks_limit) || DEFAULT_FREE_LIMITS.free_owned_decks_limit),
-          free_saved_decks_limit: Math.max(1, Number(parsed.free_saved_decks_limit) || DEFAULT_FREE_LIMITS.free_saved_decks_limit),
-        };
-        await this.redisService
-          ?.set(
-            'config:free_vocab_limits',
-            {
-              free_owned_decks_limit: resolved.free_owned_decks_limit,
-              free_saved_decks_limit: resolved.free_saved_decks_limit,
-            },
-            86400,
-          )
-          .catch(() => null);
-        return resolved;
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Lỗi đọc giới hạn miễn phí';
-      this.logger.warn(`Error reading FREE_TIER_AI_LIMITS: ${msg}`);
+  async getFreeTierLimits(bypassCache = false): Promise<FreeTierAiLimits> {
+    const now = Date.now();
+    if (!bypassCache && this.freeLimitsCache && this.freeLimitsCache.expiresAt > now) {
+      return this.freeLimitsCache.value;
     }
-    return DEFAULT_FREE_LIMITS;
+    if (!bypassCache && this.freeLimitsPending) {
+      return this.freeLimitsPending;
+    }
+    const loader = (async (): Promise<FreeTierAiLimits> => {
+      try {
+        const setting = await this.aiSettingModel.findOne({ key: 'FREE_TIER_AI_LIMITS' }).lean();
+        if (setting && setting.value) {
+          const parsed = JSON.parse(setting.value);
+          const resolved: FreeTierAiLimits = {
+            chat_messages_limit: Number(parsed.chat_messages_limit) || DEFAULT_FREE_LIMITS.chat_messages_limit,
+            context_token_limit: Number(parsed.context_token_limit) || DEFAULT_FREE_LIMITS.context_token_limit,
+            translation_quota_monthly: Number(parsed.translation_quota_monthly) || DEFAULT_FREE_LIMITS.translation_quota_monthly,
+            evaluation_quota_monthly: Number(parsed.evaluation_quota_monthly) || DEFAULT_FREE_LIMITS.evaluation_quota_monthly,
+            free_owned_decks_limit: Math.max(1, Number(parsed.free_owned_decks_limit) || DEFAULT_FREE_LIMITS.free_owned_decks_limit),
+            free_saved_decks_limit: Math.max(1, Number(parsed.free_saved_decks_limit) || DEFAULT_FREE_LIMITS.free_saved_decks_limit),
+          };
+          this.freeLimitsCache = { value: resolved, expiresAt: Date.now() + AiQuotaService.FREE_LIMITS_CACHE_TTL_MS };
+          void this.redisService
+            ?.set(
+              'config:free_vocab_limits',
+              {
+                free_owned_decks_limit: resolved.free_owned_decks_limit,
+                free_saved_decks_limit: resolved.free_saved_decks_limit,
+              },
+              86400,
+            )
+            .catch(() => null);
+          return resolved;
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Lỗi đọc giới hạn miễn phí';
+        this.logger.warn(`Error reading FREE_TIER_AI_LIMITS: ${msg}`);
+      }
+      this.freeLimitsCache = { value: DEFAULT_FREE_LIMITS, expiresAt: Date.now() + AiQuotaService.FREE_LIMITS_CACHE_TTL_MS };
+      return DEFAULT_FREE_LIMITS;
+    })();
+    if (!bypassCache) this.freeLimitsPending = loader;
+    try {
+      return await loader;
+    } finally {
+      if (this.freeLimitsPending === loader) this.freeLimitsPending = undefined;
+    }
   }
 
   async updateFreeTierLimits(limits: Partial<FreeTierAiLimits>, adminId?: string): Promise<FreeTierAiLimits> {
-    const current = await this.getFreeTierLimits();
+    const current = await this.getFreeTierLimits(true);
     const updated: FreeTierAiLimits = {
       chat_messages_limit: limits.chat_messages_limit !== undefined ? Number(limits.chat_messages_limit) : current.chat_messages_limit,
       context_token_limit: limits.context_token_limit !== undefined ? Number(limits.context_token_limit) : current.context_token_limit,
@@ -138,13 +162,18 @@ export class AiQuotaService {
       )
       .catch(() => null);
 
+    this.freeLimitsCache = { value: updated, expiresAt: Date.now() + AiQuotaService.FREE_LIMITS_CACHE_TTL_MS };
     return updated;
   }
 
-  async getOrCreateUserQuota(userId: string): Promise<AiUserQuotaDocument> {
-    const isPremium = await this.isUserPremium(userId);
-    const freeLimits = await this.getFreeTierLimits();
-    let quota = await this.quotaModel.findOne({ user_id: userId });
+  async getOrCreateUserQuota(userId: string, preloadedLimits?: FreeTierAiLimits): Promise<AiUserQuotaDocument> {
+    const [redisPremium, freeLimits, existingQuota] = await Promise.all([
+      this.readPremiumFlagFromRedis(userId),
+      preloadedLimits ? Promise.resolve(preloadedLimits) : this.getFreeTierLimits(),
+      this.quotaModel.findOne({ user_id: userId }),
+    ]);
+    const isPremium = redisPremium || Boolean(existingQuota?.is_premium);
+    let quota = existingQuota;
 
     if (!quota) {
       quota = await this.quotaModel.create({
@@ -447,13 +476,13 @@ export class AiQuotaService {
     contextTokenLimit: number;
     limit: number | null;
   }> {
-    const quota = await this.getOrCreateUserQuota(userId);
+    const freeLimits = await this.getFreeTierLimits();
+    const quota = await this.getOrCreateUserQuota(userId, freeLimits);
 
     if (this.checkAndResetMonthlyUsage(quota)) {
       await quota.save();
     }
 
-    const freeLimits = await this.getFreeTierLimits();
     const freeChatLimit = quota.chat_messages_limit || quota.chat_quota_monthly || freeLimits.chat_messages_limit;
     const freeTransLimit = quota.translation_quota_monthly || freeLimits.translation_quota_monthly;
     const freeEvalLimit = quota.evaluation_quota_monthly || freeLimits.evaluation_quota_monthly;

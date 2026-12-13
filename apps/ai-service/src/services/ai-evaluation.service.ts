@@ -8,7 +8,6 @@ import { runWithAiWorkload } from '@libs/common/src/utils/ai-workload.util';
 import { WritingTaskAssessmentError, WRITING_TASK_REVIEW_MESSAGE } from '@libs/common/src/utils/writing-score-policy.util';
 import { COURSE_GRADING_POLICY, strictCourseGrading } from '@libs/common/src/utils/course-grading-evidence.util';
 import { reviewWritingTask } from './writing-task-review';
-import { reviewCourseTask } from './course-task-review';
 import { reviewWritingLanguage } from './writing-language-review';
 import { reviewWritingFeedback } from './writing-feedback-review';
 import { WritingImageService } from './writing-image.service';
@@ -531,12 +530,12 @@ ${task_prompt}
 
     const speakingStartedAt = Date.now();
     let completion: any = null;
+    let rejectedAzureCompletion: AiCompletionResult | null = null;
     let azureFallbackToMultimodal = false;
     let fallbackSpeakingAnchors: any[] = [];
 
     try {
-      if (strictCourseGrading(input_data) && !this.azureGrader?.enabled()) throw new Error('COURSE_AZURE_REQUIRED');
-      if (this.azureGrader?.enabled()) {
+      if (this.azureGrader && (this.azureGrader.enabled() || strictCourseGrading(input_data))) {
         try {
           completion = await this.azureGrader.grade(input_data, {
             user_id: userId,
@@ -550,17 +549,17 @@ ${task_prompt}
           const response = typeof azureErr?.getResponse === 'function' ? azureErr.getResponse() : null;
           const code = response?.error_code || azureErr?.message || 'SPEAKING_PROVIDER_UNAVAILABLE';
           const infrastructureFailure = /^(?:AZURE_TIMEOUT|AZURE_START_FAILED|AZURE_CANCEL_[A-Z0-9_]+|AZURE_PROVIDER_UNAVAILABLE|FFMPEG_UNAVAILABLE|AUDIO_DECODE_TIMEOUT)$/.test(code);
-          // Only an infrastructure outage permits a fresh audio assessment. Uncertain
-          // recognition, invalid input and rejected evidence never use this escape hatch.
-          if (strictCourseGrading(input_data) || !infrastructureFailure) throw new Error(code);
+          // Course tests use the original audio with the multimodal grader when
+          // Azure cannot supply usable evidence. Teacher review follows the AI grade.
+          if (!strictCourseGrading(input_data) && !infrastructureFailure) throw new Error(code);
           azureFallbackToMultimodal = true;
+          rejectedAzureCompletion = completion;
           this.logger?.warn(`SPEAKING_AZURE_FALLBACK: ${code}; evaluating original audio with multimodal provider`);
           completion = null;
         }
       }
 
       if (!completion || !completion.success) {
-        if (strictCourseGrading(input_data)) throw new Error(completion?.error === 'COURSE_TASK_REVIEW_REQUIRED' ? completion.error : 'COURSE_ASSESSMENT_UNRESOLVED');
         if (this.azureGrader?.enabled()) azureFallbackToMultimodal = true;
         fallbackSpeakingAnchors =
           !isControlledSpeaking && this.calibrationAnchors
@@ -640,9 +639,25 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
 
     }
 
+    if (rejectedAzureCompletion && completion) {
+      completion = { ...completion,
+        tokens_used: (completion.tokens_used || 0) + (rejectedAzureCompletion.tokens_used || 0),
+        input_tokens: (completion.input_tokens || 0) + (rejectedAzureCompletion.input_tokens || 0),
+        output_tokens: (completion.output_tokens || 0) + (rejectedAzureCompletion.output_tokens || 0),
+        cost_usd: (completion.cost_usd || 0) + (rejectedAzureCompletion.cost_usd || 0),
+      };
+    }
     let outputData: ReturnType<typeof validatedSpeakingResult> | null = null;
     if (completion?.success && completion.json) {
       try {
+        if (strictCourseGrading(input_data) && (!this.azureGrader || azureFallbackToMultimodal)) {
+          completion.json.assessment_method = 'MULTIMODAL_AUDIO';
+          completion.json.acoustic_provider_version = 'multimodal-audio-v1';
+          completion.json.audio_sha256 = compactSpeakingInput(input_data).audio_sha256;
+          completion.json.course_task_verification = { version: 'course-ai-first-v1', verified: true, method: 'MULTIMODAL_AUDIO' };
+          delete completion.json.azure_assessments;
+          delete completion.json.acoustic_transcripts;
+        }
         clampSpeakingInflation(completion.json, { ...input_data, exercise_type });
         outputData = validatedSpeakingResult(completion.json, exercise_type, profile.standard, input_data);
       } catch (error) {
@@ -687,14 +702,14 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
       grading_version: profile.version,
       prompt_version: SPEAKING_PROMPT_VERSION,
       provider: speakingProvider,
-      primary_provider: completion.primary_provider || (this.azureGrader?.enabled() ? 'azure-speaking' : speakingProvider),
+      primary_provider: completion.primary_provider || (completion.provider === 'local-audio' ? 'local-audio' : this.azureGrader?.enabled() ? 'azure-speaking' : speakingProvider),
       fallback_used: Boolean(completion.fallback_used || azureFallbackToMultimodal),
       provider_model_version: completion.provider_model_version,
       finish_reason: completion.finish_reason,
       cache_hit: false,
       picture_input: task_image?.data ? 'IMAGE' : exercise_type === 'DESCRIBE_PICTURE' ? 'DESCRIPTION_ONLY' : 'NONE',
       wall_clock_ms: Date.now() - speakingStartedAt,
-      azure_speech_used: Boolean(this.azureGrader?.enabled() && !azureFallbackToMultimodal),
+      azure_speech_used: Boolean(this.azureGrader?.enabled() && !azureFallbackToMultimodal && (outputData as Record<string, any> | null)?.assessment_method !== 'LOCAL_SILENCE_ANALYSIS'),
       assessment_method: (outputData as Record<string, any> | null)?.assessment_method || null,
       multimodal_audio_verification: (outputData as Record<string, any> | null)?.multimodal_audio_verification || null,
       calibration_anchor_count: (outputData as Record<string, any> | null)?.calibration_anchor_count ?? fallbackSpeakingAnchors.length,
@@ -754,11 +769,12 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
       throw new ServiceUnavailableException('WRITING_PROMPT_VERSION_MISMATCH');
     let task = { ...dto.input_data, grading_version: WRITING_GRADING_VERSION, prompt_version: WRITING_PROMPT_VERSION } as WritingTask;
     if (dto.source_service === 'COURSE') task = { ...task, course_grading_policy: COURSE_GRADING_POLICY };
-    const recovered = await this.recoverWritingEvaluation(dto, userId, task, writingPrompts(task).user);
+    const precomputedPrompts = writingPrompts(task);
+    const recovered = await this.recoverWritingEvaluation(dto, userId, task, precomputedPrompts.user);
     if (recovered) return recovered;
     dto = { ...dto, input_data: { ...task, rubric: task.rubric === undefined ? undefined : { ...task.rubric } } };
     // The model is registered by AiServiceModule; optional injection preserves old test adapters.
-    if (!this.writingRequests) return this.evaluateWritingOnce(dto, userId);
+    if (!this.writingRequests) return this.evaluateWritingOnce(dto, userId, undefined, { precomputedPrompts, skipRecovery: true });
     if (!this.writingRequestIndex) this.writingRequestIndex = this.writingRequests.collection.createIndex(
       { user_id: 1, source_service: 1, source_type: 1, source_id: 1 }, { unique: true }).catch(error => { this.writingRequestIndex = undefined; throw error; });
     await this.writingRequestIndex;
@@ -793,19 +809,25 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
           return completed;
         }
         if (row.status === 'FAILED') {
-          if ((row.provider_attempts || 0) >= 3) throw new ServiceUnavailableException('Chưa thể hoàn tất lượt chấm này. Nội dung được giữ để kiểm tra, không trừ thêm quota.');
+          if (dto.source_service !== 'COURSE' && (row.provider_attempts || 0) >= 3) throw new ServiceUnavailableException('Chưa thể hoàn tất lượt chấm này. Nội dung được giữ để kiểm tra, không trừ thêm quota.');
           reservation = await this.writingRequests.findOneAndUpdate({ ...key, status: 'FAILED', attempts: row.attempts },
             { $set: { status: 'PROCESSING', owner_token: token, lease_expires_at: new Date(Date.now() + 180000) }, $inc: { attempts: 1 } }, { new: true });
           if (reservation) break;
         }
-        if (row.status === 'PROCESSING' && row.lease_expires_at && row.lease_expires_at.getTime() < Date.now())
+        if (dto.source_service === 'COURSE' && row.status === 'PROCESSING' && row.quota_state !== 'RESERVING' && row.lease_expires_at && row.lease_expires_at.getTime() < Date.now()) {
+          reservation = await this.writingRequests.findOneAndUpdate({ ...key, status: 'PROCESSING', owner_token: row.owner_token,
+            lease_expires_at: { $lt: new Date() } },
+            { $set: { owner_token: token, lease_expires_at: new Date(Date.now() + 180000) }, $inc: { attempts: 1 } }, { new: true });
+          if (reservation) break;
+        }
+        if (dto.source_service !== 'COURSE' && row.status === 'PROCESSING' && row.lease_expires_at && row.lease_expires_at.getTime() < Date.now())
           throw new ConflictException('Lượt Writing cần đối chiếu trạng thái sau gián đoạn; không tự trừ quota lần nữa');
         await new Promise(resolve => setTimeout(resolve, 250));
       }
       if (!reservation) throw new ConflictException('Bài Writing đang được chấm. Hãy thử lại sau.');
     }
     try {
-      const result = await this.evaluateWritingOnce(dto, userId, reservation);
+      const result = await this.evaluateWritingOnce(dto, userId, reservation, { precomputedPrompts, skipRecovery: true });
       await this.writingRequests.updateOne({ ...key, owner_token: token }, { $set: {
         status: result.status === 'COMPLETED' ? 'COMPLETED' : 'FAILED', evaluation_id: String(result._id) } });
       return result;
@@ -836,22 +858,35 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
     return receipt;
   }
 
-  private async evaluateWritingOnce(dto: EvaluateSubmissionDto, userId: string, reservation?: any) {
+  private async evaluateWritingOnce(
+    dto: EvaluateSubmissionDto,
+    userId: string,
+    reservation?: any,
+    prepared?: { precomputedPrompts?: ReturnType<typeof writingPrompts>; skipRecovery?: boolean },
+  ) {
     const gradingStartedAt = Date.now();
     const requestMetrics = currentRequestBudget();
     const attemptsBefore = requestMetrics?.providerAttempts || 0;
     const queueBefore = requestMetrics?.providerQueueWaitMs || 0;
     const task = dto.input_data as WritingTask;
-    const prompts = writingPrompts(task);
-    const recovered = await this.recoverWritingEvaluation(dto, userId, task, prompts.user);
-    if (recovered) return recovered;
-    const imageStartedAt = Date.now();
+    const prompts = prepared?.precomputedPrompts || writingPrompts(task);
+    if (!prepared?.skipRecovery) {
+      const recovered = await this.recoverWritingEvaluation(dto, userId, task, prompts.user);
+      if (recovered) return recovered;
+    }
     if ((task.task_image_id || task.task_image?.data) && task.exercise_type === 'DESCRIBE_PICTURE' && !this.writingImages)
       throw new ServiceUnavailableException('WRITING_IMAGE_SERVICE_UNAVAILABLE');
-    const image = await this.writingImages?.load(task);
-    const imagePreparationMs = Date.now() - imageStartedAt;
+    let imagePreparationMs = 0;
+    const [image, providers] = await Promise.all([
+      (async () => {
+        const imageStartedAt = Date.now();
+        const loaded = await this.writingImages?.load(task);
+        imagePreparationMs = Date.now() - imageStartedAt;
+        return loaded;
+      })(),
+      this.aiEngineService.getProviderConfig(),
+    ]);
     const runtimeTask = image ? { ...task, task_image: { data: image.data, mime_type: image.mime_type } } : task;
-    const providers = await this.aiEngineService.getProviderConfig();
     const cacheRequest = { type: 'WRITING', version: WRITING_GRADING_VERSION, prompt_version: WRITING_PROMPT_VERSION, image_sha256: image?.sha256, providers: { primary: providers.primary_provider, gemini: providers.gemini_model, groq: providers.groq_model, verification_model: this.configService?.get<string>('AI_VERIFICATION_MODEL') || null }, input: task };
     const cached = await this.aiCacheService.getCachedResponse<{ output: unknown; model: string }>(AiCacheType.EVALUATION, cacheRequest);
     let validCache: ReturnType<typeof validatedWritingResult> | null = null;
@@ -859,6 +894,33 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
       const candidate = validatedWritingResult(cached.output, task);
       if (!writingFeedbackNeedsRepair(candidate) && writingFeedbackCoverage(task.student_submission, candidate.grammar_errors, candidate.improved_version).complete) validCache = candidate;
     } catch { /* Stale or malformed entries are never used as grades. */ } }
+    // On cache miss, start read-only GEC and calibration anchor lookup concurrently with quota reservation.
+    const enrichmentPromise = validCache
+      ? null
+      : Promise.all([
+          this.writingGrammarChecker
+            ? this.writingGrammarChecker
+                .check(task.student_submission, {
+                  allowedTerms: [
+                    ...(task.keywords || []),
+                    ...(task.source_text ? [task.source_text] : []),
+                    ...(task.task_prompt ? [task.task_prompt] : []),
+                  ],
+                })
+                .catch(() => null)
+            : Promise.resolve(null),
+          this.calibrationAnchors
+            ? this.calibrationAnchors
+                .findAnchors({
+                  skill: 'WRITING',
+                  exercise_id: dto.exercise_id,
+                  exercise_type: task.exercise_type,
+                  cefr_level: task.writing_level,
+                  grading_standard: task.grading_standard || 'PRACTICAL',
+                })
+                .catch(() => [])
+            : Promise.resolve([]),
+        ]);
     const quota = reservation ? await this.reserveWritingQuota(reservation, userId, dto, Boolean(validCache)) : await this.aiQuotaService.checkAndDeductQuota(userId, 'EVALUATION', validCache ? 0 : 0.003, dto.source_service, dto.source_id, this.auditContext(dto));
     if (validCache) {
       await this.aiQuotaService.recordExecution(quota.accessLogId, { success: true, model: cached!.model, input_tokens: 0, output_tokens: 0, cost_usd: 0 }, { cache_hit: true });
@@ -870,29 +932,10 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
     }
     if (reservation) {
       const counted = await this.writingRequests!.updateOne({ _id: reservation._id, owner_token: reservation.owner_token,
-        $or: [{ provider_attempts: { $lt: 3 } }, { provider_attempts: { $exists: false } }] }, { $inc: { provider_attempts: 1 } });
+        ...(dto.source_service === 'COURSE' ? {} : { $or: [{ provider_attempts: { $lt: 3 } }, { provider_attempts: { $exists: false } }] }) }, { $inc: { provider_attempts: 1 } });
       if (counted.modifiedCount !== 1) throw new ServiceUnavailableException('Đã đạt giới hạn thử chấm cho lượt này; không trừ thêm quota.');
     }
-    const [gecResult, writingAnchors] = await Promise.all([
-      this.writingGrammarChecker
-        ? this.writingGrammarChecker.check(task.student_submission, {
-            allowedTerms: [
-              ...(task.keywords || []),
-              ...(task.source_text ? [task.source_text] : []),
-              ...(task.task_prompt ? [task.task_prompt] : []),
-            ],
-          })
-        : Promise.resolve(null),
-      this.calibrationAnchors
-        ? this.calibrationAnchors.findAnchors({
-            skill: 'WRITING',
-            exercise_id: dto.exercise_id,
-            exercise_type: task.exercise_type,
-            cefr_level: task.writing_level,
-            grading_standard: task.grading_standard || 'PRACTICAL',
-          })
-        : Promise.resolve([]),
-    ]);
+    const [gecResult, writingAnchors] = await enrichmentPromise!;
     const hasEnrichment = Boolean(gecResult?.hints?.length || writingAnchors.length);
     const llmPrompts = hasEnrichment
       ? writingPrompts({
@@ -943,14 +986,9 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
     }
     if (output) {
       const runLangReview = hasPostCheckBudget(25_000);
-      const [langResult, courseResult] = await Promise.all([
-        runLangReview
+      const langResult = await (runLangReview
           ? reviewWritingLanguage(this.aiEngineService, output, task).catch((error) => ({ error }))
-          : Promise.resolve({ output, verification: undefined }),
-        strictCourseGrading(task)
-          ? reviewCourseTask(this.aiEngineService, 'WRITING', runtimeTask, (output as any).task_assessment, output.criteria_scores.task_achievement)
-          : Promise.resolve(null),
-      ]);
+          : Promise.resolve({ output, verification: undefined }));
       if ('error' in langResult) {
         verification = (langResult.error as any)?.verificationCompletion;
         if (verification) verifications.push({ stage: 'VERIFICATION', completion: verification });
@@ -960,12 +998,8 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
         verification = langResult.verification;
         if (verification) verifications.push({ stage: 'VERIFICATION', completion: verification });
       }
-      if (courseResult) {
-        verifications.push({ stage: 'COURSE_TASK_VERIFICATION', completion: courseResult.completion });
-        if (output) {
-          if (!courseResult.verified) { output = null; failureCode = courseResult.needsReview ? 'COURSE_TASK_REVIEW_REQUIRED' : 'TASK_ASSESSMENT_UNRESOLVED'; }
-          else (output as any).course_task_verification = { version: 'course-task-review-v1', verified: true, method: 'INDEPENDENT_TASK_REVIEW' };
-        }
+      if (output && strictCourseGrading(task)) {
+        (output as any).course_task_verification = { version: 'course-ai-first-v1', verified: true, method: 'VALIDATED_AI_ASSESSMENT' };
       }
     }
     if (output && hasPostCheckBudget(20_000)) {

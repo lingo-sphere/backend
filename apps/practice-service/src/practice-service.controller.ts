@@ -1077,6 +1077,11 @@ export class PracticeServiceController {
     return this.speakingService.getSpeakingMistakesAndRemedials(userId);
   }
 
+  @Post('speaking/internal/srs/ingest')
+  async ingestExternalSpeakingSrs(@Body() body: any) {
+    return this.speakingService.ingestExternalSpeakingSrs(body);
+  }
+
   // ============================================================================
   // WRITING
   // ============================================================================

@@ -5,6 +5,7 @@ import { NotificationPreferencePolicy } from '@apps/notification-service/src/ser
 import { InjectModel } from '@nestjs/mongoose';
 import { IdempotencyService, RabbitMQService } from '@libs/common/src';
 import { NotificationCategory } from '@apps/notification-service/src/schemas/notification.schema';
+import { gradingComparison } from '@libs/common/src/utils/grading-comparison.util';
 import { EmailService } from '@apps/notification-service/src/email/email.service';
 import { InAppNotificationService } from '@apps/notification-service/src/services/in-app-notification.service';
 import {
@@ -32,6 +33,11 @@ export interface NotificationEventData {
   course_ids?: string[];
   order_code?: string;
   score?: number;
+  ai_score?: number;
+  teacher_score?: number;
+  previous_score?: number;
+  session_id?: string;
+  review_revision?: number;
   attempt_id?: string;
   total_scaled_score?: number;
   listening_scaled_score?: number;
@@ -219,6 +225,10 @@ export class NotificationEventConsumer implements OnModuleInit {
 
             case 'COURSE_TEST_GRADED':
               await this.handleCourseTestGraded(data);
+              break;
+
+            case 'COURSE_GRADE_ADJUSTED':
+              await this.handleCourseGradeAdjusted(data);
               break;
 
             case 'COURSE_CHAPTER_UNLOCKED':
@@ -696,6 +706,29 @@ export class NotificationEventConsumer implements OnModuleInit {
       action_type: 'NAVIGATE',
       action_url: data.course_id ? `/course/${data.course_id}` : '/courses',
       priority: 'HIGH',
+    });
+  }
+
+  private async handleCourseGradeAdjusted(data: NotificationEventData) {
+    const comparison = gradingComparison(data.ai_score, data.teacher_score);
+    if (!data.user_id || !data.course_id || comparison.status !== 'REVIEW_REQUIRED') return;
+    const skill = data.skill === 'SPEAKING' ? 'Speaking' : data.skill === 'WRITING' ? 'Writing' : 'bài kiểm tra';
+    const delta = comparison.absolute_delta_points;
+    await this.inAppNotificationService.createNotification({
+      recipient_id: data.user_id,
+      notification_type: 'COURSE_GRADE_ADJUSTED',
+      notification_category: NotificationCategory.COURSE,
+      title: `Your ${skill} course grade has been updated`,
+      title_vi: `Giáo viên đã cập nhật điểm ${skill}`,
+      content: `AI grade: ${data.ai_score}/100. Teacher grade: ${data.teacher_score}/100 (difference: ${delta} points). Your unlocked chapters remain available so you can continue learning.`,
+      content_vi: `Điểm AI: ${data.ai_score}/100. Điểm giáo viên: ${data.teacher_score}/100 (chênh lệch ${delta} điểm). Các chương đã mở vẫn được giữ để bạn tiếp tục học.${data.teacher_feedback ? ` Nhận xét: ${data.teacher_feedback}` : ''}`,
+      source_service: 'PROGRESS', source_type: 'COURSE_SKILL_REVIEW', source_id: data.submission_id,
+      action_type: 'NAVIGATE', action_url: `/course/${encodeURIComponent(data.course_id)}`,
+      priority: 'HIGH',
+      data: { course_id: data.course_id, session_id: data.session_id, submission_id: data.submission_id,
+        skill: data.skill, ai_score: data.ai_score, teacher_score: data.teacher_score,
+        delta_points: comparison.delta_points, threshold_points: comparison.threshold_points,
+        review_revision: data.review_revision, opened_chapters_preserved: true, event_id: data.event_id },
     });
   }
 

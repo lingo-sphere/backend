@@ -206,6 +206,7 @@ export class AssessmentProgressService {
 
         const passedAny = (moduleProgress.attempts || []).some((a) => a.is_passed);
         if (passedAny) {
+          moduleProgress.next_chapter_unlocked_at ||= moduleProgress.completed_at || new Date();
           moduleProgress.status = ModuleProgressStatus.COMPLETED;
           moduleProgress.completed_at = moduleProgress.completed_at || new Date();
           await this.moduleProgressModel.updateOne(
@@ -510,6 +511,7 @@ export class AssessmentProgressService {
 
     if (isPassed) {
       moduleProgress.status = ModuleProgressStatus.COMPLETED;
+      moduleProgress.next_chapter_unlocked_at ||= new Date();
       moduleProgress.completed_at = moduleProgress.completed_at || new Date();
       await moduleProgress.save();
 
@@ -726,6 +728,7 @@ export class AssessmentProgressService {
     moduleProgress.post_mini_attempt_id = attemptId;
     moduleProgress.post_mini_score = effectiveScore;
     if (isPassed) {
+      moduleProgress.next_chapter_unlocked_at ||= new Date();
       moduleProgress.status = ModuleProgressStatus.COMPLETED;
       moduleProgress.completed_at = moduleProgress.completed_at || new Date();
     }
@@ -1617,6 +1620,7 @@ export class AssessmentProgressService {
       skill_profiles: { speaking: publicCourseSkillProfile(existing.assessment_snapshot?.speaking), writing: publicCourseSkillProfile(existing.assessment_snapshot?.writing) },
       questions: (existing.assessment_snapshot?.questions || []).map(({ correct_answer, explanation, ...question }) => question),
       started_at: existing.started_at,
+      submitted_at: existing.submitted_at,
       expires_at: existing.expires_at,
       duration_minutes: existing.duration_minutes,
       passing_score: existing.assessment_snapshot?.passing_score ?? existing.passing_score,
@@ -1706,6 +1710,7 @@ export class AssessmentProgressService {
     return {
       session_id: session._id,
       started_at: session.started_at,
+      submitted_at: session.submitted_at,
       expires_at: session.expires_at,
       duration_minutes: session.duration_minutes,
       interim_answers: session.interim_answers || [],

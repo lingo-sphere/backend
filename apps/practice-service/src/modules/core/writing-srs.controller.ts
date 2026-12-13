@@ -52,4 +52,7 @@ export class WritingSrsController {
   ) {
     return this.service.hint(user, id);
   }
+  @Post('internal/ingest') ingestExternal(@Body() body: Record<string, any>) {
+    return this.service.ingestExternal(body as any);
+  }
 }

@@ -147,6 +147,9 @@ export class CourseAssessmentService {
         module_id: session.module_id,
       });
       if (progress) {
+        const accessWasGranted = Boolean(progress.next_chapter_unlocked_at || progress.completed_at ||
+          ['COMPLETED', 'SKIPPED_BY_CHALLENGE'].includes(progress.status) || (progress.attempts || []).some(item => item.is_passed));
+        const accessGrantedAt = progress.next_chapter_unlocked_at || progress.completed_at || new Date();
         progress.attempts = reviseAttempts(progress.attempts);
         const challenge = progress.attempts.filter(
           (item) => item.test_type === 'challenge',
@@ -166,12 +169,13 @@ export class CourseAssessmentService {
           (item) => item.is_passed,
         );
         const passed = progress.attempts.some((item) => item.is_passed);
+        if (passed || accessWasGranted) progress.next_chapter_unlocked_at = accessGrantedAt;
         progress.status = passed ? 'COMPLETED' : 'IN_PROGRESS';
         progress.completed_at = passed
           ? progress.completed_at || new Date()
           : null;
         await progress.save();
-        if (passed)
+        if (passed || accessWasGranted)
           await this.modules.updateOne(
             {
               user_id: submission.user_id,
@@ -260,7 +264,7 @@ export class CourseAssessmentService {
   async savedSkills(userId: string, sessionId: string) {
     return this.submissions
       .find({ user_id: userId, session_id: sessionId })
-      .select('-task_snapshot -grading_token -grading_started_at -late_ai_evaluation -late_ai_received_at -teacher_claimed_by')
+      .select('-task_snapshot -grading_token -grading_started_at -late_ai_evaluation -late_ai_received_at -teacher_claimed_by -grade_change_notifications')
       .lean();
   }
 
@@ -341,9 +345,9 @@ export class CourseAssessmentService {
       )
         scores[item.skill as CourseSkill] = item.final_score;
     Object.assign(scores, frozen.objective_consensus_by_skill || {});
-    // Legacy two-skill tests may consist of a single question category.
+    // Legacy L/R tests may consist of a single question category; S/W must use their AI grades.
     const aggregate =
-      snapshot.required.length === 2 && !frozen.objective_consensus_by_skill
+      snapshot.required.length === 2 && snapshot.required.every(skill => ['LISTENING', 'READING'].includes(skill)) && !frozen.objective_consensus_by_skill
         ? {
             score: grading.calculatedScore,
             is_passed: grading.calculatedScore >= snapshot.passing_score,
@@ -355,6 +359,7 @@ export class CourseAssessmentService {
         ...aggregate,
         final_test_score: null,
         assessment_status: 'AWAITING_GRADING',
+        submitted_at: frozen.submitted_at,
         session_id: String(session._id),
         skill_scores: scores,
         message:

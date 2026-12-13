@@ -519,7 +519,23 @@ export function practiceMetricPipeline(
                 default: '$_topic',
               },
             },
-            '$_topic',
+            {
+              $cond: [
+                {
+                  $and: [
+                    { $eq: ['$_skill', 'reading'] },
+                    {
+                      $in: [
+                        { $toUpper: { $toString: '$_topic' } },
+                        ['PARAGRAPH_MATCHING', 'PARAGRAPH MATCHING'],
+                      ],
+                    },
+                  ],
+                },
+                'INFO_MATCHING',
+                '$_topic',
+              ],
+            },
           ],
         },
       },
