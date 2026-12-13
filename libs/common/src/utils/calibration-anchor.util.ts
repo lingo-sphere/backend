@@ -1,3 +1,5 @@
+import { evaluateDiscrepancy } from './grading-comparison.util';
+
 export type CalibrationSkill = 'SPEAKING' | 'WRITING';
 export type CalibrationScoreBand = 'LOW' | 'MID' | 'HIGH';
 
@@ -275,6 +277,43 @@ function resolveReviewerCount(doc: Record<string, any>): number {
   return Array.isArray(reviewers) && reviewers.length > 0 ? reviewers.length : 1;
 }
 
+function hasLargeSingleTeacherDiscrepancy(
+  doc: Record<string, any>,
+  grading: Record<string, any> | undefined,
+  approvedScore: number,
+  rawScore: number | null,
+  standard: 'PRACTICAL' | 'TOEIC',
+  maxScore: number,
+  outcome: string | undefined,
+): boolean {
+  const reviewersCount = resolveReviewerCount(doc);
+  if (reviewersCount > 1) return false;
+  if (doc?.practice_review?.grading_comparison?.is_large_discrepancy === true) return true;
+  if (doc?.grading_comparison?.is_large_discrepancy === true) return true;
+  const aiScore = firstFiniteNumber(
+    doc?.original_ai_score,
+    doc?.ai_evaluation?.overall_score,
+    doc?.grading_origin !== 'TEACHER' ? doc?.ai_score : null,
+  );
+  const aiRawScore = firstFiniteNumber(
+    doc?.original_ai_raw_score,
+    doc?.ai_evaluation?.raw_score,
+  );
+  const aiOutcome = doc?.ai_evaluation?.task_assessment?.outcome;
+  if (aiScore === null && aiRawScore === null) return false;
+  const check = evaluateDiscrepancy({
+    aiScore,
+    teacherScore: approvedScore,
+    aiRawScore,
+    teacherRawScore: rawScore,
+    maxScore,
+    gradingStandard: standard,
+    aiOutcome,
+    teacherOutcome: outcome ?? grading?.task_assessment?.outcome,
+  });
+  return check.is_large;
+}
+
 /**
  * Shared single-source-of-truth extractor for Practice Writing teacher-graded submissions.
  * Prioritizes official teacher criteria_scores & outcome from teacherAssessment / practice_review.teacher_grading.
@@ -353,7 +392,7 @@ export function buildWritingCalibrationAnchor(
     reviewer_rationale_short: buildTeacherRationale(grading, doc, approvedScore, standard === 'TOEIC' ? maxScore : 100),
     source_submission_id: String(doc._id),
     verified_by_teachers_count: resolveReviewerCount(doc),
-    is_active: true,
+    is_active: !hasLargeSingleTeacherDiscrepancy(doc, grading, approvedScore, rawScore, standard, maxScore, outcome),
     rubric_version: grading?.rubric_snapshot?.version || doc?.grading_version || 'writing-v4',
   };
 }
@@ -447,7 +486,7 @@ export function buildSpeakingCalibrationAnchor(
     reviewer_rationale_short: buildTeacherRationale(grading, doc, approvedScore, standard === 'TOEIC' ? maxScore : 100),
     source_submission_id: String(doc._id),
     verified_by_teachers_count: resolveReviewerCount(doc),
-    is_active: true,
+    is_active: !hasLargeSingleTeacherDiscrepancy(doc, grading, approvedScore, rawScore, standard, maxScore, outcome),
     rubric_version: grading?.rubric_snapshot?.version || doc?.grading_version || 'speaking-v4',
   };
 }
@@ -531,7 +570,7 @@ export function buildCourseSkillCalibrationAnchor(
     reviewer_rationale_short: buildTeacherRationale(grading, doc, approvedScore, standard === 'TOEIC' ? maxScore : 100),
     source_submission_id: `COURSE:${String(doc._id)}`,
     verified_by_teachers_count: resolveReviewerCount(doc),
-    is_active: true,
+    is_active: !hasLargeSingleTeacherDiscrepancy(doc, grading, approvedScore, rawScore, standard, maxScore, outcome),
     rubric_version:
       grading?.rubric_snapshot?.version ||
       doc?.grading_version ||

@@ -151,6 +151,12 @@ export class ExamAttempt {
   @Prop({ type: Object, required: false, select: false })
   mistake_sync?: Record<string, any>;
 
+  @Prop({ type: Object, required: false, select: false })
+  writing_srs_sync?: Record<string, any>;
+
+  @Prop({ type: Object, required: false, select: false })
+  speaking_srs_sync?: Record<string, any>;
+
   created_at?: Date;
   updated_at?: Date;
 }
@@ -161,3 +167,5 @@ ExamAttemptSchema.index({ user_id: 1, exam_id: 1 });
 ExamAttemptSchema.index({ user_id: 1, status: 1 });
 ExamAttemptSchema.index({ expires_at: 1, status: 1 });
 ExamAttemptSchema.index({ 'mistake_sync.status': 1, submitted_at: 1 });
+ExamAttemptSchema.index({ 'writing_srs_sync.status': 1, submitted_at: 1 });
+ExamAttemptSchema.index({ 'speaking_srs_sync.status': 1, submitted_at: 1 });

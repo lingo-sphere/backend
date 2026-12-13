@@ -20,7 +20,47 @@ export function learnerReadingPassage(snapshot: any, completed = false) {
   })) };
 }
 
-export const readingSkillLabels: Record<string, string> = { MAIN_IDEA: 'Ý chính', SPECIFIC_DETAIL: 'Chi tiết cụ thể', VOCABULARY_IN_CONTEXT: 'Từ vựng theo ngữ cảnh', INFERENCE: 'Suy luận', SENTENCE_INSERTION: 'Chèn câu', PARTS_OF_SPEECH: 'Từ loại', VERB_TENSE: 'Thì động từ', TASK_CONSTRAINTS: 'Ràng buộc nhiệm vụ', READING_COMPREHENSION: 'Đọc hiểu', TEXT_COMPLETION: 'Hoàn thành đoạn văn', INFO_MATCHING: 'Nối thông tin' };
+export function normalizeReadingSkillType(exerciseType?: string | null): string {
+  const raw = String(exerciseType || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, '_');
+  if (!raw) return 'READING_COMPREHENSION';
+  if (raw === 'PARAGRAPH_MATCHING') return 'INFO_MATCHING';
+  return raw;
+}
+
+export const readingSkillLabels: Record<string, string> = {
+  MAIN_IDEA: 'Ý chính',
+  PURPOSE: 'Mục đích đoạn văn',
+  DETAIL_INFORMATION: 'Thông tin chi tiết',
+  SPECIFIC_INFORMATION: 'Thông tin cụ thể',
+  SPECIFIC_DETAIL: 'Chi tiết cụ thể',
+  SUMMARY: 'Tóm tắt',
+  TITLE_SELECTION: 'Chọn tiêu đề',
+  VOCABULARY_IN_CONTEXT: 'Từ vựng theo ngữ cảnh',
+  INFERENCE: 'Suy luận',
+  IMPLIED_INFORMATION: 'Thông tin hàm ý',
+  REFERENCE: 'Tham chiếu',
+  PARAPHRASE: 'Diễn giải lại',
+  AUTHOR_ATTITUDE: 'Thái độ tác giả',
+  CAUSE_AND_EFFECT: 'Nguyên nhân & Kết quả',
+  SENTENCE_INSERTION: 'Chèn câu',
+  SENTENCE_COMPLETION: 'Hoàn thành câu',
+  SENTENCE_ORDERING: 'Sắp xếp câu',
+  PARAGRAPH_ORDERING: 'Sắp xếp đoạn văn',
+  PARTS_OF_SPEECH: 'Từ loại',
+  VERB_TENSE: 'Thì động từ',
+  TASK_CONSTRAINTS: 'Ràng buộc nhiệm vụ',
+  READING_COMPREHENSION: 'Đọc hiểu',
+  TEXT_COMPLETION: 'Hoàn thành đoạn văn',
+  TRUE_FALSE_NOT_GIVEN: 'Đúng / Sai / Không đề cập',
+  MATCHING_INFORMATION: 'Nối thông tin',
+  MATCHING_HEADINGS: 'Nối tiêu đề',
+  MATCHING_PEOPLE: 'Nối nhân vật',
+  INFO_MATCHING: 'Nối thông tin',
+  PARAGRAPH_MATCHING: 'Nối thông tin',
+};
 
 export function gradeReading(snapshot: any, answers: Record<string, string>, seconds: number) {
   const values = readingAnswers(snapshot.questions, answers);
@@ -29,7 +69,7 @@ export function gradeReading(snapshot: any, answers: Record<string, string>, sec
     const id = String(q._id), user = values[id], correct = q.question_data?.correct_answer || '';
     const normalized = user.trim().toLowerCase();
     const isCorrect = Boolean(normalized && [correct, ...(q.question_data?.alternative_answers || [])].some(key => key?.trim().toLowerCase() === normalized));
-    const skill = q.exercise_type || 'READING_COMPREHENSION';
+    const skill = normalizeReadingSkillType(q.exercise_type);
     skills[skill] ??= { correct: 0, total: 0 }; skills[skill].total++; if (isCorrect) skills[skill].correct++;
     return { question_id: id, question_number: q.question_number || index + 1, user_answer: user, correct_answer: correct, is_correct: isCorrect, time_spent_seconds: Math.floor(seconds / snapshot.questions.length) + (index < seconds % snapshot.questions.length ? 1 : 0), exercise_type: skill };
   });

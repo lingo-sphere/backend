@@ -33,6 +33,36 @@ import { SpeakingSessionDto, SpeakingTakeDto } from '../dto/speaking-session.dto
 import { SaveSpeakingAdminDto } from '../dto/speaking-admin.dto';
 import { SrsService } from '../../srs/services/srs.service';
 
+export type SpeakingSrsSourceType = 'PRACTICE' | 'EXAM' | 'COURSE';
+
+export interface ExternalSpeakingSrsEntry {
+  submission_id: string;
+  exercise_id: string;
+  exercise_title: string;
+  exercise_type?: string;
+  cefr_level?: string;
+  prompt_text_en?: string;
+  context_id?: string | null;
+  observed_at?: string;
+  overall_score: number;
+  pronunciation_score?: number | null;
+  learning_issues?: any[];
+  mispronounced_words?: any[];
+  grammar_errors?: any[];
+  vocabulary_errors?: any[];
+  source_meta?: Record<string, any>;
+}
+
+export interface ExternalSpeakingSrsIngestPayload {
+  event_id: string;
+  user_id: string;
+  source_type: 'EXAM' | 'COURSE';
+  entries: ExternalSpeakingSrsEntry[];
+}
+
+const SPEAKING_OBJECT_ID_RE = /^[a-f\d]{24}$/i;
+const EXTERNAL_SPEAKING_SRS_EVENT_RE = /^(?:exam|course)-speaking-srs:[a-f\d]{24}$/i;
+
 @Injectable()
 export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
   private gradingTimer?: ReturnType<typeof setInterval>;
@@ -91,6 +121,8 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       error: request.status === 'FAILED' ? isQuotaExceeded ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : request.error_code === 'AI_ACCESS_DENIED' ? SPEAKING_ACCESS_DENIED_MESSAGE : request.error || SPEAKING_UNAVAILABLE_MESSAGE : undefined };
   }
   private sessionIndex?: Promise<string>;
+  private readonly describePictureCache = new Map<string, { expires: number; image: { data: string; mime_type: string } }>();
+  private readonly describePicturePending = new Map<string, Promise<{ data: string; mime_type: string } | undefined>>();
   private readonly logger = new Logger(SpeakingPracticeService.name);
 
   constructor(
@@ -373,38 +405,67 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       const lockedPlain = locked.toObject ? locked.toObject() : locked;
       const inMemoryInput = lockedPlain.input;
       const currentTask = currentSpeakingTask(locked.exercise_snapshot);
-      const [archived] = await Promise.all([
-        this.archiveRequest(lockedPlain),
-        this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { 'exercise_snapshot.grading_version': SPEAKING_CALIBRATED_GRADING_VERSION, 'exercise_snapshot.speaking_prompt_version': SPEAKING_PROMPT_VERSION, 'exercise_snapshot.task_policy_version': currentTask.task_policy_version } }),
-      ]);
-      const archivedRefs: any[] = Array.isArray(archived.recordings) ? archived.recordings : [];
+      const isDialogue = lockedPlain.exercise_snapshot?.exercise_type === 'SHORT_DIALOGUE';
       const inMemoryTurns = new Map<number, any>(
         (Array.isArray(inMemoryInput?.dialogue_turns_results) ? inMemoryInput.dialogue_turns_results : [])
           .filter((t: any) => typeof t?.audio_data === 'string' && t.audio_data.length > 50)
           .map((t: any) => [Number(t.turn_number), t]),
       );
-      const hasAllInMemoryAudio = Boolean(
-        archivedRefs.length > 0 &&
-          archivedRefs.every((ref: any) =>
-            Number(ref.turn_number) === 0
-              ? typeof inMemoryInput?.audio_data === 'string' && inMemoryInput.audio_data.length > 50
-              : inMemoryTurns.has(Number(ref.turn_number)),
-          ),
+      const learnerTurnNumbers = isDialogue
+        ? (lockedPlain.exercise_snapshot?.dialogue_scenario?.turns || [])
+            .filter((t: any) => t.speaker === 'USER')
+            .map((t: any) => Number(t.turn_number))
+        : [];
+      const canGradeDirectlyFromMemory = Boolean(
+        !lockedPlain.recordings?.length &&
+        (isDialogue
+          ? learnerTurnNumbers.length > 0 && learnerTurnNumbers.every((tn: number) => inMemoryTurns.has(tn))
+          : typeof inMemoryInput?.audio_data === 'string' && inMemoryInput.audio_data.length > 50),
       );
-      const hydrated = hasAllInMemoryAudio
-        ? Array.isArray(archived.input?.dialogue_turns_results)
-          ? {
-              ...archived.input,
-              dialogue_turns_results: archived.input.dialogue_turns_results.map((row: any) => {
-                const orig = inMemoryTurns.get(Number(row.turn_number));
-                return orig ? { ...row, audio_data: orig.audio_data, mime_type: orig.mime_type || row.mime_type } : row;
-              }),
-            }
-          : { ...archived.input, audio_data: inMemoryInput.audio_data, mime_type: inMemoryInput.mime_type || archived.input?.mime_type }
-        : await hydrateSubmittedInput(this.discoveryClientService, userId, archived.input, archived.recordings);
-      const result = await this.gradeSpeakingAttempt(userId, { ...hydrated, recording_refs: archived.recordings } as SubmitSpeakingAttemptDto, undefined, currentTask, async () => {
+      const updateSnapshotPromise = this.gradingRequests.updateOne(
+        { ...filter, processing_token: token },
+        { $set: { 'exercise_snapshot.grading_version': SPEAKING_CALIBRATED_GRADING_VERSION, 'exercise_snapshot.speaking_prompt_version': SPEAKING_PROMPT_VERSION, 'exercise_snapshot.task_policy_version': currentTask.task_policy_version } },
+      );
+      let hydrated: any;
+      let archiveResultPromise: Promise<{ ok: boolean; value?: any; error?: unknown }> | undefined;
+      if (canGradeDirectlyFromMemory) {
+        // Upload recordings to media-service concurrently with AI grading; resolved before persisting SpeakingAttempt.
+        archiveResultPromise = this.archiveRequest(lockedPlain).then(
+          (value) => ({ ok: true as const, value }),
+          (error) => ({ ok: false as const, error }),
+        );
+        await updateSnapshotPromise;
+        hydrated = { ...inMemoryInput };
+      } else {
+        const [archived] = await Promise.all([
+          this.archiveRequest(lockedPlain),
+          updateSnapshotPromise,
+        ]);
+        const archivedRefs: any[] = Array.isArray(archived.recordings) ? archived.recordings : [];
+        const hasAllInMemoryAudio = Boolean(
+          archivedRefs.length > 0 &&
+            archivedRefs.every((ref: any) =>
+              Number(ref.turn_number) === 0
+                ? typeof inMemoryInput?.audio_data === 'string' && inMemoryInput.audio_data.length > 50
+                : inMemoryTurns.has(Number(ref.turn_number)),
+            ),
+        );
+        hydrated = hasAllInMemoryAudio
+          ? Array.isArray(archived.input?.dialogue_turns_results)
+            ? {
+                ...archived.input,
+                dialogue_turns_results: archived.input.dialogue_turns_results.map((row: any) => {
+                  const orig = inMemoryTurns.get(Number(row.turn_number));
+                  return orig ? { ...row, audio_data: orig.audio_data, mime_type: orig.mime_type || row.mime_type } : row;
+                }),
+              }
+            : { ...archived.input, audio_data: inMemoryInput.audio_data, mime_type: inMemoryInput.mime_type || archived.input?.mime_type }
+          : await hydrateSubmittedInput(this.discoveryClientService, userId, archived.input, archived.recordings);
+        hydrated = { ...hydrated, recording_refs: archived.recordings };
+      }
+      const result = await this.gradeSpeakingAttempt(userId, hydrated as SubmitSpeakingAttemptDto, undefined, currentTask, async () => {
         if (!await this.gradingRequests.exists({ ...filter, processing_token: token, status: 'PROCESSING' })) throw new ConflictException('Lượt chấm đã được thay thế');
-      });
+      }, archiveResultPromise);
       await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', notification_pending: true, attempt_id: String(result.attempt._id) }, $unset: { input: 1, error: 1, error_code: 1 } });
       return result;
     } catch (error) {
@@ -428,26 +489,53 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
   private async loadDescribePicture(exercise: Record<string, any>): Promise<{ data: string; mime_type: string } | undefined> {
     const imageRef = String(exercise?.prompt_media_id || exercise?.prompt_file_url || '').trim();
     if (!imageRef) return undefined;
-    if (/^[a-f\d]{24}$/i.test(imageRef)) {
-      return this.discoveryClientService.callService<any>('media', `/media/files/${encodeURIComponent(imageRef)}/assessment-image`, { timeout: 15000 });
-    }
-    if (!/^https?:\/\//i.test(imageRef)) return undefined;
+    const cached = this.describePictureCache.get(imageRef);
+    if (cached && cached.expires > Date.now()) return cached.image;
+    const inflight = this.describePicturePending.get(imageRef);
+    if (inflight) return inflight;
+    const request = (async (): Promise<{ data: string; mime_type: string } | undefined> => {
+      if (/^[a-f\d]{24}$/i.test(imageRef)) {
+        return this.discoveryClientService.callService<any>('media', `/media/files/${encodeURIComponent(imageRef)}/assessment-image`, { timeout: 15000 });
+      }
+      if (!/^https?:\/\//i.test(imageRef)) return undefined;
+      try {
+        const response = await fetch(imageRef, { signal: AbortSignal.timeout(15000) });
+        if (!response.ok) return undefined;
+        const rawMime = (response.headers.get('content-type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
+        const mime_type = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+        if (!/^image\/(jpeg|png|webp)$/.test(mime_type)) return undefined;
+        const buffer = Buffer.from(await response.arrayBuffer());
+        if (!buffer.length) return undefined;
+        return { data: buffer.toString('base64'), mime_type };
+      } catch (error) {
+        this.logger.warn(`Failed to fetch external DESCRIBE_PICTURE image: ${error instanceof Error ? error.message : String(error)}`);
+        return undefined;
+      }
+    })();
+    this.describePicturePending.set(imageRef, request);
     try {
-      const response = await fetch(imageRef, { signal: AbortSignal.timeout(15000) });
-      if (!response.ok) return undefined;
-      const rawMime = (response.headers.get('content-type') || 'image/jpeg').split(';')[0].trim().toLowerCase();
-      const mime_type = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
-      if (!/^image\/(jpeg|png|webp)$/.test(mime_type)) return undefined;
-      const buffer = Buffer.from(await response.arrayBuffer());
-      if (!buffer.length) return undefined;
-      return { data: buffer.toString('base64'), mime_type };
-    } catch (error) {
-      this.logger.warn(`Failed to fetch external DESCRIBE_PICTURE image: ${error instanceof Error ? error.message : String(error)}`);
-      return undefined;
+      const image = await request;
+      if (image?.data && image?.mime_type) {
+        this.describePictureCache.delete(imageRef);
+        while (this.describePictureCache.size >= 64) {
+          this.describePictureCache.delete(this.describePictureCache.keys().next().value!);
+        }
+        this.describePictureCache.set(imageRef, { expires: Date.now() + 30 * 60_000, image });
+      }
+      return image;
+    } finally {
+      this.describePicturePending.delete(imageRef);
     }
   }
 
-  private async gradeSpeakingAttempt(userId: string, dto: SubmitSpeakingAttemptDto, fileBuffer?: Buffer, exerciseSnapshot?: any, assertLease?: () => Promise<void>) {
+  private async gradeSpeakingAttempt(
+    userId: string,
+    dto: SubmitSpeakingAttemptDto,
+    fileBuffer?: Buffer,
+    exerciseSnapshot?: any,
+    assertLease?: () => Promise<void>,
+    archiveResultPromise?: Promise<{ ok: boolean; value?: any; error?: unknown }>,
+  ) {
     const {
       exercise_id, session_id, recording_media_id, audio_data,
       recording_duration_seconds = 0, preparation_time_seconds = 0,
@@ -523,11 +611,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
 
     const attemptNumber = previousAttempts.length + 1;
 
-    const recordingRefs = (dto as any).recording_refs || [];
-    const mainRecording = recordingRefs.find((ref: any) => ref.turn_number === 0);
-    const uploadedMediaId = mainRecording?.media_id || recording_media_id || '';
-    const uploadedAudioUrl = mainRecording?.storage_key;
-    const uploadedStorageKey = mainRecording?.storage_key;
+    let recordingRefs = (dto as any).recording_refs || [];
 
     const targets: Record<string, string[]> = {};
     for (const [kind, labels] of targetEntries) {
@@ -611,6 +695,16 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       const code = response?.error_code || (/^[A-Z0-9_]{1,80}$/.test(aiErr?.message || '') ? aiErr.message : aiErr instanceof DiscoveryHttpError && aiErr.status >= 500 ? 'SPEAKING_PROVIDER_UNAVAILABLE' : 'SPEAKING_GRADING_UNAVAILABLE');
       throw new ServiceUnavailableException({ message: speakingGradingFailure(code).message, error_code: code, speaking_progress: aiErr?.speaking_progress });
     }
+
+    if (archiveResultPromise) {
+      const archiveResult = await archiveResultPromise;
+      if (!archiveResult.ok) throw archiveResult.error;
+      recordingRefs = Array.isArray(archiveResult.value?.recordings) ? archiveResult.value.recordings : [];
+    }
+    const mainRecording = recordingRefs.find((ref: any) => ref.turn_number === 0);
+    const uploadedMediaId = mainRecording?.media_id || recording_media_id || '';
+    const uploadedAudioUrl = mainRecording?.storage_key;
+    const uploadedStorageKey = mainRecording?.storage_key;
 
     await assertLease?.();
     finalTranscript = aiOutput.transcript;
@@ -1228,16 +1322,194 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  private externalSpeakingReceipts() {
+    return this.speakingAttemptModel.db.collection<any>('speaking_srs_external_receipts');
+  }
+
+  private externalSpeakingMistakes() {
+    return this.speakingAttemptModel.db.collection<any>('external_speaking_mistakes');
+  }
+
+  private async resolveRecommendedPracticeSpeakingExercise(
+    exerciseType?: string,
+    cache?: Map<string, string | null>,
+  ): Promise<string | null> {
+    const key = String(exerciseType || '__ANY__').toUpperCase();
+    if (cache && cache.has(key)) return cache.get(key) ?? null;
+    try {
+      let match: any = null;
+      if (exerciseType) {
+        match = await this.speakingModel
+          .findOne({ status: 'PUBLISHED', isDeleted: { $ne: true }, exercise_type: exerciseType })
+          .select('_id')
+          .lean();
+      }
+      if (!match) {
+        match = await this.speakingModel
+          .findOne({ status: 'PUBLISHED', isDeleted: { $ne: true } })
+          .select('_id')
+          .lean();
+      }
+      const id = match?._id ? String(match._id) : null;
+      cache?.set(key, id);
+      return id;
+    } catch {
+      cache?.set(key, null);
+      return null;
+    }
+  }
+
+  async ingestExternalSpeakingSrs(payload: ExternalSpeakingSrsIngestPayload) {
+    if (
+      !payload ||
+      typeof payload !== 'object' ||
+      !EXTERNAL_SPEAKING_SRS_EVENT_RE.test(String(payload.event_id || '')) ||
+      !payload.user_id ||
+      !['EXAM', 'COURSE'].includes(payload.source_type) ||
+      !Array.isArray(payload.entries)
+    ) {
+      throw new BadRequestException('Dữ liệu đồng bộ Speaking SRS không hợp lệ');
+    }
+
+    const receipts = this.externalSpeakingReceipts();
+    const externalMistakes = this.externalSpeakingMistakes();
+
+    const existingReceipt = await receipts.findOne({ _id: payload.event_id });
+    if (existingReceipt) {
+      return { accepted: true, event_id: payload.event_id, recorded: 0 };
+    }
+
+    const recommendedCache = new Map<string, string | null>();
+    let recorded = 0;
+
+    for (const entry of payload.entries) {
+      if (!entry || typeof entry !== 'object' || !entry.submission_id || !entry.exercise_id) {
+        continue;
+      }
+
+      const alreadyRecorded = await externalMistakes.findOne({
+        user_id: payload.user_id,
+        submission_id: entry.submission_id,
+      });
+      if (alreadyRecorded) continue;
+
+      const observedAt = entry.observed_at ? new Date(entry.observed_at) : new Date();
+      const validObservedAt = Number.isNaN(observedAt.getTime()) ? new Date() : observedAt;
+      const overallScore = Number.isFinite(Number(entry.overall_score))
+        ? Math.max(0, Math.min(100, Math.round(Number(entry.overall_score))))
+        : 60;
+      const pronunciationScore = Number.isFinite(Number(entry.pronunciation_score))
+        ? Math.max(0, Math.min(100, Math.round(Number(entry.pronunciation_score))))
+        : null;
+
+      const learningIssues = Array.isArray(entry.learning_issues) ? entry.learning_issues : [];
+      const mispronouncedWords = Array.isArray(entry.mispronounced_words) ? entry.mispronounced_words : [];
+      const grammarErrors = Array.isArray(entry.grammar_errors) ? entry.grammar_errors : [];
+      const vocabularyErrors = Array.isArray(entry.vocabulary_errors) ? entry.vocabulary_errors : [];
+      const hasIssues =
+        learningIssues.length > 0 ||
+        mispronouncedWords.length > 0 ||
+        grammarErrors.length > 0 ||
+        vocabularyErrors.length > 0;
+
+      const recommendedExerciseId = await this.resolveRecommendedPracticeSpeakingExercise(
+        entry.exercise_type,
+        recommendedCache,
+      );
+      const validContextId =
+        entry.context_id && SPEAKING_OBJECT_ID_RE.test(String(entry.context_id))
+          ? String(entry.context_id)
+          : undefined;
+
+      const focusCategories = Array.from(
+        new Set([
+          ...learningIssues.map((issue: any) => String(issue?.kind || '').toUpperCase()).filter(Boolean),
+          ...(mispronouncedWords.length > 0 ? ['PRONUNCIATION'] : []),
+          ...(grammarErrors.length > 0 ? ['GRAMMAR'] : []),
+          ...(vocabularyErrors.length > 0 ? ['VOCABULARY'] : []),
+        ]),
+      );
+
+      await this.srsService.recordSpeakingReview(
+        payload.user_id,
+        String(entry.exercise_id),
+        hasIssues ? Math.min(overallScore, 59) : overallScore,
+        validContextId,
+        {
+          domain: 'SPEAKING',
+          content_type: 'SPEAKING',
+          source_type: payload.source_type,
+          source_meta: entry.source_meta || null,
+          title: String(entry.exercise_title || 'Speaking').slice(0, 200),
+          exercise_type: entry.exercise_type || 'FREE_SPEAKING',
+          cefr_level: entry.cefr_level || 'B1',
+          difficulty_level: 'MEDIUM',
+          prompt_text_en: String(entry.prompt_text_en || '').slice(0, 400),
+          context_id: validContextId,
+          review_reason: hasIssues ? 'EVIDENCED_SPEAKING_ERRORS' : 'OVERALL_PERFORMANCE',
+          actual_overall_score: overallScore,
+          last_score: overallScore,
+          last_pronunciation_score: pronunciationScore,
+          last_practiced_at: validObservedAt.toISOString(),
+          recommended_exercise_id: recommendedExerciseId,
+          focus_categories: focusCategories,
+        },
+      );
+
+      await externalMistakes.insertOne({
+        user_id: payload.user_id,
+        submission_id: String(entry.submission_id),
+        exercise_id: String(entry.exercise_id),
+        exercise_title: String(entry.exercise_title || 'Speaking').slice(0, 200),
+        exercise_type: entry.exercise_type || 'FREE_SPEAKING',
+        cefr_level: entry.cefr_level || 'B1',
+        prompt_text_en: String(entry.prompt_text_en || '').slice(0, 400),
+        source_type: payload.source_type,
+        source_meta: entry.source_meta || null,
+        recommended_exercise_id: recommendedExerciseId,
+        overall_score: overallScore,
+        pronunciation_score: pronunciationScore,
+        observed_at: validObservedAt,
+        learning_issues: learningIssues,
+        mispronounced_words: mispronouncedWords,
+        grammar_errors: grammarErrors,
+        vocabulary_errors: vocabularyErrors,
+      });
+
+      recorded++;
+    }
+
+    try {
+      await receipts.insertOne({
+        _id: payload.event_id,
+        user_id: payload.user_id,
+        source_type: payload.source_type,
+        recorded,
+        created_at: new Date(),
+      });
+    } catch (error: any) {
+      if (error?.code !== 11000) throw error;
+    }
+
+    return {
+      accepted: true,
+      event_id: payload.event_id,
+      recorded,
+    };
+  }
+
   async getSpeakingMistakesAndRemedials(userId: string) {
     const now = new Date();
 
     // 1. Lấy tất cả SRS items của kỹ năng Speaking
     const srsItems = await this.srsService.getSpeakingSrsItems(userId);
-    const exerciseIds = srsItems.map((s) => s.content_id).filter(Boolean);
+    const validPracticeExerciseIds = srsItems
+      .map((s) => String(s.content_id || ''))
+      .filter((id) => SPEAKING_OBJECT_ID_RE.test(id));
 
-    // Lấy thông tin bài tập nói liên quan
-    const exercises = exerciseIds.length > 0
-      ? await this.speakingModel.find({ _id: { $in: exerciseIds } }).lean()
+    // Lấy thông tin bài tập nói liên quan (chỉ query ObjectId hợp lệ để tránh CastError cho bài từ Exam/Course)
+    const exercises = validPracticeExerciseIds.length > 0
+      ? await this.speakingModel.find({ _id: { $in: validPracticeExerciseIds } }).lean()
       : [];
     const exerciseMap = new Map<string, SpeakingExercise>(exercises.map((e): [string, SpeakingExercise] => [e._id.toString(), e]));
 
@@ -1260,42 +1532,88 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     const allScheduledExercises: any[] = [];
 
     for (const item of srsItems) {
-      const ex = exerciseMap.get(item.content_id);
-      if (!ex) continue;
-      const latestAttempt = latestAttemptByExercise.get(item.content_id);
+      const ex = exerciseMap.get(String(item.content_id));
+      const snap = (item as any).classification_snapshot || {};
+      const snapSourceType = snap.source_type === 'EXAM' || snap.source_type === 'COURSE' ? snap.source_type : 'PRACTICE';
       const isDue = item.due_at && new Date(item.due_at) <= now && item.status === 'PENDING';
 
-      const enrichedItem = {
-        srs_id: item._id,
-        exercise_id: item.content_id,
-        title: ex.title,
-        exercise_type: ex.exercise_type,
-        difficulty_level: ex.difficulty_level || 'MEDIUM',
-        cefr_level: ex.cefr_level || 'B1',
-        prompt_text_en: ex.prompt_text_en || ex.source_text || '',
-        image_url: (ex as any)?.image_url,
-        due_at: item.due_at,
-        due_type: item.due_type,
-        interval_days: item.interval_days,
-        repetitions: item.repetitions,
-        last_score: latestAttempt?.overall_score ?? null,
-        last_pronunciation_score: latestAttempt?.pronunciation_score ?? null,
-        last_practiced_at: latestAttempt?.completed_at ?? item.completed_at ?? null,
-        is_due: isDue,
-      };
+      if (ex) {
+        const latestAttempt = latestAttemptByExercise.get(item.content_id);
+        const enrichedItem = {
+          srs_id: item._id,
+          exercise_id: item.content_id,
+          title: ex.title,
+          exercise_type: ex.exercise_type,
+          difficulty_level: ex.difficulty_level || 'MEDIUM',
+          cefr_level: ex.cefr_level || 'B1',
+          prompt_text_en: ex.prompt_text_en || ex.source_text || '',
+          image_url: (ex as any)?.image_url,
+          due_at: item.due_at,
+          due_type: item.due_type,
+          interval_days: item.interval_days,
+          repetitions: item.repetitions,
+          last_score: latestAttempt?.overall_score ?? null,
+          last_pronunciation_score: latestAttempt?.pronunciation_score ?? null,
+          last_practiced_at: latestAttempt?.completed_at ?? item.completed_at ?? null,
+          is_due: isDue,
+          source_type: 'PRACTICE' as SpeakingSrsSourceType,
+          source_meta: null,
+          recommended_exercise_id: item.content_id,
+        };
 
-      allScheduledExercises.push(enrichedItem);
-      if (isDue) {
-        dueExercises.push(enrichedItem);
+        allScheduledExercises.push(enrichedItem);
+        if (isDue) {
+          dueExercises.push(enrichedItem);
+        }
+      } else if (snapSourceType === 'EXAM' || snapSourceType === 'COURSE') {
+        const enrichedExternal = {
+          srs_id: item._id,
+          exercise_id: item.content_id,
+          title: snap.title || (snapSourceType === 'EXAM' ? 'Bài thi TOEIC Speaking' : 'Bài kiểm tra nói khóa học'),
+          exercise_type: snap.exercise_type || 'FREE_SPEAKING',
+          difficulty_level: snap.difficulty_level || 'MEDIUM',
+          cefr_level: snap.cefr_level || 'B1',
+          prompt_text_en: snap.prompt_text_en || '',
+          image_url: undefined,
+          due_at: item.due_at,
+          due_type: item.due_type,
+          interval_days: item.interval_days,
+          repetitions: item.repetitions,
+          last_score: snap.last_score ?? snap.actual_overall_score ?? null,
+          last_pronunciation_score: snap.last_pronunciation_score ?? null,
+          last_practiced_at: snap.last_practiced_at ?? item.completed_at ?? null,
+          is_due: isDue,
+          source_type: snapSourceType as SpeakingSrsSourceType,
+          source_meta: snap.source_meta || null,
+          recommended_exercise_id: snap.recommended_exercise_id || null,
+        };
+
+        allScheduledExercises.push(enrichedExternal);
+        if (isDue) {
+          dueExercises.push(enrichedExternal);
+        }
       }
     }
 
-    // 2. Lấy danh sách phân tích AI gần nhất để trích xuất từ sai âm, lỗi ngữ pháp
+    // 2. Lấy danh sách phân tích AI gần nhất (Practice + Exam/Course) để trích xuất từ sai âm, lỗi ngữ pháp
     const recentAnalyses = await this.speakingAnalysisModel
       .find({ user_id: userId })
       .sort({ created_at: -1 })
       .limit(30)
       .lean();
+
+    let externalMistakeDocs: any[] = [];
+    try {
+      if (this.speakingAttemptModel?.db?.collection) {
+        externalMistakeDocs = await this.externalSpeakingMistakes()
+          .find({ user_id: userId })
+          .sort({ observed_at: -1 })
+          .limit(30)
+          .toArray();
+      }
+    } catch (extErr) {
+      this.logger.warn(`Failed to read external speaking mistakes: ${extErr}`);
+    }
 
     // 2a. Trích xuất Mispronounced Words (Tổng hợp tần suất và chi tiết)
     const wordMap = new Map<string, {
@@ -1309,6 +1627,9 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       last_attempt_id?: string;
       last_turn_number?: number;
       last_occurred_at: Date;
+      source_type?: SpeakingSrsSourceType;
+      source_meta?: Record<string, any> | null;
+      recommended_exercise_id?: string | null;
     }>();
 
     for (const analysis of recentAnalyses) {
@@ -1338,6 +1659,45 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
             last_attempt_id: String(analysis.attempt_id),
             last_turn_number: (analysis.learning_issues || []).find(issue => issue.kind === 'PRONUNCIATION' && issue.original?.toLowerCase() === rawWord)?.turn_number ?? 0,
             last_occurred_at: (analysis as any).created_at || now,
+            source_type: 'PRACTICE',
+            source_meta: null,
+            recommended_exercise_id: analysis.exercise_id,
+          });
+        }
+      }
+    }
+
+    for (const extDoc of externalMistakeDocs) {
+      const words = extDoc.mispronounced_words || [];
+      const occurredAt = extDoc.observed_at ? new Date(extDoc.observed_at) : now;
+      const extSourceType: SpeakingSrsSourceType = extDoc.source_type === 'COURSE' ? 'COURSE' : 'EXAM';
+      for (const w of words) {
+        const rawWord = (typeof w === 'string' ? w : (w as any)?.word || '').trim().toLowerCase();
+        if (!rawWord || rawWord.length < 2) continue;
+        const existing = wordMap.get(rawWord);
+        const phoneticExpected = typeof w === 'object' ? (w as any).phonetic_expected || (w as any).ipa_standard || '' : '';
+        const phoneticActual = typeof w === 'object' ? (w as any).phonetic_actual || (w as any).ipa_user || '' : '';
+        const errorType = typeof w === 'object' ? (w as any).error_type || 'PRONUNCIATION' : 'PRONUNCIATION';
+
+        if (existing) {
+          existing.count += 1;
+          if (phoneticExpected && !existing.phonetic_expected) existing.phonetic_expected = phoneticExpected;
+          if (phoneticActual && !existing.phonetic_actual) existing.phonetic_actual = phoneticActual;
+        } else {
+          wordMap.set(rawWord, {
+            word: rawWord,
+            phonetic_expected: phoneticExpected,
+            phonetic_actual: phoneticActual,
+            error_type: errorType,
+            count: 1,
+            last_exercise_id: extDoc.exercise_id,
+            last_exercise_title: extDoc.exercise_title,
+            last_attempt_id: undefined,
+            last_turn_number: 0,
+            last_occurred_at: occurredAt,
+            source_type: extSourceType,
+            source_meta: extDoc.source_meta || null,
+            recommended_exercise_id: extDoc.recommended_exercise_id || null,
           });
         }
       }
@@ -1358,8 +1718,49 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
         const existing = personalIssues.get(key);
         if (existing) { existing.occurrences++; continue; }
         const scheduled = allScheduledExercises.find(item => String(item.exercise_id) === String(analysis.exercise_id));
-        personalIssues.set(key, { ...issue, exercise_id: String(analysis.exercise_id), exercise_title: exerciseMap.get(String(analysis.exercise_id))?.title,
-          attempt_id: String(analysis.attempt_id), occurred_at: (analysis as any).created_at, review_due_at: scheduled?.due_at, occurrences: 1 });
+        personalIssues.set(key, {
+          ...issue,
+          exercise_id: String(analysis.exercise_id),
+          exercise_title: exerciseMap.get(String(analysis.exercise_id))?.title,
+          attempt_id: String(analysis.attempt_id),
+          occurred_at: (analysis as any).created_at,
+          review_due_at: scheduled?.due_at,
+          occurrences: 1,
+          source_type: 'PRACTICE' as SpeakingSrsSourceType,
+          source_meta: null,
+          recommended_exercise_id: String(analysis.exercise_id),
+        });
+      }
+    }
+
+    for (const extDoc of externalMistakeDocs) {
+      const extSourceType: SpeakingSrsSourceType = extDoc.source_type === 'COURSE' ? 'COURSE' : 'EXAM';
+      const scheduled = allScheduledExercises.find(item => String(item.exercise_id) === String(extDoc.exercise_id));
+      for (const issue of extDoc.learning_issues || []) {
+        if (!issue || (!issue.original && !issue.corrected)) continue;
+        const kind = String(issue.kind || 'GRAMMAR').toUpperCase();
+        const category = String(issue.category || kind);
+        const original = String(issue.original || '');
+        const corrected = String(issue.corrected || '');
+        const key = `${kind}:${category}:${original.toLowerCase()}:${corrected.toLowerCase()}`;
+        const existing = personalIssues.get(key);
+        if (existing) { existing.occurrences++; continue; }
+        personalIssues.set(key, {
+          ...issue,
+          kind,
+          category,
+          original,
+          corrected,
+          exercise_id: String(extDoc.exercise_id),
+          exercise_title: extDoc.exercise_title,
+          attempt_id: undefined,
+          occurred_at: extDoc.observed_at || now,
+          review_due_at: scheduled?.due_at,
+          occurrences: 1,
+          source_type: extSourceType,
+          source_meta: extDoc.source_meta || null,
+          recommended_exercise_id: extDoc.recommended_exercise_id || null,
+        });
       }
     }
 
@@ -1380,9 +1781,39 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
           exercise_id: analysis.exercise_id,
           exercise_title: ex?.title,
           occurred_at: (analysis as any).created_at || now,
+          source_type: 'PRACTICE' as SpeakingSrsSourceType,
+          source_meta: null,
+          recommended_exercise_id: analysis.exercise_id,
         });
       }
     }
+
+    for (const extDoc of externalMistakeDocs) {
+      const extSourceType: SpeakingSrsSourceType = extDoc.source_type === 'COURSE' ? 'COURSE' : 'EXAM';
+      const errors = extDoc.grammar_errors || [];
+      const occurredAt = extDoc.observed_at ? new Date(extDoc.observed_at) : now;
+      for (const ge of errors) {
+        const originalPhrase = ge.original_phrase || ge.original || '';
+        const correctedPhrase = ge.corrected_phrase || ge.corrected || '';
+        if (!originalPhrase && !correctedPhrase) continue;
+        grammarErrors.push({
+          error_category: ge.error_category || ge.category || 'GRAMMAR',
+          attempt_id: undefined,
+          turn_number: Number(ge.turn_number ?? 0),
+          original_phrase: originalPhrase,
+          corrected_phrase: correctedPhrase,
+          rule_violated_vi: ge.rule_violated_vi || ge.explanation || 'Cần điều chỉnh ngữ pháp phù hợp hơn trong văn cảnh',
+          exercise_id: extDoc.exercise_id,
+          exercise_title: extDoc.exercise_title,
+          occurred_at: occurredAt,
+          source_type: extSourceType,
+          source_meta: extDoc.source_meta || null,
+          recommended_exercise_id: extDoc.recommended_exercise_id || null,
+        });
+      }
+    }
+
+    grammarErrors.sort((a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime());
 
     // 3. Lấy hồ sơ UserSpeakingProfile để trích xuất điểm yếu âm vị và ngữ cảnh
     let phonemeErrors: any[] = [];

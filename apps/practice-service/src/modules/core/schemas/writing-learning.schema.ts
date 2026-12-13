@@ -10,6 +10,8 @@ export class WritingLearningEvidence {
   @Prop({ required: true }) exercise_id: string;
   @Prop() context_id?: string;
   @Prop() review_session_id?: string;
+  @Prop({ default: 'PRACTICE' }) source_type?: string;
+  @Prop({ type: Object }) source_meta?: Record<string, any>;
   @Prop({ type: [Object], default: [] }) observations: Record<string, any>[];
 }
 export const WritingLearningEvidenceSchema = SchemaFactory.createForClass(

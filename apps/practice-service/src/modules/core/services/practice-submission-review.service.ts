@@ -2,7 +2,7 @@
 
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { parseCsvFilter, toMongoStringFilter } from '@libs/common/src/utils/multi-filter.util';
-import { gradingComparison } from '@libs/common/src/utils/grading-comparison.util';
+import { evaluateDiscrepancy, gradingComparison } from '@libs/common/src/utils/grading-comparison.util';
 import { holdSubmittedRecordings, RECORDING_RETENTION_MS } from '@libs/common/src/utils/submitted-recording.util';
 import { IndependentGradingService } from '@libs/common/src/independent-grading/independent-grading.service';
 
@@ -146,6 +146,33 @@ export class PracticeSubmissionReviewService {
       if (['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'].includes(row.score_source) && row.teacher_consensus_summary?.source_key === job.source_key) return;
       if (['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'].includes(row.score_source)) throw new ConflictException('Bài đã được khóa bởi một phiên điểm giáo viên khác');
       const summary = { ...consensus, source_key: job.source_key, case_id: String(job._id), score_scale: 'INTERNAL_100' };
+      const voteAssessment = job.votes?.[0]?.assessment;
+      const baseComparison = gradingComparison(job.ai_baseline?.score ?? null, consensus.score);
+      const discrepancy = evaluateDiscrepancy({
+        aiScore: job.ai_baseline?.score ?? job.context.ai_score ?? null,
+        teacherScore: consensus.score,
+        aiRawScore: job.ai_baseline?.raw_score ?? job.context.original_ai_raw_score ?? null,
+        teacherRawScore: voteAssessment?.raw_score ?? null,
+        maxScore: voteAssessment?.max_score ?? row.max_score ?? 100,
+        gradingStandard: voteAssessment?.rubric_snapshot?.standard || row.grading_standard || 'PRACTICAL',
+        aiOutcome: job.ai_baseline?.outcome ?? job.context.ai_outcome ?? null,
+        teacherOutcome: consensus.outcome,
+      });
+      const richComparison = {
+        ...baseComparison,
+        is_large_discrepancy: discrepancy.is_large,
+        discrepancy_reasons: discrepancy.reasons,
+        discrepancy_threshold: discrepancy.threshold_points,
+        discrepancy_unit: discrepancy.unit,
+        ai_raw_score: discrepancy.ai_raw_score,
+        teacher_raw_score: discrepancy.teacher_raw_score,
+        raw_delta: discrepancy.raw_delta,
+        max_score: discrepancy.max_score,
+        grading_standard: discrepancy.standard,
+        rechecked_by_teacher: Boolean(voteAssessment?.discrepancy_recheck?.triggered),
+        recheck_confirmed: Boolean(voteAssessment?.discrepancy_recheck?.confirmed),
+        recheck_note: voteAssessment?.discrepancy_recheck?.recheck_note ?? null,
+      };
       const saved: any = await model.findOneAndUpdate({ _id: row._id, score_source: { $nin: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] } }, { $set: {
         original_ai_score: job.context.ai_score ?? row.original_ai_score ?? null,
         original_ai_raw_score: job.context.original_ai_raw_score ?? row.original_ai_raw_score ?? null,
@@ -153,8 +180,8 @@ export class PracticeSubmissionReviewService {
         raw_score: row.grading_standard === 'TOEIC' ? Math.round(consensus.score / 100 * (row.max_score || 100)) : consensus.score,
         score_source: scoreSource, teacher_consensus_summary: summary, grading_status: 'FINALIZED', review_priority: 0,
         practice_review: { ...row.practice_review, status: 'RESOLVED', decision: 'ADJUST', grading_method: scoreSource,
-          ...(consensus.method === 'SINGLE_TEACHER' ? { reviewer_id: consensus.selected_reviewers[0], teacher_grading: job.votes[0].assessment,
-            grading_comparison: gradingComparison(job.ai_baseline?.score ?? null, consensus.score) } : {}),
+          ...(consensus.method === 'SINGLE_TEACHER' ? { reviewer_id: consensus.selected_reviewers[0], teacher_grading: voteAssessment,
+            grading_comparison: richComparison } : {}),
           score: consensus.score, feedback: consensus.feedback, reviewed_at: consensus.finalized_at },
       }, $inc: { review_revision: 1 }, $push: { review_history: { grading_method: scoreSource,
         previous_score: row.overall_score, score: consensus.score, reviewed_at: consensus.finalized_at, source_key: job.source_key,

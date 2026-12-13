@@ -17,7 +17,9 @@ import { AzureSpeechUsageService, AzureUsageContext } from './azure-speech-usage
 import { AiCacheService } from './ai-cache.service';
 import { AiCacheType } from '../schemas/ai-cache.schema';
 import { AZURE_SPEAKING_VERSION, AzureAssessment, normalizeAzureAssessment } from '@libs/common/src/utils/azure-speaking.util';
-import { analyzeSpeakingAudioQuality } from '@libs/common/src/utils/speaking-audio-quality.util';
+import { analyzeSpeakingAudioQuality, SpeakingAudioQualityReport } from '@libs/common/src/utils/speaking-audio-quality.util';
+
+export interface SpeakingAudioInspection { pcm: Buffer; quality: SpeakingAudioQualityReport; sha256: string }
 
 let cachedFfmpegPath: string | null = null;
 const audioLogger = new Logger('SpeakingAudioDecode');
@@ -101,6 +103,10 @@ export class AzureSpeechService {
     @InjectModel(AzureSpeechUsage.name) private readonly logs: Model<AzureSpeechUsageDocument>) {}
 
   enabled() { return this.config.get<string>('AZURE_SPEECH_ENABLED') === 'true'; }
+  async inspectAudio(audioData: string): Promise<SpeakingAudioInspection> {
+    const pcm = await this.decodeAudio(audioData);
+    return { pcm, quality: analyzeSpeakingAudioQuality(pcm), sha256: createHash('sha256').update(speakingAudioBytes(audioData)).digest('hex') };
+  }
   private timeout() { return Math.min(180000, Math.max(15000, Number(this.config.get('AZURE_SPEECH_TIMEOUT_MS')) || 90000)); }
 
   /** Continuous recognition consumes the entire recording, including audio beyond 30 seconds. */
@@ -151,7 +157,7 @@ export class AzureSpeechService {
   }
 
   @AiStage('AZURE_ASSESSMENT', 'ACOUSTIC')
-  async assess(input: { audio_data: string; reference?: string; user_id: string; request_id: string; exercise_id: string; exercise_title?: string; exercise_type: string; turn_number: number; learner_quota_log_id?: string }): Promise<AzureAssessment> {
+  async assess(input: { audio_data: string; reference?: string; user_id: string; request_id: string; exercise_id: string; exercise_title?: string; exercise_type: string; turn_number: number; learner_quota_log_id?: string }, inspection?: SpeakingAudioInspection): Promise<AzureAssessment> {
     if (!this.enabled()) throw new ServiceUnavailableException('AZURE_DISABLED');
     const region = this.config.getOrThrow<string>('AZURE_SPEECH_REGION'), locale = this.config.get<string>('AZURE_SPEECH_LOCALE') || 'en-US';
     if (!this.config.get<string>('AZURE_SPEECH_KEY') || !/^[a-z0-9]+$/.test(region)) throw new ServiceUnavailableException('AZURE_CONFIGURATION_INVALID');
@@ -159,7 +165,7 @@ export class AzureSpeechService {
     if (prosody && locale !== 'en-US') throw new ServiceUnavailableException('AZURE_PROSODY_LOCALE_UNSUPPORTED');
     const reference = input.reference?.trim() || '';
     if (reference.length > 15000) throw new Error('AZURE_REFERENCE_TOO_LONG');
-    const audioHash = createHash('sha256').update(speakingAudioBytes(input.audio_data)).digest('hex');
+    const audioHash = inspection?.sha256 || createHash('sha256').update(speakingAudioBytes(input.audio_data)).digest('hex');
     const context = { user_id: input.user_id, request_id: input.request_id, exercise_id: input.exercise_id, exercise_title: input.exercise_title, exercise_type: input.exercise_type, turn_number: input.turn_number, learner_quota_log_id: input.learner_quota_log_id,
       audio_sha256: audioHash, region, locale, mode: reference ? 'SCRIPTED' as const : 'UNSCRIPTED' as const, prosody_enabled: prosody, assessment_version: AZURE_SPEAKING_VERSION };
     const configuredRate = this.config.get<string>('AZURE_SPEECH_ESTIMATED_USD_PER_HOUR');
@@ -182,12 +188,12 @@ export class AzureSpeechService {
     let slot: string | undefined;
     try {
       // Decode & run fast local VAD quality gate BEFORE occupying an Azure concurrency slot.
-      const pcm = await this.decodeAudio(input.audio_data);
+      const pcm = inspection?.pcm || await this.decodeAudio(input.audio_data);
       const duration = pcm.length / 32000;
       const audioQuality =
         this.config.get<string>('SPEAKING_AUDIO_QUALITY_GATE_ENABLED') === 'false'
           ? undefined
-          : analyzeSpeakingAudioQuality(pcm);
+          : inspection?.quality || analyzeSpeakingAudioQuality(pcm);
       await this.logs.updateOne({ _id: row._id, status: 'STARTED' }, { $set: { audio_duration_seconds: duration } });
       if (audioQuality && !audioQuality.usable) {
         this.logger.warn(

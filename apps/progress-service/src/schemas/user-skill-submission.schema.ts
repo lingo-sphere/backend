@@ -54,6 +54,8 @@ export class SkillAiFeedback {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class UserSkillSubmission {
+  @Prop({ type: [Object], default: [] })
+  grade_change_notifications?: Array<{ event_id: string; payload: Record<string, any> }>;
   @Prop() score_source?: string;
   @Prop() grading_status?: string;
   @Prop() original_ai_score?: number;
@@ -168,6 +170,12 @@ export class UserSkillSubmission {
   @Prop({ required: false })
   submitted_at?: Date;
 
+  @Prop({ type: Object, required: false, select: false })
+  writing_srs_sync?: Record<string, any>;
+
+  @Prop({ type: Object, required: false, select: false })
+  speaking_srs_sync?: Record<string, any>;
+
   @Prop({ default: false })
   isDeleted?: boolean;
 
@@ -180,5 +188,8 @@ UserSkillSubmissionSchema.index({ user_id: 1, course_id: 1, skill: 1 });
 UserSkillSubmissionSchema.index({ course_id: 1, is_teacher_reviewed: 1 });
 UserSkillSubmissionSchema.index({ user_id: 1, session_id: 1, skill: 1 }, { unique: true, partialFilterExpression: { session_id: { $type: 'string' } } });
 UserSkillSubmissionSchema.index({ status: 1, ai_deadline_at: 1 });
+UserSkillSubmissionSchema.index({ 'grade_change_notifications.event_id': 1 }, { sparse: true });
 UserSkillSubmissionSchema.index({ course_id: 1, status: 1, teacher_queue_entered_at: 1 });
+UserSkillSubmissionSchema.index({ 'writing_srs_sync.status': 1, submitted_at: 1 });
+UserSkillSubmissionSchema.index({ 'speaking_srs_sync.status': 1, submitted_at: 1 });
 UserSkillSubmissionSchema.plugin(softDeletePlugin);

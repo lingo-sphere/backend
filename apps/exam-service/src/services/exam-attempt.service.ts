@@ -111,7 +111,7 @@ export class ExamAttemptService {
 
     let attempt = existingAttempt;
     if (attempt) {
-      if (attempt.expires_at && attempt.expires_at.getTime() <= Date.now()) {
+      if (!attempt.is_submitting && attempt.expires_at && attempt.expires_at.getTime() <= Date.now()) {
         attempt.status = AttemptStatus.EXPIRED;
         attempt.submitted_at = new Date();
         await attempt.save();
@@ -148,6 +148,9 @@ export class ExamAttemptService {
       exam,
       structure,
       started_at: attempt.started_at,
+      submitted_at: attempt.submitted_at,
+      is_submitting: attempt.is_submitting === true,
+      status: attempt.status,
       expires_at: attempt.expires_at,
       interim_answers: attempt.interim_answers || [],
     };
@@ -158,12 +161,13 @@ export class ExamAttemptService {
       _id: attemptId,
       user_id: userId,
       status: AttemptStatus.IN_PROGRESS,
+      is_submitting: { $ne: true },
     });
     if (!attempt) {
       return { success: false, message: 'Không tìm thấy phiên làm bài đang diễn ra' };
     }
 
-    if (attempt.expires_at && attempt.expires_at.getTime() <= Date.now()) {
+    if (!attempt.is_submitting && attempt.expires_at && attempt.expires_at.getTime() <= Date.now()) {
       return { success: false, is_expired: true, message: 'Bài thi đã hết thời gian làm bài' };
     }
 
@@ -191,11 +195,13 @@ export class ExamAttemptService {
     if (typeof dto.time_spent_seconds === 'number') {
       attempt.total_time_seconds = dto.time_spent_seconds;
     }
-    await attempt.save();
-
+    const saved = await this.attemptModel.updateOne(
+      { _id: attemptId, user_id: userId, status: AttemptStatus.IN_PROGRESS, is_submitting: { $ne: true } },
+      { $set: { interim_answers: attempt.interim_answers, total_time_seconds: attempt.total_time_seconds } },
+    );
     return {
-      success: true,
-      saved_count: attempt.interim_answers.length,
+      success: saved.matchedCount > 0,
+      saved_count: saved.matchedCount > 0 ? attempt.interim_answers.length : 0,
       expires_at: attempt.expires_at,
     };
   }
@@ -213,7 +219,7 @@ export class ExamAttemptService {
 
     if (!attempt) return null;
 
-    if (attempt.expires_at && attempt.expires_at.getTime() <= Date.now()) {
+    if (!attempt.is_submitting && attempt.expires_at && attempt.expires_at.getTime() <= Date.now()) {
       return {
         is_expired: true,
         attempt_id: attempt._id,
@@ -224,6 +230,8 @@ export class ExamAttemptService {
     return {
       attempt_id: attempt._id,
       started_at: attempt.started_at,
+      submitted_at: attempt.submitted_at,
+      is_submitting: attempt.is_submitting === true,
       expires_at: attempt.expires_at,
       total_time_seconds: attempt.total_time_seconds,
       interim_answers: attempt.interim_answers || [],
@@ -285,7 +293,10 @@ export class ExamAttemptService {
         status: AttemptStatus.IN_PROGRESS,
         is_submitting: { $ne: true },
       },
-      { $set: { is_submitting: true } },
+      { $set: { is_submitting: true, submitted_at: new Date(),
+        interim_answers: answers.map(answer => ({ question_id: answer.question_id, selected_option: answer.selected_option })),
+        ...(typeof time_spent_seconds === 'number' ? { total_time_seconds: time_spent_seconds } : {}),
+      } },
       { new: true },
     );
     if (!attempt) {
@@ -762,7 +773,8 @@ export class ExamAttemptService {
     }
 
     attempt.status = isAutoSubmit ? AttemptStatus.EXPIRED : AttemptStatus.SUBMITTED;
-    attempt.submitted_at = new Date();
+    // Keep the time the learner submitted, excluding AI grading latency.
+    attempt.submitted_at ||= new Date();
     attempt.total_time_seconds = time_spent_seconds;
     attempt.total_questions = totalQuestionsCount;
     attempt.answered_questions = answers.length;
@@ -894,14 +906,32 @@ export class ExamAttemptService {
     });
 
     if (!isPlacement) {
+      const resolvedExamId = attempt.exam_id ? String(attempt.exam_id) : '';
+      const resolvedExamTitle = exam?.title || attempt.exam_title || 'Bài thi TOEIC';
       void this.syncExamMistakesToSrs(
         attemptId,
         userId,
-        attempt.exam_id ? String(attempt.exam_id) : '',
-        exam?.title || attempt.exam_title || 'Bài thi TOEIC',
+        resolvedExamId,
+        resolvedExamTitle,
         savedAnswers,
         examQuestions,
         Array.isArray(exam?.questions) ? (exam.questions as EmbeddedQuestionItem[]) : [],
+      ).catch(() => {});
+      void this.syncExamWritingToSrs(
+        attemptId,
+        userId,
+        resolvedExamId,
+        resolvedExamTitle,
+        savedAnswers,
+        attempt.submitted_at || new Date(),
+      ).catch(() => {});
+      void this.syncExamSpeakingToSrs(
+        attemptId,
+        userId,
+        resolvedExamId,
+        resolvedExamTitle,
+        savedAnswers,
+        attempt.submitted_at || new Date(),
       ).catch(() => {});
     }
 
@@ -991,7 +1021,7 @@ export class ExamAttemptService {
         await this.attemptModel
           .updateOne(
             { _id: attemptId, user_id: userId, status: AttemptStatus.IN_PROGRESS },
-            { $set: { is_submitting: false } },
+            { $set: { is_submitting: false }, $unset: { submitted_at: 1 } },
           )
           .catch(() => {});
       }
@@ -1883,6 +1913,8 @@ export class ExamAttemptService {
           score_policy: aiData.score_policy,
           evaluation_id: aiResponse._id ? String(aiResponse._id) : undefined,
           grading_version: aiData.grading_version,
+          exercise_type: exerciseType,
+          prompt_text_en: taskPrompt.slice(0, 400),
         },
       };
     } catch (err: unknown) {
@@ -2051,6 +2083,7 @@ export class ExamAttemptService {
           task_assessment: aiData.task_assessment,
           score_policy: aiData.score_policy,
           estimated_cefr: aiData.estimated_cefr,
+          exercise_type: exerciseType,
           evaluation_id: aiResponse._id ? String(aiResponse._id) : undefined,
           grading_version: aiData.grading_version,
         },
@@ -2176,6 +2209,215 @@ export class ExamAttemptService {
     } catch {}
   }
 
+  private async syncExamWritingToSrs(
+    attemptId: string,
+    userId: string,
+    examId: string,
+    examTitle: string,
+    savedAnswers: Array<{
+      question_id: string;
+      part_number: number;
+      question_number: number;
+      correct_option?: string;
+      ai_feedback?: Record<string, unknown>;
+    }>,
+    submittedAt: Date,
+  ) {
+    if (!attemptId || !userId) return;
+    const entries = savedAnswers.flatMap((ans) => {
+      const fb = ans.ai_feedback as Record<string, any> | undefined;
+      if (!fb || typeof fb !== 'object') return [];
+      const isSpeaking =
+        String(ans.correct_option || '').toUpperCase() === 'SPEAKING' ||
+        'pronunciation_score' in fb ||
+        'azure_assessments' in fb;
+      if (isSpeaking) return [];
+      const isWriting =
+        String(ans.correct_option || '').toUpperCase() === 'WRITING' ||
+        'improved_version' in fb ||
+        'task_achievement_score' in fb;
+      if (!isWriting) return [];
+      const hasEvidence =
+        (Array.isArray(fb.grammar_errors) && fb.grammar_errors.length > 0) ||
+        (fb.criteria_scores && typeof fb.criteria_scores === 'object') ||
+        (fb.task_assessment && typeof fb.task_assessment === 'object');
+      if (!hasEvidence) return [];
+      return [
+        {
+          submission_id: `exam-writing:${attemptId}:q:${ans.question_number}`,
+          exercise_id: `exam:${examId || attemptId}:q:${ans.question_number}`,
+          exercise_title: `${examTitle} · Câu ${ans.question_number}`,
+          exercise_type: String(fb.exercise_type || 'EXPRESS_OPINION'),
+          grading_standard: 'PRACTICAL',
+          cefr_level:
+            typeof fb.estimated_cefr === 'string' ? fb.estimated_cefr : 'B1',
+          context_id: null,
+          observed_at: submittedAt.toISOString(),
+          ai_evaluation: {
+            grammar_errors: Array.isArray(fb.grammar_errors)
+              ? fb.grammar_errors
+              : [],
+            criteria_scores: fb.criteria_scores || {},
+            criteria_feedback: fb.criteria_feedback || {},
+            task_assessment: fb.task_assessment,
+            score_reason:
+              typeof fb.detailed_comment === 'string'
+                ? fb.detailed_comment
+                : '',
+          },
+          source_meta: {
+            exam_id: examId,
+            attempt_id: attemptId,
+            question_number: ans.question_number,
+          },
+        },
+      ];
+    });
+
+    if (entries.length === 0) return;
+
+    const payload = {
+      status: 'PENDING',
+      event_id: `exam-writing-srs:${attemptId}`,
+      user_id: userId,
+      source_type: 'EXAM' as const,
+      entries,
+    };
+
+    await this.attemptModel.updateOne(
+      { _id: attemptId },
+      { $set: { writing_srs_sync: payload } },
+    );
+
+    try {
+      const result = await this.discoveryClientService.callService<{
+        accepted: boolean;
+        event_id: string;
+      }>('practice', '/practice/writing/srs/internal/ingest', {
+        method: 'POST',
+        body: payload,
+        timeout: 15000,
+      });
+      if (result?.accepted && result.event_id === payload.event_id) {
+        await this.attemptModel.updateOne(
+          {
+            _id: attemptId,
+            'writing_srs_sync.event_id': payload.event_id,
+            'writing_srs_sync.status': 'PENDING',
+          },
+          {
+            $set: {
+              'writing_srs_sync.status': 'COMPLETE',
+              'writing_srs_sync.completed_at': new Date(),
+            },
+          },
+        );
+      }
+    } catch {}
+  }
+
+  private async syncExamSpeakingToSrs(
+    attemptId: string,
+    userId: string,
+    examId: string,
+    examTitle: string,
+    savedAnswers: Array<{
+      question_number: number;
+      correct_option?: string;
+      ai_score?: number;
+      ai_feedback?: Record<string, unknown>;
+    }>,
+    submittedAt: Date,
+  ) {
+    if (!attemptId || !userId) return;
+    const entries = savedAnswers.flatMap((ans) => {
+      const fb = ans.ai_feedback as Record<string, any> | undefined;
+      if (!fb || typeof fb !== 'object') return [];
+      const isSpeaking =
+        String(ans.correct_option || '').toUpperCase() === 'SPEAKING' ||
+        'pronunciation_score' in fb ||
+        'azure_assessments' in fb;
+      if (!isSpeaking || typeof ans.ai_score !== 'number') return [];
+      return [
+        {
+          submission_id: `exam-speaking:${attemptId}:q:${ans.question_number}`,
+          exercise_id: `exam-speaking:${examId || attemptId}:q:${ans.question_number}`,
+          exercise_title: `${examTitle} · Câu ${ans.question_number}`,
+          exercise_type: String(fb.exercise_type || 'ANSWER_QUESTION'),
+          cefr_level:
+            typeof fb.estimated_cefr === 'string' ? fb.estimated_cefr : 'B1',
+          prompt_text_en:
+            typeof fb.prompt_text_en === 'string' ? fb.prompt_text_en : '',
+          context_id: null,
+          observed_at: submittedAt.toISOString(),
+          overall_score: ans.ai_score,
+          pronunciation_score:
+            typeof fb.pronunciation_score === 'number'
+              ? fb.pronunciation_score
+              : null,
+          learning_issues: Array.isArray(fb.learning_issues)
+            ? fb.learning_issues
+            : [],
+          mispronounced_words: Array.isArray(fb.mispronounced_words)
+            ? fb.mispronounced_words
+            : [],
+          grammar_errors: Array.isArray(fb.grammar_errors)
+            ? fb.grammar_errors
+            : [],
+          vocabulary_errors: Array.isArray(fb.vocabulary_errors)
+            ? fb.vocabulary_errors
+            : [],
+          source_meta: {
+            exam_id: examId,
+            attempt_id: attemptId,
+            question_number: ans.question_number,
+          },
+        },
+      ];
+    });
+
+    if (entries.length === 0) return;
+
+    const payload = {
+      status: 'PENDING',
+      event_id: `exam-speaking-srs:${attemptId}`,
+      user_id: userId,
+      source_type: 'EXAM' as const,
+      entries,
+    };
+
+    await this.attemptModel.updateOne(
+      { _id: attemptId },
+      { $set: { speaking_srs_sync: payload } },
+    );
+
+    try {
+      const result = await this.discoveryClientService.callService<{
+        accepted: boolean;
+        event_id: string;
+      }>('practice', '/practice/speaking/internal/srs/ingest', {
+        method: 'POST',
+        body: payload,
+        timeout: 15000,
+      });
+      if (result?.accepted && result.event_id === payload.event_id) {
+        await this.attemptModel.updateOne(
+          {
+            _id: attemptId,
+            'speaking_srs_sync.event_id': payload.event_id,
+            'speaking_srs_sync.status': 'PENDING',
+          },
+          {
+            $set: {
+              'speaking_srs_sync.status': 'COMPLETE',
+              'speaking_srs_sync.completed_at': new Date(),
+            },
+          },
+        );
+      }
+    } catch {}
+  }
+
   async syncPendingExamMistakes() {
     const pending = await this.attemptModel
       .find({ 'mistake_sync.status': 'PENDING' })
@@ -2196,6 +2438,78 @@ export class ExamAttemptService {
           await this.attemptModel.updateOne(
             { _id: row._id, 'mistake_sync.event_id': payload.event_id, 'mistake_sync.status': 'PENDING' },
             { $set: { 'mistake_sync.status': 'COMPLETE', 'mistake_sync.completed_at': new Date() } },
+          );
+        }
+      } catch {}
+    }
+
+    const pendingWritingSrs = await this.attemptModel
+      .find({ 'writing_srs_sync.status': 'PENDING' })
+      .select('+writing_srs_sync')
+      .sort({ submitted_at: 1 })
+      .limit(20)
+      .lean();
+    for (const row of pendingWritingSrs) {
+      const payload = (row as any).writing_srs_sync;
+      if (!payload?.event_id) continue;
+      try {
+        const result = await this.discoveryClientService.callService<{
+          accepted: boolean;
+          event_id: string;
+        }>('practice', '/practice/writing/srs/internal/ingest', {
+          method: 'POST',
+          body: payload,
+          timeout: 15000,
+        });
+        if (result?.accepted && result.event_id === payload.event_id) {
+          await this.attemptModel.updateOne(
+            {
+              _id: row._id,
+              'writing_srs_sync.event_id': payload.event_id,
+              'writing_srs_sync.status': 'PENDING',
+            },
+            {
+              $set: {
+                'writing_srs_sync.status': 'COMPLETE',
+                'writing_srs_sync.completed_at': new Date(),
+              },
+            },
+          );
+        }
+      } catch {}
+    }
+
+    const pendingSpeakingSrs = await this.attemptModel
+      .find({ 'speaking_srs_sync.status': 'PENDING' })
+      .select('+speaking_srs_sync')
+      .sort({ submitted_at: 1 })
+      .limit(20)
+      .lean();
+    for (const row of pendingSpeakingSrs) {
+      const payload = (row as any).speaking_srs_sync;
+      if (!payload?.event_id) continue;
+      try {
+        const result = await this.discoveryClientService.callService<{
+          accepted: boolean;
+          event_id: string;
+        }>('practice', '/practice/speaking/internal/srs/ingest', {
+          method: 'POST',
+          body: payload,
+          timeout: 15000,
+        });
+        if (result?.accepted && result.event_id === payload.event_id) {
+          await this.attemptModel.updateOne(
+            {
+              _id: row._id,
+              'speaking_srs_sync.event_id': payload.event_id,
+              'speaking_srs_sync.status': 'PENDING',
+            },
+            {
+              $set: {
+                'speaking_srs_sync.status': 'COMPLETE',
+                'speaking_srs_sync.completed_at': new Date(),
+              },
+            },
           );
         }
       } catch {}

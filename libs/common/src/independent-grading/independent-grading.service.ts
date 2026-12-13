@@ -5,8 +5,35 @@ import { randomUUID } from 'crypto';
 import { independentSourceHash } from './independent-grading.util';
 import { gradeSharedIndependentRubric } from './shared-rubric.util';
 import { singleTeacherDecision } from './single-teacher-decision.util';
+import {
+  buildBlindDiscrepantAreas,
+  compareCriteriaScores,
+  DiscrepantArea,
+  DiscrepancyEvaluation,
+  evaluateDiscrepancy,
+} from '../utils/grading-comparison.util';
 
 const LEASE_MS = 20 * 60_000;
+
+function buildRecheckMessage(discrepancy: DiscrepancyEvaluation, flaggedAreas: DiscrepantArea[] = []): string {
+  const parts: string[] = [];
+  if (discrepancy.reasons.includes('SCORE_GAP')) {
+    parts.push(
+      discrepancy.unit === 'TOEIC_RAW'
+        ? `chênh lệch điểm vượt ngưỡng ${discrepancy.threshold_points} bậc thang TOEIC`
+        : `chênh lệch điểm vượt ngưỡng ${discrepancy.threshold_points} điểm trên thang 100`,
+    );
+  }
+  if (discrepancy.reasons.includes('OUTCOME_MISMATCH')) {
+    parts.push('khác biệt lớn ở kết luận mức độ đáp ứng yêu cầu đề');
+  }
+  const reasonText = parts.length ? parts.join(' và ') : 'chênh lệch đáng kể';
+  const focusLabels = flaggedAreas.slice(0, 4).map((area) => area.label);
+  const focusSuffix = focusLabels.length
+    ? ` Cần tập trung rà soát các mục: ${focusLabels.join(', ')}${flaggedAreas.length > 4 ? ` (+${flaggedAreas.length - 4} mục khác)` : ''}.`
+    : '';
+  return `Hệ thống ghi nhận ${reasonText} so với đánh giá tự động.${focusSuffix} Để giữ nguyên tắc chấm độc lập (chưa hiển thị điểm AI), vui lòng kiểm tra lại đúng các mục được đánh dấu; sau đó điều chỉnh lại phiếu nếu có sơ suất hoặc xác nhận giữ nguyên kèm lý do rà soát.`;
+}
 @Injectable()
 export class IndependentGradingService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(IndependentGradingService.name);
@@ -31,7 +58,15 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
     try {
       row = await this.cases.findOneAndUpdate({ source_key: key }, { $setOnInsert: { source_key: key, source_hash: hash,
         workflow_version: 'single-teacher-v1', revision: 0, grading_status: 'OPEN', votes: [], leases: [], excluded_reviewers: [], rubric: evidence.fixed_rubric || evidence.rubric,
-        context, ai_baseline: { score: context.ai_score ?? null, outcome: context.ai_outcome ?? null }, delivery_status: 'NONE' } }, { upsert: true, new: true }).lean();
+        context, ai_baseline: {
+          score: context.ai_score ?? null,
+          raw_score: context.original_ai_raw_score ?? null,
+          max_score: context.original_max_score ?? 100,
+          grading_standard: context.grading_standard || 'PRACTICAL',
+          outcome: context.ai_outcome ?? null,
+          criteria_scores: context.ai_criteria_scores ?? null,
+          question_grades: context.ai_question_grades ?? null,
+        }, pending_recheck: null, delivery_status: 'NONE' } }, { upsert: true, new: true }).lean();
     } catch (e) { if (e?.code !== 11000) throw e; row = await this.cases.findOne({ source_key: key }).lean(); }
     if (row && row.source_hash !== hash && row.grading_status !== 'FINALIZED' && row.rubric?.version?.startsWith('independent-fixed-') && evidence.rubric?.version?.startsWith('assessment-rubric-v1:')) {
       // Only replace the known old form when the original task/content/audio hash is unchanged.
@@ -197,6 +232,23 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
       submitted_at: finalizedSource?.submitted_at || finalizedConsensus?.decided_at || finalizedReview?.reviewed_at || job.updatedAt || null,
     } : null;
     const isObserver = this.observer(job, reviewer, record);
+    const pendingRecheck =
+      !isFinalized && !isObserver && job.pending_recheck?.reviewer_id === reviewer && lease
+        ? {
+            recheck_token: job.pending_recheck.token,
+            reasons: job.pending_recheck.reasons || [],
+            standard: job.pending_recheck.standard || 'PRACTICAL',
+            unit: job.pending_recheck.unit || 'POINTS_100',
+            threshold_points: job.pending_recheck.threshold_points ?? 15,
+            teacher_score: job.pending_recheck.draft_score ?? null,
+            teacher_raw_score: job.pending_recheck.draft_raw_score ?? null,
+            max_score: job.pending_recheck.max_score ?? storedRubric?.max_score ?? 100,
+            teacher_outcome: job.pending_recheck.draft_outcome ?? null,
+            flagged_areas: job.pending_recheck.flagged_areas || [],
+            triggered_at: job.pending_recheck.triggered_at ?? null,
+            message: job.pending_recheck.message || '',
+          }
+        : null;
     return { ...evidence, rubric: storedRubric, fixed_rubric: storedRubric, source_hash: job.source_hash,
       own_assessment: own?.assessment || (old ? record?.assessment : null) || null,
       finalized_assessment: finalizedAssessment,
@@ -206,6 +258,7 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
       target_review_count: 1, read_only: isFinalized || isObserver, grading_claims: this.claimInfo(job, reviewer),
       can_submit: !own && !old && !isObserver && !record?.ai_viewed && !job.excluded_reviewers?.includes(reviewer) && !isFinalized && Boolean(lease) && evidence.task_available !== false,
       lease_token: lease?.token, lease_until: lease?.until,
+      pending_recheck: pendingRecheck,
       can_view_comparison: Boolean(isObserver || own || old || record?.ai_viewed || job.excluded_reviewers?.includes(reviewer) || isFinalized),
       blocked_reason: blocked || (!isFinalized && isObserver ? 'Chế độ chỉ xem: bạn không giữ suất chấm. Bạn được xem bài làm và đánh giá AI.' : '') || (evidence.task_available === false ? 'Form đã có sẵn nhưng thiếu đề gốc. Cần khôi phục đề để chấm có căn cứ.' : old ? 'Phiếu cũ được giữ trong lịch sử; cần kiểm tra lại bài gốc trước khi chốt điểm.' : !isFinalized && record?.ai_viewed && !own ? 'Bạn đã tiếp xúc kết quả AI nên không thể tham gia chấm mù bài này.' : ''),
       delivery_status: job.delivery_status,
@@ -221,6 +274,7 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
     const update: any = { $pull: { leases: { reviewer_id: reviewer } }, $inc: { revision: 1 } };
     if (exposed) update.$addToSet = { excluded_reviewers: reviewer };
     await this.cases.updateOne(filter, update);
+    await this.cases.updateOne({ source_key: key, 'pending_recheck.reviewer_id': reviewer }, { $set: { pending_recheck: null } });
     if (exposed) await this.records.updateOne({ source_key: key, reviewer_id: reviewer }, { $set: { ai_viewed: true },
       $setOnInsert: { source_hash: 'DECLARED_EXPOSURE', opened_at: new Date() } }, { upsert: true });
     if (exposed) await this.cases.updateOne({ source_key: key }, update);
@@ -267,17 +321,175 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
       if (!recordedEmpty && (evidence.skill === 'WRITING' ? !evidence.content.trim() : !evidence.audio_url && !evidence.recordings.some(r => r.audio_url || r.audio_data || r.recording_media_id))) throw new BadRequestException('Thiếu bài làm gốc; không chấm bằng nhận xét AI.');
       grade = this.preview(evidence, task, dto);
     }
-    const vote = { reviewer_id: reviewer, score: grade.overall_score, outcome: grade.task_assessment?.outcome || 'ON_TASK', submitted_at: new Date(),
-      assessment: { ...grade, feedback: dto.feedback.trim(), prior_ai_exposure: false, provenance: 'AI_HIDDEN_SELF_DECLARED', workflow_version: 'single-teacher-v1', source_hash: job.source_hash } };
+    const teacherOutcome = grade.task_assessment?.outcome || 'ON_TASK';
     let current = job;
     for (let attempt = 0; attempt < 12; attempt++) {
       if (current.grading_status === 'FINALIZED' || this.observer(current, reviewer) || this.own(current, reviewer) || current.excluded_reviewers?.includes(reviewer)) throw new ConflictException('Bài đã khóa, bạn đã nộp phiếu hoặc đã tiếp xúc AI.');
       const lease = this.active(current).find((l: any) => l.reviewer_id === reviewer && l.token === dto.lease_token);
       if (!lease) throw new ConflictException('Suất chấm đã hết hạn/thay đổi. Mở lại phiếu trước khi nộp.');
+
+      const aiBaselineScore = current.ai_baseline?.score ?? context.ai_score ?? current.context?.ai_score ?? null;
+      const aiBaselineRaw = current.ai_baseline?.raw_score ?? context.original_ai_raw_score ?? current.context?.original_ai_raw_score ?? null;
+      const aiBaselineOutcome = current.ai_baseline?.outcome ?? context.ai_outcome ?? current.context?.ai_outcome ?? null;
+      const aiBaselineCriteria = current.ai_baseline?.criteria_scores ?? context.ai_criteria_scores ?? current.context?.ai_criteria_scores ?? null;
+      const aiBaselineQuestions = current.ai_baseline?.question_grades ?? context.ai_question_grades ?? current.context?.ai_question_grades ?? null;
+      const gradingStandard = grade.rubric_snapshot?.standard || current.ai_baseline?.grading_standard || context.grading_standard || current.context?.grading_standard || 'PRACTICAL';
+      const maxScore = grade.max_score ?? current.ai_baseline?.max_score ?? context.original_max_score ?? current.context?.original_max_score ?? 100;
+      const discrepancy = evaluateDiscrepancy({
+        aiScore: aiBaselineScore,
+        teacherScore: grade.overall_score,
+        aiRawScore: aiBaselineRaw,
+        teacherRawScore: grade.raw_score ?? null,
+        maxScore,
+        gradingStandard,
+        aiOutcome: aiBaselineOutcome,
+        teacherOutcome,
+      });
+
+      const flaggedAreas = discrepancy.is_large
+        ? buildBlindDiscrepantAreas({
+            skill: evidence.skill,
+            discrepancy,
+            aiCriteria: aiBaselineCriteria,
+            teacherCriteria: grade.criteria_scores ?? null,
+            rubricCriteria: grade.rubric_snapshot?.criteria || evidence.rubric?.criteria || null,
+            rubricAggregation: grade.rubric_snapshot?.aggregation || evidence.rubric?.aggregation,
+            aiQuestionGrades: aiBaselineQuestions,
+            teacherQuestionGrades: grade.question_grades ?? null,
+          })
+        : [];
+
+      const existingRecheck = current.pending_recheck?.reviewer_id === reviewer ? current.pending_recheck : null;
+
+      if (discrepancy.is_large && dto.discrepancy_recheck_confirmed !== true) {
+        const recheckToken = randomUUID();
+        const now = new Date();
+        const extendedUntil = new Date(Date.now() + LEASE_MS);
+        const message = buildRecheckMessage(discrepancy, flaggedAreas);
+        const updatedLeases = this.active(current).map((l: any) =>
+          l.reviewer_id === reviewer && l.token === dto.lease_token ? { ...l, until: extendedUntil } : l,
+        );
+        const pendingRecheck = {
+          token: recheckToken,
+          reviewer_id: reviewer,
+          reasons: discrepancy.reasons,
+          standard: discrepancy.standard,
+          unit: discrepancy.unit,
+          threshold_points: discrepancy.threshold_points,
+          draft_score: existingRecheck?.draft_score ?? grade.overall_score,
+          draft_raw_score: existingRecheck?.draft_raw_score ?? (grade.raw_score ?? null),
+          latest_draft_score: grade.overall_score,
+          latest_draft_raw_score: grade.raw_score ?? null,
+          max_score: discrepancy.max_score,
+          draft_outcome: teacherOutcome,
+          flagged_areas: flaggedAreas,
+          triggered_at: existingRecheck?.triggered_at ?? now,
+          message,
+        };
+        const marked: any = await this.cases.findOneAndUpdate(
+          {
+            _id: current._id,
+            revision: current.revision,
+            grading_status: current.grading_status,
+            'votes.reviewer_id': { $ne: reviewer },
+            excluded_reviewers: { $ne: reviewer },
+            view_only_reviewers: { $ne: reviewer },
+          },
+          { $set: { pending_recheck: pendingRecheck, leases: updatedLeases }, $inc: { revision: 1 } },
+          { new: true },
+        ).lean();
+        if (marked) {
+          return {
+            recheck_required: true,
+            recheck_token: recheckToken,
+            lease_until: extendedUntil,
+            recheck_prompt: {
+              reasons: discrepancy.reasons,
+              standard: discrepancy.standard,
+              unit: discrepancy.unit,
+              threshold_points: discrepancy.threshold_points,
+              teacher_score: grade.overall_score,
+              teacher_raw_score: grade.raw_score ?? null,
+              max_score: discrepancy.max_score,
+              teacher_outcome: teacherOutcome,
+              flagged_areas: flaggedAreas,
+              message,
+            },
+          };
+        }
+        current = await this.ensure(key, evidence, context);
+        continue;
+      }
+
+      const now = new Date();
+      let discrepancyRecheckAudit: Record<string, any> | undefined;
+      if (discrepancy.is_large) {
+        if (!existingRecheck || typeof dto.recheck_token !== 'string' || dto.recheck_token !== existingRecheck.token) {
+          throw new BadRequestException('Phiên rà soát chênh lệch không khớp hoặc đã hết hạn. Vui lòng kiểm tra lại bài và bấm lưu để thực hiện rà soát.');
+        }
+        const recheckNote = typeof dto.recheck_note === 'string' ? dto.recheck_note.trim() : '';
+        if (recheckNote.length < 10 || recheckNote.length > 1000) {
+          throw new BadRequestException('Vui lòng nhập lý do xác nhận sau khi rà soát (từ 10 đến 1000 ký tự).');
+        }
+        discrepancyRecheckAudit = {
+          triggered: true,
+          confirmed: true,
+          reasons: discrepancy.reasons,
+          standard: discrepancy.standard,
+          unit: discrepancy.unit,
+          threshold_points: discrepancy.threshold_points,
+          flagged_areas: flaggedAreas.length ? flaggedAreas : (existingRecheck.flagged_areas || []),
+          initial_teacher_score: existingRecheck.draft_score ?? grade.overall_score,
+          initial_teacher_raw_score: existingRecheck.draft_raw_score ?? (grade.raw_score ?? null),
+          final_teacher_score: grade.overall_score,
+          final_teacher_raw_score: grade.raw_score ?? null,
+          revised_after_recheck:
+            typeof existingRecheck.draft_score === 'number' && existingRecheck.draft_score !== grade.overall_score,
+          recheck_note: recheckNote,
+          triggered_at: existingRecheck.triggered_at ?? now,
+          confirmed_at: now,
+        };
+      } else if (existingRecheck) {
+        const optionalNote = typeof dto.recheck_note === 'string' ? dto.recheck_note.trim().slice(0, 1000) : '';
+        discrepancyRecheckAudit = {
+          triggered: true,
+          confirmed: false,
+          reasons: existingRecheck.reasons || [],
+          standard: existingRecheck.standard || discrepancy.standard,
+          unit: existingRecheck.unit || discrepancy.unit,
+          threshold_points: existingRecheck.threshold_points ?? discrepancy.threshold_points,
+          flagged_areas: existingRecheck.flagged_areas || [],
+          initial_teacher_score: existingRecheck.draft_score ?? null,
+          initial_teacher_raw_score: existingRecheck.draft_raw_score ?? null,
+          final_teacher_score: grade.overall_score,
+          final_teacher_raw_score: grade.raw_score ?? null,
+          revised_after_recheck: true,
+          ...(optionalNote ? { recheck_note: optionalNote } : {}),
+          triggered_at: existingRecheck.triggered_at ?? now,
+          confirmed_at: now,
+        };
+      }
+
+      const vote = {
+        reviewer_id: reviewer,
+        reviewer_name: lease.reviewer_name || 'Giáo viên',
+        score: grade.overall_score,
+        outcome: teacherOutcome,
+        submitted_at: now,
+        assessment: {
+          ...grade,
+          feedback: dto.feedback.trim(),
+          prior_ai_exposure: false,
+          provenance: 'AI_HIDDEN_SELF_DECLARED',
+          workflow_version: 'single-teacher-v1',
+          source_hash: current.source_hash,
+          ...(discrepancyRecheckAudit ? { discrepancy_recheck: discrepancyRecheckAudit } : {}),
+        },
+      };
       const votes = [vote], decision = singleTeacherDecision(vote);
       const saved: any = await this.cases.findOneAndUpdate({ _id: current._id, revision: current.revision, grading_status: current.grading_status,
         'votes.reviewer_id': { $ne: reviewer }, excluded_reviewers: { $ne: reviewer }, view_only_reviewers: { $ne: reviewer } }, { $set: { votes, grading_status: 'FINALIZED', consensus: decision,
-        leases: [], delivery_status: 'PENDING' }, $inc: { revision: 1 } }, { new: true }).lean();
+        leases: [], pending_recheck: null, delivery_status: 'PENDING' }, $inc: { revision: 1 } }, { new: true }).lean();
       if (saved) {
         await this.repairAudit(saved).catch(e => this.logger.warn(`Audit projection pending: ${e.message}`));
         if (saved.grading_status === 'FINALIZED') await this.deliver(saved);
@@ -298,7 +510,17 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
     if (!job) {
       if (!await this.canReadLegacy(key, reviewer)) return { grading_status: 'OPEN', ratings: [], consensus: null };
       await this.noteExposure(key, reviewer);
-      return { grading_status: 'OPEN', read_only: true, ai_score: baseline?.ai_score ?? null, ai_outcome: baseline?.ai_outcome ?? null, ratings: [], consensus: null };
+      return {
+        grading_status: 'OPEN',
+        read_only: true,
+        ai_score: baseline?.ai_score ?? null,
+        ai_raw_score: baseline?.original_ai_raw_score ?? null,
+        max_score: baseline?.original_max_score ?? 100,
+        grading_standard: baseline?.grading_standard || 'PRACTICAL',
+        ai_outcome: baseline?.ai_outcome ?? null,
+        ratings: [],
+        consensus: null,
+      };
     }
     const record: any = await this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean();
     if (!this.observer(job, reviewer, record) && !this.own(job, reviewer) && !job.excluded_reviewers?.includes(reviewer) && !record?.ai_viewed && (!record?.submitted_at || this.historicalSubmission(job, reviewer)) && job.grading_status !== 'FINALIZED') throw new ConflictException('Chưa nộp phiếu, không được xem điểm đối chiếu.');
@@ -327,19 +549,67 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
               assessment: { feedback: job.consensus.feedback ?? '', criteria_scores: job.consensus.criteria_scores ?? null },
             }]
           : [];
-    return { grading_status: job.grading_status, read_only: job.grading_status === 'FINALIZED' || this.observer(job, reviewer, record), grading_claims: this.claimInfo(job, reviewer), ai_score: job.ai_baseline?.score ?? null, ai_outcome: job.ai_baseline?.outcome ?? null,
-      ratings: rawVotes.filter((v: any) => job.grading_status === 'FINALIZED' || v.reviewer_id === reviewer)
-        .map((v: any) => ({
-          label: 'Giáo viên',
-          reviewer_id: v.reviewer_id,
-          reviewer_name: v.reviewer_name || v.assessment?.reviewer_name || null,
-          score: v.score,
-          outcome: v.outcome,
-          feedback: v.assessment?.feedback ?? '',
-          criteria_scores: v.assessment?.criteria_scores ?? null,
-          submitted_at: v.submitted_at ?? null,
-        })),
-      consensus: job.grading_status === 'FINALIZED' ? job.consensus : null, delivery_status: job.delivery_status };
+    const visibleVotes = rawVotes.filter((v: any) => job.grading_status === 'FINALIZED' || v.reviewer_id === reviewer);
+    const primaryVote = visibleVotes[0];
+    const aiScore = job.ai_baseline?.score ?? baseline?.ai_score ?? null;
+    const aiRawScore = job.ai_baseline?.raw_score ?? baseline?.original_ai_raw_score ?? job.context?.original_ai_raw_score ?? null;
+    const aiOutcome = job.ai_baseline?.outcome ?? baseline?.ai_outcome ?? null;
+    const aiCriteriaScores = job.ai_baseline?.criteria_scores ?? baseline?.ai_criteria_scores ?? job.context?.ai_criteria_scores ?? null;
+    const gradingStandard =
+      primaryVote?.assessment?.rubric_snapshot?.standard ||
+      job.ai_baseline?.grading_standard ||
+      baseline?.grading_standard ||
+      job.context?.grading_standard ||
+      'PRACTICAL';
+    const maxScore =
+      primaryVote?.assessment?.max_score ??
+      job.ai_baseline?.max_score ??
+      baseline?.original_max_score ??
+      job.context?.original_max_score ??
+      100;
+    const discrepancy = evaluateDiscrepancy({
+      aiScore,
+      teacherScore: primaryVote?.score ?? (job.grading_status === 'FINALIZED' ? (job.consensus?.score ?? job.consensus?.final_score ?? null) : null),
+      aiRawScore,
+      teacherRawScore: primaryVote?.assessment?.raw_score ?? null,
+      maxScore,
+      gradingStandard,
+      aiOutcome,
+      teacherOutcome: primaryVote?.outcome ?? (job.grading_status === 'FINALIZED' ? job.consensus?.outcome : null),
+    });
+    const criteriaComparison = compareCriteriaScores(
+      aiCriteriaScores,
+      primaryVote?.assessment?.criteria_scores ?? null,
+      primaryVote?.assessment?.rubric_snapshot?.criteria || job.rubric?.criteria || null,
+    );
+    return {
+      grading_status: job.grading_status,
+      read_only: job.grading_status === 'FINALIZED' || this.observer(job, reviewer, record),
+      grading_claims: this.claimInfo(job, reviewer),
+      ai_score: aiScore,
+      ai_raw_score: aiRawScore,
+      ai_criteria_scores: aiCriteriaScores,
+      max_score: maxScore,
+      grading_standard: gradingStandard,
+      ai_outcome: aiOutcome,
+      discrepancy,
+      criteria_comparison: criteriaComparison,
+      ratings: visibleVotes.map((v: any) => ({
+        label: 'Giáo viên',
+        reviewer_id: v.reviewer_id,
+        reviewer_name: v.reviewer_name || v.assessment?.reviewer_name || null,
+        score: v.score,
+        raw_score: v.assessment?.raw_score ?? null,
+        max_score: v.assessment?.max_score ?? maxScore,
+        outcome: v.outcome,
+        feedback: v.assessment?.feedback ?? '',
+        criteria_scores: v.assessment?.criteria_scores ?? null,
+        discrepancy_recheck: v.assessment?.discrepancy_recheck ?? null,
+        submitted_at: v.submitted_at ?? null,
+      })),
+      consensus: job.grading_status === 'FINALIZED' ? job.consensus : null,
+      delivery_status: job.delivery_status,
+    };
   }
   async assertNotFinalized(key: string) {
     if (await this.cases.exists({ source_key: key, grading_status: 'FINALIZED' })) throw new ConflictException('Giáo viên đã chốt điểm; bài đã khóa.');

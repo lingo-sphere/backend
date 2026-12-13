@@ -143,6 +143,15 @@ export class SrsService {
         classification_snapshot: classificationSnapshot,
         status: 'PENDING',
       });
+    } else if (classificationSnapshot !== undefined || contextId !== undefined) {
+      const patch: Record<string, any> = {};
+      if (classificationSnapshot !== undefined) {
+        patch.classification_snapshot = classificationSnapshot;
+      }
+      if (contextId !== undefined) {
+        patch.context_id = contextId;
+      }
+      await this.srsModel.updateOne({ _id: srsItem._id }, { $set: patch });
     }
 
     return this.submitSrsReview(userId, {
