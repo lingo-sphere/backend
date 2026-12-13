@@ -201,7 +201,7 @@ export class TokenService {
         const graceTokens = await this.waitForGraceTokens(graceKey);
         if (graceTokens) {
           const account = await this.authAccountModel.findById(payload.sub);
-          if (!account || account.status === AccountStatus.BLOCKED) {
+          if (!account || account.status !== AccountStatus.ACTIVE) {
             throw new UnauthorizedException('Invalid account or account blocked');
           }
           return graceTokens;
@@ -220,7 +220,7 @@ export class TokenService {
     }
 
     const account = await this.authAccountModel.findById(payload.sub);
-    if (!account || account.status === AccountStatus.BLOCKED) {
+    if (!account || account.status !== AccountStatus.ACTIVE) {
       throw new UnauthorizedException('Invalid account or account blocked');
     }
 

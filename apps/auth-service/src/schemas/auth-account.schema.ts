@@ -23,6 +23,8 @@ export enum UserRole {
 export enum AccountStatus {
   ACTIVE = 'ACTIVE',
   BLOCKED = 'BLOCKED',
+  // Học viên tự xóa tài khoản: dữ liệu được giữ nguyên, Quản trị viên có thể khôi phục
+  DELETED = 'DELETED',
 }
 
 @Schema({
@@ -56,6 +58,9 @@ export class AuthAccount {
 
   @Prop({ required: true, enum: AccountStatus, default: AccountStatus.ACTIVE })
   status: string;
+
+  @Prop({ required: false, type: Date, default: null })
+  deleted_at?: Date | null;
 
   @Prop({ default: false })
   is_two_factor_enabled: boolean;
