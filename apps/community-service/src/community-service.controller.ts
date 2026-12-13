@@ -82,7 +82,8 @@ export class CommunityServiceController {
   @Get('messages/pinned')
   @ResponseMessage('Lấy danh sách tin nhắn ghim thành công')
   async getPinnedMessages() {
-    return this.messageService.getPinnedMessages('general-lounge');
+    const room = await this.roomService.getOrCreateGeneralRoom();
+    return this.messageService.getPinnedMessages('general-lounge', this.roomService.pinnedIdsOf(room));
   }
 
   @Delete('messages/:id')
@@ -99,6 +100,7 @@ export class CommunityServiceController {
         deleted_by: user.user_id,
       });
     }
+    await this.chatGateway.unpinIfDeleted(id);
     return deleted;
   }
 
@@ -107,10 +109,12 @@ export class CommunityServiceController {
   async pinMessage(@Param('id') id: string) {
     const updated = await this.messageService.setPinnedStatus(id, true);
     const room = await this.roomService.pinMessage(id);
+    const pinnedIds = this.roomService.pinnedIdsOf(room);
+    await this.messageService.syncPinnedFlags('general-lounge', pinnedIds);
     if (this.chatGateway.server) {
       this.chatGateway.server.to('general-lounge').emit('message:pinned', {
         message_id: id,
-        pinned_message_ids: room.pinned_message_ids,
+        pinned_message_ids: pinnedIds,
         message: JSON.parse(JSON.stringify(updated)),
       });
     }
@@ -125,7 +129,7 @@ export class CommunityServiceController {
     if (this.chatGateway.server) {
       this.chatGateway.server.to('general-lounge').emit('message:unpinned', {
         message_id: id,
-        pinned_message_ids: room.pinned_message_ids,
+        pinned_message_ids: this.roomService.pinnedIdsOf(room),
         message: JSON.parse(JSON.stringify(updated)),
       });
     }

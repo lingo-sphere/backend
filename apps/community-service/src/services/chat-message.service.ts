@@ -126,11 +126,35 @@ export class ChatMessageService {
     return msg;
   }
 
-  async getPinnedMessages(roomCode: string = 'general-lounge'): Promise<ChatMessage[]> {
-    return this.chatMessageModel
-      .find({ room_code: roomCode, is_pinned: true, is_deleted: false })
-      .sort({ created_at: -1 })
-      .limit(10)
+  /**
+   * Tin ghim theo đúng thứ tự ghim của phòng (cũ → mới). Khi không truyền danh sách id
+   * thì dùng cờ is_pinned (dữ liệu cũ).
+   */
+  async getPinnedMessages(roomCode: string = 'general-lounge', orderedIds?: string[]): Promise<ChatMessage[]> {
+    if (!orderedIds) {
+      return this.chatMessageModel
+        .find({ room_code: roomCode, is_pinned: true, is_deleted: false })
+        .sort({ created_at: 1 })
+        .limit(10)
+        .exec();
+    }
+    const validIds = orderedIds.filter((id) => Types.ObjectId.isValid(id));
+    if (!validIds.length) return [];
+    const docs = await this.chatMessageModel
+      .find({ _id: { $in: validIds.map((id) => new Types.ObjectId(id)) }, is_deleted: false })
+      .exec();
+    const order = new Map(validIds.map((id, index) => [id, index]));
+    return docs.sort((a, b) => (order.get(String(a._id)) ?? 0) - (order.get(String(b._id)) ?? 0));
+  }
+
+  /**
+   * Đồng bộ cờ is_pinned với danh sách ghim của phòng (tối đa 3): tin bị đẩy khỏi danh sách
+   * khi ghim tin thứ 4 cũng phải bỏ cờ, nếu không sẽ vẫn hiện là "đã ghim".
+   */
+  async syncPinnedFlags(roomCode: string, pinnedIds: string[]): Promise<void> {
+    const keep = pinnedIds.filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
+    await this.chatMessageModel
+      .updateMany({ room_code: roomCode, is_pinned: true, _id: { $nin: keep } }, { $set: { is_pinned: false } })
       .exec();
   }
 

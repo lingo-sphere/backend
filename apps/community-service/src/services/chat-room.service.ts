@@ -56,6 +56,28 @@ export class ChatRoomService {
     return room;
   }
 
+  /** Danh sách id tin ghim dạng chuỗi theo thứ tự ghim (cũ → mới), dù trường đã populate hay chưa. */
+  pinnedIdsOf(room: ChatRoom | null | undefined): string[] {
+    const raw = (room?.pinned_message_ids || []) as unknown[];
+    return raw
+      .map((item) => {
+        if (!item) return '';
+        if (typeof item === 'object' && '_id' in (item as Record<string, unknown>)) {
+          return String((item as { _id: unknown })._id);
+        }
+        return String(item);
+      })
+      .filter(Boolean);
+  }
+
+  async isPinned(messageId: string): Promise<boolean> {
+    if (!Types.ObjectId.isValid(messageId)) return false;
+    const exists = await this.chatRoomModel
+      .exists({ room_code: 'general-lounge', pinned_message_ids: new Types.ObjectId(messageId) })
+      .exec();
+    return Boolean(exists);
+  }
+
   async pinMessage(messageId: string): Promise<ChatRoom> {
     const objectId = new Types.ObjectId(messageId);
     const room = await this.chatRoomModel.findOne({ room_code: 'general-lounge' }).exec();
