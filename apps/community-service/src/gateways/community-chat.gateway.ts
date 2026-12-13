@@ -49,6 +49,21 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     private readonly redisService: RedisService,
   ) {}
 
+  /** Tin đã xóa không còn được ghim: gỡ khỏi danh sách ghim của phòng và báo cho mọi client. */
+  async unpinIfDeleted(messageId: string) {
+    try {
+      if (!(await this.chatRoomService.isPinned(messageId))) return;
+      await this.chatMessageService.setPinnedStatus(messageId, false);
+      const room = await this.chatRoomService.unpinMessage(messageId);
+      this.server?.to('general-lounge').emit('message:unpinned', {
+        message_id: messageId,
+        pinned_message_ids: this.chatRoomService.pinnedIdsOf(room),
+      });
+    } catch (err: unknown) {
+      this.logger.warn(`[Socket] Không gỡ được ghim của tin đã xóa ${messageId}: ${(err as Error)?.message}`);
+    }
+  }
+
   async handleConnection(client: Socket) {
     client.data.authPromise = (async () => {
       try {
@@ -233,6 +248,7 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
         message_id: deleted._id,
         deleted_by: user.user_id,
       });
+      await this.unpinIfDeleted(data.message_id);
     } catch (err: unknown) {
       client.emit('error', { message: (err as Error).message });
     }
@@ -259,9 +275,11 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     try {
       const updated = await this.chatMessageService.setPinnedStatus(data.message_id, true);
       const room = await this.chatRoomService.pinMessage(data.message_id);
+      const pinnedIds = this.chatRoomService.pinnedIdsOf(room);
+      await this.chatMessageService.syncPinnedFlags('general-lounge', pinnedIds);
       this.server.to('general-lounge').emit('message:pinned', {
         message_id: data.message_id,
-        pinned_message_ids: room.pinned_message_ids,
+        pinned_message_ids: pinnedIds,
         message: JSON.parse(JSON.stringify(updated)),
       });
     } catch (err: unknown) {
@@ -292,7 +310,7 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
       const room = await this.chatRoomService.unpinMessage(data.message_id);
       this.server.to('general-lounge').emit('message:unpinned', {
         message_id: data.message_id,
-        pinned_message_ids: room.pinned_message_ids,
+        pinned_message_ids: this.chatRoomService.pinnedIdsOf(room),
         message: JSON.parse(JSON.stringify(updated)),
       });
     } catch (err: unknown) {
