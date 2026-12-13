@@ -93,6 +93,10 @@ export class UserProfile {
   @Prop({ required: false, default: null })
   target_toeic_4skills_score?: number;
 
+  // Mục tiêu Nói & Viết của thang 4 kỹ năng (0 - 400), tách riêng với mục tiêu L&R ở trên
+  @Prop({ required: false, default: null })
+  target_toeic_4skills_sw_score?: number;
+
   @Prop({ required: false })
   placement_tested_at?: Date;
 
