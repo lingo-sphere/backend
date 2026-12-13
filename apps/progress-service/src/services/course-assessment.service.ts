@@ -20,6 +20,7 @@ import {
   aggregateCourseScores,
   CourseAssessmentSnapshot,
   CourseSkill,
+  skillTaskScores,
 } from './course-assessment.util';
 import {
   UserCourseProgress,
@@ -338,12 +339,7 @@ export class CourseAssessmentService {
         grading_version: { $exists: true },
       })
       .lean();
-    for (const item of skills)
-      if (
-        ['SPEAKING', 'WRITING'].includes(item.skill) &&
-        typeof item.final_score === 'number'
-      )
-        scores[item.skill as CourseSkill] = item.final_score;
+    Object.assign(scores, skillTaskScores(snapshot, skills));
     Object.assign(scores, frozen.objective_consensus_by_skill || {});
     // Legacy L/R tests may consist of a single question category; S/W must use their AI grades.
     const aggregate =

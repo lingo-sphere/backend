@@ -38,9 +38,15 @@ export class UpdateUserProfileDto {
 
   @IsInt({ message: 'Điểm TOEIC 4 kỹ năng mục tiêu phải là số nguyên' })
   @Min(0, { message: 'Điểm TOEIC mục tiêu tối thiểu là 0' })
-  @Max(1390, { message: 'Điểm TOEIC 4 kỹ năng mục tiêu tối đa là 1390' })
+  @Max(990, { message: 'Điểm mục tiêu Nghe & Đọc (4 kỹ năng) tối đa là 990' })
   @IsOptional()
   target_toeic_4skills_score?: number;
+
+  @IsInt({ message: 'Điểm mục tiêu Nói & Viết phải là số nguyên' })
+  @Min(0, { message: 'Điểm mục tiêu Nói & Viết tối thiểu là 0' })
+  @Max(400, { message: 'Điểm mục tiêu Nói & Viết tối đa là 400' })
+  @IsOptional()
+  target_toeic_4skills_sw_score?: number;
 
   @IsNumber({}, { message: 'Điểm 2 kỹ năng phải là số' })
   @IsOptional()

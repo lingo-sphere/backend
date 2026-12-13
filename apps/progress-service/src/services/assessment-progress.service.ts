@@ -4,7 +4,10 @@ import {
   CourseSkill,
   courseAssessmentSnapshot,
   meetsCourseMinimumScores,
+  objectiveCourseQuestions,
   publicCourseSkillProfile,
+  skillTaskScores,
+  snapshotSkillTasks,
 } from './course-assessment.util';
 import { resolveCourseQuestionSkill } from '@libs/common/src/utils/course-question-skill.util';
 import { CourseMeasurementService } from './course-measurement.service';
@@ -423,7 +426,7 @@ export class AssessmentProgressService {
     const targetMod = allModules.find(
       (m) => String(m._id) === String(moduleId) || Number(m.order_index) === orderIdx
     );
-    const rawQuestions = (dto.assessment?.snapshot.questions || targetMod?.challenge_questions || []) as Array<Record<string, unknown>>;
+    const rawQuestions = objectiveCourseQuestions((dto.assessment?.snapshot.questions || targetMod?.challenge_questions || []) as Array<Record<string, unknown>>);
     const submittedAnswers = Array.isArray(dto.answers) ? dto.answers : [];
 
     let score = typeof dto.score === 'number' ? dto.score : 0;
@@ -666,7 +669,7 @@ export class AssessmentProgressService {
     const targetMod = allModules.find(
       (m) => String(m._id) === String(moduleId) || Number(m.order_index) === orderIdx
     );
-    const rawQuestions = (dto.assessment?.snapshot.questions || targetMod?.post_mini_questions || []) as Array<Record<string, unknown>>;
+    const rawQuestions = objectiveCourseQuestions((dto.assessment?.snapshot.questions || targetMod?.post_mini_questions || []) as Array<Record<string, unknown>>);
     const submittedAnswers = Array.isArray(dto.answers) ? dto.answers : [];
 
     let score = typeof dto.score === 'number' ? dto.score : 0;
@@ -870,9 +873,9 @@ export class AssessmentProgressService {
     await this.ensureUserEnrolled(userId, targetCourseId);
     const { final_test_attempt_id } = dto;
     const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId, false);
-    const rawQuestions = (dto.assessment?.snapshot.questions || (curriculum as Record<string, unknown>)?.final_test_questions ||
+    const rawQuestions = objectiveCourseQuestions((dto.assessment?.snapshot.questions || (curriculum as Record<string, unknown>)?.final_test_questions ||
       ((curriculum as Record<string, unknown>)?.course as Record<string, unknown>)?.final_test_questions ||
-      []) as Array<Record<string, unknown>>;
+      []) as Array<Record<string, unknown>>);
     const submittedAnswers = Array.isArray(dto.answers) ? dto.answers : [];
 
     const passingScoreRaw = dto.assessment?.snapshot.passing_score ?? (curriculum as Record<string, unknown>)?.final_test_passing_score ??
@@ -1366,6 +1369,7 @@ export class AssessmentProgressService {
           }
         }
 
+        pendingRawQuestions = objectiveCourseQuestions(pendingRawQuestions);
         const interimAnswers = Array.isArray(pendingSession.interim_answers)
           ? pendingSession.interim_answers
           : [];
@@ -1390,15 +1394,13 @@ export class AssessmentProgressService {
         if (pendingSession.objective_consensus_by_skill) {
           Object.assign(skillScores, pendingSession.objective_consensus_by_skill);
         }
-        for (const item of skillSubmissions) {
-          if (
-            ['SPEAKING', 'WRITING'].includes(item.skill) &&
-            ['AI_GRADED', 'TEACHER_REVIEWED'].includes(item.status) &&
-            typeof item.final_score === 'number'
-          ) {
-            skillScores[item.skill] = item.final_score;
-          }
-        }
+        Object.assign(
+          skillScores,
+          skillTaskScores(
+            snapshot,
+            skillSubmissions.filter((item) => ['AI_GRADED', 'TEACHER_REVIEWED'].includes(item.status)),
+          ),
+        );
 
         const questions = pendingRawQuestions.map((q, idx) => {
           const options = Array.isArray(q.options) ? (q.options as string[]) : [];
@@ -1464,6 +1466,7 @@ export class AssessmentProgressService {
         []) as Array<Record<string, unknown>>;
     }
 
+    rawQuestions = objectiveCourseQuestions(rawQuestions);
     const savedGraded = Array.isArray(attemptRecord.graded_questions)
       ? attemptRecord.graded_questions
       : [];
@@ -1618,6 +1621,10 @@ export class AssessmentProgressService {
       session_id: existing._id,
       skill_submissions: await this.assessmentService.savedSkills(userId, String(existing._id)),
       skill_profiles: { speaking: publicCourseSkillProfile(existing.assessment_snapshot?.speaking), writing: publicCourseSkillProfile(existing.assessment_snapshot?.writing) },
+      skill_tasks: {
+        speaking: snapshotSkillTasks(existing.assessment_snapshot, 'SPEAKING').map((task) => publicCourseSkillProfile(task)),
+        writing: snapshotSkillTasks(existing.assessment_snapshot, 'WRITING').map((task) => publicCourseSkillProfile(task)),
+      },
       questions: (existing.assessment_snapshot?.questions || []).map(({ correct_answer, explanation, ...question }) => question),
       started_at: existing.started_at,
       submitted_at: existing.submitted_at,
