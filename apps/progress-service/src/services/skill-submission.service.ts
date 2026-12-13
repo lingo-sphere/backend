@@ -64,6 +64,13 @@ import { CourseProgressService } from './course-progress.service';
 
 const COURSE_AI_GRADING_LIMIT_MS = 5 * 60 * 1000;
 
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'string') return error;
+  if (error && typeof error === 'object' && 'message' in error && typeof error.message === 'string') return error.message;
+  return '';
+}
+
 @Injectable()
 export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(SkillSubmissionService.name);
@@ -100,7 +107,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       .then(() => this.gradeSubmission(id))
       .catch((error) =>
         this.logger.warn(
-          `Course grading interrupted: ${error?.message || 'unknown'}`,
+          `Course grading interrupted: ${errorMessage(error) || 'unknown'}`,
         ),
       )
       .finally(() => this.running.delete(id));
@@ -431,7 +438,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     const trace = currentAiTrace(); if (trace) { trace.skill = locked.skill; trace.user_id = locked.user_id; trace.exercise_id = String(locked.session_id); }
     const deadline = locked.ai_deadline_at;
     const deadlineTimer = setTimeout(() => {
-      void this.requeueForAi(submissionId, 'AI_TIMEOUT', token).catch(error => this.logger.warn(error?.message));
+      void this.requeueForAi(submissionId, 'AI_TIMEOUT', token).catch(error => this.logger.warn(errorMessage(error)));
     }, deadline.getTime() - Date.now());
     deadlineTimer.unref();
     const userId = locked.user_id;
@@ -455,7 +462,6 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
         const frozenTask: Record<string, any> = skill === 'SPEAKING'
           ? { ...currentSpeakingTask(locked.task_snapshot), course_grading_policy: COURSE_GRADING_POLICY }
           : { ...locked.task_snapshot, course_grading_policy: COURSE_GRADING_POLICY };
-        if (skill === 'SPEAKING') await this.skillSubmissionModel.updateOne(owner, { $set: { 'task_snapshot.grading_version': SPEAKING_CALIBRATED_GRADING_VERSION, 'task_snapshot.speaking_prompt_version': SPEAKING_PROMPT_VERSION, 'task_snapshot.task_policy_version': frozenTask.task_policy_version } });
         const plainTaskPrompt = stripHtmlToPlainText(frozenTask.task_prompt);
         let input: any = {
           ...frozenTask,
@@ -483,6 +489,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
           ]);
           input = {
             ...frozenTask,
+            ...(loadedSpeakingPicture ? { task_image: loadedSpeakingPicture } : {}),
             ...(typeof frozenTask.task_prompt === 'string' ? { task_prompt: plainTaskPrompt } : {}),
             student_submission: '',
             audio_data: audio.data,
@@ -579,7 +586,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
             : null;
         const message =
           (typeof httpBody?.message === 'string' && httpBody.message) ||
-          String(error?.message || '');
+          errorMessage(error);
         const code = /^(COURSE_|TASK_ASSESSMENT|SPEAKING_|AZURE_|AUDIO_)[A-Z0-9_]*$/.test(message) ? message
           : evaluation?.status === 'COMPLETED' ? 'COURSE_ASSESSMENT_UNRESOLVED'
             : /Mã chấm Writing đã dùng/.test(message) ? 'COURSE_INPUT_CONFLICT' : /giới hạn thử chấm|không trừ thêm quota/i.test(message) ? 'COURSE_ASSESSMENT_UNRESOLVED' : 'PROVIDER_UNAVAILABLE';
@@ -707,7 +714,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
 
   private async finishSession(id: string) {
     try { await this.assessmentProgress?.finalizeReadySession(id); }
-    catch (error) { this.logger.warn(`Course result will be retried: ${error?.message}`); }
+    catch (error) { this.logger.warn(`Course result will be retried: ${errorMessage(error)}`); }
   }
 
   async assertCourseTeacher(courseId: string, actor: { user_id: string; role: string }) {
