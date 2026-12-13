@@ -3,7 +3,6 @@
 import { Injectable } from '@nestjs/common';
 import { CourseService } from '@apps/course-service/src/services/course.service';
 import { LessonService } from '@apps/course-service/src/services/lesson.service';
-import { QuizService } from '@apps/course-service/src/services/quiz.service';
 import { CartService } from '@apps/course-service/src/services/cart.service';
 import { WishlistService } from '@apps/course-service/src/services/wishlist.service';
 import { CreateCourseDto } from '@apps/course-service/src/dto/course/create-course.dto';
@@ -12,9 +11,6 @@ import { CreateModuleDto } from '@apps/course-service/src/dto/module/create-modu
 import { CreateLessonDto } from '@apps/course-service/src/dto/lesson/create-lesson.dto';
 import { UpdateLessonDto } from '@apps/course-service/src/dto/lesson/update-lesson.dto';
 import { CompleteLessonDto } from '@apps/course-service/src/dto/lesson/complete-lesson.dto';
-import { CreateLessonQuestionDto } from '@apps/course-service/src/dto/question/create-lesson-question.dto';
-import { UpdateLessonQuestionDto } from '@apps/course-service/src/dto/question/update-lesson-question.dto';
-import { SubmitLessonQuizDto } from '@apps/course-service/src/dto/question/submit-lesson-quiz.dto';
 import { DiscoveryClientService } from '@libs/config/src';
 import { IUser } from '@libs/common/src';
 
@@ -23,7 +19,6 @@ export class CourseServiceService {
   constructor(
     private readonly courseService: CourseService,
     private readonly lessonService: LessonService,
-    private readonly quizService: QuizService,
     private readonly cartService: CartService,
     private readonly wishlistService: WishlistService,
     private readonly discoveryClientService: DiscoveryClientService,
@@ -125,26 +120,6 @@ export class CourseServiceService {
 
   completeLesson(lessonId: string, userId: string, dto?: CompleteLessonDto) {
     return this.lessonService.completeLesson(lessonId, userId, dto);
-  }
-
-  createQuestion(lessonId: string, dto: CreateLessonQuestionDto) {
-    return this.quizService.createQuestion(lessonId, dto);
-  }
-
-  getLessonQuestions(lessonId: string) {
-    return this.quizService.getLessonQuestions(lessonId);
-  }
-
-  updateQuestion(questionId: string, dto: UpdateLessonQuestionDto) {
-    return this.quizService.updateQuestion(questionId, dto);
-  }
-
-  deleteQuestion(questionId: string) {
-    return this.quizService.deleteQuestion(questionId);
-  }
-
-  submitLessonQuiz(lessonId: string, userId: string, dto: SubmitLessonQuizDto) {
-    return this.quizService.submitLessonQuiz(lessonId, userId, dto);
   }
 
   getCart(userId: string) {

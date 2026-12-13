@@ -466,8 +466,8 @@ export class CourseProgressService {
 
   async getAllUserTestAttempts(userId: string) {
     const [courseProgresses, moduleProgresses] = await Promise.all([
-      this.courseProgressModel.find({ user_id: userId }).lean().exec().catch(() => []),
-      this.moduleProgressModel.find({ user_id: userId }).lean().exec().catch(() => []),
+      this.courseProgressModel.find({ user_id: userId, isDeleted: { $ne: true } }).lean().exec(),
+      this.moduleProgressModel.find({ user_id: userId, isDeleted: { $ne: true } }).lean().exec(),
     ]);
 
     const attempts: Array<{
@@ -480,6 +480,7 @@ export class CourseProgressService {
       correct_count: number;
       total_questions: number;
       is_passed: boolean;
+      passing_score?: number;
       submitted_at: Date | string;
       skill_scores?: Record<string, number>;
     }> = [];
@@ -495,6 +496,7 @@ export class CourseProgressService {
             correct_count: f.correct_count ?? 0,
             total_questions: f.total_questions ?? 0,
             is_passed: f.is_passed,
+            ...(typeof f.passing_score === 'number' ? { passing_score: f.passing_score } : {}),
             submitted_at: f.submitted_at,
             ...(f.skill_scores ? { skill_scores: f.skill_scores } : {}),
           });
@@ -515,6 +517,7 @@ export class CourseProgressService {
             correct_count: a.correct_count ?? 0,
             total_questions: a.total_questions ?? 0,
             is_passed: a.is_passed,
+            ...(typeof a.passing_score === 'number' ? { passing_score: a.passing_score } : {}),
             submitted_at: a.submitted_at,
             ...(a.skill_scores ? { skill_scores: a.skill_scores } : {}),
           });
@@ -522,6 +525,21 @@ export class CourseProgressService {
       }
     }
 
+    const sessionIds = [...new Set(attempts.filter(a => a.passing_score === undefined && /^[a-f\d]{24}$/i.test(a.attempt_id)).map(a => a.attempt_id))];
+    if (sessionIds.length > 0) {
+      const sessions = await this.sessionModel.find({ _id: { $in: sessionIds }, user_id: userId, isDeleted: { $ne: true } })
+        .select('_id course_id module_id test_type passing_score assessment_snapshot.passing_score').lean().exec();
+      const byId = new Map(sessions.map(session => [String(session._id), session]));
+      for (const attempt of attempts) {
+        const session = byId.get(attempt.attempt_id);
+        if (!session || session.course_id !== attempt.course_id || session.test_type !== attempt.test_type ||
+          (attempt.module_id && session.module_id !== attempt.module_id)) continue;
+        const passingScore = session.assessment_snapshot?.passing_score ?? session.passing_score;
+        if (attempt.passing_score === undefined && typeof passingScore === 'number' && Number.isFinite(passingScore) && passingScore >= 0 && passingScore <= 100) {
+          attempt.passing_score = passingScore;
+        }
+      }
+    }
     attempts.sort((a, b) => new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime());
     return attempts;
   }

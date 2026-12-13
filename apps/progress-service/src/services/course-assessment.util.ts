@@ -7,6 +7,34 @@ import {
   WritingTask,
 } from '@libs/common/src/utils/writing-grading.util';
 
+const HTML_ENTITY_MAP: Record<string, string> = {
+  '&nbsp;': ' ',
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#39;': "'",
+  '&#x27;': "'",
+};
+
+export function stripHtmlToPlainText(value: unknown): string {
+  if (typeof value !== 'string' || !value) return '';
+  if (!/<\/?[a-z][\s\S]*?>/i.test(value)) return value.trim();
+  return value
+    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|h[1-6]|blockquote)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(
+      /&(?:nbsp|amp|lt|gt|quot|#39|#x27);/gi,
+      (entity) => HTML_ENTITY_MAP[entity.toLowerCase()] ?? entity,
+    )
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export type CourseSkill = 'LISTENING' | 'READING' | 'SPEAKING' | 'WRITING';
 export interface CourseAssessmentSnapshot {
   version: string;
@@ -62,12 +90,14 @@ export function courseAssessmentSnapshot(
     prompt_file_url: source[`${prefix}writing_file_url`] || source[`${prefix}writing_prompt_file_url`] || config.writing?.prompt_file_url,
     task_prompt: source[`${prefix}writing_prompt`] || '',
   };
+  const plainSpeakingPrompt = stripHtmlToPlainText(speaking.task_prompt);
+  const plainWritingPrompt = stripHtmlToPlainText(writing.task_prompt);
   const four =
     course.category === 'TOEIC_4_SKILLS' ||
     (course.skills || []).includes('SPEAKING') ||
     (course.skills || []).includes('WRITING') ||
-    !!speaking.task_prompt ||
-    !!writing.task_prompt;
+    !!plainSpeakingPrompt ||
+    !!plainWritingPrompt;
   const required: CourseSkill[] = four
     ? ['LISTENING', 'READING', 'SPEAKING', 'WRITING']
     : ['LISTENING', 'READING'];
@@ -85,12 +115,16 @@ export function courseAssessmentSnapshot(
     return { ...q, skill_type: skill };
   });
   if (four) {
-    if (!speaking.task_prompt.trim() || !writing.task_prompt.trim())
+    if (!plainSpeakingPrompt || !plainWritingPrompt)
       throw new BadRequestException(
         'Bài kiểm tra 4 kỹ năng thiếu đề Nói hoặc Viết. Vui lòng liên hệ giáo viên.',
       );
     speakingProfile(speaking.exercise_type, speaking.grading_standard);
-    validateWritingTask({ ...writing, student_submission: 'Validate task configuration.' } as WritingTask);
+    validateWritingTask({
+      ...writing,
+      task_prompt: plainWritingPrompt,
+      student_submission: 'Validate task configuration.',
+    } as WritingTask);
     for (const skill of ['LISTENING', 'READING'])
       if (!questions.some((q: any) => q.skill_type === skill))
         throw new BadRequestException(

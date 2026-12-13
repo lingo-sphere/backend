@@ -36,6 +36,9 @@ export class GrowthChartPoint {
 
 @Schema({ _id: false })
 export class FinalTestAttemptRecord {
+  @Prop({ required: false })
+  passing_score?: number;
+
   @Prop({ required: true })
   attempt_id: string;
 

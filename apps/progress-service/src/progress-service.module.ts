@@ -33,6 +33,7 @@ import { UserModuleProgress, UserModuleProgressSchema } from '@apps/progress-ser
 import { UserLessonRecord, UserLessonRecordSchema } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
 import { UserSkillSubmission, UserSkillSubmissionSchema } from '@apps/progress-service/src/schemas/user-skill-submission.schema';
 import { CourseTestSession, CourseTestSessionSchema } from '@apps/progress-service/src/schemas/course-test-session.schema';
+import { CourseMistakeExplanation, CourseMistakeExplanationSchema } from '@apps/progress-service/src/schemas/course-mistake-explanation.schema';
 import { ProgressAutoSubmitCron } from '@apps/progress-service/src/services/progress-auto-submit.cron';
 
 @Module({
@@ -63,6 +64,7 @@ import { ProgressAutoSubmitCron } from '@apps/progress-service/src/services/prog
       { name: UserLessonRecord.name, schema: UserLessonRecordSchema },
       { name: UserSkillSubmission.name, schema: UserSkillSubmissionSchema },
       { name: CourseTestSession.name, schema: CourseTestSessionSchema },
+      { name: CourseMistakeExplanation.name, schema: CourseMistakeExplanationSchema },
     ]),
     RedisModule,
     RabbitMQModule,

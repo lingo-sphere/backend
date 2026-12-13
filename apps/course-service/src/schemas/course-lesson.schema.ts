@@ -37,13 +37,6 @@ export class CourseLesson {
   @Prop({ required: false })
   video_url: string;
 
-  @Prop({ required: false })
-  theory_file_url?: string;
-
-  @Prop({ required: false })
-  theory_file_name?: string;
-
-
   @Prop({ required: false, type: MongooseSchema.Types.ObjectId, ref: 'ToeicExam' })
   exam_id: string;
 

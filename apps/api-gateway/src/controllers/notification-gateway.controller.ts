@@ -134,13 +134,19 @@ export class NotificationGatewayController {
   @Put(':id/pin')
   async togglePinNotification(
     @Param('id') id: string,
-    @Body() body: { is_pinned: boolean },
+    @Body() body: { is_pinned: boolean; replace_notification_id?: string },
+    @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
   ) {
+    const queryParams = new URLSearchParams();
+    if (user?.user_id) queryParams.append('userId', user.user_id);
+    if (user?.role) queryParams.append('role', String(user.role));
+    const queryString = queryParams.toString();
+
     return this.apiGatewayService.forwardRequest(
       'notification',
       'PUT',
-      `/notifications/${id}/pin`,
+      `/notifications/${id}/pin${queryString ? '?' + queryString : ''}`,
       body,
       headers,
     );

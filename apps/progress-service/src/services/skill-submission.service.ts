@@ -59,6 +59,7 @@ import {
   TeacherReviewSubmissionDto,
 } from '../dto/skill-submission.dto';
 import { CourseAssessmentService } from './course-assessment.service';
+import { stripHtmlToPlainText } from './course-assessment.util';
 import { CourseProgressService } from './course-progress.service';
 
 const COURSE_AI_GRADING_LIMIT_MS = 5 * 60 * 1000;
@@ -112,8 +113,10 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       await this.recoverWritingSrsSync();
       await this.recoverSpeakingSrsSync();
       // Older automatic handoffs return to AI; an actively claimed teacher review is preserved.
-      await this.skillSubmissionModel.updateMany({ status: { $in: ['REVIEW_REQUIRED', 'WAITING_TEACHER'] },
-        teacher_claimed_by: null, teacher_score: null, session_id: { $type: 'string' }, isDeleted: { $ne: true } },
+      await this.skillSubmissionModel.updateMany({
+        status: { $in: ['REVIEW_REQUIRED', 'WAITING_TEACHER'] },
+        teacher_claimed_by: null, teacher_score: null, session_id: { $type: 'string' }, isDeleted: { $ne: true }
+      },
         { $set: this.aiRetryState('AI_GRADING_RESUMED') });
       await this.skillSubmissionModel.updateMany({
         session_id: { $type: 'string' }, isDeleted: { $ne: true },
@@ -206,7 +209,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     private readonly courseProgressService: CourseProgressService,
     @Optional() private readonly assessmentProgress?: AssessmentProgressService,
     @Optional() private readonly independent?: IndependentGradingService,
-  ) {}
+  ) { }
 
   async submitSpeakingSubmission(
     userId: string,
@@ -287,9 +290,9 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       const audio =
         skill === 'SPEAKING'
           ? await this.readAudio(
-              (dto as SubmitSpeakingDto).audio_url,
-              (dto as SubmitSpeakingDto).audio_mime_type,
-            )
+            (dto as SubmitSpeakingDto).audio_url,
+            (dto as SubmitSpeakingDto).audio_mime_type,
+          )
           : null;
       try {
         submission = await this.skillSubmissionModel.create({
@@ -351,21 +354,29 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
   private async archiveCourseSubmission(value: any) {
     const row = value.toObject ? value.toObject() : value;
     if (row.recording_refs?.length) return value;
-    const group = 'course_' + createHash('sha256').update(JSON.stringify({ course: row.course_id, module: row.module_id,
-      type: row.test_type, prompt: row.task_snapshot?.task_prompt })).digest('hex');
+    const group = 'course_' + createHash('sha256').update(JSON.stringify({
+      course: row.course_id, module: row.module_id,
+      type: row.test_type, prompt: row.task_snapshot?.task_prompt
+    })).digest('hex');
     const archived = await archiveSubmittedInput(this.discoveryClientService, 'COURSE', row.user_id, group, String(row._id),
       { audio_url: row.audio_url, mime_type: row.task_snapshot?.audio_mime_type });
     const audioUrl = '/media/stream/' + archived.refs[0].storage_key;
-    await this.skillSubmissionModel.collection.updateOne({ _id: row._id }, { $set: { recording_refs: archived.refs,
-      recording_group: group, audio_archived_at: new Date(), audio_url: audioUrl } });
+    await this.skillSubmissionModel.collection.updateOne({ _id: row._id }, {
+      $set: {
+        recording_refs: archived.refs,
+        recording_group: group, audio_archived_at: new Date(), audio_url: audioUrl
+      }
+    });
     if (value.toObject) { value.recording_refs = archived.refs; value.recording_group = group; value.audio_url = audioUrl; }
-    void this.compactCourseRecording(row).catch(() => {});
+    void this.compactCourseRecording(row).catch(() => { });
     return value.toObject ? value : { ...row, recording_refs: archived.refs, recording_group: group, audio_url: audioUrl };
   }
 
   private async compactCourseRecording(row: any) {
-    const result = await this.discoveryClientService.callService<any>('ai-service', '/ai/internal/submitted-recordings/compact', { method: 'POST', timeout: 10000,
-      body: { user_id: row.user_id, source_service: 'COURSE', source_id: String(row._id) } });
+    const result = await this.discoveryClientService.callService<any>('ai-service', '/ai/internal/submitted-recordings/compact', {
+      method: 'POST', timeout: 10000,
+      body: { user_id: row.user_id, source_service: 'COURSE', source_id: String(row._id) }
+    });
     if (result?.compacted) await this.skillSubmissionModel.collection.updateOne({ _id: row._id }, { $set: { audio_ai_compacted_at: new Date() } });
   }
 
@@ -373,10 +384,12 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     if (this.stopping || this.archiveRunning) return;
     this.archiveRunning = true;
     try {
-      const rows = await this.skillSubmissionModel.collection.find({ skill: 'SPEAKING', audio_url: { $type: 'string', $ne: '' },
+      const rows = await this.skillSubmissionModel.collection.find({
+        skill: 'SPEAKING', audio_url: { $type: 'string', $ne: '' },
         status: { $nin: ['PENDING', 'PROCESSING'] }, $and: [
           { $or: [{ recording_refs: { $exists: false } }, { audio_ai_compacted_at: { $exists: false } }] },
-          { $or: [{ audio_archive_retry_at: { $exists: false } }, { audio_archive_retry_at: { $lte: new Date() } }] }] })
+          { $or: [{ audio_archive_retry_at: { $exists: false } }, { audio_archive_retry_at: { $lte: new Date() } }] }]
+      })
         .sort({ submitted_at: 1 }).limit(5).toArray();
       for (const row of rows) {
         try { await this.archiveCourseSubmission(row); await this.compactCourseRecording(row); }
@@ -432,7 +445,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     const heartbeat = setInterval(() => {
       void this.skillSubmissionModel
         .updateOne(owner, { $set: { grading_started_at: new Date() } })
-        .catch(() => {});
+        .catch(() => { });
     }, 30000);
     heartbeat.unref();
     try {
@@ -442,8 +455,11 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
         const frozenTask: Record<string, any> = skill === 'SPEAKING'
           ? { ...currentSpeakingTask(locked.task_snapshot), course_grading_policy: COURSE_GRADING_POLICY }
           : { ...locked.task_snapshot, course_grading_policy: COURSE_GRADING_POLICY };
+        if (skill === 'SPEAKING') await this.skillSubmissionModel.updateOne(owner, { $set: { 'task_snapshot.grading_version': SPEAKING_CALIBRATED_GRADING_VERSION, 'task_snapshot.speaking_prompt_version': SPEAKING_PROMPT_VERSION, 'task_snapshot.task_policy_version': frozenTask.task_policy_version } });
+        const plainTaskPrompt = stripHtmlToPlainText(frozenTask.task_prompt);
         let input: any = {
           ...frozenTask,
+          ...(typeof frozenTask.task_prompt === 'string' ? { task_prompt: plainTaskPrompt } : {}),
           ...(skill === 'WRITING'
             ? { grading_version: frozenTask.grading_version || 'writing-v4' }
             : {}),
@@ -456,9 +472,9 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
           const audioPromise = inlineAudioUrl
             ? this.readAudio(inlineAudioUrl, frozenTask.audio_mime_type)
             : archivedPromise.then(async (archivedRow) => {
-                const hydrated = await hydrateSubmittedInput(this.discoveryClientService, userId, {}, archivedRow.recording_refs);
-                return { data: hydrated.audio_data, mime: hydrated.mime_type };
-              });
+              const hydrated = await hydrateSubmittedInput(this.discoveryClientService, userId, {}, archivedRow.recording_refs);
+              return { data: hydrated.audio_data, mime: hydrated.mime_type };
+            });
           const [, archived, audio, loadedSpeakingPicture] = await Promise.all([
             this.skillSubmissionModel.updateOne(owner, { $set: { 'task_snapshot.grading_version': SPEAKING_CALIBRATED_GRADING_VERSION, 'task_snapshot.speaking_prompt_version': SPEAKING_PROMPT_VERSION, 'task_snapshot.task_policy_version': frozenTask.task_policy_version } }),
             archivedPromise,
@@ -467,18 +483,18 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
           ]);
           input = {
             ...frozenTask,
-            ...(loadedSpeakingPicture ? { task_image: loadedSpeakingPicture } : {}),
+            ...(typeof frozenTask.task_prompt === 'string' ? { task_prompt: plainTaskPrompt } : {}),
             student_submission: '',
             audio_data: audio.data,
             audio_recordings: archived.recording_refs,
             audio_mime_type: frozenTask.audio_mime_type || audio.mime,
             reference_text:
-              frozenTask.reference_text ||
-              frozenTask.source_text ||
+              stripHtmlToPlainText(frozenTask.reference_text) ||
+              stripHtmlToPlainText(frozenTask.source_text) ||
               (['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(
                 frozenTask.exercise_type,
               )
-                ? frozenTask.task_prompt
+                ? plainTaskPrompt
                 : ''),
           };
         }
@@ -540,11 +556,11 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
         output =
           skill === 'SPEAKING'
             ? validatedSpeakingResult(
-                evaluation.output_data,
-                frozenTask.exercise_type,
-                frozenTask.grading_standard,
-                frozenTask,
-              )
+              evaluation.output_data,
+              frozenTask.exercise_type,
+              frozenTask.grading_standard,
+              frozenTask,
+            )
             : validatedWritingResult(evaluation.output_data, input);
       } catch (error) {
         if (error instanceof DiscoveryHttpError && error.status === 403) {
@@ -566,7 +582,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
           String(error?.message || '');
         const code = /^(COURSE_|TASK_ASSESSMENT|SPEAKING_|AZURE_|AUDIO_)[A-Z0-9_]*$/.test(message) ? message
           : evaluation?.status === 'COMPLETED' ? 'COURSE_ASSESSMENT_UNRESOLVED'
-          : /Mã chấm Writing đã dùng/.test(message) ? 'COURSE_INPUT_CONFLICT' : /giới hạn thử chấm|không trừ thêm quota/i.test(message) ? 'COURSE_ASSESSMENT_UNRESOLVED' : 'PROVIDER_UNAVAILABLE';
+            : /Mã chấm Writing đã dùng/.test(message) ? 'COURSE_INPUT_CONFLICT' : /giới hạn thử chấm|không trừ thêm quota/i.test(message) ? 'COURSE_ASSESSMENT_UNRESOLVED' : 'PROVIDER_UNAVAILABLE';
         if (deadline.getTime() <= Date.now()) return this.requeueForAi(submissionId, 'AI_TIMEOUT', token);
         const retry = courseGradingRetry(code, (locked.grading_retry_count || 0) + 1);
         await this.skillSubmissionModel.updateOne(owner, {
@@ -640,13 +656,13 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
         void this.deliverWritingSrsSync(
           String(locked._id),
           writingSrsSyncPayload,
-        ).catch(() => {});
+        ).catch(() => { });
       }
       if (speakingSrsSyncPayload) {
         void this.deliverSpeakingSrsSync(
           String(locked._id),
           speakingSrsSyncPayload,
-        ).catch(() => {});
+        ).catch(() => { });
       }
       await this.finishSession(String(locked.session_id));
       await this.outboxService.createEvent('user_queue', `${skill}_SUBMITTED`, {
@@ -676,7 +692,8 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async requeueForAi(id: string, reason: string, token?: string) {
-    await this.skillSubmissionModel.updateOne({ _id: id, ...(token ? { grading_token: token } : {}),
+    await this.skillSubmissionModel.updateOne({
+      _id: id, ...(token ? { grading_token: token } : {}),
       status: { $in: ['PENDING', 'PROCESSING', 'GRADING_FAILED', 'REVIEW_REQUIRED', 'WAITING_TEACHER'] },
       teacher_claimed_by: null, teacher_score: null,
     }, { $set: this.aiRetryState(reason), $inc: { grading_retry_count: 1 } });
@@ -727,13 +744,16 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
 
   async independentQueue(courseId: string | undefined, actor: { user_id: string; role: string }) {
     await this.authorizeIndependentCourse(courseId, actor);
-    const rows = await this.skillSubmissionModel.find({ ...(courseId ? { course_id: courseId } : {}), isDeleted: { $ne: true },
+    const rows = await this.skillSubmissionModel.find({
+      ...(courseId ? { course_id: courseId } : {}), isDeleted: { $ne: true },
       status: { $nin: ['PENDING', 'PROCESSING'] }, score_source: { $nin: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] },
     }).select('_id skill course_id teacher_queue_entered_at submitted_at created_at test_type').lean();
     const sessions = await this.assessmentService.independentSessionCandidates(courseId);
-    return this.independent.triage([...rows.map(row => ({ id: String(row._id), source_key: `COURSE_SKILL:${row._id}`,
+    return this.independent.triage([...rows.map(row => ({
+      id: String(row._id), source_key: `COURSE_SKILL:${row._id}`,
       skill: row.skill, source_kind: 'COURSE_SKILL', course_id: row.course_id, title: `Kiểm tra khóa học · ${row.skill}`,
-      since: row.teacher_queue_entered_at || row.submitted_at || (row as any).created_at, has_appeal: false })), ...sessions], actor.user_id);
+      since: row.teacher_queue_entered_at || row.submitted_at || (row as any).created_at, has_appeal: false
+    })), ...sessions], actor.user_id);
   }
 
   async applyIndependentDecision(job: any) {
@@ -772,18 +792,24 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
         recheck_note: voteAssessment?.discrepancy_recheck?.recheck_note ?? null,
       };
       const notification = courseGradeAdjustmentNotification(row, c.score, (row.review_revision || 0) + 1, c.feedback);
-      const saved = await this.skillSubmissionModel.findOneAndUpdate({ _id: row._id, score_source: { $nin: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] } }, { $set: {
-        grading_comparison: comparison,
-        final_score: c.score, teacher_score: c.score, original_ai_score: row.original_ai_score ?? job.context.ai_score ?? row.ai_score ?? null,
-        score_source: scoreSource, grading_status: 'FINALIZED',
-        teacher_consensus_summary: { ...c, source_key: job.source_key, case_id: String(job._id), score_scale: 'INTERNAL_100' },
-        ...(c.method === 'SINGLE_TEACHER' ? { teacher_id: c.selected_reviewers[0] } : {}),
-        ...(c.method === 'SINGLE_TEACHER' && job.votes?.[0]?.assessment ? { teacher_grading: job.votes[0].assessment } : {}),
-        teacher_feedback: c.feedback, is_teacher_reviewed: true, grading_owner: 'TEACHER', status: SubmissionStatus.TEACHER_REVIEWED,
-        teacher_claimed_by: null, teacher_claimed_name: null,
-      }, $inc: { review_revision: 1 }, $push: { ...(notification ? { grade_change_notifications: notification } : {}), review_history: { grading_comparison: comparison, grading_method: scoreSource, previous_score: row.final_score,
-        score: c.score, feedback: c.feedback, reviewed_at: c.finalized_at, source_key: job.source_key,
-        reviewer_id: c.method === 'SINGLE_TEACHER' ? c.selected_reviewers[0] : undefined } } }, { new: true });
+      const saved = await this.skillSubmissionModel.findOneAndUpdate({ _id: row._id, score_source: { $nin: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] } }, {
+        $set: {
+          grading_comparison: comparison,
+          final_score: c.score, teacher_score: c.score, original_ai_score: row.original_ai_score ?? job.context.ai_score ?? row.ai_score ?? null,
+          score_source: scoreSource, grading_status: 'FINALIZED',
+          teacher_consensus_summary: { ...c, source_key: job.source_key, case_id: String(job._id), score_scale: 'INTERNAL_100' },
+          ...(c.method === 'SINGLE_TEACHER' ? { teacher_id: c.selected_reviewers[0] } : {}),
+          ...(c.method === 'SINGLE_TEACHER' && job.votes?.[0]?.assessment ? { teacher_grading: job.votes[0].assessment } : {}),
+          teacher_feedback: c.feedback, is_teacher_reviewed: true, grading_owner: 'TEACHER', status: SubmissionStatus.TEACHER_REVIEWED,
+          teacher_claimed_by: null, teacher_claimed_name: null,
+        }, $inc: { review_revision: 1 }, $push: {
+          ...(notification ? { grade_change_notifications: notification } : {}), review_history: {
+            grading_comparison: comparison, grading_method: scoreSource, previous_score: row.final_score,
+            score: c.score, feedback: c.feedback, reviewed_at: c.finalized_at, source_key: job.source_key,
+            reviewer_id: c.method === 'SINGLE_TEACHER' ? c.selected_reviewers[0] : undefined
+          }
+        }
+      }, { new: true });
       if (!saved) throw new ConflictException('Bài vừa được chốt ở nơi khác');
       row = saved;
     }
@@ -858,9 +884,9 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
           grading_standard: String(frozenTask?.grading_standard || 'PRACTICAL'),
           cefr_level: String(
             output?.estimated_cefr ||
-              frozenTask?.writing_level ||
-              frozenTask?.cefr_level ||
-              'B1',
+            frozenTask?.writing_level ||
+            frozenTask?.cefr_level ||
+            'B1',
           ),
           context_id: frozenTask?.context_id || null,
           observed_at: new Date().toISOString(),
@@ -976,8 +1002,8 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
           exercise_type: String(frozenTask?.exercise_type || 'ANSWER_QUESTION'),
           cefr_level: String(
             output?.estimated_cefr ||
-              frozenTask?.cefr_level ||
-              'B1',
+            frozenTask?.cefr_level ||
+            'B1',
           ),
           prompt_text_en: String(
             frozenTask?.task_prompt || frozenTask?.prompt_text_en || '',
@@ -1093,7 +1119,8 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
 
   async gradingQueue(courseId: string, actor: { user_id: string; role: string }) {
     await this.assertCourseTeacher(courseId, actor);
-    return this.skillSubmissionModel.find({ course_id: courseId, isDeleted: { $ne: true },
+    return this.skillSubmissionModel.find({
+      course_id: courseId, isDeleted: { $ne: true },
       status: { $in: ['WAITING_TEACHER', 'TEACHER_GRADING'] },
     }).select('_id course_id session_id skill user_id user_name user_email status review_revision teacher_queue_entered_at teacher_claimed_by teacher_claimed_name teacher_handoff_reason submitted_at')
       .sort({ teacher_queue_entered_at: 1, _id: 1 }).lean();
@@ -1112,15 +1139,18 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     } else if (row.status === 'TEACHER_GRADING' && row.teacher_claimed_by === actor.user_id) {
       return { ...row.toObject(), teacher_rubric: availableTeacherRubric(row.skill, row.task_snapshot, row.ai_evaluation) };
     }
-    const updated = await this.skillSubmissionModel.findOneAndUpdate({ _id: id, isDeleted: { $ne: true },
+    const updated = await this.skillSubmissionModel.findOneAndUpdate({
+      _id: id, isDeleted: { $ne: true },
       status: release ? 'TEACHER_GRADING' : 'WAITING_TEACHER',
       ...(release ? { teacher_claimed_by: row.teacher_claimed_by, review_revision: row.review_revision || 0 } : {}),
-    }, { $set: release ? {
-      status: 'WAITING_TEACHER', teacher_claimed_by: null, teacher_claimed_name: null, teacher_claimed_at: null,
-    } : {
-      status: 'TEACHER_GRADING', teacher_claimed_by: actor.user_id,
-      teacher_claimed_name: actor.name || actor.user_id, teacher_claimed_at: new Date(),
-    }, $inc: { review_revision: 1 } }, { new: true });
+    }, {
+      $set: release ? {
+        status: 'WAITING_TEACHER', teacher_claimed_by: null, teacher_claimed_name: null, teacher_claimed_at: null,
+      } : {
+        status: 'TEACHER_GRADING', teacher_claimed_by: actor.user_id,
+        teacher_claimed_name: actor.name || actor.user_id, teacher_claimed_at: new Date(),
+      }, $inc: { review_revision: 1 }
+    }, { new: true });
     if (!updated) throw new ConflictException('Bài đã được giáo viên khác nhận hoặc trạng thái đã thay đổi');
     return { ...updated.toObject(), teacher_rubric: availableTeacherRubric(updated.skill, updated.task_snapshot, updated.ai_evaluation) };
   }
@@ -1353,8 +1383,10 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException('Bài AI lỗi cần phiếu chấm theo rubric');
     if (submission.skill === 'SPEAKING' && submission.recording_refs?.length) {
       for (const ref of submission.recording_refs) {
-        const held = await this.discoveryClientService.callService<any>('media', '/media/internal/submitted-recordings/hold', { method: 'POST', timeout: 10000,
-          throwOnHttpError: true, body: { media_id: ref.media_id, user_id: submission.user_id } });
+        const held = await this.discoveryClientService.callService<any>('media', '/media/internal/submitted-recordings/hold', {
+          method: 'POST', timeout: 10000,
+          throwOnHttpError: true, body: { media_id: ref.media_id, user_id: submission.user_id }
+        });
         if (!held) throw new BadRequestException('Bản thu không còn khả dụng để chấm lại');
       }
     }
@@ -1379,18 +1411,18 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       );
     const teacherGrade = dto.teacher_grading
       ? gradeByTeacher(
-          submission.skill,
-          {
-            ...submission.task_snapshot,
-            student_submission: submission.essay_text,
-            transcript:
-              submission.whisper_transcript ||
-              submission.ai_evaluation?.transcript,
-          },
-          dto.teacher_grading,
-          dto.decision === 'KEEP_AI' ? 'AI_TRANSCRIPT' : 'TEACHER_AUDIO_REVIEW',
-          teacherRubric(submission.skill, submission.task_snapshot, submission.ai_evaluation),
-        )
+        submission.skill,
+        {
+          ...submission.task_snapshot,
+          student_submission: submission.essay_text,
+          transcript:
+            submission.whisper_transcript ||
+            submission.ai_evaluation?.transcript,
+        },
+        dto.teacher_grading,
+        dto.decision === 'KEEP_AI' ? 'AI_TRANSCRIPT' : 'TEACHER_AUDIO_REVIEW',
+        teacherRubric(submission.skill, submission.task_snapshot, submission.ai_evaluation),
+      )
       : null;
     const effectiveScore = teacherGrade?.overall_score ?? dto.teacher_score;
     if (

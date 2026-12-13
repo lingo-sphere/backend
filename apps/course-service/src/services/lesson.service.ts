@@ -6,7 +6,6 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Course, CourseModel } from '@apps/course-service/src/schemas/course.schema';
 import { CourseModule, CourseModuleModel } from '@apps/course-service/src/schemas/course-module.schema';
 import { CourseLesson, CourseLessonModel, LessonType } from '@apps/course-service/src/schemas/course-lesson.schema';
-import { LessonQuestion, LessonQuestionModel } from '@apps/course-service/src/schemas/lesson-question.schema';
 import { CourseEnrollment, CourseEnrollmentModel } from '@apps/course-service/src/schemas/course-enrollment.schema';
 import { CreateModuleDto } from '@apps/course-service/src/dto/module/create-module.dto';
 import { CreateLessonDto } from '@apps/course-service/src/dto/lesson/create-lesson.dto';
@@ -34,7 +33,6 @@ export class LessonService {
     @InjectModel(Course.name) private readonly courseModel: CourseModel,
     @InjectModel(CourseModule.name) private readonly courseModuleModel: CourseModuleModel,
     @InjectModel(CourseLesson.name) private readonly courseLessonModel: CourseLessonModel,
-    @InjectModel(LessonQuestion.name) private readonly questionModel: LessonQuestionModel,
     @InjectModel(CourseEnrollment.name) private readonly enrollmentModel: CourseEnrollmentModel,
     private readonly redisService: RedisService,
     private readonly outboxService: OutboxService,
@@ -147,9 +145,6 @@ export class LessonService {
     }
 
     const lessons = await this.courseLessonModel.find({ module_id: moduleId }).exec();
-    const lessonIds = lessons.map((l) => l._id);
-
-    const questions = await this.questionModel.find({ lesson_id: { $in: lessonIds } }).exec();
 
     const mediaKeys: string[] = [];
     const addKey = (urlOrKey?: string) => {
@@ -170,11 +165,6 @@ export class LessonService {
 
     for (const lesson of lessons) {
       addKey(lesson.video_url);
-    }
-
-    for (const q of questions) {
-      addKey(q.audio_url);
-      addKey(q.image_url);
     }
 
     await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, mediaKeys, this.logger);
@@ -218,7 +208,7 @@ export class LessonService {
 
   @ValidateObjectId()
   async createLesson(courseId: string, moduleId: string, dto: CreateLessonDto) {
-    const { title, lesson_type, video_url, content_html, exam_id, duration_seconds, order_index, theory_file_url, theory_file_name } = dto;
+    const { title, lesson_type, video_url, content_html, exam_id, duration_seconds, order_index } = dto;
     const course = await this.courseModel.findById(courseId);
     if (!course) {
       throw new NotFoundException(`Không tìm thấy khóa học cho ID: ${courseId}`);
@@ -237,8 +227,6 @@ export class LessonService {
       title,
       lesson_type: cleanVideoUrl ? LessonType.VIDEO : lesson_type,
       video_url: normalizeToRelativePath(cleanVideoUrl) || '',
-      theory_file_url: normalizeToRelativePath(theory_file_url) || undefined,
-      theory_file_name,
       content_html: content_html,
       exam_id: exam_id,
       duration_seconds: duration_seconds,
@@ -297,7 +285,7 @@ export class LessonService {
       throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
     }
 
-    const { title, video_url, content_html, exam_id, duration_seconds, order_index, theory_file_url, theory_file_name } = dto;
+    const { title, video_url, content_html, exam_id, duration_seconds, order_index } = dto;
 
     if (video_url !== undefined && lesson.video_url && lesson.video_url !== video_url) {
       const mediaKeys: string[] = [];
@@ -321,8 +309,6 @@ export class LessonService {
         $set: {
           title,
           ...(finalVideoUrl !== undefined ? { video_url: normalizeToRelativePath(finalVideoUrl) } : {}),
-          ...(theory_file_url !== undefined ? { theory_file_url: normalizeToRelativePath(theory_file_url) } : {}),
-          ...(theory_file_name !== undefined ? { theory_file_name } : {}),
           content_html,
           exam_id,
           duration_seconds,
@@ -344,8 +330,6 @@ export class LessonService {
       throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
     }
 
-    const questions = await this.questionModel.find({ lesson_id: lessonId }).exec();
-
     const mediaKeys: string[] = [];
     const addKey = (urlOrKey?: string) => {
       const key = extractR2StorageKey(urlOrKey);
@@ -353,11 +337,6 @@ export class LessonService {
     };
 
     addKey(lesson.video_url);
-
-    for (const q of questions) {
-      addKey(q.audio_url);
-      addKey(q.image_url);
-    }
 
     await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, mediaKeys, this.logger);
 
@@ -389,7 +368,6 @@ export class LessonService {
     return {
       message: 'Đã xóa vĩnh viễn bài học và toàn bộ media liên quan thành công',
       deleted_files_count: mediaKeys.length,
-      deleted_questions_count: questions.length,
     };
   }
 

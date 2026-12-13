@@ -1,5 +1,11 @@
 // Service quản lý thông báo trong ứng dụng, tùy chọn nhận tin và đăng ký thiết bị người dùng.
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnModuleInit,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import {
   Notification,
@@ -29,6 +35,20 @@ import { EmailService } from '@apps/notification-service/src/email/email.service
 import { DiscoveryClientService } from '@libs/config/src';
 import { isStaffRole } from '@libs/common/src';
 import { NotificationPreferencePolicy } from '@apps/notification-service/src/services/notification-preference.policy';
+
+const MAX_PINNED_NOTIFICATIONS = 4;
+
+const LEARNER_SPECIFIC_NOTIFICATION_TYPES = [
+  'DAILY_STUDY_REMINDER',
+  'COURSE_STUDY_REMINDER',
+  'COURSE_CHAPTER_LOCKED',
+  'COURSE_CHAPTER_UNLOCKED',
+  'STREAK_UPDATED',
+  'STREAK_REMINDER',
+  'SRS_DUE_REMINDER',
+  'LESSON_COMPLETED',
+  'WELCOME_EMAIL',
+];
 
 interface ResolvedTargetUser {
   user_id: string;
@@ -590,12 +610,10 @@ export class InAppNotificationService implements OnModuleInit {
     };
   }
 
-  async getUserNotifications(
-    userId: string,
-    isRead?: boolean,
-    category?: string,
+  private buildInboxFilter(
+    userId?: string,
     role?: string,
-  ) {
+  ): Record<string, unknown> {
     const isGlobalOrAdmin =
       role === 'ADMIN' ||
       !userId ||
@@ -603,45 +621,44 @@ export class InAppNotificationService implements OnModuleInit {
       userId.startsWith('adm_') ||
       userId.includes('admin');
 
-    const LEARNER_SPECIFIC_TYPES = [
-      'DAILY_STUDY_REMINDER',
-      'COURSE_STUDY_REMINDER',
-      'COURSE_CHAPTER_LOCKED',
-      'COURSE_CHAPTER_UNLOCKED',
-      'STREAK_UPDATED',
-      'STREAK_REMINDER',
-      'SRS_DUE_REMINDER',
-      'LESSON_COMPLETED',
-      'WELCOME_EMAIL',
-    ];
-
-    const filter: Record<string, unknown> = isGlobalOrAdmin
-      ? {
-          $or: [
-            ...(userId ? [{ recipient_id: userId }] : []),
-            {
-              recipient_id: {
-                $in: ['ADMIN', 'ALL_ADMINS', 'ALL', 'ALL_USERS'],
-              },
+    if (isGlobalOrAdmin) {
+      return {
+        $or: [
+          ...(userId ? [{ recipient_id: userId }] : []),
+          {
+            recipient_id: {
+              $in: ['ADMIN', 'ALL_ADMINS', 'ALL', 'ALL_USERS'],
             },
-            { recipient_type: { $in: ['ADMIN', 'BROADCAST'] } },
-          ],
-          notification_type: { $nin: LEARNER_SPECIFIC_TYPES },
-        }
-      : {
-          $or: [
-            { recipient_id: userId },
-            { recipient_id: 'ALL' },
-            { recipient_id: 'ALL_USERS' },
-          ],
-        };
+          },
+          { recipient_type: { $in: ['ADMIN', 'BROADCAST'] } },
+        ],
+        notification_type: { $nin: LEARNER_SPECIFIC_NOTIFICATION_TYPES },
+      };
+    }
+
+    return {
+      $or: [
+        { recipient_id: userId },
+        { recipient_id: 'ALL' },
+        { recipient_id: 'ALL_USERS' },
+      ],
+    };
+  }
+
+  async getUserNotifications(
+    userId: string,
+    isRead?: boolean,
+    category?: string,
+    role?: string,
+  ) {
+    const filter = this.buildInboxFilter(userId, role);
 
     if (isRead !== undefined) filter.is_read = isRead;
     if (category && category !== 'ALL') filter.notification_category = category;
 
     return this.notificationModel
       .find(filter)
-      .sort({ created_at: -1 })
+      .sort({ is_pinned: -1, pinned_at: -1, created_at: -1 })
       .limit(100)
       .exec();
   }
@@ -740,9 +757,92 @@ export class InAppNotificationService implements OnModuleInit {
     return this.notificationModel.deleteMany(filter).exec();
   }
 
-  async togglePin(id: string, isPinned: boolean) {
+  async togglePin(
+    id: string,
+    isPinned: boolean,
+    options?: {
+      replaceNotificationId?: string;
+      userId?: string;
+      role?: string;
+    },
+  ) {
+    const target = await this.notificationModel.findById(id).exec();
+    if (!target) {
+      throw new NotFoundException('Không tìm thấy thông báo');
+    }
+
+    if (!isPinned) {
+      return this.notificationModel
+        .findByIdAndUpdate(
+          id,
+          { $set: { is_pinned: false, pinned_at: null } },
+          { new: true },
+        )
+        .exec();
+    }
+
+    if (target.is_pinned) {
+      return this.notificationModel
+        .findByIdAndUpdate(
+          id,
+          { $set: { is_pinned: true, pinned_at: new Date() } },
+          { new: true },
+        )
+        .exec();
+    }
+
+    const scopeFilter = this.buildInboxFilter(
+      options?.userId,
+      options?.role ?? 'ADMIN',
+    );
+    const activePinned = await this.notificationModel
+      .find({
+        ...scopeFilter,
+        is_pinned: true,
+        _id: { $ne: target._id },
+      })
+      .select('_id')
+      .lean()
+      .exec();
+
+    const replaceId = options?.replaceNotificationId?.trim();
+    if (activePinned.length >= MAX_PINNED_NOTIFICATIONS) {
+      if (!replaceId) {
+        throw new BadRequestException(
+          `Chỉ được ghim tối đa ${MAX_PINNED_NOTIFICATIONS} thông báo. Vui lòng chọn 1 thông báo đã ghim để gỡ trước khi ghim mới.`,
+        );
+      }
+
+      const replaceTargetExists = activePinned.some(
+        (item) => String(item._id) === replaceId,
+      );
+      if (!replaceTargetExists) {
+        throw new BadRequestException(
+          'Thông báo được chọn để gỡ ghim không hợp lệ hoặc đã được bỏ ghim.',
+        );
+      }
+
+      await this.notificationModel
+        .findByIdAndUpdate(
+          replaceId,
+          { $set: { is_pinned: false, pinned_at: null } },
+          { new: true },
+        )
+        .exec();
+
+      if (activePinned.length - 1 >= MAX_PINNED_NOTIFICATIONS) {
+        throw new BadRequestException(
+          `Số lượng thông báo đang ghim vẫn vượt quá giới hạn ${MAX_PINNED_NOTIFICATIONS}. Vui lòng bỏ ghim bớt trước khi ghim mới.`,
+        );
+      }
+    }
+
     return this.notificationModel
-      .findByIdAndUpdate(id, { is_pinned: isPinned }, { new: true })
+      .findByIdAndUpdate(
+        id,
+        { $set: { is_pinned: true, pinned_at: new Date() } },
+        { new: true },
+      )
       .exec();
   }
 

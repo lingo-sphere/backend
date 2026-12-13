@@ -12,6 +12,12 @@ export class WrongQuestionItemDto {
   @IsOptional()
   question_number?: number;
 
+  @IsOptional() @IsString()
+  question_id?: string;
+
+  @IsOptional() @IsString()
+  context_id?: string;
+
   @IsNotEmpty()
   @IsString()
   question_text: string;
@@ -53,10 +59,14 @@ export interface AiExplanationDetail {
   trap_identified?: string;
   recommended_topic?: string;
   study_focus?: string;
+  /** true nếu lời giải thích lấy từ kho đã lưu (không tốn token AI). */
+  from_cache?: boolean;
 }
 
 export interface AiExplanationResponse {
   summary?: string;
   overall_advice?: string;
   explanations?: AiExplanationDetail[];
+  /** Số câu được trả từ kho đã lưu thay vì gọi AI. */
+  cached_count?: number;
 }

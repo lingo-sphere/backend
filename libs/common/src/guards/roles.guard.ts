@@ -58,7 +58,6 @@ const PERMITTED_SUBPATHS = [
   '/reviews',
   '/enroll',
   '/complete',
-  '/quiz/submit',
   '/start',
 ];
 
@@ -80,10 +79,7 @@ function isPermittedByDefault(path?: string, method?: string): boolean {
     if (method === 'GET') {
       return true;
     }
-    return path.endsWith('/complete') || path.endsWith('/quiz/submit');
-  }
-  if (path.startsWith('/courses/questions') && method && method !== 'GET') {
-    return false;
+    return path.endsWith('/complete');
   }
   if (method === 'GET' && /^\/exams\/[^/]+\/active\/?$/.test(path)) {
     return true;

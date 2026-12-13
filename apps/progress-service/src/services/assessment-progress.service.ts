@@ -14,6 +14,7 @@ import { CourseAssessmentService } from './course-assessment.service';
 import { BadRequestException, Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
+import { createHash } from 'crypto';
 import { OutboxService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource, FinalTestAttemptRecord } from '@apps/progress-service/src/schemas/user-course-progress.schema';
@@ -21,7 +22,8 @@ import { UserModuleProgress, UserModuleProgressModel, UserModuleProgressDocument
 import { SubmitChallengeDto } from '@apps/progress-service/src/dto/submit-challenge.dto';
 import { SubmitPostMiniDto } from '@apps/progress-service/src/dto/submit-post-mini.dto';
 import { SubmitFinalTestDto } from '@apps/progress-service/src/dto/submit-final-test.dto';
-import { ExplainTestMistakesDto, WrongQuestionItemDto, AiExplanationResponse } from '@apps/progress-service/src/dto/explain-mistakes.dto';
+import { ExplainTestMistakesDto, WrongQuestionItemDto, AiExplanationResponse, AiExplanationDetail } from '@apps/progress-service/src/dto/explain-mistakes.dto';
+import { CourseMistakeExplanation, CourseMistakeExplanationModel } from '@apps/progress-service/src/schemas/course-mistake-explanation.schema';
 import { CourseProgressService } from '@apps/progress-service/src/services/course-progress.service';
 import { CourseTestSession, CourseTestSessionModel, CourseTestSessionDocument, CourseSessionStatus } from '@apps/progress-service/src/schemas/course-test-session.schema';
 import { ReviewCourseTestSessionDto } from '@apps/progress-service/src/dto/review-course-test-session.dto';
@@ -36,6 +38,7 @@ export class AssessmentProgressService {
     @InjectModel(UserCourseProgress.name) private readonly courseProgressModel: UserCourseProgressModel,
     @InjectModel(UserModuleProgress.name) private readonly moduleProgressModel: UserModuleProgressModel,
     @InjectModel(CourseTestSession.name) private readonly sessionModel: CourseTestSessionModel,
+    @InjectModel(CourseMistakeExplanation.name) private readonly explanationModel: CourseMistakeExplanationModel,
     private readonly courseProgressService: CourseProgressService,
     private readonly discoveryClientService: DiscoveryClientService,
     private readonly outboxService: OutboxService,
@@ -491,6 +494,7 @@ export class AssessmentProgressService {
     }
 
     const challengeAttempt: TestAttemptRecord = {
+      passing_score: minPassingScore,
       attempt_id: attemptId,
       test_type: 'challenge',
       score,
@@ -730,6 +734,7 @@ export class AssessmentProgressService {
     }
 
     const postMiniAttempt: TestAttemptRecord = {
+      passing_score: postMiniPassingScore,
       attempt_id: attemptId,
       test_type: 'post-mini',
       score,
@@ -951,6 +956,7 @@ export class AssessmentProgressService {
     ];
 
     const finalAttempt: FinalTestAttemptRecord = {
+      passing_score: passingScore,
       attempt_id: courseProgress.final_test_attempt_id,
       score,
       correct_count: correctCount,
@@ -1021,34 +1027,214 @@ export class AssessmentProgressService {
     };
   }
 
-  @AiWorkflow('COURSE', 'MIXED', 'EXPLANATION', a => ({ user_id: a[0], exercise_id: a[1] }))
+  /**
+   * Giải thích câu sai: lấy lời giải thích đã lưu trong DB trước, chỉ gọi AI cho những câu chưa có,
+   * rồi lưu kết quả AI lại để học viên sau sai cùng câu + cùng đáp án được dùng lại (tiết kiệm token AI).
+   */
   async explainTestMistakes(userId: string, courseId: string, dto: ExplainTestMistakesDto): Promise<AiExplanationResponse> {
     const { test_title, test_type, wrong_questions } = dto || {};
-    const safeWrongQuestions = Array.isArray(wrong_questions) ? wrong_questions : [];
+    const safeWrongQuestions = (Array.isArray(wrong_questions) ? wrong_questions : []).map((q, idx) => ({
+      ...q,
+      question_number: q.question_number !== undefined ? q.question_number : idx + 1,
+    }));
+    if (safeWrongQuestions.length === 0) return { explanations: [] };
 
+    const keys = safeWrongQuestions.map((q) => this.buildMistakeCacheKey(q));
+    let cachedDocs: CourseMistakeExplanation[] = [];
+    try {
+      cachedDocs = await this.explanationModel
+        .find({ cache_key: { $in: [...new Set(keys)] } })
+        .lean<CourseMistakeExplanation[]>()
+        .exec();
+    } catch (err: unknown) {
+      this.logger.warn(`Không đọc được cache giải thích câu sai: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const cachedByKey = new Map<string, CourseMistakeExplanation>(cachedDocs.map((doc) => [doc.cache_key, doc]));
+
+    const missingIdx = safeWrongQuestions.map((_, i) => i).filter((i) => !cachedByKey.has(keys[i]));
+    // Các câu trùng nhau trong cùng một bài chỉ cần hỏi AI một lần
+    const missingUnique = missingIdx.filter((i, pos) => missingIdx.findIndex((j) => keys[j] === keys[i]) === pos);
+
+    let aiResult: AiExplanationResponse | null = null;
+    const aiByKey = new Map<string, AiExplanationDetail>();
+    if (missingUnique.length > 0) {
+      const missingQuestions = missingUnique.map((i) => safeWrongQuestions[i]);
+      aiResult = await this.requestAiExplanations(userId, courseId, {
+        test_title: test_title || `Bài kiểm tra khóa học ${courseId}`,
+        test_type: test_type || 'POST_MINI_TEST',
+        wrong_questions: missingQuestions,
+      });
+
+      if (aiResult && Array.isArray(aiResult.explanations)) {
+        missingQuestions.forEach((q, pos) => {
+          const detail =
+            aiResult!.explanations!.find((e) => e && e.question_number === q.question_number) ||
+            aiResult!.explanations![pos];
+          if (detail && this.isUsableExplanation(detail)) aiByKey.set(keys[missingUnique[pos]], detail);
+        });
+        await this.saveMistakeExplanations(courseId, missingUnique, safeWrongQuestions, keys, aiByKey);
+      }
+    }
+
+    const cachedHitKeys = new Set<string>();
+    const explanations: AiExplanationDetail[] = [];
+    const unresolved: Array<{ q: WrongQuestionItemDto; idx: number }> = [];
+    safeWrongQuestions.forEach((q, i) => {
+      const cached = cachedByKey.get(keys[i]);
+      const fromAi = aiByKey.get(keys[i]);
+      const source = cached || fromAi;
+      if (!source) {
+        unresolved.push({ q, idx: i });
+        explanations.push(this.fallbackExplanation(q, i));
+        return;
+      }
+      if (cached) cachedHitKeys.add(keys[i]);
+      explanations.push({
+        question_number: q.question_number,
+        question_text: q.question_text,
+        user_selected: q.user_selected_answer,
+        correct_answer: q.correct_answer,
+        why_wrong: source.why_wrong,
+        why_correct: source.why_correct,
+        trap_identified: source.trap_identified || undefined,
+        recommended_topic: source.recommended_topic || undefined,
+        study_focus: source.study_focus || undefined,
+        from_cache: Boolean(cached),
+      });
+    });
+
+    if (cachedHitKeys.size > 0) {
+      void this.explanationModel
+        .updateMany({ cache_key: { $in: [...cachedHitKeys] } }, { $inc: { hit_count: 1 }, $set: { last_used_at: new Date() } })
+        .exec()
+        .catch(() => undefined);
+    }
+
+    if (unresolved.length === safeWrongQuestions.length) {
+      return this.fallbackExplanationResponse(safeWrongQuestions);
+    }
+
+    return {
+      summary: aiResult?.summary,
+      overall_advice: aiResult?.overall_advice || this.buildAdviceFromTopics(explanations),
+      explanations,
+      cached_count: explanations.filter((e) => e.from_cache).length,
+    };
+  }
+
+  @AiWorkflow('COURSE', 'MIXED', 'EXPLANATION', a => ({ user_id: a[0], exercise_id: a[1] }))
+  private async requestAiExplanations(
+    userId: string,
+    _courseId: string,
+    body: { test_title: string; test_type: string; wrong_questions: WrongQuestionItemDto[] },
+  ): Promise<AiExplanationResponse | null> {
     try {
       const res = await this.discoveryClientService.callService<AiExplanationResponse>(
         'ai-service',
         `/ai/evaluations/explain-test-errors/${userId}`,
-        {
-          method: 'POST',
-          body: {
-            test_title: test_title || `Bài kiểm tra khóa học ${courseId}`,
-            test_type: test_type || 'POST_MINI_TEST',
-            wrong_questions: safeWrongQuestions,
-          },
-          timeout: 45000,
-        },
+        { method: 'POST', body, timeout: 45000 },
       );
-
-      if (res && Array.isArray(res.explanations) && res.explanations.length > 0) {
-        return res;
-      }
+      if (res && Array.isArray(res.explanations) && res.explanations.length > 0) return res;
     } catch (err: unknown) {
       const errorMessage = err instanceof Error ? err.message : 'Lỗi không xác định';
       this.logger.warn(`Không thể kết nối AI Service để giải thích câu sai: ${errorMessage}`);
     }
+    return null;
+  }
 
+  /** Chuẩn hóa để cùng một câu hỏi ở các bài/test khác nhau vẫn trùng khóa (bỏ tiền tố "[POST-MINI ...] Câu 2:"). */
+  private normalizeMistakeText(value: unknown): string {
+    return String(value ?? '')
+      .normalize('NFC')
+      .replace(/^\s*\[[^\]]*\]\s*/u, '')
+      .replace(/^\s*(câu|question|q)\s*\d+\s*[:.)-]\s*/iu, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+  }
+
+  /**
+   * Ưu tiên khóa theo question_id thật (ObjectId) để tránh nhầm giữa các câu cùng nội dung chung chung
+   * (vd. "What is the purpose of the email?") nhưng thuộc đoạn văn khác. Không có id thì khóa theo nội dung + context.
+   */
+  private buildMistakeCacheKey(q: WrongQuestionItemDto): string {
+    const questionId = this.stableQuestionId(q);
+    const selected = this.normalizeMistakeText(q.user_selected_answer);
+    const correct = this.normalizeMistakeText(q.correct_answer);
+    const parts = questionId
+      ? ['id', questionId, selected, correct]
+      : ['text', String(q.context_id || ''), this.normalizeMistakeText(q.question_text), selected, correct];
+    return createHash('sha256').update(parts.join('\u241F')).digest('hex');
+  }
+
+  private stableQuestionId(q: WrongQuestionItemDto): string | null {
+    const id = typeof q.question_id === 'string' ? q.question_id.trim() : '';
+    // Khi câu hỏi không có _id, backend dùng chỉ số câu làm id -> không ổn định giữa các bài, bỏ qua
+    return /^[a-f\d]{24}$/i.test(id) ? id.toLowerCase() : null;
+  }
+
+  private isUsableExplanation(detail: AiExplanationDetail): boolean {
+    return typeof detail.why_wrong === 'string' && detail.why_wrong.trim().length > 0
+      && typeof detail.why_correct === 'string' && detail.why_correct.trim().length > 0;
+  }
+
+  private async saveMistakeExplanations(
+    courseId: string,
+    indexes: number[],
+    questions: WrongQuestionItemDto[],
+    keys: string[],
+    aiByKey: Map<string, AiExplanationDetail>,
+  ) {
+    const ops = indexes
+      .filter((i) => aiByKey.has(keys[i]))
+      .map((i) => {
+        const q = questions[i];
+        const d = aiByKey.get(keys[i])!;
+        return {
+          updateOne: {
+            filter: { cache_key: keys[i] },
+            // $setOnInsert: nếu hai học viên cùng lúc tạo thì bản ghi đầu tiên được giữ, không ghi đè
+            update: {
+              $setOnInsert: {
+                cache_key: keys[i],
+                course_id: courseId || null,
+                question_id: this.stableQuestionId(q),
+                question_text: q.question_text,
+                user_selected_answer: q.user_selected_answer,
+                correct_answer: q.correct_answer,
+                why_wrong: d.why_wrong!.trim(),
+                why_correct: d.why_correct!.trim(),
+                trap_identified: d.trap_identified?.trim() || '',
+                recommended_topic: d.recommended_topic?.trim() || '',
+                study_focus: d.study_focus?.trim() || '',
+                hit_count: 0,
+                last_used_at: null,
+              },
+            },
+            upsert: true,
+          },
+        };
+      });
+    if (ops.length === 0) return;
+    try {
+      await this.explanationModel.bulkWrite(ops, { ordered: false });
+    } catch (err: unknown) {
+      this.logger.warn(`Không lưu được cache giải thích câu sai: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  private buildAdviceFromTopics(explanations: AiExplanationDetail[]): string {
+    const topics = [...new Set(explanations.map((e) => e.recommended_topic?.trim()).filter((t): t is string => Boolean(t)))];
+    if (topics.length === 0) return 'Xem lại từng câu sai bên dưới, ghi chú bẫy thường gặp và làm lại bài để củng cố.';
+    return `Bạn nên ưu tiên ôn lại: ${topics.slice(0, 4).join('; ')}. Đọc kỹ phần giải thích từng câu và làm lại bài để củng cố.`;
+  }
+
+  private fallbackExplanation(q: WrongQuestionItemDto, idx: number): AiExplanationDetail {
+    const [detail] = this.fallbackExplanationResponse([q]).explanations || [];
+    return { ...detail, question_number: q.question_number !== undefined ? q.question_number : idx + 1 };
+  }
+
+  private fallbackExplanationResponse(safeWrongQuestions: WrongQuestionItemDto[]): AiExplanationResponse {
     return {
       summary: 'AI hiện chưa trả được phân tích. Dưới đây là đáp án đối chiếu và hướng ôn theo kỹ năng của câu hỏi.',
       overall_advice: 'Ưu tiên kỹ năng có điểm thấp hoặc nhiều câu chưa đúng. Xem lại câu sai trước khi làm bài mới.',
