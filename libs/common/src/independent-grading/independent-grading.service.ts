@@ -250,7 +250,10 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
           }
         : null;
     return { ...evidence, rubric: storedRubric, fixed_rubric: storedRubric, source_hash: job.source_hash,
-      own_assessment: own?.assessment || (old ? record?.assessment : null) || null,
+      // Gắn người chấm vào phiếu để giao diện hiển thị được tên giáo viên
+      own_assessment: own?.assessment
+        ? { ...own.assessment, reviewer_id: own.reviewer_id, reviewer_name: own.reviewer_name || null, submitted_at: own.submitted_at || null }
+        : (old ? record?.assessment ? { ...record.assessment, reviewer_id: reviewer } : null : null) || null,
       finalized_assessment: finalizedAssessment,
       submitted_at: own?.submitted_at || (old ? record?.submitted_at : null) || finalizedAssessment?.submitted_at || null,
       ai_viewed: Boolean(record?.ai_viewed || job.excluded_reviewers?.includes(reviewer)), grading_status: isFinalized ? 'FINALIZED' : this.active(job).length ? 'IN_PROGRESS' : 'OPEN',
@@ -483,6 +486,8 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
           provenance: 'AI_HIDDEN_SELF_DECLARED',
           workflow_version: 'single-teacher-v1',
           source_hash: current.source_hash,
+          reviewer_id: reviewer,
+          reviewer_name: lease.reviewer_name && lease.reviewer_name !== reviewer ? lease.reviewer_name : null,
           ...(discrepancyRecheckAudit ? { discrepancy_recheck: discrepancyRecheckAudit } : {}),
         },
       };
@@ -503,7 +508,8 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
 
   private async repairAudit(job: any) {
     for (const v of job.votes) await this.records.updateOne({ source_key: job.source_key, reviewer_id: v.reviewer_id },
-      { $set: { assessment: v.assessment, submitted_at: v.submitted_at, source_hash: job.source_hash }, $setOnInsert: { opened_at: v.submitted_at, ai_viewed: false } }, { upsert: true });
+      { $set: { assessment: v.assessment, submitted_at: v.submitted_at, source_hash: job.source_hash,
+        ...(v.reviewer_name && v.reviewer_name !== 'Giáo viên' && v.reviewer_name !== v.reviewer_id ? { reviewer_name: v.reviewer_name } : {}) }, $setOnInsert: { opened_at: v.submitted_at, ai_viewed: false } }, { upsert: true });
   }
   async comparison(key: string, reviewer: string, baseline?: any) {
     const job: any = await this.cases.findOne({ source_key: key }).lean();
