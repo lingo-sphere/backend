@@ -1,6 +1,6 @@
 /**
  * @file course-test-limits.ts
- * @description Giới hạn số câu hỏi tối đa theo kỹ năng cho đề cuối chương / cuối khóa.
+ * @description Số câu hỏi bắt buộc theo kỹ năng (vừa tối thiểu vừa tối đa) cho đề cuối chương / cuối khóa.
  * Bảng giới hạn phải khớp với frontend-admin (features/courses/data/course.test.limits.ts).
  */
 
@@ -86,6 +86,18 @@ export function assertCourseTestLimits(
     throw new BadRequestException(
       `${testName}: tối đa ${limits.TOTAL} câu hỏi cho ${courseType} (hiện có ${next.TOTAL}).`,
     );
+  }
+
+  // Số câu yêu cầu vừa là tối thiểu: đề đã có câu thì phải đủ. Đề trống (chưa tạo) hoặc
+  // đề cũ không đổi số câu thì bỏ qua để không chặn việc lưu các phần khác của khóa học.
+  const skills = Object.keys(SKILL_LABELS) as CourseQuestionSkill[];
+  const unchanged = skills.every((skill) => next[skill] === prev[skill]);
+  if (next.TOTAL === 0 || unchanged) return;
+  const missing = skills
+    .filter((skill) => next[skill] < limits[skill])
+    .map((skill) => `${limits[skill] - next[skill]} câu ${SKILL_LABELS[skill]}`);
+  if (missing.length > 0) {
+    throw new BadRequestException(`${testName}: chưa đủ số câu yêu cầu, cần thêm ${missing.join(', ')}.`);
   }
 }
 
