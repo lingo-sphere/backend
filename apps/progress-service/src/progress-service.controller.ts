@@ -254,8 +254,9 @@ export class ProgressServiceController {
     @Param('sessionId') sessionId: string,
     @Param('skill') skill: string,
     @Param('userId') userId: string,
+    @Query('task') task?: string,
   ) {
-    return this.progressServiceService.getSkillSubmission(userId, courseId, sessionId, skill);
+    return this.progressServiceService.getSkillSubmission(userId, courseId, sessionId, skill, Number(task) || 0);
   }
 
   @Post('courses/:courseId/writing/:userId')

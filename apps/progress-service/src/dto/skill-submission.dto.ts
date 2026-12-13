@@ -8,6 +8,8 @@ import { IsIn, IsNotEmpty, IsOptional, IsString, IsNumber, IsObject, IsInt, Min,
 
 export class SubmitSpeakingDto {
   @IsOptional() @IsBoolean() async_grading?: boolean;
+  /** Thứ tự câu Speaking/Writing trong đề (mặc định 0) */
+  @IsOptional() @IsInt() @Min(0) @Max(50) task_index?: number;
   @IsOptional()
   @IsString()
   session_id?: string;
@@ -43,6 +45,8 @@ export class SubmitSpeakingDto {
 
 export class SubmitWritingDto {
   @IsOptional() @IsBoolean() async_grading?: boolean;
+  /** Thứ tự câu Speaking/Writing trong đề (mặc định 0) */
+  @IsOptional() @IsInt() @Min(0) @Max(50) task_index?: number;
   @IsOptional()
   @IsString()
   session_id?: string;

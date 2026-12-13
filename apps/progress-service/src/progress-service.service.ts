@@ -189,8 +189,8 @@ export class ProgressServiceService {
     return this.skillSubmissionService.getCourseSubmissions(courseId, moduleId, userId, actor);
   }
 
-  async getSkillSubmission(userId: string, courseId: string, sessionId: string, skill: string) {
-    return this.skillSubmissionService.getSkillSubmission(userId, courseId, sessionId, skill);
+  async getSkillSubmission(userId: string, courseId: string, sessionId: string, skill: string, taskIndex = 0) {
+    return this.skillSubmissionService.getSkillSubmission(userId, courseId, sessionId, skill, taskIndex);
   }
 
   async teacherReviewSubmission(

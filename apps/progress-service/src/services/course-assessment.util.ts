@@ -43,6 +43,9 @@ export interface CourseAssessmentSnapshot {
   quiz_audio?: string;
   speaking: Record<string, any>;
   writing: Record<string, any>;
+  /** Mỗi câu Speaking/Writing trong đề là một task riêng, chấm và lưu bài nộp riêng. */
+  speaking_tasks?: Array<Record<string, any>>;
+  writing_tasks?: Array<Record<string, any>>;
   passing_score: number;
   minimum_scores: Partial<Record<CourseSkill, number>>;
   weights: Partial<Record<CourseSkill, number>>;
@@ -101,7 +104,7 @@ export function courseAssessmentSnapshot(
   const required: CourseSkill[] = four
     ? ['LISTENING', 'READING', 'SPEAKING', 'WRITING']
     : ['LISTENING', 'READING'];
-  const questions = (
+  const allQuestions = (
     source[
       final
         ? 'final_test_questions'
@@ -114,17 +117,21 @@ export function courseAssessmentSnapshot(
     if (!skill) throw new BadRequestException(`Câu ${index + 1} chưa được phân loại kỹ năng. Vui lòng liên hệ giáo viên.`);
     return { ...q, skill_type: skill };
   });
+  // Câu trắc nghiệm chỉ gồm Listening/Reading; câu Speaking/Writing trở thành task chấm riêng.
+  const questions = allQuestions.filter((q: any) => q.skill_type === 'LISTENING' || q.skill_type === 'READING');
+  const speaking_tasks = buildSkillTasks('SPEAKING', allQuestions, speaking, plainSpeakingPrompt);
+  const writing_tasks = buildSkillTasks('WRITING', allQuestions, writing, plainWritingPrompt);
   if (four) {
-    if (!plainSpeakingPrompt || !plainWritingPrompt)
+    if (!speaking_tasks.length || !writing_tasks.length)
       throw new BadRequestException(
         'Bài kiểm tra 4 kỹ năng thiếu đề Nói hoặc Viết. Vui lòng liên hệ giáo viên.',
       );
-    speakingProfile(speaking.exercise_type, speaking.grading_standard);
-    validateWritingTask({
-      ...writing,
-      task_prompt: plainWritingPrompt,
-      student_submission: 'Validate task configuration.',
-    } as WritingTask);
+    for (const task of speaking_tasks) speakingProfile(task.exercise_type, task.grading_standard);
+    for (const task of writing_tasks)
+      validateWritingTask({
+        ...task,
+        student_submission: 'Validate task configuration.',
+      } as WritingTask);
     for (const skill of ['LISTENING', 'READING'])
       if (!questions.some((q: any) => q.skill_type === skill))
         throw new BadRequestException(
@@ -168,8 +175,10 @@ export function courseAssessmentSnapshot(
     required,
     questions,
     quiz_audio: final ? source.final_test_audio_url : (source.test_audio_url || source.challenge_audio_url || source.audio_url),
-    speaking,
-    writing,
+    speaking: speaking_tasks[0] || speaking,
+    writing: writing_tasks[0] || writing,
+    speaking_tasks,
+    writing_tasks,
     weights,
     minimum_scores,
     passing_score: passing,
@@ -178,10 +187,89 @@ export function courseAssessmentSnapshot(
   };
 }
 
+const TASK_OVERRIDE_FIELDS = [
+  'exercise_type', 'grading_standard', 'instruction', 'source_text', 'reference_text', 'reference_answer',
+  'image_description', 'task_requirements', 'keywords', 'min_words', 'max_words',
+  'prep_time_seconds', 'response_time_seconds', 'cefr_level', 'writing_level',
+];
+
+/**
+ * Task Speaking/Writing của đề: mỗi câu S/W trong danh sách câu hỏi là một task.
+ * Đề cũ chưa có câu S/W thì dùng đề bài chung (speaking_prompt / writing_prompt) làm task duy nhất.
+ */
+export function buildSkillTasks(
+  skill: 'SPEAKING' | 'WRITING',
+  allQuestions: Array<Record<string, any>>,
+  base: Record<string, any>,
+  legacyPrompt: string,
+): Array<Record<string, any>> {
+  const items = allQuestions.filter((q) => q.skill_type === skill);
+  if (!items.length) {
+    return legacyPrompt ? [{ ...base, task_prompt: legacyPrompt, task_index: 0, task_key: `${skill.toLowerCase()}-1` }] : [];
+  }
+  return items.map((q, index) => {
+    const overrides = Object.fromEntries(
+      TASK_OVERRIDE_FIELDS.filter((key) => q[key] !== undefined && q[key] !== null && q[key] !== '').map((key) => [key, q[key]]),
+    );
+    return {
+      ...base,
+      ...overrides,
+      task_prompt: stripHtmlToPlainText(q.question_text),
+      prompt_file_url: q.image_url || q.prompt_file_url || undefined,
+      prompt_audio_url: q.audio_url || undefined,
+      task_index: index,
+      task_key: String(q.id || q._id || `${skill.toLowerCase()}-${index + 1}`),
+    };
+  });
+}
+
+/** Danh sách task của một kỹ năng trong snapshot (tương thích phiên cũ chỉ có 1 task). */
+export function snapshotSkillTasks(snapshot: Record<string, any> | undefined, skill: 'SPEAKING' | 'WRITING') {
+  const key = skill === 'SPEAKING' ? 'speaking' : 'writing';
+  const tasks = snapshot?.[`${key}_tasks`];
+  if (Array.isArray(tasks) && tasks.length) return tasks as Array<Record<string, any>>;
+  const single = snapshot?.[key];
+  return single?.task_prompt ? [{ ...single, task_index: 0 }] : [];
+}
+
+/**
+ * Điểm Speaking/Writing của phiên = trung bình điểm các task, chỉ tính khi mọi task đã có điểm.
+ * `submissions` là các bài nộp đã chấm xong (AI_GRADED / TEACHER_REVIEWED).
+ */
+export function skillTaskScores(
+  snapshot: Record<string, any> | undefined,
+  submissions: Array<{ skill?: string; task_index?: number | null; final_score?: number | null; status?: string }>,
+): Partial<Record<'SPEAKING' | 'WRITING', number>> {
+  const result: Partial<Record<'SPEAKING' | 'WRITING', number>> = {};
+  for (const skill of ['SPEAKING', 'WRITING'] as const) {
+    const graded = submissions.filter(
+      (row) => row.skill === skill && typeof row.final_score === 'number' && Number.isFinite(row.final_score),
+    );
+    if (!graded.length) continue;
+    const taskCount = Math.max(1, snapshotSkillTasks(snapshot, skill).length);
+    const scores: number[] = [];
+    for (let index = 0; index < taskCount; index += 1) {
+      const row = graded.find((item) => (item.task_index ?? 0) === index);
+      if (row) scores.push(row.final_score as number);
+    }
+    if (scores.length === taskCount) result[skill] = Math.round(scores.reduce((sum, n) => sum + n, 0) / taskCount);
+  }
+  return result;
+}
+
+/** Câu trắc nghiệm (Listening/Reading) của danh sách câu hỏi thô. */
+export function objectiveCourseQuestions<T extends Record<string, any>>(questions: T[]): T[] {
+  return questions.filter((q) => {
+    const skill = resolveCourseQuestionSkill(q);
+    return skill !== 'SPEAKING' && skill !== 'WRITING';
+  });
+}
+
 /** Only learner-visible task context; reference answers and marking rubrics stay server-side. */
 export function publicCourseSkillProfile(task: Record<string, any> = {}) {
   return Object.fromEntries(['task_prompt', 'exercise_type', 'grading_standard', 'instruction', 'source_text',
     'reference_text', 'task_requirements', 'keywords', 'min_words', 'max_words', 'prompt_file_url',
+    'prompt_audio_url', 'prep_time_seconds', 'response_time_seconds', 'task_index', 'task_key',
   ].filter(key => task[key] !== undefined).map(key => [key, task[key]]));
 }
 

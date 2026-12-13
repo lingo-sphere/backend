@@ -59,8 +59,13 @@ import {
   TeacherReviewSubmissionDto,
 } from '../dto/skill-submission.dto';
 import { CourseAssessmentService } from './course-assessment.service';
-import { stripHtmlToPlainText } from './course-assessment.util';
+import { snapshotSkillTasks, stripHtmlToPlainText } from './course-assessment.util';
 import { CourseProgressService } from './course-progress.service';
+
+/** Bài nộp cũ (trước khi có nhiều task) không có task_index: coi là task 0. */
+function taskIndexFilter(taskIndex: number) {
+  return taskIndex === 0 ? { task_index: { $in: [0, null] } } : { task_index: taskIndex };
+}
 
 const COURSE_AI_GRADING_LIMIT_MS = 5 * 60 * 1000;
 
@@ -83,6 +88,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
   private stopping = false;
 
   onModuleInit() {
+    void this.migrateTaskIndex();
     this.independent?.registerDelivery('COURSE_SKILL:', job => this.applyIndependentDecision(job));
     this.independent?.registerDelivery('COURSE_SESSION:', async job => {
       await this.assessmentService.applyObjectiveDecision(job);
@@ -92,6 +98,21 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     this.recoveryTimer = setInterval(() => void this.recoverPending(), 10000);
     this.recoveryTimer.unref();
     void this.recoverPending();
+  }
+
+  /** Một lần: chuyển khóa duy nhất (user, session, skill) sang (user, session, skill, task_index). */
+  private async migrateTaskIndex() {
+    try {
+      const collection = this.skillSubmissionModel.collection;
+      await collection.updateMany({ task_index: { $exists: false } }, { $set: { task_index: 0 } });
+      const indexes = await collection.indexes();
+      if (indexes.some((index) => index.name === 'user_id_1_session_id_1_skill_1')) {
+        await collection.dropIndex('user_id_1_session_id_1_skill_1');
+      }
+      await this.skillSubmissionModel.createIndexes();
+    } catch (error) {
+      this.logger.warn(`Skill submission task index migration skipped: ${errorMessage(error) || 'unknown'}`);
+    }
   }
 
   onModuleDestroy() {
@@ -159,6 +180,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     courseId: string,
     sessionId: string,
     skill: string,
+    taskIndex = 0,
   ) {
     if (!['SPEAKING', 'WRITING'].includes(skill))
       throw new BadRequestException('Kỹ năng không hợp lệ');
@@ -172,6 +194,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       course_id: targetId,
       session_id: sessionId,
       skill,
+      ...taskIndexFilter(taskIndex),
     });
     if (!result) throw new NotFoundException('Chưa nộp bài cho kỹ năng này');
     if (['REVIEW_REQUIRED', 'WAITING_TEACHER'].includes(result.status) && !result.teacher_claimed_by && result.teacher_score == null) {
@@ -253,17 +276,19 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       targetId,
       dto.session_id,
     );
-    const task = session.assessment_snapshot[skill.toLowerCase()];
+    const taskIndex = Number.isInteger(dto.task_index) ? Number(dto.task_index) : 0;
+    const task = snapshotSkillTasks(session.assessment_snapshot, skill)[taskIndex];
     if (!task?.task_prompt?.trim())
       throw new BadRequestException(
         'Bài kiểm tra chưa có đề bài cho kỹ năng này',
       );
-    const filter = {
+    const identity = {
       user_id: userId,
       course_id: targetId,
       session_id: String(session._id),
       skill,
     };
+    const filter = { ...identity, ...taskIndexFilter(taskIndex) };
     let submission = await this.skillSubmissionModel.findOne(filter);
     if (
       submission &&
@@ -303,7 +328,9 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
           : null;
       try {
         submission = await this.skillSubmissionModel.create({
-          ...filter,
+          ...identity,
+          task_index: taskIndex,
+          task_key: task.task_key,
           module_id: session.module_id,
           test_type: session.test_type,
           task_snapshot: {
@@ -743,7 +770,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     if (!row.task_snapshot && row.session_id) {
       try {
         const session = await this.assessmentService.getSession(row.user_id, row.course_id, row.session_id);
-        row.task_snapshot = session.assessment_snapshot?.[row.skill.toLowerCase()];
+        row.task_snapshot = snapshotSkillTasks(session.assessment_snapshot, row.skill as 'SPEAKING' | 'WRITING')[row.task_index ?? 0];
       } catch (error) { if (!(error instanceof NotFoundException)) throw error; }
     }
     return row;
@@ -885,7 +912,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       entries: [
         {
           submission_id: `course-writing:${String(locked._id)}`,
-          exercise_id: `course:${String(locked.course_id)}:${String(locked.session_id || locked._id)}`,
+          exercise_id: `course:${String(locked.course_id)}:${String(locked.session_id || locked._id)}${locked.task_index ? `:t${locked.task_index}` : ''}`,
           exercise_title: `${testTypeLabel} · ${shortTitle}`,
           exercise_type: String(frozenTask?.exercise_type || 'EXPRESS_OPINION'),
           grading_standard: String(frozenTask?.grading_standard || 'PRACTICAL'),
@@ -1004,7 +1031,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       entries: [
         {
           submission_id: `course-speaking:${String(locked._id)}`,
-          exercise_id: `course-speaking:${String(locked.course_id)}:${String(locked.session_id || locked._id)}`,
+          exercise_id: `course-speaking:${String(locked.course_id)}:${String(locked.session_id || locked._id)}${locked.task_index ? `:t${locked.task_index}` : ''}`,
           exercise_title: `${testTypeLabel} · ${shortTitle}`,
           exercise_type: String(frozenTask?.exercise_type || 'ANSWER_QUESTION'),
           cefr_level: String(

@@ -131,6 +131,13 @@ export class UserSkillSubmission {
   @Prop({ required: true, enum: SkillSubmissionType, index: true })
   skill: string;
 
+  /** Thứ tự task trong đề (đề có nhiều câu Speaking/Writing). Bài nộp cũ không có = task 0. */
+  @Prop({ default: 0 })
+  task_index?: number;
+
+  @Prop({ required: false })
+  task_key?: string;
+
   @Prop({ required: false })
   audio_url?: string;
 
@@ -186,7 +193,10 @@ export class UserSkillSubmission {
 export const UserSkillSubmissionSchema = SchemaFactory.createForClass(UserSkillSubmission);
 UserSkillSubmissionSchema.index({ user_id: 1, course_id: 1, skill: 1 });
 UserSkillSubmissionSchema.index({ course_id: 1, is_teacher_reviewed: 1 });
-UserSkillSubmissionSchema.index({ user_id: 1, session_id: 1, skill: 1 }, { unique: true, partialFilterExpression: { session_id: { $type: 'string' } } });
+UserSkillSubmissionSchema.index(
+  { user_id: 1, session_id: 1, skill: 1, task_index: 1 },
+  { unique: true, name: 'user_session_skill_task_unique', partialFilterExpression: { session_id: { $type: 'string' } } },
+);
 UserSkillSubmissionSchema.index({ status: 1, ai_deadline_at: 1 });
 UserSkillSubmissionSchema.index({ 'grade_change_notifications.event_id': 1 }, { sparse: true });
 UserSkillSubmissionSchema.index({ course_id: 1, status: 1, teacher_queue_entered_at: 1 });

@@ -349,9 +349,12 @@ export class ProgressGatewayController {
     @Param('skill') skill: string,
     @User() user: IUser,
     @Headers() headers: IncomingHttpHeaders,
+    @Query('task') task?: string,
   ) {
+    const taskIndex = Number.parseInt(task || '0', 10);
+    const taskQuery = Number.isInteger(taskIndex) && taskIndex > 0 ? `?task=${taskIndex}` : '';
     return this.apiGatewayService.forwardRequest('progress', 'GET',
-      `/progress/courses/${encodeURIComponent(courseId)}/skills/${encodeURIComponent(sessionId)}/${encodeURIComponent(skill)}/${encodeURIComponent(user.user_id)}`, undefined, headers);
+      `/progress/courses/${encodeURIComponent(courseId)}/skills/${encodeURIComponent(sessionId)}/${encodeURIComponent(skill)}/${encodeURIComponent(user.user_id)}${taskQuery}`, undefined, headers);
   }
 
   @ResponseMessage('Nộp bài kiểm tra Viết (Writing) thành công')
