@@ -58,6 +58,9 @@ export class AuthServiceService {
     ]);
 
     if (existing) {
+      if (existing.status === AccountStatus.DELETED) {
+        throw new ConflictException('Tài khoản này đã bị xóa theo yêu cầu của chủ tài khoản. Vui lòng liên hệ bộ phận hỗ trợ nếu muốn khôi phục.');
+      }
       if (existing.provider === AuthProvider.GOOGLE) {
         throw new ConflictException('Email này đã được đăng ký thông qua tài khoản Google. Vui lòng sử dụng nút "Tiếp tục với Google" để đăng nhập.');
       }
@@ -197,6 +200,9 @@ export class AuthServiceService {
       return null;
     }
 
+    if (account.status === AccountStatus.DELETED) {
+      throw new UnauthorizedException('Tài khoản này đã bị xóa theo yêu cầu của chủ tài khoản. Vui lòng liên hệ bộ phận hỗ trợ nếu muốn khôi phục.');
+    }
     if (account.status === AccountStatus.BLOCKED) {
       throw new UnauthorizedException('Tài khoản của bạn đã bị tạm khóa. Vui lòng liên hệ Quản trị viên.');
     }
@@ -207,7 +213,7 @@ export class AuthServiceService {
   async login(user: AuthAccountDocument | { _id: string }, ipAddress?: string, userAgent?: string) {
     const { _id } = user;
     const account = await this.authAccountModel.findById(_id);
-    if (!account || account.status === AccountStatus.BLOCKED) {
+    if (!account || account.status !== AccountStatus.ACTIVE) {
       throw new UnauthorizedException('Account is blocked or invalid');
     }
 
@@ -282,6 +288,9 @@ export class AuthServiceService {
     let account = await this.authAccountModel.findOne({ email });
 
     if (account) {
+      if (account.status === AccountStatus.DELETED) {
+        throw new UnauthorizedException('Tài khoản này đã bị xóa theo yêu cầu của chủ tài khoản. Vui lòng liên hệ bộ phận hỗ trợ nếu muốn khôi phục.');
+      }
       if (account.status === AccountStatus.BLOCKED) {
         throw new UnauthorizedException('Tài khoản của bạn đã bị khóa. Vui lòng liên hệ quản trị viên.');
       }
@@ -386,11 +395,59 @@ export class AuthServiceService {
     if (!account) {
       throw new NotFoundException('Tài khoản không tồn tại');
     }
-    account.status = AccountStatus.BLOCKED;
+    // Xóa mềm: giữ nguyên toàn bộ dữ liệu học tập, chỉ vô hiệu hóa đăng nhập để Quản trị viên khôi phục được
+    account.status = AccountStatus.DELETED;
+    account.deleted_at = new Date();
     await account.save();
-    await this.tokenService.revokeAccountTokens(account._id.toString()).catch(() => null);
-    await this.redisService.del(`user:premium:${userId}`).catch(() => null);
+    await Promise.all([
+      this.tokenService.revokeAccountTokens(account._id.toString()).catch(() => null),
+      this.redisService.del(`user:premium:${userId}`).catch(() => null),
+      this.redisService.del(`active_session:${userId}:admin`).catch(() => null),
+      this.redisService.del(`active_session:${userId}:client`).catch(() => null),
+      this.redisService.del(`active_session:${userId}`).catch(() => null),
+      this.syncProfileStatus(account),
+      this.rabbitMQService
+        .publish('auth_session_queue', {
+          event: 'SESSION_TERMINATED',
+          reason: 'ACCOUNT_BLOCKED',
+          user_id: userId,
+          new_session_id: `account_blocked_${Date.now()}`,
+          message: 'Tài khoản của bạn đã được xóa. Bạn đã bị đăng xuất.',
+        })
+        .catch(() => null),
+    ]);
     return { success: true, message: 'Tài khoản của bạn đã được xóa thành công' };
+  }
+
+  /** Đồng bộ trạng thái tài khoản sang hồ sơ user-service để trang quản trị hiển thị đúng. */
+  private async syncProfileStatus(account: AuthAccountDocument) {
+    const profilePayload = {
+      user_id: account.user_id,
+      email: account.email,
+      full_name: account.full_name || account.email,
+      role: account.role,
+      status: account.status,
+    };
+    if (this.discoveryClientService) {
+      try {
+        const synced = await this.discoveryClientService.callService(
+          'user-service',
+          `/users/profile/${encodeURIComponent(account.user_id)}`,
+          { method: 'POST', body: profilePayload, timeout: 3000 },
+        );
+        if (synced) return;
+      } catch {
+        // rơi xuống outbox bên dưới
+      }
+    }
+    await this.outboxService
+      .createEvent('user_profile_queue', 'USER_ROLE_UPDATED', {
+        event: 'USER_ROLE_UPDATED',
+        event_id: `account_status:${account.user_id}:${uuidv4()}`,
+        ...profilePayload,
+        timestamp: new Date().toISOString(),
+      })
+      .catch(() => null);
   }
 
   async logout(dto: RefreshTokenDto, ipAddress?: string, userAgent?: string) {
@@ -414,6 +471,9 @@ export class AuthServiceService {
       .select('_id user_id email role role_id status').exec();
     if (!account) {
       throw new UnauthorizedException('Tài khoản không còn hoạt động');
+    }
+    if (account.status === AccountStatus.DELETED) {
+      throw new UnauthorizedException('Tài khoản của bạn đã được xóa. Bạn đã bị đăng xuất.');
     }
     if (account.status === AccountStatus.BLOCKED) {
       throw new UnauthorizedException('Tài khoản của bạn đã bị tạm khóa bởi Quản trị viên. Bạn đã bị đăng xuất.');
@@ -553,7 +613,9 @@ export class AuthServiceService {
       const nextStatus =
         normalizedStatus === AccountStatus.ACTIVE
           ? AccountStatus.ACTIVE
-          : AccountStatus.BLOCKED;
+          : normalizedStatus === AccountStatus.DELETED
+            ? AccountStatus.DELETED
+            : AccountStatus.BLOCKED;
       if (account.role === UserRole.ADMIN && nextStatus !== AccountStatus.ACTIVE) {
         const otherActiveAdmins = await this.authAccountModel.countDocuments({
           user_id: { $ne: userId },
@@ -565,6 +627,9 @@ export class AuthServiceService {
         }
       }
       account.status = nextStatus;
+      // Khôi phục tài khoản đã xóa: bỏ dấu thời gian xóa
+      if (nextStatus === AccountStatus.ACTIVE) account.deleted_at = null;
+      else if (nextStatus === AccountStatus.DELETED && !account.deleted_at) account.deleted_at = new Date();
     }
     if (dto.password && dto.password.trim().length >= 6) {
       account.password_hash = await bcrypt.hash(dto.password, 10);
@@ -573,8 +638,8 @@ export class AuthServiceService {
     await account.save();
 
     const roleChanged = previousRole !== String(account.role || '').toUpperCase();
-    const isBlockedNow = account.status === AccountStatus.BLOCKED;
-    const becameBlocked = previousStatus !== AccountStatus.BLOCKED && isBlockedNow;
+    const isBlockedNow = account.status !== AccountStatus.ACTIVE;
+    const becameBlocked = previousStatus === AccountStatus.ACTIVE && isBlockedNow;
     const lostStaffAccess = isStaffRole(previousRole) && !isStaffRole(account.role);
 
     const profilePayload = {

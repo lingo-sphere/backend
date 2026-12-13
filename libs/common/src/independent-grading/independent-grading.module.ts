@@ -7,6 +7,7 @@ import { IndependentGradingService } from './independent-grading.service';
 export class IndependentTeacherAssessment {
   @Prop({ required: true }) source_key: string;
   @Prop({ required: true }) reviewer_id: string;
+  @Prop() reviewer_name?: string;
   @Prop({ required: true }) source_hash: string;
   @Prop({ required: true }) opened_at: Date;
   @Prop() submitted_at?: Date;
