@@ -348,32 +348,9 @@ export class CourseProgressService {
 
     const isFirstTime = !record ? true : !record.is_completed;
 
-    if (targetCompleted && isFirstTime) {
-      const curriculum = await this.getCourseCurriculumFromService(targetCourseId).catch(() => null);
-      if (curriculum?.modules && Array.isArray(curriculum.modules)) {
-        const allLessons: Array<{ _id?: string; id?: string }> = [];
-        for (const mod of curriculum.modules as Array<{ lessons?: Array<{ _id?: string; id?: string }> }>) {
-          if (Array.isArray(mod.lessons)) {
-            allLessons.push(...mod.lessons);
-          }
-        }
-        const currentIdx = allLessons.findIndex(
-          (l) => String(l._id) === lesson_id,
-        );
-        if (currentIdx > 0) {
-          const prevLesson = allLessons[currentIdx - 1];
-          const prevLessonId = String(prevLesson._id);
-          const prevRecord = await this.lessonRecordModel.findOne({
-            user_id: userId,
-            lesson_id: prevLessonId,
-            is_completed: true,
-          });
-          if (!prevRecord) {
-            throw new BadRequestException('Vui lòng hoàn thành bài học trước đó trước khi tiếp tục.');
-          }
-        }
-      }
-    }
+    // Không bắt hoàn thành theo đúng thứ tự: trong chương đã mở, học viên được xem bài bất kỳ
+    // (khóa chương do bài test cuối chương quyết định). Trước đây kiểm tra "bài trước phải xong"
+    // khiến server từ chối ghi tiến độ khi xem nhảy bài -> F5 mất dấu hoàn thành.
 
     if (!record) {
       record = await this.lessonRecordModel.create({
@@ -529,7 +506,17 @@ export class CourseProgressService {
     if (sessionIds.length > 0) {
       const sessions = await this.sessionModel.find({ _id: { $in: sessionIds }, user_id: userId, isDeleted: { $ne: true } })
         .select('_id course_id module_id test_type passing_score assessment_snapshot.passing_score').lean().exec();
-      const byId = new Map(sessions.map(session => [String(session._id), session]));
+      type SessionPassingInfo = {
+        _id: unknown;
+        course_id?: string;
+        module_id?: string;
+        test_type?: string;
+        passing_score?: number;
+        assessment_snapshot?: { passing_score?: number };
+      };
+      const byId = new Map<string, SessionPassingInfo>(
+        (sessions as SessionPassingInfo[]).map((session) => [String(session._id), session]),
+      );
       for (const attempt of attempts) {
         const session = byId.get(attempt.attempt_id);
         if (!session || session.course_id !== attempt.course_id || session.test_type !== attempt.test_type ||
