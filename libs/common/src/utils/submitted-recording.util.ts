@@ -29,7 +29,7 @@ export function compactSpeakingInput(input: any): any {
   return result;
 }
 
-export async function archiveSubmittedInput(discovery: any, source: 'PRACTICE' | 'COURSE', userId: string,
+export async function archiveSubmittedInput(discovery: any, source: 'PRACTICE' | 'COURSE' | 'EXAM', userId: string,
   exerciseId: string, sourceId: string, input: any): Promise<{ input: any; refs: RecordingRef[] }> {
   const dialogue = Array.isArray(input.dialogue_turns_results) && input.dialogue_turns_results.length > 0;
   const rows = dialogue ? input.dialogue_turns_results : [{ ...input, turn_number: 0 }];

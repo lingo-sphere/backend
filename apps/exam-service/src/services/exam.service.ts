@@ -1,3 +1,4 @@
+import { confirmContentMedia } from '@libs/common/src/utils/managed-media.util';
 // Service quản lý danh mục đề thi TOEIC, cấu trúc đề thi và phân giải mã đề thi kiểm tra đầu vào
 
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
@@ -26,6 +27,8 @@ export class ExamService {
   ) {}
 
   async createExam(dto: CreateToeicExamDto) {
+    const mediaContentId = new Types.ObjectId();
+    await confirmContentMedia(this.discoveryClientService, dto, String(mediaContentId));
     const code = dto.code || `exam_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const existing = await this.examModel.findOne({ code });
     if (existing) {
@@ -63,6 +66,7 @@ export class ExamService {
 
     return this.examModel.create({
       ...dto,
+      _id: mediaContentId,
       thumbnail_url: dto.thumbnail_url ? normalizeToRelativePath(dto.thumbnail_url) : undefined,
       audio_url: dto.audio_url ? normalizeToRelativePath(dto.audio_url) : undefined,
       exam_type: examType,
@@ -244,6 +248,7 @@ export class ExamService {
   }
 
   async updateExam(id: string, dto: UpdateToeicExamDto) {
+    await confirmContentMedia(this.discoveryClientService, dto, id);
     const current = await this.resolveExamByIdOrPlacementSlug(id);
     if (!current) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${id}`);

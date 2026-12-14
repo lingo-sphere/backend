@@ -75,7 +75,8 @@ export async function seedIpaSymbols(vocabUri: string, logger: { log: (msg: stri
 
     if (count === 0) {
       logger.log('📦 Nạp IPA Symbols...');
-      const ipaData = getIpaSeedData();
+      const { prepareSeedMedia } = await import('./managed-seed-media');
+      const ipaData = await prepareSeedMedia(getIpaSeedData());
       await conn.collection('ipa_symbols').insertMany(ipaData);
       logger.log(`✅ Đã nạp ${ipaData.length} IPA symbols!`);
     } else {

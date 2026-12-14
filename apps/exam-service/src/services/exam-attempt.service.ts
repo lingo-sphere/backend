@@ -1,3 +1,4 @@
+import { archiveExamAnswers, ArchivedExamAnswer, loadExamAudio } from '../utils/exam-recording.util';
 // Service quản lý phiên thi TOEIC của học viên, tính điểm quy đổi và chi tiết kết quả từng câu hỏi.
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { parseCsvFilter, parseCsvScoreBrackets } from '@libs/common/src/utils/multi-filter.util';
@@ -171,7 +172,7 @@ export class ExamAttemptService {
       return { success: false, is_expired: true, message: 'Bài thi đã hết thời gian làm bài' };
     }
 
-    const currentMap = new Map<string, { question_id: string; selected_option?: string; question_number?: number; updated_at?: Date }>();
+    const currentMap = new Map<string, ArchivedExamAnswer & { updated_at?: Date }>();
     if (Array.isArray(attempt.interim_answers)) {
       attempt.interim_answers.forEach((ans) => {
         if (ans.question_id) currentMap.set(ans.question_id, ans);
@@ -179,9 +180,11 @@ export class ExamAttemptService {
     }
 
     if (Array.isArray(dto.answers)) {
-      dto.answers.forEach((ans) => {
+      const archived = await archiveExamAnswers(this.discoveryClientService, attemptId, userId, dto.answers);
+      archived.forEach((ans) => {
         if (ans.question_id) {
           currentMap.set(ans.question_id, {
+            ...ans,
             question_id: ans.question_id,
             selected_option: ans.selected_option,
             question_number: ans.question_number,
@@ -270,6 +273,11 @@ export class ExamAttemptService {
         }
         const msg = err instanceof Error ? err.message : String(err);
         this.logger.warn(`[AutoSubmitExpired] Không thể tự chấm attempt ${String(attempt._id)}: ${msg}`);
+        if (!(err instanceof BadRequestException) && !(err instanceof NotFoundException)) {
+          // Media/network outages must not discard a timed-out attempt's saved recordings.
+          await this.attemptModel.updateOne({ _id: attempt._id, status: AttemptStatus.IN_PROGRESS }, { $set: { is_submitting: false } });
+          continue;
+        }
         await this.attemptModel.updateOne(
           { _id: attempt._id },
           { status: AttemptStatus.EXPIRED, submitted_at: new Date(), is_submitting: false },
@@ -285,7 +293,8 @@ export class ExamAttemptService {
     dto: SubmitExamAttemptDto,
     isAutoSubmit = false,
   ) {
-    const { answers, time_spent_seconds } = dto;
+    const { time_spent_seconds } = dto;
+    let answers: ArchivedExamAnswer[] = dto.answers;
     const attempt = await this.attemptModel.findOneAndUpdate(
       {
         _id: attemptId,
@@ -294,7 +303,6 @@ export class ExamAttemptService {
         is_submitting: { $ne: true },
       },
       { $set: { is_submitting: true, submitted_at: new Date(),
-        interim_answers: answers.map(answer => ({ question_id: answer.question_id, selected_option: answer.selected_option })),
         ...(typeof time_spent_seconds === 'number' ? { total_time_seconds: time_spent_seconds } : {}),
       } },
       { new: true },
@@ -315,6 +323,8 @@ export class ExamAttemptService {
 
     let finalized = false;
     try {
+    answers = await archiveExamAnswers(this.discoveryClientService, attemptId, userId, answers);
+    await this.attemptModel.updateOne({ _id: attemptId, user_id: userId, is_submitting: true }, { $set: { interim_answers: answers } });
     const exam = await this.examModel.findById(attempt.exam_id);
     if (!exam) {
       throw new NotFoundException(`Không tìm thấy đề thi cho bài làm: ${attempt.exam_id}`);
@@ -479,6 +489,11 @@ export class ExamAttemptService {
       });
     }
 
+    for (const saved of savedAnswers) {
+      const archived = answers.find(a => a.question_id === saved.question_id);
+      if (archived?.recording_media_id) Object.assign(saved, { recording_media_id: archived.recording_media_id,
+        recording_storage_key: archived.recording_storage_key, recording_sha256: archived.recording_sha256 });
+    }
     const speakingAiScores: number[] = [];
     const writingAiScores: number[] = [];
     let speakingAnsweredCount = 0;
@@ -1804,8 +1819,10 @@ export class ExamAttemptService {
     sourceId: string,
     context?: { instruction?: string; sourceText?: string; imageUrl?: string },
   ): Promise<{ whisper_transcript?: string; ai_score?: number; ai_feedback?: Record<string, unknown> } | null> {
-    if (!audioData || audioData.length < 100) return null;
+    if (!audioData) return null;
     try {
+      const original = await loadExamAudio(this.discoveryClientService, userId, audioData);
+      audioData = original.data;
       const taskPrompt = (prompt || 'Answer the question clearly in English.').slice(0, 20000);
       const inferredType = inferExamSpeakingExerciseType(taskPrompt, Boolean(context?.imageUrl));
       const readAloudRef = inferredType === 'READ_ALOUD'
@@ -1873,7 +1890,8 @@ export class ExamAttemptService {
               ...(context?.instruction ? { instruction: context.instruction.slice(0, 20000) } : {}),
               ...(resolvedSourceText ? { source_text: resolvedSourceText.slice(0, 20000) } : {}),
               audio_data: audioData,
-              audio_mime_type: extractAudioMimeType(audioData),
+              audio_mime_type: original.mime,
+              audio_recordings: original.refs,
             }),
           },
           timeout: 75000,

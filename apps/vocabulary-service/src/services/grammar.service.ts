@@ -9,9 +9,9 @@ import {
 } from '@nestjs/common';
 import { parseCsvFilter, toMongoStringFilter } from '@libs/common/src/utils/multi-filter.util';
 import { InjectModel } from '@nestjs/mongoose';
-import { ConfigService } from '@nestjs/config';
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
-import { ValidateObjectId } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
+import { storeSystemMedia, confirmContentMedia } from '@libs/common/src/utils/managed-media.util';
+import { ValidateObjectId, OutboxService, normalizeToRelativePath } from '@libs/common/src';
 import { GrammarPoint, GrammarPointModel } from '@apps/vocabulary-service/src/schemas/grammar-point.schema';
 import { GrammarExample, GrammarExampleModel } from '@apps/vocabulary-service/src/schemas/grammar-example.schema';
 import { CreateGrammarPointDto } from '@apps/vocabulary-service/src/dto/grammar-point.dto';
@@ -24,36 +24,20 @@ import {
 @Injectable()
 export class GrammarService {
   private readonly logger = new Logger(GrammarService.name);
-  private readonly s3Client: S3Client | null = null;
-  private readonly bucketName: string;
 
   constructor(
     @InjectModel(GrammarPoint.name) private readonly grammarModel: GrammarPointModel,
     @InjectModel(GrammarExample.name) private readonly grammarExampleModel: GrammarExampleModel,
-    private readonly configService: ConfigService,
-  ) {
-    const accountId = this.configService.get<string>('r2.accountId');
-    const accessKeyId = this.configService.get<string>('r2.accessKeyId');
-    const secretAccessKey = this.configService.get<string>('r2.secretAccessKey');
-    this.bucketName = this.configService.get<string>('r2.bucketName') || 'lingosphere-media';
-
-    if (accountId && accessKeyId && secretAccessKey) {
-      this.s3Client = new S3Client({
-        region: 'auto',
-        endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
-        credentials: {
-          accessKeyId,
-          secretAccessKey,
-        },
-      });
-    }
-  }
+    private readonly discovery: DiscoveryClientService,
+    private readonly outbox: OutboxService,
+  ) {}
 
   // =========================================================================
   // CLIENT APIS
   // =========================================================================
 
   async createGrammarPoint(dto: CreateGrammarPointDto) {
+    await confirmContentMedia(this.discovery, dto);
     const {
       name_en,
       name_vi,
@@ -200,6 +184,7 @@ export class GrammarService {
   }
 
   async createAdminGrammarPoint(dto: CreateGrammarPointAdminDto) {
+    await confirmContentMedia(this.discovery, dto);
     const existing = await this.grammarModel.findOne({ slug: dto.slug, isDeleted: { $ne: true } }).exec();
     if (existing) {
       throw new ConflictException(`Slug "${dto.slug}" đã được sử dụng bởi một chủ điểm ngữ pháp khác.`);
@@ -215,6 +200,7 @@ export class GrammarService {
 
   @ValidateObjectId()
   async updateAdminGrammarPoint(id: string, dto: UpdateGrammarPointAdminDto) {
+    await confirmContentMedia(this.discovery, dto, id);
     const point = await this.grammarModel.findById(id).exec();
     if (!point || point.isDeleted) {
       throw new NotFoundException(`Không tìm thấy chủ điểm ngữ pháp ID ${id}`);
@@ -280,45 +266,20 @@ export class GrammarService {
 
   @ValidateObjectId()
   async uploadGrammarImage(id: string, file: Express.Multer.File) {
-    if (!file || !file.buffer) {
-      throw new BadRequestException('Vui lòng chọn tệp hình ảnh để tải lên');
-    }
-
+    if (!file?.buffer?.length || !/^image\/(jpeg|png|webp|gif|avif)$/.test(file.mimetype))
+      throw new BadRequestException('Vui lòng chọn tệp hình ảnh hợp lệ');
     const point = await this.grammarModel.findById(id).exec();
-    if (!point || point.isDeleted) {
-      throw new NotFoundException(`Không tìm thấy chủ điểm ngữ pháp ID ${id}`);
-    }
-
-    if (!this.s3Client) {
-      throw new BadRequestException('Cloudflare R2 chưa được cấu hình');
-    }
-
-    const storageKey = `vocabulary/grammar/${point.slug}.jpg`;
-    const relativeFilePath = `/${storageKey}`;
-
-    try {
-      await this.s3Client.send(
-        new PutObjectCommand({
-          Bucket: this.bucketName,
-          Key: storageKey,
-          Body: file.buffer,
-          ContentType: file.mimetype || 'image/jpeg',
-          CacheControl: 'public, max-age=31536000, immutable',
-        })
-      );
-
-      point.image_url = relativeFilePath;
-      point.updated_at = new Date();
-      await point.save();
-
-      return {
-        success: true,
-        image_url: relativeFilePath,
-        storage_key: storageKey,
-      };
-    } catch (err: any) {
-      this.logger.error(`Lỗi tải ảnh lên R2: ${err.message}`, err.stack);
-      throw new BadRequestException(`Không thể tải ảnh lên kho lưu trữ R2: ${err.message}`);
-    }
+    if (!point || point.isDeleted) throw new NotFoundException('Không tìm thấy chủ điểm ngữ pháp');
+    const previousImage = normalizeToRelativePath(point.image_url);
+    const media = await storeSystemMedia(this.discovery, { folder: 'vocabulary/grammar/' + id,
+      filename: file.originalname || id + '.jpg', mime_type: file.mimetype, data: file.buffer.toString('base64'),
+      source_service: 'VOCABULARY', content_id: id });
+    point.image_url = media.storage_key;
+    point.updated_at = new Date();
+    await point.save();
+    if (previousImage && previousImage !== media.storage_key) await this.outbox.createEvent('media.lifecycle', 'MEDIA_RELEASE', {
+      event: 'MEDIA_RELEASE', source_service: 'VOCABULARY', content_id: id, file_keys: [previousImage],
+    });
+    return { success: true, image_url: media.storage_key, storage_key: media.storage_key, media_id: media.media_id };
   }
 }

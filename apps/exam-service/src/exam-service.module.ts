@@ -1,3 +1,4 @@
+import { MediaReferenceModule } from '@libs/common/src/media-reference.module';
 // Module cấu hình các thành phần controllers, providers và schemas cho exam-service.
 
 import { Module } from '@nestjs/common';
@@ -35,6 +36,7 @@ import {
 
 @Module({
   imports: [
+    MediaReferenceModule.register('EXAM'),
     BetterStackModule,
     ConfigModule.forRoot({
       ...configOptions,

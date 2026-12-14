@@ -1,3 +1,4 @@
+import { MediaReferenceModule } from '@libs/common/src/media-reference.module';
 // Module chính của practice-service kết nối cơ sở dữ liệu, message bus và các feature module.
 
 import { Module } from '@nestjs/common';
@@ -18,6 +19,7 @@ import { RemedialModule } from './modules/remedial/remedial.module';
 
 @Module({
   imports: [
+    MediaReferenceModule.register('PRACTICE'),
     BetterStackModule,
     ConfigModule.forRoot({
       ...configOptions,

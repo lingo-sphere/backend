@@ -13,7 +13,7 @@ export function speakingAudio(input: {
     : null;
   if (value.startsWith('data:') && !dataUrl)
     throw new BadRequestException('Dữ liệu bản thu không hợp lệ');
-  const mime = (input.mime_type || dataUrl?.[1] || 'audio/webm')
+  let mime = (input.mime_type || dataUrl?.[1] || 'audio/webm')
     .split(';')[0]
     .trim()
     .toLowerCase();
@@ -39,5 +39,12 @@ export function speakingAudio(input: {
   const buffer = Buffer.from(base64, 'base64');
   if (buffer.length < 100)
     throw new BadRequestException('Bản thu trống hoặc quá ngắn');
+  if (!input.mime_type && !dataUrl) {
+    if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WAVE') mime = 'audio/wav';
+    else if (buffer.toString('ascii', 4, 8) === 'ftyp') mime = 'audio/mp4';
+    else if (buffer.toString('ascii', 0, 4) === 'OggS') mime = 'audio/ogg';
+    else if (buffer[0] === 0xff && (buffer[1] & 0xf6) === 0xf0) mime = 'audio/aac';
+    else if (buffer.toString('ascii', 0, 3) === 'ID3' || buffer[0] === 0xff && (buffer[1] & 0xe0) === 0xe0) mime = 'audio/mpeg';
+  }
   return { buffer, base64, mime };
 }

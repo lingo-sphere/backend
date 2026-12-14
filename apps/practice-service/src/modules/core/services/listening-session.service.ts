@@ -130,7 +130,7 @@ export class ListeningSessionService {
       practiceItems = selectFairRandom(
         practiceItems,
         limit,
-        (item) => String(item._id),
+        (item: any) => String(item._id),
         attemptStats,
       );
     } else if (random) {
