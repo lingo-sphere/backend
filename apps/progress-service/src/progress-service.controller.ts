@@ -182,8 +182,8 @@ export class ProgressServiceController {
   }
 
   @Get('all-test-attempts/:userId')
-  async getAllUserTestAttempts(@Param('userId') userId: string) {
-    return this.progressServiceService.getAllUserTestAttempts(userId);
+  async getAllUserTestAttempts(@Param('userId') userId: string, @Query('include_pending') includePending?: string) {
+    return this.progressServiceService.getAllUserTestAttempts(userId, includePending === 'true');
   }
 
   @Get('attempts/:attemptId/:userId')

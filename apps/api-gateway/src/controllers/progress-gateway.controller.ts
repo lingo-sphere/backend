@@ -248,9 +248,9 @@ export class ProgressGatewayController {
 
   @ResponseMessage('Lấy lịch sử làm bài kiểm tra khóa học thành công')
   @Get('test-attempts')
-  async getMyTestAttempts(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+  async getMyTestAttempts(@User() user: IUser, @Headers() headers: IncomingHttpHeaders, @Query('include_pending') includePending?: string) {
     const userId = user?.user_id;
-    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/all-test-attempts/${userId}`, undefined, headers);
+    return this.apiGatewayService.forwardRequest('progress', 'GET', `/progress/all-test-attempts/${userId}${includePending === 'true' ? '?include_pending=true' : ''}`, undefined, headers);
   }
 
   @ResponseMessage('Lấy chi tiết kết quả bài kiểm tra khóa học thành công')
