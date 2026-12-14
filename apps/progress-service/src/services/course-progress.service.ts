@@ -442,7 +442,7 @@ export class CourseProgressService {
     });
   }
 
-  async getAllUserTestAttempts(userId: string) {
+  async getAllUserTestAttempts(userId: string, includePending = false) {
     const [courseProgresses, moduleProgresses] = await Promise.all([
       this.courseProgressModel.find({ user_id: userId, isDeleted: { $ne: true } }).lean().exec(),
       this.moduleProgressModel.find({ user_id: userId, isDeleted: { $ne: true } }).lean().exec(),
@@ -534,7 +534,29 @@ export class CourseProgressService {
       }
     }
     attempts.sort((a, b) => new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime());
-    return attempts;
+    if (!includePending) return attempts;
+    const pendingSessions = await this.sessionModel.find({
+      user_id: userId,
+      isDeleted: { $ne: true },
+      status: { $in: ['AWAITING_GRADING', 'FINALIZING'] },
+      submitted_at: { $ne: null },
+    }).select('_id course_id module_id test_type order_index status started_at submitted_at expires_at assessment_snapshot.questions').lean().exec();
+    const recorded = new Set(attempts.map(attempt => attempt.attempt_id));
+    const pending = pendingSessions.filter(session => !recorded.has(String(session._id))).map(session => ({
+      attempt_id: String(session._id),
+      test_type: session.test_type,
+      course_id: session.course_id,
+      module_id: session.module_id,
+      order_index: session.order_index,
+      status: session.status,
+      score: null,
+      correct_count: null,
+      total_questions: session.assessment_snapshot?.questions?.length ?? 0,
+      is_passed: null,
+      submitted_at: session.submitted_at,
+      total_time_seconds: courseSessionElapsedSeconds(session),
+    }));
+    return [...attempts, ...pending].sort((a, b) => new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime());
   }
 
   async getCoursesExamStats(courseIds: string[]) {

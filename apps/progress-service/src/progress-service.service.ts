@@ -137,8 +137,8 @@ export class ProgressServiceService {
     return this.courseProgressService.getUserProgress(userId);
   }
 
-  async getAllUserTestAttempts(userId: string) {
-    return this.courseProgressService.getAllUserTestAttempts(userId);
+  async getAllUserTestAttempts(userId: string, includePending = false) {
+    return this.courseProgressService.getAllUserTestAttempts(userId, includePending);
   }
 
   async getCoursesExamStats(courseIds: string[]) {
