@@ -1,4 +1,4 @@
-import { confirmedSilentCourseAudio } from './course-silent-speaking.util';
+import { assertSilentSpeakingEvidence } from './speaking-silence.util';
 
 export const COURSE_GRADING_POLICY = 'course-evidence-v1';
 export const strictCourseGrading = (task: Record<string, any>) =>
@@ -68,11 +68,7 @@ export function assertCourseSpeakingEvidence(
     return;
   }
   if (result.assessment_method === 'LOCAL_SILENCE_ANALYSIS') {
-    if (!confirmedSilentCourseAudio(result.audio_quality) || !/^[a-f\d]{64}$/.test(result.audio_sha256 || '') ||
-      result.transcript !== '' || result.speech_status !== 'NO_SPEECH' ||
-      result.overall_score !== 0 || result.raw_score !== 0 ||
-      !Object.values(result.criteria_scores || {}).every(score => score === 0 || score === null))
-      throw new Error('COURSE_SILENCE_EVIDENCE_INVALID');
+    assertSilentSpeakingEvidence(result, task);
     return;
   }
   const turns =

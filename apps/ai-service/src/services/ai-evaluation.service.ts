@@ -535,7 +535,7 @@ ${task_prompt}
     let fallbackSpeakingAnchors: any[] = [];
 
     try {
-      if (this.azureGrader && (this.azureGrader.enabled() || strictCourseGrading(input_data))) {
+      if (this.azureGrader) {
         try {
           completion = await this.azureGrader.grade(input_data, {
             user_id: userId,
@@ -548,10 +548,13 @@ ${task_prompt}
         } catch (azureErr) {
           const response = typeof azureErr?.getResponse === 'function' ? azureErr.getResponse() : null;
           const code = response?.error_code || azureErr?.message || 'SPEAKING_PROVIDER_UNAVAILABLE';
+          if (/^AUDIO_(INVALID|SIZE_INVALID|DECODE_FAILED|TOO_LONG)$/.test(code)) throw new Error(code);
           const infrastructureFailure = /^(?:AZURE_TIMEOUT|AZURE_START_FAILED|AZURE_CANCEL_[A-Z0-9_]+|AZURE_PROVIDER_UNAVAILABLE|FFMPEG_UNAVAILABLE|AUDIO_DECODE_TIMEOUT)$/.test(code);
-          // Course tests use the original audio with the multimodal grader when
-          // Azure cannot supply usable evidence. Teacher review follows the AI grade.
-          if (!strictCourseGrading(input_data) && !infrastructureFailure) throw new Error(code);
+          // Local VAD/ASR uncertainty is not a zero. Let the audio model hear the
+          // original recording and explicitly confirm NO_SPEECH in every source.
+          const needsAudioReview = code === 'SPEAKING_AUDIO_REVIEW_REQUIRED';
+          const azureDisabled = code === 'AZURE_DISABLED' && !this.azureGrader.enabled();
+          if (!strictCourseGrading(input_data) && !infrastructureFailure && !needsAudioReview && !azureDisabled) throw new Error(code);
           azureFallbackToMultimodal = true;
           rejectedAzureCompletion = completion;
           this.logger?.warn(`SPEAKING_AZURE_FALLBACK: ${code}; evaluating original audio with multimodal provider`);
@@ -579,7 +582,8 @@ Chuẩn ${profile.standard}; thang tác vụ 0-${profile.max_score}. Điểm Pra
 Chỉ audio thực sự nghe được là bằng chứng cho pronunciation/fluency. Không suy lỗi âm vị cụ thể từ transcript, không bịa actual_phoneme, không dùng WPM tính điểm. Không chấm bản lời được STT sửa cho đẹp. Nếu không đọc được audio: audio_evaluated=false và không tạo điểm.
 Đối chiếu chính xác reference_text với bài READ_ALOUD/REPEAT_AFTER_AUDIO/SHADOW_SPEAKING: grammar/vocabulary=null, không ghi lỗi ngôn ngữ tự tạo; task_achievement là phần văn bản thực sự thực hiện. NO_SPEECH: các tiêu chí áp dụng bằng0, goal=NO. Không phạt accent dễ hiểu.
 Với bài đơn tự do, bắt buộc goal_accomplished, missing_content và task_assessment:{outcome,reason,requirements:[{requirement_id,status,evidence}]}. Định nghĩa yêu cầu: ${JSON.stringify(speakingRequirements(input_data))}. ON_TASK chỉ khi mọi yêu cầu MET; PARTIAL phải chỉ ra ý thiếu và task_achievement<80; OFF_TOPIC/UNGRADABLE mọi yêu cầu MISSING. UNCERTAIN khi không đủ căn cứ, không đoán điểm. evidence là trích nguyên văn lời gốc.
-JSON bắt buộc: audio_evaluated, raw_score, overall_score, transcript, criteria_scores đủ pronunciation,fluency,grammatical_accuracy,lexical_resource,task_achievement,naturalness; criteria_feedback đủ sáu khóa mỗi khóa {comment,evidence:[]}; language_control như mô tả band; detailed_feedback,strengths[],weaknesses[],actionable_tips[],covered_ideas[],missing_ideas[],grammar_errors[],vocabulary_errors[],phoneme_errors[],stress_errors[],mispronounced_words[].
+JSON bắt buộc: audio_evaluated, speech_status (SPEECH|NO_SPEECH|UNINTELLIGIBLE), raw_score, overall_score, transcript, criteria_scores đủ pronunciation,fluency,grammatical_accuracy,lexical_resource,task_achievement,naturalness; criteria_feedback đủ sáu khóa mỗi khóa {comment,evidence:[]}; language_control như mô tả band; detailed_feedback,strengths[],weaknesses[],actionable_tips[],covered_ideas[],missing_ideas[],grammar_errors[],vocabulary_errors[],phoneme_errors[],stress_errors[],mispronounced_words[].
+Chỉ xác nhận NO_SPEECH khi đã nghe được audio hợp lệ và không có lời nói: transcript="", raw_score=overall_score=0, mọi tiêu chí áp dụng=0, tiêu chí không áp dụng=null, goal_accomplished=NO, task_assessment.outcome=UNGRADABLE, mọi yêu cầu MISSING. criteria_feedback giải thích không có lời nói và evidence=[]; grammar_errors=vocabulary_errors=[]. Tiếng nền không phải lời nói. Nếu có tiếng nói nhưng không hiểu được hoặc không đọc được file, không được gắn NO_SPEECH để tự cho 0.
 Mỗi lỗi ngôn ngữ có turn_number=0, original là trích liên tiếp nguyên văn, corrected là câu sửa hoàn chỉnh, category, explanation tiếng Việt có dấu, practice đúng lỗi. Category ngữ pháp: TENSE,SUBJECT_VERB_AGREEMENT,ARTICLE,PREPOSITION,WORD_ORDER,PLURAL_SINGULAR,PRONOUN,VERB_FORM,SENTENCE_STRUCTURE. Từ vựng: WORD_CHOICE,COLLOCATION,WORD_FORM,MEANING,REGISTER. Gợi ý văn phong không phải lỗi. Không tạo grammar_id hoặc knowledge_id.`;
         let effectiveTranscription = audio_transcription;
         if (!effectiveTranscription && hasSingleAudio) {
@@ -656,7 +660,7 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
           completion.json.audio_sha256 = compactSpeakingInput(input_data).audio_sha256;
           completion.json.course_task_verification = { version: 'course-ai-first-v1', verified: true, method: 'MULTIMODAL_AUDIO' };
           delete completion.json.azure_assessments;
-          delete completion.json.acoustic_transcripts;
+          if (exercise_type !== 'SHORT_DIALOGUE') delete completion.json.acoustic_transcripts;
         }
         clampSpeakingInflation(completion.json, { ...input_data, exercise_type });
         outputData = validatedSpeakingResult(completion.json, exercise_type, profile.standard, input_data);

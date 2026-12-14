@@ -6,6 +6,7 @@ import { strictCourseGrading, assertCourseSpeakingEvidence } from './course-grad
 import { assertSpeakingCalibration, SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION, spokenMeaningfulWords } from './speaking-calibration.util';
 import { assessmentRubricSnapshot, rubricWeightedScore } from './assessment-rubric.util';
 import { speakingTaskWeights } from './speaking-score-policy.util';
+import { assertSilentSpeakingEvidence } from './speaking-silence.util';
 
 export const SPEAKING_GRADING_VERSION = SPEAKING_CALIBRATED_GRADING_VERSION;
 export { SPEAKING_CRITERIA, SPEAKING_TYPES };
@@ -47,6 +48,7 @@ export function validatedSpeakingResult(
   };
   if (!row || typeof row !== 'object' || row.audio_evaluated !== true)
     return invalid();
+  if (row.assessment_method === 'LOCAL_SILENCE_ANALYSIS') assertSilentSpeakingEvidence(row, { ...task, exercise_type: type });
   if (strictCourseGrading(task)) assertCourseSpeakingEvidence(row, task);
   const languageIssues = assertSpeakingCalibration(row, { ...task, exercise_type: type });
   const score = standard === 'TOEIC' ? row.raw_score : row.overall_score;

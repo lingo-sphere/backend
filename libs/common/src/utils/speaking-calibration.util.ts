@@ -97,7 +97,19 @@ export function isSpeakingEvasion(transcript: string): boolean {
 /** Reject contradictory evidence/score bands; never impose an arbitrary numeric penalty. */
 export function assertSpeakingCalibration(value: Record<string, any>, task: Record<string, any>) {
   assertCurrentSpeakingTask(task);
-  if (['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(task.exercise_type)) return;
+  const controlled = ['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(task.exercise_type);
+  // An audio model can confirm silence without inventing transcript quotations.
+  // Require a consistent non-answer; an empty/uncertain transcript alone is insufficient.
+  if (task.exercise_type !== 'SHORT_DIALOGUE' && value.speech_status === 'NO_SPEECH') {
+    const keys = ['pronunciation', 'fluency', 'grammatical_accuracy', 'lexical_resource', 'task_achievement', 'naturalness'];
+    if (value.audio_evaluated !== true || value.transcript !== '' || value.overall_score !== 0 ||
+      (value.raw_score !== undefined && value.raw_score !== 0) || value.goal_accomplished !== 'NO' ||
+      keys.some(key => value.criteria_scores?.[key] !== 0 &&
+        !(controlled && ['grammatical_accuracy', 'lexical_resource', 'naturalness'].includes(key) && value.criteria_scores?.[key] === null)) ||
+      (value.grammar_errors?.length || value.vocabulary_errors?.length)) throw new Error('SPEAKING_NO_SPEECH_RESULT_INVALID');
+    return controlled ? undefined : groundedLanguageErrors(value, [{ turn_number: 0, transcript: '', reliable: true }], false);
+  }
+  if (controlled) return;
   const dialogue = task.exercise_type === 'SHORT_DIALOGUE';
   const rows = dialogue ? value.turn_evaluations : [{ ...value, turn_number: 0 }];
   if (!Array.isArray(rows) || !rows.length) throw new Error('SPEAKING_LANGUAGE_CONTROL_MISSING');
