@@ -6,12 +6,6 @@
     "deleteOutDir": true,
     "tsConfigPath": "apps/auth-service/tsconfig.app.json"
   },
-  "library": {
-    "config": {
-      "root": "libs/config",
-      "tsConfigPath": "libs/config/tsconfig.json"
-    }
-  },
   "monorepo": true,
   "root": "apps/auth-service",
   "projects": {

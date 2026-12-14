@@ -18,15 +18,11 @@
     "seed:topics": "node -r ts-node/register -r dotenv/config -e \"require('./db/seeds/vocabulary-topics.seed').seedVocabularyTopics(process.env.MONGODB_URI_VOCABULARY, console)\"",
     "seed:toeic-decks": "node -r ts-node/register -r dotenv/config -e \"require('./db/seeds/toeic-flashcard-decks.seed').seedToeicFlashcardDecks(process.env.MONGODB_URI_VOCABULARY, console)\"",
     "seed:toeic-vocab": "node -r ts-node/register -r dotenv/config -e \"require('./db/seeds/toeic-vocab-flashcards.seed').seedToeicVocabFlashcards(process.env.MONGODB_URI_VOCABULARY, console)\"",
-    "seed:speaking": "ts-node scripts/run-speaking-seed.ts",
-    "seed:pronunciation": "ts-node scripts/run-pronunciation-seed.ts",
-    "seed:grammar-tips": "ts-node scripts/run-grammar-and-tips-seed.ts",
     "format": "prettier --write \"apps/**/*.ts\" \"libs/**/*.ts\"",
     "start": "nest start",
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
-    "start:prod": "node dist/apps/backend/main",
-    "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix"
+    "lint": "eslint \"{apps,libs,db}/**/*.ts\" --fix"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1115.0",
@@ -45,7 +41,6 @@
     "@nestjs/schedule": "6.1.3",
     "@nestjs/swagger": "7.4.0",
     "@nestjs/websockets": "10.0.0",
-    "@types/fluent-ffmpeg": "2.1.28",
     "@types/multer": "2.2.0",
     "@types/passport-local": "1.0.38",
     "amqplib": "0.10.4",
@@ -58,8 +53,6 @@
     "date-fns": "4.4.0",
     "dotenv": "16.4.5",
     "ejs": "6.0.1",
-    "ffmpeg": "0.0.4",
-    "fluent-ffmpeg": "2.1.3",
     "google-auth-library": "11.0.2",
     "harper.js": "^3.2.0",
     "http-proxy-middleware": "3.0.0",
@@ -76,23 +69,19 @@
     "sharp": "0.35.6",
     "socket.io": "4.7.5",
     "soft-delete-plugin-mongoose": "2.0.0",
-    "uuid": "10.0.0",
-    "winston": "3.14.1"
+    "uuid": "10.0.0"
   },
   "devDependencies": {
     "@nestjs/cli": "10.0.0",
     "@nestjs/schematics": "10.0.0",
-    "@nestjs/testing": "10.0.0",
     "@types/amqplib": "0.10.5",
     "@types/bcrypt": "5.0.2",
     "@types/cookie-parser": "1.4.10",
     "@types/ejs": "3.1.5",
     "@types/express": "5.0.0",
-    "@types/jest": "29.5.2",
     "@types/node": "20.3.1",
     "@types/nodemailer": "8.0.1",
     "@types/passport-jwt": "4.0.1",
-    "@types/supertest": "6.0.0",
     "@types/uuid": "10.0.0",
     "@typescript-eslint/eslint-plugin": "8.0.0",
     "@typescript-eslint/parser": "8.0.0",
@@ -100,46 +89,13 @@
     "eslint": "8.57.1",
     "eslint-config-prettier": "9.0.0",
     "eslint-plugin-prettier": "5.0.0",
-    "jest": "29.5.0",
-    "mongodb-memory-server": "10.4.3",
-    "nest-commander": "3.21.0",
     "prettier": "3.0.0",
     "source-map-support": "0.5.21",
-    "supertest": "7.0.0",
-    "ts-jest": "29.1.0",
     "ts-loader": "9.4.3",
     "ts-node": "10.9.1",
     "tsconfig-paths": "4.2.0",
     "typescript": "5.1.3",
     "webpack": "5.94.0",
     "webpack-node-externals": "3.0.0"
-  },
-  "jest": {
-    "moduleFileExtensions": [
-      "js",
-      "json",
-      "ts"
-    ],
-    "rootDir": ".",
-    "testRegex": ".*\\.spec\\.ts$",
-    "transform": {
-      "^.+\\.(t|j)s$": "ts-jest"
-    },
-    "collectCoverageFrom": [
-      "**/*.(t|j)s"
-    ],
-    "coverageDirectory": "./coverage",
-    "testEnvironment": "node",
-    "roots": [
-      "<rootDir>/apps/",
-      "<rootDir>/libs/"
-    ],
-    "moduleNameMapper": {
-      "^@libs/(.*)$": "<rootDir>/libs/$1",
-      "^@apps/(.*)$": "<rootDir>/apps/$1"
-    },
-    "transformIgnorePatterns": [
-      "/node_modules/(?!(api-query-params)/)"
-    ]
   }
 }
