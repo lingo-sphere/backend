@@ -15,6 +15,10 @@ export class CreateGrammarSessionDto {
 
   @IsOptional()
   @IsString()
+  context_id?: string;
+
+  @IsOptional()
+  @IsString()
   cefr_level?: string;
 
   @IsOptional()

@@ -340,6 +340,21 @@ export class ListeningPart1Service {
       );
       filter.context_id = { $in: contextIds };
     }
+    const requestedGrammarIds = parseCsvFilter(query.grammar_knowledge_id);
+    if (requestedGrammarIds.length) {
+      const grammarIds = requestedGrammarIds.flatMap((id) =>
+        Types.ObjectId.isValid(id) ? [id, new Types.ObjectId(id)] : [id],
+      );
+      filter.$and = [
+        ...(Array.isArray(filter.$and) ? filter.$and : []),
+        {
+          $or: [
+            { grammar_knowledge_id: { $in: grammarIds } },
+            { target_grammar_knowledge_ids: { $in: grammarIds } },
+          ],
+        },
+      ];
+    }
 
     const page = query.page || 1;
     const limit = query.limit || 10;
@@ -439,6 +454,21 @@ export class ListeningPart1Service {
         Types.ObjectId.isValid(id) ? [id, new Types.ObjectId(id)] : [id],
       );
       filter.context_id = { $in: contextIds };
+    }
+    const requestedGrammarIds = parseCsvFilter(dto?.grammar_knowledge_id);
+    if (requestedGrammarIds.length) {
+      const grammarIds = requestedGrammarIds.flatMap((id) =>
+        Types.ObjectId.isValid(id) ? [id, new Types.ObjectId(id)] : [id],
+      );
+      filter.$and = [
+        ...(Array.isArray(filter.$and) ? filter.$and : []),
+        {
+          $or: [
+            { grammar_knowledge_id: { $in: grammarIds } },
+            { target_grammar_knowledge_ids: { $in: grammarIds } },
+          ],
+        },
+      ];
     }
 
     // Query exercises

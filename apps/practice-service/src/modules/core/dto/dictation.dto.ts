@@ -490,6 +490,10 @@ export class QueryDictationsDto {
 
   @IsOptional()
   @IsString()
+  grammar_knowledge_id?: string;
+
+  @IsOptional()
+  @IsString()
   cefr_level?: string;
 
   @IsOptional()

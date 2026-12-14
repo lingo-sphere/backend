@@ -135,6 +135,10 @@ export class CreateQuestionResponseDto {
   context_id?: string;
 
   @IsOptional()
+  @IsString()
+  grammar_knowledge_id?: string;
+
+  @IsOptional()
   @IsEnum(Part2AudioMode)
   audio_mode?: Part2AudioMode;
 
@@ -194,6 +198,10 @@ export class CreatePart2SessionDto {
   @IsOptional()
   @IsString()
   context_id?: string;
+
+  @IsOptional()
+  @IsString()
+  grammar_knowledge_id?: string;
 
   @IsOptional()
   @IsBoolean()
@@ -375,6 +383,10 @@ export class QueryQuestionResponsesDto {
   @IsOptional()
   @IsString()
   context_id?: string;
+
+  @IsOptional()
+  @IsString()
+  grammar_knowledge_id?: string;
 
   @IsOptional()
   @Type(() => Number)

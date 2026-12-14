@@ -83,8 +83,8 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     return this.adminService.save(null, { ...payload, exercise_type: dto.exercise_type || 'SENTENCE_COMPLETION', status: 'DRAFT' } as SaveWritingAdminDto, creatorId);
   }
 
-  async getAllWritingExercises(writingLevel?: string, exerciseType?: string, contextId?: string) {
-    const cacheKey = `practice:cache:writing:list:${writingLevel || ''}:${exerciseType || ''}:${contextId || ''}`;
+  async getAllWritingExercises(writingLevel?: string, exerciseType?: string, contextId?: string, grammarKnowledgeId?: string) {
+    const cacheKey = `practice:cache:writing:list:${writingLevel || ''}:${exerciseType || ''}:${contextId || ''}:${grammarKnowledgeId || ''}`;
     const cached = await this.redisService.get<any[]>(cacheKey);
     if (cached) return cached;
 
@@ -92,6 +92,15 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     if (writingLevel) filter.cefr_level = writingLevel;
     if (exerciseType) filter.exercise_type = exerciseType;
     if (contextId) filter.context_id = contextId;
+    if (grammarKnowledgeId) {
+      const requestedGrammarIds = parseCsvFilter(grammarKnowledgeId);
+      if (requestedGrammarIds.length) {
+        filter.$or = [
+          { grammar_knowledge_id: { $in: requestedGrammarIds } },
+          { target_grammar_knowledge_ids: { $in: requestedGrammarIds } },
+        ];
+      }
+    }
     const rows = await this.exerciseModel.find(filter).sort({ created_at: -1 }).lean().exec();
     await this.redisService.set(cacheKey, rows, 120);
     return rows;

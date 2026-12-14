@@ -61,6 +61,7 @@ import {
 
 import { OutboxService } from '@libs/common/src';
 import type { SpeakingGrammarSource } from '@libs/common/src/utils/speaking-grammar.util';
+import { ContextService } from '../../taxonomy/services/context.service';
 
 const CEFR_LEVEL_METADATA: Record<
   string,
@@ -119,6 +120,7 @@ export class GrammarPracticeService {
     private readonly mistakeService: MistakeService,
     private readonly outboxService: OutboxService,
     @Optional() private readonly discoveryClientService?: DiscoveryClientService,
+    @Optional() private readonly contextService?: ContextService,
   ) {}
 
   private async activeTopicIds(transaction?: ClientSession): Promise<string[]> {
@@ -396,12 +398,33 @@ export class GrammarPracticeService {
       return row;
     });
   }
+  private async resolveContextFilterIds(contextId?: string): Promise<Array<string | Types.ObjectId>> {
+    const requestedContexts = parseCsvFilter(contextId);
+    if (!requestedContexts.length) return [];
+    const descendantGroups = await Promise.all(
+      requestedContexts.map(async (id) => {
+        if (!this.contextService) return [id];
+        try {
+          return await this.contextService.getContextDescendantIds(id);
+        } catch {
+          return [id];
+        }
+      }),
+    );
+    const uniqueIds = Array.from(new Set(descendantGroups.flat()));
+    return uniqueIds.flatMap((id) =>
+      Types.ObjectId.isValid(id) ? [id, new Types.ObjectId(id)] : [id],
+    );
+  }
+
   async getGrammarTopics(
     level?: string,
     userId?: string,
+    contextId?: string,
   ): Promise<GrammarTopicItemDto[]> {
     if (level && !CEFR_LEVEL_METADATA[level.toUpperCase()])
       throw new BadRequestException('Cấp độ không hợp lệ');
+    const contextFilterIds = await this.resolveContextFilterIds(contextId);
     const [topics, profile, levels] = await Promise.all([
       this.grammarModel
         .find({
@@ -414,10 +437,27 @@ export class GrammarPracticeService {
       userId ? this.profileModel.findOne({ user_id: userId }).lean() : null,
       this.getGrammarLevels(userId),
     ]);
-    return Promise.all(
+    const rows = await Promise.all(
       topics.map(async (t) => {
         const id = String(t._id),
           stat = profile?.skills?.grammar?.by_topic?.[id];
+        const baseItemFilter: Record<string, unknown> = {
+          domain: { $in: ['GRAMMAR', 'VOCABULARY'] },
+          grammar_knowledge_id: id,
+          status: 'PUBLISHED',
+          question_type: {
+            $in: ['MULTIPLE_CHOICE', 'FILL_BLANK', 'ORDERING'],
+          },
+        };
+        const [totalQuestions, contextMatchCount] = await Promise.all([
+          this.practiceItemModel.countDocuments(baseItemFilter),
+          contextFilterIds.length
+            ? this.practiceItemModel.countDocuments({
+                ...baseItemFilter,
+                context_id: { $in: contextFilterIds },
+              })
+            : Promise.resolve(-1),
+        ]);
         return {
           _id: id,
           code: t.code,
@@ -427,14 +467,8 @@ export class GrammarPracticeService {
           cefr_level: t.cefr_level || 'A1',
           structure_pattern: t.structure_pattern,
           description_vi: t.description_vi,
-          total_questions: await this.practiceItemModel.countDocuments({
-            domain: { $in: ['GRAMMAR', 'VOCABULARY'] },
-            grammar_knowledge_id: id,
-            status: 'PUBLISHED',
-            question_type: {
-              $in: ['MULTIPLE_CHOICE', 'FILL_BLANK', 'ORDERING'],
-            },
-          }),
+          total_questions: totalQuestions,
+          context_question_count: contextMatchCount >= 0 ? contextMatchCount : undefined,
           user_attempts: stat?.total || 0,
           user_accuracy: stat?.total
             ? Math.round((stat.correct / stat.total) * 100)
@@ -446,6 +480,10 @@ export class GrammarPracticeService {
         };
       }),
     );
+    if (contextFilterIds.length) {
+      return rows.filter((row) => (row.context_question_count || 0) > 0);
+    }
+    return rows;
   }
   async createSession(
     userId: string | undefined,
@@ -522,18 +560,48 @@ export class GrammarPracticeService {
         'Chủ điểm cần ít nhất 6 câu hỏi đã xuất bản',
       );
     if (source && candidates.length < 10) throw new BadRequestException('Bài luyện từ Speaking cần đủ 10 câu đã xuất bản');
+    const contextFilterIds = await this.resolveContextFilterIds(dto.context_id);
+    const contextIdSet = new Set(contextFilterIds.map((id) => String(id)));
     const attemptStats = await loadAttemptStatsByQuestionId(
       this.attemptModel,
       userId,
       candidates.map((c: any) => c._id),
       'GRAMMAR',
     );
-    const selected = selectFairRandom(
-      candidates as any[],
-      count,
-      (c: any) => String(c._id),
-      attemptStats,
-    );
+    let selected: any[];
+    if (contextIdSet.size > 0) {
+      const matchedContextCandidates = candidates.filter((c: any) =>
+        Boolean(c.context_id) && contextIdSet.has(String(c.context_id)),
+      );
+      const otherCandidates = candidates.filter(
+        (c: any) => !c.context_id || !contextIdSet.has(String(c.context_id)),
+      );
+      const prioritized = selectFairRandom(
+        matchedContextCandidates as any[],
+        count,
+        (c: any) => String(c._id),
+        attemptStats,
+      );
+      selected =
+        prioritized.length < count
+          ? [
+              ...prioritized,
+              ...selectFairRandom(
+                otherCandidates as any[],
+                count - prioritized.length,
+                (c: any) => String(c._id),
+                attemptStats,
+              ),
+            ]
+          : prioritized;
+    } else {
+      selected = selectFairRandom(
+        candidates as any[],
+        count,
+        (c: any) => String(c._id),
+        attemptStats,
+      );
+    }
     const snapshot = {
       topic_name_en: topic?.name_en || `${level} Grammar Practice`,
       topic_name_vi:

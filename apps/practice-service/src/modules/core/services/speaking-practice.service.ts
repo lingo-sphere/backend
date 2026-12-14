@@ -199,8 +199,8 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     return this.speakingAdminService.save(null, { ...content, status: 'PUBLISHED' } as SaveSpeakingAdminDto, creatorId);
   }
 
-  async getAllSpeakingExercises(exerciseType?: string, contextId?: string, cefrLevel?: string, difficultyLevel?: string) {
-    const cacheKey = `practice:cache:speaking:list:${exerciseType || ''}:${contextId || ''}:${cefrLevel || ''}:${difficultyLevel || ''}`;
+  async getAllSpeakingExercises(exerciseType?: string, contextId?: string, cefrLevel?: string, difficultyLevel?: string, grammarKnowledgeId?: string) {
+    const cacheKey = `practice:cache:speaking:list:${exerciseType || ''}:${contextId || ''}:${cefrLevel || ''}:${difficultyLevel || ''}:${grammarKnowledgeId || ''}`;
     const cached = await this.redisService.get<any[]>(cacheKey);
     if (cached) return cached;
 
@@ -209,6 +209,21 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     if (contextId) filter.context_id = contextId;
     if (cefrLevel) filter.cefr_level = cefrLevel;
     if (difficultyLevel) filter.difficulty_level = difficultyLevel;
+    if (grammarKnowledgeId) {
+      const requestedGrammarIds = grammarKnowledgeId
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean);
+      if (requestedGrammarIds.length) {
+        const grammarIds = requestedGrammarIds.flatMap((id) =>
+          Types.ObjectId.isValid(id) ? [id, new Types.ObjectId(id)] : [id],
+        );
+        filter.$or = [
+          { grammar_knowledge_id: { $in: grammarIds } },
+          { target_grammar_knowledge_ids: { $in: grammarIds } },
+        ];
+      }
+    }
     const rows = await this.speakingModel.find(filter).sort({ created_at: -1 }).lean();
 
     const uniqueIds = [...new Set<string>(rows.flatMap(row => row.target_phonetics_knowledge_ids || []).filter(Boolean).map(String))];
@@ -1544,6 +1559,10 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
           source_type: 'PRACTICE' as SpeakingSrsSourceType,
           source_meta: null,
           recommended_exercise_id: item.content_id,
+          context_id: (ex as any)?.context_id ? String((ex as any).context_id) : undefined,
+          grammar_knowledge_id: Array.isArray((ex as any)?.target_grammar_knowledge_ids) && (ex as any).target_grammar_knowledge_ids[0]
+            ? String((ex as any).target_grammar_knowledge_ids[0])
+            : undefined,
         };
 
         allScheduledExercises.push(enrichedItem);
@@ -1571,6 +1590,8 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
           source_type: snapSourceType as SpeakingSrsSourceType,
           source_meta: snap.source_meta || null,
           recommended_exercise_id: snap.recommended_exercise_id || null,
+          context_id: snap.context_id ? String(snap.context_id) : undefined,
+          grammar_knowledge_id: snap.grammar_knowledge_id ? String(snap.grammar_knowledge_id) : undefined,
         };
 
         allScheduledExercises.push(enrichedExternal);
@@ -1703,10 +1724,15 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
         const existing = personalIssues.get(key);
         if (existing) { existing.occurrences++; continue; }
         const scheduled = allScheduledExercises.find(item => String(item.exercise_id) === String(analysis.exercise_id));
+        const issueEx = exerciseMap.get(String(analysis.exercise_id)) as any;
         personalIssues.set(key, {
           ...issue,
           exercise_id: String(analysis.exercise_id),
-          exercise_title: exerciseMap.get(String(analysis.exercise_id))?.title,
+          exercise_title: issueEx?.title,
+          context_id: issueEx?.context_id ? String(issueEx.context_id) : undefined,
+          grammar_knowledge_id: Array.isArray(issueEx?.target_grammar_knowledge_ids) && issueEx.target_grammar_knowledge_ids[0]
+            ? String(issueEx.target_grammar_knowledge_ids[0])
+            : undefined,
           attempt_id: String(analysis.attempt_id),
           occurred_at: (analysis as any).created_at,
           review_due_at: scheduled?.due_at,
@@ -1738,6 +1764,8 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
           corrected,
           exercise_id: String(extDoc.exercise_id),
           exercise_title: extDoc.exercise_title,
+          context_id: extDoc.context_id ? String(extDoc.context_id) : undefined,
+          grammar_knowledge_id: extDoc.grammar_knowledge_id ? String(extDoc.grammar_knowledge_id) : undefined,
           attempt_id: undefined,
           occurred_at: extDoc.observed_at || now,
           review_due_at: scheduled?.due_at,
@@ -1765,6 +1793,10 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
           rule_violated_vi: ge.rule_violated_vi || 'Cần điều chỉnh ngữ pháp phù hợp hơn trong văn cảnh',
           exercise_id: analysis.exercise_id,
           exercise_title: ex?.title,
+          context_id: (ex as any)?.context_id ? String((ex as any).context_id) : undefined,
+          grammar_knowledge_id: Array.isArray((ex as any)?.target_grammar_knowledge_ids) && (ex as any).target_grammar_knowledge_ids[0]
+            ? String((ex as any).target_grammar_knowledge_ids[0])
+            : undefined,
           occurred_at: (analysis as any).created_at || now,
           source_type: 'PRACTICE' as SpeakingSrsSourceType,
           source_meta: null,
@@ -1790,6 +1822,8 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
           rule_violated_vi: ge.rule_violated_vi || ge.explanation || 'Cần điều chỉnh ngữ pháp phù hợp hơn trong văn cảnh',
           exercise_id: extDoc.exercise_id,
           exercise_title: extDoc.exercise_title,
+          context_id: extDoc.context_id ? String(extDoc.context_id) : undefined,
+          grammar_knowledge_id: extDoc.grammar_knowledge_id ? String(extDoc.grammar_knowledge_id) : undefined,
           occurred_at: occurredAt,
           source_type: extSourceType,
           source_meta: extDoc.source_meta || null,

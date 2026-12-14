@@ -109,6 +109,10 @@ export class CreatePart1Dto {
 
   @IsOptional()
   @IsString()
+  grammar_knowledge_id?: string;
+
+  @IsOptional()
+  @IsString()
   image_url?: string;
 
   @IsOptional()
@@ -174,6 +178,10 @@ export class CreatePart1SessionDto {
   @IsOptional()
   @IsString()
   context_id?: string;
+
+  @IsOptional()
+  @IsString()
+  grammar_knowledge_id?: string;
 
   @IsOptional()
   @IsBoolean()
@@ -356,6 +364,10 @@ export class QueryPart1Dto {
   @IsOptional()
   @IsString()
   context_id?: string;
+
+  @IsOptional()
+  @IsString()
+  grammar_knowledge_id?: string;
 
   @IsOptional()
   @Type(() => Number)

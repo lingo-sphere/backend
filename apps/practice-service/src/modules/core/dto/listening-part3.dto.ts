@@ -254,6 +254,10 @@ export class CreatePart3SessionDto {
   context_id?: string;
 
   @IsOptional()
+  @IsString()
+  grammar_knowledge_id?: string;
+
+  @IsOptional()
   @IsBoolean()
   random?: boolean = true;
 
@@ -497,6 +501,10 @@ export class QueryConversationsDto {
   @IsOptional()
   @IsString()
   context_id?: string;
+
+  @IsOptional()
+  @IsString()
+  grammar_knowledge_id?: string;
 
   @IsOptional()
   @Type(() => Number)

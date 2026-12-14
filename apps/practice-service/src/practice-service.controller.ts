@@ -148,13 +148,14 @@ export class PracticeServiceController {
   @Get('reading/passages')
   async getAllPassages(
     @Query('context_id') contextId?: string,
+    @Query('grammar_knowledge_id') grammarKnowledgeId?: string,
     @Query('reading_type') readingType?: string,
     @Query('difficulty_level') difficultyLevel?: string,
     @Query('cefr_level') cefrLevel?: string,
     @Query('limit') limit?: number,
     @Query('page') page?: number,
   ) {
-    return this.readingService.getAllPassages({ context_id: contextId, reading_type: readingType, difficulty_level: difficultyLevel, cefr_level: cefrLevel, limit, page });
+    return this.readingService.getAllPassages({ context_id: contextId, grammar_knowledge_id: grammarKnowledgeId, reading_type: readingType, difficulty_level: difficultyLevel, cefr_level: cefrLevel, limit, page });
   }
 
   @Get('reading/passages/:id')
@@ -377,8 +378,12 @@ export class PracticeServiceController {
   }
 
   @Get('grammar/topics')
-  async getGrammarTopics(@Query('level') level?: string, @Query('userId') userId?: string) {
-    return this.grammarPracticeService.getGrammarTopics(level, userId);
+  async getGrammarTopics(
+    @Query('level') level?: string,
+    @Query('userId') userId?: string,
+    @Query('context_id') contextId?: string,
+  ) {
+    return this.grammarPracticeService.getGrammarTopics(level, userId, contextId);
   }
 
   @Post('grammar/sessions')
@@ -974,10 +979,11 @@ export class PracticeServiceController {
   async getAllSpeakingExercises(
     @Query('exercise_type') exerciseType?: string,
     @Query('context_id') contextId?: string,
+    @Query('grammar_knowledge_id') grammarKnowledgeId?: string,
     @Query('cefr_level') cefrLevel?: string,
     @Query('difficulty_level') difficultyLevel?: string,
   ) {
-    return this.speakingService.getAllSpeakingExercises(exerciseType, contextId, cefrLevel, difficultyLevel);
+    return this.speakingService.getAllSpeakingExercises(exerciseType, contextId, cefrLevel, difficultyLevel, grammarKnowledgeId);
   }
 
   @Get('speaking/exercises/:id')
@@ -1095,8 +1101,9 @@ export class PracticeServiceController {
     @Query('writing_level') writingLevel?: string,
     @Query('exercise_type') exerciseType?: string,
     @Query('context_id') contextId?: string,
+    @Query('grammar_knowledge_id') grammarKnowledgeId?: string,
   ) {
-    return this.writingService.getAllWritingExercises(writingLevel, exerciseType, contextId);
+    return this.writingService.getAllWritingExercises(writingLevel, exerciseType, contextId, grammarKnowledgeId);
   }
 
   // ============================================================================

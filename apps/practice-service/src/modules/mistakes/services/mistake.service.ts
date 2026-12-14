@@ -71,11 +71,25 @@ export class MistakeService {
       ? doc.ordering_items
       : qData?.ordering_items || question?.question_data?.ordering_items || [];
 
+    const resolvedContextId =
+      (snapshot.context_id as string) ||
+      (question?.context_id ? String(question.context_id) : undefined);
+    const resolvedGrammarKnowledgeId =
+      (snapshot.grammar_knowledge_id as string) ||
+      (question?.grammar_knowledge_id ? String(question.grammar_knowledge_id) : undefined);
+    const resolvedExerciseType =
+      (snapshot.exercise_type as string) ||
+      (question?.exercise_type as string) ||
+      undefined;
+
     return {
       ...doc,
       classification_snapshot: {
         ...snapshot,
         domain: resolveMistakeDomain({ domain: snapshot.domain as string, source_type: doc.source_type as string, question_text: doc.question_text as string }),
+        ...(resolvedContextId ? { context_id: resolvedContextId } : {}),
+        ...(resolvedGrammarKnowledgeId ? { grammar_knowledge_id: resolvedGrammarKnowledgeId } : {}),
+        ...(resolvedExerciseType ? { exercise_type: resolvedExerciseType } : {}),
       },
       options,
       question_type: questionType,
@@ -359,6 +373,8 @@ export class MistakeService {
             question_data: item.question_data,
             classification_snapshot: {
               domain,
+              context_id: item.context_id,
+              grammar_knowledge_id: item.grammar_knowledge_id,
               exercise_type: item.exercise_type || 'TOEIC_EXAM',
             },
           }, session);

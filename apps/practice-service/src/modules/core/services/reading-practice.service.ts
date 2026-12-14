@@ -1,6 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
+import { Types } from 'mongoose';
 import { RedisService, ValidateObjectId } from '@libs/common/src';
+import { parseCsvFilter } from '@libs/common/src/utils/multi-filter.util';
 import { ReadingPassage, ReadingPassageModel } from '../schemas/reading-passage.schema';
 import { PracticeItem, PracticeItemModel } from '../schemas/practice-item.schema';
 import { CreateReadingPassageDto, SubmitReadingAttemptDto } from '../dto/reading.dto';
@@ -29,6 +31,7 @@ export class ReadingPracticeService {
 
   async getAllPassages(options?: {
     context_id?: string;
+    grammar_knowledge_id?: string;
     reading_type?: string;
     difficulty_level?: string;
     cefr_level?: string;
@@ -37,6 +40,7 @@ export class ReadingPracticeService {
   }) {
     const {
       context_id,
+      grammar_knowledge_id,
       reading_type,
       difficulty_level,
       cefr_level,
@@ -46,15 +50,58 @@ export class ReadingPracticeService {
 
     const safeLimit = Math.min(100, Math.max(1, Number(limit) || 20));
     const safePage = Math.max(1, Number(page) || 1);
-    const cacheKey = `practice:cache:reading:list:${context_id || ''}:${reading_type || ''}:${difficulty_level || ''}:${cefr_level || ''}:${safeLimit}:${safePage}`;
+    const cacheKey = `practice:cache:reading:list:${context_id || ''}:${grammar_knowledge_id || ''}:${reading_type || ''}:${difficulty_level || ''}:${cefr_level || ''}:${safeLimit}:${safePage}`;
     const cached = await this.redisService.get<any>(cacheKey);
     if (cached) return cached;
 
     const filter: Record<string, unknown> = { status: 'PUBLISHED' };
-    if (context_id) {
-      const context = /^[a-f\d]{24}$/i.test(context_id) ? await this.contextService.getContextById(context_id) : await this.contextService.getContextByCode(context_id);
-      if (!context) throw new NotFoundException('Không tìm thấy chủ đề');
-      filter.context_id = { $in: await this.contextService.getContextDescendantIds(String(context._id)) };
+    const requestedContexts = parseCsvFilter(context_id);
+    if (requestedContexts.length) {
+      const descendantGroups = await Promise.all(
+        requestedContexts.map(async (rawId) => {
+          const context = /^[a-f\d]{24}$/i.test(rawId)
+            ? await this.contextService.getContextById(rawId)
+            : await this.contextService.getContextByCode(rawId);
+          if (!context) return [];
+          return this.contextService.getContextDescendantIds(String(context._id));
+        }),
+      );
+      const uniqueIds = Array.from(new Set(descendantGroups.flat()));
+      if (!uniqueIds.length) {
+        if (requestedContexts.length === 1) {
+          throw new NotFoundException('Không tìm thấy chủ đề');
+        }
+        return {
+          passages: [],
+          pagination: { total: 0, page: safePage, limit: safeLimit, total_pages: 0 },
+        };
+      }
+      filter.context_id = { $in: uniqueIds };
+    }
+    const requestedGrammarIds = parseCsvFilter(grammar_knowledge_id);
+    if (requestedGrammarIds.length) {
+      const grammarCandidates = requestedGrammarIds.flatMap((id) =>
+        Types.ObjectId.isValid(id) ? [id, new Types.ObjectId(id)] : [id],
+      );
+      const passageIds = await this.questionModel.distinct('passage_id', {
+        domain: 'READING',
+        status: 'PUBLISHED',
+        isDeleted: { $ne: true },
+        grammar_knowledge_id: { $in: grammarCandidates },
+      });
+      const validPassageObjectIds = passageIds
+        .map((id) => String(id))
+        .filter((id) => Types.ObjectId.isValid(id))
+        .map((id) => new Types.ObjectId(id));
+      if (!validPassageObjectIds.length) {
+        const emptyResult = {
+          passages: [],
+          pagination: { total: 0, page: safePage, limit: safeLimit, total_pages: 0 },
+        };
+        await this.redisService.set(cacheKey, emptyResult, 120);
+        return emptyResult;
+      }
+      filter._id = { $in: validPassageObjectIds };
     }
     if (reading_type) filter.reading_type = reading_type;
     if (difficulty_level) filter.difficulty_level = difficulty_level;
