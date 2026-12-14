@@ -11,6 +11,7 @@ import { CourseLesson, CourseLessonModel, LessonType } from '@apps/course-servic
 import { CourseEnrollment, CourseEnrollmentModel } from '@apps/course-service/src/schemas/course-enrollment.schema';
 import { CreateModuleDto } from '@apps/course-service/src/dto/module/create-module.dto';
 import { assertCourseTestLimits, moduleTestQuestions } from '@apps/course-service/src/services/course-test-limits';
+import { validateCourseTestDurations } from '@apps/course-service/src/services/course-duration.util';
 import { CreateLessonDto } from '@apps/course-service/src/dto/lesson/create-lesson.dto';
 import { UpdateLessonDto } from '@apps/course-service/src/dto/lesson/update-lesson.dto';
 import { CompleteLessonDto } from '@apps/course-service/src/dto/lesson/complete-lesson.dto';
@@ -55,6 +56,7 @@ export class LessonService {
 
   @ValidateObjectId()
   async createModule(courseId: string, dto: CreateModuleDto) {
+    validateCourseTestDurations(dto);
     await confirmContentMedia(this.discovery, dto, courseId);
     const { title, description, order_index, is_free_preview, theory_file_url, theory_file_name } = dto;
     const course = await this.courseModel.findById(courseId);
@@ -64,6 +66,8 @@ export class LessonService {
 
     const count = await this.courseModuleModel.countDocuments({ course_id: courseId });
     const module = await this.courseModuleModel.create({
+      ...(dto.challenge_duration_minutes !== undefined ? { challenge_duration_minutes: dto.challenge_duration_minutes } : {}),
+      ...(dto.assessment_config ? { assessment_config: dto.assessment_config } : {}),
       course_id: courseId,
       title,
       description: description,
@@ -98,6 +102,10 @@ export class LessonService {
 
   @ValidateObjectId()
   async updateModule(moduleId: string, dto: Record<string, unknown>) {
+    const durationConfig = dto.challenge_duration_minutes !== undefined
+      ? await this.courseModuleModel.findById(moduleId).select('assessment_config').lean().exec()
+      : null;
+    validateCourseTestDurations(dto, durationConfig?.assessment_config);
     await confirmContentMedia(this.discovery, dto, moduleId);
     const payload = { ...dto };
     const nextTestQuestions = moduleTestQuestions(payload);

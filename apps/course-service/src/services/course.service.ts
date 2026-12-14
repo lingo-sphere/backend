@@ -1,6 +1,7 @@
 import { collectManagedMedia, confirmContentMedia } from '@libs/common/src/utils/managed-media.util';
 import { normalizeCourseQuestions, validateCourseQuestionPayload } from './course-question-normalizer';
 import { assertCourseTestLimits, moduleTestQuestions } from './course-test-limits';
+import { validateCourseTestDurations } from './course-duration.util';
 // Service xử lý logic lưu trữ, tạo mới, cập nhật và tìm kiếm khóa học.
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -110,6 +111,7 @@ export class CourseService {
   }
 
   async createCourse(dto: CreateCourseDto, authorId?: string) {
+    validateCourseTestDurations(dto);
     const mediaContentId = new Types.ObjectId();
     await confirmContentMedia(this.discoveryClientService, dto, String(mediaContentId));
     validateCourseQuestionPayload(dto as unknown as Record<string, unknown>);
@@ -174,6 +176,7 @@ export class CourseService {
           order_index: typeof modData.module_order === 'number' ? modData.module_order : typeof modData.order_index === 'number' ? modData.order_index : mIdx + 1,
           is_free_preview: Boolean(modData.is_free_preview),
           challenge_test_exam_id: modData.challenge_test_exam_id ? String(modData.challenge_test_exam_id) : undefined,
+          ...(typeof modData.challenge_duration_minutes === 'number' ? { challenge_duration_minutes: modData.challenge_duration_minutes } : {}),
           challenge_passing_score: typeof modData.challenge_passing_score === 'number' ? modData.challenge_passing_score : 80,
           challenge_questions: normalizeCourseQuestions(modData.challenge_questions as Array<Record<string, unknown>>),
           post_mini_test_exam_id: modData.post_mini_test_exam_id ? String(modData.post_mini_test_exam_id) : undefined,
@@ -719,6 +722,8 @@ export class CourseService {
       }
     }
 
+    validateCourseTestDurations(dto, course.assessment_config);
+
     const {
       title,
       slug,
@@ -852,6 +857,7 @@ export class CourseService {
           discount_price,
           pre_test_exam_id,
           final_test_exam_id,
+          ...(dto.final_test_duration_minutes !== undefined ? { final_test_duration_minutes: dto.final_test_duration_minutes } : {}),
           ...(updatePayload.assessment_config ? { assessment_config: updatePayload.assessment_config } : {}),
           final_test_passing_score: typeof final_test_passing_score === 'number' ? final_test_passing_score : 70,
           ...(typeof final_test_audio_url === 'string' ? { final_test_audio_url: normalizeToRelativePath(final_test_audio_url) } : {}),
@@ -952,6 +958,7 @@ export class CourseService {
         const rawModAudio = (modData.test_audio_url as string) || (modData.challenge_audio_url as string) || (modData.audio_url as string);
         const candidateModId = String(modData._id || modData.id || '');
         const isExistingMod = Types.ObjectId.isValid(candidateModId) && oldModulesMap.has(candidateModId);
+        validateCourseTestDurations(modData, oldModulesMap.get(candidateModId)?.assessment_config);
 
         const moduleFields = {
           course_id: courseId,
@@ -962,6 +969,7 @@ export class CourseService {
           theory_file_url: normalizeToRelativePath(modData.theory_file_url as string) || undefined,
           theory_file_name: (modData.theory_file_name as string) || undefined,
           challenge_test_exam_id: modData.challenge_test_exam_id,
+          ...(typeof modData.challenge_duration_minutes === 'number' ? { challenge_duration_minutes: modData.challenge_duration_minutes } : {}),
           challenge_passing_score: typeof modData.challenge_passing_score === 'number' ? modData.challenge_passing_score : 80,
           challenge_questions: normalizeCourseQuestions(modData.challenge_questions as Array<Record<string, unknown>>),
           post_mini_test_exam_id: modData.post_mini_test_exam_id,

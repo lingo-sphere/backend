@@ -8,6 +8,12 @@ import { CourseCategory, SkillType } from '@apps/course-service/src/schemas/cour
 
 export class CreateCourseDto {
   @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(240)
+  final_test_duration_minutes?: number;
+
+  @IsOptional()
   @IsObject()
   assessment_config?: Record<string, any>;
 

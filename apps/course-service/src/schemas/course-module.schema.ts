@@ -86,7 +86,7 @@ export class CourseModule {
   @Prop({ default: 80 })
   challenge_passing_score: number;
 
-  @Prop({ default: 15 })
+  @Prop({ default: 15, min: 1, max: 240, validate: Number.isInteger })
   challenge_duration_minutes: number;
 
   @Prop({ type: [ModuleTestQuestion], default: [] })
