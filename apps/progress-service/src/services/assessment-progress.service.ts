@@ -375,7 +375,7 @@ export class AssessmentProgressService {
           question_id: String(q._id ?? q.id ?? idx),
           context_id: typeof q.context_id === 'string' ? q.context_id : undefined,
           grammar_knowledge_id: typeof q.grammar_knowledge_id === 'string' ? q.grammar_knowledge_id : undefined,
-          exercise_type: typeof q.exercise_type === 'string' ? q.exercise_type : undefined,
+          exercise_type: typeof q.exercise_type === 'string' && q.exercise_type.trim() ? q.exercise_type : (typeof q.part_number === 'number' && Number.isInteger(q.part_number) && q.part_number >= 1 && q.part_number <= 7 ? `PART_${q.part_number}` : undefined),
           part_number: typeof q.part_number === 'number' ? q.part_number : undefined,
           media_url: typeof q.media_url === 'string' ? q.media_url : undefined,
           image_url: typeof q.image_url === 'string' ? q.image_url : undefined,
@@ -1418,7 +1418,7 @@ export class AssessmentProgressService {
             context_id: typeof q.context_id === 'string' ? q.context_id : undefined,
             grammar_knowledge_id:
               typeof q.grammar_knowledge_id === 'string' ? q.grammar_knowledge_id : undefined,
-            exercise_type: typeof q.exercise_type === 'string' ? q.exercise_type : undefined,
+            exercise_type: typeof q.exercise_type === 'string' && q.exercise_type.trim() ? q.exercise_type : (typeof q.part_number === 'number' && Number.isInteger(q.part_number) && q.part_number >= 1 && q.part_number <= 7 ? `PART_${q.part_number}` : undefined),
             part_number: typeof q.part_number === 'number' ? q.part_number : undefined,
             correct_answer: qCorrect,
             correct_index: graded?.correct_index ?? -1,

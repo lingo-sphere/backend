@@ -408,6 +408,12 @@ export class CourseAssessmentService {
         const options = Array.isArray(question.options) ? question.options : [];
         const correctText = graded.correct_index >= 0 && options[graded.correct_index] !== undefined
           ? String(options[graded.correct_index]) : String(graded.correct_answer || '');
+        const partNumber = Number(question.part_number);
+        const resolvedExerciseType =
+          question.exercise_type ||
+          (Number.isInteger(partNumber) && partNumber >= 1 && partNumber <= 7
+            ? `PART_${partNumber}`
+            : undefined);
         return [{
           question_id: `course:${courseId}:${moduleId || 'final'}:${testType}:${question.id || question._id || index}`,
           question_text: String(question.question_text || `Câu ${index + 1}`),
@@ -415,7 +421,7 @@ export class CourseAssessmentService {
           user_answer: String(graded.selected_option || 'Chưa làm'), correct_answer: correctText,
           explanation: String(question.explanation || ''), domain: graded.skill_type || 'GENERAL',
           context_id: question.context_id, grammar_knowledge_id: question.grammar_knowledge_id,
-          exercise_type: question.exercise_type,
+          exercise_type: resolvedExerciseType,
           question_data: { course_review: { media_url: question.media_url, audio_url: graded.skill_type === 'LISTENING' ? (question.audio_url || (/\.(mp3|wav|ogg|m4a|aac|webm)(?:[?#].*)?$/i.test(String(question.media_url || '')) ? question.media_url : snapshot.quiz_audio)) : undefined, image_url: question.image_url, part_number: question.part_number } },
         }];
       });

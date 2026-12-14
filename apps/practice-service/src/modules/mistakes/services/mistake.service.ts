@@ -77,9 +77,19 @@ export class MistakeService {
     const resolvedGrammarKnowledgeId =
       (snapshot.grammar_knowledge_id as string) ||
       (question?.grammar_knowledge_id ? String(question.grammar_knowledge_id) : undefined);
+    const rawPartNumber = Number(
+      qData?.course_review?.part_number ??
+      qData?.part_number ??
+      qData?.listening_review?.part,
+    );
+    const derivedPartExerciseType =
+      Number.isInteger(rawPartNumber) && rawPartNumber >= 1 && rawPartNumber <= 7
+        ? `PART_${rawPartNumber}`
+        : undefined;
     const resolvedExerciseType =
       (snapshot.exercise_type as string) ||
       (question?.exercise_type as string) ||
+      derivedPartExerciseType ||
       undefined;
 
     return {
@@ -328,6 +338,12 @@ export class MistakeService {
         for (const item of payload.mistakes) {
           if (!item.question_id?.startsWith(`course:${payload.course_id}:`) || !item.question_text || !item.correct_answer) throw new BadRequestException('Câu sai không hợp lệ');
           const domain = ['LISTENING', 'READING', 'GRAMMAR'].includes(item.domain) ? item.domain : 'GENERAL';
+          const partNumber = Number(item.question_data?.course_review?.part_number ?? item.part_number);
+          const resolvedExerciseType =
+            item.exercise_type ||
+            (Number.isInteger(partNumber) && partNumber >= 1 && partNumber <= 7
+              ? `PART_${partNumber}`
+              : undefined);
           await this.createMistake({
             user_id: payload.user_id, question_id: item.question_id,
             source_type: payload.test_type === 'final-test' ? 'COURSE_FINAL_TEST' : 'COURSE_CHAPTER_TEST',
@@ -335,7 +351,7 @@ export class MistakeService {
             question_text: item.question_text, options: item.options,
             user_answer: item.user_answer || 'Chưa làm', correct_answer: item.correct_answer,
             explanation: item.explanation || '', question_data: item.question_data,
-            classification_snapshot: { domain, context_id: item.context_id, grammar_knowledge_id: item.grammar_knowledge_id, exercise_type: item.exercise_type },
+            classification_snapshot: { domain, context_id: item.context_id, grammar_knowledge_id: item.grammar_knowledge_id, exercise_type: resolvedExerciseType },
           }, session);
         }
       });
