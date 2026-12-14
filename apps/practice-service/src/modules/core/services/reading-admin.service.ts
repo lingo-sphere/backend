@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Types } from 'mongoose';
 import { DiscoveryClientService } from '@libs/config/src';
+import { confirmContentMedia } from '@libs/common/src/utils/managed-media.util';
 import { RedisService } from '@libs/common/src';
 import { IpaAdminQueryDto, ipaListQuery, ipaMediaKey, revisionFilter, validatedInput } from '@libs/common/src/utils/ipa-admin.util';
 import { ReadingPassage, ReadingPassageModel } from '../schemas/reading-passage.schema';
@@ -109,6 +110,7 @@ export class ReadingAdminService {
   async save(id: string | null, input: SaveReadingAdminDto, creatorId?: string) {
     const dto = await this.validate(input);
     if (id && !Number.isInteger(dto.expected_revision)) throw new BadRequestException('Thiếu phiên bản bài Reading');
+    await confirmContentMedia(this.discovery, dto, id || undefined);
     return this.atomic(async session => {
       const previous = id ? await this.detail(id, false, session) : null;
       if (previous && previous.revision !== dto.expected_revision) throw new ConflictException('Bài Reading đã đổi. Hãy tải lại.');

@@ -1,3 +1,4 @@
+import { MediaReferenceModule } from '@libs/common/src/media-reference.module';
 // Module cấu hình các thành phần controllers, providers và consumers cho user-service.
 
 import { Module } from '@nestjs/common';
@@ -38,6 +39,7 @@ import { SupportFaqVote, SupportFaqVoteSchema } from '@apps/user-service/src/sch
 
 @Module({
   imports: [
+    MediaReferenceModule.register('USER'),
     BetterStackModule,
     ScheduleModule.forRoot(),
     ConfigModule.forRoot({

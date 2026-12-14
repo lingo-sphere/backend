@@ -358,7 +358,8 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
   @AiWorkflow('PRACTICE', 'SPEAKING', 'GRADING', a => ({ user_id: a[0], source_id: a[1]?.request_id, exercise_id: a[1]?.exercise_id, skip: a[1]?.async_grading === true }))
   async submitSpeakingAttempt(userId: string, dto: SubmitSpeakingAttemptDto, fileBuffer?: Buffer, internalJob = false) {
     if (dto.dialogue_turns_results && (!Array.isArray(dto.dialogue_turns_results) || dto.dialogue_turns_results.some(turn => !turn || typeof turn !== 'object'))) throw new BadRequestException('Dữ liệu lượt thoại không hợp lệ');
-    const requestId = dto.request_id || uuidv4();
+    const requestId = dto.request_id || (dto.recording_session_id
+      ? createHash('sha256').update(`${userId}\n${dto.recording_session_id}\n${dto.exercise_id}`).digest('hex') : uuidv4());
     if (!/^[a-zA-Z0-9_-]{8,100}$/.test(requestId)) throw new BadRequestException('Mã nộp bài không hợp lệ');
     const filter = { user_id: userId, request_id: requestId };
     const contentHash = createHash('sha256').update(JSON.stringify({ exercise_id: dto.exercise_id, audio: fileBuffer ? fileBuffer.toString('base64') : dto.audio_data, turns: dto.dialogue_turns_results || [] })).digest('hex');
@@ -376,7 +377,12 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       const snapshot = exercise.exercise_type === 'SHORT_DIALOGUE'
         ? { ...taskExercise, authored_rubric: exercise.rubric || {}, rubric: dialogueRubric(exercise.rubric), dialogue_assessment_version: DIALOGUE_ASSESSMENT_VERSION }
         : taskExercise;
-      try { request = await this.gradingRequests.create({ ...filter, exercise_id: dto.exercise_id, input, exercise_snapshot: snapshot, content_hash: contentHash }); }
+      const learnerTurns = exercise.exercise_type === 'SHORT_DIALOGUE'
+        ? new Set((exercise.dialogue_scenario?.turns || []).filter((turn: any) => turn.speaker === 'USER').map((turn: any) => turn.turn_number)) : null;
+      const submittedInput = learnerTurns ? { ...input, dialogue_turns_results: (input.dialogue_turns_results || []).filter(turn => learnerTurns.has(turn.turn_number)) } : input;
+      const archived = await archiveSubmittedInput(this.discoveryClientService, 'PRACTICE', userId, String(dto.exercise_id), requestId, submittedInput);
+      try { request = await this.gradingRequests.create({ ...filter, exercise_id: dto.exercise_id, input: archived.input,
+        recordings: archived.refs, audio_archived_at: new Date(), exercise_snapshot: snapshot, content_hash: contentHash }); }
       catch (error) {
         if (
           typeof error !== 'object' ||
@@ -405,38 +411,18 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       const lockedPlain = locked.toObject ? locked.toObject() : locked;
       const inMemoryInput = lockedPlain.input;
       const currentTask = currentSpeakingTask(locked.exercise_snapshot);
-      const isDialogue = lockedPlain.exercise_snapshot?.exercise_type === 'SHORT_DIALOGUE';
       const inMemoryTurns = new Map<number, any>(
         (Array.isArray(inMemoryInput?.dialogue_turns_results) ? inMemoryInput.dialogue_turns_results : [])
           .filter((t: any) => typeof t?.audio_data === 'string' && t.audio_data.length > 50)
           .map((t: any) => [Number(t.turn_number), t]),
-      );
-      const learnerTurnNumbers = isDialogue
-        ? (lockedPlain.exercise_snapshot?.dialogue_scenario?.turns || [])
-            .filter((t: any) => t.speaker === 'USER')
-            .map((t: any) => Number(t.turn_number))
-        : [];
-      const canGradeDirectlyFromMemory = Boolean(
-        !lockedPlain.recordings?.length &&
-        (isDialogue
-          ? learnerTurnNumbers.length > 0 && learnerTurnNumbers.every((tn: number) => inMemoryTurns.has(tn))
-          : typeof inMemoryInput?.audio_data === 'string' && inMemoryInput.audio_data.length > 50),
       );
       const updateSnapshotPromise = this.gradingRequests.updateOne(
         { ...filter, processing_token: token },
         { $set: { 'exercise_snapshot.grading_version': SPEAKING_CALIBRATED_GRADING_VERSION, 'exercise_snapshot.speaking_prompt_version': SPEAKING_PROMPT_VERSION, 'exercise_snapshot.task_policy_version': currentTask.task_policy_version } },
       );
       let hydrated: any;
-      let archiveResultPromise: Promise<{ ok: boolean; value?: any; error?: unknown }> | undefined;
-      if (canGradeDirectlyFromMemory) {
-        // Upload recordings to media-service concurrently with AI grading; resolved before persisting SpeakingAttempt.
-        archiveResultPromise = this.archiveRequest(lockedPlain).then(
-          (value) => ({ ok: true as const, value }),
-          (error) => ({ ok: false as const, error }),
-        );
-        await updateSnapshotPromise;
-        hydrated = { ...inMemoryInput };
-      } else {
+      // Archive completes before AI; persisted requests contain only references.
+      const archiveResultPromise = undefined;
         const [archived] = await Promise.all([
           this.archiveRequest(lockedPlain),
           updateSnapshotPromise,
@@ -462,7 +448,6 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
             : { ...archived.input, audio_data: inMemoryInput.audio_data, mime_type: inMemoryInput.mime_type || archived.input?.mime_type }
           : await hydrateSubmittedInput(this.discoveryClientService, userId, archived.input, archived.recordings);
         hydrated = { ...hydrated, recording_refs: archived.recordings };
-      }
       const result = await this.gradeSpeakingAttempt(userId, hydrated as SubmitSpeakingAttemptDto, undefined, currentTask, async () => {
         if (!await this.gradingRequests.exists({ ...filter, processing_token: token, status: 'PROCESSING' })) throw new ConflictException('Lượt chấm đã được thay thế');
       }, archiveResultPromise);

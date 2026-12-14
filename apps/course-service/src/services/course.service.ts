@@ -1,3 +1,4 @@
+import { collectManagedMedia, confirmContentMedia } from '@libs/common/src/utils/managed-media.util';
 import { normalizeCourseQuestions, validateCourseQuestionPayload } from './course-question-normalizer';
 import { assertCourseTestLimits, moduleTestQuestions } from './course-test-limits';
 // Service xử lý logic lưu trữ, tạo mới, cập nhật và tìm kiếm khóa học.
@@ -22,12 +23,8 @@ import { CourseReviewService } from '@apps/course-service/src/services/course-re
 import { CourseNoteService } from '@apps/course-service/src/services/course-note.service';
 import { CourseQnAService } from '@apps/course-service/src/services/course-qna.service';
 import {
-  R2ClientContext,
   RedisService,
   ValidateObjectId,
-  createR2Client,
-  deleteR2ByPrefix,
-  deleteR2Objects,
   extractR2StorageKey,
   normalizeToRelativePath,
   paginateWithAqp,
@@ -40,7 +37,6 @@ import {
 @Injectable()
 export class CourseService {
   private readonly logger = new Logger(CourseService.name);
-  private readonly r2Context: R2ClientContext;
 
   constructor(
     @InjectModel(Course.name) private readonly courseModel: CourseModel,
@@ -60,9 +56,7 @@ export class CourseService {
     private readonly configService: ConfigService,
     private readonly outboxService: OutboxService,
     @Optional() private readonly discoveryClientService?: DiscoveryClientService,
-  ) {
-    this.r2Context = createR2Client(this.configService);
-  }
+  ) {}
 
   async generateUniqueSlug(titleOrSlug: string, excludeCourseId?: string): Promise<string> {
     let baseSlug = (titleOrSlug || '')
@@ -116,6 +110,8 @@ export class CourseService {
   }
 
   async createCourse(dto: CreateCourseDto, authorId?: string) {
+    const mediaContentId = new Types.ObjectId();
+    await confirmContentMedia(this.discoveryClientService, dto, String(mediaContentId));
     validateCourseQuestionPayload(dto as unknown as Record<string, unknown>);
     this.assertTestQuestionLimits(dto as unknown as Record<string, unknown>, dto.category);
     const finalSlug = await this.generateUniqueSlug(dto.slug || dto.title);
@@ -145,6 +141,7 @@ export class CourseService {
       : undefined;
     const course = await this.courseModel.create({
       ...dto,
+      _id: mediaContentId,
       thumbnail_url: normalizeToRelativePath(dto.thumbnail_url),
       document_url: normalizeToRelativePath(authorPayload.document_url as string | undefined) || undefined,
       final_test_audio_url: normalizeToRelativePath(authorPayload.final_test_audio_url as string | undefined) || undefined,
@@ -704,6 +701,7 @@ export class CourseService {
   }
 
   async updateCourse(id: string, dto: UpdateCourseDto, user?: IUser) {
+    await confirmContentMedia(this.discoveryClientService, dto, id);
     let course = null;
     if (Types.ObjectId.isValid(id)) {
       course = await this.courseModel.findById(id);
@@ -735,6 +733,9 @@ export class CourseService {
       final_test_exam_id,
       is_published,
     } = dto;
+    const beforeModules = await this.courseModuleModel.find({ course_id: String(course._id) }).lean();
+    const beforeLessons = await this.courseLessonModel.find({ course_id: String(course._id) }).lean();
+    const previousAssets = new Set([...collectManagedMedia(course.toObject()), ...beforeModules.flatMap(m => collectManagedMedia(m)), ...beforeLessons.flatMap(l => collectManagedMedia(l))]);
     const updatePayload = dto as unknown as Record<string, unknown>;
     validateCourseQuestionPayload(updatePayload);
     {
@@ -1050,10 +1051,13 @@ export class CourseService {
       }
     }
 
-    if (obsoleteMediaKeys.length > 0) {
-      await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, obsoleteMediaKeys, this.logger);
-      this.logger.log(`[Course Update Cleanup] Đã tự động dọn dẹp ${obsoleteMediaKeys.length} file ảnh/video cũ trên Cloudflare R2 cho khóa học ${courseId}`);
-    }
+    const afterModules = await this.courseModuleModel.find({ course_id: courseId }).lean();
+    const afterLessons = await this.courseLessonModel.find({ course_id: courseId }).lean();
+    const currentAssets = new Set([...collectManagedMedia(updated?.toObject()), ...afterModules.flatMap(m => collectManagedMedia(m)), ...afterLessons.flatMap(l => collectManagedMedia(l))]);
+    const releasedAssets = [...previousAssets].filter(key => !currentAssets.has(key));
+    if (releasedAssets.length) await this.outboxService.createEvent('media.lifecycle', 'MEDIA_RELEASE', {
+      event: 'MEDIA_RELEASE', source_service: 'COURSE', content_id: courseId, file_keys: releasedAssets,
+    });
 
     await this.invalidateCourseCache(courseId);
     return updated;
@@ -1080,24 +1084,8 @@ export class CourseService {
       .exec();
 
     const mediaKeys: string[] = [];
-    const folderPrefixes = new Set<string>();
 
-    if (course.slug) {
-      folderPrefixes.add(`courses/${course.slug}/`);
-    }
-
-    const addKey = (urlOrKey?: string) => {
-      const key = extractR2StorageKey(urlOrKey);
-      if (!key) return;
-      mediaKeys.push(key);
-      const lastSlashIdx = key.lastIndexOf('/');
-      if (lastSlashIdx > 0) {
-        const folder = key.substring(0, lastSlashIdx);
-        if (folder && folder !== 'courses' && folder !== 'course_video') {
-          folderPrefixes.add(folder.endsWith('/') ? folder : `${folder}/`);
-        }
-      }
-    };
+    const addKey = (urlOrKey?: string) => { const key = extractR2StorageKey(urlOrKey); if (key) mediaKeys.push(key); };
 
     addKey(course.thumbnail_url);
     addKey(course.document_url);
@@ -1137,10 +1125,7 @@ export class CourseService {
       addKey(lesson.video_url);
     }
 
-    for (const prefix of folderPrefixes) {
-      await deleteR2ByPrefix(this.r2Context.s3Client, this.r2Context.bucketName, prefix, this.logger);
-    }
-    await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, mediaKeys, this.logger);
+    // Physical deletion is handled by media-service after all owners release their references.
 
     await Promise.all([
       this.enrollmentModel.updateMany(
@@ -1160,11 +1145,14 @@ export class CourseService {
       this.wishlistModel.deleteMany({ course_id: id }),
     ]);
 
+    await this.outboxService.createEvent('media.lifecycle', 'MEDIA_RELEASE', { event: 'MEDIA_RELEASE', source_service: 'COURSE', content_id: id,
+      file_keys: [...new Set([...mediaKeys, ...collectManagedMedia(course.toObject()), ...modules.flatMap(m => collectManagedMedia(m.toObject())), ...lessons.flatMap(l => collectManagedMedia(l.toObject()))])] });
     await this.invalidateCourseCache(id);
 
     return {
       message: 'Đã chuyển khóa học sang trạng thái lưu trữ (Soft-delete) và dọn dẹp các bản ghi liên quan thành công',
-      deleted_files_count: mediaKeys.length,
+      deleted_files_count: 0,
+      cleanup_scheduled_count: mediaKeys.length,
       deleted_lessons_count: lessons.length,
       deleted_modules_count: modules.length,
     };

@@ -49,7 +49,9 @@ export class AiProviderLimiterService {
     model: string,
     inputTokens: number,
     signal: AbortSignal,
+    credentialScope?: string,
   ) {
+    if (credentialScope && !/^[a-f0-9]{64}$/.test(credentialScope)) throw new Error('INVALID_AI_CREDENTIAL_SCOPE');
     const start = Date.now(),
       owner = randomUUID(),
       id = this.id(provider, model);
@@ -118,7 +120,7 @@ export class AiProviderLimiterService {
         const checks: unknown[] = [
           { $lt: [{ $size: active }, limit.concurrent] },
           { $lt: [{ $size: { $filter: { input: active, as: 'p', cond: { $eq: [{ $ifNull: ['$$p.workload', 'LIGHT'] }, workload] } } } }, groupLimit] },
-          { $lte: ['$cooldown_until', now] },
+          { $lte: [{ $ifNull: [credentialScope ? `$credential_cooldowns.${credentialScope}` : '$cooldown_until', 0] }, now] },
         ];
         // While light work is queued, reserve the next available slot for it.
         // Keep physical concurrency, RPM/TPM and cooldown shared across both groups.
@@ -202,12 +204,13 @@ export class AiProviderLimiterService {
         .catch(() => {});
     }
   }
-  async cooldown(provider: string, model: string, milliseconds: number) {
+  async cooldown(provider: string, model: string, milliseconds: number, credentialScope?: string) {
+    if (credentialScope && !/^[a-f0-9]{64}$/.test(credentialScope)) throw new Error('INVALID_AI_CREDENTIAL_SCOPE');
     await this.connection.db
       .collection<any>('ai_provider_admission')
       .updateOne(
         { _id: this.id(provider, model) },
-        { $max: { cooldown_until: Date.now() + milliseconds } },
+        { $max: { [credentialScope ? `credential_cooldowns.${credentialScope}` : 'cooldown_until']: Date.now() + milliseconds } },
       );
   }
 }

@@ -2,6 +2,7 @@ import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage 
 import { SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION, currentSpeakingTask } from '@libs/common/src/utils/speaking-calibration.util';
 import { usesSpeakingTaskPolicy } from '@libs/common/src/utils/speaking-score-policy.util';
 import { createHash } from 'crypto';
+import { ObjectId } from 'mongodb';
 import { IndependentGradingService } from '@libs/common/src/independent-grading/independent-grading.service';
 import { archiveSubmittedInput, hydrateSubmittedInput } from '@libs/common/src/utils/submitted-recording.util';
 import { evaluateDiscrepancy, gradingComparison } from '@libs/common/src/utils/grading-comparison.util';
@@ -326,9 +327,21 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
             (dto as SubmitSpeakingDto).audio_mime_type,
           )
           : null;
+      // Use a stable identity before uploading so a failed source-DB write can retry
+      // the same media reservation. Keep task 0 compatible with single-task IDs;
+      // other tasks need their own ID, even when they share the same prompt.
+      const recordingIdentity = taskIndex === 0 ? identity : { ...identity, task_index: taskIndex };
+      const submissionId = new ObjectId(createHash('sha256').update(JSON.stringify(recordingIdentity)).digest('hex').slice(0, 24));
+      const group = skill === 'SPEAKING' ? 'course_' + createHash('sha256').update(JSON.stringify({
+        course: targetId, module: session.module_id, type: session.test_type, prompt: task.task_prompt,
+      })).digest('hex') : undefined;
+      const archived = skill === 'SPEAKING' ? await archiveSubmittedInput(this.discoveryClientService, 'COURSE', userId,
+        group, String(submissionId), { audio_data: audio.data, mime_type: audio.mime }) : null;
       try {
         submission = await this.skillSubmissionModel.create({
           ...identity,
+          _id: submissionId,
+          ...(archived ? { recording_refs: archived.refs, recording_group: group, audio_archived_at: new Date() } : {}),
           task_index: taskIndex,
           task_key: task.task_key,
           module_id: session.module_id,
@@ -340,11 +353,11 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
             ...(skill === 'SPEAKING'
               ? currentSpeakingTask({})
               : {}),
-            audio_mime_type: (dto as SubmitSpeakingDto).audio_mime_type,
+            audio_mime_type: audio?.mime || (dto as SubmitSpeakingDto).audio_mime_type,
           },
           audio_url:
             skill === 'SPEAKING'
-              ? `data:${audio.mime};base64,${audio.data}`
+              ? archived.refs[0].storage_key
               : undefined,
           essay_text:
             skill === 'WRITING'
@@ -394,7 +407,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     })).digest('hex');
     const archived = await archiveSubmittedInput(this.discoveryClientService, 'COURSE', row.user_id, group, String(row._id),
       { audio_url: row.audio_url, mime_type: row.task_snapshot?.audio_mime_type });
-    const audioUrl = '/media/stream/' + archived.refs[0].storage_key;
+    const audioUrl = archived.refs[0].storage_key;
     await this.skillSubmissionModel.collection.updateOne({ _id: row._id }, {
       $set: {
         recording_refs: archived.refs,

@@ -1526,7 +1526,8 @@ export async function seedPronunciationExercises(practiceUri: string, logger: { 
   try {
     conn = await mongoose.createConnection(practiceUri).asPromise();
     const collection = conn.collection('pronunciation_exercises');
-    const seedData = getPronunciationExercisesSeedData();
+    const { prepareSeedMedia } = await import('./managed-seed-media');
+    const seedData = await prepareSeedMedia(getPronunciationExercisesSeedData());
 
     let createdCount = 0;
     let updatedCount = 0;

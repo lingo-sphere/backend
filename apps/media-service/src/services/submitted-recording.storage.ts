@@ -8,12 +8,23 @@ import { RECORDING_RETENTION_MS } from '@libs/common/src/utils/submitted-recordi
 export interface RecordingStorage { files: any; s3: any; bucket: string; quota: any }
 function scope(input: any) {
   if (!input || !/^[\w-]{1,160}$/.test(input.user_id || '') || !/^[\w-]{1,160}$/.test(input.exercise_id || '') ||
-    !/^[\w-]{8,100}$/.test(input.source_id || '') || !['PRACTICE', 'COURSE'].includes(input.source_service) ||
+    !/^[\w-]{8,100}$/.test(input.source_id || '') || !['PRACTICE', 'COURSE', 'EXAM'].includes(input.source_service) ||
     !Number.isInteger(input.turn_number) || input.turn_number < 0 || input.turn_number > 100)
     throw new BadRequestException('Thông tin bản ghi đã nộp không hợp lệ');
 }
 const reference = (row: any) => ({ media_id: String(row._id), storage_key: row.storage_key, mime_type: row.mime_type,
   turn_number: row.recording_turn || 0, sha256: row.content_sha256 });
+
+export async function resolveRecording(store: RecordingStorage, input: { user_id: string; storage_key: string; source_service?: string }) {
+  if (!input?.user_id || typeof input.storage_key !== 'string' || input.storage_key.length > 2048) throw new BadRequestException('Tham chiếu bản thu không hợp lệ');
+  const row = await store.files.findOne({ user_id: input.user_id, storage_key: input.storage_key,
+    user_content_type: 'SPEAKING_RECORDING', is_active: true, isDeleted: { $ne: true },
+    recording_deleted_at: { $exists: false }, recording_delete_token: { $exists: false },
+    ...(input.source_service ? { recording_source: input.source_service } : {}) });
+  if (!row) throw new NotFoundException('Không tìm thấy bản thu thuộc tài khoản này');
+  await store.s3.send(new HeadObjectCommand({ Bucket: store.bucket, Key: row.storage_key }), { abortSignal: AbortSignal.timeout(20000) });
+  return reference(row);
+}
 
 export async function storeRecording(store: RecordingStorage, input: any) {
   scope(input);
@@ -45,20 +56,33 @@ export async function storeRecording(store: RecordingStorage, input: any) {
   }
   if (!raw) throw new BadRequestException('Thiếu audio gốc để lưu bản nộp');
   if (raw.buffer.length > 8 * 1024 * 1024) throw new BadRequestException('Bản thu vượt quá 8MB');
-  const ext = raw.mime.includes('wav') ? 'wav' : raw.mime.includes('mpeg') ? 'mp3' : raw.mime.includes('mp4') || raw.mime.includes('m4a') ? 'm4a' : raw.mime.includes('ogg') ? 'ogg' : 'webm';
+  const ext = raw.mime.includes('wav') ? 'wav' : raw.mime.includes('mpeg') ? 'mp3' : raw.mime.includes('mp4') || raw.mime.includes('m4a') ? 'm4a' : raw.mime.includes('ogg') || raw.mime.includes('opus') ? 'ogg' : raw.mime.includes('aac') ? 'aac' : 'webm';
   const key = `users/${input.user_id}/speaking/recordings/${input.exercise_id}/${input.source_service.toLowerCase()}/${input.source_id}/turn_${input.turn_number}.${ext}`;
-  await store.quota.checkStorageQuota(raw.buffer.length, input.user_id, 'STUDENT', 'USER');
+  await store.quota.checkStorageQuota(raw.buffer.length, input.user_id, 'STUDENT', 'USER', saved?.file_size_bytes || 0);
   await store.files.updateOne({ storage_key: key }, { $setOnInsert: { ...identity, storage_key: key, filename: `turn_${input.turn_number}.${ext}`,
     file_path: key, mime_type: raw.mime, file_size_bytes: raw.buffer.length, media_owner_type: 'USER', content_type: 'AUDIO',
     user_content_type: 'SPEAKING_RECORDING', content_id: input.exercise_id, content_sha256: hash, is_active: false,
-    isDeleted: false, status: 'CONFIRMED', is_verified: true, created_at: new Date(),
-    recording_registered_at: new Date(), recording_expires_at: new Date(Date.now() + RECORDING_RETENTION_MS) } }, { upsert: true });
+    isDeleted: false, status: 'TEMP', is_verified: false, upload_state: 'PENDING', recording_upload_verified: false,
+    recording_quota_counted: false, recording_quota_released: false, created_at: new Date(),
+    recording_registered_at: new Date(),
+    // Exam evidence follows the attempt lifetime; practice/course use their existing 60-day policy.
+    ...(input.source_service !== 'EXAM' ? { recording_expires_at: new Date(Date.now() + RECORDING_RETENTION_MS) } : {}) } }, { upsert: true });
   const row = await store.files.findOne({ storage_key: key });
   if (!row || row.content_sha256 !== hash || row.user_id !== input.user_id || row.recording_deleted_at || row.recording_delete_token)
     throw new ConflictException('Mã bản thu không khớp nội dung hoặc đã hết hạn');
   if (!row.is_active) {
-    await store.s3.send(new PutObjectCommand({ Bucket: store.bucket, Key: key, Body: raw.buffer, ContentType: raw.mime }), { abortSignal: AbortSignal.timeout(20000) });
-    const activated = await store.files.updateOne({ _id: row._id, is_active: false, recording_deleted_at: { $exists: false } }, { $set: { is_active: true, updated_at: new Date() } });
+    await store.files.updateOne({ _id: row._id, is_active: false }, { $set: { upload_state: 'PENDING', is_verified: false } });
+    try {
+      await store.s3.send(new PutObjectCommand({ Bucket: store.bucket, Key: key, Body: raw.buffer, ContentType: raw.mime }), { abortSignal: AbortSignal.timeout(20000) });
+      const uploaded = await store.s3.send(new HeadObjectCommand({ Bucket: store.bucket, Key: key }), { abortSignal: AbortSignal.timeout(20000) });
+      if (uploaded.ContentLength !== raw.buffer.length) throw new BadRequestException('Dung lượng bản thu trên R2 không khớp');
+    } catch (error: unknown) {
+      await store.files.updateOne({ _id: row._id, is_active: false }, { $set: { upload_state: 'FAILED', updated_at: new Date() } });
+      throw error;
+    }
+    await store.files.updateOne({ _id: row._id, is_active: false, recording_deleted_at: { $exists: false } }, {
+      $set: { recording_upload_verified: true, is_verified: true, upload_state: 'UPLOADED', updated_at: new Date() },
+    });
     await store.quota.settleRecordingQuota(row._id, input.user_id);
   }
   return reference(row);

@@ -4,7 +4,6 @@
  */
 
 import { Logger } from '@nestjs/common';
-import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { generateEdgeTTS, TTS_VOICES } from './tts.util';
 
 export interface AudioResult {
@@ -116,49 +115,4 @@ export interface R2Config {
   secretAccessKey: string;
   bucketName: string;
   publicUrl: string;
-}
-
-/**
- * Upload buffer to R2
- */
-export async function uploadToR2(
-  buffer: Buffer,
-  storageKey: string,
-  contentType: string,
-  r2Config: R2Config,
-): Promise<R2UploadResult | null> {
-  const logger = new Logger('AudioUtil');
-
-  try {
-    const { S3Client } = await import('@aws-sdk/client-s3');
-
-    const client = new S3Client({
-      region: 'auto',
-      endpoint: `https://${r2Config.accountId}.r2.cloudflarestorage.com`,
-      credentials: {
-        accessKeyId: r2Config.accessKeyId,
-        secretAccessKey: r2Config.secretAccessKey,
-      },
-    });
-
-    await client.send(new PutObjectCommand({
-      Bucket: r2Config.bucketName,
-      Key: storageKey,
-      Body: buffer,
-      ContentType: contentType,
-    }));
-
-    const url = `${r2Config.publicUrl}/${storageKey}`;
-
-    logger.debug(`[R2] Uploaded: ${storageKey}`);
-
-    return {
-      storageKey,
-      url,
-      fileSize: buffer.length,
-    };
-  } catch (error) {
-    logger.error(`[R2] Upload failed: ${error}`);
-    return null;
-  }
 }

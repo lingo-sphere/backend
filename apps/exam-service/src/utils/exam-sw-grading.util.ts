@@ -1,4 +1,5 @@
 import { ToeicScoringUtil } from './toeic-scoring.util';
+import { isStoredExamAudio } from './exam-recording.util';
 
 export type ExamAiAnswerKind =
   | 'SPEAKING_AUDIO'
@@ -10,7 +11,7 @@ export function isAudioAnswerData(value?: string | null): boolean {
   const raw = (value || '').trim();
   if (!raw) return false;
   return (
-    /^data:audio\//i.test(raw) ||
+    /^data:audio\//i.test(raw) || isStoredExamAudio(raw) ||
     raw.includes('audio/webm') ||
     raw.includes('audio/mp3') ||
     raw.includes('audio/mpeg') ||

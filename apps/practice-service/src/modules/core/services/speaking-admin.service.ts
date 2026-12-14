@@ -3,6 +3,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { DiscoveryClientService } from '@libs/config/src';
+import { confirmContentMedia } from '@libs/common/src/utils/managed-media.util';
 import { RedisService } from '@libs/common/src';
 import { IpaAdminQueryDto, ipaListQuery, ipaMediaKey, revisionFilter, validatedInput } from '@libs/common/src/utils/ipa-admin.util';
 import { SPEAKING_TTS_VOICES, speakingTtsHash, speakingTtsKey, speakingTtsText } from '@libs/common/src/utils/speaking-tts.util';
@@ -182,6 +183,7 @@ export class SpeakingAdminService {
     }
     const { expected_revision, ...data } = dto;
     data.title = data.title.trim();
+    await confirmContentMedia(this.discovery, data, id || undefined);
     if (!id) {
       const created = await this.model.create({ ...data, context_path: contextPath, creator_id: creatorId, domain: 'SPEAKING', revision: 0 });
       await this.redisService.delByPattern('practice:cache:speaking:*');

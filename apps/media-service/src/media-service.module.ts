@@ -1,4 +1,5 @@
 import { SubmittedRecordingRetentionService } from './services/submitted-recording-retention.service';
+import { MediaLifecycleService } from './services/media-lifecycle.service';
 // Module cấu hình các thành phần controllers, schemas và domain services cho media-service.
 
 import { Module } from '@nestjs/common';
@@ -65,6 +66,7 @@ import { StorageQuota, StorageQuotaSchema } from '@apps/media-service/src/schema
   providers: [
     MediaServiceService,
     MediaStorageService,
+    MediaLifecycleService,
     SubmittedRecordingRetentionService,
     MediaQuotaService,
     MediaPronunciationService,
