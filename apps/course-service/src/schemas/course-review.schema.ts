@@ -42,3 +42,8 @@ export class CourseReview {
 
 export const CourseReviewSchema = SchemaFactory.createForClass(CourseReview);
 CourseReviewSchema.plugin(softDeletePlugin);
+// Mỗi tài khoản chỉ có một đánh giá (chưa xóa) cho mỗi khóa học
+CourseReviewSchema.index(
+  { course_id: 1, user_id: 1 },
+  { unique: true, partialFilterExpression: { isDeleted: false }, name: 'uniq_course_user_review' },
+);

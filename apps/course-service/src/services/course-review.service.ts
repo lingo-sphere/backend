@@ -1,6 +1,6 @@
 // Service quản lý đánh giá, xếp hạng và phản hồi của học viên đối với khóa học.
 
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Course, CourseModel } from '@apps/course-service/src/schemas/course.schema';
 import { CourseReview, CourseReviewModel } from '@apps/course-service/src/schemas/course-review.schema';
@@ -33,14 +33,13 @@ export class CourseReviewService {
       isDeleted: false,
     });
 
-    let reviewDoc;
+    // Mỗi tài khoản chỉ được đánh giá một khóa học một lần
     if (existing) {
-      existing.rating = safeRating;
-      existing.content = content || '';
-      if (user_name) existing.user_name = user_name;
-      if (user_avatar) existing.user_avatar = user_avatar;
-      reviewDoc = await existing.save();
-    } else {
+      throw new ConflictException('Bạn đã đánh giá khóa học này rồi. Mỗi tài khoản chỉ được đánh giá một lần.');
+    }
+
+    let reviewDoc;
+    try {
       reviewDoc = await this.reviewModel.create({
         course_id: primaryId,
         user_id: userId,
@@ -49,6 +48,12 @@ export class CourseReviewService {
         rating: safeRating,
         content: content || '',
       });
+    } catch (err) {
+      // Hai yêu cầu gửi cùng lúc: chỉ mục duy nhất (course_id, user_id) chặn bản thứ hai
+      if ((err as { code?: number })?.code === 11000) {
+        throw new ConflictException('Bạn đã đánh giá khóa học này rồi. Mỗi tài khoản chỉ được đánh giá một lần.');
+      }
+      throw err;
     }
 
     const allReviews = await this.reviewModel.find({ course_id: { $in: allIds }, isDeleted: false });
