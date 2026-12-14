@@ -3,9 +3,15 @@
  * @description DTO xác thực dữ liệu khi cập nhật chương học
  */
 
-import { IsObject, IsBoolean, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { IsObject, IsBoolean, IsInt, IsOptional, IsString, Min, Max } from 'class-validator';
 
 export class UpdateModuleDto {
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(240)
+  challenge_duration_minutes?: number;
+
   @IsOptional()
   @IsObject()
   assessment_config?: Record<string, any>;

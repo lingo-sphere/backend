@@ -115,6 +115,9 @@ export class Course {
   @Prop({ default: 70 })
   final_test_passing_score?: number;
 
+  @Prop({ default: 60, min: 1, max: 240, validate: Number.isInteger })
+  final_test_duration_minutes: number;
+
   @Prop({ type: [ModuleTestQuestionSchema], default: [] })
   final_test_questions?: ModuleTestQuestion[];
 
