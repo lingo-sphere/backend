@@ -7,7 +7,7 @@ import { speakingRequirements, speakingTaskAssessment, SPEAKING_TASK_POLICY, spe
 import { strictCourseGrading, assertCourseAcoustics } from '@libs/common/src/utils/course-grading-evidence.util';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { AzureSpeechService, SpeakingAudioInspection } from './azure-speech.service';
-import { confirmedSilentCourseAudio, courseSilentSpeakingResult } from '@libs/common/src/utils/course-silent-speaking.util';
+import { confirmedSilentSpeakingAudio, silentSpeakingResult } from '@libs/common/src/utils/speaking-silence.util';
 import { AiEngineService, AiCompletionResult, GeminiPart } from './ai-engine.service';
 import { AZURE_SPEAKING_VERSION, AzureAssessment, groundedLanguageErrors, SpeakingLearningIssue, semanticSpeechEvidence } from '@libs/common/src/utils/azure-speaking.util';
 import { dialogueAudioInput, validatedDialogueAssessment, ungroundedChoiceReplies } from '@libs/common/src/utils/speaking-dialogue-grading.util';
@@ -41,16 +41,19 @@ export class AzureSpeakingGraderService {
     assertCurrentSpeakingTask(input);
     const started = Date.now(), dialogue = input.exercise_type === 'SHORT_DIALOGUE';
     const controlled = ['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(input.exercise_type);
-    let inspection: SpeakingAudioInspection | undefined;
-    if (strictCourseGrading(input) && !dialogue) {
-      inspection = await this.azure.inspectAudio(input.audio_data);
-      if (confirmedSilentCourseAudio(inspection.quality)) {
-        const value = courseSilentSpeakingResult(input, inspection.quality, inspection.sha256);
-        return { success: true, json: value, text: JSON.stringify(value), model: 'local-silence-v1', provider: 'local-audio',
-          tokens_used: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, processing_time_ms: Date.now() - started };
-      }
-    }
     const recordings = dialogue ? dialogueAudioInput(input).recordings : [{ turn_number: 0, audio_data: input.audio_data }];
+    const inspections = new Map<number, SpeakingAudioInspection>();
+    // Silence is a completed non-answer in every Speaking source, including all-silent dialogues.
+    // Keep the decoded PCM for Azure so a normal recording is only decoded once.
+    for (const recording of recordings) {
+      inspections.set(recording.turn_number, await this.azure.inspectAudio(recording.audio_data));
+    }
+    if (recordings.every(row => confirmedSilentSpeakingAudio(inspections.get(row.turn_number)!.quality))) {
+      const value = silentSpeakingResult(input, recordings.map(row => ({ turn_number: row.turn_number,
+        quality: inspections.get(row.turn_number)!.quality, sha256: inspections.get(row.turn_number)!.sha256 })));
+      return { success: true, json: value, text: JSON.stringify(value), model: 'local-silence-v1', provider: 'local-audio',
+        tokens_used: 0, input_tokens: 0, output_tokens: 0, cost_usd: 0, processing_time_ms: Date.now() - started };
+    }
     if (controlled && !input.reference_text?.trim()) throw new Error('AZURE_REFERENCE_REQUIRED');
     const assessments: Array<{ turn_number: number; assessment: AzureAssessment }> = [];
     const { turns } = speakingCapacity(this.config ? key => this.config!.get(key) : undefined);
@@ -77,7 +80,7 @@ export class AzureSpeakingGraderService {
         try {
           const assessment = await this.azure.assess(
             { ...context, exercise_type: input.exercise_type, turn_number: recording.turn_number, audio_data: recording.audio_data, reference: controlled ? input.reference_text : undefined },
-            inspection,
+            inspections.get(recording.turn_number),
           );
           orderedAssessments[index] = { turn_number: recording.turn_number, assessment };
         } catch (reason) {

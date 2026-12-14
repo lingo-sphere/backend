@@ -75,7 +75,8 @@ export function validatedDialogueAssessment(value: Row, ids: number[], heardInpu
     if (turn.goal_accomplished === 'YES' && turn.missing_content.length) fail('báo đạt đủ mục tiêu nhưng vẫn thiếu nội dung bắt buộc');
     for (const key of SPEAKING_CRITERIA) {
       const feedback = turn.criteria_feedback?.[key];
-      if (!score(turn.criteria_scores?.[key]) || !text(feedback?.comment) || !Array.isArray(feedback.evidence) || !feedback.evidence.length || feedback.evidence.some(item => !text(item))) fail(`thiếu điểm hoặc minh chứng ${key} ở lượt ${turn.turn_number}`);
+      if (!score(turn.criteria_scores?.[key]) || !text(feedback?.comment) || !Array.isArray(feedback.evidence) ||
+        (!feedback.evidence.length && acoustic.speech_status !== 'NO_SPEECH') || feedback.evidence.some(item => !text(item))) fail(`thiếu điểm hoặc minh chứng ${key} ở lượt ${turn.turn_number}`);
     }
     const content = turn.criteria_scores.task_achievement;
     if (ungrounded.includes(turn.turn_number) && turn.goal_accomplished !== 'NO') fail(`lượt ${turn.turn_number} chỉ đồng ý chung chung, chưa chọn hoặc yêu cầu dịch vụ cụ thể`);
