@@ -1,7 +1,7 @@
 // DTO đồng bộ câu trả lời làm bài thi khóa học theo thời gian thực.
 
 import { Type } from 'class-transformer';
-import { IsArray, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsNumber, IsOptional, IsString, ValidateNested } from 'class-validator';
 
 export class CourseTestAnswerItemDto {
   @IsNumber({}, { message: 'question_index phải là số' })
@@ -21,6 +21,10 @@ export class CourseTestAnswerItemDto {
 }
 
 export class SyncCourseTestAnswersDto {
+  @IsOptional()
+  @IsBoolean()
+  submit_on_exit?: boolean;
+
   @IsArray({ message: 'answers phải là mảng các câu trả lời' })
   @ValidateNested({ each: true })
   @Type(() => CourseTestAnswerItemDto)
