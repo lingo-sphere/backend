@@ -6,6 +6,7 @@ import { Types } from 'mongoose';
 import { OutboxService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { CourseMeasurementService } from './course-measurement.service';
+import { courseSessionElapsedSeconds } from './course-assessment.util';
 import { UserCourseProgress, UserCourseProgressDocument, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserModuleProgress, UserModuleProgressDocument, UserModuleProgressModel, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { UserLessonRecord, UserLessonRecordModel } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
@@ -460,6 +461,7 @@ export class CourseProgressService {
       passing_score?: number;
       submitted_at: Date | string;
       skill_scores?: Record<string, number>;
+      total_time_seconds?: number;
     }> = [];
 
     for (const cp of courseProgresses) {
@@ -502,11 +504,14 @@ export class CourseProgressService {
       }
     }
 
-    const sessionIds = [...new Set(attempts.filter(a => a.passing_score === undefined && /^[a-f\d]{24}$/i.test(a.attempt_id)).map(a => a.attempt_id))];
+    const sessionIds = [...new Set(attempts.filter(a => /^[a-f\d]{24}$/i.test(a.attempt_id)).map(a => a.attempt_id))];
     if (sessionIds.length > 0) {
       const sessions = await this.sessionModel.find({ _id: { $in: sessionIds }, user_id: userId, isDeleted: { $ne: true } })
-        .select('_id course_id module_id test_type passing_score assessment_snapshot.passing_score').lean().exec();
+        .select('_id course_id module_id test_type passing_score assessment_snapshot.passing_score started_at submitted_at expires_at').lean().exec();
       type SessionPassingInfo = {
+        started_at?: Date;
+        submitted_at?: Date;
+        expires_at?: Date;
         _id: unknown;
         course_id?: string;
         module_id?: string;
@@ -522,6 +527,7 @@ export class CourseProgressService {
         if (!session || session.course_id !== attempt.course_id || session.test_type !== attempt.test_type ||
           (attempt.module_id && session.module_id !== attempt.module_id)) continue;
         const passingScore = session.assessment_snapshot?.passing_score ?? session.passing_score;
+        attempt.total_time_seconds = courseSessionElapsedSeconds(session);
         if (attempt.passing_score === undefined && typeof passingScore === 'number' && Number.isFinite(passingScore) && passingScore >= 0 && passingScore <= 100) {
           attempt.passing_score = passingScore;
         }

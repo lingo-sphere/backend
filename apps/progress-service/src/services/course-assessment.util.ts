@@ -318,3 +318,21 @@ export function aggregateCourseScores(
     missing_skills: [],
   };
 }
+export function courseSessionElapsedSeconds(session: {
+  started_at?: Date;
+  submitted_at?: Date;
+  expires_at?: Date;
+} | null): number | undefined {
+  if (!session?.started_at || !session.submitted_at) return undefined;
+  const end = Math.min(session.submitted_at.getTime(), session.expires_at?.getTime() ?? Infinity);
+  if (!Number.isFinite(end) || !Number.isFinite(session.started_at.getTime())) return undefined;
+  return Math.max(0, Math.floor((end - session.started_at.getTime()) / 1000));
+}
+
+export function courseQuestionAudioUrl(question: Record<string, unknown>, sharedAudio?: string): string | undefined {
+  if (typeof question.audio_url === 'string' && question.audio_url.trim()) return question.audio_url;
+  if (typeof question.media_url === 'string' && /(?:\.(?:mp3|wav|ogg|webm|m4a|aac)(?:[?#].*)?$|^data:audio\/|^blob:)/i.test(question.media_url)) {
+    return question.media_url;
+  }
+  return resolveCourseQuestionSkill(question) === 'LISTENING' ? sharedAudio : undefined;
+}

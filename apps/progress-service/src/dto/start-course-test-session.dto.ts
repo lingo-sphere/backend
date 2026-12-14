@@ -1,8 +1,12 @@
 // DTO khởi tạo phiên làm bài kiểm tra khóa học.
 
-import { IsArray, IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsArray, IsBoolean, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID } from 'class-validator';
 
 export class StartCourseTestSessionDto {
+  @IsOptional()
+  @IsUUID()
+  client_attempt_key?: string;
+
   @IsNotEmpty({ message: 'test_type không được để trống' })
   @IsString({ message: 'test_type phải là chuỗi' })
   test_type: string;

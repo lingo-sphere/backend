@@ -45,6 +45,9 @@ export class CourseTestSession {
   @Prop({ required: true, index: true })
   user_id: string;
 
+  @Prop()
+  client_attempt_key?: string;
+
   @Prop({ required: true, index: true })
   course_id: string;
 
@@ -121,4 +124,8 @@ export const CourseTestSessionSchema = SchemaFactory.createForClass(CourseTestSe
 CourseTestSessionSchema.plugin(softDeletePlugin);
 CourseTestSessionSchema.index({ user_id: 1, course_id: 1, module_id: 1, test_type: 1, status: 1 });
 CourseTestSessionSchema.index({ expires_at: 1, status: 1 });
+CourseTestSessionSchema.index(
+  { user_id: 1, client_attempt_key: 1 },
+  { unique: true, partialFilterExpression: { client_attempt_key: { $type: 'string' } } },
+);
 CourseTestSessionSchema.index({ user_id: 1, course_id: 1, status: 1, submitted_at: 1 });

@@ -3,6 +3,8 @@ import {
   CourseAssessmentSnapshot,
   CourseSkill,
   courseAssessmentSnapshot,
+  courseSessionElapsedSeconds,
+  courseQuestionAudioUrl,
   meetsCourseMinimumScores,
   objectiveCourseQuestions,
   publicCourseSkillProfile,
@@ -1424,6 +1426,7 @@ export class AssessmentProgressService {
             is_correct: graded?.is_correct,
             explanation: String(q.explanation || ''),
             media_url: typeof q.media_url === 'string' ? q.media_url : undefined,
+            audio_url: courseQuestionAudioUrl(q, snapshot?.quiz_audio),
             image_url: typeof q.image_url === 'string' ? q.image_url : undefined,
           };
         });
@@ -1442,6 +1445,7 @@ export class AssessmentProgressService {
           total_questions: grading.totalQuestions,
           is_passed: pendingSession.is_passed ?? pendingSession.result?.is_passed ?? null,
           submitted_at: pendingSession.submitted_at || pendingSession.started_at,
+          total_time_seconds: courseSessionElapsedSeconds(pendingSession),
           questions,
         };
       }
@@ -1546,6 +1550,7 @@ export class AssessmentProgressService {
         is_correct: isCorrect,
         explanation: String(q.explanation || ''),
         media_url: typeof q.media_url === 'string' ? q.media_url : undefined,
+        audio_url: courseQuestionAudioUrl(q, frozenSession?.assessment_snapshot?.quiz_audio),
         image_url: typeof q.image_url === 'string' ? q.image_url : undefined,
       };
     });
@@ -1564,8 +1569,23 @@ export class AssessmentProgressService {
       total_questions: attemptRecord.total_questions,
       is_passed: attemptRecord.is_passed,
       submitted_at: attemptRecord.submitted_at,
+      total_time_seconds: courseSessionElapsedSeconds(frozenSession),
       questions,
     };
+  }
+
+  private async submitSavedCourseTestSession(session: CourseTestSessionDocument) {
+    const submission = { session_id: String(session._id), answers: session.interim_answers || [] };
+    if (session.test_type === 'challenge') {
+      return this.submitModuleChallenge(session.user_id, session.course_id, session.module_id, submission);
+    }
+    if (session.test_type === 'post-mini') {
+      return this.submitModulePostMini(session.user_id, session.course_id, session.module_id, submission);
+    }
+    if (session.test_type === 'final-test') {
+      return this.submitCourseFinalTest(session.user_id, session.course_id, submission);
+    }
+    throw new BadRequestException('Loại bài thi không hỗ trợ nộp phiên làm bài');
   }
 
   async startCourseTestSession(
@@ -1578,15 +1598,34 @@ export class AssessmentProgressService {
     await this.ensureUserEnrolled(userId, targetCourseId);
     const { test_type, retry } = dto;
 
-    let existing = await this.sessionModel.findOne({
+    const sessionScope = {
       user_id: userId,
       course_id: targetCourseId,
       module_id: moduleId || '',
       test_type,
-      status: { $in: [CourseSessionStatus.IN_PROGRESS, CourseSessionStatus.AWAITING_GRADING, CourseSessionStatus.FINALIZING] },
+    };
+    let existing = await this.sessionModel.findOne({
+      ...sessionScope,
+      ...(dto.client_attempt_key
+        ? { client_attempt_key: dto.client_attempt_key }
+        : { status: { $in: [CourseSessionStatus.IN_PROGRESS, CourseSessionStatus.AWAITING_GRADING, CourseSessionStatus.FINALIZING] } }),
     });
 
-    if (existing) {
+    if (dto.client_attempt_key && !existing) {
+      const unfinished = await this.sessionModel.find({ ...sessionScope, status: CourseSessionStatus.IN_PROGRESS });
+      for (const previous of unfinished) {
+        if (previous.assessment_snapshot) {
+          await this.submitSavedCourseTestSession(previous);
+        } else {
+          await this.sessionModel.updateOne(
+            { _id: previous._id, status: CourseSessionStatus.IN_PROGRESS },
+            { $set: { status: CourseSessionStatus.EXPIRED, submitted_at: new Date() } },
+          );
+        }
+      }
+    }
+
+    if (existing && !dto.client_attempt_key) {
       if (retry || !existing.assessment_snapshot) {
         existing.status = CourseSessionStatus.EXPIRED;
         existing.submitted_at = new Date();
@@ -1600,7 +1639,7 @@ export class AssessmentProgressService {
       const snapshot = await this.measurements.freeze(courseAssessmentSnapshot(curriculum as any, moduleId, test_type));
       const startedAt = new Date();
       const expiresAt = new Date(startedAt.getTime() + snapshot.duration_minutes * 60 * 1000);
-      existing = await this.sessionModel.create({
+      const newSession = {
         user_id: userId,
         course_id: targetCourseId,
         module_id: moduleId || '',
@@ -1614,7 +1653,23 @@ export class AssessmentProgressService {
         status: CourseSessionStatus.IN_PROGRESS,
         interim_answers: [],
         raw_questions: snapshot.questions,
-      });
+        ...(dto.client_attempt_key ? { client_attempt_key: dto.client_attempt_key } : {}),
+      };
+      if (dto.client_attempt_key) {
+        try {
+          existing = await this.sessionModel.findOneAndUpdate(
+            { ...sessionScope, client_attempt_key: dto.client_attempt_key },
+            { $setOnInsert: newSession },
+            { upsert: true, new: true, setDefaultsOnInsert: true },
+          );
+        } catch (error) {
+          if (typeof error !== 'object' || error === null || !('code' in error) || error.code !== 11000) throw error;
+          existing = await this.sessionModel.findOne({ ...sessionScope, client_attempt_key: dto.client_attempt_key });
+          if (!existing) throw error;
+        }
+      } else {
+        existing = await this.sessionModel.create(newSession);
+      }
     }
 
     return {
@@ -1627,6 +1682,7 @@ export class AssessmentProgressService {
       },
       questions: (existing.assessment_snapshot?.questions || []).map(({ correct_answer, explanation, ...question }) => question),
       started_at: existing.started_at,
+      server_now: new Date(),
       submitted_at: existing.submitted_at,
       expires_at: existing.expires_at,
       duration_minutes: existing.duration_minutes,
@@ -1679,7 +1735,15 @@ export class AssessmentProgressService {
     }
 
     session.interim_answers = Array.from(currentMap.values());
-    await session.save();
+    const saved = await this.sessionModel.updateOne(
+      { _id: session._id, user_id: userId, status: CourseSessionStatus.IN_PROGRESS },
+      { $set: { interim_answers: session.interim_answers } },
+    );
+    if (!saved.matchedCount) {
+      return { success: false, message: 'Bài thi đã được nộp' };
+    }
+
+    if (dto.submit_on_exit) await this.submitSavedCourseTestSession(session);
 
     return {
       success: true,
@@ -1717,6 +1781,7 @@ export class AssessmentProgressService {
     return {
       session_id: session._id,
       started_at: session.started_at,
+      server_now: new Date(),
       submitted_at: session.submitted_at,
       expires_at: session.expires_at,
       duration_minutes: session.duration_minutes,
