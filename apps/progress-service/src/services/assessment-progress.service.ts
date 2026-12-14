@@ -1,4 +1,5 @@
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
+import { estimateToeicScores, normalizeObjectiveScore } from '@libs/common/src/utils/toeic-scoring.util';
 import {
   CourseAssessmentSnapshot,
   CourseSkill,
@@ -62,7 +63,7 @@ export class AssessmentProgressService {
     const session = await this.sessionModel.findOne({ _id: sessionId, course_id: courseId })
       .select('-assessment_snapshot').lean().exec();
     if (!session) throw new NotFoundException('Không tìm thấy phiên kiểm tra khóa học.');
-    return session;
+    return { ...session, toeic_estimate: estimateToeicScores(session.result?.skill_scores) };
   }
 
   async reviewCourseTestSession(
@@ -136,7 +137,7 @@ export class AssessmentProgressService {
 
     await this.syncSessionReviewWithProgress(session);
 
-    return session.toObject();
+    return { ...session.toObject(), toeic_estimate: estimateToeicScores(session.result?.skill_scores) };
   }
 
   private async syncSessionReviewWithProgress(session: CourseTestSessionDocument) {
@@ -1387,9 +1388,9 @@ export class AssessmentProgressService {
             .map((q, idx) => (resolveCourseQuestionSkill(q) === skill ? idx : -1))
             .filter((idx) => idx >= 0);
           if (indexes.length > 0) {
-            skillScores[skill] = Math.round(
-              (indexes.filter((idx) => grading.gradedQuestions[idx]?.is_correct).length / indexes.length) *
-                100,
+            skillScores[skill] = normalizeObjectiveScore(
+              indexes.filter((idx) => grading.gradedQuestions[idx]?.is_correct).length,
+              indexes.length,
             );
           }
         }
@@ -1439,6 +1440,7 @@ export class AssessmentProgressService {
           assessment_status: pendingSession.status,
           score: pendingSession.score ?? pendingSession.result?.score ?? null,
           skill_scores: skillScores,
+          toeic_estimate: estimateToeicScores(skillScores),
           grading_version: snapshot?.version || pendingSession.result?.grading_version || 'course-assessment-v2',
           skill_submissions: skillSubmissions,
           correct_count: grading.correctCount,
@@ -1563,6 +1565,7 @@ export class AssessmentProgressService {
       assessment_status: frozenSession?.status || CourseSessionStatus.SUBMITTED,
       score: attemptRecord.score,
       skill_scores: attemptRecord.skill_scores,
+      toeic_estimate: estimateToeicScores(attemptRecord.skill_scores),
       grading_version: attemptRecord.grading_version || 'legacy',
       skill_submissions: /^[a-f\d]{24}$/i.test(attemptId) ? await this.assessmentService.savedSkills(userId, attemptId) : [],
       correct_count: attemptRecord.correct_count,

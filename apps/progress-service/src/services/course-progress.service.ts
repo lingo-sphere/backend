@@ -7,6 +7,7 @@ import { OutboxService } from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { CourseMeasurementService } from './course-measurement.service';
 import { courseSessionElapsedSeconds } from './course-assessment.util';
+import { estimateToeicScores, ToeicEstimate, TOEIC_SCORING_VERSION } from '@libs/common/src/utils/toeic-scoring.util';
 import { UserCourseProgress, UserCourseProgressDocument, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserModuleProgress, UserModuleProgressDocument, UserModuleProgressModel, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { UserLessonRecord, UserLessonRecordModel } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
@@ -203,7 +204,7 @@ export class CourseProgressService {
       score = listening + reading;
       evidence = { kind: 'EXAM_ATTEMPT', scale: 'TOEIC_LR_990', score, attempt_id: String(attempt._id),
         skills: { LISTENING: listening, READING: reading }, measured_at: attempt.submitted_at,
-        recorded_at: new Date(), method: `APP_MOCK_LR:${attempt.scoring_version || 'legacy'}`, verified: true };
+        recorded_at: new Date(), method: attempt.scoring_version === TOEIC_SCORING_VERSION ? TOEIC_SCORING_VERSION : `APP_MOCK_LR:${attempt.scoring_version || 'legacy'}`, verified: true };
     } else throw new BadRequestException('Mốc đầu vào cần bài thi thử có ID hợp lệ hoặc điểm tự khai có nhãn. Bài cuối chương do hệ thống ghi nhận riêng');
     // Atomic once-only assignment prevents two different baseline requests racing each other.
     const saved = await this.courseProgressModel.findOneAndUpdate({ _id: progress._id, is_baseline_established: false }, { $set: {
@@ -461,6 +462,7 @@ export class CourseProgressService {
       passing_score?: number;
       submitted_at: Date | string;
       skill_scores?: Record<string, number>;
+      toeic_estimate?: ToeicEstimate | null;
       total_time_seconds?: number;
     }> = [];
 
@@ -478,6 +480,7 @@ export class CourseProgressService {
             ...(typeof f.passing_score === 'number' ? { passing_score: f.passing_score } : {}),
             submitted_at: f.submitted_at,
             ...(f.skill_scores ? { skill_scores: f.skill_scores } : {}),
+            toeic_estimate: estimateToeicScores(f.skill_scores),
           });
         }
       }
@@ -499,6 +502,7 @@ export class CourseProgressService {
             ...(typeof a.passing_score === 'number' ? { passing_score: a.passing_score } : {}),
             submitted_at: a.submitted_at,
             ...(a.skill_scores ? { skill_scores: a.skill_scores } : {}),
+            toeic_estimate: estimateToeicScores(a.skill_scores),
           });
         }
       }

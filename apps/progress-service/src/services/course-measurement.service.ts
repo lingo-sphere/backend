@@ -1,3 +1,4 @@
+import { TOEIC_SCORING_VERSION } from '@libs/common/src/utils/toeic-scoring.util';
 // Service quản lý hồ sơ hiệu chuẩn đo lường khóa học và tổng hợp báo cáo điểm số.
 
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
@@ -6,7 +7,7 @@ import { Model } from 'mongoose';
 import { IUser, isStaffRole } from '@libs/common/src';
 import { CourseMeasurementProfile } from '../schemas/course-measurement-profile.schema';
 import { CourseTestSession } from '../schemas/course-test-session.schema';
-import { CalibrationProfile, buildCourseMeasurementReport, measurementBlueprint, sameBlueprint, validateCalibration } from './course-measurement.util';
+import { CalibrationProfile, buildCourseMeasurementReport, validateCalibration } from './course-measurement.util';
 
 @Injectable()
 export class CourseMeasurementService {
@@ -30,13 +31,7 @@ export class CourseMeasurementService {
     return this.profiles.find().sort({ createdAt: -1 }).limit(200).lean();
   }
   async freeze(snapshot: any) {
-    const id = snapshot.measurement_profile_id;
-    if (!id) return snapshot;
-    if (!/^[a-f\d]{24}$/i.test(id)) throw new BadRequestException('ID hiệu chuẩn trong cấu hình bài kiểm tra không hợp lệ');
-    const profile: any = await this.profiles.findById(id).lean();
-    if (!profile || !sameBlueprint(profile.blueprint, measurementBlueprint(snapshot)) || profile.comparison_group !== snapshot.comparison_group)
-      return { ...snapshot, measurement_warning: 'Hồ sơ hiệu chuẩn không khớp cấu trúc/nhóm đề. Kết quả nội bộ vẫn được chấm, chưa ước tính TOEIC.' };
-    return { ...snapshot, measurement_profile: profile };
+    return { ...snapshot, toeic_scoring_version: TOEIC_SCORING_VERSION };
   }
   async report(progress: any) {
     if (!progress) throw new NotFoundException('Không tìm thấy tiến độ khóa học');

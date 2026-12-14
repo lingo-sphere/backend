@@ -16,6 +16,7 @@ import { SubmitExamAttemptDto } from '@apps/exam-service/src/dto/attempt/submit-
 import { SyncExamAnswersDto } from '@apps/exam-service/src/dto/attempt/sync-exam-answers.dto';
 import { UpdateAttemptScoreDto } from '@apps/exam-service/src/dto/attempt/update-attempt-score.dto';
 import { ToeicScoringUtil } from '@apps/exam-service/src/utils/toeic-scoring.util';
+import { TOEIC_SCORING_VERSION, normalizeObjectiveScore } from '@libs/common/src/utils/toeic-scoring.util';
 import {
   calculateExamSkillSectionScore,
   classifyExamAnswerForAi,
@@ -767,25 +768,10 @@ export class ExamAttemptService {
       .filter((p) => p.section === 'READING')
       .reduce((sum, p) => sum + p.total, 0);
 
-    let scaledScores = ToeicScoringUtil.calculateTotalScore(listeningRawScore, readingRawScore);
-
-    if (isPlacement || totalQuestionsCount < 100 || listeningQuestionsCount < 100 || readingQuestionsCount < 100) {
-      const normalizedLisRaw = listeningQuestionsCount > 0
-        ? Math.min(100, Math.max(0, Math.round((listeningRawScore / listeningQuestionsCount) * 100)))
-        : (listeningRawScore > 0 ? Math.min(100, listeningRawScore) : 0);
-      const normalizedReadRaw = readingQuestionsCount > 0
-        ? Math.min(100, Math.max(0, Math.round((readingRawScore / readingQuestionsCount) * 100)))
-        : (readingRawScore > 0 ? Math.min(100, readingRawScore) : 0);
-
-      const lisScaled = ToeicScoringUtil.calculateListeningScore(normalizedLisRaw);
-      const readScaled = ToeicScoringUtil.calculateReadingScore(normalizedReadRaw);
-
-      scaledScores = {
-        listening_scaled: lisScaled,
-        reading_scaled: readScaled,
-        total_scaled: lisScaled + readScaled,
-      };
-    }
+    const scaledScores = ToeicScoringUtil.calculateTotalScore(
+      normalizeObjectiveScore(listeningRawScore, listeningQuestionsCount) ?? 0,
+      normalizeObjectiveScore(readingRawScore, readingQuestionsCount) ?? 0,
+    );
 
     attempt.status = isAutoSubmit ? AttemptStatus.EXPIRED : AttemptStatus.SUBMITTED;
     // Keep the time the learner submitted, excluding AI grading latency.
@@ -801,6 +787,7 @@ export class ExamAttemptService {
     attempt.listening_scaled_score = scaledScores.listening_scaled;
     attempt.reading_scaled_score = scaledScores.reading_scaled;
     attempt.total_scaled_score = scaledScores.total_scaled;
+    attempt.scoring_version = TOEIC_SCORING_VERSION;
 
     const speakingQuestionsCount = Object.values(partStats)
       .filter((p) => p.section === 'SPEAKING')
@@ -831,11 +818,13 @@ export class ExamAttemptService {
       attempt.writing_scaled_score = writingSectionScore.scaled_score;
     }
     if (
-      attempt.speaking_scaled_score !== undefined ||
+      attempt.speaking_scaled_score !== undefined &&
       attempt.writing_scaled_score !== undefined
     ) {
       attempt.sw_total_scaled_score =
         (attempt.speaking_scaled_score ?? 0) + (attempt.writing_scaled_score ?? 0);
+    } else {
+      attempt.sw_total_scaled_score = undefined;
     }
 
     if (exam) {
@@ -1010,6 +999,7 @@ export class ExamAttemptService {
       exam_id: attempt.exam_id ? String(attempt.exam_id) : '',
       total_scaled_score: scaledScores.total_scaled,
       total_score: scaledScores.total_scaled,
+      scoring_version: TOEIC_SCORING_VERSION,
       listening_scaled_score: scaledScores.listening_scaled,
       listening_score: scaledScores.listening_scaled,
       reading_scaled_score: scaledScores.reading_scaled,

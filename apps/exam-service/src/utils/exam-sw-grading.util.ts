@@ -174,11 +174,9 @@ export function extractExamPictureKeywords(prompt?: string | null): string[] {
 /**
  * Computes TOEIC Speaking or Writing section score (0-200 in steps of 10)
  * over graded and intentionally skipped questions in that section (so skipped
- * questions count as 0, while transient AI failures are excluded from the
- * denominator rather than silently penalizing the learner with 0).
+ * questions count as 0). A section with an ungraded answer has no score yet.
  *
- * If the learner answered at least one question in the section and ALL AI evaluations
- * failed, returns undefined so the caller never fabricates a score.
+ * A system failure must not create a zero or inflate a partially graded average.
  */
 export function calculateExamSkillSectionScore(params: {
   aiScores: number[];
@@ -193,11 +191,10 @@ export function calculateExamSkillSectionScore(params: {
     (score) => typeof score === 'number' && Number.isFinite(score),
   );
 
-  // All answered questions failed AI grading -> do not fabricate a 0 or fake score
+  // Wait for every submitted answer, matching the course assessment policy.
   if (
-    params.answeredQuestionsInSection > 0 &&
-    validScores.length === 0 &&
-    params.failedAiCount > 0
+    params.failedAiCount > 0 ||
+    validScores.length < params.answeredQuestionsInSection
   ) {
     return {};
   }
@@ -210,11 +207,8 @@ export function calculateExamSkillSectionScore(params: {
     };
   }
 
-  const failedAiCount = Math.max(0, Number(params.failedAiCount || 0));
-  const effectiveTotal = Math.max(validScores.length, total - failedAiCount);
-  if (effectiveTotal <= 0) return {};
   const sum = validScores.reduce((acc, value) => acc + Math.max(0, Math.min(100, value)), 0);
-  const avgRaw = Math.round((sum / effectiveTotal) * 100) / 100;
+  const avgRaw = Math.round(sum / total);
   return {
     raw_score: avgRaw,
     scaled_score: ToeicScoringUtil.calculateSpeakingOrWritingScaled(avgRaw),

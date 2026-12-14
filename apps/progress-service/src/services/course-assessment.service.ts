@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'crypto';
+import { estimateToeicScores, normalizeObjectiveScore } from '@libs/common/src/utils/toeic-scoring.util';
 import { IndependentGradingService } from '@libs/common/src/independent-grading/independent-grading.service';
 import {
   CourseTestSession,
@@ -74,7 +75,9 @@ export class CourseAssessmentService {
         status: { $in: ['AI_GRADED', 'TEACHER_REVIEWED'] },
       })
       .lean();
-    for (const item of graded) scores[item.skill] = item.final_score;
+    delete scores.SPEAKING;
+    delete scores.WRITING;
+    Object.assign(scores, skillTaskScores(session.assessment_snapshot, graded));
     const aggregate = aggregateCourseScores(
       session.assessment_snapshot as CourseAssessmentSnapshot,
       scores,
@@ -86,6 +89,7 @@ export class CourseAssessmentService {
       final_test_score: aggregate.score,
       is_passed: aggregate.is_passed,
       skill_scores: scores,
+      toeic_estimate: estimateToeicScores(scores),
     };
     const reviseAttempts = (attempts: any[]) =>
       (attempts || []).map((attempt) =>
@@ -323,11 +327,9 @@ export class CourseAssessmentService {
         .map((q, idx) => (q.skill_type === skill ? idx : -1))
         .filter((idx) => idx >= 0);
       if (indexes.length)
-        scores[skill] = Math.round(
-          (indexes.filter((idx) => grading.gradedQuestions[idx]?.is_correct)
-            .length /
-            indexes.length) *
-            100,
+        scores[skill] = normalizeObjectiveScore(
+          indexes.filter((idx) => grading.gradedQuestions[idx]?.is_correct).length,
+          indexes.length,
         );
     }
     const skills = await this.submissions
@@ -358,6 +360,7 @@ export class CourseAssessmentService {
         submitted_at: frozen.submitted_at,
         session_id: String(session._id),
         skill_scores: scores,
+        toeic_estimate: estimateToeicScores(scores),
         message:
           'Đã nộp bài. Đang chờ đủ kết quả chấm và xác thực Speaking/Writing; chưa ghi nhận điểm tổng hoặc kết luận đạt.',
       };
@@ -396,6 +399,7 @@ export class CourseAssessmentService {
         skill_scores: scores,
         grading_version: snapshot.version,
         score_label: 'Điểm đánh giá nội bộ khóa học',
+        toeic_estimate: estimateToeicScores(scores),
       };
       const mistakes = grading.gradedQuestions.flatMap((graded: any, index: number) => {
         if (graded.is_correct) return [];

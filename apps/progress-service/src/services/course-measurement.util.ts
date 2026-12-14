@@ -1,8 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
+import { estimateToeicScores, TOEIC_SCORING_VERSION } from '@libs/common/src/utils/toeic-scoring.util';
 
 export const MEASUREMENT_SKILLS = ['LISTENING', 'READING', 'SPEAKING', 'WRITING'] as const;
 export type MeasurementSkill = typeof MEASUREMENT_SKILLS[number];
-export type ScoreEstimate = { score: number; lower: number; upper: number; max: number; method: string; profile_id?: string; profile_version?: string };
+export type ScoreEstimate = { score: number; lower: number | null; upper: number | null; max: number; method: string; profile_id?: string; profile_version?: string };
 export interface CalibrationProfile {
   _id?: any; name: string; version: string; comparison_group: string;
   blueprint: Record<string, any>;
@@ -66,19 +67,13 @@ export function validateCalibration(profile: CalibrationProfile) {
   }
   return profile;
 }
-export function estimateSkill(score: number, skill: MeasurementSkill, snapshot: any): ScoreEstimate | null {
-  const profile: CalibrationProfile = snapshot.measurement_profile;
-  if (!finite(score, 0, 100) || !profile?.approved_by || profile.comparison_group !== snapshot.comparison_group || !sameBlueprint(profile.blueprint, measurementBlueprint(snapshot))) return null;
-  const curve = profile.curves[skill];
-  if (!curve || score < curve[0].input || score > curve[curve.length - 1].input) return null;
-  const hi = curve.findIndex(point => point.input >= score), right = curve[hi], left = curve[Math.max(0, hi - 1)];
-  const fraction = right.input === left.input ? 0 : (score - left.input) / (right.input - left.input);
-  const interpolate = (key: 'score' | 'lower' | 'upper') => left[key] + fraction * (right[key] - left[key]);
-  const max = ['LISTENING', 'READING'].includes(skill) ? 495 : 200, step = max === 495 ? 5 : 10;
-  return { score: Math.round(interpolate('score') / step) * step,
-    lower: Math.max(max === 495 ? 5 : 0, Math.floor(interpolate('lower') / step) * step),
-    upper: Math.min(max, Math.ceil(interpolate('upper') / step) * step), max,
-    method: profile.validation.reference_method, profile_id: String(profile._id), profile_version: profile.version };
+export function estimateSkill(score: number, skill: MeasurementSkill): ScoreEstimate | null {
+  const estimate = estimateToeicScores({ [skill]: score });
+  const key = { LISTENING: 'listening_scaled_score', READING: 'reading_scaled_score', SPEAKING: 'speaking_scaled_score', WRITING: 'writing_scaled_score' } as const;
+  const value = estimate?.[key[skill]];
+  if (value == null) return null;
+  return { score: value, lower: null, upper: null,
+    max: ['LISTENING', 'READING'].includes(skill) ? 495 : 200, method: TOEIC_SCORING_VERSION };
 }
 export function buildCourseMeasurementReport(progress: any, sessions: any[]) {
   const timeline = sessions.filter(session => session.status === 'SUBMITTED' && session.result?.assessment_status === 'COMPLETED' &&
@@ -89,16 +84,16 @@ export function buildCourseMeasurementReport(progress: any, sessions: any[]) {
       const snapshot = session.assessment_snapshot;
       const estimates: Partial<Record<MeasurementSkill | 'LISTENING_READING', ScoreEstimate>> = {};
       for (const skill of MEASUREMENT_SKILLS) {
-        const estimate = estimateSkill(session.result.skill_scores[skill], skill, snapshot);
+        const estimate = estimateSkill(session.result.skill_scores[skill], skill);
         if (estimate) estimates[skill] = estimate;
       }
       if (estimates.LISTENING && estimates.READING) estimates.LISTENING_READING = { ...estimates.LISTENING,
-        score: estimates.LISTENING.score + estimates.READING.score, lower: estimates.LISTENING.lower + estimates.READING.lower,
-        upper: estimates.LISTENING.upper + estimates.READING.upper, max: 990 };
+        score: estimates.LISTENING.score + estimates.READING.score, lower: null,
+        upper: null, max: 990 };
       return { attempt_id: String(session._id), stage: session.test_type === 'final-test' ? 'Cuối khóa' : `Chương ${snapshot.order_index}`,
         test_type: session.test_type, assessed_at: session.submitted_at || session.started_at, score: session.result.score,
         skill_scores: session.result.skill_scores, estimates, comparison_group: snapshot.comparison_group || '', blueprint: measurementBlueprint(snapshot),
-        measurement_warning: snapshot.measurement_warning || null };
+        measurement_warning: null };
     });
   // The latest completed final is the outcome measurement; best score remains a separate course-grade metric.
   const finals = timeline.filter(point => point.test_type === 'final-test');
@@ -122,14 +117,14 @@ export function buildCourseMeasurementReport(progress: any, sessions: any[]) {
     const comparable = sameMethod && sameVersion && (source === 'VERIFIED_APP_MOCK_TEST' || internalComparable);
     return { skill, baseline: before, current, comparable, baseline_source: source,
       delta: comparable ? current.score - before.score : null,
-      delta_range: comparable ? { lower: current.lower - before.upper, upper: current.upper - before.lower } : null,
-      reason: !current ? 'Chưa có hiệu chuẩn phù hợp hoặc điểm nằm ngoài miền dữ liệu đã thẩm định.' : !before ? 'Chưa có mốc đầu vào tương ứng.' : !comparable ? 'Hai mốc chưa có cùng phương pháp/phiên bản đo để so sánh.' : null };
+      delta_range: comparable && current.lower != null && current.upper != null && before.lower != null && before.upper != null ? { lower: current.lower - before.upper, upper: current.upper - before.lower } : null,
+      reason: !current ? 'Chưa đủ điểm kỹ năng để quy đổi.' : !before ? 'Chưa có mốc đầu vào tương ứng.' : !comparable ? 'Hai mốc chưa có cùng phương pháp/phiên bản đo để so sánh.' : null };
   });
   return { version: 'course-measurement-v1', course_id: progress.course_id, timeline,
     internal: { scale: 'COURSE_INTERNAL_100', baseline: baseline || null, latest: latest || null, comparable: internalComparable,
       delta: internalComparable ? latest.score - baseline.score : null,
       reason: internalComparable ? null : 'Điểm các chặng vẫn được theo dõi; chỉ tính chênh lệch khi đề có cùng nhóm tương đương và cấu trúc đánh giá.', skills: skillRows },
-    toeic: { label: 'TOEIC ước tính từ dữ liệu hiệu chuẩn; không phải điểm thi chính thức', rows: toeicRows },
+    toeic: { label: 'TOEIC ước tính tham khảo; không phải điểm thi chính thức', rows: toeicRows },
     declared_baseline: progress.baseline_evidence?.kind === 'SELF_REPORTED' ? progress.baseline_evidence : null,
     recommendations: skillRows.filter(row => typeof row.current === 'number').sort((a, b) => a.current - b.current).slice(0, 2).map(row => ({ skill: row.skill, score: row.current, message: `Ưu tiên luyện ${row.skill.toLowerCase()} và làm bài đánh giá tương đương để kiểm tra tiến bộ.` })),
     policy: 'LATEST_COMPLETED_FINAL; FIRST_CHECKPOINT_IS_NOT_PRE_COURSE; NO_CAUSAL_CLAIM',
