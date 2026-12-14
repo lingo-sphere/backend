@@ -5,6 +5,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { DiscoveryClientService } from '@libs/config/src';
+import { confirmContentMedia } from '@libs/common/src/utils/managed-media.util';
 import { RedisService } from '@libs/common/src';
 import { IpaAdminQueryDto, ipaListQuery, ipaMediaKey, revisionFilter, validatedInput } from '@libs/common/src/utils/ipa-admin.util';
 import { WritingExercise, WritingExerciseModel } from '../schemas/writing-exercise.schema';
@@ -85,6 +86,7 @@ export class WritingAdminService {
     }
     const { expected_revision, ...data } = dto;
     data.title = data.title.trim();
+    await confirmContentMedia(this.discovery, data, id || undefined);
     const stored = { ...data, rubric: sum === 0 ? {} : data.rubric };
     if (!id) {
       const created = await this.model.create({ ...stored, creator_id: creatorId, domain: 'WRITING', revision: 0 });

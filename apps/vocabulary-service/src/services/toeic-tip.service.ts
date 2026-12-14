@@ -8,9 +8,9 @@ import {
 } from '@nestjs/common';
 import { parseCsvFilter, toMongoStringFilter } from '@libs/common/src/utils/multi-filter.util';
 import { InjectModel } from '@nestjs/mongoose';
-import { ConfigService } from '@nestjs/config';
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
-import { ValidateObjectId } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
+import { storeSystemMedia, confirmContentMedia } from '@libs/common/src/utils/managed-media.util';
+import { ValidateObjectId, OutboxService, normalizeToRelativePath } from '@libs/common/src';
 import { ToeicTip, ToeicTipModel } from '../schemas/toeic-tip.schema';
 import {
   CreateToeicTipAdminDto,
@@ -21,29 +21,12 @@ import {
 @Injectable()
 export class ToeicTipService {
   private readonly logger = new Logger(ToeicTipService.name);
-  private readonly s3Client: S3Client | null = null;
-  private readonly bucketName: string;
 
   constructor(
     @InjectModel(ToeicTip.name) private readonly toeicTipModel: ToeicTipModel,
-    private readonly configService: ConfigService,
-  ) {
-    const accountId = this.configService.get<string>('r2.accountId');
-    const accessKeyId = this.configService.get<string>('r2.accessKeyId');
-    const secretAccessKey = this.configService.get<string>('r2.secretAccessKey');
-    this.bucketName = this.configService.get<string>('r2.bucketName') || 'lingosphere-media';
-
-    if (accountId && accessKeyId && secretAccessKey) {
-      this.s3Client = new S3Client({
-        region: 'auto',
-        endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
-        credentials: {
-          accessKeyId,
-          secretAccessKey,
-        },
-      });
-    }
-  }
+    private readonly discovery: DiscoveryClientService,
+    private readonly outbox: OutboxService,
+  ) {}
 
   // =========================================================================
   // CLIENT APIS
@@ -137,6 +120,7 @@ export class ToeicTipService {
   }
 
   async createAdminToeicTip(dto: CreateToeicTipAdminDto) {
+    await confirmContentMedia(this.discovery, dto);
     return this.toeicTipModel.create({
       ...dto,
       isDeleted: false,
@@ -147,6 +131,7 @@ export class ToeicTipService {
 
   @ValidateObjectId()
   async updateAdminToeicTip(id: string, dto: UpdateToeicTipAdminDto) {
+    await confirmContentMedia(this.discovery, dto, id);
     const tip = await this.toeicTipModel.findById(id).exec();
     if (!tip || tip.isDeleted) {
       throw new NotFoundException(`Không tìm thấy mẹo làm bài TOEIC ID ${id}`);
@@ -199,48 +184,20 @@ export class ToeicTipService {
 
   @ValidateObjectId()
   async uploadTipImage(id: string, file: Express.Multer.File) {
-    if (!file || !file.buffer) {
-      throw new BadRequestException('Vui lòng chọn tệp hình ảnh để tải lên');
-    }
-
+    if (!file?.buffer?.length || !/^image\/(jpeg|png|webp|gif|avif)$/.test(file.mimetype))
+      throw new BadRequestException('Vui lòng chọn tệp hình ảnh hợp lệ');
     const tip = await this.toeicTipModel.findById(id).exec();
-    if (!tip || tip.isDeleted) {
-      throw new NotFoundException(`Không tìm thấy mẹo làm bài TOEIC ID ${id}`);
-    }
-
-    if (!this.s3Client) {
-      throw new BadRequestException('Cloudflare R2 chưa được cấu hình');
-    }
-
-    const partKey = tip.part
-      ? tip.part.toLowerCase().replace('_', '-')
-      : tip.skill.toLowerCase();
-    const storageKey = `vocabulary/toeic-tips/${partKey}.jpg`;
-    const relativeFilePath = `/${storageKey}`;
-
-    try {
-      await this.s3Client.send(
-        new PutObjectCommand({
-          Bucket: this.bucketName,
-          Key: storageKey,
-          Body: file.buffer,
-          ContentType: file.mimetype || 'image/jpeg',
-          CacheControl: 'public, max-age=31536000, immutable',
-        })
-      );
-
-      tip.image_url = relativeFilePath;
-      tip.updated_at = new Date();
-      await tip.save();
-
-      return {
-        success: true,
-        image_url: relativeFilePath,
-        storage_key: storageKey,
-      };
-    } catch (err: any) {
-      this.logger.error(`Lỗi tải ảnh Tip lên R2: ${err.message}`, err.stack);
-      throw new BadRequestException(`Không thể tải ảnh lên kho lưu trữ R2: ${err.message}`);
-    }
+    if (!tip || tip.isDeleted) throw new NotFoundException('Không tìm thấy bộ tips TOEIC');
+    const previousImage = normalizeToRelativePath(tip.image_url);
+    const media = await storeSystemMedia(this.discovery, { folder: 'vocabulary/toeic-tips/' + id,
+      filename: file.originalname || id + '.jpg', mime_type: file.mimetype, data: file.buffer.toString('base64'),
+      source_service: 'VOCABULARY', content_id: id });
+    tip.image_url = media.storage_key;
+    tip.updated_at = new Date();
+    await tip.save();
+    if (previousImage && previousImage !== media.storage_key) await this.outbox.createEvent('media.lifecycle', 'MEDIA_RELEASE', {
+      event: 'MEDIA_RELEASE', source_service: 'VOCABULARY', content_id: id, file_keys: [previousImage],
+    });
+    return { success: true, image_url: media.storage_key, storage_key: media.storage_key, media_id: media.media_id };
   }
 }

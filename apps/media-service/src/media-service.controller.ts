@@ -31,8 +31,21 @@ import {
 
 @Controller('media')
 export class MediaServiceController {
+  @Post('internal/assets/store')
+  storeSystemAsset(@Body() input: Parameters<MediaServiceService['storeSystemAsset']>[0]) { return this.mediaServiceService.storeSystemAsset(input); }
+  @Post('internal/assets/lookup')
+  lookupSystemAsset(@Body() input: { storage_key: string }) { return this.mediaServiceService.lookupSystemAsset(input.storage_key); }
+  @Post('internal/assets/resolve-many')
+  resolveSystemAssets(@Body() input: { keys: string[] }) { return this.mediaServiceService.resolveSystemAssets(input.keys); }
+
+  @Post('complete')
+  completeUpload(@Body() body: { media_id: string }, @Query('userId') userId: string, @Headers('x-user-role') role: string) {
+    return this.mediaServiceService.completeUpload(body.media_id, userId, role);
+  }
   @Post('internal/submitted-recordings/store')
   storeSubmittedRecording(@Body() input: any) { return this.mediaServiceService.storeSubmittedRecording(input); }
+  @Post('internal/submitted-recordings/resolve')
+  resolveSubmittedRecording(@Body() input: Parameters<MediaServiceService['resolveSubmittedRecording']>[0]) { return this.mediaServiceService.resolveSubmittedRecording(input); }
   @Post('internal/submitted-recordings/read')
   readSubmittedRecording(@Body() input: any) { return this.mediaServiceService.readSubmittedRecording(input); }
   @Post('internal/submitted-recordings/hold')
@@ -92,8 +105,9 @@ export class MediaServiceController {
   @Post('confirm')
   async confirmMedia(
     @Body() body: { file_urls: string[]; content_id?: string },
+    @Query('userId') userId?: string, @Headers('x-user-role') role?: string,
   ) {
-    return this.mediaServiceService.confirmMedia(body.file_urls, body.content_id);
+    return this.mediaServiceService.confirmMedia(body.file_urls, body.content_id, userId, role);
   }
 
   @Post('cleanup-temp')

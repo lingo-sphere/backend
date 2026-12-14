@@ -27,6 +27,11 @@ import { createR2Client, extractR2StorageKey, R2ClientContext } from '@libs/comm
 
 @Controller('media')
 export class MediaGatewayController {
+  @Post('complete')
+  completeUpload(@Body() body: { media_id: string }, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('media', 'POST', `/media/complete?userId=${encodeURIComponent(user.user_id)}`, body,
+      { ...headers, 'x-user-role': user.role });
+  }
   private readonly logger = new Logger(MediaGatewayController.name);
   private readonly r2Context: R2ClientContext;
 
@@ -207,7 +212,8 @@ export class MediaGatewayController {
   @Post('confirm')
   async confirmMedia(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     const userIdQuery = user ? `?userId=${user.user_id}` : '';
-    return this.apiGatewayService.forwardRequest('media', 'POST', `/media/confirm${userIdQuery}`, body, headers);
+    return this.apiGatewayService.forwardRequest('media', 'POST', `/media/confirm${userIdQuery}`, body,
+      { ...headers, 'x-user-role': user.role });
   }
 
   @Roles(UserRole.ADMIN)

@@ -16,10 +16,13 @@ import { CreateToeicQuestionDto } from '@apps/exam-service/src/dto/question/crea
 import { AddQuestionsToExamDto } from '@apps/exam-service/src/dto/exam/add-questions-to-exam.dto';
 import { ExamService } from '@apps/exam-service/src/services/exam.service';
 import { RedisService } from '@libs/common/src';
+import { DiscoveryClientService } from '@libs/config/src';
+import { confirmContentMedia } from '@libs/common/src/utils/managed-media.util';
 
 @Injectable()
 export class ExamContentService {
   constructor(
+    private readonly discovery: DiscoveryClientService,
     @InjectModel(ToeicPart.name) private readonly partModel: ToeicPartModel,
     @InjectModel(ToeicPassage.name) private readonly passageModel: ToeicPassageModel,
     @InjectModel(ToeicQuestion.name) private readonly questionModel: ToeicQuestionModel,
@@ -57,6 +60,7 @@ export class ExamContentService {
   }
 
   async createPassage(dto: CreateToeicPassageDto) {
+    await confirmContentMedia(this.discovery, dto);
     const { part_id, passage_type, title, content_en, content_vi, transcript_en, transcript_vi, audio_media_id, image_media_id, question_count } = dto;
     return this.passageModel.create({
       part_id,
@@ -73,6 +77,7 @@ export class ExamContentService {
   }
 
   async createQuestion(dto: CreateToeicQuestionDto) {
+    await confirmContentMedia(this.discovery, dto);
     const {
       part_id,
       part_number,

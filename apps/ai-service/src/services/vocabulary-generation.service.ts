@@ -5,7 +5,7 @@
  */
 
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { AiEngineService } from './ai-engine.service';
 import {
   GenerateVocabularyContentDto,
   GenerateVocabularyContentResultDto,
@@ -18,13 +18,7 @@ import {
 @Injectable()
 export class VocabularyGenerationService {
   private readonly logger = new Logger(VocabularyGenerationService.name);
-  private readonly geminiApiKey: string;
-  private readonly geminiModel: string;
-
-  constructor(private readonly configService: ConfigService) {
-    this.geminiApiKey = this.configService.getOrThrow<string>('gemini.apiKey');
-    this.geminiModel = this.configService.getOrThrow<string>('gemini.model');
-  }
+  constructor(private readonly aiEngine: AiEngineService) {}
 
   /**
    * Generate vocabulary content (meanings, definitions, examples) for a word
@@ -110,10 +104,6 @@ export class VocabularyGenerationService {
     cefrLevel: string,
     dictionaryData?: DictionaryData,
   ): Promise<AIMeaningContent[]> {
-    if (!this.geminiApiKey) {
-      return this.getFallbackMeanings(word, dictionaryData);
-    }
-
     const prompt = this.buildVocabPrompt(word, cefrLevel, dictionaryData);
 
     // System prompt phải yêu cầu tiếng Việt tự nhiên, không phải dịch máy
@@ -156,36 +146,18 @@ Rules:
 - If the AI cannot generate content, return empty strings for Vietnamese fields, NOT the English text`;
 
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.geminiModel}:generateContent?key=${this.geminiApiKey}`;
-
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: `${systemPrompt}\n\n${prompt}` }] }],
-          generationConfig: { temperature: 0.7, maxOutputTokens: 2048 },
-        }),
+      const response = await this.aiEngine.generateCompletion<{ items: Array<Record<string, any>> }>(prompt, systemPrompt, undefined, {
+        temperature: 0.7, max_tokens: 2048,
+        response_schema: { type: 'object', properties: { items: { type: 'array', items: {
+          type: 'object', properties: { definition_index: { type: 'integer' }, definition_vi: { type: 'string' },
+            short_meaning_vi: { type: 'string' }, example_en: { type: 'string' }, example_vi: { type: 'string' } },
+          required: ['definition_index', 'definition_vi', 'short_meaning_vi', 'example_en', 'example_vi'],
+        } } }, required: ['items'] },
       });
-
-      if (!response.ok) {
-        this.logger.warn(`[VocabularyGen] Gemini API failed: ${response.status}`);
+      if (!response.success || !Array.isArray(response.json?.items)) {
         return this.getFallbackMeanings(word, dictionaryData);
       }
-
-      const geminiData = await response.json();
-      const responseText = geminiData?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-      if (!responseText) {
-        return this.getFallbackMeanings(word, dictionaryData);
-      }
-
-      const jsonMatch = responseText.match(/\{[\s\S]*\}/);
-      if (!jsonMatch) {
-        return this.getFallbackMeanings(word, dictionaryData);
-      }
-
-      const parsed = JSON.parse(jsonMatch[0]);
-      const items = parsed.items || [];
+      const items = response.json.items;
 
       return items.map((item: any, index: number) => {
         const dictDef = dictionaryData?.definitions?.[index];

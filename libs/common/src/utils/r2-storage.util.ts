@@ -1,10 +1,9 @@
 // Tiện ích quản lý lưu trữ và kết nối Cloudflare R2 / S3 cho microservices.
 
 import { ConfigService } from '@nestjs/config';
-import { DeleteObjectsCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
+import { S3Client } from '@aws-sdk/client-s3';
 import { NodeHttpHandler } from '@smithy/node-http-handler';
 import { Agent as HttpsAgent } from 'https';
-import { Logger } from '@nestjs/common';
 
 export interface R2ClientContext {
   s3Client: S3Client | null;
@@ -74,91 +73,4 @@ export function extractR2StorageKey(urlOrKey?: string): string | null {
     const fallback = trimmed.replace(/^(api\/)?media\/stream\//i, '').replace(/^\/+/, '');
     return fallback || null;
   }
-}
-
-export async function deleteR2Objects(
-  s3Client: S3Client | null,
-  bucketName: string,
-  storageKeys: string[],
-  logger?: Logger,
-): Promise<void> {
-  if (!s3Client || !bucketName || storageKeys.length === 0) return;
-
-  const uniqueKeys = Array.from(new Set(storageKeys.filter(Boolean)));
-  if (uniqueKeys.length === 0) return;
-
-  for (let i = 0; i < uniqueKeys.length; i += 1000) {
-    const batch = uniqueKeys.slice(i, i + 1000).map((Key) => ({ Key }));
-    try {
-      await s3Client.send(
-        new DeleteObjectsCommand({
-          Bucket: bucketName,
-          Delete: { Objects: batch, Quiet: true },
-        }),
-      );
-    } catch (err: unknown) {
-      if (logger) {
-        const msg = err instanceof Error ? err.message : String(err);
-        logger.warn(`[R2 Deletion Warning] Không thể xóa file trên R2: ${msg}`);
-      }
-    }
-  }
-}
-
-export async function deleteR2ByPrefix(
-  s3Client: S3Client | null,
-  bucketName: string,
-  prefix: string,
-  logger?: Logger,
-): Promise<number> {
-  if (
-    !s3Client ||
-    !bucketName ||
-    !prefix ||
-    prefix.trim() === '' ||
-    prefix === '/' ||
-    prefix === 'courses' ||
-    prefix === 'courses/'
-  ) {
-    return 0;
-  }
-
-  const cleanPrefix = prefix.replace(/^\/+/, '');
-  if (!cleanPrefix || cleanPrefix === 'courses' || cleanPrefix === 'courses/') return 0;
-
-  let totalDeleted = 0;
-  let continuationToken: string | undefined = undefined;
-
-  try {
-    do {
-      const listCommand = new ListObjectsV2Command({
-        Bucket: bucketName,
-        Prefix: cleanPrefix,
-        ContinuationToken: continuationToken,
-      });
-
-      const listRes = await s3Client.send(listCommand);
-      const objects = listRes.Contents || [];
-
-      if (objects.length > 0) {
-        const deleteKeys = objects
-          .map((obj) => obj.Key)
-          .filter((key): key is string => Boolean(key));
-
-        if (deleteKeys.length > 0) {
-          await deleteR2Objects(s3Client, bucketName, deleteKeys, logger);
-          totalDeleted += deleteKeys.length;
-        }
-      }
-
-      continuationToken = listRes.IsTruncated ? listRes.NextContinuationToken : undefined;
-    } while (continuationToken);
-  } catch (err: unknown) {
-    if (logger) {
-      const msg = err instanceof Error ? err.message : String(err);
-      logger.warn(`[R2 Prefix Deletion Warning] Lỗi xóa prefix ${cleanPrefix}: ${msg}`);
-    }
-  }
-
-  return totalDeleted;
 }

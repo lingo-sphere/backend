@@ -71,3 +71,8 @@ pids
 # Diagnostic reports (https://nodejs.org/api/report.html)
 report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
+
+!scripts/migrate-grammar-tips-images-to-r2.ts
+!scripts/seed-listening-topic-pack.ts
+!scripts/seed-context-pictures.ts
+!scripts/create-dictation-pack-20261121.cjs

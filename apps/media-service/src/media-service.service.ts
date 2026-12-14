@@ -12,6 +12,7 @@ import { MediaQuotaService } from '@apps/media-service/src/services/media-quota.
 import { MediaPronunciationService } from '@apps/media-service/src/services/media-pronunciation.service';
 import { MediaCollectionService } from '@apps/media-service/src/services/media-collection.service';
 import { PracticeAudioService } from '@apps/media-service/src/services/practice-audio.service';
+import { MediaLifecycleService } from './services/media-lifecycle.service';
 
 @Injectable()
 export class MediaServiceService implements OnApplicationBootstrap {
@@ -23,6 +24,7 @@ export class MediaServiceService implements OnApplicationBootstrap {
     private readonly mediaPronunciationService: MediaPronunciationService,
     private readonly mediaCollectionService: MediaCollectionService,
     private readonly practiceAudioService: PracticeAudioService,
+    private readonly lifecycle: MediaLifecycleService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -43,11 +45,17 @@ export class MediaServiceService implements OnApplicationBootstrap {
     return this.mediaStorageService.uploadFile(file, userId, dto, userRole);
   }
 
+  storeSystemAsset(input: Parameters<MediaStorageService['storeSystemAsset']>[0]) { return this.mediaStorageService.storeSystemAsset(input); }
+  lookupSystemAsset(key: string) { return this.mediaStorageService.lookupSystemAsset(key); }
+  resolveSystemAssets(keys: string[]) { return this.mediaStorageService.resolveSystemAssets(keys); }
+  completeUpload(id: string, userId: string, role: string) { return this.mediaStorageService.completeUpload(id, userId, role); }
+
   async getPresignedUploadUrl(dto: PresignedUploadDto, userId?: string, userRole?: string) {
     return this.mediaStorageService.getPresignedUploadUrl(dto, userId, userRole);
   }
 
   storeSubmittedRecording(input: any) { return this.mediaStorageService.storeSubmittedRecording(input); }
+  resolveSubmittedRecording(input: Parameters<MediaStorageService['resolveSubmittedRecording']>[0]) { return this.mediaStorageService.resolveSubmittedRecording(input); }
   readSubmittedRecording(input: any) { return this.mediaStorageService.readSubmittedRecording(input); }
   holdSubmittedRecording(input: any) { return this.mediaStorageService.holdSubmittedRecording(input); }
 
@@ -59,11 +67,11 @@ export class MediaServiceService implements OnApplicationBootstrap {
   }
 
   async deleteFile(id: string, userId?: string, userRole?: string) {
-    return this.mediaStorageService.deleteFile(id, userId, userRole);
+    return this.lifecycle.deleteFile(id, userId, userRole);
   }
 
-  async confirmMedia(fileUrls: string[], contentId?: string) {
-    return this.mediaStorageService.confirmMedia(fileUrls, contentId);
+  async confirmMedia(fileUrls: string[], contentId?: string, userId?: string, role?: string) {
+    return this.mediaStorageService.confirmMedia(fileUrls, contentId, userId, role);
   }
 
   async cleanupTempMedia(fileUrls: string[]) {

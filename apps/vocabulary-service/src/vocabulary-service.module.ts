@@ -1,3 +1,4 @@
+import { MediaReferenceModule } from '@libs/common/src/media-reference.module';
 import { VocabularyPackageService } from './services/vocabulary-package.service';
 // Module cấu hình các thành phần controllers, schemas và domain services cho vocabulary-service.
 
@@ -112,6 +113,7 @@ import { ToeicTipService } from '@apps/vocabulary-service/src/services/toeic-tip
 
 @Module({
   imports: [
+    MediaReferenceModule.register('VOCABULARY'),
     BetterStackModule,
     ConfigModule.forRoot({
       ...configOptions,

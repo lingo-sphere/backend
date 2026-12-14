@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Types } from 'mongoose';
 import { DiscoveryClientService } from '@libs/config/src';
+import { confirmContentMedia } from '@libs/common/src/utils/managed-media.util';
 import { IpaAdminQueryDto, ipaListQuery, ipaMediaKey, revisionFilter, validatedInput } from '@libs/common/src/utils/ipa-admin.util';
 import { grammarAnswer, grammarOrder } from '@libs/common/src/utils/grammar-answer.util';
 import { GrammarKnowledge, GrammarKnowledgeModel } from '../../taxonomy/schemas/grammar-knowledge.schema';
@@ -132,6 +133,7 @@ export class GrammarAdminService {
     }
     if (published && (!dto.question_text_en.trim() || !dto.context_id || !dto.grammar_knowledge_id)) throw new BadRequestException('Xuất bản cần câu hỏi, chủ điểm ngữ pháp và chủ đề');
     if (id && !Number.isInteger(dto.expected_revision)) throw new BadRequestException('Thiếu phiên bản câu hỏi');
+    await confirmContentMedia(this.discovery, dto, id || undefined);
     return this.atomic(async session => {
       const previous = id ? await this.detail('questions', id, false, session) : null;
       if (previous && (!Number.isInteger(dto.expected_revision) || dto.expected_revision !== previous.revision)) throw new ConflictException('Câu hỏi đã đổi hoặc thiếu phiên bản. Hãy tải lại.');

@@ -5,8 +5,7 @@
  */
 
 import { Injectable, Logger } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
-import { PutObjectCommand } from '@aws-sdk/client-s3';
+import { MediaStorageService } from './media-storage.service';
 import {
   generateTTSUS,
   generateTTSUK,
@@ -14,7 +13,6 @@ import {
   buildAudioStorageKey,
   TTSResult,
 } from '@libs/common/src/utils/tts.util';
-import { createR2Client } from '@libs/common/src';
 import {
   GenerateVocabularyAudioDto,
   GenerateVocabularyAudioResultDto,
@@ -26,9 +24,8 @@ import {
 @Injectable()
 export class VocabularyAudioService {
   private readonly logger = new Logger(VocabularyAudioService.name);
-  private readonly r2Context = createR2Client(this.configService);
 
-  constructor(private readonly configService: ConfigService) {}
+  constructor(private readonly storage: MediaStorageService) {}
 
   /**
    * Generate vocabulary audio (US, UK, and AU) and upload to R2
@@ -142,7 +139,10 @@ export class VocabularyAudioService {
       const storageKey = buildAudioStorageKey(word, cefrLevel, voiceType, 'mp3');
 
       // Upload to R2
-      const uploadedUrl = await this.uploadToR2(storageKey, ttsResult.audioBuffer);
+      const asset = await this.storage.storeSystemAsset({ folder: storageKey.slice(0, storageKey.lastIndexOf('/')),
+        filename: storageKey.split('/').pop()!, mime_type: 'audio/mpeg', data: ttsResult.audioBuffer.toString('base64'),
+        source_service: 'VOCABULARY', duration_seconds: ttsResult.durationMs / 1000 });
+      const uploadedUrl = asset.storage_key;
       if (!uploadedUrl) {
         return null;
       }
@@ -161,34 +161,6 @@ export class VocabularyAudioService {
   /**
    * Upload audio buffer to R2
    */
-  private async uploadToR2(storageKey: string, buffer: Buffer): Promise<string | null> {
-    const { s3Client, bucketName } = this.r2Context;
-    if (!s3Client) {
-      this.logger.warn('[VocabularyAudio] R2 client not initialized');
-      return null;
-    }
-
-    const contentType = storageKey.endsWith('.mp3') ? 'audio/mpeg' : 'audio/wav';
-
-    try {
-      await s3Client.send(
-        new PutObjectCommand({
-          Bucket: bucketName,
-          Key: storageKey,
-          Body: buffer,
-          ContentType: contentType,
-          CacheControl: 'public, max-age=31536000, immutable',
-        }),
-      );
-
-      this.logger.debug(`[VocabularyAudio] Uploaded to R2: ${storageKey}`);
-      return storageKey;
-    } catch (error) {
-      this.logger.error(`[VocabularyAudio] R2 upload failed: ${error}`);
-      return null;
-    }
-  }
-
   /**
    * Check if Edge TTS is available
    */
