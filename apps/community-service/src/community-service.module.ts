@@ -1,3 +1,4 @@
+import { MediaReferenceModule } from '@libs/common/src/media-reference.module';
 // Module cấu hình các thành phần schemas, services, websocket gateway cho community-service.
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
@@ -19,6 +20,7 @@ import { InternalSecretGuard, RedisModule, BetterStackModule } from '@libs/commo
 
 @Module({
   imports: [
+    MediaReferenceModule.register('COMMUNITY'),
     BetterStackModule,
     ConfigModule.forRoot({
       ...configOptions,

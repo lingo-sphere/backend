@@ -1,5 +1,8 @@
 // Service quản lý lưu trữ Cloudflare R2, upload file trực tiếp, presigned URL, stream và dọn dẹp file tạm.
-import { storeRecording, readRecording, holdRecording, deleteRecording } from './submitted-recording.storage';
+import { storeRecording, readRecording, holdRecording, deleteRecording, resolveRecording } from './submitted-recording.storage';
+import { completeManagedUpload, fileReference, managedFolder, managedHead, writeManagedFile } from './managed-upload.storage';
+import { createHash } from 'crypto';
+import { isExternalStorageUrl } from '@libs/common/src/utils/file-path.util';
 
 import { MediaLibraryDto } from '@apps/media-service/src/dto/media-library.dto';
 import { validatedInput } from '@libs/common/src/utils/ipa-admin.util';
@@ -22,6 +25,7 @@ import { MediaQuotaService } from '@apps/media-service/src/services/media-quota.
 export class MediaStorageService {
   private recordingStore() { return { files: this.mediaFileModel.collection, s3: this.s3Client, bucket: this.bucketName, quota: this.mediaQuotaService }; }
   storeSubmittedRecording(input: any) { return storeRecording(this.recordingStore(), input); }
+  resolveSubmittedRecording(input: Parameters<typeof resolveRecording>[1]) { return resolveRecording(this.recordingStore(), input); }
   readSubmittedRecording(input: any) { return readRecording(this.recordingStore(), input); }
   holdSubmittedRecording(input: any) { return holdRecording(this.recordingStore(), input); }
   deleteSubmittedRecording(row: any, token: string) { return deleteRecording(this.recordingStore(), row, token); }
@@ -123,175 +127,97 @@ export class MediaStorageService {
   }
 
   async uploadFile(file: any, userId?: string, dto?: UploadMediaDto, userRole?: string) {
-    if (!file) {
-      throw new BadRequestException('Vui lòng chọn file để tải lên');
+    if (!file?.buffer?.length) throw new BadRequestException('Vui lòng chọn file để tải lên');
+    const staff = ['ADMIN', 'INSTRUCTOR'].includes(userRole || '');
+    if (dto?.media_owner_type === 'SYSTEM' && userId && !staff) throw new ForbiddenException('Chỉ nhân viên được tải media hệ thống');
+    const owner = dto?.media_owner_type === 'SYSTEM' || staff && dto?.media_owner_type !== 'USER' ? 'SYSTEM' : userId ? 'USER' : 'SYSTEM';
+    const folder = managedFolder(dto?.folder || owner.toLowerCase() + '/' + uuidv4());
+    const filename = file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
+    const key = folder + '/' + uuidv4() + '-' + filename;
+    const confirm = ['COMMUNITY_CHAT', 'BASELINE_SAMPLE', 'PRACTICE_SAMPLE', 'USER_AVATAR', 'SYSTEM_ASSET'].includes(dto?.source_context || '') ||
+      dto?.user_content_type === 'SPEAKING_RECORDING' || /^(users|avatars|admin-avatars|comuniti)(\/|$)/.test(folder);
+    const row = await writeManagedFile(this.recordingStore(), { key, buffer: file.buffer, filename: file.originalname,
+      mime: file.mimetype, owner, userId, role: userRole, confirm, metadata: { user_content_type: dto?.user_content_type,
+        content_id: dto?.content_id, meaning_index: dto?.meaning_index, alt_text_en: dto?.alt_text_en, alt_text_vi: dto?.alt_text_vi } });
+    await this.uploadLogModel.create({ user_id: userId, filename: file.originalname, file_size_bytes: row.file_size_bytes,
+      mime_type: row.mime_type, storage_key: row.storage_key, upload_method: 'DIRECT', media_owner_type: owner, source_context: dto?.source_context, status: 'SUCCESS' });
+    return { ...fileReference(row), content_type: row.content_type, media_owner_type: owner,
+      stream_url: this.configService.getOrThrow<string>('gatewayUrl').replace(/\/$/, '') + '/media/stream/' + row.storage_key };
+  }
+
+  async storeSystemAsset(input: { folder: string; filename: string; mime_type: string; data: string;
+    source_service: string; content_id?: string; duration_seconds?: number; storage_key?: string; media_id?: string;
+    metadata?: Record<string, unknown> }, options?: { storageKey?: string; metadata?: Record<string, unknown> }) {
+    if (!['VOCABULARY', 'COURSE', 'EXAM', 'PRACTICE', 'MEDIA', 'SEED'].includes(input?.source_service) ||
+        typeof input.data !== 'string' || input.data.length > 24 * 1024 * 1024 || !/^[A-Za-z0-9+/\r\n]+={0,2}$/.test(input.data))
+      throw new BadRequestException('Dữ liệu media hệ thống không hợp lệ');
+    const folder = managedFolder(input.folder);
+    if (!/^(vocabulary|audio|ipa|practice|courses|exam-audio|exam-question-audio|exam-question-image|toeic_2025)\//.test(folder + '/'))
+      throw new BadRequestException('Thư mục media hệ thống không hợp lệ');
+    const buffer = Buffer.from(input.data, 'base64');
+    if (!buffer.length) throw new BadRequestException('Tệp media trống');
+    const filename = String(input.filename || 'asset').replace(/[^a-zA-Z0-9.-]/g, '_');
+    const ext = filename.match(/\.[^.]+$/)?.[0] || '';
+    const hash = createHash('sha256').update(buffer).digest('hex');
+    if ((input.storage_key || input.media_id || input.metadata) && input.source_service !== 'SEED') throw new BadRequestException('Tùy chọn nhập dữ liệu chỉ dành cho seed');
+    const key = options?.storageKey || input.storage_key || folder + '/' + filename.slice(0, ext ? -ext.length : undefined) + '-' + hash.slice(0, 32) + ext;
+    if (!key.startsWith(folder + '/') || key.split('/').some(p => p === '.' || p === '..') || /[:?#\\\s%]/.test(key)) throw new BadRequestException('Storage key không thuộc thư mục media');
+    const seedMetadata = Object.fromEntries(Object.entries(input.metadata || {}).filter(([k]) =>
+      ['source', 'license', 'alt_text_en', 'alt_text_vi', 'duration_seconds', 'tts_text_hash', 'tts_voice'].includes(k)));
+    const row = await writeManagedFile(this.recordingStore(), { key, buffer, filename, mime: input.mime_type,
+      owner: 'SYSTEM', role: 'ADMIN', confirm: true, requestedId: input.media_id, metadata: { source: input.source_service, ...seedMetadata,
+        ...(input.source_service === 'SEED' ? { audio_sha256: hash } : {}),
+        ...(input.content_id ? { content_id: input.content_id } : {}),
+        ...(input.duration_seconds ? { duration_seconds: input.duration_seconds } : {}), ...options?.metadata } });
+    return fileReference(row);
+  }
+
+  async completeUpload(id: string, userId: string, role: string) {
+    return completeManagedUpload(this.recordingStore(), id, userId, role);
+  }
+
+  async lookupSystemAsset(key: string) {
+    const row = await this.assetAvailable(key);
+    return row?.media_owner_type === 'SYSTEM' ? fileReference(row) : null;
+  }
+
+  async resolveSystemAssets(keys: string[]) {
+    if (!Array.isArray(keys) || keys.length > 2000 || keys.some(k => typeof k !== 'string' || k.length > 2048)) throw new BadRequestException('Danh sách media không hợp lệ');
+    const wanted = [...new Set(keys)];
+    const active = { media_owner_type: 'SYSTEM', status: 'CONFIRMED', is_active: true, is_verified: true, isDeleted: { $ne: true }, is_marked_for_deletion: { $ne: true } };
+    const alternate = (key: string) => key.startsWith('audio/ipa/') ? key.replace(/^audio\/ipa\//, 'ipa/audio/') : key;
+    const rows = await this.mediaFileModel.find({ ...active, $or: [{ storage_key: { $in: wanted.flatMap(k => [k, alternate(k)]) } },
+      { _id: { $in: wanted.filter(k => /^[a-f\d]{24}$/i.test(k)) } }] }).lean();
+    const map = new Map<string, any>(rows.flatMap(row => [[row.storage_key, row], [String(row._id), row]]));
+    const flat = wanted.map(key => ({ key, match: key.match(/^audio\/vocabulary\/(us|uk|au)\/([^/]+\.mp3)$/) })).filter(x => x.match);
+    const vocabulary = flat.length ? await this.mediaFileModel.find({ ...active,
+      filename: { $in: flat.map(x => x.match[2]) }, storage_key: { $regex: /^(vocabulary\/audio|audio\/vocabulary)\// } }).lean() : [];
+    for (const entry of flat) {
+      const accent = entry.match[1], name = entry.match[2];
+      const candidates = vocabulary.filter(row => row.filename === name && (row.storage_key.startsWith(`vocabulary/audio/en-${accent.toUpperCase()}/`) || row.storage_key.startsWith(`audio/vocabulary/${accent}/`)));
+      if (candidates.length === 1) map.set(entry.key, candidates[0]);
     }
-
-    const {
-      media_owner_type,
-      content_type: customContentType,
-      user_content_type,
-      content_id,
-      meaning_index,
-      alt_text_en,
-      alt_text_vi,
-      source_context,
-    } = dto ? dto : ({} as UploadMediaDto);
-
-    const startTime = Date.now();
-    const isAdmin = userRole === 'ADMIN' || media_owner_type === MediaOwnerType.SYSTEM;
-    const ownerType: MediaOwnerType =
-      media_owner_type === MediaOwnerType.SYSTEM
-        ? MediaOwnerType.SYSTEM
-        : media_owner_type === MediaOwnerType.USER
-          ? MediaOwnerType.USER
-          : isAdmin
-            ? MediaOwnerType.SYSTEM
-            : (userId ? MediaOwnerType.USER : MediaOwnerType.SYSTEM);
-
-    await this.mediaQuotaService.checkStorageQuota(file.size, userId, userRole, ownerType);
-    const contentType = customContentType ? customContentType : this.detectContentType(file.mimetype);
-    const sanitizedFilename = file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_');
-    const folder = dto?.folder ? dto.folder.replace(/^\/+|\/+$/g, '') : `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}`;
-    const isDirectConfirm =
-      source_context === 'COMMUNITY_CHAT' ||
-      source_context === 'BASELINE_SAMPLE' ||
-      source_context === 'PRACTICE_SAMPLE' ||
-      source_context === 'USER_AVATAR' ||
-      user_content_type === 'SPEAKING_RECORDING' ||
-      dto?.folder === 'comuniti' ||
-      folder.startsWith('comuniti') ||
-      folder.includes('/speaking/recordings') ||
-      folder.startsWith('users/') ||
-      folder.startsWith('avatars') ||
-      folder.startsWith('admin-avatars');
-    const initialStatus = isDirectConfirm ? MediaStatus.CONFIRMED : MediaStatus.TEMP;
-
-    const extMatch = sanitizedFilename.match(/(\.[^.]+)$/);
-    const ext = extMatch ? extMatch[1] : '';
-    const nameWithoutExt = ext ? sanitizedFilename.slice(0, -ext.length) : sanitizedFilename;
-    const uniqueFilename = `${nameWithoutExt}-${Date.now()}_${uuidv4().substring(0, 6)}${ext}`;
-    let storageKey = `${folder}/${uniqueFilename}`;
-
-    const gatewayBaseUrl = this.configService.getOrThrow<string>('gatewayUrl');
-
-    const uploadBuffer = file.buffer;
-
-    const command = new PutObjectCommand({
-      Bucket: this.bucketName,
-      Key: storageKey,
-      Body: uploadBuffer,
-      ContentType: file.mimetype,
-    });
-
-    try {
-      await this.s3Client.send(command);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.logger.error(`[R2 Upload Error] Lỗi tải lên Cloudflare R2: ${msg}`);
-      await this.uploadLogModel.create({
-        user_id: userId,
-        filename: file.originalname,
-        file_size_bytes: uploadBuffer.length,
-        mime_type: file.mimetype,
-        storage_key: storageKey,
-        upload_method: 'DIRECT',
-        status: 'FAILED',
-        rejection_reason: msg,
-        upload_duration_ms: Date.now() - startTime,
-      });
-
-      if (msg.includes('SSL') || msg.includes('handshake')) {
-        throw new BadRequestException(
-          'Lỗi kết nối SSL tới Cloudflare R2! Vui lòng kiểm tra R2 subscription và Account ID trên Cloudflare Dashboard.',
-        );
-      }
-      throw new BadRequestException(`Lỗi khi tải file lên máy chủ lưu trữ: ${msg}`);
+    const available = new Map<string, boolean>();
+    for (let start = 0; start < rows.length + vocabulary.length; start += 8) {
+      await Promise.all([...rows, ...vocabulary].slice(start, start + 8).map(async row => {
+        if (!available.has(row.storage_key)) available.set(row.storage_key, !!await managedHead(this.recordingStore(), row.storage_key));
+      }));
     }
+    return { assets: wanted.flatMap(requested => { const row = map.get(requested) || map.get(alternate(requested));
+      return row && available.get(row.storage_key) ? [{ ...fileReference(row), requested }] : []; }) };
+  }
 
-    let mediaDoc: any;
-    try {
-      mediaDoc = await this.mediaFileModel.create({
-        filename: file.originalname,
-        storage_key: storageKey,
-        file_path: storageKey,
-        mime_type: file.mimetype,
-        file_size_bytes: file.size,
-        media_owner_type: ownerType,
-        content_type: contentType,
-        user_id: userId,
-        user_content_type,
-        content_id,
-        meaning_index,
-        alt_text_en,
-        alt_text_vi,
-        is_active: true,
-        status: initialStatus,
-        is_verified: true,
-      });
-    } catch (createErr: unknown) {
-      const errCode = (createErr as { code?: number })?.code;
-      if (errCode === 11000) {
-        mediaDoc = await this.mediaFileModel.findOneAndUpdate(
-          { storage_key: storageKey },
-          {
-            $set: {
-              filename: file.originalname,
-              file_path: storageKey,
-              mime_type: file.mimetype,
-              file_size_bytes: file.size,
-              media_owner_type: ownerType,
-              content_type: contentType,
-              user_id: userId,
-              is_active: true,
-              status: initialStatus,
-              is_verified: true,
-            },
-          },
-          { new: true, upsert: true },
-        );
-      } else {
-        throw createErr;
-      }
-    }
-
-    await this.uploadLogModel.create({
-      user_id: userId,
-      filename: file.originalname,
-      file_size_bytes: file.size,
-      mime_type: file.mimetype,
-      storage_key: storageKey,
-      upload_method: 'DIRECT',
-      media_owner_type: ownerType,
-      source_context,
-      status: 'SUCCESS',
-      upload_duration_ms: Date.now() - startTime,
-    });
-
-    if (userId) {
-      await this.mediaQuotaService.updateUserQuotaUsage(userId, file.size, 1);
-    }
-
-    const runtimeStreamUrl = `${gatewayBaseUrl}/media/stream/${storageKey}`;
-    return {
-      id: mediaDoc._id,
-      filename: mediaDoc.filename,
-      url: mediaDoc.storage_key,
-      file_url: mediaDoc.storage_key,
-      public_url: mediaDoc.storage_key,
-      storage_key: mediaDoc.storage_key,
-      stream_url: runtimeStreamUrl,
-      mime_type: mediaDoc.mime_type,
-      content_type: mediaDoc.content_type,
-      file_size_bytes: mediaDoc.file_size_bytes,
-      media_owner_type: mediaDoc.media_owner_type,
-    };
+  async assetAvailable(key: string) {
+    const row = await this.mediaFileModel.findOne({ storage_key: key, is_active: true, isDeleted: { $ne: true }, is_marked_for_deletion: { $ne: true } }).lean();
+    return row && await managedHead(this.recordingStore(), key) ? row : null;
   }
 
   async getPresignedUploadUrl(dto: PresignedUploadDto, userId?: string, userRole?: string) {
     const { file_size_bytes, media_owner_type, filename, mime_type } = dto;
-    const incomingSize = file_size_bytes !== undefined ? file_size_bytes : 10 * 1024 * 1024;
-    const isAdmin = userRole === 'ADMIN' || media_owner_type === MediaOwnerType.SYSTEM;
+    if (!Number.isInteger(file_size_bytes) || file_size_bytes <= 0) throw new BadRequestException('Cần cung cấp dung lượng file thực tế');
+    const incomingSize = file_size_bytes;
+    if (media_owner_type === MediaOwnerType.SYSTEM && !['ADMIN', 'INSTRUCTOR'].includes(userRole || '')) throw new ForbiddenException('Chỉ nhân viên được tải media hệ thống');
+    const isAdmin = ['ADMIN', 'INSTRUCTOR'].includes(userRole || '');
     const ownerType: MediaOwnerType =
       media_owner_type === MediaOwnerType.SYSTEM
         ? MediaOwnerType.SYSTEM
@@ -308,7 +234,7 @@ export class MediaStorageService {
     const ext = extMatch ? extMatch[1] : '';
     const nameWithoutExt = ext ? sanitizedFilename.slice(0, -ext.length) : sanitizedFilename;
     const uniqueFilename = `${nameWithoutExt}-${Date.now()}_${uuidv4().substring(0, 6)}${ext}`;
-    const folder = dto?.folder ? dto.folder.replace(/^\/+|\/+$/g, '') : `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}`;
+    const folder = managedFolder(dto?.folder || `${ownerType.toLowerCase()}/${Date.now()}_${uuidv4()}`);
     const isDirectConfirm =
       dto?.source_context === 'COMMUNITY_CHAT' ||
       dto?.source_context === 'BASELINE_SAMPLE' ||
@@ -317,14 +243,14 @@ export class MediaStorageService {
       dto?.folder === 'comuniti' ||
       folder.startsWith('comuniti') ||
       folder.includes('/speaking/recordings') ||
-      folder.startsWith('users/');
-    const initialStatus = isDirectConfirm ? MediaStatus.CONFIRMED : MediaStatus.TEMP;
+      folder.startsWith('users/') || folder.startsWith('avatars/') || folder.startsWith('admin-avatars');
     const storageKey = `${folder}/${uniqueFilename}`;
 
     const command = new PutObjectCommand({
       Bucket: this.bucketName,
       Key: storageKey,
       ContentType: mime_type,
+      ContentLength: incomingSize,
     });
 
     try {
@@ -355,9 +281,16 @@ export class MediaStorageService {
               media_owner_type: ownerType,
               content_type: this.detectContentType(mime_type),
               user_id: userId,
-              is_active: true,
-              status: initialStatus,
-              is_verified: true,
+              user_content_type: dto.user_content_type,
+              content_id: dto.content_id,
+              is_active: false,
+              status: MediaStatus.TEMP,
+              is_verified: false,
+              upload_url_expires_at: new Date(Date.now() + 3600000),
+              upload_state: 'PENDING',
+              upload_auto_confirm: isDirectConfirm,
+              upload_quota_counted: false,
+              upload_quota_released: false,
             },
           },
           { new: true, upsert: true },
@@ -385,7 +318,7 @@ export class MediaStorageService {
   @ValidateObjectId()
   async getFileById(id: string, userId?: string) {
     const media = await this.mediaFileModel.findById(id);
-    if (!media) {
+    if (!media || media.is_active === false || media.isDeleted || media.is_marked_for_deletion) {
       throw new NotFoundException(`Không tìm thấy file media cho ID: ${id}`);
     }
 
@@ -403,7 +336,7 @@ export class MediaStorageService {
   }
 
   @ValidateObjectId()
-  async deleteFile(id: string, userId?: string, userRole?: string) {
+  async deleteFile(id: string, userId?: string, userRole?: string, deletionLease = false) {
     const media = await this.mediaFileModel.findById(id);
     if (!media) {
       throw new NotFoundException(`Không tìm thấy file media cho ID: ${id}`);
@@ -415,153 +348,110 @@ export class MediaStorageService {
         throw new ForbiddenException('Bạn không có quyền xóa tệp media này');
       }
     }
-
+    const failedRecording = media.recording_source && media.status === MediaStatus.TEMP && media.is_active === false &&
+      (media as any).recording_quota_counted !== true;
+    if (media.recording_source && !failedRecording) throw new ForbiddenException('Bản thu đã nộp được quản lý theo thời hạn lưu bài làm');
+    if (media.status === MediaStatus.CONFIRMED && !deletionLease) throw new ForbiddenException('Cần kiểm tra tham chiếu trước khi xóa media đã xác nhận');
+    if (media.upload_url_expires_at && new Date(media.upload_url_expires_at).getTime() > Date.now()) throw new ForbiddenException('URL tải lên còn hiệu lực; file sẽ được dọn sau');
+    // Persist deletion intent before touching R2; an interrupted DELETE can be
+    // retried without exposing an active registry row for a missing object.
+    await this.mediaFileModel.collection.updateOne({ _id: media._id }, { $set: {
+      upload_state: 'DELETING', is_active: false, cleanup_source: 'MEDIA',
+      cleanup_requested_at: new Date(), cleanup_verified_at: new Date(),
+    } });
     try {
       const command = new DeleteObjectCommand({
         Bucket: this.bucketName,
         Key: media.storage_key,
       });
-      await this.s3Client.send(command);
-    } catch {}
-
-    await this.mediaFileModel.deleteOne({ _id: id });
-
-    if (userId) {
-      await this.mediaQuotaService.updateUserQuotaUsage(userId, -media.file_size_bytes, -1);
+      await this.s3Client.send(command, { abortSignal: AbortSignal.timeout(20000) });
+    } catch (error: unknown) {
+      // A lost DELETE response is ambiguous: only restore availability when HEAD
+      // proves the object still exists. Otherwise keep the durable deletion intent.
+      let remaining;
+      try { remaining = await managedHead(this.recordingStore(), media.storage_key); }
+      catch { throw error; }
+      if (remaining) {
+        await this.mediaFileModel.collection.updateOne({ _id: media._id }, { $set: {
+          upload_state: media.upload_state || 'READY', is_active: media.is_active,
+        } });
+        throw error;
+      }
     }
+    await this.mediaFileModel.collection.updateOne({ _id: media._id }, { $set: {
+      upload_state: 'DELETED', is_active: false, is_verified: false, deleted_on_storage_at: new Date(),
+    } });
+    if (media.user_id && media.media_owner_type === 'USER' && !media.recording_source && media.upload_quota_counted !== false) await this.mediaQuotaService.settleUploadQuota(media._id, media.user_id, true);
+    await this.mediaFileModel.deleteOne({ _id: id });
 
     return { message: 'Đã xóa vĩnh viễn file media thành công', id };
   }
 
-  async confirmMedia(fileUrls: string[], contentId?: string) {
-    if (!fileUrls || fileUrls.length === 0) {
-      return { modifiedCount: 0 };
+  async confirmMedia(fileUrls: string[], contentId?: string, userId?: string, role?: string) {
+    const keys = [...new Set((fileUrls || []).filter(url => url && !isExternalStorageUrl(url)).map(url => extractR2StorageKey(url)).filter(Boolean))];
+    if (!keys.length) return { modifiedCount: 0, verifiedCount: 0 };
+    const rows = await this.mediaFileModel.find({ isDeleted: { $ne: true }, is_marked_for_deletion: { $ne: true },
+      $or: [{ storage_key: { $in: keys } }, { _id: { $in: keys.filter(k => /^[a-f\d]{24}$/i.test(k)) } }] }).lean();
+    const resolved = new Set(rows.flatMap(row => [row.storage_key, String(row._id)]));
+    if (keys.some(key => !resolved.has(key))) throw new BadRequestException('Có file chưa đăng ký trong media-service');
+    for (const row of rows) {
+      if (userId && row.user_id !== userId && !(row.media_owner_type !== 'USER' && ['ADMIN', 'INSTRUCTOR'].includes(role || '')))
+        throw new ForbiddenException('Bạn không có quyền xác nhận media của tài khoản khác');
+      const actual = await managedHead(this.recordingStore(), row.storage_key);
+      if (!actual || !actual.ContentLength || row.is_active === false || ['PENDING', 'UPLOADED', 'FAILED', 'ABANDONED', 'DELETING', 'DELETED'].includes(row.upload_state || '') || actual.ContentLength !== row.file_size_bytes)
+        throw new BadRequestException('Có file chưa hoàn tất tải lên R2; hãy thử tải lại');
     }
-    const cleanUrls = [...new Set(fileUrls.filter(Boolean).flatMap(url => {
-      const key = extractR2StorageKey(url);
-      return key ? [url, key] : [url];
-    }))];
-    const result = await this.mediaFileModel.updateMany(
-      {
-        status: MediaStatus.TEMP,
-        isDeleted: { $ne: true }, is_marked_for_deletion: { $ne: true },
-        $or: [
-          { file_path: { $in: cleanUrls } },
-          { storage_key: { $in: cleanUrls } },
-        ],
-      },
-      {
-        $set: {
-          status: MediaStatus.CONFIRMED,
-          is_active: true,
-          ...(contentId ? { content_id: contentId } : {}),
-        },
-      },
-    );
-    this.logger.log(`[Media Confirm] Đã xác nhận CONFIRMED cho ${result.modifiedCount} media file (Content ID: ${contentId || 'N/A'})`);
-    return result;
+    let modifiedCount = 0;
+    for (const row of rows) {
+      const result = await this.mediaFileModel.collection.updateOne({ _id: row._id, isDeleted: { $ne: true }, is_marked_for_deletion: { $ne: true },
+        upload_state: { $nin: ['PENDING', 'UPLOADED', 'FAILED', 'ABANDONED', 'DELETING', 'DELETED'] } }, {
+        $set: { status: MediaStatus.CONFIRMED, is_active: true, is_verified: true, upload_state: 'READY', updated_at: new Date(),
+          reference_hold_until: new Date(Date.now() + 10 * 60000),
+          ...(!row.content_id && contentId ? { content_id: contentId } : {}) },
+        ...(contentId ? { $addToSet: { content_ids: contentId } } : {}),
+      });
+      if (!result.matchedCount) throw new BadRequestException('File đã thay đổi trong lúc xác nhận');
+      modifiedCount += result.modifiedCount;
+    }
+    return { modifiedCount, verifiedCount: keys.length };
   }
 
   async cleanupTempMedia(fileUrls: string[]) {
-    if (!fileUrls || fileUrls.length === 0) {
-      return { deleted_count: 0 };
-    }
-    const cleanUrls = fileUrls.filter(Boolean);
-    const lookupKeys = new Set<string>();
-    for (const u of cleanUrls) {
-      lookupKeys.add(u);
-      const rawPath = u.split('?')[0];
-      lookupKeys.add(rawPath);
-      const extracted = extractR2StorageKey(u);
-      if (extracted) {
-        lookupKeys.add(extracted);
-      }
-      const streamMatch = rawPath.match(/\/media\/stream\/(.+)$/);
-      if (streamMatch && streamMatch[1]) {
-        lookupKeys.add(streamMatch[1]);
-        try {
-          lookupKeys.add(decodeURIComponent(streamMatch[1]));
-        } catch {}
-      }
-      try {
-        const parsed = new URL(rawPath);
-        const pathOnly = parsed.pathname.replace(/^\/+/, '');
-        if (pathOnly) {
-          lookupKeys.add(pathOnly);
-        }
-      } catch {}
-    }
-    const keysArray = Array.from(lookupKeys);
-
-    const targetFiles = await this.mediaFileModel.find({
-      status: MediaStatus.TEMP,
-      $or: [
-        { file_path: { $in: keysArray } },
-        { storage_key: { $in: keysArray } },
-      ],
+    const keys = [...new Set((fileUrls || []).map(url => extractR2StorageKey(url)).filter(Boolean))];
+    if (!keys.length) return { deleted_count: 0, scheduled_count: 0 };
+    // A presigned PUT can still arrive after cancellation. Keep its registry row
+    // until all signed URLs have expired, then let the central cleanup delete both.
+    const result = await this.mediaFileModel.collection.updateMany({ status: MediaStatus.TEMP,
+      is_marked_for_deletion: { $ne: true }, storage_key: { $in: keys } }, {
+      $set: { upload_state: 'ABANDONED', is_active: false, abandoned_at: new Date() },
     });
-
-    let deletedCount = 0;
-    for (const file of targetFiles) {
-      try {
-        await this.s3Client.send(
-          new DeleteObjectCommand({
-            Bucket: this.bucketName,
-            Key: file.storage_key,
-          }),
-        );
-        await this.mediaFileModel.findByIdAndDelete(file._id);
-        if (file.user_id && file.file_size_bytes) {
-          await this.mediaQuotaService.updateUserQuotaUsage(file.user_id, -file.file_size_bytes, -1);
-        }
-        deletedCount++;
-      } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : String(err);
-        this.logger.warn(`[Cleanup Media] Không thể xóa file ${file.storage_key}: ${msg}`);
-      }
-    }
-
-    // Unknown keys and confirmed files are intentionally ignored; cleanup is not a purge API.
-
-    this.logger.log(`[Cleanup Media] Đã xóa ngay lập tức ${deletedCount} file trên R2 và DB.`);
-    return { deleted_count: deletedCount };
+    return { deleted_count: 0, scheduled_count: result.modifiedCount };
   }
 
   async cleanupOrphanedTempMedia() {
-    try {
-      const cutoffTime = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      const orphanedFiles = await this.mediaFileModel.find({
-        status: MediaStatus.TEMP,
-        storage_key: { $not: /^(comuniti|users)\// },
-        user_content_type: { $ne: 'SPEAKING_RECORDING' },
-        created_at: { $lt: cutoffTime },
+    const cutoff = new Date(Date.now() - 24 * 3600000);
+    const available = { $and: [
+      { $or: [{ is_marked_for_deletion: { $ne: true } }, { deletion_lease_until: { $lt: new Date() } }] },
+      { $or: [{ reference_hold_until: { $exists: false } }, { reference_hold_until: { $lte: new Date() } }] },
+    ] };
+    const candidates = await this.mediaFileModel.find({ status: MediaStatus.TEMP, created_at: { $lt: cutoff },
+      $or: [{ user_content_type: { $ne: 'SPEAKING_RECORDING' } }, { is_active: false, recording_quota_counted: { $ne: true } }],
+      ...available }).lean();
+    for (const row of candidates) {
+      const token = uuidv4();
+      const lease = await this.mediaFileModel.collection.updateOne({ _id: row._id, status: MediaStatus.TEMP,
+        ...available, ...(row.updated_at ? { updated_at: row.updated_at } : {}) }, {
+        $set: { is_marked_for_deletion: true, deletion_lease_token: token, deletion_lease_until: new Date(Date.now() + 120000) },
       });
-
-      if (orphanedFiles.length === 0) {
-        this.logger.log('[Media Cleanup Cron] Không có file rác TEMP nào quá 24h cần dọn dẹp.');
-        return;
+      if (!lease.matchedCount) continue;
+      try { await this.deleteFile(String(row._id), undefined, 'ADMIN', true); }
+      catch (error: unknown) {
+        this.logger.warn('TEMP media cleanup will retry: ' + (error instanceof Error ? error.message : String(error)));
+      } finally {
+        await this.mediaFileModel.collection.updateOne({ _id: row._id, deletion_lease_token: token }, {
+          $set: { is_marked_for_deletion: false }, $unset: { deletion_lease_token: '', deletion_lease_until: '' },
+        });
       }
-
-      this.logger.log(`[Media Cleanup Cron] Bắt đầu dọn dẹp ${orphanedFiles.length} file rác TEMP quá 24h trên Cloudflare R2...`);
-
-      for (const file of orphanedFiles) {
-        try {
-          await this.s3Client.send(
-            new DeleteObjectCommand({
-              Bucket: this.bucketName,
-              Key: file.storage_key,
-            }),
-          );
-          await this.mediaFileModel.findByIdAndDelete(file._id);
-          this.logger.log(`[Media Cleanup Cron] Đã xóa vĩnh viễn file rác R2 & DB: ${file.storage_key}`);
-        } catch (fileErr: unknown) {
-          const msg = fileErr instanceof Error ? fileErr.message : String(fileErr);
-          this.logger.error(`[Media Cleanup Cron Error] Không thể xóa file ${file.storage_key}: ${msg}`);
-        }
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.logger.error(`[Media Cleanup Cron Global Error] Lỗi dọn dẹp file rác: ${msg}`);
     }
   }
 

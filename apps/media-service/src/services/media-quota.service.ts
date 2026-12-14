@@ -39,19 +39,17 @@ export class MediaQuotaService {
     let totalFiles = 0;
 
     try {
-      const r2Response = await this.s3Client.send(
-        new ListObjectsV2Command({
-          Bucket: this.bucketName,
-        }),
-      );
-
-      if (r2Response.Contents && r2Response.Contents.length > 0) {
-        totalFiles = r2Response.KeyCount !== undefined ? r2Response.KeyCount : r2Response.Contents.length;
-        totalBytes = r2Response.Contents.reduce((acc, item) => acc + (item.Size !== undefined ? item.Size : 0), 0);
-      } else {
-        totalBytes = await this.getTotalStorageUsed();
-        totalFiles = await this.mediaFileModel.countDocuments({ isDeleted: false });
-      }
+      let continuationToken: string | undefined;
+      do {
+        const r2Response = await this.s3Client.send(
+          new ListObjectsV2Command({ Bucket: this.bucketName, ContinuationToken: continuationToken }),
+        );
+        const files = (r2Response.Contents || []).filter(item => item.Key && !item.Key.endsWith('/'));
+        totalFiles += files.length;
+        totalBytes += files.reduce((acc, item) => acc + (item.Size || 0), 0);
+        continuationToken = r2Response.IsTruncated ? r2Response.NextContinuationToken : undefined;
+        if (r2Response.IsTruncated && !continuationToken) throw new Error('Incomplete R2 storage listing');
+      } while (continuationToken);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.warn(`Could not list R2 bucket objects: ${msg}. Falling back to DB stats.`);
@@ -112,18 +110,57 @@ export class MediaQuotaService {
   }
 
   /** Counter and per-file receipt commit together: retries cannot charge/release twice. */
+  async settleUploadQuota(mediaId: any, userId: string, release = false) {
+    await this.getUserQuota(userId);
+    await this.mediaFileModel.db.transaction(async session => {
+      const files = this.mediaFileModel.collection;
+      const row: any = await files.findOne({ _id: mediaId, user_id: userId, media_owner_type: 'USER' }, { session });
+      if (!row || (!release && !row.is_active && row.upload_state !== 'UPLOADED')) return;
+      const flag = release ? 'upload_quota_released' : 'upload_quota_counted';
+      if (row[flag] === true) {
+        if (!release && row.upload_state === 'UPLOADED') await files.updateOne({ _id: row._id }, { $set: {
+          is_active: true, upload_state: 'READY', status: row.upload_auto_confirm ? 'CONFIRMED' : 'TEMP',
+        } }, { session });
+        return;
+      }
+      if (release && row.upload_quota_counted === false) return;
+      const filter: any = { owner_type: 'USER', owner_id: userId };
+      if (!release) filter.$expr = { $lte: [{ $add: ['$current_storage_bytes', row.file_size_bytes] },
+        { $ifNull: ['$override_max_storage_bytes', '$plan_max_storage_bytes'] }] };
+      const counted = await this.storageQuotaModel.collection.updateOne(filter, {
+        $inc: { current_storage_bytes: (release ? -1 : 1) * row.file_size_bytes, current_files: release ? -1 : 1 },
+      }, { session });
+      if (!counted.matchedCount) throw new BadRequestException('Vượt quá hạn mức lưu trữ cá nhân');
+      await files.updateOne({ _id: row._id }, { $set: { [flag]: true,
+        ...(!release ? { is_active: true, upload_state: 'READY', status: row.upload_auto_confirm ? 'CONFIRMED' : 'TEMP' } : {}),
+      } }, { session });
+    });
+  }
+
   async settleRecordingQuota(mediaId: any, userId: string, release = false) {
+    await this.getUserQuota(userId);
     await this.mediaFileModel.db.transaction(async session => {
       const files = this.mediaFileModel.collection;
       const row: any = await files.findOne({ _id: mediaId, user_id: userId, recording_source: { $exists: true } }, { session });
       if (!row) return;
       const flag = release ? 'recording_quota_released' : 'recording_quota_counted';
-      if (row[flag]) return;
+      if (row[flag]) {
+        if (!release && row.recording_upload_verified && !row.is_active) await files.updateOne({ _id: row._id }, {
+          $set: { is_active: true, upload_state: 'READY', status: 'CONFIRMED', is_verified: true },
+        }, { session });
+        return;
+      }
       if (release && !row.recording_deleted_at) return;
-      if (!release && (!row.is_active || row.recording_deleted_at)) return;
-      await files.updateOne({ _id: row._id }, { $set: { [flag]: true } }, { session });
-      if (!release || row.recording_quota_counted) await this.storageQuotaModel.collection.updateOne({ owner_type: 'USER', owner_id: userId },
-        { $inc: { current_storage_bytes: (release ? -1 : 1) * row.file_size_bytes, current_files: release ? -1 : 1 } }, { upsert: true, session });
+      if (!release && ((!row.is_active && !row.recording_upload_verified) || row.recording_deleted_at)) return;
+      const filter: any = { owner_type: 'USER', owner_id: userId };
+      if (!release) filter.$expr = { $lte: [{ $add: ['$current_storage_bytes', row.file_size_bytes] },
+        { $ifNull: ['$override_max_storage_bytes', '$plan_max_storage_bytes'] }] };
+      if (!release || row.recording_quota_counted) {
+        const counted = await this.storageQuotaModel.collection.updateOne(filter,
+          { $inc: { current_storage_bytes: (release ? -1 : 1) * row.file_size_bytes, current_files: release ? -1 : 1 } }, { session });
+        if (!counted.matchedCount) throw new BadRequestException('Vượt quá hạn mức lưu trữ cá nhân');
+      }
+      await files.updateOne({ _id: row._id }, { $set: { [flag]: true, ...(!release ? { is_active: true, upload_state: 'READY', status: 'CONFIRMED', is_verified: true } : {}) } }, { session });
     });
   }
 
@@ -140,9 +177,10 @@ export class MediaQuotaService {
     userId?: string,
     userRole?: string,
     ownerType?: MediaOwnerType,
+    reservationBytes = 0,
   ): Promise<void> {
     const currentTotal = await this.getTotalStorageUsed();
-    if (currentTotal + incomingBytes > this.maxStorageBytes) {
+    if (currentTotal + incomingBytes - reservationBytes > this.maxStorageBytes) {
       throw new BadRequestException(
         `KHÓA DUNG LƯỢNG: Kho lưu trữ Cloudflare R2 đã đạt giới hạn 10GB miễn phí! (Đang dùng: ${(currentTotal / (1024 * 1024 * 1024)).toFixed(2)}GB / 10GB). Vui lòng xóa bớt file cũ trước khi tải thêm.`,
       );

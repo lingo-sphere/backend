@@ -60,6 +60,9 @@ export class ExamAttempt {
   interim_answers?: Array<{
     question_id: string;
     selected_option?: string;
+    recording_media_id?: string;
+    recording_storage_key?: string;
+    recording_sha256?: string;
     question_number?: number;
     updated_at?: Date;
   }>;

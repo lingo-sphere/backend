@@ -1,3 +1,4 @@
+import { MediaReferenceModule } from '@libs/common/src/media-reference.module';
 import { AiPerformance, AiPerformanceSchema } from './schemas/ai-performance.schema';
 import { AiPerformanceService } from './services/ai-performance.service';
 import { AiPerformanceInterceptor } from './services/ai-performance.interceptor';
@@ -67,6 +68,7 @@ import { VocabularyGenerationConsumer } from '@apps/ai-service/src/services/voca
 
 @Module({
   imports: [
+    MediaReferenceModule.register('AI'),
     BetterStackModule,
     ScheduleModule.forRoot(),
     ConfigModule.forRoot({

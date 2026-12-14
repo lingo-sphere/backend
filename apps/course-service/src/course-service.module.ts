@@ -1,3 +1,4 @@
+import { MediaReferenceModule } from '@libs/common/src/media-reference.module';
 // Module cấu hình các thành phần controllers, providers và schemas cho course-service.
 
 import { Module } from '@nestjs/common';
@@ -32,6 +33,7 @@ import { CourseEnrollment, CourseEnrollmentSchema } from '@apps/course-service/s
 
 @Module({
   imports: [
+    MediaReferenceModule.register('COURSE'),
     BetterStackModule,
     ConfigModule.forRoot({
       ...configOptions,

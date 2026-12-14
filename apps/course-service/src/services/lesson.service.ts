@@ -1,3 +1,5 @@
+import { DiscoveryClientService } from '@libs/config/src';
+import { collectManagedMedia, confirmContentMedia } from '@libs/common/src/utils/managed-media.util';
 // Service xử lý nghiệp vụ chương học, bài giảng video và quản lý tiến độ bài học.
 
 import { ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
@@ -14,11 +16,8 @@ import { UpdateLessonDto } from '@apps/course-service/src/dto/lesson/update-less
 import { CompleteLessonDto } from '@apps/course-service/src/dto/lesson/complete-lesson.dto';
 import {
   OutboxService,
-  R2ClientContext,
   RedisService,
   ValidateObjectId,
-  createR2Client,
-  deleteR2Objects,
   extractR2StorageKey,
   isStaffRole,
   normalizeQuestionsArray,
@@ -28,7 +27,6 @@ import {
 @Injectable()
 export class LessonService {
   private readonly logger = new Logger(LessonService.name);
-  private readonly r2Context: R2ClientContext;
 
   constructor(
     @InjectModel(Course.name) private readonly courseModel: CourseModel,
@@ -38,9 +36,8 @@ export class LessonService {
     private readonly redisService: RedisService,
     private readonly outboxService: OutboxService,
     private readonly configService: ConfigService,
-  ) {
-    this.r2Context = createR2Client(this.configService);
-  }
+    private readonly discovery: DiscoveryClientService,
+  ) {}
 
   private async invalidateCourseCache(courseId: string | { toString(): string }): Promise<void> {
     const cid = courseId.toString();
@@ -58,6 +55,7 @@ export class LessonService {
 
   @ValidateObjectId()
   async createModule(courseId: string, dto: CreateModuleDto) {
+    await confirmContentMedia(this.discovery, dto, courseId);
     const { title, description, order_index, is_free_preview, theory_file_url, theory_file_name } = dto;
     const course = await this.courseModel.findById(courseId);
     if (!course) {
@@ -100,6 +98,7 @@ export class LessonService {
 
   @ValidateObjectId()
   async updateModule(moduleId: string, dto: Record<string, unknown>) {
+    await confirmContentMedia(this.discovery, dto, moduleId);
     const payload = { ...dto };
     const nextTestQuestions = moduleTestQuestions(payload);
     if (nextTestQuestions) {
@@ -182,13 +181,13 @@ export class LessonService {
       addKey(lesson.video_url);
     }
 
-    await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, mediaKeys, this.logger);
 
     await Promise.all([
       this.courseModuleModel.findByIdAndUpdate(moduleId, { isDeleted: true, deletedAt: new Date() }),
       this.courseLessonModel.updateMany({ module_id: moduleId }, { isDeleted: true, deletedAt: new Date() }),
     ]);
 
+    await this.outboxService.createEvent('media.lifecycle', 'MEDIA_RELEASE', { event: 'MEDIA_RELEASE', source_service: 'COURSE', content_id: String(module.course_id), file_keys: [...new Set([...mediaKeys, ...collectManagedMedia(module.toObject()), ...lessons.flatMap(l => collectManagedMedia(l.toObject()))])] });
     const remainingLessonsCount = await this.courseLessonModel.countDocuments({
       course_id: module.course_id,
       isDeleted: { $ne: true },
@@ -217,12 +216,14 @@ export class LessonService {
     return {
       message: 'Đã xóa vĩnh viễn chương học và các bài học, media liên quan thành công',
       deleted_lessons_count: lessons.length,
-      deleted_files_count: mediaKeys.length,
+      deleted_files_count: 0,
+      cleanup_scheduled_count: mediaKeys.length,
     };
   }
 
   @ValidateObjectId()
   async createLesson(courseId: string, moduleId: string, dto: CreateLessonDto) {
+    await confirmContentMedia(this.discovery, dto, courseId);
     const { title, lesson_type, video_url, content_html, exam_id, duration_seconds, order_index } = dto;
     const course = await this.courseModel.findById(courseId);
     if (!course) {
@@ -295,23 +296,13 @@ export class LessonService {
 
   @ValidateObjectId()
   async updateLesson(lessonId: string, dto: UpdateLessonDto) {
+    await confirmContentMedia(this.discovery, dto, lessonId);
     const lesson = await this.courseLessonModel.findById(lessonId);
     if (!lesson) {
       throw new NotFoundException(`Không tìm thấy bài học cho ID: ${lessonId}`);
     }
 
     const { title, video_url, content_html, exam_id, duration_seconds, order_index } = dto;
-
-    if (video_url !== undefined && lesson.video_url && lesson.video_url !== video_url) {
-      const mediaKeys: string[] = [];
-      const oldVidKey = extractR2StorageKey(lesson.video_url);
-      if (oldVidKey) mediaKeys.push(oldVidKey);
-
-      if (mediaKeys.length > 0) {
-        await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, mediaKeys, this.logger);
-        this.logger.log(`[Lesson Video Cleanup] Đã xóa video cũ trên R2 khi cập nhật bài học ${lessonId}: ${mediaKeys.join(', ')}`);
-      }
-    }
 
     let finalVideoUrl = video_url;
     if (video_url !== undefined) {
@@ -333,6 +324,7 @@ export class LessonService {
       { new: true },
     );
 
+    if (video_url !== undefined && lesson.video_url && lesson.video_url !== video_url) await this.outboxService.createEvent('media.lifecycle', 'MEDIA_RELEASE', { event: 'MEDIA_RELEASE', source_service: 'COURSE', content_id: String(lesson.course_id), file_keys: [extractR2StorageKey(lesson.video_url)].filter(Boolean) });
     await this.invalidateCourseCache(updated!.course_id);
 
     return updated;
@@ -353,13 +345,13 @@ export class LessonService {
 
     addKey(lesson.video_url);
 
-    await deleteR2Objects(this.r2Context.s3Client, this.r2Context.bucketName, mediaKeys, this.logger);
 
     await this.courseLessonModel.findByIdAndUpdate(lessonId, {
       isDeleted: true,
       deletedAt: new Date(),
     });
 
+    await this.outboxService.createEvent('media.lifecycle', 'MEDIA_RELEASE', { event: 'MEDIA_RELEASE', source_service: 'COURSE', content_id: String(lesson.course_id), file_keys: mediaKeys });
     const remainingLessonsCount = await this.courseLessonModel.countDocuments({
       course_id: lesson.course_id,
       isDeleted: { $ne: true },
@@ -381,7 +373,7 @@ export class LessonService {
     } catch {}
 
     return {
-      message: 'Đã xóa vĩnh viễn bài học và toàn bộ media liên quan thành công',
+      message: 'Đã lưu trữ bài học và lên lịch dọn media không còn sử dụng',
       deleted_files_count: mediaKeys.length,
     };
   }

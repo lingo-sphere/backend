@@ -13,12 +13,15 @@ import { Vocabulary, VocabularyDocument, VocabularyModel } from '@apps/vocabular
 import { VocabularySearchHistory, VocabularySearchHistoryDocument, VocabularySearchHistoryModel } from '@apps/vocabulary-service/src/schemas/vocabulary-search-history.schema';
 import { Topic, TopicDocument, TopicModel } from '@apps/vocabulary-service/src/schemas/topic.schema';
 import { LexicalItemTopic, LexicalItemTopicDocument, LexicalItemTopicModel } from '@apps/vocabulary-service/src/schemas/lexical-item-topic.schema';
+import { DiscoveryClientService } from '@libs/config/src';
+import { confirmContentMedia, prepareImportedMedia } from '@libs/common/src/utils/managed-media.util';
 
 @Injectable()
 export class LexicalService {
   private readonly logger = new Logger(LexicalService.name);
 
   constructor(
+    private readonly discovery: DiscoveryClientService,
     @InjectModel(Vocabulary.name) private readonly vocabularyModel: VocabularyModel,
     @InjectModel(VocabularySearchHistory.name) private readonly searchHistoryModel: VocabularySearchHistoryModel,
     @InjectModel(Topic.name) private readonly topicModel: TopicModel,
@@ -151,6 +154,7 @@ export class LexicalService {
    * Tạo vocabulary mới
    */
   async create(dto: any) {
+    await confirmContentMedia(this.discovery, { ...dto, audio_url_us: dto.us ?? dto.audio_url_us, audio_url_uk: dto.uk ?? dto.audio_url_uk });
     const rawWord = dto.w || dto.word;
     if (!rawWord || !rawWord.trim()) {
       throw new BadRequestException('Vui lòng nhập từ vựng');
@@ -330,6 +334,7 @@ export class LexicalService {
    */
   @ValidateObjectId()
   async update(id: string, dto: any) {
+    await confirmContentMedia(this.discovery, { ...dto, audio_url_us: dto.us ?? dto.audio_url_us, audio_url_uk: dto.uk ?? dto.audio_url_uk }, id);
     const vocab = await this.findVocabByIdRaw(id);
     if (!vocab || vocab.isDeleted) {
       throw new NotFoundException(`Không tìm thấy từ vựng ${id}`);
@@ -551,6 +556,13 @@ export class LexicalService {
     if (items.length > 200) {
       throw new BadRequestException('Mỗi lượt nhập tối đa 200 từ vựng');
     }
+    items = await prepareImportedMedia(items, async keys => {
+      const result = await this.discovery.callService<{ assets: any[] }>('media', '/media/internal/assets/resolve-many', {
+        method: 'POST', timeout: 60000, throwOnHttpError: true, body: { keys },
+      });
+      if (!result) throw new BadRequestException('Media-service chưa sẵn sàng để kiểm tra dữ liệu nhập');
+      return result;
+    });
 
     let success = 0;
     let duplicate = 0;

@@ -1,3 +1,4 @@
+import { MediaReferenceModule } from '@libs/common/src/media-reference.module';
 import { IndependentGradingModule } from '@libs/common/src/independent-grading/independent-grading.module';
 import { CourseIndependentGradingController } from './independent-grading.controller';
 import { CourseSubmittedRecordingsController } from './submitted-recordings.controller';
@@ -38,6 +39,7 @@ import { ProgressAutoSubmitCron } from '@apps/progress-service/src/services/prog
 
 @Module({
   imports: [
+    MediaReferenceModule.register('PROGRESS'),
     IndependentGradingModule,
     BetterStackModule,
     HttpModule,

@@ -33,6 +33,15 @@ export class ExamAnswer {
   @Prop({ required: false })
   selected_option: string;
 
+  @Prop({ required: false })
+  recording_media_id?: string;
+
+  @Prop({ required: false })
+  recording_storage_key?: string;
+
+  @Prop({ required: false })
+  recording_sha256?: string;
+
   @Prop({ required: false, default: '' })
   correct_option: string;
 

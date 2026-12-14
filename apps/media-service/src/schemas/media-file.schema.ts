@@ -38,6 +38,18 @@ export enum MediaStatus {
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class MediaFile {
+  created_at?: Date;
+  updated_at?: Date;
+  @Prop() upload_state?: string;
+  @Prop() upload_auto_confirm?: boolean;
+  @Prop() upload_quota_counted?: boolean;
+  @Prop() upload_quota_released?: boolean;
+  @Prop() upload_error?: string;
+  @Prop() upload_url_expires_at?: Date;
+  @Prop() reference_hold_until?: Date;
+  @Prop() recording_source?: string;
+  @Prop() content_sha256?: string;
+  @Prop({ type: [String], default: [] }) content_ids?: string[];
   @Prop({ required: false })
   tts_text_hash?: string;
 
@@ -133,6 +145,12 @@ export class MediaFile {
 
   @Prop({ default: false })
   is_marked_for_deletion: boolean;
+
+  @Prop({ required: false })
+  deletion_lease_token?: string;
+
+  @Prop({ required: false })
+  deletion_lease_until?: Date;
 
   @Prop({ default: false })
   isDeleted?: boolean;

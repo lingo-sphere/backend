@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
+import { DiscoveryClientService } from '@libs/config/src';
+import { confirmContentMedia } from '@libs/common/src/utils/managed-media.util';
 import { IpaAdminQueryDto, IPA_PRACTICE_TYPES, ipaListQuery, ipaMediaKey, revisionFilter, validatedInput } from '@libs/common/src/utils/ipa-admin.util';
 import { PronunciationExercise, PronunciationExerciseModel } from '../schemas/pronunciation-exercise.schema';
 import { ContextService } from '../../taxonomy/services/context.service';
@@ -8,7 +10,7 @@ import { SaveIpaExerciseDto } from '../dto/ipa-admin.dto';
 
 @Injectable()
 export class IpaAdminService {
-  constructor(@InjectModel(PronunciationExercise.name) private readonly model: PronunciationExerciseModel, private readonly contexts: ContextService) {}
+  constructor(@InjectModel(PronunciationExercise.name) private readonly model: PronunciationExerciseModel, private readonly contexts: ContextService, private readonly discovery: DiscoveryClientService) {}
 
   async list(dto: IpaAdminQueryDto) {
     const fields = { title: 'text', title_vi: 'text', exercise_type: 'enum', target_phonemes: 'text', target_words: 'text', target_ipa: 'text', context_id: 'enum', cefr_level: 'enum', difficulty_level: 'enum', status: 'enum', audio_id: 'media', created_at: 'date', updated_at: 'date' } as const;
@@ -65,6 +67,7 @@ export class IpaAdminService {
       // The learner accepts either correct_answer or target_ipa. Do not publish two valid choices.
       if (data.target_ipa && normalized.includes(data.target_ipa.trim().toLowerCase()) && data.target_ipa.trim().toLowerCase() !== data.correct_answer.toLowerCase()) throw new BadRequestException('Phiên âm mục tiêu và đáp án không nhất quán');
     }
+    await confirmContentMedia(this.discovery, data, id || undefined);
     if (!id) return this.model.create({ ...data, domain: 'PRONUNCIATION', creator_id: creatorId, revision: 0 });
     if (expected_revision === undefined) throw new BadRequestException('Thiếu phiên bản bài tập');
     const item = await this.model.findOneAndUpdate({ _id: id, isDeleted: false, exercise_type: { $in: IPA_PRACTICE_TYPES }, ...revisionFilter(expected_revision) }, { $set: data, $inc: { revision: 1 } }, { new: true, runValidators: true }).lean().exec();

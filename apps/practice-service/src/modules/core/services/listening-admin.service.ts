@@ -3,6 +3,8 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model, Types } from 'mongoose';
 import { IpaAdminQueryDto, IpaFilterKind, ipaListQuery, ipaMediaKey, revisionFilter, validatedInput } from '@libs/common/src/utils/ipa-admin.util';
+import { confirmContentMedia } from '@libs/common/src/utils/managed-media.util';
+import { DiscoveryClientService } from '@libs/config/src';
 import { RedisService } from '@libs/common/src';
 import { ContextService } from '../../taxonomy/services/context.service';
 import { ListeningExercise } from '../schemas/listening-exercise.schema';
@@ -31,6 +33,7 @@ export class ListeningAdminService {
     @InjectModel(DictationSegment.name) private readonly segments: Model<any>,
     @InjectModel(PracticeItem.name) private readonly items: Model<any>,
     private readonly contexts: ContextService,
+    private readonly discovery: DiscoveryClientService,
     private readonly redisService: RedisService,
   ) {}
 
@@ -157,6 +160,7 @@ export class ListeningAdminService {
     }
     const normalizedSegments = this.normalizeSegments(dto.segments, dto.duration_seconds, published, type === 'dictation');
     if (dto.settings.playback_speeds && (dto.settings.playback_speeds.some(speed => speed < 0.25 || speed > 2) || !dto.settings.playback_speeds.includes(dto.settings.default_playback_speed ?? 1))) throw new BadRequestException('Tốc độ phát không hợp lệ');
+    await confirmContentMedia(this.discovery, { ...dto, segments: normalizedSegments }, id || undefined);
     return this.atomic(async session => {
       const previous = id ? await this.detail(type, id, false, session) : null;
       if (previous && previous.revision !== dto.expected_revision) throw new ConflictException('Bài nghe đã thay đổi. Hãy tải lại trước khi lưu.');
