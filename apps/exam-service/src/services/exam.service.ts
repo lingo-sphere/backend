@@ -10,7 +10,18 @@ import { ToeicExamQuestion, ToeicExamQuestionModel } from '@apps/exam-service/sr
 import { AttemptStatus, ExamAttempt, ExamAttemptModel } from '@apps/exam-service/src/schemas/exam-attempt.schema';
 import { CreateToeicExamDto } from '@apps/exam-service/src/dto/exam/create-toeic-exam.dto';
 import { UpdateToeicExamDto } from '@apps/exam-service/src/dto/exam/update-toeic-exam.dto';
-import { normalizeQuestionsArray, normalizeToRelativePath, RedisService } from '@libs/common/src';
+import {
+  acquireExamEditLock,
+  buildActiveLearnersBlockMessage,
+  buildOtherEditorBlockMessage,
+  getExamEditLock,
+  getExamEditLocksMap,
+  normalizeQuestionsArray,
+  normalizeToRelativePath,
+  RedisService,
+  releaseExamEditLock,
+  type AssessmentEditorInfo,
+} from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 
 @Injectable()
@@ -75,6 +86,119 @@ export class ExamService {
       is_published: isPublished,
       ...(sanitizedQuestions ? { questions: sanitizedQuestions } : {}),
     });
+  }
+
+  private activeAttemptWindowFilter() {
+    const now = new Date();
+    const fallbackSince = new Date(now.getTime() - 4 * 60 * 60 * 1000);
+    return {
+      status: AttemptStatus.IN_PROGRESS,
+      isDeleted: { $ne: true },
+      $or: [
+        { expires_at: { $gt: now } },
+        { expires_at: null, started_at: { $gt: fallbackSince } },
+        { expires_at: { $exists: false }, started_at: { $gt: fallbackSince } },
+      ],
+    };
+  }
+
+  async countActiveLearnersForExam(examId: string): Promise<number> {
+    const examObjectId = Types.ObjectId.isValid(examId) ? new Types.ObjectId(examId) : null;
+    const examIdMatch = examObjectId ? { $in: [examObjectId, examId] } : examId;
+    return this.attemptModel.countDocuments({
+      exam_id: examIdMatch,
+      ...this.activeAttemptWindowFilter(),
+    });
+  }
+
+  async aggregateActiveLearnerCounts(examIds?: Array<unknown>): Promise<Map<string, number>> {
+    const rows = await this.attemptModel.aggregate<{ _id: string; count: number }>([
+      {
+        $match: {
+          ...this.activeAttemptWindowFilter(),
+          ...(examIds && examIds.length > 0 ? { exam_id: { $in: examIds } } : {}),
+        },
+      },
+      {
+        $group: {
+          _id: { $toString: '$exam_id' },
+          count: { $sum: 1 },
+        },
+      },
+    ]);
+    const map = new Map<string, number>();
+    rows.forEach((row) => map.set(String(row._id), row.count || 0));
+    return map;
+  }
+
+  async assertExamEditable(examId: string, editorId?: string): Promise<void> {
+    const activeCount = await this.countActiveLearnersForExam(examId);
+    if (activeCount > 0) {
+      throw new ConflictException({
+        code: 'EXAM_HAS_ACTIVE_LEARNERS',
+        message: buildActiveLearnersBlockMessage(activeCount, 'bài kiểm tra này'),
+        active_learner_count: activeCount,
+      });
+    }
+    const existingLock = await getExamEditLock(this.redisService, examId);
+    if (existingLock && editorId && existingLock.editor_id !== editorId) {
+      throw new ConflictException({
+        code: 'EXAM_BEING_EDITED_BY_OTHER',
+        message: buildOtherEditorBlockMessage(existingLock.editor_name || existingLock.editor_email),
+        edit_lock: existingLock,
+      });
+    }
+  }
+
+  async getExamLockStatus(id: string) {
+    const exam = await this.resolveExamByIdOrPlacementSlug(id);
+    if (!exam) {
+      throw new NotFoundException(`Không tìm thấy đề thi: ${id}`);
+    }
+    const realExamId = String(exam._id);
+    const [activeLearnerCount, editLock] = await Promise.all([
+      this.countActiveLearnersForExam(realExamId),
+      getExamEditLock(this.redisService, realExamId),
+    ]);
+    return {
+      exam_id: realExamId,
+      is_being_edited: Boolean(editLock),
+      edit_lock: editLock,
+      active_learner_count: activeLearnerCount,
+      can_edit: activeLearnerCount === 0,
+      can_start: !editLock,
+    };
+  }
+
+  async acquireEditLock(id: string, editor: AssessmentEditorInfo) {
+    const exam = await this.resolveExamByIdOrPlacementSlug(id);
+    if (!exam) {
+      throw new NotFoundException(`Không tìm thấy đề thi: ${id}`);
+    }
+    const realExamId = String(exam._id);
+    const activeLearnerCount = await this.countActiveLearnersForExam(realExamId);
+    if (activeLearnerCount > 0) {
+      throw new ConflictException({
+        code: 'EXAM_HAS_ACTIVE_LEARNERS',
+        message: buildActiveLearnersBlockMessage(activeLearnerCount, 'bài kiểm tra này'),
+        active_learner_count: activeLearnerCount,
+      });
+    }
+    const lock = await acquireExamEditLock(this.redisService, realExamId, editor);
+    return {
+      exam_id: realExamId,
+      locked: true,
+      edit_lock: lock,
+      active_learner_count: 0,
+    };
+  }
+
+  async releaseEditLock(id: string, editorId?: string) {
+    const exam = await this.resolveExamByIdOrPlacementSlug(id);
+    if (!exam) {
+      return { released: true };
+    }
+    return releaseExamEditLock(this.redisService, String(exam._id), editorId);
   }
 
   async aggregateExamAttemptStats(examIds?: Array<unknown>) {
@@ -168,16 +292,26 @@ export class ExamService {
 
     if (!exams.length) return [];
     const examIds = exams.length <= 5000 ? exams.flatMap((exam) => [exam._id, String(exam._id)]) : undefined;
-    const statsMap = await this.aggregateExamAttemptStats(examIds);
+    const stringExamIds = exams.map((exam) => String(exam._id));
+    const [statsMap, activeLearnersMap, editLocksMap] = await Promise.all([
+      this.aggregateExamAttemptStats(examIds),
+      this.aggregateActiveLearnerCounts(examIds),
+      getExamEditLocksMap(this.redisService, stringExamIds),
+    ]);
 
     return exams.map((e) => {
       const eid = String(e._id);
       const st = statsMap.get(eid);
+      const editLock = editLocksMap.get(eid) || null;
+      const activeCount = activeLearnersMap.get(eid) || 0;
       return {
         ...e,
         total_attempts: st ? st.total_attempts : 0,
         total_participants: st ? st.total_participants : 0,
         avg_score: st ? st.avg_score : 0,
+        active_learner_count: activeCount,
+        is_being_edited: Boolean(editLock),
+        edit_lock: editLock,
       };
     });
   }
@@ -238,21 +372,31 @@ export class ExamService {
         return safeQ;
       });
     }
-    const statsMap = await this.aggregateExamAttemptStats([exam._id, String(exam._id)]);
-    const liveStats = statsMap.get(String(exam._id));
-    rawExam.total_attempts = liveStats ? liveStats.total_attempts : 0;
-    rawExam.total_participants = liveStats ? liveStats.total_participants : 0;
-    rawExam.avg_score = liveStats ? liveStats.avg_score : 0;
+    const realExamId = String(exam._id);
+    const [statsMap, activeCount, editLock] = await Promise.all([
+      this.aggregateExamAttemptStats([exam._id, realExamId]),
+      this.countActiveLearnersForExam(realExamId),
+      getExamEditLock(this.redisService, realExamId),
+    ]);
+    const liveStats = statsMap.get(realExamId);
+    const examRecord = rawExam as Record<string, unknown>;
+    examRecord.total_attempts = liveStats ? liveStats.total_attempts : 0;
+    examRecord.total_participants = liveStats ? liveStats.total_participants : 0;
+    examRecord.avg_score = liveStats ? liveStats.avg_score : 0;
+    examRecord.active_learner_count = activeCount;
+    examRecord.is_being_edited = Boolean(editLock);
+    examRecord.edit_lock = editLock;
 
-    return rawExam;
+    return examRecord;
   }
 
-  async updateExam(id: string, dto: UpdateToeicExamDto) {
-    await confirmContentMedia(this.discoveryClientService, dto, id);
+  async updateExam(id: string, dto: UpdateToeicExamDto, editorId?: string) {
     const current = await this.resolveExamByIdOrPlacementSlug(id);
     if (!current) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${id}`);
     }
+    await this.assertExamEditable(String(current._id), editorId);
+    await confirmContentMedia(this.discoveryClientService, dto, id);
 
     const updatePayload: Record<string, unknown> = { ...dto };
     if (dto.thumbnail_url !== undefined) {
@@ -298,13 +442,14 @@ export class ExamService {
     return updated;
   }
 
-  async deleteExam(id: string) {
+  async deleteExam(id: string, editorId?: string) {
     const current = await this.resolveExamByIdOrPlacementSlug(id);
     if (!current) {
       throw new NotFoundException(`Không tìm thấy đề thi: ${id}`);
     }
 
     const realExamId = String(current._id);
+    await this.assertExamEditable(realExamId, editorId);
     const mediaUrls = new Set<string>();
 
     if (current.audio_url) {

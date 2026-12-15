@@ -3,7 +3,7 @@ import { normalizeCourseQuestions, validateCourseQuestionPayload } from './cours
 import { assertCourseTestLimits, moduleTestQuestions } from './course-test-limits';
 import { validateCourseTestDurations } from './course-duration.util';
 // Service xử lý logic lưu trữ, tạo mới, cập nhật và tìm kiếm khóa học.
-import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
@@ -24,7 +24,14 @@ import { CourseReviewService } from '@apps/course-service/src/services/course-re
 import { CourseNoteService } from '@apps/course-service/src/services/course-note.service';
 import { CourseQnAService } from '@apps/course-service/src/services/course-qna.service';
 import {
+  acquireCourseTestEditLock,
+  buildActiveLearnersBlockMessage,
+  buildOtherEditorBlockMessage,
+  getCourseTestEditLock,
+  getCourseTestEditLocksSummary,
+  normalizeCourseLockScope,
   RedisService,
+  releaseCourseTestEditLock,
   ValidateObjectId,
   extractR2StorageKey,
   normalizeToRelativePath,
@@ -33,6 +40,7 @@ import {
   IUser,
   UserRole,
   isStaffRole,
+  type AssessmentEditorInfo,
 } from '@libs/common/src';
 
 @Injectable()
@@ -722,6 +730,26 @@ export class CourseService {
       }
     }
 
+    const rawUpdate = dto as unknown as Record<string, unknown>;
+    const touchesModules = Array.isArray(rawUpdate.modules) || rawUpdate.is_published === false;
+    const touchesFinalTest = [
+      'final_test_questions',
+      'final_test_passing_score',
+      'final_test_duration_minutes',
+      'final_test_audio_url',
+      'final_test_exam_id',
+      'speaking_prompt',
+      'writing_prompt',
+      'speaking_tasks',
+      'writing_tasks',
+      'assessment_config',
+    ].some((key) => rawUpdate[key] !== undefined);
+    if (touchesModules) {
+      await this.assertCourseTestEditable(String(course._id), 'all', user?.user_id);
+    } else if (touchesFinalTest) {
+      await this.assertCourseTestEditable(String(course._id), 'final', user?.user_id);
+    }
+
     validateCourseTestDurations(dto, course.assessment_config);
 
     const {
@@ -1084,6 +1112,8 @@ export class CourseService {
       }
     }
 
+    await this.assertCourseTestEditable(id, 'all', user?.user_id);
+
     const modules = await this.courseModuleModel.find({ course_id: id }).exec();
     const moduleIds = modules.map((m) => m._id);
 
@@ -1255,13 +1285,206 @@ export class CourseService {
     };
   }
 
+  private async fetchActiveCourseSessions(courseId: string): Promise<{
+    total_active: number;
+    final_active: number;
+    modules: Record<string, number>;
+  }> {
+    try {
+      const res = await this.discoveryClientService.callService<{
+        total_active?: number;
+        final_active?: number;
+        modules?: Record<string, number>;
+      }>('progress', `/progress/internal/courses/${encodeURIComponent(courseId)}/active-sessions`, {
+        method: 'GET',
+        timeout: 4000,
+      });
+      return {
+        total_active: Number(res?.total_active || 0),
+        final_active: Number(res?.final_active || 0),
+        modules: res?.modules && typeof res.modules === 'object' ? res.modules : {},
+      };
+    } catch (error) {
+      this.logger.warn(
+        `[CourseLock] Không kiểm tra được phiên làm bài đang hoạt động cho khóa học ${courseId}: ${error instanceof Error ? error.message : 'unknown'}`,
+      );
+      return { total_active: 0, final_active: 0, modules: {} };
+    }
+  }
+
+  private resolveScopeActiveCount(
+    summary: { total_active: number; final_active: number; modules: Record<string, number> },
+    normalizedScope: string,
+  ): number {
+    if (normalizedScope === 'all') return summary.total_active;
+    if (normalizedScope === 'final') return summary.final_active;
+    if (normalizedScope.startsWith('module:')) {
+      const modId = normalizedScope.slice('module:'.length);
+      return Number(summary.modules[modId] || 0);
+    }
+    return summary.total_active;
+  }
+
+  async assertCourseTestEditable(courseId: string, scope = 'all', editorId?: string): Promise<void> {
+    const normalizedScope = normalizeCourseLockScope(scope);
+    const activeSummary = await this.fetchActiveCourseSessions(courseId);
+    const activeCount = this.resolveScopeActiveCount(activeSummary, normalizedScope);
+    if (activeCount > 0) {
+      const label =
+        normalizedScope === 'final'
+          ? 'bài thi tốt nghiệp khóa học này'
+          : normalizedScope.startsWith('module:')
+            ? 'bài kiểm tra chương này'
+            : 'bài kiểm tra trong khóa học này';
+      throw new ConflictException({
+        code: 'COURSE_TEST_HAS_ACTIVE_LEARNERS',
+        message: buildActiveLearnersBlockMessage(activeCount, label),
+        active_learner_count: activeCount,
+        scope: normalizedScope,
+      });
+    }
+    const existingLock = await getCourseTestEditLock(
+      this.redisService,
+      courseId,
+      normalizedScope.startsWith('module:') ? normalizedScope.slice('module:'.length) : undefined,
+      normalizedScope === 'final' ? 'final-test' : undefined,
+    );
+    if (existingLock && editorId && existingLock.editor_id !== editorId) {
+      throw new ConflictException({
+        code: 'COURSE_TEST_BEING_EDITED_BY_OTHER',
+        message: buildOtherEditorBlockMessage(existingLock.editor_name || existingLock.editor_email),
+        edit_lock: existingLock,
+      });
+    }
+  }
+
+  async getCourseTestLockStatus(courseId: string, scope?: string) {
+    const { primaryId } = await this.resolveCourseIdentifiers(courseId);
+    const modules = await this.courseModuleModel
+      .find({ course_id: primaryId, isDeleted: { $ne: true } })
+      .select('_id')
+      .lean()
+      .exec();
+    const moduleIds = modules.map((m) => String(m._id));
+    const [activeSummary, editLocks] = await Promise.all([
+      this.fetchActiveCourseSessions(primaryId),
+      getCourseTestEditLocksSummary(this.redisService, primaryId, moduleIds),
+    ]);
+
+    const normalizedScope = scope ? normalizeCourseLockScope(scope) : 'all';
+    const scopeActiveCount = this.resolveScopeActiveCount(activeSummary, normalizedScope);
+    const scopeLock =
+      editLocks.locks[normalizedScope] || editLocks.locks['all'] || null;
+
+    return {
+      course_id: primaryId,
+      scope: normalizedScope,
+      is_being_edited: Boolean(scopeLock),
+      edit_lock: scopeLock,
+      active_learner_count: scopeActiveCount,
+      can_edit: scopeActiveCount === 0,
+      can_start: !scopeLock,
+      active_sessions: activeSummary,
+      test_edit_locks: {
+        all: editLocks.all,
+        final: editLocks.final,
+        modules: editLocks.modules,
+      },
+    };
+  }
+
+  async getBatchCourseTestLockStatus(courseIds: string[]) {
+    const uniqueIds = Array.from(new Set(courseIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return { by_course: {} };
+    try {
+      const qs = encodeURIComponent(uniqueIds.join(','));
+      const res = await this.discoveryClientService.callService<{
+        by_course?: Record<string, { total_active: number; final_active: number; modules: Record<string, number> }>;
+      }>('progress', `/progress/internal/courses/active-sessions?courseIds=${qs}`, {
+        method: 'GET',
+        timeout: 4000,
+      });
+      return { by_course: res?.by_course || {} };
+    } catch {
+      return { by_course: {} };
+    }
+  }
+
+  async acquireCourseTestLock(courseId: string, scope: string, editor: AssessmentEditorInfo) {
+    const { primaryId } = await this.resolveCourseIdentifiers(courseId);
+    const normalizedScope = normalizeCourseLockScope(scope);
+    const activeSummary = await this.fetchActiveCourseSessions(primaryId);
+    const activeCount = this.resolveScopeActiveCount(activeSummary, normalizedScope);
+    if (activeCount > 0) {
+      const label =
+        normalizedScope === 'final'
+          ? 'bài thi tốt nghiệp khóa học này'
+          : normalizedScope.startsWith('module:')
+            ? 'bài kiểm tra chương này'
+            : 'bài kiểm tra trong khóa học này';
+      throw new ConflictException({
+        code: 'COURSE_TEST_HAS_ACTIVE_LEARNERS',
+        message: buildActiveLearnersBlockMessage(activeCount, label),
+        active_learner_count: activeCount,
+        scope: normalizedScope,
+      });
+    }
+    const lock = await acquireCourseTestEditLock(
+      this.redisService,
+      primaryId,
+      normalizedScope,
+      editor,
+    );
+    return {
+      course_id: primaryId,
+      scope: normalizedScope,
+      locked: true,
+      edit_lock: lock,
+      active_learner_count: 0,
+    };
+  }
+
+  async releaseCourseTestLock(courseId: string, scope: string, editorId?: string) {
+    const { primaryId } = await this.resolveCourseIdentifiers(courseId);
+    return releaseCourseTestEditLock(this.redisService, primaryId, scope, editorId);
+  }
+
+  private async attachLiveTestEditLocks<T extends Record<string, unknown>>(
+    courseId: string,
+    payload: T,
+  ): Promise<T> {
+    const rawMods = Array.isArray(payload.modules)
+      ? (payload.modules as Array<Record<string, unknown>>)
+      : Array.isArray(payload.curriculum)
+        ? (payload.curriculum as Array<Record<string, unknown>>)
+        : [];
+    const moduleIds = rawMods
+      .map((m) => String(m?._id || m?.id || ''))
+      .filter(Boolean);
+    const summary = await getCourseTestEditLocksSummary(this.redisService, courseId, moduleIds);
+    const liveLocks = {
+      all: summary.all,
+      final: summary.final,
+      modules: summary.modules,
+    };
+    const nextCourse =
+      payload.course && typeof payload.course === 'object'
+        ? { ...(payload.course as Record<string, unknown>), test_edit_locks: liveLocks }
+        : payload.course;
+    return {
+      ...payload,
+      test_edit_locks: liveLocks,
+      ...(nextCourse ? { course: nextCourse } : {}),
+    };
+  }
+
   @ValidateObjectId()
   async getCourseCurriculum(courseId: string, sanitize = true) {
     const cacheKey = `course:curriculum:v2:${courseId}:${sanitize ? 'sanitized' : 'full'}`;
 
     const cachedData = await this.redisService.get<Record<string, unknown>>(cacheKey);
     if (cachedData) {
-      return cachedData;
+      return this.attachLiveTestEditLocks(courseId, cachedData);
     }
 
     const [course, modules, actualEnrollments, actualReviews] = await Promise.all([
@@ -1367,7 +1590,7 @@ export class CourseService {
 
     await this.redisService.set(cacheKey, result, 3600);
 
-    return result;
+    return this.attachLiveTestEditLocks(courseId, result);
   }
 
   private async resolveCourseIdentifiers(courseId: string): Promise<{ primaryId: string; allIds: string[] }> {

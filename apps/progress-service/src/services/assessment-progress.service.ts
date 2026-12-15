@@ -17,11 +17,16 @@ import { CourseMeasurementService } from './course-measurement.service';
 import { CourseAssessmentService } from './course-assessment.service';
 // Service quản lý kết quả bài thi thử thách, kiểm tra chương, thi tốt nghiệp và phân tích câu sai.
 
-import { BadRequestException, Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { createHash } from 'crypto';
-import { OutboxService } from '@libs/common/src';
+import {
+  ASSESSMENT_BEING_EDITED_MESSAGE,
+  getCourseTestEditLock,
+  OutboxService,
+  RedisService,
+} from '@libs/common/src';
 import { DiscoveryClientService } from '@libs/config/src';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource, FinalTestAttemptRecord } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserModuleProgress, UserModuleProgressModel, UserModuleProgressDocument, ModuleProgressStatus, TestAttemptRecord } from '@apps/progress-service/src/schemas/user-module-progress.schema';
@@ -50,7 +55,80 @@ export class AssessmentProgressService {
     private readonly outboxService: OutboxService,
     private readonly assessmentService: CourseAssessmentService,
     private readonly measurements: CourseMeasurementService,
+    private readonly redisService: RedisService,
   ) {}
+
+  async getActiveCourseTestSessionsSummary(courseId: string) {
+    const now = new Date();
+    const activeSessions = await this.sessionModel
+      .find({
+        course_id: courseId,
+        status: CourseSessionStatus.IN_PROGRESS,
+        expires_at: { $gt: now },
+        isDeleted: { $ne: true },
+      })
+      .select('module_id test_type user_id')
+      .lean()
+      .exec();
+
+    let finalActive = 0;
+    const modules: Record<string, number> = {};
+    for (const s of activeSessions) {
+      if (s.test_type === 'final-test' || !s.module_id || s.module_id === 'final') {
+        finalActive += 1;
+      } else {
+        const modKey = String(s.module_id);
+        modules[modKey] = (modules[modKey] || 0) + 1;
+      }
+    }
+
+    return {
+      course_id: courseId,
+      total_active: activeSessions.length,
+      final_active: finalActive,
+      modules,
+    };
+  }
+
+  async getBatchActiveCourseTestSessions(courseIds: string[]) {
+    const uniqueIds = Array.from(new Set(courseIds.filter(Boolean)));
+    const byCourse: Record<
+      string,
+      { total_active: number; final_active: number; modules: Record<string, number> }
+    > = {};
+    if (uniqueIds.length === 0) return { by_course: byCourse };
+
+    const now = new Date();
+    const activeSessions = await this.sessionModel
+      .find({
+        course_id: { $in: uniqueIds },
+        status: CourseSessionStatus.IN_PROGRESS,
+        expires_at: { $gt: now },
+        isDeleted: { $ne: true },
+      })
+      .select('course_id module_id test_type')
+      .lean()
+      .exec();
+
+    for (const cid of uniqueIds) {
+      byCourse[cid] = { total_active: 0, final_active: 0, modules: {} };
+    }
+    for (const s of activeSessions) {
+      const cid = String(s.course_id);
+      if (!byCourse[cid]) {
+        byCourse[cid] = { total_active: 0, final_active: 0, modules: {} };
+      }
+      byCourse[cid].total_active += 1;
+      if (s.test_type === 'final-test' || !s.module_id || s.module_id === 'final') {
+        byCourse[cid].final_active += 1;
+      } else {
+        const modKey = String(s.module_id);
+        byCourse[cid].modules[modKey] = (byCourse[cid].modules[modKey] || 0) + 1;
+      }
+    }
+
+    return { by_course: byCourse };
+  }
 
   async getCourseTestSessions(courseId: string) {
     return this.sessionModel.find({ course_id: courseId })
@@ -1638,6 +1716,19 @@ export class AssessmentProgressService {
     }
 
     if (!existing) {
+      const editLock = await getCourseTestEditLock(
+        this.redisService,
+        targetCourseId,
+        moduleId,
+        test_type,
+      );
+      if (editLock) {
+        throw new ConflictException({
+          code: 'COURSE_TEST_BEING_EDITED',
+          message: ASSESSMENT_BEING_EDITED_MESSAGE,
+          edit_lock: editLock,
+        });
+      }
       const curriculum = await this.courseProgressService.getCourseCurriculumFromService(targetCourseId, false);
       const snapshot = await this.measurements.freeze(courseAssessmentSnapshot(curriculum as any, moduleId, test_type));
       const startedAt = new Date();

@@ -121,7 +121,7 @@ export class ExamContentService {
     });
   }
 
-  async addQuestionsToExam(examId: string, dto: AddQuestionsToExamDto) {
+  async addQuestionsToExam(examId: string, dto: AddQuestionsToExamDto, editorId?: string) {
     const { items } = dto;
     const exam = await this.examService.resolveExamByIdOrPlacementSlug(examId);
     if (!exam) {
@@ -129,6 +129,7 @@ export class ExamContentService {
     }
 
     const realExamId = String(exam._id);
+    await this.examService.assertExamEditable(realExamId, editorId);
     const createdList = [];
     for (const item of items) {
       const doc = await this.examQuestionModel.findOneAndUpdate(

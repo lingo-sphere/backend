@@ -89,12 +89,32 @@ export class CourseServiceService {
     return this.lessonService.getCoursesModulesBatch(courseIds);
   }
 
-  deleteModule(moduleId: string) {
-    return this.lessonService.deleteModule(moduleId);
+  deleteModule(moduleId: string, editorId?: string) {
+    return this.lessonService.deleteModule(moduleId, editorId);
   }
 
-  updateModule(moduleId: string, dto: Record<string, unknown>) {
-    return this.lessonService.updateModule(moduleId, dto);
+  updateModule(moduleId: string, dto: Record<string, unknown>, editorId?: string) {
+    return this.lessonService.updateModule(moduleId, dto, editorId);
+  }
+
+  getCourseTestLockStatus(courseId: string, scope?: string) {
+    return this.courseService.getCourseTestLockStatus(courseId, scope);
+  }
+
+  getBatchCourseTestLockStatus(courseIds: string[]) {
+    return this.courseService.getBatchCourseTestLockStatus(courseIds);
+  }
+
+  acquireCourseTestLock(
+    courseId: string,
+    scope: string,
+    editor: { editor_id: string; editor_name?: string; editor_email?: string },
+  ) {
+    return this.courseService.acquireCourseTestLock(courseId, scope, editor);
+  }
+
+  releaseCourseTestLock(courseId: string, scope: string, editorId?: string) {
+    return this.courseService.releaseCourseTestLock(courseId, scope, editorId);
   }
 
 

@@ -207,6 +207,14 @@ export class ProgressServiceService {
     return this.courseProgressService.manualUnlockChapter(userId, courseId);
   }
 
+  async getActiveCourseTestSessionsSummary(courseId: string) {
+    return this.assessmentProgressService.getActiveCourseTestSessionsSummary(courseId);
+  }
+
+  async getBatchActiveCourseTestSessions(courseIds: string[]) {
+    return this.assessmentProgressService.getBatchActiveCourseTestSessions(courseIds);
+  }
+
   async resetUserData(userId: string) {
     return this.courseProgressService.resetUserProgress(userId);
   }

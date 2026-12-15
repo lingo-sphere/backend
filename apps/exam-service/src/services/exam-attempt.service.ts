@@ -29,7 +29,12 @@ import {
 } from '@apps/exam-service/src/utils/exam-sw-grading.util';
 import { ExamService } from '@apps/exam-service/src/services/exam.service';
 import { ExamProfileService } from '@apps/exam-service/src/services/exam-profile.service';
-import { OutboxService } from '@libs/common/src';
+import {
+  ASSESSMENT_BEING_EDITED_MESSAGE,
+  getExamEditLock,
+  OutboxService,
+  RedisService,
+} from '@libs/common/src';
 import { currentSpeakingTask } from '@libs/common/src/utils/speaking-calibration.util';
 import {
   WRITING_GRADING_VERSION,
@@ -70,6 +75,7 @@ export class ExamAttemptService {
     private readonly outboxService: OutboxService,
     private readonly discoveryClientService: DiscoveryClientService,
     private readonly configService: ConfigService,
+    private readonly redisService: RedisService,
   ) {}
 
   async startExamAttempt(examId: string, userId: string, dto?: StartExamAttemptDto) {
@@ -122,6 +128,14 @@ export class ExamAttemptService {
     }
 
     if (!attempt) {
+      const editLock = await getExamEditLock(this.redisService, realExamId);
+      if (editLock) {
+        throw new ConflictException({
+          code: 'EXAM_BEING_EDITED',
+          message: ASSESSMENT_BEING_EDITED_MESSAGE,
+          edit_lock: editLock,
+        });
+      }
       const startedAt = new Date();
       const expiresAt = new Date(startedAt.getTime() + durationMinutes * 60 * 1000);
       attempt = await this.attemptModel.create({

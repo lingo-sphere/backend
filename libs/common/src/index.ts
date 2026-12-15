@@ -35,3 +35,4 @@ export * from '@libs/common/src/decorators/rate-limit.decorator';
 export * from '@libs/common/src/guards/rate-limit.guard';
 export * from '@libs/common/src/utils/file-path.util';
 export * from '@libs/common/src/utils/multi-filter.util';
+export * from '@libs/common/src/utils/assessment-edit-lock.util';

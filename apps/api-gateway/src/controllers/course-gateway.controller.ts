@@ -70,6 +70,90 @@ export class CourseGatewayController {
     );
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Lấy trạng thái khóa hàng loạt bài kiểm tra khóa học thành công')
+  @Get('test-lock-status/batch')
+  async getBatchCourseTestLockStatus(
+    @Query('courseIds') courseIds: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const qs = courseIds ? `?courseIds=${encodeURIComponent(courseIds)}` : '';
+    return this.apiGatewayService.forwardRequest(
+      'course',
+      'GET',
+      `/courses/test-lock-status/batch${qs}`,
+      undefined,
+      headers,
+    );
+  }
+
+  @Public()
+  @ResponseMessage('Lấy trạng thái khóa bài kiểm tra khóa học thành công')
+  @Get(':courseId/test-lock-status')
+  async getCourseTestLockStatus(
+    @Param('courseId') courseId: string,
+    @Query('scope') scope: string,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const qs = scope ? `?scope=${encodeURIComponent(scope)}` : '';
+    return this.apiGatewayService.forwardRequest(
+      'course',
+      'GET',
+      `/courses/${courseId}/test-lock-status${qs}`,
+      undefined,
+      headers,
+    );
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Khóa chỉnh sửa bài kiểm tra khóa học thành công')
+  @Post(':courseId/test-edit-lock')
+  async acquireCourseTestEditLock(
+    @Param('courseId') courseId: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest(
+      'course',
+      'POST',
+      `/courses/${courseId}/test-edit-lock`,
+      body || {},
+      customHeaders,
+    );
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Mở khóa chỉnh sửa bài kiểm tra khóa học thành công')
+  @Delete(':courseId/test-edit-lock')
+  async releaseCourseTestEditLock(
+    @Param('courseId') courseId: string,
+    @Query('scope') scope: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const qs = scope ? `?scope=${encodeURIComponent(scope)}` : '';
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest(
+      'course',
+      'DELETE',
+      `/courses/${courseId}/test-edit-lock${qs}`,
+      undefined,
+      customHeaders,
+    );
+  }
+
   @Public()
   @ResponseMessage('Lấy danh sách chương học theo nhiều khóa học thành công')
   @Get('modules/batch')
@@ -561,15 +645,36 @@ export class CourseGatewayController {
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Xóa chương học thành công')
   @Delete('modules/:moduleId')
-  async deleteModule(@Param('moduleId') moduleId: string, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/modules/${moduleId}`, undefined, headers);
+  async deleteModule(
+    @Param('moduleId') moduleId: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/modules/${moduleId}`, undefined, customHeaders);
   }
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Cập nhật chương học thành công')
   @Put('modules/:moduleId')
-  async updateModule(@Param('moduleId') moduleId: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('course', 'PUT', `/courses/modules/${moduleId}`, body, headers);
+  async updateModule(
+    @Param('moduleId') moduleId: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'PUT', `/courses/modules/${moduleId}`, body, customHeaders);
   }
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)

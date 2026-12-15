@@ -47,12 +47,27 @@ export class ExamServiceService {
     return this.examService.getExamById(id);
   }
 
-  async updateExam(id: string, dto: UpdateToeicExamDto) {
-    return this.examService.updateExam(id, dto);
+  async getExamLockStatus(id: string) {
+    return this.examService.getExamLockStatus(id);
   }
 
-  async deleteExam(id: string) {
-    return this.examService.deleteExam(id);
+  async acquireEditLock(
+    id: string,
+    editor: { editor_id: string; editor_name?: string; editor_email?: string },
+  ) {
+    return this.examService.acquireEditLock(id, editor);
+  }
+
+  async releaseEditLock(id: string, editorId?: string) {
+    return this.examService.releaseEditLock(id, editorId);
+  }
+
+  async updateExam(id: string, dto: UpdateToeicExamDto, editorId?: string) {
+    return this.examService.updateExam(id, dto, editorId);
+  }
+
+  async deleteExam(id: string, editorId?: string) {
+    return this.examService.deleteExam(id, editorId);
   }
 
   async getExamStructure(examId: string) {
@@ -75,8 +90,8 @@ export class ExamServiceService {
     return this.examContentService.createQuestion(dto);
   }
 
-  async addQuestionsToExam(examId: string, dto: AddQuestionsToExamDto) {
-    return this.examContentService.addQuestionsToExam(examId, dto);
+  async addQuestionsToExam(examId: string, dto: AddQuestionsToExamDto, editorId?: string) {
+    return this.examContentService.addQuestionsToExam(examId, dto, editorId);
   }
 
   async startExamAttempt(examId: string, userId: string, dto?: StartExamAttemptDto) {

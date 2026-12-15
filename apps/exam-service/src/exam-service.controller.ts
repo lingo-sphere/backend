@@ -56,8 +56,47 @@ export class ExamServiceController {
   }
 
   @Post(':id/questions')
-  async addQuestionsToExam(@Param('id') id: string, @Body() dto: AddQuestionsToExamDto) {
-    return this.examServiceService.addQuestionsToExam(id, dto);
+  async addQuestionsToExam(
+    @Param('id') id: string,
+    @Body() dto: AddQuestionsToExamDto,
+    @Headers('x-user-id') editorId?: string,
+  ) {
+    return this.examServiceService.addQuestionsToExam(id, dto, editorId);
+  }
+
+  @Get(':id/lock-status')
+  async getExamLockStatus(@Param('id') id: string) {
+    return this.examServiceService.getExamLockStatus(id);
+  }
+
+  @Post(':id/edit-lock')
+  async acquireExamEditLock(
+    @Param('id') id: string,
+    @Headers('x-user-id') editorId?: string,
+    @Headers('x-user-name') editorName?: string,
+    @Headers('x-user-email') editorEmail?: string,
+  ) {
+    let decodedName = editorName;
+    if (decodedName) {
+      try {
+        decodedName = decodeURIComponent(decodedName);
+      } catch {
+        // Giữ nguyên nếu không phải chuỗi encoded
+      }
+    }
+    return this.examServiceService.acquireEditLock(id, {
+      editor_id: editorId || 'admin',
+      editor_name: decodedName,
+      editor_email: editorEmail,
+    });
+  }
+
+  @Delete(':id/edit-lock')
+  async releaseExamEditLock(
+    @Param('id') id: string,
+    @Headers('x-user-id') editorId?: string,
+  ) {
+    return this.examServiceService.releaseEditLock(id, editorId);
   }
 
   @Get('analytics/overview')
@@ -71,13 +110,17 @@ export class ExamServiceController {
   }
 
   @Put(':id')
-  async updateExam(@Param('id') id: string, @Body() dto: UpdateToeicExamDto) {
-    return this.examServiceService.updateExam(id, dto);
+  async updateExam(
+    @Param('id') id: string,
+    @Body() dto: UpdateToeicExamDto,
+    @Headers('x-user-id') editorId?: string,
+  ) {
+    return this.examServiceService.updateExam(id, dto, editorId);
   }
 
   @Delete(':id')
-  async deleteExam(@Param('id') id: string) {
-    return this.examServiceService.deleteExam(id);
+  async deleteExam(@Param('id') id: string, @Headers('x-user-id') editorId?: string) {
+    return this.examServiceService.deleteExam(id, editorId);
   }
 
   @Post(':id/start/:userId')

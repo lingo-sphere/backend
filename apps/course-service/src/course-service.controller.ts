@@ -29,6 +29,44 @@ export class CourseServiceController {
     return this.courseServiceService.getTeacherCourses(teacherId);
   }
 
+  @Get('test-lock-status/batch')
+  async getBatchCourseTestLockStatus(@Query('courseIds') courseIds?: string) {
+    const parsedIds = typeof courseIds === 'string'
+      ? courseIds.split(',').map((id) => id.trim()).filter(Boolean)
+      : [];
+    return this.courseServiceService.getBatchCourseTestLockStatus(parsedIds);
+  }
+
+  @Get(':courseId/test-lock-status')
+  async getCourseTestLockStatus(
+    @Param('courseId') courseId: string,
+    @Query('scope') scope?: string,
+  ) {
+    return this.courseServiceService.getCourseTestLockStatus(courseId, scope);
+  }
+
+  @Post(':courseId/test-edit-lock')
+  async acquireCourseTestLock(
+    @Param('courseId') courseId: string,
+    @Body() body: { scope?: string },
+    @User() user?: IUser,
+  ) {
+    return this.courseServiceService.acquireCourseTestLock(courseId, body?.scope || 'all', {
+      editor_id: user?.user_id || 'admin',
+      editor_name: user?.email,
+      editor_email: user?.email,
+    });
+  }
+
+  @Delete(':courseId/test-edit-lock')
+  async releaseCourseTestLock(
+    @Param('courseId') courseId: string,
+    @Query('scope') scope?: string,
+    @User() user?: IUser,
+  ) {
+    return this.courseServiceService.releaseCourseTestLock(courseId, scope || 'all', user?.user_id);
+  }
+
   @Get('modules/batch')
   async getCoursesModulesBatch(@Query('courseIds') courseIds?: string) {
     const parsedIds = typeof courseIds === 'string'
@@ -315,16 +353,17 @@ export class CourseServiceController {
   }
 
   @Delete('modules/:moduleId')
-  async deleteModule(@Param('moduleId') moduleId: string) {
-    return this.courseServiceService.deleteModule(moduleId);
+  async deleteModule(@Param('moduleId') moduleId: string, @User() user?: IUser) {
+    return this.courseServiceService.deleteModule(moduleId, user?.user_id);
   }
 
   @Put('modules/:moduleId')
   async updateModule(
     @Param('moduleId') moduleId: string,
     @Body() dto: Record<string, unknown>,
+    @User() user?: IUser,
   ) {
-    return this.courseServiceService.updateModule(moduleId, dto);
+    return this.courseServiceService.updateModule(moduleId, dto, user?.user_id);
   }
 
 

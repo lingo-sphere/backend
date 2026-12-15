@@ -55,8 +55,55 @@ export class ExamGatewayController {
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Gắn câu hỏi vào đề thi thành công')
   @Post(':id/questions')
-  async addQuestionsToExam(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('exam', 'POST', `/exams/${id}/questions`, body, headers);
+  async addQuestionsToExam(
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('exam', 'POST', `/exams/${id}/questions`, body, customHeaders);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy trạng thái khóa đề thi thành công')
+  @Get(':id/lock-status')
+  async getExamLockStatus(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('exam', 'GET', `/exams/${id}/lock-status`, undefined, headers);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Khóa chỉnh sửa đề thi thành công')
+  @Post(':id/edit-lock')
+  async acquireExamEditLock(
+    @Param('id') id: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-name': encodeURIComponent(user.email), 'x-user-email': user.email } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('exam', 'POST', `/exams/${id}/edit-lock`, {}, customHeaders);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Mở khóa chỉnh sửa đề thi thành công')
+  @Delete(':id/edit-lock')
+  async releaseExamEditLock(
+    @Param('id') id: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('exam', 'DELETE', `/exams/${id}/edit-lock`, undefined, customHeaders);
   }
 
   @Public()
@@ -76,15 +123,28 @@ export class ExamGatewayController {
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Cập nhật đề thi thành công')
   @Put(':id')
-  async updateExam(@Param('id') id: string, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('exam', 'PUT', `/exams/${id}`, body, headers);
+  async updateExam(
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('exam', 'PUT', `/exams/${id}`, body, customHeaders);
   }
 
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @ResponseMessage('Xóa đề thi thành công')
   @Delete(':id')
-  async deleteExam(@Param('id') id: string, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('exam', 'DELETE', `/exams/${id}`, undefined, headers);
+  async deleteExam(@Param('id') id: string, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('exam', 'DELETE', `/exams/${id}`, undefined, customHeaders);
   }
 
   @ResponseMessage('Bắt đầu làm bài thi thành công')

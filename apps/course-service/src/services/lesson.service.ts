@@ -2,7 +2,7 @@ import { DiscoveryClientService } from '@libs/config/src';
 import { collectManagedMedia, confirmContentMedia } from '@libs/common/src/utils/managed-media.util';
 // Service xử lý nghiệp vụ chương học, bài giảng video và quản lý tiến độ bài học.
 
-import { ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Course, CourseModel } from '@apps/course-service/src/schemas/course.schema';
@@ -16,6 +16,9 @@ import { CreateLessonDto } from '@apps/course-service/src/dto/lesson/create-less
 import { UpdateLessonDto } from '@apps/course-service/src/dto/lesson/update-lesson.dto';
 import { CompleteLessonDto } from '@apps/course-service/src/dto/lesson/complete-lesson.dto';
 import {
+  buildActiveLearnersBlockMessage,
+  buildOtherEditorBlockMessage,
+  getCourseTestEditLock,
   OutboxService,
   RedisService,
   ValidateObjectId,
@@ -100,11 +103,67 @@ export class LessonService {
       .exec();
   }
 
+  private async assertModuleTestEditable(
+    courseId: string,
+    moduleId: string,
+    editorId?: string,
+  ): Promise<void> {
+    try {
+      const res = await this.discovery.callService<{
+        modules?: Record<string, number>;
+      }>('progress', `/progress/internal/courses/${encodeURIComponent(courseId)}/active-sessions`, {
+        method: 'GET',
+        timeout: 4000,
+      });
+      const activeCount = Number(res?.modules?.[moduleId] || 0);
+      if (activeCount > 0) {
+        throw new ConflictException({
+          code: 'COURSE_TEST_HAS_ACTIVE_LEARNERS',
+          message: buildActiveLearnersBlockMessage(activeCount, 'bài kiểm tra chương này'),
+          active_learner_count: activeCount,
+          scope: `module:${moduleId}`,
+        });
+      }
+    } catch (error) {
+      if (error instanceof ConflictException) throw error;
+    }
+
+    const existingLock = await getCourseTestEditLock(this.redisService, courseId, moduleId, 'challenge');
+    if (existingLock && editorId && existingLock.editor_id !== editorId) {
+      throw new ConflictException({
+        code: 'COURSE_TEST_BEING_EDITED_BY_OTHER',
+        message: buildOtherEditorBlockMessage(existingLock.editor_name || existingLock.editor_email),
+        edit_lock: existingLock,
+      });
+    }
+  }
+
   @ValidateObjectId()
-  async updateModule(moduleId: string, dto: Record<string, unknown>) {
-    const durationConfig = dto.challenge_duration_minutes !== undefined
-      ? await this.courseModuleModel.findById(moduleId).select('assessment_config').lean().exec()
-      : null;
+  async updateModule(moduleId: string, dto: Record<string, unknown>, editorId?: string) {
+    const existingForLock = await this.courseModuleModel
+      .findById(moduleId)
+      .select('course_id assessment_config')
+      .lean()
+      .exec();
+    const touchesModuleTest = [
+      'challenge_questions',
+      'post_mini_questions',
+      'challenge_passing_score',
+      'post_mini_passing_score',
+      'challenge_duration_minutes',
+      'post_mini_duration_minutes',
+      'challenge_audio_url',
+      'test_audio_url',
+      'speaking_prompt',
+      'writing_prompt',
+      'speaking_tasks',
+      'writing_tasks',
+      'assessment_config',
+    ].some((key) => dto[key] !== undefined);
+    if (existingForLock && touchesModuleTest) {
+      await this.assertModuleTestEditable(String(existingForLock.course_id), moduleId, editorId);
+    }
+    const durationConfig = dto.challenge_duration_minutes !== undefined ? existingForLock : null;
     validateCourseTestDurations(dto, durationConfig?.assessment_config);
     await confirmContentMedia(this.discovery, dto, moduleId);
     const payload = { ...dto };
@@ -160,11 +219,12 @@ export class LessonService {
 
 
   @ValidateObjectId()
-  async deleteModule(moduleId: string) {
+  async deleteModule(moduleId: string, editorId?: string) {
     const module = await this.courseModuleModel.findById(moduleId);
     if (!module) {
       throw new NotFoundException(`Không tìm thấy chương học cho ID: ${moduleId}`);
     }
+    await this.assertModuleTestEditable(String(module.course_id), moduleId, editorId);
 
     const lessons = await this.courseLessonModel.find({ module_id: moduleId }).exec();
 

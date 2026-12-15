@@ -309,6 +309,19 @@ export class ProgressServiceController {
     return this.progressServiceService.manualUnlockChapter(userId, courseId);
   }
 
+  @Get('internal/courses/active-sessions')
+  async getBatchActiveCourseTestSessions(@Query('courseIds') courseIds?: string) {
+    const parsedIds = typeof courseIds === 'string'
+      ? courseIds.split(',').map((id) => id.trim()).filter(Boolean)
+      : [];
+    return this.progressServiceService.getBatchActiveCourseTestSessions(parsedIds);
+  }
+
+  @Get('internal/courses/:courseId/active-sessions')
+  async getActiveCourseTestSessionsSummary(@Param('courseId') courseId: string) {
+    return this.progressServiceService.getActiveCourseTestSessionsSummary(courseId);
+  }
+
   @Post('admin/users/:userId/reset')
   async resetUserData(@Param('userId') userId: string) {
     return this.progressServiceService.resetUserData(userId);
