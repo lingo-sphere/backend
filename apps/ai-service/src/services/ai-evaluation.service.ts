@@ -496,7 +496,16 @@ ${task_prompt}
     if (exercise_type === 'SHORT_DIALOGUE') dialogueAudioInput(input_data);
     const previous = await this.evaluationModel.findOne({ user_id: userId, source_service, source_id, evaluation_type: 'SPEAKING' }).sort({ created_at: -1 });
     if (previous && strictCourseGrading(input_data)) {
-      const comparable = (value: any) => JSON.parse(JSON.stringify({ ...compactSpeakingInput(value), audio_recordings: undefined, course_grading_policy: undefined, speaking_prompt_version: undefined, task_policy_version: undefined, grading_version: undefined }));
+      const comparable = (value: any) => JSON.parse(JSON.stringify({
+        ...compactSpeakingInput(value),
+        audio_recordings: undefined,
+        audio_transcription: undefined,
+        student_submission: undefined,
+        course_grading_policy: undefined,
+        speaking_prompt_version: undefined,
+        task_policy_version: undefined,
+        grading_version: undefined,
+      }));
       if (!isDeepStrictEqual(comparable(previous.input_data), comparable(input_data))) throw new Error('COURSE_INPUT_CONFLICT');
     }
     // Historical output remains readable, but never serves as a current grading cache.
@@ -588,12 +597,6 @@ Mỗi lỗi ngôn ngữ có turn_number=0, original là trích liên tiếp nguy
         let effectiveTranscription = audio_transcription;
         if (!effectiveTranscription && hasSingleAudio) {
           effectiveTranscription = await this.transcribeWithWhisper(audio_data);
-          if (effectiveTranscription) {
-            input_data.audio_transcription = effectiveTranscription;
-            if (!input_data.student_submission || input_data.student_submission === '[Bản ghi âm không có lời]') {
-              input_data.student_submission = effectiveTranscription;
-            }
-          }
         }
 
         if (exercise_type === 'SHORT_DIALOGUE' && hasDialogueAudio) {

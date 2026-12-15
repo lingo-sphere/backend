@@ -35,6 +35,52 @@ export function speakingProfile(type: string, standard = 'PRACTICAL') {
   };
 }
 
+function normalizeSpeakingGoalRow(target: Record<string, any>) {
+  if (!target || typeof target !== 'object') return;
+  if (typeof target.goal_accomplished === 'boolean') {
+    target.goal_accomplished = target.goal_accomplished ? 'YES' : 'NO';
+  } else if (typeof target.goal_accomplished === 'string') {
+    const upper = target.goal_accomplished.trim().toUpperCase();
+    if (['YES', 'PARTIAL', 'NO', 'UNCERTAIN'].includes(upper)) {
+      target.goal_accomplished = upper;
+    }
+  }
+  if (typeof target.missing_content === 'string') {
+    const trimmed = target.missing_content.trim();
+    target.missing_content = trimmed ? [trimmed] : [];
+  } else if (target.missing_content == null) {
+    target.missing_content = [];
+  }
+  if (
+    target.speech_status === 'NO_SPEECH' &&
+    target.goal_accomplished === 'NO' &&
+    Array.isArray(target.missing_content) &&
+    target.missing_content.length === 0
+  ) {
+    target.missing_content = ['Không ghi nhận lời nói trong bản thu.'];
+  }
+}
+
+function normalizeSpeakingSchemaQuirks(row: Record<string, any>) {
+  normalizeSpeakingGoalRow(row);
+  if (Array.isArray(row.turn_evaluations)) {
+    for (const turn of row.turn_evaluations) {
+      if (turn && typeof turn === 'object') normalizeSpeakingGoalRow(turn);
+    }
+  }
+  if (row.task_assessment && Array.isArray(row.task_assessment.requirements)) {
+    for (const req of row.task_assessment.requirements) {
+      if (!req || typeof req !== 'object') continue;
+      if (typeof req.evidence === 'string') {
+        const trimmed = req.evidence.trim();
+        req.evidence = trimmed ? [trimmed] : [];
+      } else if (req.evidence == null) {
+        req.evidence = [];
+      }
+    }
+  }
+}
+
 export function validatedSpeakingResult(
   value: unknown,
   type: string,
@@ -48,6 +94,7 @@ export function validatedSpeakingResult(
   };
   if (!row || typeof row !== 'object' || row.audio_evaluated !== true)
     return invalid();
+  normalizeSpeakingSchemaQuirks(row);
   if (row.assessment_method === 'LOCAL_SILENCE_ANALYSIS') assertSilentSpeakingEvidence(row, { ...task, exercise_type: type });
   if (strictCourseGrading(task)) assertCourseSpeakingEvidence(row, task);
   const languageIssues = assertSpeakingCalibration(row, { ...task, exercise_type: type });
