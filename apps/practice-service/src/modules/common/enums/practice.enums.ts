@@ -102,7 +102,6 @@ export enum DifficultyLevel {
  */
 export enum WritingExerciseType {
   WORD_REORDERING = 'WORD_REORDERING',      // Sắp xếp từ
-  SENTENCE_COMPLETION = 'SENTENCE_COMPLETION',  // Hoàn thành câu
   SENTENCE_REWRITING = 'SENTENCE_REWRITING',    // Viết lại câu
   SENTENCE_TRANSFORMATION = 'SENTENCE_TRANSFORMATION',  // Biến đổi câu
   PARAGRAPH_COMPLETION = 'PARAGRAPH_COMPLETION',  // Hoàn thành đoạn văn

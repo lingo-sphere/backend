@@ -17,7 +17,6 @@ export const WRITING_DEFAULT_WEIGHTS = {
   DESCRIBE_PICTURE: [30, 20, 15, 15, 10, 10],
   WRITE_EMAIL: [30, 25, 15, 12, 8, 10],
   EXPRESS_OPINION: [30, 20, 15, 15, 10, 10],
-  SENTENCE_COMPLETION: [45, 35, 10, 0, 10, 0],
 } as const;
 
 /** Canonical zeros are intentional. Conflicting aliases never override them. */
@@ -73,13 +72,6 @@ export function normalizeWritingRubric(value: unknown, type: string) {
     throw new BadRequestException('Tổng trọng số rubric phải bằng 100');
   // A partial rubric allocating all 100 points is an intentional custom rubric
   // supported by the existing admin API. Missing fields then contribute zero.
-  if (
-    type === 'SENTENCE_COMPLETION' &&
-    ((result.coherence_cohesion || 0) > 0 || (result.register || 0) > 0)
-  )
-    throw new BadRequestException(
-      'Bài hoàn thành câu không chấm mạch lạc hoặc văn phong',
-    );
   return {
     rubric: result,
     policy: Object.keys(raw).some((key) => key in legacy)

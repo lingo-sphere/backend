@@ -8,6 +8,8 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { randomUUID } from 'crypto';
 import { estimateToeicScores, normalizeObjectiveScore } from '@libs/common/src/utils/toeic-scoring.util';
+import { OutboxService } from '@libs/common/src';
+import { courseGradeAdjustmentNotification } from '@libs/common/src/utils/course-grade-adjustment.util';
 import { IndependentGradingService } from '@libs/common/src/independent-grading/independent-grading.service';
 import {
   CourseTestSession,
@@ -44,6 +46,7 @@ export class CourseAssessmentService {
     @InjectModel(UserModuleProgress.name)
     private readonly modules: UserModuleProgressModel,
     @Optional() private readonly independent?: IndependentGradingService,
+    @Optional() private readonly outbox?: OutboxService,
   ) {}
 
   async refreshReviewedResult(submission: UserSkillSubmission) {
@@ -260,18 +263,26 @@ export class CourseAssessmentService {
         }, 0) / questions.length);
       }
       if (!Object.keys(bySkill).length && row.assessment_snapshot) throw new BadRequestException('Đề trắc nghiệm chưa phân loại Nghe/Đọc; không suy đoán điểm kỹ năng');
+      const reviewRevision = (row.review_revision || 0) + 1;
       const updated = await this.sessions.updateOne({ _id: row._id, score_source: { $nin: ['TEACHER_CONSENSUS', 'TEACHER_INDEPENDENT'] } }, { $set: {
         score_source: scoreSource, grading_status: 'FINALIZED', objective_consensus_by_skill: bySkill,
         original_auto_result: row.result,
         ...(job.consensus.method === 'SINGLE_TEACHER' ? { teacher_id: job.consensus.selected_reviewers[0], reviewed_at: job.consensus.finalized_at } : {}),
         teacher_consensus_summary: { ...job.consensus, source_key: job.source_key, case_id: String(job._id) },
+        review_revision: reviewRevision,
         // Legacy tests without a frozen assessment have only an overall quiz score.
         ...(!row.assessment_snapshot ? { score: job.consensus.score, teacher_score: job.consensus.score,
           is_passed: job.consensus.score >= (row.passing_score ?? 80) } : {}),
       } });
       if (!updated.modifiedCount) throw new ConflictException('Phiên kiểm tra đã được chốt bởi nguồn khác');
+      row.review_revision = reviewRevision;
     }
     if (row.assessment_snapshot) await this.refreshReviewedResult({ session_id: String(row._id), user_id: row.user_id, course_id: row.course_id } as any);
+    const notification = courseGradeAdjustmentNotification({
+      _id: row._id, user_id: row.user_id, course_id: row.course_id, session_id: String(row._id),
+      ai_score: row.original_auto_result?.score ?? row.score,
+    }, job.consensus.score, row.review_revision || 1, job.consensus.feedback);
+    if (notification) await this.outbox?.createEvent('notification_queue', 'COURSE_GRADE_ADJUSTED', notification.payload);
   }
 
   async savedSkills(userId: string, sessionId: string) {

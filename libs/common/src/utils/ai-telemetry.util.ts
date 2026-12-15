@@ -65,7 +65,8 @@ export async function measureAiStage<T>(name: string, fn: () => Promise<T>, kind
   ctx.trace.stages.push(span);
   try {
     const result: any = await storage.run({ ...ctx, parent: span.stage_id, active: new Set([...ctx.active, name]) }, fn);
-    span.status = result?.success === false || result?.status === 'FAILED' || (kind === 'AI_CLIENT' && result == null) || (typeof result?.ok === 'boolean' && !result.ok) ? 'FAILED' : 'SUCCESS';
+    const failedHttp = kind === 'PROVIDER_HTTP' && typeof result?.status === 'number' && (result.status < 200 || result.status >= 300);
+    span.status = failedHttp || result?.success === false || result?.status === 'FAILED' || (kind === 'AI_CLIENT' && result == null) || (typeof result?.ok === 'boolean' && !result.ok) ? 'FAILED' : 'SUCCESS';
     if (kind === 'PROVIDER_HTTP') { ctx.trace.ai_called = true; span.http_status = result?.status ?? null; }
     if (kind === 'COMPLETION' && result) {
       ctx.trace.ai_called = true;

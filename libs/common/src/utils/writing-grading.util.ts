@@ -147,20 +147,13 @@ export function writingProfile(
       'DESCRIBE_PICTURE',
       'WRITE_EMAIL',
       'EXPRESS_OPINION',
-      'SENTENCE_COMPLETION',
     ].includes(task.exercise_type)
   )
     throw new BadRequestException('Dạng Writing chưa có rubric được hỗ trợ');
-  if (standard === 'TOEIC' && task.exercise_type === 'SENTENCE_COMPLETION')
-    throw new BadRequestException(
-      'Hoàn thành câu dùng chuẩn luyện tập thực tế',
-    );
   const applicable = WRITING_CRITERIA.filter(
     (key) =>
-      !(
-        ['SENTENCE_COMPLETION'].includes(task.exercise_type) ||
-        (standard === 'TOEIC' && task.exercise_type === 'DESCRIBE_PICTURE')
-      ) || !['coherence', 'register'].includes(key),
+      !(standard === 'TOEIC' && task.exercise_type === 'DESCRIBE_PICTURE') ||
+      !['coherence', 'register'].includes(key),
   );
   const defaults =
     WRITING_DEFAULT_WEIGHTS[

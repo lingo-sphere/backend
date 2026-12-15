@@ -9,6 +9,7 @@ import {
   ToeicProfilePartModel,
 } from '@apps/exam-service/src/schemas/toeic-learning-profile.schema';
 import { AttemptStatus, AttemptType, ExamAttempt, ExamAttemptModel } from '@apps/exam-service/src/schemas/exam-attempt.schema';
+import { teacherReviewSummary } from '@libs/common/src/utils/teacher-review-summary.util';
 
 const COMPLETED_ATTEMPT_STATUSES = [AttemptStatus.SUBMITTED, AttemptStatus.EXPIRED];
 
@@ -51,6 +52,7 @@ export class ExamProfileService {
         : null;
       return {
         ...h.toObject(),
+        teacher_review: teacherReviewSummary(h.toObject()),
         exam_id: examObj ? String(examObj._id) : String(h.exam_id),
         exam_title: examObj ? (examObj.title as string) : (h.exam_title ?? ''),
         exam_code: examObj ? (examObj.code as string) : (h.exam_code ?? ''),
@@ -121,6 +123,7 @@ export class ExamProfileService {
         status: h.status,
         submitted_at: h.submitted_at,
         created_at: h.created_at,
+        teacher_review: teacherReviewSummary(h.toObject()),
       };
     });
   }

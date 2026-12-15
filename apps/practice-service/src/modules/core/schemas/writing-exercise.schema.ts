@@ -6,12 +6,12 @@
  *
  * ENGLISH:
  *   Stores writing exercises where users write text. Types include:
- *   WORD_REORDERING, SENTENCE_COMPLETION, SENTENCE_REWRITING, PARAGRAPH_WRITING.
+ *   DESCRIBE_PICTURE, WRITE_EMAIL, EXPRESS_OPINION.
  *   AI evaluates task achievement, coherence, lexical resource, and grammatical accuracy.
  *
  * VIETNAMESE:
  *   Lưu trữ bài tập viết nơi user viết văn bản. Các loại gồm:
- *   WORD_REORDERING, SENTENCE_COMPLETION, SENTENCE_REWRITING, PARAGRAPH_WRITING.
+ *   DESCRIBE_PICTURE, WRITE_EMAIL, EXPRESS_OPINION.
  *   AI đánh giá nhiệm vụ, liên kết, từ vựng, và độ chính xác ngữ pháp.
  *
  * EXAMPLE / VÍ DỤ:
@@ -69,8 +69,8 @@ export class WritingExercise {
   // ==========================================================================
   // EN: Exercise type / VI: Loại bài tập
   // ==========================================================================
-  @Prop({ required: true, enum: WritingExerciseType, default: WritingExerciseType.SENTENCE_COMPLETION, index: true })
-  exercise_type: string; // WORD_REORDERING, SENTENCE_COMPLETION, SENTENCE_REWRITING, PARAGRAPH_WRITING
+  @Prop({ required: true, enum: WritingExerciseType, default: WritingExerciseType.DESCRIBE_PICTURE, index: true })
+  exercise_type: string; // DESCRIBE_PICTURE, WRITE_EMAIL, EXPRESS_OPINION
 
   // ==========================================================================
   // EN: Taxonomy / VI: Phân loại

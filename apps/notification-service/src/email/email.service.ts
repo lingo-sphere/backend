@@ -501,6 +501,8 @@ export class EmailService {
     totalScore: number;
     listeningScore: number;
     readingScore: number;
+    speakingScore?: number;
+    writingScore?: number;
     teacherFeedback?: string;
     attemptId: string;
     appUrl?: string;
@@ -519,6 +521,8 @@ export class EmailService {
         total_scaled_score: params.totalScore,
         listening_scaled_score: params.listeningScore,
         reading_scaled_score: params.readingScore,
+        speaking_scaled_score: params.speakingScore,
+        writing_scaled_score: params.writingScore,
         teacher_feedback: params.teacherFeedback || '',
         app_url:
           params.appUrl ||

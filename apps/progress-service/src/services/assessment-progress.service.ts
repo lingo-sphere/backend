@@ -27,6 +27,8 @@ import {
   OutboxService,
   RedisService,
 } from '@libs/common/src';
+import { courseGradeAdjustmentNotification } from '@libs/common/src/utils/course-grade-adjustment.util';
+import { courseResultUrl } from '@libs/common/src/utils/course-result-url.util';
 import { DiscoveryClientService } from '@libs/config/src';
 import { UserCourseProgress, UserCourseProgressModel, ProgressStatus, BaselineSource, FinalTestAttemptRecord } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserModuleProgress, UserModuleProgressModel, UserModuleProgressDocument, ModuleProgressStatus, TestAttemptRecord } from '@apps/progress-service/src/schemas/user-module-progress.schema';
@@ -164,6 +166,7 @@ export class AssessmentProgressService {
     session.teacher_id = teacherId;
     session.teacher_name = teacherName;
     session.reviewed_at = new Date();
+    session.review_revision = (session.review_revision || 0) + 1;
 
     if (dto.teacher_feedback !== undefined) {
       session.teacher_feedback = dto.teacher_feedback;
@@ -214,6 +217,12 @@ export class AssessmentProgressService {
     await session.save();
 
     await this.syncSessionReviewWithProgress(session);
+
+    const notification = courseGradeAdjustmentNotification({
+      _id: session._id, user_id: session.user_id, course_id: session.course_id,
+      session_id: String(session._id), ai_score: session.original_auto_result?.score,
+    }, session.score ?? 0, session.review_revision, session.teacher_feedback);
+    if (notification) await this.outboxService.createEvent('notification_queue', 'COURSE_GRADE_ADJUSTED', notification.payload);
 
     return { ...session.toObject(), toeic_estimate: estimateToeicScores(session.result?.skill_scores) };
   }
@@ -1936,7 +1945,8 @@ export class AssessmentProgressService {
       const key = `course-result:${row._id}`;
       await this.outboxService.createEvent('notification_queue', 'COURSE_TEST_GRADED', {
         event: 'COURSE_TEST_GRADED', event_id: key, idempotency_key: key,
-        user_id: row.user_id, course_id: row.course_id, score: row.score,
+        user_id: row.user_id, course_id: row.course_id, score: row.score, session_id: String(row._id),
+        action_url: courseResultUrl(row.course_id, String(row._id)),
       });
       await this.sessionModel.updateOne({ _id: row._id }, { $set: { result_notification_pending: false } });
     }

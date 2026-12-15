@@ -2,7 +2,7 @@ import { normalizeWritingRubric } from '@libs/common/src/utils/writing-rubric.ut
 import { Type, Transform, plainToInstance } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { IPA_LEVELS } from '@libs/common/src/utils/ipa-admin.util';
-export const WRITING_ADMIN_TYPES = ['DESCRIBE_PICTURE', 'WRITE_EMAIL', 'EXPRESS_OPINION', 'SENTENCE_COMPLETION'] as const;
+export const WRITING_ADMIN_TYPES = ['DESCRIBE_PICTURE', 'WRITE_EMAIL', 'EXPRESS_OPINION'] as const;
 export class WritingRubricDto {
   @IsNumber() @Min(0) @Max(100) naturalness = 0;
   @IsNumber() @Min(0) @Max(100) register = 0;

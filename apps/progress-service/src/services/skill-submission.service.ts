@@ -144,6 +144,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       // Older automatic handoffs return to AI; an actively claimed teacher review is preserved.
       await this.skillSubmissionModel.updateMany({
         status: { $in: ['REVIEW_REQUIRED', 'WAITING_TEACHER'] },
+        grading_error_code: { $ne: 'COURSE_INPUT_CONFLICT' },
         teacher_claimed_by: null, teacher_score: null, session_id: { $type: 'string' }, isDeleted: { $ne: true }
       },
         { $set: this.aiRetryState('AI_GRADING_RESUMED') });
@@ -198,7 +199,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
       ...taskIndexFilter(taskIndex),
     });
     if (!result) throw new NotFoundException('Chưa nộp bài cho kỹ năng này');
-    if (['REVIEW_REQUIRED', 'WAITING_TEACHER'].includes(result.status) && !result.teacher_claimed_by && result.teacher_score == null) {
+    if (['REVIEW_REQUIRED', 'WAITING_TEACHER'].includes(result.status) && result.grading_error_code !== 'COURSE_INPUT_CONFLICT' && !result.teacher_claimed_by && result.teacher_score == null) {
       result = await this.requeueForAi(String(result._id), 'AI_GRADING_RESUMED');
     } else if (result.status === 'PROCESSING' && result.ai_deadline_at?.getTime() <= Date.now()) {
       result = await this.requeueForAi(String(result._id), 'AI_TIMEOUT', result.grading_token);
@@ -297,7 +298,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     )
       return submission;
     if (submission && ['REVIEW_REQUIRED', 'WAITING_TEACHER'].includes(submission.status)) {
-      if (submission.teacher_claimed_by || submission.teacher_score != null) return submission;
+      if (submission.teacher_claimed_by || submission.teacher_score != null || submission.grading_error_code === 'COURSE_INPUT_CONFLICT') return submission;
       submission = await this.requeueForAi(String(submission._id), 'AI_GRADING_RESUMED');
     }
     if (!submission) {
@@ -742,6 +743,7 @@ export class SkillSubmissionService implements OnModuleInit, OnModuleDestroy {
     await this.skillSubmissionModel.updateOne({
       _id: id, ...(token ? { grading_token: token } : {}),
       status: { $in: ['PENDING', 'PROCESSING', 'GRADING_FAILED', 'REVIEW_REQUIRED', 'WAITING_TEACHER'] },
+      $nor: [{ status: { $in: ['REVIEW_REQUIRED', 'WAITING_TEACHER'] }, grading_error_code: 'COURSE_INPUT_CONFLICT' }],
       teacher_claimed_by: null, teacher_score: null,
     }, { $set: this.aiRetryState(reason), $inc: { grading_retry_count: 1 } });
     return this.skillSubmissionModel.findById(id);

@@ -144,6 +144,7 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
       : [`${targetServiceName}-service`, targetServiceName];
 
     for (const name of namesToTry) {
+      if (signal?.aborted) break;
       const cached = this.serviceCache.get(name);
       if (cached && Date.now() < cached.expiresAt && cached.instances.length > 0) {
         const randomIndex = Math.floor(Math.random() * cached.instances.length);
@@ -210,14 +211,24 @@ export class DiscoveryClientService implements OnApplicationBootstrap, OnApplica
       }
     }
 
-    const requestBudget = budgetSignal(timeout, options?.signal);
+    const requestBudget = budgetSignal(timeout, options?.signal, options?.deadlineAt);
     try {
     const path = endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`;
 
     let host: string | null = null;
     let port: number | null = null;
 
-    const discovered = await this.resolveService(targetServiceName, requestBudget.signal);
+    // Discovery must leave time to call the configured address if lookup stalls.
+    const discoveryBudget = budgetSignal(
+      Math.min(1000, Math.max(0, requestBudget.deadlineAt - Date.now()) / 2),
+      requestBudget.signal,
+    );
+    let discovered: DiscoveredInstance | null;
+    try {
+      discovered = await this.resolveService(targetServiceName, discoveryBudget.signal);
+    } finally {
+      discoveryBudget.dispose();
+    }
     if (discovered !== null) {
       host = discovered.host === '0.0.0.0' ? '127.0.0.1' : discovered.host;
       port = discovered.port;

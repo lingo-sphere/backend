@@ -51,7 +51,7 @@ export class PracticeGradingJobsService
     const rows = await this.model(skill)
       .find({ user_id: userId })
       .select(
-        '_id request_id exercise_id status error error_code next_grading_at failure_category retryable completed_turns pending_turns createdAt attempt_id submission_id support_review.status support_review.initiated_by context.exercise.title exercise_snapshot.title',
+        '_id request_id exercise_id status error error_code next_grading_at next_retry_at failure_category retryable completed_turns pending_turns createdAt attempt_id submission_id support_review.status support_review.initiated_by context.exercise.title exercise_snapshot.title',
       )
       .sort({ createdAt: -1 })
       .limit(100)
@@ -69,7 +69,7 @@ export class PracticeGradingJobsService
         error: row.status === 'FAILED' ? row.error : undefined,
         error_code: isQuotaExceeded ? 'AI_QUOTA_EXCEEDED' : row.error_code,
         quota_resets_at: isQuotaExceeded ? nextMonthlyAiResetIso() : undefined,
-        next_retry_at: row.next_grading_at,
+        next_retry_at: skill === 'WRITING' ? row.next_retry_at : row.next_grading_at,
         failure_category: row.failure_category,
         retryable: row.retryable,
         completed_turns: row.completed_turns,
@@ -100,11 +100,12 @@ export class PracticeGradingJobsService
         _id: id,
         user_id: userId,
         status: 'FAILED',
+        retryable: { $ne: false },
         'support_review.status': { $ne: 'CLAIMED' },
       },
       {
         $set: { status: 'PENDING', 'input.async_grading': true, ...(skill === 'SPEAKING' ? { grading_attempts: 0 } : {}) },
-        $unset: { error: 1, error_code: 1, next_grading_at: 1, support_review: 1 },
+        $unset: { error: 1, error_code: 1, next_grading_at: 1, support_review: 1, ...(skill === 'WRITING' ? { next_retry_at: 1 } : {}) },
       },
       { new: true },
     );
