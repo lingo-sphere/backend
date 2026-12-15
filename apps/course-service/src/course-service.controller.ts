@@ -167,6 +167,27 @@ export class CourseServiceController {
     return this.courseServiceService.deleteCourseNote(noteId, user.user_id);
   }
 
+  @Get('admin/qna')
+  async getAdminCourseQnA(
+    @User() user: IUser,
+    @Query('course_id') courseId?: string,
+    @Query('status') status?: string,
+    @Query('search') search?: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    if (!user?.user_id) {
+      throw new UnauthorizedException('Vui lòng đăng nhập để quản lý Hỏi & Đáp khóa học');
+    }
+    return this.courseServiceService.getAdminCourseQnA(user.user_id, user?.role as string, {
+      course_id: courseId,
+      status,
+      search,
+      page: page ? Number(page) : undefined,
+      limit: limit ? Number(limit) : undefined,
+    });
+  }
+
   @Post(':courseId/qna')
   async createCourseQnA(
     @Param('courseId') courseId: string,
@@ -194,6 +215,14 @@ export class CourseServiceController {
       throw new UnauthorizedException('Vui lòng đăng nhập để trả lời câu hỏi');
     }
     return this.courseServiceService.addQnAAnswer(qnaId, user.user_id, body, user?.role as string);
+  }
+
+  @Delete('qna/:qnaId')
+  async deleteQnA(@Param('qnaId') qnaId: string, @User() user: IUser) {
+    if (!user?.user_id) {
+      throw new UnauthorizedException('Vui lòng đăng nhập để xóa câu hỏi Q&A');
+    }
+    return this.courseServiceService.deleteQnA(qnaId, user.user_id, user?.role as string);
   }
 
   @Post('qna/:qnaId/upvote')

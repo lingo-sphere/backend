@@ -46,6 +46,30 @@ export class CourseGatewayController {
     return this.apiGatewayService.forwardRequest('course', 'GET', `/courses/teacher/my-courses/${user.user_id}`, undefined, headers);
   }
 
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Lấy danh sách Hỏi & Đáp khóa học thành công')
+  @Get('admin/qna')
+  async getAdminCourseQnA(
+    @Query() query: Record<string, string>,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const qs = new URLSearchParams(query).toString();
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest(
+      'course',
+      'GET',
+      `/courses/admin/qna${qs ? `?${qs}` : ''}`,
+      undefined,
+      customHeaders,
+    );
+  }
+
   @Public()
   @ResponseMessage('Lấy danh sách chương học theo nhiều khóa học thành công')
   @Get('modules/batch')
@@ -332,18 +356,37 @@ export class CourseGatewayController {
       ...(user?.email ? { 'x-user-email': user.email } : {}),
       ...(user?.role ? { 'x-user-role': user.role } : {}),
     };
+    const normalizedRole = String(user?.role || '').trim().toUpperCase();
+    const defaultRoleLabel =
+      normalizedRole === 'ADMIN'
+        ? 'Quản trị viên'
+        : normalizedRole === 'INSTRUCTOR' || normalizedRole === 'TEACHER'
+        ? 'Giảng viên'
+        : user?.role || 'Nhân sự học thuật';
     const bodyWithAuthor = {
       ...body,
-      author:
-        (body.author as string) ||
-        (user?.role === 'ADMIN'
-          ? 'Quản trị viên'
-          : user?.role === 'INSTRUCTOR'
-          ? 'Giảng viên'
-          : user?.role || 'Nhân sự học thuật'),
+      author: (body.author as string) || defaultRoleLabel,
+      author_role: (body.author_role as string) || defaultRoleLabel,
       author_avatar: (body.author_avatar as string) || '',
     };
     return this.apiGatewayService.forwardRequest('course', 'POST', `/courses/qna/${qnaId}/answers`, bodyWithAuthor, customHeaders);
+  }
+
+  @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
+  @ResponseMessage('Xóa câu hỏi Q&A thành công')
+  @Delete('qna/:qnaId')
+  async deleteQnA(
+    @Param('qnaId') qnaId: string,
+    @User() user: IUser,
+    @Headers() headers: IncomingHttpHeaders,
+  ) {
+    const customHeaders = {
+      ...headers,
+      ...(user?.user_id ? { 'x-user-id': user.user_id } : {}),
+      ...(user?.email ? { 'x-user-email': user.email } : {}),
+      ...(user?.role ? { 'x-user-role': user.role } : {}),
+    };
+    return this.apiGatewayService.forwardRequest('course', 'DELETE', `/courses/qna/${qnaId}`, undefined, customHeaders);
   }
 
   @ResponseMessage('Upvote câu hỏi Q&A thành công')

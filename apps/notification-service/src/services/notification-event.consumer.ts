@@ -69,6 +69,10 @@ export interface NotificationEventData {
   retest_required_module_id?: string;
   skip_in_app?: boolean;
   reminder_schedule_key?: string;
+  qna_id?: string;
+  question_title?: string;
+  answer_preview?: string;
+  author_name?: string;
 }
 
 @Injectable()
@@ -213,6 +217,14 @@ export class NotificationEventConsumer implements OnModuleInit {
 
             case 'COURSE_ENROLLED':
               await this.handleCourseEnrolled(data);
+              break;
+
+            case 'COURSE_QNA_QUESTION':
+              await this.handleCourseQnAQuestion(data);
+              break;
+
+            case 'COURSE_QNA_ANSWERED':
+              await this.handleCourseQnAAnswered(data);
               break;
 
             case 'STUDY_REMINDER':
@@ -974,6 +986,50 @@ export class NotificationEventConsumer implements OnModuleInit {
       source_id: data.course_id,
       action_type: 'NAVIGATE',
       action_url: data.course_id ? `/course/${data.course_id}` : '/courses',
+    });
+  }
+
+  private async handleCourseQnAQuestion(data: NotificationEventData) {
+    if (!data.user_id) return;
+    const courseTitle = data.course_title || 'Khóa học';
+    const questionTitle = data.question_title || 'Câu hỏi mới';
+    const authorName = data.author_name || 'Học viên';
+
+    await this.inAppNotificationService.createNotification({
+      recipient_id: data.user_id,
+      notification_type: 'COURSE_QNA_QUESTION',
+      notification_category: NotificationCategory.COURSE,
+      title: `Câu hỏi mới trong khóa "${courseTitle}"`,
+      title_vi: `Câu hỏi mới trong khóa "${courseTitle}"`,
+      content: `${authorName} vừa đặt câu hỏi: "${questionTitle}".`,
+      content_vi: `${authorName} vừa đặt câu hỏi: "${questionTitle}".`,
+      source_service: 'COURSE',
+      source_id: data.qna_id || data.course_id,
+      action_type: 'NAVIGATE',
+      action_url: data.action_url || '/course-qna',
+      priority: 'HIGH',
+    });
+  }
+
+  private async handleCourseQnAAnswered(data: NotificationEventData) {
+    if (!data.user_id) return;
+    const courseTitle = data.course_title || 'Khóa học';
+    const questionTitle = data.question_title || 'câu hỏi của bạn';
+    const authorName = data.author_name || 'Giảng viên';
+
+    await this.inAppNotificationService.createNotification({
+      recipient_id: data.user_id,
+      notification_type: 'COURSE_QNA_ANSWERED',
+      notification_category: NotificationCategory.COURSE,
+      title: `${authorName} đã giải đáp câu hỏi của bạn`,
+      title_vi: `${authorName} đã giải đáp câu hỏi của bạn`,
+      content: `Câu hỏi "${questionTitle}" trong khóa "${courseTitle}" đã có phản hồi mới.`,
+      content_vi: `Câu hỏi "${questionTitle}" trong khóa "${courseTitle}" đã có phản hồi mới.`,
+      source_service: 'COURSE',
+      source_id: data.qna_id || data.course_id,
+      action_type: 'NAVIGATE',
+      action_url: data.action_url || (data.course_id ? `/course/${data.course_id}` : '/courses'),
+      priority: 'HIGH',
     });
   }
 

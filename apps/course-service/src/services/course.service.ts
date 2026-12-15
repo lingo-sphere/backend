@@ -1494,6 +1494,14 @@ export class CourseService {
     return this.courseQnAService.getCourseQnA(courseId, lessonId);
   }
 
+  async getAdminCourseQnA(
+    userId: string,
+    role?: string,
+    query?: { course_id?: string; status?: string; search?: string; page?: number; limit?: number },
+  ) {
+    return this.courseQnAService.getAdminCourseQnA(userId, role, query);
+  }
+
   async addQnAAnswer(
     qnaId: string,
     userId: string,
@@ -1501,6 +1509,10 @@ export class CourseService {
     role?: string,
   ) {
     return this.courseQnAService.addQnAAnswer(qnaId, userId, payload, role);
+  }
+
+  async deleteQnA(qnaId: string, userId: string, role?: string) {
+    return this.courseQnAService.deleteQnA(qnaId, userId, role);
   }
 
   async toggleQnAUpvote(qnaId: string, userId: string, role?: string) {
