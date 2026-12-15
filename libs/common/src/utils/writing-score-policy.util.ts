@@ -412,7 +412,7 @@ export function applyWritingScorePolicy(
     // Tier 79: PARTIAL task, missing required keywords, or underlength 70–89%
     if (partial) {
       capReasons.push({ cap: 79, code: 'PARTIAL_TASK', detail: 'Bài viết mới hoàn thành một phần yêu cầu đề (PARTIAL).' });
-    } else if (partialCapsEnabled && missingKw >= 1 && ['DESCRIBE_PICTURE', 'SENTENCE_COMPLETION'].includes(exerciseType)) {
+    } else if (partialCapsEnabled && missingKw >= 1 && exerciseType === 'DESCRIBE_PICTURE') {
       capReasons.push({ cap: 79, code: 'MISSING_REQUIRED_KEYWORDS', detail: `Thiếu ${missingKw} từ khóa bắt buộc của đề bài.` });
     } else if (partialCapsEnabled && minWords > 0 && lengthRatio >= 0.70 && lengthRatio < 0.90) {
       capReasons.push({ cap: 79, code: 'UNDERLENGTH_90', detail: `Độ dài còn dưới 90% mức tối thiểu (${wordCount}/${minWords} từ).` });

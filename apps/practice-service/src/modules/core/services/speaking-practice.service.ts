@@ -4,6 +4,7 @@ import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage 
 import { SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION, currentSpeakingTask } from '@libs/common/src/utils/speaking-calibration.util';
 import { archiveSubmittedInput, hydrateSubmittedInput, RECORDING_RETENTION_MS } from '@libs/common/src/utils/submitted-recording.util';
 import { createHash } from 'crypto';
+import { teacherReviewSummary } from '@libs/common/src/utils/teacher-review-summary.util';
 import { SpeakingGradingRequest, SpeakingGradingRequestModel } from '../schemas/speaking-grading-request.schema';
 import { validatedSpeakingResult, SPEAKING_UNAVAILABLE_MESSAGE, SPEAKING_QUOTA_EXCEEDED_MESSAGE, SPEAKING_ACCESS_DENIED_MESSAGE } from '@libs/common/src/utils/speaking-grading.util';
 // Service quản lý bài tập luyện nói và chấm điểm AI.
@@ -1043,6 +1044,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       const ex = a.task_snapshot || exerciseMap.get(String(a.exercise_id));
       return {
         ...a,
+        teacher_review: teacherReviewSummary(a, ['SPEAKING']),
         id: a._id?.toString() || a.id,
         grading_version: a.grading_version || 'legacy',
         ...(ex

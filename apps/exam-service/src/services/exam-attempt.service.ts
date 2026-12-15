@@ -1687,22 +1687,23 @@ export class ExamAttemptService {
     const exam = await this.examModel.findById(attempt.exam_id);
     const examTitle = attempt.exam_title || exam?.title;
 
-    if (dto.send_email !== false && learnerEmail) {
-      await this.outboxService.createEvent('notification_queue', 'EXAM_SCORE_UPDATED', {
+    await this.outboxService.createEvent('notification_queue', 'EXAM_SCORE_UPDATED', {
         event: 'EXAM_SCORE_UPDATED',
         event_id: `exam-score-updated:${String(attempt._id)}:${Date.now()}`,
         user_id: attempt.user_id,
-        email: learnerEmail,
+        ...(dto.send_email !== false && learnerEmail ? { email: learnerEmail } : {}),
         full_name: learnerName,
         exam_title: examTitle,
         attempt_id: String(attempt._id),
         total_scaled_score: totalScore,
         listening_scaled_score: listeningScore,
         reading_scaled_score: readingScore,
-        teacher_feedback: dto.teacher_feedback || '',
+        speaking_scaled_score: attempt.speaking_scaled_score,
+        writing_scaled_score: attempt.writing_scaled_score,
+        action_url: `/exam-history/${encodeURIComponent(String(attempt._id))}`,
+        teacher_feedback: attempt.teacher_feedback || '',
         updated_by: adminUser.full_name || adminUser.email || 'Ban Quản Trị LingoSphere',
       });
-    }
 
     return this.getAdminAttemptResult(attemptId);
   }

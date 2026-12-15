@@ -44,6 +44,9 @@ export interface AiCompletionResult<T = Record<string, unknown>> {
 }
 
 export interface AiExecutionOptions {
+  /** Bound interactive requests without changing retry policy for other workloads. */
+  max_provider_attempts?: number;
+  retry_transient_errors?: boolean;
   /** Internal per-attempt deadline; preserves time for other configured targets. */
   provider_timeout_ms?: number;
   response_schema?: Record<string, unknown>;
@@ -486,8 +489,11 @@ export class AiEngineService implements OnModuleInit {
     const ready = targets.filter((t) => !this.isGeminiCoolingDown(t.apiKey, t.model));
     const ordered = ready.length > 0 ? ready : targets;
     let sawTransientError = false;
+    let attemptsLeft = options?.max_provider_attempts ?? Infinity;
 
     for (const [index, target] of ordered.entries()) {
+      if (attemptsLeft <= 0) break;
+      attemptsLeft--;
       throwIfBudgetExpired();
       const outcome = await runner({ ...target, timeoutMs: this.attemptTimeout(ordered.length - index + Number(reserveFallback)) });
       if (outcome.response !== null) {
@@ -503,7 +509,7 @@ export class AiEngineService implements OnModuleInit {
       }
     }
 
-    if (sawTransientError && !reserveFallback) {
+    if (sawTransientError && !reserveFallback && options?.retry_transient_errors !== false && attemptsLeft > 0) {
       const budget = currentRequestBudget();
       const remainingMs = budget ? budget.deadlineAt - Date.now() : 60000;
       if (remainingMs >= 12000) {
@@ -516,6 +522,8 @@ export class AiEngineService implements OnModuleInit {
           waitSignal.dispose();
         }
         for (const [index, target] of targets.entries()) {
+          if (attemptsLeft <= 0) break;
+          attemptsLeft--;
           throwIfBudgetExpired();
           const outcome = await runner({ ...target, timeoutMs: this.attemptTimeout(targets.length - index + Number(reserveFallback)) });
           if (outcome.response !== null) {

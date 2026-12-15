@@ -29,6 +29,7 @@ export class CourseTestSession {
   @Prop() review_refresh_token?: string;
   @Prop() review_refresh_until?: Date;
   @Prop({ default: false }) result_notification_pending?: boolean;
+  @Prop({ default: 0 }) review_revision?: number;
   @Prop() last_finalize_check_at?: Date;
   @Prop()
   finalizing_at?: Date;

@@ -6,6 +6,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { IdempotencyService, RabbitMQService } from '@libs/common/src';
 import { NotificationCategory } from '@apps/notification-service/src/schemas/notification.schema';
 import { gradingComparison } from '@libs/common/src/utils/grading-comparison.util';
+import { courseResultUrl } from '@libs/common/src/utils/course-result-url.util';
 import { EmailService } from '@apps/notification-service/src/email/email.service';
 import { InAppNotificationService } from '@apps/notification-service/src/services/in-app-notification.service';
 import {
@@ -178,14 +179,15 @@ export class NotificationEventConsumer implements OnModuleInit {
                   recipient_id: data.user_id,
                   notification_type: 'PRACTICE_REVIEW_RESOLVED',
                   notification_category: NotificationCategory.PRACTICE,
-                  title: `Bài luyện tập ${data.skill || ''} đã được kiểm tra`,
-                  content: `Giáo viên đã đánh giá lại bài của bạn. ${
+                  title: `Giáo viên đã chấm xong bài luyện tập ${data.skill || ''}`,
+                  content: `Giáo viên đã chốt kết quả bài của bạn.${typeof data.score === 'number' ? ` Điểm: ${data.score}/100.` : ''} ${
                     data.feedback || ''
                   }`,
                   source_service: 'PRACTICE',
                   source_id: data.submission_id,
                   action_type: 'NAVIGATE',
-                  action_url: data.action_url,
+                  action_url: data.submission_id && ['SPEAKING', 'WRITING'].includes(data.skill || '')
+                    ? `/${data.skill!.toLowerCase()}/result/${encodeURIComponent(data.submission_id)}` : data.action_url,
                   priority: 'HIGH',
                   data: {
                     skill: data.skill,
@@ -477,6 +479,12 @@ export class NotificationEventConsumer implements OnModuleInit {
     const actionUrl = data.attempt_id
       ? `/exam-history/${data.attempt_id}`
       : '/exam-history';
+    const scoreSummary = [
+      `Nghe: ${listeningScore}/495`, `Đọc: ${readingScore}/495`,
+      ...(typeof data.speaking_scaled_score === 'number' ? [`Nói: ${data.speaking_scaled_score}/200`] : []),
+      ...(typeof data.writing_scaled_score === 'number' ? [`Viết: ${data.writing_scaled_score}/200`] : []),
+    ].join('; ');
+    const reviewContent = `Giáo viên đã chốt kết quả bài thi "${examTitle}". ${scoreSummary}.${data.teacher_feedback ? ` Nhận xét: ${data.teacher_feedback}` : ''}`;
 
     if (data.email) {
       try {
@@ -488,6 +496,8 @@ export class NotificationEventConsumer implements OnModuleInit {
           totalScore,
           listeningScore,
           readingScore,
+          speakingScore: data.speaking_scaled_score,
+          writingScore: data.writing_scaled_score,
           teacherFeedback: data.teacher_feedback,
           attemptId: data.attempt_id || '',
           appUrl: data.app_url,
@@ -498,9 +508,7 @@ export class NotificationEventConsumer implements OnModuleInit {
           channel: 'EMAIL',
           event_type: 'EXAM_SCORE_UPDATED',
           title: `📊 Cập nhật điểm bài thi TOEIC: ${examTitle}`,
-          content: `Điểm mới: ${totalScore}/990 (Listening: ${listeningScore}, Reading: ${readingScore}). Nhận xét: ${
-            data.teacher_feedback || 'Không có'
-          }`,
+          content: reviewContent,
           status: delivered ? 'DELIVERED' : 'SKIPPED',
           sent_at: new Date(),
         });
@@ -512,7 +520,7 @@ export class NotificationEventConsumer implements OnModuleInit {
           channel: 'EMAIL',
           event_type: 'EXAM_SCORE_UPDATED',
           title: `📊 Cập nhật điểm bài thi TOEIC: ${examTitle}`,
-          content: `Điểm mới: ${totalScore}/990 (Listening: ${listeningScore}, Reading: ${readingScore})`,
+          content: reviewContent,
           status: 'FAILED',
           error_message: errorMsg,
           sent_at: new Date(),
@@ -525,19 +533,17 @@ export class NotificationEventConsumer implements OnModuleInit {
         recipient_id: data.user_id,
         notification_type: 'EXAM_SCORE_UPDATED',
         notification_category: NotificationCategory.EXAM,
-        title: 'Điểm bài thi đã được cập nhật! 📝',
-        title_vi: 'Điểm bài thi đã được cập nhật! 📝',
-        content: `Giảng viên đã cập nhật điểm bài thi "${examTitle}": ${totalScore}/990 điểm (Listening: ${listeningScore}, Reading: ${readingScore}).${
-          data.teacher_feedback ? ` Nhận xét: ${data.teacher_feedback}` : ''
-        }`,
-        content_vi: `Giảng viên đã cập nhật điểm bài thi "${examTitle}": ${totalScore}/990 điểm (Listening: ${listeningScore}, Reading: ${readingScore}).${
-          data.teacher_feedback ? ` Nhận xét: ${data.teacher_feedback}` : ''
-        }`,
+        title: 'Giáo viên đã chấm xong bài thi',
+        title_vi: 'Giáo viên đã chấm xong bài thi',
+        content: reviewContent,
+        content_vi: reviewContent,
         source_service: 'EXAM',
         source_id: data.attempt_id,
         action_type: 'NAVIGATE',
         action_url: actionUrl,
         priority: 'HIGH',
+        data: { attempt_id: data.attempt_id, speaking_scaled_score: data.speaking_scaled_score,
+          writing_scaled_score: data.writing_scaled_score, event_id: data.event_id },
       });
     }
   }
@@ -716,26 +722,27 @@ export class NotificationEventConsumer implements OnModuleInit {
       source_service: 'PROGRESS',
       source_id: data.course_id,
       action_type: 'NAVIGATE',
-      action_url: data.course_id ? `/course/${data.course_id}` : '/courses',
+      action_url: data.course_id ? courseResultUrl(data.course_id, data.session_id) : '/courses',
+      data: { course_id: data.course_id, session_id: data.session_id },
       priority: 'HIGH',
     });
   }
 
   private async handleCourseGradeAdjusted(data: NotificationEventData) {
     const comparison = gradingComparison(data.ai_score, data.teacher_score);
-    if (!data.user_id || !data.course_id || comparison.status !== 'REVIEW_REQUIRED') return;
+    if (!data.user_id || !data.course_id || typeof data.teacher_score !== 'number' || !Number.isFinite(data.teacher_score)) return;
     const skill = data.skill === 'SPEAKING' ? 'Speaking' : data.skill === 'WRITING' ? 'Writing' : 'bài kiểm tra';
-    const delta = comparison.absolute_delta_points;
+    const content = `Giáo viên đã chốt điểm ${skill}: ${data.teacher_score}/100.${data.teacher_feedback ? ` Nhận xét: ${data.teacher_feedback}` : ''} Bấm để xem kết quả chi tiết.`;
     await this.inAppNotificationService.createNotification({
       recipient_id: data.user_id,
       notification_type: 'COURSE_GRADE_ADJUSTED',
       notification_category: NotificationCategory.COURSE,
-      title: `Your ${skill} course grade has been updated`,
-      title_vi: `Giáo viên đã cập nhật điểm ${skill}`,
-      content: `AI grade: ${data.ai_score}/100. Teacher grade: ${data.teacher_score}/100 (difference: ${delta} points). Your unlocked chapters remain available so you can continue learning.`,
-      content_vi: `Điểm AI: ${data.ai_score}/100. Điểm giáo viên: ${data.teacher_score}/100 (chênh lệch ${delta} điểm). Các chương đã mở vẫn được giữ để bạn tiếp tục học.${data.teacher_feedback ? ` Nhận xét: ${data.teacher_feedback}` : ''}`,
+      title: 'Your course test has been reviewed by a teacher',
+      title_vi: `Giáo viên đã chấm xong ${skill}`,
+      content: `Your teacher has finalized your course test grade: ${data.teacher_score}/100.${data.teacher_feedback ? ` Feedback: ${data.teacher_feedback}` : ''} Open the notification to view your result.`,
+      content_vi: content,
       source_service: 'PROGRESS', source_type: 'COURSE_SKILL_REVIEW', source_id: data.submission_id,
-      action_type: 'NAVIGATE', action_url: `/course/${encodeURIComponent(data.course_id)}`,
+      action_type: 'NAVIGATE', action_url: courseResultUrl(data.course_id, data.session_id),
       priority: 'HIGH',
       data: { course_id: data.course_id, session_id: data.session_id, submission_id: data.submission_id,
         skill: data.skill, ai_score: data.ai_score, teacher_score: data.teacher_score,

@@ -35,10 +35,10 @@
       
       <div class="score-card">
         <div class="score-main">
-          <div style="font-size: 12px; font-weight: bold; color: #7c3aed; text-transform: uppercase; letter-spacing: 0.5px;">Tổng Điểm Quy Đổi Mới</div>
+          <div style="font-size: 12px; font-weight: bold; color: #7c3aed; text-transform: uppercase; letter-spacing: 0.5px;">Điểm Nghe + Đọc đã chốt</div>
           <div class="score-number"><%= total_scaled_score %> <span style="font-size: 14px; font-weight: normal; color: #64748b;">/ 990</span></div>
         </div>
-        <div class="score-sub-grid">
+          <div class="score-sub-grid">
           <div class="score-sub-item">
             <div class="score-sub-label">Listening</div>
             <div class="score-sub-val"><%= listening_scaled_score %> <span style="font-size: 11px; color: #94a3b8;">/ 495</span></div>
@@ -47,6 +47,18 @@
             <div class="score-sub-label">Reading</div>
             <div class="score-sub-val"><%= reading_scaled_score %> <span style="font-size: 11px; color: #94a3b8;">/ 495</span></div>
           </div>
+            <% if (typeof speaking_scaled_score === 'number') { %>
+            <div class="score-sub-item">
+              <div class="score-sub-label">Speaking</div>
+              <div class="score-sub-val"><%= speaking_scaled_score %> <span style="font-size: 11px; color: #94a3b8;">/ 200</span></div>
+            </div>
+            <% } %>
+            <% if (typeof writing_scaled_score === 'number') { %>
+            <div class="score-sub-item">
+              <div class="score-sub-label">Writing</div>
+              <div class="score-sub-val"><%= writing_scaled_score %> <span style="font-size: 11px; color: #94a3b8;">/ 200</span></div>
+            </div>
+            <% } %>
         </div>
       </div>
 

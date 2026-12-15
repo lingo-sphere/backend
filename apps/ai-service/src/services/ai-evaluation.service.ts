@@ -3,7 +3,9 @@ import { assertWritingInput } from '@libs/common/src/utils/writing-input.util';
 import { clampSpeakingInflation, isSpeakingEvasion, speakingCalibrationPrompt, SPEAKING_PROMPT_VERSION, SPEAKING_CALIBRATED_GRADING_VERSION, SPEAKING_TASK_POLICY, calibratedSpeaking } from '@libs/common/src/utils/speaking-calibration.util';
 import { speakingRequirements } from '@libs/common/src/utils/speaking-score-policy.util';
 import { compactSpeakingInput } from '@libs/common/src/utils/submitted-recording.util';
-import { currentRequestBudget } from '@libs/common/src/utils/request-budget.util';
+import { changedSpeakingSubmissionFields } from '@libs/common/src/utils/speaking-submission-identity.util';
+import { currentRequestBudget, runWithRequestBudget } from '@libs/common/src/utils/request-budget.util';
+import { PRACTICE_WRITING_AI_BUDGET_MS, WRITING_RETRY_LIMIT_MESSAGE } from '@libs/common/src/utils/writing-latency-policy.util';
 import { runWithAiWorkload } from '@libs/common/src/utils/ai-workload.util';
 import { WritingTaskAssessmentError, WRITING_TASK_REVIEW_MESSAGE } from '@libs/common/src/utils/writing-score-policy.util';
 import { COURSE_GRADING_POLICY, strictCourseGrading } from '@libs/common/src/utils/course-grading-evidence.util';
@@ -496,17 +498,12 @@ ${task_prompt}
     if (exercise_type === 'SHORT_DIALOGUE') dialogueAudioInput(input_data);
     const previous = await this.evaluationModel.findOne({ user_id: userId, source_service, source_id, evaluation_type: 'SPEAKING' }).sort({ created_at: -1 });
     if (previous && strictCourseGrading(input_data)) {
-      const comparable = (value: any) => JSON.parse(JSON.stringify({
-        ...compactSpeakingInput(value),
-        audio_recordings: undefined,
-        audio_transcription: undefined,
-        student_submission: undefined,
-        course_grading_policy: undefined,
-        speaking_prompt_version: undefined,
-        task_policy_version: undefined,
-        grading_version: undefined,
-      }));
-      if (!isDeepStrictEqual(comparable(previous.input_data), comparable(input_data))) throw new Error('COURSE_INPUT_CONFLICT');
+      const changedFields = changedSpeakingSubmissionFields(previous.input_data, input_data);
+      if (changedFields.length) {
+        this.logger.warn(JSON.stringify({ event: 'COURSE_INPUT_CONFLICT', source_id,
+          changed_fields: changedFields.slice(0, 20) }));
+        throw new ConflictException({ message: 'COURSE_INPUT_CONFLICT', error_code: 'COURSE_INPUT_CONFLICT' });
+      }
     }
     // Historical output remains readable, but never serves as a current grading cache.
     if (
@@ -772,6 +769,15 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
   }
 
   private async evaluateWriting(dto: EvaluateSubmissionDto, userId: string) {
+    if (dto.source_service !== 'PRACTICE') return this.evaluateWritingWithinBudget(dto, userId);
+    const parent = currentRequestBudget();
+    return runWithRequestBudget(
+      Math.min(parent?.deadlineAt ?? Infinity, Date.now() + PRACTICE_WRITING_AI_BUDGET_MS),
+      () => this.evaluateWritingWithinBudget(dto, userId), parent?.signal,
+    );
+  }
+
+  private async evaluateWritingWithinBudget(dto: EvaluateSubmissionDto, userId: string) {
     if (dto.input_data.prompt_version && dto.input_data.prompt_version !== WRITING_PROMPT_VERSION)
       throw new ServiceUnavailableException('WRITING_PROMPT_VERSION_MISMATCH');
     let task = { ...dto.input_data, grading_version: WRITING_GRADING_VERSION, prompt_version: WRITING_PROMPT_VERSION } as WritingTask;
@@ -816,7 +822,8 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
           return completed;
         }
         if (row.status === 'FAILED') {
-          if (dto.source_service !== 'COURSE' && (row.provider_attempts || 0) >= 3) throw new ServiceUnavailableException('Chưa thể hoàn tất lượt chấm này. Nội dung được giữ để kiểm tra, không trừ thêm quota.');
+          if (dto.source_service !== 'COURSE' && (row.provider_attempts || 0) >= 3)
+            throw new ServiceUnavailableException({ message: WRITING_RETRY_LIMIT_MESSAGE, error_code: 'WRITING_RETRY_LIMIT' });
           reservation = await this.writingRequests.findOneAndUpdate({ ...key, status: 'FAILED', attempts: row.attempts },
             { $set: { status: 'PROCESSING', owner_token: token, lease_expires_at: new Date(Date.now() + 180000) }, $inc: { attempts: 1 } }, { new: true });
           if (reservation) break;
@@ -940,7 +947,7 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
     if (reservation) {
       const counted = await this.writingRequests!.updateOne({ _id: reservation._id, owner_token: reservation.owner_token,
         ...(dto.source_service === 'COURSE' ? {} : { $or: [{ provider_attempts: { $lt: 3 } }, { provider_attempts: { $exists: false } }] }) }, { $inc: { provider_attempts: 1 } });
-      if (counted.modifiedCount !== 1) throw new ServiceUnavailableException('Đã đạt giới hạn thử chấm cho lượt này; không trừ thêm quota.');
+      if (counted.modifiedCount !== 1) throw new ServiceUnavailableException({ message: WRITING_RETRY_LIMIT_MESSAGE, error_code: 'WRITING_RETRY_LIMIT' });
     }
     const [gecResult, writingAnchors] = await enrichmentPromise!;
     const hasEnrichment = Boolean(gecResult?.hints?.length || writingAnchors.length);
@@ -953,8 +960,9 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
       : prompts;
     const executionOptions = {
       response_schema: writingOutputSchema(task),
+      ...(dto.source_service === 'PRACTICE' ? { max_provider_attempts: 2, retry_transient_errors: false } : {}),
       temperature: 0,
-      max_tokens: task.exercise_type === 'SENTENCE_COMPLETION' ? (task.learning_targets?.length ? 3000 : 2400) : 6000,
+      max_tokens: 6000,
       thinking_budget: 512,
       reasoning_effort: 'low' as const,
     };

@@ -8,6 +8,7 @@ import { DiscoveryClientService } from '@libs/config/src';
 import { CourseMeasurementService } from './course-measurement.service';
 import { courseSessionElapsedSeconds } from './course-assessment.util';
 import { estimateToeicScores, ToeicEstimate, TOEIC_SCORING_VERSION } from '@libs/common/src/utils/toeic-scoring.util';
+import { mergeTeacherReviews, teacherReviewSummary } from '@libs/common/src/utils/teacher-review-summary.util';
 import { UserCourseProgress, UserCourseProgressDocument, UserCourseProgressModel, ProgressStatus, BaselineSource } from '@apps/progress-service/src/schemas/user-course-progress.schema';
 import { UserModuleProgress, UserModuleProgressDocument, UserModuleProgressModel, ModuleProgressStatus } from '@apps/progress-service/src/schemas/user-module-progress.schema';
 import { UserLessonRecord, UserLessonRecordModel } from '@apps/progress-service/src/schemas/user-lesson-record.schema';
@@ -538,7 +539,7 @@ export class CourseProgressService {
       }
     }
     attempts.sort((a, b) => new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime());
-    if (!includePending) return attempts;
+    if (!includePending) return this.withTeacherReviews(userId, attempts);
     const pendingSessions = await this.sessionModel.find({
       user_id: userId,
       isDeleted: { $ne: true },
@@ -560,7 +561,29 @@ export class CourseProgressService {
       submitted_at: session.submitted_at,
       total_time_seconds: courseSessionElapsedSeconds(session),
     }));
-    return [...attempts, ...pending].sort((a, b) => new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime());
+    return this.withTeacherReviews(userId, [...attempts, ...pending].sort((a, b) => new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime()));
+  }
+
+  private async withTeacherReviews<T extends { attempt_id: string; course_id: string }>(userId: string, attempts: T[]) {
+    const ids = attempts.map(row => row.attempt_id).filter(id => /^[a-f\d]{24}$/i.test(id));
+    if (!ids.length) return attempts.map(row => ({ ...row, teacher_review: null }));
+    const [sessions, submissions] = await Promise.all([
+      this.sessionModel.find({ _id: { $in: ids }, user_id: userId, isDeleted: { $ne: true } })
+        .select('_id course_id teacher_id reviewed_at score_source grading_status objective_consensus_by_skill result.skill_scores').lean().exec(),
+      this.skillSubmissionModel.find({ session_id: { $in: ids }, user_id: userId, isDeleted: { $ne: true },
+        $or: [{ status: 'TEACHER_REVIEWED' }, { score_source: { $in: ['TEACHER_INDEPENDENT', 'TEACHER_CONSENSUS'] } }, { is_teacher_reviewed: true }] })
+        .select('session_id course_id skill status score_source is_teacher_reviewed teacher_consensus_summary.finalized_at reviewed_at teacher_id').lean().exec(),
+    ]);
+    const byId = new Map<string, CourseTestSession>(sessions.map((session): [string, CourseTestSession] => [String(session._id), session]));
+    return attempts.map(attempt => {
+      const session = byId.get(attempt.attempt_id);
+      const ownSession = session?.course_id === attempt.course_id ? session : undefined;
+      const reviews = submissions.filter(row => row.session_id === attempt.attempt_id && row.course_id === attempt.course_id)
+        .map(row => teacherReviewSummary(row, [row.skill]));
+      if (ownSession) reviews.push(teacherReviewSummary(ownSession,
+        Object.keys(ownSession.objective_consensus_by_skill || {})));
+      return { ...attempt, teacher_review: mergeTeacherReviews(reviews) };
+    });
   }
 
   async getCoursesExamStats(courseIds: string[]) {

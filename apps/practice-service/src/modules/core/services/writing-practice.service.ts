@@ -2,9 +2,11 @@
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { parseCsvFilter, toMongoStringFilter } from '@libs/common/src/utils/multi-filter.util';
 import { randomUUID } from 'crypto';
+import { teacherReviewSummary } from '@libs/common/src/utils/teacher-review-summary.util';
 import { ConfigService } from '@nestjs/config';
 import { aiGradingProviderCapacity } from '@libs/config/src/ai-admission.config';
 import { WRITING_TASK_REVIEW_MESSAGE } from '@libs/common/src/utils/writing-score-policy.util';
+import { PRACTICE_WRITING_REQUEST_TIMEOUT_MS, WRITING_AI_UNAVAILABLE_MESSAGE, WRITING_RETRY_LIMIT_MESSAGE } from '@libs/common/src/utils/writing-latency-policy.util';
 import { WritingGradingRequest, WritingGradingRequestModel } from '../schemas/writing-grading-request.schema';
 import { WritingSrsService } from './writing-srs.service';
 import { WritingTask, validatedWritingResult, validateWritingTask, WRITING_PROMPT_VERSION } from '@libs/common/src/utils/writing-grading.util';
@@ -80,7 +82,7 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
 
   async createWritingExercise(dto: CreateWritingExerciseDto, creatorId?: string) {
     const { context_path, creator_id, ...payload } = dto;
-    return this.adminService.save(null, { ...payload, exercise_type: dto.exercise_type || 'SENTENCE_COMPLETION', status: 'DRAFT' } as SaveWritingAdminDto, creatorId);
+    return this.adminService.save(null, { ...payload, exercise_type: dto.exercise_type || 'DESCRIBE_PICTURE', status: 'DRAFT' } as SaveWritingAdminDto, creatorId);
   }
 
   async getAllWritingExercises(writingLevel?: string, exerciseType?: string, contextId?: string, grammarKnowledgeId?: string) {
@@ -140,12 +142,12 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
   }
 
   async writingGradingStatus(userId: string, requestId: string) {
-    const request: any = await this.gradingRequests.findOne({ user_id: userId, request_id: requestId }).select('status request_id error error_code').lean();
+    const request: any = await this.gradingRequests.findOne({ user_id: userId, request_id: requestId }).select('status request_id error error_code retryable').lean();
     if (!request) throw new NotFoundException('Không tìm thấy bài nộp của bạn');
-    if (request.status === 'COMPLETED') {
-      const result = await this.submissionModel.findOne({ user_id: userId, request_id: requestId }).lean();
-      if (result) return result;
-    }
+    // The validated grade is durable before stats/SRS/notifications finish.
+    // Show it immediately instead of keeping the learner waiting for those side effects.
+    const result = await this.submissionModel.findOne({ user_id: userId, request_id: requestId }).lean();
+    if (result) return result;
     const isQuotaExceeded =
       request.status === 'FAILED' &&
       (request.error_code === 'AI_QUOTA_EXCEEDED' || isAiQuotaExceededText(request.error));
@@ -155,6 +157,7 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
       error_code: isQuotaExceeded ? 'AI_QUOTA_EXCEEDED' : request.status === 'FAILED' ? request.error_code : undefined,
       quota_resets_at: isQuotaExceeded ? nextMonthlyAiResetIso() : undefined,
       error: request.status === 'FAILED' ? request.error : undefined,
+      retryable: request.status === 'FAILED' ? request.retryable : undefined,
     };
   }
 
@@ -188,14 +191,14 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     }
     const token = randomUUID();
     const locked = await this.gradingRequests.findOneAndUpdate({ ...filter, $or: [
-      { status: { $in: ['PENDING', 'FAILED'] }, 'support_review.status': { $nin: ['REQUESTED', 'CLAIMED'] } }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 180000) } },
+      { status: 'PENDING', 'support_review.status': { $nin: ['REQUESTED', 'CLAIMED'] } }, { status: 'PROCESSING', started_at: { $lt: new Date(Date.now() - 180000) } },
     ] }, { $set: { status: 'PROCESSING', started_at: new Date(), processing_token: token } }, { new: true });
     if (!locked) {
       for (let wait = 0; wait < 40; wait++) {
         const completed = await this.submissionModel.findOne(filter);
         if (completed) return completed;
         const pending = await this.gradingRequests.findOne(filter).select('status').lean();
-        if (pending?.status === 'FAILED') break;
+        if (pending?.status === 'FAILED') return this.writingGradingStatus(userId, requestId);
         await new Promise(resolve => setTimeout(resolve, 250));
       }
       throw new ConflictException('Bài đang được chấm. Vui lòng thử lại sau');
@@ -212,33 +215,15 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       const response = typeof (error as any)?.getResponse === 'function' ? ((error as any).getResponse() as Record<string, any>) : null;
       const errorCode = response?.error_code;
-      const isTransientProviderError =
-        error instanceof ServiceUnavailableException &&
-        error.message !== WRITING_TASK_REVIEW_MESSAGE;
-      const retriesSoFar = Number((locked as any).auto_retry_count || 0);
-      if (isTransientProviderError && locked.input?.async_grading && retriesSoFar < 1) {
-        const retryAt = new Date(Date.now() + 15000);
-        await this.gradingRequests.updateOne(
-          { ...filter, processing_token: token, status: 'PROCESSING' },
-          {
-            $set: {
-              status: 'PENDING',
-              auto_retry_count: retriesSoFar + 1,
-              next_retry_at: retryAt,
-            },
-            $unset: { processing_token: 1, started_at: 1 },
-          },
-        );
-        this.logger.warn(`Writing grading hit transient error for request ${requestId}; scheduled automatic retry #${retriesSoFar + 1} at ${retryAt.toISOString()}`);
-        throw error;
-      }
+      // A failed interactive grade is terminal until the learner explicitly retries.
+      // The original input/request ID remains available in History.
       const errorMessage =
         error instanceof ServiceUnavailableException || error instanceof ForbiddenException
           ? error.message
           : 'Chưa chấm được bài viết. Nội dung đã lưu để thử lại; chưa ghi nhận điểm.';
       await this.gradingRequests.updateOne(
         { ...filter, processing_token: token, status: 'PROCESSING' },
-        { $set: { status: 'FAILED', notification_pending: true, error: errorMessage, ...(errorCode ? { error_code: errorCode } : {}) }, $unset: { next_retry_at: 1 } },
+        { $set: { status: 'FAILED', notification_pending: true, error: errorMessage, retryable: errorCode !== 'WRITING_RETRY_LIMIT', ...(errorCode ? { error_code: errorCode } : {}) }, $unset: { next_retry_at: 1 } },
       );
       throw error;
     } finally { clearInterval(heartbeat); }
@@ -257,9 +242,12 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     let evaluationResult: { _id: string; status: string; model_id: string; prompt_id?: string; output_data: unknown; provider_metrics?: { failure_code?: string } } | null = null;
     try {
       evaluationResult = await this.discoveryClientService.callService<{ _id: string; status: string; model_id: string; prompt_id?: string; output_data: unknown; provider_metrics?: { failure_code?: string } }>(
-        'ai-service', `/ai/evaluations/evaluate/${userId}`, { method: 'POST', timeout: 155000, deadlineAt: Date.now() + 150000, throwOnHttpError: true,
+        'ai-service', `/ai/evaluations/evaluate/${userId}`, { method: 'POST', timeout: PRACTICE_WRITING_REQUEST_TIMEOUT_MS, throwOnHttpError: true,
           body: { exercise_id: String(exercise_id), exercise_title: exercise.title, source_service: 'PRACTICE', source_type: 'WRITING_SUBMISSION', source_id: dto.request_id || exercise_id, evaluation_type: 'WRITING', input_data: task } });
     } catch (error) {
+      if (error instanceof DiscoveryHttpError && (error.responseBody as any)?.error_code === 'WRITING_RETRY_LIMIT') {
+        throw new ServiceUnavailableException({ message: WRITING_RETRY_LIMIT_MESSAGE, error_code: 'WRITING_RETRY_LIMIT' });
+      }
       if (error instanceof DiscoveryHttpError && error.status === 403) {
         const body = error.responseBody as Record<string, any> | null;
         const message = typeof body?.message === 'string' ? body.message : '';
@@ -274,7 +262,10 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
       }
       evaluationResult = null;
     }
-    if (!evaluationResult || evaluationResult.status !== 'COMPLETED') throw new ServiceUnavailableException(evaluationResult?.provider_metrics?.failure_code === 'TASK_ASSESSMENT_UNRESOLVED' ? WRITING_TASK_REVIEW_MESSAGE : 'Chưa chấm được bài viết. Nội dung đã được lưu để thử lại; bài chưa được tính điểm.');
+    if (!evaluationResult || evaluationResult.status !== 'COMPLETED') {
+      if (evaluationResult?.provider_metrics?.failure_code === 'TASK_ASSESSMENT_UNRESOLVED') throw new ServiceUnavailableException(WRITING_TASK_REVIEW_MESSAGE);
+      throw new ServiceUnavailableException({ message: WRITING_AI_UNAVAILABLE_MESSAGE, error_code: 'WRITING_AI_UNAVAILABLE' });
+    }
     if (evaluationResult.prompt_id !== WRITING_PROMPT_VERSION)
       throw new ServiceUnavailableException('Dịch vụ chấm Writing đang chạy phiên bản cũ. Nội dung đã lưu; vui lòng thử lại sau khi hệ thống cập nhật.');
     let evalOutput: ReturnType<typeof validatedWritingResult>;
@@ -422,7 +413,10 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     ]).toArray();
     return {
       score_groups,
-      items,
+      items: items.map(item => {
+        const row = item.toObject();
+        return { ...row, teacher_review: teacherReviewSummary(row, ['WRITING']) };
+      }),
       total,
       page: safePage,
       limit: safeLimit,
@@ -852,7 +846,6 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     const skillMap: Record<string, string> = {
       // Grammar-focused
       WORD_REORDERING: 'grammatical_accuracy',
-      SENTENCE_COMPLETION: 'grammatical_accuracy',
       SENTENCE_REWRITING: 'grammatical_accuracy',
       SENTENCE_TRANSFORMATION: 'grammatical_accuracy',
       PARAGRAPH_COMPLETION: 'grammatical_accuracy',

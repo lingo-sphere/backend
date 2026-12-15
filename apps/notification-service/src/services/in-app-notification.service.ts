@@ -473,6 +473,8 @@ export class InAppNotificationService implements OnModuleInit {
                 source_id,
                 recipient_id: dev.user_id,
                 ...(data || {}),
+                notification_type,
+                data: data || {},
               },
               sound: 'default',
               channelId: 'default',

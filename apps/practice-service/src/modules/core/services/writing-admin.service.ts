@@ -70,7 +70,6 @@ export class WritingAdminService {
       if (!dto.prompt_text.trim()) throw new BadRequestException('Cần đề bài tiếng Anh trước khi xuất bản');
       if (dto.exercise_type === 'DESCRIBE_PICTURE' && !dto.prompt_image_id) throw new BadRequestException('Bài mô tả tranh cần ảnh');
       if (dto.exercise_type === 'WRITE_EMAIL' && !dto.source_text.trim()) throw new BadRequestException('Bài email cần email nguồn');
-      if (dto.exercise_type === 'SENTENCE_COMPLETION' && !dto.reference_answer.trim()) throw new BadRequestException('Bài hoàn thành câu cần đáp án mẫu');
     }
     if (previous) {
       const used = previous.total_attempts > 0 || await this.model.db.collection('writing_submissions').findOne({ exercise_id: { $in: [this.id(id), id] } });

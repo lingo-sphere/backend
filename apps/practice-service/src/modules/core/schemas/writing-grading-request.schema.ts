@@ -19,6 +19,7 @@ export class WritingGradingRequest {
   @Prop() submission_id?: string;
   @Prop() error?: string;
   @Prop() error_code?: string;
+  @Prop() retryable?: boolean;
 }
 export type WritingGradingRequestModel = Model<
   WritingGradingRequest & Document
