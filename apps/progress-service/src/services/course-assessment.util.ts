@@ -233,26 +233,52 @@ export function snapshotSkillTasks(snapshot: Record<string, any> | undefined, sk
 }
 
 /**
- * Điểm Speaking/Writing của phiên = trung bình điểm các task, chỉ tính khi mọi task đã có điểm.
- * `submissions` là các bài nộp đã chấm xong (AI_GRADED / TEACHER_REVIEWED).
+ * Điểm Speaking/Writing của phiên = trung bình điểm các task.
+ * - `submissions`: các bài nộp đã chấm xong (AI_GRADED / TEACHER_REVIEWED).
+ * - Khi truyền `options.allSubmissions` (phiên đã khóa nộp, không còn IN_PROGRESS):
+ *   + Task có bài nộp nhưng chưa chấm xong -> tiếp tục chờ (chưa chốt điểm kỹ năng).
+ *   + Task không có bài nộp nào (học viên bỏ qua / thoát sớm / hết giờ) -> tính 0 điểm thay vì kẹt AWAITING_GRADING vĩnh viễn.
  */
 export function skillTaskScores(
   snapshot: Record<string, any> | undefined,
   submissions: Array<{ skill?: string; task_index?: number | null; final_score?: number | null; status?: string }>,
+  options?: {
+    allSubmissions?: Array<{ skill?: string; task_index?: number | null; status?: string }>;
+  },
 ): Partial<Record<'SPEAKING' | 'WRITING', number>> {
   const result: Partial<Record<'SPEAKING' | 'WRITING', number>> = {};
+  const required = Array.isArray(snapshot?.required) ? (snapshot.required as string[]) : [];
+  const treatUnsubmittedAsZero = Array.isArray(options?.allSubmissions);
   for (const skill of ['SPEAKING', 'WRITING'] as const) {
+    if (required.length && !required.includes(skill)) continue;
+    const tasks = snapshotSkillTasks(snapshot, skill);
+    if (!tasks.length && !required.includes(skill)) continue;
     const graded = submissions.filter(
       (row) => row.skill === skill && typeof row.final_score === 'number' && Number.isFinite(row.final_score),
     );
-    if (!graded.length) continue;
-    const taskCount = Math.max(1, snapshotSkillTasks(snapshot, skill).length);
+    if (!graded.length && !treatUnsubmittedAsZero) continue;
+    const allForSkill = (options?.allSubmissions || []).filter((row) => row.skill === skill);
+    const taskCount = Math.max(1, tasks.length);
     const scores: number[] = [];
+    let waitingOnPendingSubmission = false;
     for (let index = 0; index < taskCount; index += 1) {
       const row = graded.find((item) => (item.task_index ?? 0) === index);
-      if (row) scores.push(row.final_score as number);
+      if (row) {
+        scores.push(row.final_score as number);
+        continue;
+      }
+      if (treatUnsubmittedAsZero) {
+        const hasPendingSubmission = allForSkill.some((item) => (item.task_index ?? 0) === index);
+        if (hasPendingSubmission) {
+          waitingOnPendingSubmission = true;
+          break;
+        }
+        scores.push(0);
+      }
     }
-    if (scores.length === taskCount) result[skill] = Math.round(scores.reduce((sum, n) => sum + n, 0) / taskCount);
+    if (!waitingOnPendingSubmission && scores.length === taskCount) {
+      result[skill] = Math.round(scores.reduce((sum, n) => sum + n, 0) / taskCount);
+    }
   }
   return result;
 }

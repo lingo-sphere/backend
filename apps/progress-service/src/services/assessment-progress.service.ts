@@ -1480,6 +1480,7 @@ export class AssessmentProgressService {
           skillTaskScores(
             snapshot,
             skillSubmissions.filter((item) => ['AI_GRADED', 'TEACHER_REVIEWED'].includes(item.status)),
+            { allSubmissions: skillSubmissions },
           ),
         );
 

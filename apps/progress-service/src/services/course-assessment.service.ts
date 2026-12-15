@@ -68,16 +68,24 @@ export class CourseAssessmentService {
     });
     if (!session?.result || !session.assessment_snapshot) return;
     const scores = { ...session.result.skill_scores, ...(session.objective_consensus_by_skill || {}) };
-    const graded = await this.submissions
+    const allForSession = await this.submissions
       .find({
         session_id: submission.session_id,
         user_id: submission.user_id,
-        status: { $in: ['AI_GRADED', 'TEACHER_REVIEWED'] },
       })
+      .select('skill task_index status final_score')
       .lean();
+    const graded = allForSession.filter((row) =>
+      ['AI_GRADED', 'TEACHER_REVIEWED'].includes(String(row.status)),
+    );
     delete scores.SPEAKING;
     delete scores.WRITING;
-    Object.assign(scores, skillTaskScores(session.assessment_snapshot, graded));
+    Object.assign(
+      scores,
+      skillTaskScores(session.assessment_snapshot, graded, {
+        allSubmissions: allForSession,
+      }),
+    );
     const aggregate = aggregateCourseScores(
       session.assessment_snapshot as CourseAssessmentSnapshot,
       scores,
@@ -332,16 +340,26 @@ export class CourseAssessmentService {
           indexes.length,
         );
     }
-    const skills = await this.submissions
+    const allSkills = await this.submissions
       .find({
         user_id: userId,
         course_id: courseId,
         session_id: String(session._id),
-        status: { $in: ['AI_GRADED', 'TEACHER_REVIEWED'] },
-        grading_version: { $exists: true },
       })
+      .select('skill task_index status final_score grading_version')
       .lean();
-    Object.assign(scores, skillTaskScores(snapshot, skills));
+    const skills = allSkills.filter(
+      (row) =>
+        ['AI_GRADED', 'TEACHER_REVIEWED'].includes(String(row.status)) &&
+        row.grading_version !== undefined &&
+        row.grading_version !== null,
+    );
+    // Phiên đã chuyển sang AWAITING_GRADING (khóa nộp mới): task S/W có bài nộp đang chấm sẽ tiếp tục chờ,
+    // còn task S/W không có bài nộp nào (thoát sớm / bỏ qua / hết giờ) được tính 0 điểm để chốt kết quả ngay.
+    Object.assign(
+      scores,
+      skillTaskScores(snapshot, skills, { allSubmissions: allSkills }),
+    );
     Object.assign(scores, frozen.objective_consensus_by_skill || {});
     // Legacy L/R tests may consist of a single question category; S/W must use their AI grades.
     const aggregate =
