@@ -36,16 +36,40 @@ export function normalizeAzureAssessment(segments: any[], duration: number, refe
   for (const segment of segments) {
     if (segment.RecognitionStatus !== 'Success') continue;
     const best = segment.NBest?.[0];
-    if (!best || !Array.isArray(best.Words) || !best.Words.length || score(best.PronunciationAssessment?.FluencyScore) === null) throw new Error('AZURE_RESULT_INVALID');
-    texts.push(String(best.Display || best.Lexical || ''));
-    weighted.push({ weight: Math.max(1, Number(segment.Duration) || 1), fluency: best.PronunciationAssessment.FluencyScore, prosody: score(best.PronunciationAssessment.ProsodyScore), confidence: typeof best.Confidence === 'number' && best.Confidence >= 0 && best.Confidence <= 1 ? best.Confidence : null });
-    for (const word of best.Words) {
+    const displayText = String(best?.Display || best?.Lexical || '').trim();
+    const rawWords = Array.isArray(best?.Words) ? best.Words : [];
+    // Azure Speech can emit RecognitionStatus=Success with empty Display/Words when no speech was recognized in a segment.
+    if (!best || (!displayText && !rawWords.length)) continue;
+    if (!rawWords.length) continue;
+    const segFluency = score(best.PronunciationAssessment?.FluencyScore);
+    const hasSpokenNonInsertion = rawWords.some(
+      (w: any) =>
+        w?.PronunciationAssessment?.ErrorType !== 'Omission' &&
+        w?.PronunciationAssessment?.ErrorType !== 'Insertion',
+    );
+    if (segFluency === null && hasSpokenNonInsertion && !best.PronunciationAssessment) {
+      throw new Error('AZURE_RESULT_INVALID');
+    }
+    texts.push(displayText);
+    weighted.push({
+      weight: Math.max(1, Number(segment.Duration) || 1),
+      fluency: segFluency ?? 0,
+      prosody: score(best.PronunciationAssessment?.ProsodyScore),
+      confidence:
+        typeof best.Confidence === 'number' && best.Confidence >= 0 && best.Confidence <= 1
+          ? best.Confidence
+          : null,
+    });
+    for (const word of rawWords) {
       // Scripted recognition may list reference omissions without acoustic timings.
       // They are not spoken words and must not inflate reference coverage or fail timing validation.
-      if (word?.PronunciationAssessment?.ErrorType === 'Omission') continue;
-      const accuracy = score(word.PronunciationAssessment?.AccuracyScore);
+      const errorType = word?.PronunciationAssessment?.ErrorType || 'None';
+      if (errorType === 'Omission') continue;
+      // In scripted mode, Azure marks extra spoken words as Insertion and omits AccuracyScore.
+      const rawAccuracy = score(word.PronunciationAssessment?.AccuracyScore);
+      const accuracy = rawAccuracy !== null ? rawAccuracy : errorType === 'Insertion' ? 0 : null;
       if (typeof word.Word !== 'string' || accuracy === null || !Number.isFinite(word.Offset) || !Number.isFinite(word.Duration) || word.Offset < 0 || word.Duration < 0) throw new Error('AZURE_RESULT_INVALID');
-      words.push({ word: word.Word, accuracy, error_type: word.PronunciationAssessment?.ErrorType === 'None' && accuracy < 60 ? 'Mispronunciation' : word.PronunciationAssessment?.ErrorType || 'None', offset_seconds: word.Offset / 1e7, duration_seconds: word.Duration / 1e7,
+      words.push({ word: word.Word, accuracy, error_type: errorType === 'None' && accuracy < 60 ? 'Mispronunciation' : errorType, offset_seconds: word.Offset / 1e7, duration_seconds: word.Duration / 1e7,
         phonemes: (word.Phonemes || []).map((p: any) => ({ phoneme: String(p.Phoneme || ''), accuracy: score(p.PronunciationAssessment?.AccuracyScore) })).filter((p: any) => p.phoneme && p.accuracy !== null) });
     }
   }

@@ -473,15 +473,15 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
       const code = response?.error_code || 'SPEAKING_GRADING_UNAVAILABLE';
       const failure = speakingRetryPlan(code, locked.grading_attempts || 1, internalJob);
       const retry = failure.retry;
-      const needsTeacher = !retry && ['EVIDENCE_REVIEW', 'RESULT_VALIDATION'].includes(failure.category);
       const publicMessage = code === 'AI_QUOTA_EXCEEDED' ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : code === 'AI_ACCESS_DENIED' ? SPEAKING_ACCESS_DENIED_MESSAGE : failure.message;
+      // Không tự động đẩy bài lỗi chưa có kết quả sang giáo viên; giữ trạng thái FAILED để học viên bấm "AI chấm lại".
+      // Yêu cầu giáo viên phúc khảo chỉ thực hiện sau khi bài đã có kết quả chấm.
       await this.gradingRequests.updateOne({ ...filter, processing_token: token, status: 'PROCESSING' }, { $set: {
         status: retry ? 'PENDING' : 'FAILED', notification_pending: !retry, error: publicMessage, error_code: code,
-        failure_category: failure.category, retryable: failure.retryable,
+        failure_category: failure.category, retryable: true,
         ...(response?.speaking_progress ? { completed_turns: response.speaking_progress.completed_turns, pending_turns: response.speaking_progress.pending_turns } : {}),
         ...(retry ? { next_grading_at: failure.next_grading_at } : {}),
-        ...(needsTeacher ? { support_review: { status: 'REQUESTED', requested_at: new Date(), initiated_by: 'SYSTEM', reason: publicMessage } } : {}),
-      }, ...(needsTeacher ? { $inc: { review_revision: 1 } } : {}) });
+      } });
       throw error;
     } finally { clearInterval(heartbeat); }
   }

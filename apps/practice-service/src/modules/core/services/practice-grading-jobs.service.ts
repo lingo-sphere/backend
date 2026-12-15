@@ -51,7 +51,7 @@ export class PracticeGradingJobsService
     const rows = await this.model(skill)
       .find({ user_id: userId })
       .select(
-        '_id request_id exercise_id status error error_code next_grading_at failure_category retryable completed_turns pending_turns createdAt attempt_id submission_id support_review.status context.exercise.title exercise_snapshot.title',
+        '_id request_id exercise_id status error error_code next_grading_at failure_category retryable completed_turns pending_turns createdAt attempt_id submission_id support_review.status support_review.initiated_by context.exercise.title exercise_snapshot.title',
       )
       .sort({ createdAt: -1 })
       .limit(100)
@@ -80,7 +80,11 @@ export class PracticeGradingJobsService
           row.context?.exercise?.title ||
           row.exercise_snapshot?.title ||
           'Bài luyện tập',
-        support_status: row.support_review?.status,
+        support_status:
+          row.support_review?.initiated_by === 'SYSTEM' &&
+          row.support_review?.status === 'REQUESTED'
+            ? undefined
+            : row.support_review?.status,
       };
     });
   }
@@ -96,11 +100,11 @@ export class PracticeGradingJobsService
         _id: id,
         user_id: userId,
         status: 'FAILED',
-        'support_review.status': { $nin: ['REQUESTED', 'CLAIMED'] },
+        'support_review.status': { $ne: 'CLAIMED' },
       },
       {
         $set: { status: 'PENDING', 'input.async_grading': true, ...(skill === 'SPEAKING' ? { grading_attempts: 0 } : {}) },
-        $unset: { error: 1, error_code: 1, next_grading_at: 1 },
+        $unset: { error: 1, error_code: 1, next_grading_at: 1, support_review: 1 },
       },
       { new: true },
     );

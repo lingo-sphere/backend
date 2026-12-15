@@ -7,12 +7,12 @@ export function speakingGradingFailure(code = '', background = false) {
     category: evidence ? 'EVIDENCE_REVIEW' : invalidAudio ? 'AUDIO_INPUT' : structure ? 'RESULT_VALIDATION' : transient ? 'PROVIDER_TRANSIENT' : 'UNKNOWN',
     retryable: !evidence && !invalidAudio && (structure ? background : transient),
     message: evidence
-      ? 'Chưa nhận diện đủ lời nói đáng tin cậy để kết luận điểm. Bản thu đã được giữ; bạn có thể nhờ giáo viên nghe kiểm tra. Đây chưa phải điểm 0.'
+      ? 'Chưa nhận diện đủ lời nói tiếng Anh đáng tin cậy trong bản thu. Bản thu vẫn được giữ; bạn có thể bấm AI chấm lại hoặc kiểm tra micro và thu lại.'
       : invalidAudio
-        ? 'Bản thu hoặc văn bản tham chiếu chưa hợp lệ để chấm. Bài chưa có điểm; hãy kiểm tra bản thu hoặc nhờ giáo viên hỗ trợ.'
+        ? 'Bản thu hoặc văn bản tham chiếu chưa hợp lệ để chấm. Bài chưa có điểm; hãy kiểm tra lại bản thu và thử chấm lại bằng AI.'
         : structure
-          ? 'AI chưa trả đủ kết quả chấm hợp lệ sau khi kiểm tra. Bản thu vẫn được giữ và bài chưa được ghi điểm; bạn có thể nhờ giáo viên hỗ trợ.'
-          : 'Dịch vụ chấm nói tạm thời chưa hoàn tất. Bản thu đã lưu và bài chưa được ghi điểm; có thể thử chấm lại hoặc nhờ giáo viên hỗ trợ.',
+          ? 'AI chưa trả đủ kết quả chấm hợp lệ sau khi kiểm tra. Bản thu vẫn được giữ và bài chưa được ghi điểm; bạn có thể bấm AI chấm lại.'
+          : 'Dịch vụ chấm nói tạm thời chưa hoàn tất. Bản thu đã lưu và bài chưa được ghi điểm; bạn có thể bấm AI chấm lại.',
   };
 }
 
