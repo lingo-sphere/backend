@@ -947,6 +947,15 @@ export class VocabularyServiceController {
     );
   }
 
+  @Post('flashcards/package/check-decks/:userId')
+  async checkPackageDecks(
+    @Param('userId') userId: string,
+    @Body() dto: { words?: unknown },
+    @Query('role') role?: string,
+  ) {
+    return this.vocabularyPackages.checkDecks(userId, dto, role);
+  }
+
   @Post('flashcards/package/:userId')
   async packageVocabulary(
     @Param('userId') userId: string,

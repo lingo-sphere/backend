@@ -144,7 +144,7 @@ export async function createDictationPractice(
     0,
   );
   if (!total) throw new BadRequestException('Bài chưa có ô trống để luyện');
-  const attempt = await deps.attempts.create({
+  const attempt = await deps.dailyLimits.create(userId, 'LISTENING', deps.attempts, {
     dictation_id: dto.exercise_id,
     user_id: userId,
     difficulty: dto.difficulty,

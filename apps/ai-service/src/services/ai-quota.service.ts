@@ -1,9 +1,10 @@
 // Service quản lý hạn mức và định mức sử dụng AI cho học viên và hệ thống.
-import { ForbiddenException, Injectable, Logger, Optional } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { RedisService } from '@libs/common/src/redis/redis.service';
+import { DiscoveryClientService } from '@libs/config/src';
 import {
   AiPremiumAccessLog,
   AiPremiumAccessLogDocument,
@@ -13,10 +14,43 @@ import {
   AiUserQuotaDocument,
 } from '@apps/ai-service/src/schemas/ai-user-quota.schema';
 import { AiSetting, AiSettingDocument } from '@apps/ai-service/src/schemas/ai-setting.schema';
+import {
+  DAILY_AI_BUCKETS,
+  DAILY_AI_DEFAULT_LIMIT,
+  DAILY_DIAGNOSIS_DEFAULT_FREE_LIMIT,
+  DAILY_DIAGNOSIS_DEFAULT_PREMIUM_LIMIT,
+  DailyAiBucket,
+  dailyAiBucket,
+  dailyAiLimitKey,
+  dailyAiUsed,
+  dailyAiWindow,
+  dailyAiReservation,
+} from '@libs/common/src/utils/ai-daily-quota.util';
+import { nextMonthlyAiResetIso } from '@libs/common/src/utils/ai-quota-reset.util';
 
 export type AiFeatureType = 'EVALUATION' | 'TRANSLATION' | 'CHAT' | 'TUTOR' | 'RAG';
 
+const DAILY_LIMIT_FIELDS = [
+  'chat_quota_daily',
+  'translation_quota_daily',
+  'speaking_quota_daily',
+  'writing_quota_daily',
+  'listening_quota_daily',
+  'reading_quota_daily',
+  'grammar_quota_daily',
+  'ipa_quota_daily',
+] as const;
+
 export interface FreeTierAiLimits {
+  chat_quota_daily: number;
+  translation_quota_daily: number;
+  speaking_quota_daily: number;
+  writing_quota_daily: number;
+  listening_quota_daily: number;
+  reading_quota_daily: number;
+  grammar_quota_daily: number;
+  ipa_quota_daily: number;
+  diagnosis_quota_daily: number;
   chat_messages_limit: number;
   context_token_limit: number;
   translation_quota_monthly: number;
@@ -26,6 +60,15 @@ export interface FreeTierAiLimits {
 }
 
 export const DEFAULT_FREE_LIMITS: FreeTierAiLimits = {
+  chat_quota_daily: 5,
+  translation_quota_daily: 5,
+  speaking_quota_daily: 5,
+  writing_quota_daily: 5,
+  listening_quota_daily: 5,
+  reading_quota_daily: 5,
+  grammar_quota_daily: 5,
+  ipa_quota_daily: 5,
+  diagnosis_quota_daily: DAILY_DIAGNOSIS_DEFAULT_FREE_LIMIT,
   chat_messages_limit: 30,
   context_token_limit: 1000,
   translation_quota_monthly: 5,
@@ -47,6 +90,7 @@ export class AiQuotaService {
     @InjectModel(AiQuotaAlert.name) private readonly alertModel: Model<AiQuotaAlertDocument>,
     @InjectModel(AiSetting.name) private readonly aiSettingModel: Model<AiSettingDocument>,
     @Optional() private readonly redisService?: RedisService,
+    @Optional() private readonly discoveryClientService?: DiscoveryClientService,
   ) {}
 
   private async readPremiumFlagFromRedis(userId: string): Promise<boolean> {
@@ -88,6 +132,10 @@ export class AiQuotaService {
         if (setting && setting.value) {
           const parsed = JSON.parse(setting.value);
           const resolved: FreeTierAiLimits = {
+            ...Object.fromEntries(
+              DAILY_LIMIT_FIELDS.map((key) => [key, this.validDailyLimit(parsed[key])]),
+            ) as Pick<FreeTierAiLimits, typeof DAILY_LIMIT_FIELDS[number]>,
+            diagnosis_quota_daily: this.validDailyLimit(parsed.diagnosis_quota_daily, DAILY_DIAGNOSIS_DEFAULT_FREE_LIMIT),
             chat_messages_limit: Number(parsed.chat_messages_limit) || DEFAULT_FREE_LIMITS.chat_messages_limit,
             context_token_limit: Number(parsed.context_token_limit) || DEFAULT_FREE_LIMITS.context_token_limit,
             translation_quota_monthly: Number(parsed.translation_quota_monthly) || DEFAULT_FREE_LIMITS.translation_quota_monthly,
@@ -102,6 +150,18 @@ export class AiQuotaService {
               {
                 free_owned_decks_limit: resolved.free_owned_decks_limit,
                 free_saved_decks_limit: resolved.free_saved_decks_limit,
+              },
+              86400,
+            )
+            .catch(() => null);
+          void this.redisService
+            ?.set(
+              'config:free_practice_limits',
+              {
+                listening_quota_daily: resolved.listening_quota_daily,
+                reading_quota_daily: resolved.reading_quota_daily,
+                grammar_quota_daily: resolved.grammar_quota_daily,
+                ipa_quota_daily: resolved.ipa_quota_daily,
               },
               86400,
             )
@@ -126,6 +186,17 @@ export class AiQuotaService {
   async updateFreeTierLimits(limits: Partial<FreeTierAiLimits>, adminId?: string): Promise<FreeTierAiLimits> {
     const current = await this.getFreeTierLimits(true);
     const updated: FreeTierAiLimits = {
+      ...Object.fromEntries(DAILY_LIMIT_FIELDS.map((key) => {
+        if (limits[key] !== undefined) this.assertDailyLimit(limits[key]);
+        return [key, limits[key] !== undefined ? Number(limits[key]) : current[key]];
+      })) as Pick<FreeTierAiLimits, typeof DAILY_LIMIT_FIELDS[number]>,
+      diagnosis_quota_daily: (() => {
+        if (limits.diagnosis_quota_daily !== undefined) {
+          this.assertDailyLimit(limits.diagnosis_quota_daily);
+          return Number(limits.diagnosis_quota_daily);
+        }
+        return current.diagnosis_quota_daily;
+      })(),
       chat_messages_limit: limits.chat_messages_limit !== undefined ? Number(limits.chat_messages_limit) : current.chat_messages_limit,
       context_token_limit: limits.context_token_limit !== undefined ? Number(limits.context_token_limit) : current.context_token_limit,
       translation_quota_monthly: limits.translation_quota_monthly !== undefined ? Number(limits.translation_quota_monthly) : current.translation_quota_monthly,
@@ -145,22 +216,36 @@ export class AiQuotaService {
       {
         key: 'FREE_TIER_AI_LIMITS',
         value: JSON.stringify(updated),
-        description: 'Cấu hình hạn mức AI và Bộ thẻ từ vựng mặc định cho học viên gói Miễn Phí',
+        description: 'Cấu hình hạn mức AI, Luyện tập và Bộ thẻ từ vựng mặc định cho học viên gói Miễn Phí',
         updated_by: adminId ? adminId : 'system',
       },
       { upsert: true, new: true },
     );
 
-    await this.redisService
-      ?.set(
-        'config:free_vocab_limits',
-        {
-          free_owned_decks_limit: updated.free_owned_decks_limit,
-          free_saved_decks_limit: updated.free_saved_decks_limit,
-        },
-        86400,
-      )
-      .catch(() => null);
+    await Promise.all([
+      this.redisService
+        ?.set(
+          'config:free_vocab_limits',
+          {
+            free_owned_decks_limit: updated.free_owned_decks_limit,
+            free_saved_decks_limit: updated.free_saved_decks_limit,
+          },
+          86400,
+        )
+        .catch(() => null),
+      this.redisService
+        ?.set(
+          'config:free_practice_limits',
+          {
+            listening_quota_daily: updated.listening_quota_daily,
+            reading_quota_daily: updated.reading_quota_daily,
+            grammar_quota_daily: updated.grammar_quota_daily,
+            ipa_quota_daily: updated.ipa_quota_daily,
+          },
+          86400,
+        )
+        .catch(() => null),
+    ]);
 
     this.freeLimitsCache = { value: updated, expiresAt: Date.now() + AiQuotaService.FREE_LIMITS_CACHE_TTL_MS };
     return updated;
@@ -176,7 +261,7 @@ export class AiQuotaService {
     let quota = existingQuota;
 
     if (!quota) {
-      quota = await this.quotaModel.create({
+      const initialQuota = {
         user_id: userId,
         plan_name: isPremium ? 'Gói VIP Premium' : 'Gói Miễn Phí',
         is_premium: isPremium,
@@ -194,7 +279,14 @@ export class AiQuotaService {
         evaluation_unlimited: isPremium,
         context_token_limit: isPremium ? 8000 : freeLimits.context_token_limit,
         monthly_cost_limit_usd: isPremium ? 50.0 : 5.0,
-      });
+      };
+      try {
+        quota = await this.quotaModel.findOneAndUpdate({ user_id: userId }, { $setOnInsert: initialQuota }, { upsert: true, new: true, setDefaultsOnInsert: true });
+      } catch (error) {
+        if (error.code !== 11000) throw error;
+        quota = await this.quotaModel.findOne({ user_id: userId });
+        if (!quota) throw error;
+      }
     } else if (isPremium && !quota.is_premium) {
       quota.is_premium = true;
       quota.plan_type = 'PREMIUM';
@@ -274,6 +366,109 @@ export class AiQuotaService {
     this.logger.log(`[AI Quota Sync] Đã đồng bộ hạn mức AI cho User: [${user_id}], Premium: [${is_premium}]`);
   }
 
+  private validDailyLimit(value: unknown, fallback = DAILY_AI_DEFAULT_LIMIT) {
+    const limit = Number(value);
+    return Number.isInteger(limit) && limit >= 1 && limit <= 500 ? limit : fallback;
+  }
+
+  private assertDailyLimit(value: unknown) {
+    const limit = Number(value);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 500) throw new BadRequestException('Hạn mức mỗi ngày phải là số nguyên từ 1 đến 500');
+  }
+
+  async getContextTokenLimit(userId: string): Promise<{ isPremium: boolean; contextTokenLimit: number }> {
+    const freeLimits = await this.getFreeTierLimits();
+    const quota = await this.getOrCreateUserQuota(userId, freeLimits);
+    const contextTokenLimit = quota.is_premium
+      ? (quota.context_token_limit && quota.context_token_limit >= 1000 ? quota.context_token_limit : 8000)
+      : (quota.context_token_limit || freeLimits.context_token_limit);
+    return { isPremium: quota.is_premium, contextTokenLimit };
+  }
+
+  async getInternalUserLimits(userId: string) {
+    const [freeLimits, quota] = await Promise.all([
+      this.getFreeTierLimits(),
+      this.quotaModel.findOne({ user_id: userId }).lean(),
+    ]);
+    return {
+      listening_quota_daily: this.validDailyLimit(quota?.listening_quota_daily ?? freeLimits.listening_quota_daily),
+      reading_quota_daily: this.validDailyLimit(quota?.reading_quota_daily ?? freeLimits.reading_quota_daily),
+      grammar_quota_daily: this.validDailyLimit(quota?.grammar_quota_daily ?? freeLimits.grammar_quota_daily),
+      ipa_quota_daily: this.validDailyLimit(quota?.ipa_quota_daily ?? freeLimits.ipa_quota_daily),
+      diagnosis_quota_daily: quota?.diagnosis_quota_daily !== undefined
+        ? this.validDailyLimit(quota.diagnosis_quota_daily, DAILY_DIAGNOSIS_DEFAULT_FREE_LIMIT)
+        : freeLimits.diagnosis_quota_daily,
+      has_custom_diagnosis_limit: quota?.diagnosis_quota_daily !== undefined,
+      owned_decks_limit: Math.max(1, Math.round(Number(quota?.owned_decks_limit ?? freeLimits.free_owned_decks_limit))),
+      saved_decks_limit: Math.max(1, Math.round(Number(quota?.saved_decks_limit ?? freeLimits.free_saved_decks_limit))),
+    };
+  }
+
+  private dailyStatus(quota: AiUserQuotaDocument, bucket: DailyAiBucket, limits: FreeTierAiLimits, now = new Date()) {
+    const flag = bucket === 'chat' ? quota.chat_unlimited : bucket === 'translation' ? quota.translation_unlimited : quota.evaluation_unlimited;
+    const unlimited = quota.is_premium || Boolean(flag);
+    const limitKey = dailyAiLimitKey(bucket);
+    const limit = this.validDailyLimit(quota[limitKey] ?? limits[limitKey]);
+    const used = dailyAiUsed(quota, bucket, dailyAiWindow(now).day);
+    return { used, limit: unlimited ? null : limit, remaining: unlimited ? 999999 : Math.max(0, limit - used), is_unlimited: unlimited,
+      period: 'DAY' as const, resets_at: dailyAiWindow(now).resets_at };
+  }
+
+  private async reserveDailyQuota(quota: AiUserQuotaDocument, limits: FreeTierAiLimits, bucket: DailyAiBucket, feature: AiFeatureType,
+    cost: number, source: string, sourceId?: string, context?: Record<string, unknown>) {
+    const now = new Date(), window = dailyAiWindow(now), before = this.dailyStatus(quota, bucket, limits, now);
+    let allowed = !quota.is_suspended && (feature !== 'EVALUATION' || quota.has_ai_evaluation) && (feature !== 'TRANSLATION' || quota.has_ai_translation);
+    if (feature === 'CHAT' || feature === 'TUTOR') allowed = allowed && (feature === 'CHAT' ? quota.has_ai_chat : quota.has_ai_tutor);
+    let reason = quota.is_suspended ? 'SUSPENDED' : allowed ? '' : 'FEATURE_DISABLED';
+    let remaining = before.remaining;
+    let used = before.used;
+    if (allowed) {
+      const reservation = dailyAiReservation(bucket, before.limit, now);
+      const filter: Record<string, any> = { _id: quota._id, is_suspended: { $ne: true }, ...reservation.filter };
+      if (feature === 'EVALUATION') filter.has_ai_evaluation = true;
+      if (feature === 'TRANSLATION') filter.has_ai_translation = true;
+      if (feature === 'CHAT') filter.has_ai_chat = true;
+      if (feature === 'TUTOR') filter.has_ai_tutor = true;
+      reservation.set.monthly_cost_used = { $add: [{ $ifNull: ['$monthly_cost_used', 0] }, cost] };
+      if (bucket === 'chat') {
+        reservation.set.chat_used_monthly = { $add: [{ $ifNull: ['$chat_used_monthly', 0] }, 1] };
+        reservation.set.last_chat_date = now;
+      } else if (bucket === 'translation') {
+        reservation.set.translation_used_monthly = { $add: [{ $ifNull: ['$translation_used_monthly', 0] }, 1] };
+        reservation.set.translation_used_total = { $add: [{ $ifNull: ['$translation_used_total', 0] }, 1] };
+      } else {
+        // Practice has its own daily allowance and does not spend the monthly Course/Exam/explanation allowance.
+        reservation.set.evaluation_used_total = { $add: [{ $ifNull: ['$evaluation_used_total', 0] }, 1] };
+      }
+      const updated = await this.quotaModel.findOneAndUpdate(filter, [{ $set: reservation.set }], { new: true });
+      if (!updated) { allowed = false; reason = 'QUOTA_EXCEEDED'; remaining = 0; }
+      else { used = Number(updated[`${bucket}_used_daily`]); remaining = before.limit === null ? 999999 : Math.max(0, before.limit - used); }
+    }
+    const deducted = allowed && !before.is_unlimited ? 1 : 0;
+    const log = await this.accessLogModel.create({ user_id: quota.user_id, is_premium: quota.is_premium, plan_type: quota.plan_type,
+      feature_type: feature, feature_name: `AI_${feature}`, source_service: source, source_id: sourceId, exercise_context: context,
+      audit_version: 2, access_granted: allowed, denial_reason: reason || undefined, estimated_cost_usd: cost,
+      quota_bucket: bucket, quota_period: 'DAY', quota_limit: before.limit ?? undefined, quota_unlimited: before.is_unlimited,
+      quota_before: before.is_unlimited ? undefined : remaining + deducted, quota_remaining: remaining, quota_used: deducted, quota_deducted: deducted });
+    if (!allowed) {
+      const names: Record<DailyAiBucket, string> = {
+        chat: 'Gia sư AI',
+        translation: 'dịch thuật AI',
+        speaking: 'chấm Luyện nói',
+        writing: 'chấm Luyện viết',
+        reading_explanation: 'giải thích lỗi Reading/Test AI',
+      };
+      const message = reason === 'SUSPENDED' ? 'Tài khoản AI của bạn đang bị tạm khóa. Vui lòng liên hệ hỗ trợ.'
+        : reason === 'FEATURE_DISABLED' ? 'Tính năng AI này chưa được bật cho tài khoản của bạn.'
+          : `Bạn đã sử dụng hết ${before.limit} lượt ${names[bucket]} miễn phí hôm nay. Lượt được làm mới lúc 0 giờ Việt Nam ngày mai; bạn cũng có thể nâng cấp VIP để sử dụng không giới hạn.`;
+      throw new ForbiddenException({ statusCode: 403, error_code: reason === 'QUOTA_EXCEEDED' ? 'AI_QUOTA_EXCEEDED' : 'AI_ACCESS_DENIED',
+        message, quota_period: 'DAY', quota_bucket: bucket, quota_resets_at: window.resets_at });
+    }
+    return { accessLogId: String(log._id), isAllowed: true, isPremium: quota.is_premium, planType: quota.plan_type,
+      remainingQuota: remaining, contextTokenLimit: quota.is_premium ? 8000 : quota.context_token_limit || limits.context_token_limit,
+      limit: before.limit, period: 'DAY' as const, resets_at: window.resets_at };
+  }
+
   private getCurrentMonthKey(date: Date = new Date()): string {
     return date.toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' }).slice(0, 7);
   }
@@ -322,7 +517,7 @@ export class AiQuotaService {
     }
   }
 
-  async getUserQuotaStatus(userId: string) {
+  async getUserQuotaStatus(userId: string, includePractice = false) {
     const quota = await this.getOrCreateUserQuota(userId);
     const isPremium = quota.is_premium;
     const freeLimits = await this.getFreeTierLimits();
@@ -332,45 +527,86 @@ export class AiQuotaService {
       await quota.save();
     }
 
-    const chatLimit = isPremium
-      ? 999999
-      : (quota.chat_messages_limit || quota.chat_quota_monthly || freeLimits.chat_messages_limit);
-    const transLimit = isPremium
-      ? 999999
-      : (quota.translation_quota_monthly || freeLimits.translation_quota_monthly);
-    const evalLimit = isPremium
-      ? 999999
-      : (quota.evaluation_quota_monthly || freeLimits.evaluation_quota_monthly);
     const contextLimit = isPremium
-      ? 8000
+      ? (quota.context_token_limit && quota.context_token_limit >= 1000 ? quota.context_token_limit : 8000)
       : (quota.context_token_limit || freeLimits.context_token_limit);
 
-    const chatUsedMonthly = quota.chat_used_monthly ?? quota.chat_used_today ?? 0;
-    const transUsedMonthly = quota.translation_used_monthly || 0;
     const evalUsedMonthly = quota.evaluation_used_monthly || 0;
+    const window = dailyAiWindow();
+
+    const diagRow = await this.quotaModel.db
+      .collection<any>('practice_analysis_daily_quotas')
+      .findOne({ _id: `${userId}:${window.day}` })
+      .catch(() => null);
+    const diagLimit = quota.diagnosis_quota_daily !== undefined
+      ? this.validDailyLimit(quota.diagnosis_quota_daily, DAILY_DIAGNOSIS_DEFAULT_FREE_LIMIT)
+      : isPremium
+        ? DAILY_DIAGNOSIS_DEFAULT_PREMIUM_LIMIT
+        : freeLimits.diagnosis_quota_daily;
+    const diagUsed = Number(diagRow?.used || 0);
+
+    const defaultPracticeSkills = {
+      LISTENING: { used: 0, limit: isPremium ? null : this.validDailyLimit(quota.listening_quota_daily ?? freeLimits.listening_quota_daily), remaining: isPremium ? null : this.validDailyLimit(quota.listening_quota_daily ?? freeLimits.listening_quota_daily), is_unlimited: isPremium },
+      READING: { used: 0, limit: isPremium ? null : this.validDailyLimit(quota.reading_quota_daily ?? freeLimits.reading_quota_daily), remaining: isPremium ? null : this.validDailyLimit(quota.reading_quota_daily ?? freeLimits.reading_quota_daily), is_unlimited: isPremium },
+      GRAMMAR: { used: 0, limit: isPremium ? null : this.validDailyLimit(quota.grammar_quota_daily ?? freeLimits.grammar_quota_daily), remaining: isPremium ? null : this.validDailyLimit(quota.grammar_quota_daily ?? freeLimits.grammar_quota_daily), is_unlimited: isPremium },
+      IPA: { used: 0, limit: isPremium ? null : this.validDailyLimit(quota.ipa_quota_daily ?? freeLimits.ipa_quota_daily), remaining: isPremium ? null : this.validDailyLimit(quota.ipa_quota_daily ?? freeLimits.ipa_quota_daily), is_unlimited: isPremium },
+    };
+
+    let practiceLimits = defaultPracticeSkills;
+    if (includePractice && this.discoveryClientService) {
+      try {
+        const remote = await this.discoveryClientService.callService<{
+          skills?: typeof defaultPracticeSkills;
+        }>('practice', `/practice/daily-limits/${encodeURIComponent(userId)}`, { timeout: 3000 });
+        if (remote?.skills) {
+          practiceLimits = {
+            LISTENING: remote.skills.LISTENING || defaultPracticeSkills.LISTENING,
+            READING: remote.skills.READING || defaultPracticeSkills.READING,
+            GRAMMAR: remote.skills.GRAMMAR || defaultPracticeSkills.GRAMMAR,
+            IPA: remote.skills.IPA || defaultPracticeSkills.IPA,
+          };
+        }
+      } catch {
+        // Fallback về hạn mức đã cấu hình nếu practice-service tạm chưa phản hồi
+      }
+    }
+
+    const ownedDeckLimit = Math.max(1, Math.round(Number(quota.owned_decks_limit ?? freeLimits.free_owned_decks_limit)));
+    const savedDeckLimit = Math.max(1, Math.round(Number(quota.saved_decks_limit ?? freeLimits.free_saved_decks_limit)));
 
     return {
       user_id: userId,
       is_premium: isPremium,
       plan_type: quota.plan_type,
-      period: 'MONTH',
-      chat: {
-        used: chatUsedMonthly,
-        limit: isPremium ? null : chatLimit,
-        remaining: isPremium ? 999999 : Math.max(0, chatLimit - chatUsedMonthly),
-        is_unlimited: isPremium,
+      period: 'DAY',
+      timezone: 'Asia/Ho_Chi_Minh',
+      resets_at: window.resets_at,
+      chat: this.dailyStatus(quota, 'chat', freeLimits),
+      translation: this.dailyStatus(quota, 'translation', freeLimits),
+      practice_speaking: this.dailyStatus(quota, 'speaking', freeLimits),
+      practice_writing: this.dailyStatus(quota, 'writing', freeLimits),
+      reading_explanation: this.dailyStatus(quota, 'reading_explanation', freeLimits),
+      diagnosis: {
+        period: 'DAY' as const,
+        resets_at: window.resets_at,
+        used: diagUsed,
+        limit: diagLimit,
+        remaining: Math.max(0, diagLimit - diagUsed),
+        is_unlimited: false,
       },
-      translation: {
-        used: transUsedMonthly,
-        limit: isPremium ? null : transLimit,
-        remaining: isPremium ? 999999 : Math.max(0, transLimit - transUsedMonthly),
+      practice_limits: practiceLimits,
+      vocab_decks: {
+        owned_limit: isPremium ? null : ownedDeckLimit,
+        saved_limit: isPremium ? null : savedDeckLimit,
         is_unlimited: isPremium,
       },
       evaluation: {
+        period: 'UNLIMITED',
+        resets_at: nextMonthlyAiResetIso(),
         used: evalUsedMonthly,
-        limit: isPremium ? null : evalLimit,
-        remaining: isPremium ? 999999 : Math.max(0, evalLimit - evalUsedMonthly),
-        is_unlimited: isPremium,
+        limit: null,
+        remaining: 999999,
+        is_unlimited: true,
       },
       context_token_limit: contextLimit,
     };
@@ -378,7 +614,7 @@ export class AiQuotaService {
 
   async getUserQuotaForAdmin(userId: string) {
     const quota = await this.getOrCreateUserQuota(userId);
-    const status = await this.getUserQuotaStatus(userId);
+    const status = await this.getUserQuotaStatus(userId, true);
     return {
       quota,
       status,
@@ -388,6 +624,17 @@ export class AiQuotaService {
   async updateUserQuotaForAdmin(
     userId: string,
     updateData: {
+      chat_quota_daily?: number;
+      translation_quota_daily?: number;
+      speaking_quota_daily?: number;
+      writing_quota_daily?: number;
+      listening_quota_daily?: number;
+      reading_quota_daily?: number;
+      grammar_quota_daily?: number;
+      ipa_quota_daily?: number;
+      diagnosis_quota_daily?: number;
+      owned_decks_limit?: number;
+      saved_decks_limit?: number;
       chat_messages_limit?: number;
       context_token_limit?: number;
       translation_quota_monthly?: number;
@@ -396,6 +643,24 @@ export class AiQuotaService {
     },
   ) {
     const quota = await this.getOrCreateUserQuota(userId);
+
+    for (const key of DAILY_LIMIT_FIELDS) {
+      if (updateData[key] !== undefined) {
+        this.assertDailyLimit(updateData[key]);
+        quota[key] = Number(updateData[key]);
+      }
+    }
+
+    if (updateData.diagnosis_quota_daily !== undefined) {
+      this.assertDailyLimit(updateData.diagnosis_quota_daily);
+      quota.diagnosis_quota_daily = Number(updateData.diagnosis_quota_daily);
+    }
+    if (updateData.owned_decks_limit !== undefined) {
+      quota.owned_decks_limit = Math.max(1, Math.round(Number(updateData.owned_decks_limit)));
+    }
+    if (updateData.saved_decks_limit !== undefined) {
+      quota.saved_decks_limit = Math.max(1, Math.round(Number(updateData.saved_decks_limit)));
+    }
 
     if (updateData.chat_messages_limit !== undefined) {
       quota.chat_messages_limit = Number(updateData.chat_messages_limit);
@@ -415,11 +680,41 @@ export class AiQuotaService {
     }
 
     await quota.save();
+
+    const freeLimits = await this.getFreeTierLimits();
+    await Promise.all([
+      this.redisService
+        ?.set(
+          `user:practice_limits:${userId}`,
+          {
+            listening_quota_daily: this.validDailyLimit(quota.listening_quota_daily ?? freeLimits.listening_quota_daily),
+            reading_quota_daily: this.validDailyLimit(quota.reading_quota_daily ?? freeLimits.reading_quota_daily),
+            grammar_quota_daily: this.validDailyLimit(quota.grammar_quota_daily ?? freeLimits.grammar_quota_daily),
+            ipa_quota_daily: this.validDailyLimit(quota.ipa_quota_daily ?? freeLimits.ipa_quota_daily),
+          },
+          3600,
+        )
+        .catch(() => null),
+      this.redisService
+        ?.set(
+          `user:vocab_limits:${userId}`,
+          {
+            free_owned_decks_limit: Math.max(1, Math.round(Number(quota.owned_decks_limit ?? freeLimits.free_owned_decks_limit))),
+            free_saved_decks_limit: Math.max(1, Math.round(Number(quota.saved_decks_limit ?? freeLimits.free_saved_decks_limit))),
+          },
+          3600,
+        )
+        .catch(() => null),
+    ]);
+
     return this.getUserQuotaForAdmin(userId);
   }
 
   async resetUserQuota(userId: string) {
     const quota = await this.getOrCreateUserQuota(userId);
+    const window = dailyAiWindow();
+    quota.daily_quota_date = window.day;
+    for (const bucket of DAILY_AI_BUCKETS) quota[`${bucket}_used_daily`] = 0;
     quota.chat_used_today = 0;
     quota.chat_used_monthly = 0;
     quota.translation_used_monthly = 0;
@@ -428,20 +723,43 @@ export class AiQuotaService {
     quota.last_reset_at = new Date();
     await quota.save();
 
+    await Promise.all([
+      this.quotaModel.db
+        .collection<any>('practice_analysis_daily_quotas')
+        .updateOne(
+          { _id: `${userId}:${window.day}` },
+          { $set: { used: 0, reserved: 0, attempted: 0 } },
+        )
+        .catch(() => null),
+      this.discoveryClientService
+        ?.callService('practice', `/practice/admin/daily-limits/${encodeURIComponent(userId)}/reset`, {
+          method: 'POST',
+          timeout: 3000,
+        })
+        .catch(() => null),
+    ]);
+
     return {
       success: true,
       user_id: userId,
-      message: 'Đã reset hạn mức sử dụng AI cho học viên thành công',
-      quota: await this.getUserQuotaStatus(userId),
+      message: 'Đã reset toàn bộ lượt sử dụng AI & Luyện tập cho học viên thành công',
+      quota: await this.getUserQuotaStatus(userId, true),
     };
   }
 
   async resetAllUsersQuota() {
     const now = new Date();
+    const day = dailyAiWindow(now).day;
     const result = await this.quotaModel.updateMany(
       {},
       {
         $set: {
+          daily_quota_date: day,
+          chat_used_daily: 0,
+          translation_used_daily: 0,
+          speaking_used_daily: 0,
+          writing_used_daily: 0,
+          reading_explanation_used_daily: 0,
           chat_used_today: 0,
           chat_used_monthly: 0,
           translation_used_monthly: 0,
@@ -452,9 +770,22 @@ export class AiQuotaService {
       },
     );
 
+    await Promise.all([
+      this.quotaModel.db
+        .collection<any>('practice_analysis_daily_quotas')
+        .updateMany({ day }, { $set: { used: 0, reserved: 0, attempted: 0 } })
+        .catch(() => null),
+      this.discoveryClientService
+        ?.callService('practice', '/practice/admin/daily-limits/reset-all', {
+          method: 'POST',
+          timeout: 5000,
+        })
+        .catch(() => null),
+    ]);
+
     return {
       success: true,
-      message: 'Đã reset hạn mức sử dụng AI cho toàn bộ học viên trong hệ thống thành công',
+      message: 'Đã reset toàn bộ lượt sử dụng AI & Luyện tập cho toàn bộ học viên trong hệ thống thành công',
       modified_count: result.modifiedCount,
       reset_at: now,
     };
@@ -475,12 +806,72 @@ export class AiQuotaService {
     remainingQuota: number;
     contextTokenLimit: number;
     limit: number | null;
+    period?: 'DAY' | 'MONTH';
+    resets_at?: string;
   }> {
     const freeLimits = await this.getFreeTierLimits();
     const quota = await this.getOrCreateUserQuota(userId, freeLimits);
 
     if (this.checkAndResetMonthlyUsage(quota)) {
       await quota.save();
+    }
+
+    const dailyBucket = dailyAiBucket(featureType, sourceService, exerciseContext);
+    if (dailyBucket) return this.reserveDailyQuota(quota, freeLimits, dailyBucket, featureType, estimatedCostUsd, sourceService, sourceId, exerciseContext);
+
+    // Chấm bài Course/Exam không giới hạn lượt vì học viên đã sở hữu khóa học hoặc tham gia bài thi.
+    if (featureType === 'EVALUATION' && ['COURSE', 'EXAM'].includes(String(sourceService || '').toUpperCase())) {
+      const allowed = !quota.is_suspended && quota.has_ai_evaluation;
+      const denialReason = quota.is_suspended ? 'SUSPENDED' : allowed ? undefined : 'FEATURE_DISABLED';
+      if (allowed) {
+        await this.quotaModel.updateOne(
+          { _id: quota._id },
+          {
+            $inc: {
+              monthly_cost_used: estimatedCostUsd,
+              evaluation_used_total: 1,
+            },
+          },
+        );
+      }
+      const accessLog = await this.accessLogModel.create({
+        audit_version: 2,
+        quota_deducted: 0,
+        quota_unlimited: true,
+        quota_period: 'UNLIMITED',
+        exercise_context: exerciseContext,
+        user_id: userId,
+        is_premium: quota.is_premium,
+        plan_type: quota.plan_type,
+        subscription_plan_id: quota.subscription_plan_id,
+        feature_type: featureType,
+        feature_name: `AI_${featureType}`,
+        access_granted: allowed,
+        denial_reason: denialReason,
+        quota_remaining: 999999,
+        quota_used: 0,
+        source_service: sourceService,
+        source_id: sourceId,
+        estimated_cost_usd: estimatedCostUsd,
+      });
+      if (!allowed) {
+        throw new ForbiddenException({
+          statusCode: 403,
+          error_code: 'AI_ACCESS_DENIED',
+          message: quota.is_suspended
+            ? 'Tài khoản AI của bạn đang bị tạm khóa. Vui lòng liên hệ hỗ trợ.'
+            : 'Tính năng chấm bài AI này chưa được bật cho tài khoản của bạn.',
+        });
+      }
+      return {
+        accessLogId: String(accessLog._id),
+        isAllowed: true,
+        isPremium: quota.is_premium,
+        planType: quota.plan_type,
+        remainingQuota: 999999,
+        contextTokenLimit: quota.is_premium ? 8000 : (quota.context_token_limit || freeLimits.context_token_limit),
+        limit: null,
+      };
     }
 
     const freeChatLimit = quota.chat_messages_limit || quota.chat_quota_monthly || freeLimits.chat_messages_limit;
@@ -617,16 +1008,23 @@ export class AiQuotaService {
       remainingQuota,
       contextTokenLimit,
       limit: unlimited ? null : quotaLimit,
+      period: 'MONTH',
+      resets_at: nextMonthlyAiResetIso(),
     };
   }
   async recordEvaluationRetry(userId: string, sourceService: string, sourceId?: string, exerciseContext?: Record<string, unknown>) {
     const quota = await this.getOrCreateUserQuota(userId);
-    const unlimited = quota.is_premium || quota.evaluation_unlimited;
-    const remaining = unlimited ? 999999 : Math.max(0, quota.evaluation_quota_monthly - quota.evaluation_used_monthly);
+    const bucket = dailyAiBucket('EVALUATION', sourceService, exerciseContext);
+    const daily = bucket ? this.dailyStatus(quota, bucket, await this.getFreeTierLimits()) : null;
+    const isCourseOrExam = ['COURSE', 'EXAM'].includes(String(sourceService || '').toUpperCase());
+    const unlimited = isCourseOrExam || quota.is_premium || quota.evaluation_unlimited;
+    const remaining = daily ? daily.remaining : unlimited ? 999999 : Math.max(0, quota.evaluation_quota_monthly - quota.evaluation_used_monthly);
     const log = await this.accessLogModel.create({ user_id: userId, is_premium: quota.is_premium, plan_type: quota.plan_type,
       feature_type: 'EVALUATION', feature_name: 'AI_EVALUATION_RETRY', access_granted: true,
       source_service: sourceService, source_id: sourceId, exercise_context: exerciseContext,
-      quota_before: remaining, quota_remaining: remaining, quota_limit: quota.evaluation_quota_monthly,
+      quota_before: remaining, quota_remaining: remaining, quota_limit: daily ? daily.limit : unlimited ? undefined : quota.evaluation_quota_monthly,
+      quota_unlimited: unlimited,
+      quota_period: daily ? 'DAY' : isCourseOrExam ? 'UNLIMITED' : 'MONTH', quota_bucket: bucket || undefined,
       quota_deducted: 0, quota_used: 0, audit_version: 2, estimated_cost_usd: 0 });
     return String(log._id);
   }

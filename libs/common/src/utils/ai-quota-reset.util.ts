@@ -12,6 +12,11 @@ export function nextMonthlyAiResetIso(now: Date = new Date()): string {
   return new Date(`${nextYear}-${mm}-01T00:00:00+07:00`).toISOString();
 }
 
+export function nextDailyAiResetIso(now: Date = new Date()): string {
+  const day = new Date(now.getTime() + 7 * 3600000).toISOString().slice(0, 10);
+  return new Date(new Date(`${day}T00:00:00+07:00`).getTime() + 86400000).toISOString();
+}
+
 export function isAiQuotaExceededText(message?: unknown): boolean {
   if (typeof message !== 'string') return false;
   return /hết.*(lượt|quota)|sử dụng hết|quota.exceeded|nâng cấp vip/i.test(

@@ -1,10 +1,15 @@
-import { readVocabularyMap } from './vocabulary-reader';
+import {
+  countValidSavedVocabulary,
+  publishSavedVocabularyUpdate,
+  readVocabularyMap,
+} from './vocabulary-reader';
 import { escapeVocabularySearch, requireLearner } from './vocabulary-policy';
 import {
   normalizeSpeakingWord,
   speakingWordSourceKey,
   SpeakingWordSource,
 } from '@libs/common/src/utils/speaking-vocabulary.util';
+import { RedisService } from '@libs/common/src/redis/redis.service';
 /**
  * @file user-vocabulary-item.service.ts
  * @description Service quản lý user vocabulary items (saved meanings)
@@ -15,6 +20,7 @@ import {
   Logger,
   NotFoundException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -36,6 +42,8 @@ export class UserVocabularyItemService {
     private readonly userVocabularyItemModel: Model<UserVocabularyItemDocument>,
     @InjectModel(Vocabulary.name)
     private readonly vocabularyModel: Model<VocabularyDocument>,
+    @Optional()
+    private readonly redisService?: RedisService,
   ) {}
 
   async saveFromSpeaking(
@@ -253,9 +261,23 @@ export class UserVocabularyItemService {
       `User ${userId} saved vocabulary ${lexicalItemId} meaning ${meaningIndex}`,
     );
 
+    const savedCount = await countValidSavedVocabulary(
+      this.vocabularyModel.db,
+      userId,
+    );
+    await publishSavedVocabularyUpdate(this.redisService, {
+      user_id: userId,
+      saved_count: savedCount,
+      action: 'SAVED',
+      saved_id: saved._id?.toString(),
+      lexical_item_id: lexicalItemId,
+      meaning_index: meaningIndex,
+    });
+
     return {
       success: true,
       saved_id: saved._id?.toString(),
+      saved_count: savedCount,
       message: 'Đã lưu từ vựng',
     };
   }
@@ -281,7 +303,23 @@ export class UserVocabularyItemService {
       `User ${userId} unsaved vocabulary ${lexicalItemId} meaning ${meaningIndex}`,
     );
 
-    return { success: true, message: 'Đã bỏ lưu từ vựng' };
+    const savedCount = await countValidSavedVocabulary(
+      this.vocabularyModel.db,
+      userId,
+    );
+    await publishSavedVocabularyUpdate(this.redisService, {
+      user_id: userId,
+      saved_count: savedCount,
+      action: 'UNSAVED',
+      lexical_item_id: lexicalItemId,
+      meaning_index: meaningIndex,
+    });
+
+    return {
+      success: true,
+      saved_count: savedCount,
+      message: 'Đã bỏ lưu từ vựng',
+    };
   }
 
   /**

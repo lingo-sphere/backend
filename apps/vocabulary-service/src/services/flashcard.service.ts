@@ -188,6 +188,39 @@ export class FlashcardService {
     };
   }
 
+  private async getEffectiveUserDeckLimits(userId: string): Promise<{
+    free_owned_decks_limit: number;
+    free_saved_decks_limit: number;
+  }> {
+    const parse = (raw: unknown) => {
+      if (!raw) return null;
+      const obj = typeof raw === 'string' ? (() => { try { return JSON.parse(raw); } catch { return null; } })() : raw;
+      if (!obj || typeof obj !== 'object') return null;
+      const owned = Number((obj as any).free_owned_decks_limit ?? (obj as any).owned_decks_limit);
+      const saved = Number((obj as any).free_saved_decks_limit ?? (obj as any).saved_decks_limit);
+      if (Number.isFinite(owned) && owned >= 1 && Number.isFinite(saved) && saved >= 1) {
+        return { free_owned_decks_limit: Math.round(owned), free_saved_decks_limit: Math.round(saved) };
+      }
+      return null;
+    };
+    if (this.redisService) {
+      const userCached = await this.redisService.get(`user:vocab_limits:${userId}`).catch(() => null);
+      const parsed = parse(userCached);
+      if (parsed) return parsed;
+    }
+    if (this.discoveryClientService) {
+      const remote = await this.discoveryClientService
+        .callService<Record<string, unknown>>('ai-service', `/ai/internal/user-limits/${encodeURIComponent(userId)}`, { timeout: 2000 })
+        .catch(() => null);
+      const parsed = parse(remote);
+      if (parsed) {
+        await this.redisService?.set(`user:vocab_limits:${userId}`, parsed, 30).catch(() => null);
+        return parsed;
+      }
+    }
+    return this.getFreeDeckLimits();
+  }
+
   async getDeckQuotaSummary(
     userId: string,
     role?: string,
@@ -195,7 +228,7 @@ export class FlashcardService {
   ) {
     const [isPremium, freeLimits] = await Promise.all([
       this.isVipUser(userId, role),
-      this.getFreeDeckLimits(),
+      this.getEffectiveUserDeckLimits(userId),
     ]);
 
     const ownedCount = await this.deckModel

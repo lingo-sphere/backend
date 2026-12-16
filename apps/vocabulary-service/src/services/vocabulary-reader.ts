@@ -1,5 +1,8 @@
 import { ConflictException } from '@nestjs/common';
 import { ClientSession, Connection, Types } from 'mongoose';
+import type { RedisService } from '@libs/common/src/redis/redis.service';
+
+export const USER_REALTIME_EVENT_CHANNEL = 'lingo_user_realtime_event';
 
 /** Chuẩn hóa phiên âm bị lặp biến thể kiểu "ipa1/ (variant) /ipa2" thành 1 phiên âm duy nhất. */
 export function normalizeIpaPronunciation(raw?: string, word?: string): string {
@@ -50,4 +53,69 @@ export async function readVocabularyMap(
     });
   }
   return result;
+}
+
+/** Đếm chính xác số lượng từ hợp lệ trong Sổ tay đã lưu (khớp với pagination.total của getSavedVocabulary). */
+export async function countValidSavedVocabulary(
+  db: Connection,
+  userId: string,
+  session?: ClientSession,
+): Promise<number> {
+  const rows = await db
+    .collection('user_vocabulary_items')
+    .aggregate(
+      [
+        { $match: { user_id: userId } },
+        {
+          $lookup: {
+            from: 'vocabularies',
+            let: { id: '$lexical_item_id' },
+            pipeline: [
+              {
+                $match: {
+                  $expr: { $eq: [{ $toString: '$_id' }, '$$id'] },
+                  isDeleted: { $ne: true },
+                },
+              },
+              { $project: { m: 1 } },
+            ],
+            as: 'vocab',
+          },
+        },
+        { $unwind: '$vocab' },
+        { $set: { meaning: { $arrayElemAt: ['$vocab.m', '$meaning_index'] } } },
+        { $match: { meaning: { $ne: null, $exists: true } } },
+        { $count: 'total' },
+      ],
+      session ? { session } : undefined,
+    )
+    .toArray();
+  return Number(rows?.[0]?.total || 0);
+}
+
+/** Phát sự kiện realtime cập nhật Sổ tay đã lưu qua Redis Pub/Sub tới API Gateway SSE stream. */
+export async function publishSavedVocabularyUpdate(
+  redisService: RedisService | undefined,
+  payload: {
+    user_id: string;
+    saved_count: number;
+    action: 'SAVED' | 'UNSAVED' | 'PACKAGED_REMOVED';
+    saved_id?: string;
+    lexical_item_id?: string;
+    meaning_index?: number;
+    removed_ids?: string[];
+  },
+): Promise<void> {
+  if (!redisService) return;
+  try {
+    await redisService.getClient().publish(
+      USER_REALTIME_EVENT_CHANNEL,
+      JSON.stringify({
+        type: 'VOCABULARY_SAVED_UPDATED',
+        ...payload,
+        timestamp: Date.now(),
+      }),
+    );
+  } catch {
+  }
 }

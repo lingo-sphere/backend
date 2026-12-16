@@ -10,8 +10,9 @@ import { Model } from 'mongoose';
 import { createHash, randomUUID } from 'crypto';
 import { DiscoveryClientService } from '@libs/config/src';
 import { AiUserQuota } from '../schemas/ai-user-quota.schema';
+import { AiQuotaService } from './ai-quota.service';
 
-export const PRACTICE_ANALYSIS_LIMITS = { FREE: 3, PREMIUM: 10 };
+export const PRACTICE_ANALYSIS_LIMITS = { FREE: 3, PREMIUM: 20 };
 const dayKey = (date = new Date()) =>
   new Date(date.getTime() + 7 * 3600000).toISOString().slice(0, 10);
 
@@ -24,6 +25,7 @@ export class PracticeAnalysisQuotaService implements OnModuleInit {
   constructor(
     @InjectModel(AiUserQuota.name) private readonly quotas: Model<any>,
     private readonly discovery: DiscoveryClientService,
+    private readonly aiQuotaService: AiQuotaService,
   ) {}
   private get db() {
     return this.quotas.db;
@@ -143,13 +145,20 @@ export class PracticeAnalysisQuotaService implements OnModuleInit {
   }
 
   async status(userId: string, fresh = false) {
-    const premium = await this.entitlement(userId, fresh),
-      day = dayKey();
+    const [premium, userQuota, freeLimits] = await Promise.all([
+      this.entitlement(userId, fresh),
+      this.quotas.findOne({ user_id: userId }).select('diagnosis_quota_daily').lean(),
+      this.aiQuotaService.getFreeTierLimits(),
+    ]);
+    const day = dayKey();
     await this.releaseExpired(userId, day);
     const row = await this.daily.findOne({ _id: `${userId}:${day}` });
-    const limit = premium
-      ? PRACTICE_ANALYSIS_LIMITS.PREMIUM
-      : PRACTICE_ANALYSIS_LIMITS.FREE;
+    const customLimit = Number((userQuota as any)?.diagnosis_quota_daily);
+    const limit = Number.isInteger(customLimit) && customLimit >= 1 && customLimit <= 500
+      ? customLimit
+      : premium
+        ? PRACTICE_ANALYSIS_LIMITS.PREMIUM
+        : freeLimits.diagnosis_quota_daily || PRACTICE_ANALYSIS_LIMITS.FREE;
     return {
       day,
       timezone: 'Asia/Ho_Chi_Minh',

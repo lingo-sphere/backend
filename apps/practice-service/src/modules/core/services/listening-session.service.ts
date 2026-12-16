@@ -1,3 +1,4 @@
+import { PracticeDailyLimitService } from './practice-daily-limit.service';
 import { DiscoveryClientService } from '@libs/config/src';
 import { AiWorkflow } from '@libs/common/src/utils/ai-telemetry.util';
 import {
@@ -39,6 +40,7 @@ export class ListeningSessionService {
   private readonly logger = new Logger(ListeningSessionService.name);
 
   constructor(
+    private readonly dailyLimits: PracticeDailyLimitService,
     @InjectModel(PracticeSession.name) private readonly sessionModel: PracticeSessionModel,
     @InjectModel(PracticeAttempt.name) private readonly attemptModel: PracticeAttemptModel,
     @InjectModel(PracticeItem.name) private readonly practiceItemModel: PracticeItemModel,
@@ -162,7 +164,7 @@ export class ListeningSessionService {
     const practiceItemIds = selectedItems.map(item => item._id.toString());
 
     // Create session
-    const session = await this.sessionModel.create({
+    const session = await this.dailyLimits.create(effectiveUserId, 'LISTENING', this.sessionModel, {
       user_id: effectiveUserId,
       domain: 'LISTENING',
       practice_mode: context_id ? 'CONTEXT' : 'RANDOM',

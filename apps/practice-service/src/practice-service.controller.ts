@@ -1,3 +1,4 @@
+import { PracticeDailyLimitService } from './modules/core/services/practice-daily-limit.service';
 import { VocabularyStatsConsumer } from './modules/core/services/vocabulary-stats.consumer';
 import { SaveGrammarDraftDto } from './modules/core/dto/grammar-practice.dto';
 import { ReadingSessionsService } from './modules/core/services/reading-sessions.service';
@@ -86,6 +87,7 @@ import { CreatePracticeContextDto, UpdatePracticeContextDto, ReorderContextsDto 
 @Controller('practice')
 export class PracticeServiceController {
   constructor(
+    private readonly dailyLimits: PracticeDailyLimitService,
     private readonly readingSessions: ReadingSessionsService,
     private readonly readingExplanations: ReadingExplanationService,
     private readonly practiceService: PracticeServiceService,
@@ -113,6 +115,15 @@ export class PracticeServiceController {
     private readonly analyticsService: PracticeAnalyticsService,
     private readonly crossSkillService: CrossSkillInsightsService,
   ) { }
+
+  @Get('daily-limits/:userId')
+  getDailyLimits(@Param('userId') userId: string) { return this.dailyLimits.status(userId); }
+
+  @Post('admin/daily-limits/:userId/reset')
+  resetUserDailyLimits(@Param('userId') userId: string) { return this.dailyLimits.resetUser(userId); }
+
+  @Post('admin/daily-limits/reset-all')
+  resetAllDailyLimits() { return this.dailyLimits.resetAll(); }
 
   @Get('hello')
   getHello(): string {

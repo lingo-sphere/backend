@@ -4,7 +4,7 @@ import { AiPerformanceService } from './services/ai-performance.service';
 import { AiAuditService } from './services/ai-audit.service';
 import { PracticeAnalysisQuotaService } from './services/practice-analysis-quota.service';
 import { AzureSpeechUsageService } from './services/azure-speech-usage.service';
-import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Post, Put, Query } from '@nestjs/common';
 import { AiServiceService } from '@apps/ai-service/src/ai-service.service';
 import { AiEvaluationService } from '@apps/ai-service/src/services/ai-evaluation.service';
 import { AiTranslationService } from '@apps/ai-service/src/services/ai-translation.service';
@@ -123,8 +123,12 @@ export class AiServiceController {
   }
 
   @Post(['evaluations/explain-test-errors/:userId', 'evaluations/explain-test-errors'])
-  async explainTestErrors(@Param('userId') userId: string | undefined, @Body() dto: ExplainTestErrorsDto) {
-    return this.evaluationService.explainTestErrors(dto, userId);
+  async explainTestErrors(
+    @Param('userId') userId: string | undefined,
+    @Body() dto: ExplainTestErrorsDto,
+    @Headers('x-ai-source-service') sourceHeader?: string,
+  ) {
+    return this.evaluationService.explainTestErrors(dto, userId, sourceHeader);
   }
 
   @Post('evaluations/diagnose-weaknesses/:userId')
@@ -238,13 +242,18 @@ export class AiServiceController {
     return this.aiServiceService.updateProviderConfig(body.provider, body.admin_id);
   }
 
+  @Get('internal/user-limits/:userId')
+  async getInternalUserLimits(@Param('userId') userId: string) {
+    return this.quotaService.getInternalUserLimits(userId);
+  }
+
   @Get('admin/config/free-limits')
   async getFreeTierLimits() {
     return this.quotaService.getFreeTierLimits();
   }
 
   @Put('admin/config/free-limits')
-  async updateFreeTierLimits(@Body() body: { chat_messages_limit?: number; context_token_limit?: number; translation_quota_monthly?: number; evaluation_quota_monthly?: number; free_owned_decks_limit?: number; free_saved_decks_limit?: number; admin_id?: string }) {
+  async updateFreeTierLimits(@Body() body: { chat_quota_daily?: number; translation_quota_daily?: number; speaking_quota_daily?: number; writing_quota_daily?: number; listening_quota_daily?: number; reading_quota_daily?: number; grammar_quota_daily?: number; ipa_quota_daily?: number; diagnosis_quota_daily?: number; chat_messages_limit?: number; context_token_limit?: number; translation_quota_monthly?: number; evaluation_quota_monthly?: number; free_owned_decks_limit?: number; free_saved_decks_limit?: number; admin_id?: string }) {
     return this.quotaService.updateFreeTierLimits(body, body.admin_id);
   }
 
@@ -256,7 +265,7 @@ export class AiServiceController {
   @Put('admin/users/:userId/quota')
   async updateAdminUserQuota(
     @Param('userId') userId: string,
-    @Body() body: { chat_messages_limit?: number; context_token_limit?: number; translation_quota_monthly?: number; evaluation_quota_monthly?: number; is_suspended?: boolean },
+    @Body() body: { chat_quota_daily?: number; translation_quota_daily?: number; speaking_quota_daily?: number; writing_quota_daily?: number; listening_quota_daily?: number; reading_quota_daily?: number; grammar_quota_daily?: number; ipa_quota_daily?: number; diagnosis_quota_daily?: number; owned_decks_limit?: number; saved_decks_limit?: number; chat_messages_limit?: number; context_token_limit?: number; translation_quota_monthly?: number; evaluation_quota_monthly?: number; is_suspended?: boolean },
   ) {
     return this.quotaService.updateUserQuotaForAdmin(userId, body);
   }

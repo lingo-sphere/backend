@@ -440,6 +440,11 @@ export class VocabularyGatewayController {
   }
 
 
+  @Post('flashcards/package/check-decks')
+  async checkPackageDecks(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/flashcards/package/check-decks/${user.user_id}?role=${encodeURIComponent(String(user.role || ''))}`, body, headers);
+  }
+
   @Post('flashcards/package')
   async packageVocabulary(@Body() body: Record<string, unknown>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     return this.apiGatewayService.forwardRequest('vocabulary', 'POST', `/vocabulary/flashcards/package/${user.user_id}?role=${encodeURIComponent(String(user.role || ''))}`, body, headers);

@@ -1,3 +1,4 @@
+import { PracticeDailyLimitService } from './practice-daily-limit.service';
 import { DiscoveryClientService } from '@libs/config/src';
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException, Inject, forwardRef, Logger, Optional } from '@nestjs/common';
@@ -22,6 +23,7 @@ export class ReadingSessionsService {
   private indexes?: Promise<unknown>;
   private readonly logger = new Logger(ReadingSessionsService.name);
   constructor(
+    private readonly dailyLimits: PracticeDailyLimitService,
     @InjectModel(ReadingPassage.name) private readonly passages: ReadingPassageModel,
     @InjectModel(PracticeItem.name) private readonly questions: PracticeItemModel,
     @InjectModel(ReadingAttempt.name) private readonly attempts: ReadingAttemptModel,
@@ -50,7 +52,7 @@ export class ReadingSessionsService {
     const context = passage.context_id && this.contexts ? await this.contexts.getContextById(passage.context_id).catch(() => null) : null;
     const context_info = passage.context_id ? { id: passage.context_id, code: context?.code, name_en: context?.name_en, name_vi: context?.name_vi } : null;
     const row = { _id: new Types.ObjectId(), user_id: userId, passage_id: dto.passage_id, session_key: dto.session_key, snapshot: { ...passage, questions, context_info }, time_mode: 'UNTIMED', time_limit_seconds: null, started_at: started, deadline_at: null, expires_at: new Date(started.getTime() + 7 * 86400000), revision: 0, answers: {}, status: 'OPEN' };
-    try { await collection.insertOne(row); } catch (error) {
+    try { await this.dailyLimits.withAttempt(userId, 'READING', session => collection.insertOne(row, { session })); } catch (error) {
       if (error.code !== 11000) throw error;
       const saved = await collection.findOne({ user_id: userId, session_key: dto.session_key });
       if (!saved || saved.passage_id !== dto.passage_id) throw new ConflictException('Mã mở phiên đã dùng');

@@ -1,3 +1,4 @@
+import { PracticeDailyLimitService } from './practice-daily-limit.service';
 import { AiWorkflow, AiStage, currentAiTrace, noteAiTeacherPair, measureAiStage } from '@libs/common/src/utils/ai-telemetry.util';
 import { practiceMediaPayload } from '@libs/common/src/utils/practice-media.util';
 /**
@@ -54,6 +55,7 @@ export class ListeningPracticeService {
   private readonly logger = new Logger(ListeningPracticeService.name);
 
   constructor(
+    private readonly dailyLimits: PracticeDailyLimitService,
     @InjectModel(ListeningExercise.name)
     private readonly exerciseModel: ListeningExerciseModel,
     @InjectModel(TranscriptSegment.name)
@@ -312,7 +314,7 @@ export class ListeningPracticeService {
       };
     });
 
-    const attempt = await this.attemptModel.create({
+    const attempt = await this.dailyLimits.create(userId, 'LISTENING', this.attemptModel, {
       user_id: userId,
       exercise_id,
       session_id,

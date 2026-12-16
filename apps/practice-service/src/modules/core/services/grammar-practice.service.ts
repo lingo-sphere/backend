@@ -1,3 +1,4 @@
+import { PracticeDailyLimitService } from './practice-daily-limit.service';
 import { DiscoveryClientService } from '@libs/config/src';
 import {
   parseCsvFilter,
@@ -104,6 +105,7 @@ export class GrammarPracticeService {
   private readonly logger = new Logger(GrammarPracticeService.name);
 
   constructor(
+    private readonly dailyLimits: PracticeDailyLimitService,
     @InjectModel(PracticeItem.name)
     private readonly practiceItemModel: PracticeItemModel,
     @InjectModel(PracticeSession.name)
@@ -609,7 +611,7 @@ export class GrammarPracticeService {
       questions: selected,
     };
     try {
-      const row = await this.sessionModel.create({
+      const row = await this.dailyLimits.create(userId, 'GRAMMAR', this.sessionModel, {
         user_id: userId,
         domain: 'GRAMMAR',
         practice_mode: 'CONTEXT',

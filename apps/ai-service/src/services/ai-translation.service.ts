@@ -38,14 +38,15 @@ export class AiTranslationService {
     const wordCount = cleanSourceText.split(/\s+/).length;
     const charCount = cleanSourceText.length;
 
-    const quota = await this.aiQuotaService.checkAndDeductQuota(userId, 'TRANSLATION', 0.001);
-
+    const tokenLimitInfo = await this.aiQuotaService.getContextTokenLimit(userId);
     const estimatedTokens = this.aiEngineService.estimateTokens(cleanSourceText);
-    if (!quota.isPremium && estimatedTokens > quota.contextTokenLimit) {
+    if (!tokenLimitInfo.isPremium && estimatedTokens > tokenLimitInfo.contextTokenLimit) {
       throw new BadRequestException(
-        `Đoạn văn bản quá dài (~${estimatedTokens} tokens) vượt quá giới hạn 1.000 tokens của gói Miễn phí. Vui lòng rút gọn nội dung hoặc nâng cấp gói Premium để dịch không giới hạn!`,
+        `Đoạn văn bản quá dài (~${estimatedTokens} tokens) vượt quá giới hạn ${tokenLimitInfo.contextTokenLimit.toLocaleString('vi-VN')} tokens của gói Miễn phí. Vui lòng rút gọn nội dung hoặc nâng cấp gói Premium để dịch không giới hạn!`,
       );
     }
+
+    const quota = await this.aiQuotaService.checkAndDeductQuota(userId, 'TRANSLATION', 0.001);
 
     const memMatch = await this.memoryModel.findOne({
       source_text: cleanSourceText,
@@ -81,7 +82,9 @@ export class AiTranslationService {
         quota: {
           is_premium: quota.isPremium,
           remaining: quota.remainingQuota,
-          limit: quota.isPremium ? null : 5,
+          limit: quota.limit,
+          period: quota.period,
+          resets_at: quota.resets_at,
         },
       };
     }
@@ -114,7 +117,9 @@ export class AiTranslationService {
         quota: {
           is_premium: quota.isPremium,
           remaining: quota.remainingQuota,
-          limit: quota.isPremium ? null : 5,
+          limit: quota.limit,
+          period: quota.period,
+          resets_at: quota.resets_at,
         },
       };
     }
@@ -193,7 +198,9 @@ NGUYÊN TẮC BẮT BUỘC:
       quota: {
         is_premium: quota.isPremium,
         remaining: quota.remainingQuota,
-        limit: quota.isPremium ? null : 5,
+        limit: quota.limit,
+          period: quota.period,
+          resets_at: quota.resets_at,
       },
     };
   }

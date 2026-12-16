@@ -1,3 +1,4 @@
+import { PracticeDailyLimitService } from '../../core/services/practice-daily-limit.service';
 import { practiceRange } from '../../core/utils/practice-period';
 import { pronunciationCorrect } from '../../core/utils/pronunciation-correctness';
 /**
@@ -180,6 +181,7 @@ export class PronunciationPracticeService {
   private readonly logger = new Logger(PronunciationPracticeService.name);
 
   constructor(
+    private readonly dailyLimits: PracticeDailyLimitService,
     @InjectModel(PronunciationExercise.name) private readonly exerciseModel: PronunciationExerciseModel,
     @InjectModel(PronunciationAttempt.name) private readonly attemptModel: PronunciationAttemptModel,
     private readonly outboxService: OutboxService,
@@ -268,7 +270,7 @@ export class PronunciationPracticeService {
     const replaysCount = Math.max(1, Number(dto.audio_replays_count) || 1);
     const timeSpent = Math.max(1, Number(dto.time_spent_seconds) || Number(dto.preparation_time_seconds) || 5);
 
-    const attempt = await this.attemptModel.create({
+    const attempt = await this.dailyLimits.submitIpa(userId, this.attemptModel, {
       user_id: userId, exercise_id, session_id, domain: 'PRONUNCIATION',
       recording_media_id, recording_duration_seconds: recording_duration_seconds || 0,
       user_transcription, transcription_confidence, ai_evaluation,
@@ -292,6 +294,10 @@ export class PronunciationPracticeService {
       status: 'COMPLETED', started_at: new Date(Date.now() - timeSpent * 1000), completed_at: new Date(),
     });
 
+    if ((attempt as any).$locals?.quotaReplay) {
+      return { ...(attempt as any).toObject(), is_correct: Number((attempt as any).overall_score) === 100,
+        correct_answer: exercise.correct_answer || exercise.target_ipa || '' };
+    }
     await this.exerciseModel.findByIdAndUpdate(exercise_id, { $inc: { total_attempts: 1 } });
 
     // Ghi nhận lỗi âm vị nếu trả lời sai
@@ -368,6 +374,10 @@ export class PronunciationPracticeService {
    * Sinh bài luyện tập tương tác (Targeted hoặc Random Adaptive)
    */
   async generatePracticeSession(userId: string, options?: { phoneme?: string; mode?: string; size?: number }) {
+    return this.dailyLimits.startIpa(userId, await this.buildPracticeSession(userId, options));
+  }
+
+  private async buildPracticeSession(userId: string, options?: { phoneme?: string; mode?: string; size?: number }) {
     const size = Math.min(20, Math.max(3, Number(options?.size) || 10));
     const targetPhoneme = options?.phoneme?.trim();
 

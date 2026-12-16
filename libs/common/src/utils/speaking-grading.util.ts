@@ -223,6 +223,6 @@ export function validatedSpeakingResult(
 export const SPEAKING_UNAVAILABLE_MESSAGE =
   'Chưa chấm được bài nói. Bản ghi âm vẫn được giữ để thử lại; bài chưa được ghi nhận điểm.';
 export const SPEAKING_QUOTA_EXCEEDED_MESSAGE =
-  'Bạn đã hết lượt chấm AI gói Miễn phí trong tháng. Bản ghi âm vẫn được lưu — hãy chờ đợt reset tiếp theo hoặc đăng ký gói VIP để tiếp tục chấm AI không giới hạn.';
+  'Bạn đã hết lượt chấm Luyện nói gói Miễn phí hôm nay. Bản ghi âm vẫn được lưu — lượt được làm mới lúc 0 giờ Việt Nam ngày mai hoặc bạn có thể nâng cấp VIP để chấm AI không giới hạn.';
 export const SPEAKING_ACCESS_DENIED_MESSAGE =
   'Tài khoản chưa được phép chấm bài bằng AI. Bản ghi âm vẫn được lưu; hãy kiểm tra quyền sử dụng AI.';
