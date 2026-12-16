@@ -17,7 +17,7 @@ import { ConfigService } from '@nestjs/config';
 import { OutboxService, RedisService, ValidateObjectId, normalizeToRelativePath } from '@libs/common/src';
 import {
   isAiQuotaExceededText,
-  nextMonthlyAiResetIso,
+  nextDailyAiResetIso,
 } from '@libs/common/src/utils/ai-quota-reset.util';
 import { DiscoveryClientService, DiscoveryHttpError } from '@libs/config/src';
 import { SpeakingExercise, SpeakingExerciseModel } from '../schemas/speaking-exercise.schema';
@@ -118,7 +118,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     return { status: request.status, request_id: requestId, completed_turns: request.completed_turns || [], pending_turns: request.pending_turns || [],
       next_grading_at: request.next_grading_at, grading_attempts: request.grading_attempts,
       error_code: isQuotaExceeded ? 'AI_QUOTA_EXCEEDED' : request.status === 'FAILED' ? request.error_code : undefined,
-      quota_resets_at: isQuotaExceeded ? nextMonthlyAiResetIso() : undefined,
+      quota_resets_at: isQuotaExceeded ? nextDailyAiResetIso() : undefined,
       error: request.status === 'FAILED' ? isQuotaExceeded ? SPEAKING_QUOTA_EXCEEDED_MESSAGE : request.error_code === 'AI_ACCESS_DENIED' ? SPEAKING_ACCESS_DENIED_MESSAGE : request.error || SPEAKING_UNAVAILABLE_MESSAGE : undefined };
   }
   private sessionIndex?: Promise<string>;

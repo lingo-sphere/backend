@@ -15,6 +15,24 @@ export class AiUserQuota {
   @Prop({ required: true, unique: true, index: true })
   user_id: string;
 
+  @Prop() daily_quota_date?: string;
+  @Prop({ default: 0 }) chat_used_daily: number;
+  @Prop({ default: 0 }) translation_used_daily: number;
+  @Prop({ default: 0 }) speaking_used_daily: number;
+  @Prop({ default: 0 }) writing_used_daily: number;
+  @Prop({ default: 0 }) reading_explanation_used_daily: number;
+  @Prop() chat_quota_daily?: number;
+  @Prop() translation_quota_daily?: number;
+  @Prop() speaking_quota_daily?: number;
+  @Prop() writing_quota_daily?: number;
+  @Prop() listening_quota_daily?: number;
+  @Prop() reading_quota_daily?: number;
+  @Prop() grammar_quota_daily?: number;
+  @Prop() ipa_quota_daily?: number;
+  @Prop() diagnosis_quota_daily?: number;
+  @Prop() owned_decks_limit?: number;
+  @Prop() saved_decks_limit?: number;
+
   @Prop({ required: false })
   subscription_plan_id: string;
 
@@ -174,6 +192,7 @@ AiUserQuotaSchema.index({ user_id: 1, plan_type: 1 });
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class AiPremiumAccessLog {
+  @Prop() quota_bucket?: string;
   @Prop() audit_version?: number;
   @Prop() quota_deducted?: number;
   @Prop() quota_before?: number;

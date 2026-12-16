@@ -7,7 +7,7 @@ import { HttpService } from '@nestjs/axios';
 import { ConfigService } from '@nestjs/config';
 import { randomUUID } from 'crypto';
 import { OutboxService } from '@libs/common/src';
-import { nextMonthlyAiResetIso } from '@libs/common/src/utils/ai-quota-reset.util';
+import { nextDailyAiResetIso } from '@libs/common/src/utils/ai-quota-reset.util';
 import { ReadingAttempt, ReadingAttemptModel } from '../schemas/reading-attempt.schema';
 import { ReadingAIExplanation, ReadingAIExplanationDocument } from '../schemas/reading-ai-explanation.schema';
 
@@ -63,14 +63,14 @@ export class ReadingExplanationService {
       (explanation?.error_code === 'QUOTA_EXCEEDED' ||
         /hết.*lượt|quota|nâng cấp vip|status code 403/i.test(rawError));
     const friendlyError = isQuotaExceeded && /status code 403/i.test(rawError)
-      ? 'Bạn đã sử dụng hết lượt chấm bài & giải thích AI miễn phí trong tháng.'
+      ? 'Bạn đã sử dụng hết lượt giải thích lỗi Reading/Test AI miễn phí hôm nay. Lượt được làm mới lúc 0 giờ Việt Nam ngày mai hoặc nâng cấp VIP để sử dụng không giới hạn.'
       : explanation?.error_message || null;
     return {
       status,
       explanation: invalidCompleted ? null : explanation || null,
       error_message: status === 'FAILED' ? friendlyError : null,
       error_code: status === 'FAILED' ? (isQuotaExceeded ? 'QUOTA_EXCEEDED' : explanation?.error_code || null) : null,
-      quota_resets_at: isQuotaExceeded ? nextMonthlyAiResetIso() : null,
+      quota_resets_at: isQuotaExceeded ? nextDailyAiResetIso() : null,
       retry_after_seconds: 5,
       can_retry: !explanation || (status === 'FAILED' && (explanation.retry_count || 0) < 10),
     };

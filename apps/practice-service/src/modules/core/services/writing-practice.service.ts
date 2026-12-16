@@ -18,7 +18,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { OutboxService, RedisService, ValidateObjectId } from '@libs/common/src';
 import {
   isAiQuotaExceededText,
-  nextMonthlyAiResetIso,
+  nextDailyAiResetIso,
 } from '@libs/common/src/utils/ai-quota-reset.util';
 import { DiscoveryClientService, DiscoveryHttpError } from '@libs/config/src';
 import { WritingExercise, WritingExerciseModel } from '../schemas/writing-exercise.schema';
@@ -155,7 +155,7 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
       status: request.status === 'COMPLETED' ? 'PROCESSING' : request.status,
       request_id: requestId,
       error_code: isQuotaExceeded ? 'AI_QUOTA_EXCEEDED' : request.status === 'FAILED' ? request.error_code : undefined,
-      quota_resets_at: isQuotaExceeded ? nextMonthlyAiResetIso() : undefined,
+      quota_resets_at: isQuotaExceeded ? nextDailyAiResetIso() : undefined,
       error: request.status === 'FAILED' ? request.error : undefined,
       retryable: request.status === 'FAILED' ? request.retryable : undefined,
     };
@@ -256,7 +256,7 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
           statusCode: 403,
           error_code: quotaDenied ? 'AI_QUOTA_EXCEEDED' : 'AI_ACCESS_DENIED',
           message: quotaDenied
-            ? 'Bạn đã hết lượt chấm AI gói Miễn phí trong tháng. Bài viết vẫn được lưu — hãy chờ đợt reset tiếp theo hoặc đăng ký gói VIP để tiếp tục chấm AI không giới hạn.'
+            ? 'Bạn đã hết lượt chấm Luyện viết gói Miễn phí hôm nay. Bài viết vẫn được lưu — lượt được làm mới lúc 0 giờ Việt Nam ngày mai hoặc bạn có thể nâng cấp VIP để chấm AI không giới hạn.'
             : message || 'Tài khoản chưa được phép chấm bài bằng AI. Bài viết vẫn được lưu; hãy kiểm tra quyền sử dụng AI.',
         });
       }

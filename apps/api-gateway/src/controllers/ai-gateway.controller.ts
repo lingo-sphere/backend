@@ -72,7 +72,7 @@ export class AiGatewayController {
   @ResponseMessage('Đánh giá bài làm bằng AI thành công')
   @Post('evaluations/evaluate')
   async evaluateAiSubmission(@User() user: IUser, @Body() body: Record<string, unknown>, @Headers() headers: IncomingHttpHeaders) {
-    return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/evaluations/evaluate/${user.user_id}`, body, { ...headers, 'x-ai-source-service': 'DIRECT' });
+    return this.apiGatewayService.forwardRequest('ai', 'POST', `/ai/evaluations/evaluate/${user.user_id}`, { ...body, source_service: 'PRACTICE' }, { ...headers, 'x-ai-source-service': 'DIRECT' });
   }
 
   @ResponseMessage('Giải thích chi tiết câu sai bằng AI thành công')

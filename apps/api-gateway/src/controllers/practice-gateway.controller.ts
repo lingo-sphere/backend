@@ -11,6 +11,9 @@ import { Public, ResponseMessage, Roles, User, IUser, UserRole, isStaffRole } fr
 export class PracticeGatewayController {
   constructor(private readonly apiGatewayService: ApiGatewayService) { }
 
+  @Get('daily-limits')
+  getDailyLimits(@User() user: IUser, @Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', `/practice/daily-limits/${encodeURIComponent(user.user_id)}`, undefined, headers); }
+
   @Roles(UserRole.ADMIN, UserRole.INSTRUCTOR)
   @Get('admin/grammar/tree')
   treeAdminGrammar(@Headers() headers: IncomingHttpHeaders) { return this.apiGatewayService.forwardRequest('practice', 'GET', '/practice/admin/grammar/tree', undefined, headers); }

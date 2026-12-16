@@ -1,3 +1,4 @@
+import { PracticeDailyLimitService } from './practice-daily-limit.service';
 import { AiWorkflow } from '@libs/common/src/utils/ai-telemetry.util';
 import {
   parseCsvFilter,
@@ -82,6 +83,7 @@ export class ListeningDictationService {
   private readonly logger = new Logger(ListeningDictationService.name);
 
   constructor(
+    private readonly dailyLimits: PracticeDailyLimitService,
     @InjectModel(ListeningDictation.name)
     private readonly dictationModel: ListeningDictationModel,
 
@@ -370,7 +372,7 @@ export class ListeningDictationService {
     userId: string,
     dto: CreateDictationSessionDto,
   ): Promise<DictationSessionResponseDto> {
-    return createDictationPractice(userId, dto, { source: this.dictationModel, segments: this.segmentModel, attempts: this.attemptModel });
+    return createDictationPractice(userId, dto, { dailyLimits: this.dailyLimits, source: this.dictationModel, segments: this.segmentModel, attempts: this.attemptModel });
   }
 
   /**

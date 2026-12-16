@@ -1166,13 +1166,15 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
 
   private dailyPromptCache: { dateKey: string; payload: unknown } | null = null;
 
-  async explainTestErrors(dto: ExplainTestErrorsDto, userId?: string) {
+  async explainTestErrors(dto: ExplainTestErrorsDto, userId?: string, sourceHeader?: string) {
     if (userId) {
+      const normalizedSource = String(sourceHeader || '').toUpperCase();
+      const quotaSource = ['COURSE', 'EXAM'].includes(normalizedSource) ? normalizedSource : 'EXPLAIN_ERRORS';
       await this.aiQuotaService.checkAndDeductQuota(
         userId,
         'EVALUATION',
         0.002,
-        'EXPLAIN_ERRORS',
+        quotaSource,
         dto.test_title,
         { test_type: dto.test_type, wrong_count: dto.wrong_questions?.length || 0 },
       );

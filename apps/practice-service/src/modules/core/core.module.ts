@@ -1,3 +1,4 @@
+import { PracticeDailyLimitService } from './services/practice-daily-limit.service';
 import { IndependentGradingModule } from '@libs/common/src/independent-grading/independent-grading.module';
 import { SubmittedRecordingsController } from './submitted-recordings.controller';
 import { PracticeMetricsService } from './services/practice-metrics.service';
@@ -298,7 +299,7 @@ import { ListeningAdminService } from '@apps/practice-service/src/modules/core/s
     ReadingAdminController,
     GrammarAdminController,
   ],
-  providers: [PracticeMetricsService, DashboardDiagnosisService, PracticeGradingJobsService,
+  providers: [PracticeDailyLimitService, PracticeMetricsService, DashboardDiagnosisService, PracticeGradingJobsService,
     SpeakingVocabularyService,
     SpeakingGrammarService,
     VocabularyStatsConsumer,
@@ -340,7 +341,7 @@ import { ListeningAdminService } from '@apps/practice-service/src/modules/core/s
       inject: [ConfigService],
     },
   ],
-  exports: [
+  exports: [PracticeDailyLimitService,
     PracticeMetricsService,
     SpeakingVocabularyService,
     SpeakingGrammarService,

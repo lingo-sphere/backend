@@ -15,7 +15,7 @@ import { Model } from 'mongoose';
 import { OutboxService } from '@libs/common/src';
 import {
   isAiQuotaExceededText,
-  nextMonthlyAiResetIso,
+  nextDailyAiResetIso,
 } from '@libs/common/src/utils/ai-quota-reset.util';
 import { WritingGradingRequest } from '../schemas/writing-grading-request.schema';
 import { SpeakingGradingRequest } from '../schemas/speaking-grading-request.schema';
@@ -68,7 +68,7 @@ export class PracticeGradingJobsService
         status: row.status,
         error: row.status === 'FAILED' ? row.error : undefined,
         error_code: isQuotaExceeded ? 'AI_QUOTA_EXCEEDED' : row.error_code,
-        quota_resets_at: isQuotaExceeded ? nextMonthlyAiResetIso() : undefined,
+        quota_resets_at: isQuotaExceeded ? nextDailyAiResetIso() : undefined,
         next_retry_at: skill === 'WRITING' ? row.next_retry_at : row.next_grading_at,
         failure_category: row.failure_category,
         retryable: row.retryable,

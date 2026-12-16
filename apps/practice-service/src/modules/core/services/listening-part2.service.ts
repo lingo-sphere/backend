@@ -1,3 +1,4 @@
+import { PracticeDailyLimitService } from './practice-daily-limit.service';
 import { AiWorkflow } from '@libs/common/src/utils/ai-telemetry.util';
 import {
   parseCsvFilter,
@@ -123,6 +124,7 @@ export class ListeningPart2Service {
   private readonly logger = new Logger(ListeningPart2Service.name);
 
   constructor(
+    private readonly dailyLimits: PracticeDailyLimitService,
     @InjectModel(ListeningQuestionResponse.name)
     private readonly questionResponseModel: ListeningQuestionResponseModel,
 
@@ -457,7 +459,7 @@ export class ListeningPart2Service {
     const sessionContextId = requestedContexts.length === 1 ? requestedContexts[0] : undefined;
     const sessionCefrLevel = cefrLevels.length === 1 ? cefrLevels[0] : undefined;
 
-    const session = await this.sessionModel.create({
+    const session = await this.dailyLimits.create(userId, 'LISTENING', this.sessionModel, {
       user_id: userId,
       domain: 'LISTENING',
       practice_mode: requestedContexts.length > 0 ? 'CONTEXT' : 'RANDOM',

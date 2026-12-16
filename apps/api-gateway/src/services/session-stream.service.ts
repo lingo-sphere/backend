@@ -19,6 +19,7 @@ export class SessionStreamService implements OnModuleInit, OnModuleDestroy {
   private readonly connections = new Map<string, SessionStreamConnection>();
   private subscriberClient: Redis | null = null;
   private readonly KICKOUT_CHANNEL = 'lingo_session_kickout';
+  private readonly USER_REALTIME_CHANNEL = 'lingo_user_realtime_event';
 
   constructor(
     private readonly rabbitMQService: RabbitMQService,
@@ -48,7 +49,10 @@ export class SessionStreamService implements OnModuleInit, OnModuleDestroy {
   private async initRedisSubscriber() {
     try {
       this.subscriberClient = this.redisService.getClient().duplicate();
-      await this.subscriberClient.subscribe(this.KICKOUT_CHANNEL);
+      await this.subscriberClient.subscribe(
+        this.KICKOUT_CHANNEL,
+        this.USER_REALTIME_CHANNEL,
+      );
 
       this.subscriberClient.on('message', async (channel, message) => {
         if (channel === this.KICKOUT_CHANNEL) {
@@ -59,11 +63,38 @@ export class SessionStreamService implements OnModuleInit, OnModuleDestroy {
             }
           } catch {
           }
+        } else if (channel === this.USER_REALTIME_CHANNEL) {
+          try {
+            const data = JSON.parse(message) as Record<string, unknown> & {
+              user_id?: string;
+              type?: string;
+            };
+            if (data?.user_id && data?.type) {
+              const { user_id, ...eventPayload } = data;
+              this.pushUserEvent(String(user_id), eventPayload);
+            }
+          } catch {
+          }
         }
       });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       this.logger.warn(`[Redis Subscriber Error]: ${msg}`);
+    }
+  }
+
+  private pushUserEvent(userId: string, payload: Record<string, unknown>): void {
+    const targetUserId = String(userId);
+    const serialized = JSON.stringify({
+      ...payload,
+      timestamp: typeof payload.timestamp === 'number' ? payload.timestamp : Date.now(),
+    });
+    for (const conn of this.connections.values()) {
+      if (String(conn.userId) !== targetUserId) continue;
+      try {
+        conn.subject.next({ data: serialized });
+      } catch {
+      }
     }
   }
 

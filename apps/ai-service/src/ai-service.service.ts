@@ -85,7 +85,9 @@ NGUYÊN TẮC BẮT BUỘC KHÔNG ĐƯỢC PHÁ VỠ:
       quota: {
         is_premium: quotaCheck.isPremium,
         remaining: quotaCheck.remainingQuota,
-        limit: quotaCheck.isPremium ? null : (quotaCheck.limit ?? 5),
+        limit: quotaCheck.limit,
+        period: quotaCheck.period,
+        resets_at: quotaCheck.resets_at,
       },
     };
   }
