@@ -275,12 +275,18 @@ export function validateWritingTask(task: WritingTask) {
   assertWritingInput(task.student_submission);
   if (!task.task_prompt?.trim())
     throw new BadRequestException('Bài tập thiếu đề bài để chấm');
+  const hasPictureAsset =
+    (typeof task.task_image?.data === 'string' &&
+      Boolean(task.task_image.data.trim())) ||
+    (typeof task.task_image_id === 'string' &&
+      Boolean(task.task_image_id.trim()));
   if (
     task.exercise_type === 'DESCRIBE_PICTURE' &&
-    !task.image_description?.trim()
+    !task.image_description?.trim() &&
+    !hasPictureAsset
   )
     throw new BadRequestException(
-      'Bài mô tả ảnh chưa có dữ kiện ảnh đã kiểm tra; hãy liên hệ quản trị viên',
+      'Bài mô tả ảnh chưa có ảnh hoặc dữ kiện ảnh đã kiểm tra; hãy liên hệ quản trị viên',
     );
   if (task.exercise_type === 'WRITE_EMAIL' && !task.source_text?.trim())
     throw new BadRequestException('Bài email thiếu email nguồn');

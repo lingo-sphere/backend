@@ -1809,7 +1809,7 @@ export class ExamAttemptService {
               ? 'image/webp'
               : 'image/jpeg';
       const buffer = Buffer.from(await response.arrayBuffer());
-      if (!buffer.length || buffer.length > 8 * 1024 * 1024) return undefined;
+      if (!buffer.length || buffer.length > 5 * 1024 * 1024) return undefined;
       return { data: buffer.toString('base64'), mime_type: inferredMime };
     } catch (err) {
       this.logger.warn(`[ExamAI] Không tải được ảnh đề thi (${resolvedUrl}): ${err instanceof Error ? err.message : String(err)}`);
