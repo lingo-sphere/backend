@@ -25,6 +25,7 @@ import { WritingExercise, WritingExerciseModel } from '../schemas/writing-exerci
 import { WritingSubmission, WritingSubmissionModel } from '../schemas/writing-submission.schema';
 import { CreateWritingExerciseDto, SubmitWritingSubmissionDto } from '../dto/writing-exercise.dto';
 import { UserPracticeProfileService } from './user-practice-profile.service';
+import { ContextService } from '../../taxonomy/services/context.service';
 
 @Injectable()
 export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
@@ -78,6 +79,7 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     @InjectModel(WritingGradingRequest.name) private readonly gradingRequests: WritingGradingRequestModel,
     private readonly redisService: RedisService,
     @Optional() private readonly configService?: ConfigService,
+    @Optional() private readonly contextService?: ContextService,
   ) { }
 
   async createWritingExercise(dto: CreateWritingExerciseDto, creatorId?: string) {
@@ -93,7 +95,27 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     const filter: Record<string, unknown> = { status: 'PUBLISHED' };
     if (writingLevel) filter.cefr_level = writingLevel;
     if (exerciseType) filter.exercise_type = exerciseType;
-    if (contextId) filter.context_id = contextId;
+    if (contextId) {
+      const requestedContexts = parseCsvFilter(contextId);
+      if (requestedContexts.length) {
+        const descendantGroups = await Promise.all(
+          requestedContexts.map(async (rawId) => {
+            if (!this.contextService) return [rawId];
+            try {
+              const context = /^[a-f\d]{24}$/i.test(rawId)
+                ? await this.contextService.getContextById(rawId)
+                : await this.contextService.getContextByCode(rawId);
+              if (!context) return [rawId];
+              return await this.contextService.getContextDescendantIds(String(context._id));
+            } catch {
+              return [rawId];
+            }
+          }),
+        );
+        const uniqueIds = Array.from(new Set(descendantGroups.flat()));
+        filter.context_id = { $in: uniqueIds };
+      }
+    }
     if (grammarKnowledgeId) {
       const requestedGrammarIds = parseCsvFilter(grammarKnowledgeId);
       if (requestedGrammarIds.length) {

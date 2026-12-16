@@ -520,6 +520,7 @@ export class ContextService {
       const db = this.contextModel.db;
       const upperDomain = domain?.toUpperCase();
       const isReadingDomain = upperDomain === 'READING';
+      const isGrammarDomain = upperDomain === 'GRAMMAR';
       const DOMAIN_COLLECTIONS: Record<string, readonly string[]> = {
         READING: ['reading_passages'],
         LISTENING: [
@@ -531,6 +532,7 @@ export class ContextService {
         ],
         SPEAKING: ['speaking_exercises'],
         WRITING: ['writing_exercises'],
+        GRAMMAR: ['practice_items'],
         PRONUNCIATION: ['pronunciation_exercises'],
       };
       const targetCollections = (upperDomain && DOMAIN_COLLECTIONS[upperDomain]) || CONTEXT_RESOURCES;
@@ -548,6 +550,7 @@ export class ContextService {
                 isDeleted: { $ne: true },
                 ...(requirePublished ? { status: 'PUBLISHED' } : {}),
                 ...(isReadingDomain && reading_type ? { reading_type } : {}),
+                ...(isGrammarDomain ? { domain: { $in: ['GRAMMAR', 'VOCABULARY'] }, grammar_knowledge_id: { $nin: [null, ''] } } : {}),
               },
             },
             { $group: { _id: '$context_id', count: { $sum: 1 } } },

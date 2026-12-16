@@ -10,7 +10,9 @@ import { validatedSpeakingResult, SPEAKING_UNAVAILABLE_MESSAGE, SPEAKING_QUOTA_E
 // Service quản lý bài tập luyện nói và chấm điểm AI.
 
 
-import { Injectable, Logger, NotFoundException, Inject, forwardRef, ServiceUnavailableException, BadRequestException, ConflictException, OnModuleInit, OnModuleDestroy, ForbiddenException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Inject, forwardRef, ServiceUnavailableException, BadRequestException, ConflictException, OnModuleInit, OnModuleDestroy, ForbiddenException, Optional } from '@nestjs/common';
+import { parseCsvFilter } from '@libs/common/src/utils/multi-filter.util';
+import { ContextService } from '../../taxonomy/services/context.service';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { ConfigService } from '@nestjs/config';
@@ -140,6 +142,7 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
     private readonly srsService: SrsService,
     @InjectModel(SpeakingGradingRequest.name) private readonly gradingRequests: SpeakingGradingRequestModel,
     private readonly redisService: RedisService,
+    @Optional() private readonly contextService?: ContextService,
   ) { }
 
   private recordingSessions() { return this.gradingRequests.db.collection<any>('speaking_recording_sessions'); }
@@ -207,7 +210,27 @@ export class SpeakingPracticeService implements OnModuleInit, OnModuleDestroy {
 
     const filter: Record<string, unknown> = { status: 'PUBLISHED' };
     if (exerciseType) filter.exercise_type = exerciseType;
-    if (contextId) filter.context_id = contextId;
+    if (contextId) {
+      const requestedContexts = parseCsvFilter(contextId);
+      if (requestedContexts.length) {
+        const descendantGroups = await Promise.all(
+          requestedContexts.map(async (rawId) => {
+            if (!this.contextService) return [rawId];
+            try {
+              const context = /^[a-f\d]{24}$/i.test(rawId)
+                ? await this.contextService.getContextById(rawId)
+                : await this.contextService.getContextByCode(rawId);
+              if (!context) return [rawId];
+              return await this.contextService.getContextDescendantIds(String(context._id));
+            } catch {
+              return [rawId];
+            }
+          }),
+        );
+        const uniqueIds = Array.from(new Set(descendantGroups.flat()));
+        filter.context_id = { $in: uniqueIds };
+      }
+    }
     if (cefrLevel) filter.cefr_level = cefrLevel;
     if (difficultyLevel) filter.difficulty_level = difficultyLevel;
     if (grammarKnowledgeId) {
