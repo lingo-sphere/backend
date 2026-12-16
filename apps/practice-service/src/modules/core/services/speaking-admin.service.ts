@@ -135,7 +135,7 @@ export class SpeakingAdminService {
     const published = dto.status === 'PUBLISHED';
     const rubricSum = Object.values(dto.rubric).reduce((sum, value) => sum + value, 0);
     if (rubricSum !== 0 && Math.abs(rubricSum - 100) > 0.0001) throw new BadRequestException('Tổng trọng số rubric phải bằng 100 (hoặc để trống toàn bộ)');
-    if (dto.exercise_type === 'READ_ALOUD' && rubricSum > 0 && dto.rubric.pronunciation + dto.rubric.fluency + dto.rubric.coherence + dto.rubric.content === 0) throw new BadRequestException('Rubric đọc to cần trọng số phát âm, lưu loát, mạch lạc hoặc hoàn thành văn bản');
+    if (['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(dto.exercise_type) && rubricSum > 0 && dto.rubric.pronunciation + dto.rubric.fluency + dto.rubric.coherence + dto.rubric.content === 0) throw new BadRequestException('Rubric luyện theo văn bản cần trọng số phát âm, lưu loát, mạch lạc hoặc hoàn thành văn bản');
     if (dto.exercise_type !== 'SHORT_DIALOGUE') dto.dialogue_scenario = null;
     if (dto.dialogue_scenario) {
       const seen = new Set<string>();
@@ -154,7 +154,8 @@ export class SpeakingAdminService {
     }
     if (published) {
       if (!dto.context_id) throw new BadRequestException('Chọn chủ đề trước khi xuất bản');
-      if (dto.exercise_type === 'READ_ALOUD' && !dto.source_text.trim()) throw new BadRequestException('Bài đọc to cần văn bản nguồn');
+      if (['READ_ALOUD', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(dto.exercise_type) && !dto.source_text.trim()) throw new BadRequestException('Bài luyện theo văn bản cần văn bản nguồn');
+      if (['REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'].includes(dto.exercise_type) && !dto.reference_media_id) throw new BadRequestException('Bài nghe nhắc lại và nói đuổi cần audio mẫu trước khi xuất bản');
       if (dto.exercise_type !== 'READ_ALOUD' && !dto.prompt_text_en.trim()) throw new BadRequestException('Cần đề bài tiếng Anh');
       if (dto.exercise_type === 'DESCRIBE_PICTURE' && !dto.prompt_media_id) throw new BadRequestException('Bài mô tả tranh cần ảnh');
       if (dto.prompt_media_id) await this.media(dto.prompt_media_id, 'IMAGE');

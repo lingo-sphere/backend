@@ -2,7 +2,7 @@ import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min, ValidateIf, ValidateNested } from 'class-validator';
 import { IPA_LEVELS } from '@libs/common/src/utils/ipa-admin.util';
 import { SPEAKING_TTS_VOICES } from '@libs/common/src/utils/speaking-tts.util';
-export const SPEAKING_ADMIN_TYPES = ['READ_ALOUD', 'DESCRIBE_PICTURE', 'SHORT_DIALOGUE', 'ANSWER_QUESTION', 'OPINION_RESPONSE'] as const;
+export const SPEAKING_ADMIN_TYPES = ['READ_ALOUD', 'DESCRIBE_PICTURE', 'SHORT_DIALOGUE', 'ANSWER_QUESTION', 'OPINION_RESPONSE', 'REPEAT_AFTER_AUDIO', 'SHADOW_SPEAKING'] as const;
 export class SpeakingGuidanceDto {
   @IsString() @MaxLength(3000) goal_vi = '';
   @IsOptional() @IsString() @MaxLength(3000) turn_goal_vi = '';
