@@ -7,12 +7,14 @@ const { spawn, spawnSync } = require('node:child_process');
 const mongoose = require('mongoose');
 const { build, taxonomy, hash } = require('./content.cjs');
 const option = name => process.argv.find(a => a.startsWith(`--${name}=`))?.slice(name.length + 3);
-const artifacts = path.resolve(option('artifacts') || '../practice-coverage-artifacts');
+const isMistakeTargetBatch = option('target') === 'mistakes';
+const artifacts = path.resolve(option('artifacts') || (isMistakeTargetBatch ? '../practice-coverage-artifacts/mistake-targets' : '../practice-coverage-artifacts'));
 const audioDir = path.join(artifacts, 'audio');
 const manifestPath = path.join(artifacts, 'audio-manifest.json');
-const batch = 'context-coverage-2026-12-16';
+const batch = isMistakeTargetBatch ? 'mistake-targets-2026-12-16' : 'context-coverage-2026-12-16';
 const collectionSchemas = { reading_passages: ['reading-passage', 'ReadingPassageSchema'], practice_items: ['practice-item', 'PracticeItemSchema'], speaking_exercises: ['speaking-exercise', 'SpeakingExerciseSchema'], writing_exercises: ['writing-exercise', 'WritingExerciseSchema'], listening_question_responses: ['listening-question-response', 'ListeningQuestionResponseSchema'], listening_conversations: ['listening-conversation', 'ListeningConversationSchema'], listening_talks: ['listening-talk', 'ListeningTalkSchema'], listening_dictations: ['dictation', 'ListeningDictationSchema'], dictation_segments: ['dictation-segment', 'DictationSegmentSchema'] };
 function json(file) { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); }
+collectionSchemas.listening_exercises = ['listening-exercise', 'ListeningExerciseSchema'];
 function save(file, data) { fs.mkdirSync(path.dirname(file), { recursive: true }); const pending = file + '.pending'; fs.writeFileSync(pending, JSON.stringify(data, null, 2)); fs.renameSync(pending, file); }
 async function configuration(names) {
   const selected = new Set(names), result = {};
@@ -100,6 +102,7 @@ function materialize(pack, selection, manifest, requireAudio) {
         d.difficulty_preview = Object.fromEntries(['easy', 'medium', 'hard'].map(level => [level, { blanks_to_hide: d.blanks.map(b => b.blank_index), show_first_letter: level === 'easy', show_length: level !== 'hard', preview_text: preview, preview_text_with_hints: preview }]));
       } else {
         d.audio_url = storageKey;
+        if (row.collection === 'listening_exercises') d.media_id = hash('media:' + d._audio).slice(0, 24);
         d.duration_seconds = asset.duration_seconds;
         if (row.collection === 'listening_question_responses') d.audio_duration_seconds = asset.duration_seconds;
         if (row.collection === 'listening_dictations') d.audio_media_id = hash('media:' + d._audio).slice(0, 24);
@@ -177,7 +180,7 @@ async function verifyDatabase(db, pack, selection, manifest) {
   }
   const byStoredId = collection => new Map([...(found.get(collection)?.values() || [])].map(d => [String(d._id), d]));
   const passages = byStoredId('reading_passages'), dictations = byStoredId('listening_dictations');
-  const listeningParents = new Map(['listening_question_responses', 'listening_conversations', 'listening_talks'].flatMap(c => [...byStoredId(c)]));
+  const listeningParents = new Map(['listening_exercises', 'listening_question_responses', 'listening_conversations', 'listening_talks'].flatMap(c => [...byStoredId(c)]));
   const children = new Map();
   for (const row of found.get('practice_items')?.values() || []) {
     const parent = row.domain === 'READING' ? row.passage_id : row.domain === 'LISTENING' ? row.listening_exercise_id : null;
@@ -185,8 +188,8 @@ async function verifyDatabase(db, pack, selection, manifest) {
     assert.ok((row.domain === 'READING' ? passages : listeningParents).has(String(parent)), 'Orphan question');
     const a = children.get(String(parent)) || []; a.push(row); children.set(String(parent), a);
   }
-  for (const p of passages.values()) assert.equal(children.get(String(p._id))?.length, ({ PART_7: 3, PART_6: 3, REAL_WORLD_TASK: 1, INFO_MATCHING: 4 })[p.reading_type], 'Reading question count');
-  for (const p of listeningParents.values()) assert.equal(children.get(String(p._id))?.length, p.toeic_part === 2 ? 1 : 3, 'Listening question count');
+  for (const p of passages.values()) assert.equal(children.get(String(p._id))?.length, pack.items.filter(r => r.collection === 'practice_items' && r.document.domain === 'READING' && String(r.document.passage_id) === String(p._id)).length, 'Reading question count');
+  for (const p of listeningParents.values()) assert.equal(children.get(String(p._id))?.length, p.toeic_part <= 2 ? 1 : 3, 'Listening question count');
   const segments = found.get('dictation_segments');
   for (const row of segments?.values() || []) { assert.ok(dictations.has(String(row.dictation_id)), 'Orphan segment'); for (const b of row.blanks) assert.equal(row.text.slice(b.start_char, b.end_char), b.correct_answer, 'Stored blank offset'); }
   for (const d of dictations.values()) assert.equal([...segments.values()].filter(s => String(s.dictation_id) === String(d._id)).length, d.total_segments, 'Segment count');
@@ -206,11 +209,11 @@ async function verifyMedia(practiceDb, mediaDb, pack, manifest) {
     assert.ok(!new Model(row).validateSync(), 'Media schema mismatch');
   }
   let references = 0;
-  for (const collection of ['listening_question_responses', 'listening_conversations', 'listening_talks', 'listening_dictations', 'speaking_exercises']) {
+  for (const collection of ['listening_exercises', 'listening_question_responses', 'listening_conversations', 'listening_talks', 'listening_dictations', 'speaking_exercises']) {
     const docs = await practiceDb.collection(collection).find({ seed_batch_id: batch }).toArray();
     for (const d of docs) {
       if (collection === 'speaking_exercises' && !d.reference_media_id) continue;
-      const media = d.reference_media_id || d.audio_media_id ? byId.get(String(d.reference_media_id || d.audio_media_id)) : byKey.get(d.audio_url);
+      const media = d.reference_media_id || d.audio_media_id || d.media_id ? byId.get(String(d.reference_media_id || d.audio_media_id || d.media_id)) : byKey.get(d.audio_url);
       assert.ok(media, `Unresolved media: ${d.seed_key}`);
       if (d.audio_url) assert.equal(d.audio_url, media.storage_key, 'Media ID/storage key mismatch');
       references++;
@@ -276,10 +279,10 @@ async function apply(db, docs, selection) {
   }
 }
 async function main() {
-  const pack = build();
+  const pack = isMistakeTargetBatch ? require('./mistake-targets.cjs').build() : build();
   if (process.argv.includes('--prepare')) {
     save(path.join(artifacts, 'package.json'), pack);
-    console.log(JSON.stringify({ originalCases: pack.coverage.length, sourceContexts: taxonomy.contexts.length, records: pack.items.length, audioJobs: pack.audio.length }));
+    console.log(JSON.stringify({ preparedTargets: pack.coverage.length, sourceContexts: taxonomy.contexts.length, records: pack.items.length, audioJobs: pack.audio.length }));
   }
   if (process.argv.includes('--render-audio')) { await render(pack); return; }
   const manifest = readManifest();

@@ -87,9 +87,9 @@ export class MistakeService {
         ? `PART_${rawPartNumber}`
         : undefined;
     const resolvedExerciseType =
+      derivedPartExerciseType ||
       (snapshot.exercise_type as string) ||
       (question?.exercise_type as string) ||
-      derivedPartExerciseType ||
       undefined;
 
     return {

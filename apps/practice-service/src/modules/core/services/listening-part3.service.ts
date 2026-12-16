@@ -314,6 +314,7 @@ export class ListeningPart3Service {
           $or: [
             { grammar_knowledge_id: { $in: grammarIds } },
             { target_grammar_knowledge_ids: { $in: grammarIds } },
+            { 'questions.grammar_knowledge_id': { $in: grammarIds } },
           ],
         },
       ];
@@ -408,6 +409,22 @@ export class ListeningPart3Service {
         Types.ObjectId.isValid(id) ? [id, new Types.ObjectId(id)] : [id],
       );
       filter.context_id = { $in: contextIds };
+    }
+    const requestedGrammarIds = parseCsvFilter(dto?.grammar_knowledge_id);
+    if (requestedGrammarIds.length) {
+      const grammarIds = requestedGrammarIds.flatMap((id) =>
+        Types.ObjectId.isValid(id) ? [id, new Types.ObjectId(id)] : [id],
+      );
+      filter.$and = [
+        ...(Array.isArray(filter.$and) ? filter.$and : []),
+        {
+          $or: [
+            { grammar_knowledge_id: { $in: grammarIds } },
+            { target_grammar_knowledge_ids: { $in: grammarIds } },
+            { 'questions.grammar_knowledge_id': { $in: grammarIds } },
+          ],
+        },
+      ];
     }
 
     // Query conversations
