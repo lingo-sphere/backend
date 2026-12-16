@@ -385,6 +385,13 @@ export class PracticeGatewayController {
 
   @Public()
   @ResponseMessage('Lấy danh sách chủ đề ngữ pháp thành công')
+  @Get('grammar')
+  async getGrammarListAlias(@Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
+    return this.getGrammarTopics(query, user, headers);
+  }
+
+  @Public()
+  @ResponseMessage('Lấy danh sách chủ đề ngữ pháp thành công')
   @Get('grammar/topics')
   async getGrammarTopics(@Query() query: Record<string, string>, @User() user: IUser, @Headers() headers: IncomingHttpHeaders) {
     const effectiveUserId = user?.user_id || '';
