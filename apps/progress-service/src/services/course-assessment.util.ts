@@ -211,10 +211,15 @@ export function buildSkillTasks(
     const overrides = Object.fromEntries(
       TASK_OVERRIDE_FIELDS.filter((key) => q[key] !== undefined && q[key] !== null && q[key] !== '').map((key) => [key, q[key]]),
     );
+    const rawQuestionText = typeof q.question_text === 'string' ? q.question_text.trim() : '';
+    const plainQuestionText = stripHtmlToPlainText(rawQuestionText);
     return {
       ...base,
       ...overrides,
-      task_prompt: stripHtmlToPlainText(q.question_text),
+      task_prompt:
+        skill === 'WRITING'
+          ? (plainQuestionText ? rawQuestionText : '')
+          : plainQuestionText,
       prompt_file_url: q.image_url || q.prompt_file_url || undefined,
       prompt_audio_url: q.audio_url || undefined,
       task_index: index,
