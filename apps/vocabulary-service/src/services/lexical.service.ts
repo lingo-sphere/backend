@@ -15,6 +15,10 @@ import { Topic, TopicDocument, TopicModel } from '@apps/vocabulary-service/src/s
 import { LexicalItemTopic, LexicalItemTopicDocument, LexicalItemTopicModel } from '@apps/vocabulary-service/src/schemas/lexical-item-topic.schema';
 import { DiscoveryClientService } from '@libs/config/src';
 import { confirmContentMedia, prepareImportedMedia } from '@libs/common/src/utils/managed-media.util';
+import {
+  generateLookupFallbackCandidates,
+  normalizeLookupQuery,
+} from './lookup-normalization.util';
 
 @Injectable()
 export class LexicalService {
@@ -1033,7 +1037,7 @@ export class LexicalService {
    */
   async lookup(query: string, limit: number = 8) {
     // Normalize query
-    const normalizedQuery = query.trim().toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
+    const normalizedQuery = normalizeLookupQuery(query);
 
     if (!normalizedQuery || normalizedQuery.length < 2) {
       return { query: normalizedQuery, results: [], total: 0 };
@@ -1056,6 +1060,46 @@ export class LexicalService {
     if (exactMatch) {
       results.push(this.formatLookupResult(exactMatch, 'exact'));
       seen.add(exactMatch.wl);
+    }
+
+    // 1.5. LEMMA & UK/US SPELLING FALLBACK - Khi người học bấm vào từ chia thì, số nhiều, sở hữu cách hoặc biến thể Anh–Mỹ
+    if (!exactMatch && results.length < limit) {
+      const fallbackCandidates = generateLookupFallbackCandidates(normalizedQuery);
+      if (fallbackCandidates.length > 0) {
+        const candidateRank = new Map<string, number>();
+        fallbackCandidates.forEach((cand, idx) => candidateRank.set(cand, idx));
+
+        const fallbackDocs = await this.vocabularyModel
+          .find({
+            $or: [
+              { wl: { $in: fallbackCandidates } },
+              { search_aliases: { $in: fallbackCandidates } },
+            ],
+            a: true,
+            isDeleted: { $ne: true },
+          })
+          .exec();
+
+        fallbackDocs.sort((a, b) => {
+          const rankOf = (doc: any) => {
+            const wlRank = candidateRank.get(doc.wl);
+            if (wlRank !== undefined) return wlRank;
+            const aliasRanks = (doc.search_aliases || [])
+              .map((al: string) => candidateRank.get(al))
+              .filter((r: number | undefined): r is number => r !== undefined);
+            return aliasRanks.length > 0 ? Math.min(...aliasRanks) + 0.5 : Number.MAX_SAFE_INTEGER;
+          };
+          return rankOf(a) - rankOf(b);
+        });
+
+        for (const vocab of fallbackDocs) {
+          if (results.length >= limit) break;
+          if (!seen.has(vocab.wl)) {
+            results.push(this.formatLookupResult(vocab, 'exact'));
+            seen.add(vocab.wl);
+          }
+        }
+      }
     }
 
     // 2. PREFIX SEARCH - Tìm các từ bắt đầu bằng query
