@@ -62,6 +62,22 @@ function normalizeSpeakingGoalRow(target: Record<string, any>) {
 }
 
 function normalizeSpeakingSchemaQuirks(row: Record<string, any>) {
+  if (
+    row &&
+    typeof row === 'object' &&
+    row.audio_evaluated === false &&
+    String(row.speech_status || '').trim().toUpperCase() === 'NO_SPEECH' &&
+    typeof row.transcript === 'string' &&
+    row.transcript.trim() === '' &&
+    row.overall_score === 0 &&
+    (row.raw_score === undefined || row.raw_score === 0) &&
+    row.criteria_scores &&
+    typeof row.criteria_scores === 'object' &&
+    Object.values(row.criteria_scores).every((v) => v === 0 || v === null)
+  ) {
+    // Valid audio that contained no speech was still evaluated; avoid infinite retries on NO_SPEECH.
+    row.audio_evaluated = true;
+  }
   normalizeSpeakingGoalRow(row);
   if (Array.isArray(row.turn_evaluations)) {
     for (const turn of row.turn_evaluations) {
@@ -92,9 +108,9 @@ export function validatedSpeakingResult(
   const invalid = () => {
     throw new Error('Kết quả chấm Speaking không hợp lệ');
   };
-  if (!row || typeof row !== 'object' || row.audio_evaluated !== true)
-    return invalid();
+  if (!row || typeof row !== 'object') return invalid();
   normalizeSpeakingSchemaQuirks(row);
+  if (row.audio_evaluated !== true) return invalid();
   if (row.assessment_method === 'LOCAL_SILENCE_ANALYSIS') assertSilentSpeakingEvidence(row, { ...task, exercise_type: type });
   if (strictCourseGrading(task)) assertCourseSpeakingEvidence(row, task);
   const languageIssues = assertSpeakingCalibration(row, { ...task, exercise_type: type });
