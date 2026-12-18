@@ -190,6 +190,7 @@ export class NotificationCampaignService {
     let inAppSentCount = 0;
     let pushSentCount = 0;
     let emailSentCount = 0;
+    let skippedReminderCount = 0;
 
     const notifChannels: NotificationChannel[] = [];
     if (enableInApp) notifChannels.push(NotificationChannel.IN_APP);
@@ -206,7 +207,10 @@ export class NotificationCampaignService {
       const accountSettings = await this.preferencePolicy.accountSettings(
         learner.user_id,
       );
-      if (!accountSettings?.is_reminder_enabled) continue;
+      if (!accountSettings?.is_reminder_enabled) {
+        skippedReminderCount++;
+        continue;
+      }
       const duration = accountSettings.study_duration_minutes;
       const fullName = learner.full_name || 'Học viên LingoSphere';
 
@@ -307,15 +311,21 @@ export class NotificationCampaignService {
     this.logger.log(
       `Đã phát thành công thông báo: Web(${inAppSentCount}), Push(${pushSentCount}), Email(${emailSentCount})`,
     );
+    const hasSent = inAppSentCount + pushSentCount + emailSentCount > 0;
     return {
-      success: true,
-      message: `Đã gửi thành công ${[
-        enableInApp ? `${inAppSentCount} thông báo web` : null,
-        enablePush ? `${pushSentCount} thông báo đẩy điện thoại` : null,
-        enableEmail ? `${emailSentCount} email` : null,
-      ]
-        .filter(Boolean)
-        .join(', ')}`,
+      success: hasSent,
+      skipped_reminder_count: skippedReminderCount,
+      message: hasSent
+        ? `Đã gửi thành công ${[
+            enableInApp ? `${inAppSentCount} thông báo web` : null,
+            enablePush ? `${pushSentCount} thông báo đẩy điện thoại` : null,
+            enableEmail ? `${emailSentCount} email` : null,
+          ]
+            .filter(Boolean)
+            .join(', ')}`
+        : skippedReminderCount > 0
+        ? 'Không gửi được thông báo: học viên đã tắt nhắc học trong cài đặt.'
+        : 'Chưa gửi được thông báo qua các kênh đã chọn. Kiểm tra thiết bị, quyền thông báo và cấu hình nhận tin.',
       sent_count: inAppSentCount,
       push_sent_count: pushSentCount,
       email_sent_count: emailSentCount,
