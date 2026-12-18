@@ -24,14 +24,26 @@ export class ReadingAdminService {
       const ids = (clause.context_id as { $in: string[] }).$in; ids.forEach(id => this.id(id));
       clause.context_id = { $in: [...new Set((await Promise.all(ids.map(id => this.contexts.getContextDescendantIds(id)))).flat())] };
     }
+    const { $and: clauses = [], ...otherFilters } = filter;
+    const countFilters = clauses.filter(clause => 'question_count' in clause);
+    const passageFilters = clauses.filter(clause => !('question_count' in clause));
+    const needsAllCounts = query.sort === 'question_count' || countFilters.length > 0;
+    // Match indexed passage IDs rather than evaluating a correlated $expr $in
+    // against every question for every passage. Support both legacy string IDs
+    // and ObjectId references.
+    const questionCounts = [
+      { $addFields: { _passageIds: ['$_id', { $toString: '$_id' }] } },
+      { $lookup: { from: this.items.collection.collectionName, localField: '_passageIds', foreignField: 'passage_id', pipeline: [{ $match: { domain: 'READING', isDeleted: { $ne: true } } }, { $count: 'count' }], as: '_questionCount' } },
+      { $addFields: { question_count: { $ifNull: [{ $arrayElemAt: ['$_questionCount.count', 0] }, 0] } } },
+      { $project: { _questionCount: 0, _passageIds: 0 } },
+    ];
     const [result] = await this.passages.collection.aggregate([
       { $match: { isDeleted: query.trash === 'true' } },
       { $addFields: { reading_type: { $ifNull: ['$reading_type', 'PART_7'] }, revision: { $ifNull: ['$revision', 0] }, word_count: { $ifNull: ['$word_count', 0] } } },
       { $match: { reading_type: { $in: READING_ADMIN_TYPES } } },
-      { $lookup: { from: this.items.collection.collectionName, let: { ids: ['$_id', { $toString: '$_id' }] }, pipeline: [{ $match: { domain: 'READING', isDeleted: { $ne: true }, $expr: { $in: ['$passage_id', '$$ids'] } } }, { $count: 'count' }], as: '_questionCount' } },
-      { $addFields: { question_count: { $ifNull: [{ $arrayElemAt: ['$_questionCount.count', 0] }, 0] } } },
-      { $match: filter },
-      { $facet: { items: [{ $sort: sort }, { $skip: (query.page - 1) * query.limit }, { $limit: query.limit }, { $project: { _questionCount: 0 } }], total: [{ $count: 'count' }] } },
+      { $match: { ...otherFilters, ...(passageFilters.length ? { $and: passageFilters } : {}) } },
+      ...(needsAllCounts ? [...questionCounts, ...(countFilters.length ? [{ $match: { $and: countFilters } }] : [])] : []),
+      { $facet: { items: [{ $sort: sort }, { $skip: (query.page - 1) * query.limit }, { $limit: query.limit }, ...(!needsAllCounts ? questionCounts : [])], total: [{ $count: 'count' }] } },
     ]).toArray();
     const total = result?.total[0]?.count || 0;
     return { items: result?.items || [], pagination: { page: query.page, limit: query.limit, total, totalPages: Math.ceil(total / query.limit) } };
