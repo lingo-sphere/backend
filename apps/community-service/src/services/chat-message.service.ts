@@ -1,10 +1,22 @@
 // Service xử lý lưu trữ, truy vấn lịch sử, xóa mềm và ghim tin nhắn.
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
 import { normalizeToRelativePath } from '@libs/common/src';
-import { ChatMessage, ChatMessageModel } from '@apps/community-service/src/schemas/chat-message.schema';
+import {
+  ChatMessage,
+  ChatMessageDocument,
+  ChatMessageModel,
+} from '@apps/community-service/src/schemas/chat-message.schema';
 import { SendMessageDto } from '@apps/community-service/src/dto/send-message.dto';
+import {
+  CommunityMember,
+  CommunityMemberModel,
+} from '@apps/community-service/src/schemas/community-member.schema';
 
 export interface ChatSenderContext {
   user_id: string;
@@ -23,8 +35,47 @@ export interface PaginatedMessagesResult {
 @Injectable()
 export class ChatMessageService {
   constructor(
-    @InjectModel(ChatMessage.name) private readonly chatMessageModel: ChatMessageModel,
+    @InjectModel(ChatMessage.name)
+    private readonly chatMessageModel: ChatMessageModel,
+    @InjectModel(CommunityMember.name)
+    private readonly communityMemberModel: CommunityMemberModel,
   ) {}
+
+  private async withCurrentProfiles(
+    messages: ChatMessage[],
+  ): Promise<ChatMessage[]> {
+    if (!messages.length) return messages;
+    const members = await this.communityMemberModel
+      .find({
+        user_id: {
+          $in: [...new Set(messages.map((message) => message.sender_id))],
+        },
+      })
+      .select('user_id user_name user_avatar')
+      .lean()
+      .exec();
+    const profiles = new Map<
+      string,
+      Pick<CommunityMember, 'user_name' | 'user_avatar'>
+    >(
+      members.map((member) => [
+        member.user_id,
+        { user_name: member.user_name, user_avatar: member.user_avatar },
+      ]),
+    );
+    return messages.map((message) => {
+      const profile = profiles.get(message.sender_id);
+      if (!profile) return message;
+      const document = message as ChatMessageDocument;
+      const plain =
+        typeof document.toObject === 'function' ? document.toObject() : message;
+      return {
+        ...plain,
+        sender_name: profile.user_name,
+        sender_avatar: profile.user_avatar || '',
+      };
+    });
+  }
 
   async getMessages(
     roomCode: string = 'general-lounge',
@@ -47,25 +98,48 @@ export class ChatMessageService {
 
     const hasMore = docs.length > take;
     const pagedDocs = hasMore ? docs.slice(0, take) : docs;
-    const nextCursor = hasMore && pagedDocs.length > 0 ? (pagedDocs[pagedDocs.length - 1] as unknown as { _id: Types.ObjectId })._id.toString() : undefined;
+    const nextCursor =
+      hasMore && pagedDocs.length > 0
+        ? (
+            pagedDocs[pagedDocs.length - 1] as unknown as {
+              _id: Types.ObjectId;
+            }
+          )._id.toString()
+        : undefined;
 
     return {
-      messages: order === 'desc' ? pagedDocs : pagedDocs.reverse(),
+      messages: await this.withCurrentProfiles(
+        order === 'desc' ? pagedDocs : pagedDocs.reverse(),
+      ),
       next_cursor: nextCursor,
       has_more: hasMore,
     };
   }
 
-  async createMessage(roomCode: string = 'general-lounge', sender: ChatSenderContext, dto: SendMessageDto): Promise<ChatMessage> {
-    let replyPayload: { message_id: string; sender_name: string; content: string } | undefined = undefined;
+  async createMessage(
+    roomCode: string = 'general-lounge',
+    sender: ChatSenderContext,
+    dto: SendMessageDto,
+  ): Promise<ChatMessage> {
+    let replyPayload:
+      | { message_id: string; sender_name: string; content: string }
+      | undefined = undefined;
 
-    if (dto.reply_to_message_id && Types.ObjectId.isValid(dto.reply_to_message_id)) {
-      const parentMsg = await this.chatMessageModel.findById(dto.reply_to_message_id).exec();
+    if (
+      dto.reply_to_message_id &&
+      Types.ObjectId.isValid(dto.reply_to_message_id)
+    ) {
+      const parentMsg = await this.chatMessageModel
+        .findById(dto.reply_to_message_id)
+        .exec();
       if (parentMsg && !parentMsg.is_deleted) {
         replyPayload = {
           message_id: dto.reply_to_message_id,
           sender_name: parentMsg.sender_name,
-          content: parentMsg.content.length > 100 ? `${parentMsg.content.substring(0, 100)}...` : parentMsg.content,
+          content:
+            parentMsg.content.length > 100
+              ? `${parentMsg.content.substring(0, 100)}...`
+              : parentMsg.content,
         };
       }
     }
@@ -74,11 +148,15 @@ export class ChatMessageService {
       room_code: roomCode,
       sender_id: sender.user_id,
       sender_name: sender.sender_name,
-      sender_avatar: sender.sender_avatar ? normalizeToRelativePath(sender.sender_avatar) : undefined,
+      sender_avatar: sender.sender_avatar
+        ? normalizeToRelativePath(sender.sender_avatar)
+        : undefined,
       sender_role: sender.sender_role,
       sender_badge: sender.sender_badge,
       content: dto.content?.trim() || '',
-      attachments: (dto.attachments || []).map((att) => normalizeToRelativePath(att) || att),
+      attachments: (dto.attachments || []).map(
+        (att) => normalizeToRelativePath(att) || att,
+      ),
       reply_to: replyPayload,
       is_deleted: false,
       is_pinned: false,
@@ -87,7 +165,11 @@ export class ChatMessageService {
     return newMessage;
   }
 
-  async deleteMessage(messageId: string, deletedByUserId: string, isAdminOrMod: boolean): Promise<ChatMessage> {
+  async deleteMessage(
+    messageId: string,
+    deletedByUserId: string,
+    isAdminOrMod: boolean,
+  ): Promise<ChatMessage> {
     if (!Types.ObjectId.isValid(messageId)) {
       throw new NotFoundException('ID tin nhắn không hợp lệ');
     }
@@ -109,16 +191,21 @@ export class ChatMessageService {
     return msg;
   }
 
-  async setPinnedStatus(messageId: string, isPinned: boolean): Promise<ChatMessage> {
+  async setPinnedStatus(
+    messageId: string,
+    isPinned: boolean,
+  ): Promise<ChatMessage> {
     if (!Types.ObjectId.isValid(messageId)) {
       throw new NotFoundException('ID tin nhắn không hợp lệ');
     }
 
-    const msg = await this.chatMessageModel.findByIdAndUpdate(
-      messageId,
-      { $set: { is_pinned: isPinned } },
-      { new: true },
-    ).exec();
+    const msg = await this.chatMessageModel
+      .findByIdAndUpdate(
+        messageId,
+        { $set: { is_pinned: isPinned } },
+        { new: true },
+      )
+      .exec();
 
     if (!msg) {
       throw new NotFoundException('Không tìm thấy tin nhắn');
@@ -130,21 +217,33 @@ export class ChatMessageService {
    * Tin ghim theo đúng thứ tự ghim của phòng (cũ → mới). Khi không truyền danh sách id
    * thì dùng cờ is_pinned (dữ liệu cũ).
    */
-  async getPinnedMessages(roomCode: string = 'general-lounge', orderedIds?: string[]): Promise<ChatMessage[]> {
+  async getPinnedMessages(
+    roomCode: string = 'general-lounge',
+    orderedIds?: string[],
+  ): Promise<ChatMessage[]> {
     if (!orderedIds) {
-      return this.chatMessageModel
+      const docs = await this.chatMessageModel
         .find({ room_code: roomCode, is_pinned: true, is_deleted: false })
         .sort({ created_at: 1 })
         .limit(10)
         .exec();
+      return this.withCurrentProfiles(docs);
     }
     const validIds = orderedIds.filter((id) => Types.ObjectId.isValid(id));
     if (!validIds.length) return [];
     const docs = await this.chatMessageModel
-      .find({ _id: { $in: validIds.map((id) => new Types.ObjectId(id)) }, is_deleted: false })
+      .find({
+        _id: { $in: validIds.map((id) => new Types.ObjectId(id)) },
+        is_deleted: false,
+      })
       .exec();
     const order = new Map(validIds.map((id, index) => [id, index]));
-    return docs.sort((a, b) => (order.get(String(a._id)) ?? 0) - (order.get(String(b._id)) ?? 0));
+    return this.withCurrentProfiles(
+      docs.sort(
+        (a, b) =>
+          (order.get(String(a._id)) ?? 0) - (order.get(String(b._id)) ?? 0),
+      ),
+    );
   }
 
   /**
@@ -152,9 +251,14 @@ export class ChatMessageService {
    * khi ghim tin thứ 4 cũng phải bỏ cờ, nếu không sẽ vẫn hiện là "đã ghim".
    */
   async syncPinnedFlags(roomCode: string, pinnedIds: string[]): Promise<void> {
-    const keep = pinnedIds.filter((id) => Types.ObjectId.isValid(id)).map((id) => new Types.ObjectId(id));
+    const keep = pinnedIds
+      .filter((id) => Types.ObjectId.isValid(id))
+      .map((id) => new Types.ObjectId(id));
     await this.chatMessageModel
-      .updateMany({ room_code: roomCode, is_pinned: true, _id: { $nin: keep } }, { $set: { is_pinned: false } })
+      .updateMany(
+        { room_code: roomCode, is_pinned: true, _id: { $nin: keep } },
+        { $set: { is_pinned: false } },
+      )
       .exec();
   }
 
@@ -175,7 +279,9 @@ export class ChatMessageService {
 
     const msg = await this.chatMessageModel.findById(messageId).exec();
     if (!msg || msg.is_deleted) {
-      throw new NotFoundException('Không tìm thấy tin nhắn hoặc tin nhắn đã bị xóa');
+      throw new NotFoundException(
+        'Không tìm thấy tin nhắn hoặc tin nhắn đã bị xóa',
+      );
     }
 
     const reactions = msg.reactions || [];
@@ -184,12 +290,16 @@ export class ChatMessageService {
     if (action === 'remove') {
       if (existingIndex > -1) {
         const reaction = reactions[existingIndex];
-        const userIndex = (reaction.users || []).findIndex((u) => u.user_id === user.user_id);
+        const userIndex = (reaction.users || []).findIndex(
+          (u) => u.user_id === user.user_id,
+        );
         if (userIndex > -1) {
           const u = reaction.users[userIndex];
           const userRemovedCount = u.count ?? 1;
           reaction.users.splice(userIndex, 1);
-          reaction.user_ids = reaction.user_ids.filter((id) => id !== user.user_id);
+          reaction.user_ids = reaction.user_ids.filter(
+            (id) => id !== user.user_id,
+          );
           reaction.count = Math.max(0, reaction.count - userRemovedCount);
           if (reaction.count === 0 || reaction.users.length === 0) {
             reactions.splice(existingIndex, 1);
@@ -210,7 +320,9 @@ export class ChatMessageService {
         if (existingIndex > -1) {
           const reaction = reactions[existingIndex];
           if (!reaction.users) reaction.users = [];
-          const existingUser = reaction.users.find((u) => u.user_id === user.user_id);
+          const existingUser = reaction.users.find(
+            (u) => u.user_id === user.user_id,
+          );
 
           if (existingUser) {
             existingUser.count = (existingUser.count ?? 1) + 1;

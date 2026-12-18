@@ -13,7 +13,10 @@ import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { CommunityMemberService } from '@apps/community-service/src/services/community-member.service';
-import { ChatMessageService, ChatSenderContext } from '@apps/community-service/src/services/chat-message.service';
+import {
+  ChatMessageService,
+  ChatSenderContext,
+} from '@apps/community-service/src/services/chat-message.service';
 import { ChatRoomService } from '@apps/community-service/src/services/chat-room.service';
 import { SendMessageDto } from '@apps/community-service/src/dto/send-message.dto';
 import { RedisService } from '@libs/common/src';
@@ -33,7 +36,9 @@ interface SocketUserContext {
   },
   namespace: '/',
 })
-export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class CommunityChatGateway
+  implements OnGatewayConnection, OnGatewayDisconnect
+{
   @WebSocketServer()
   server: Server;
 
@@ -60,7 +65,11 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
         pinned_message_ids: this.chatRoomService.pinnedIdsOf(room),
       });
     } catch (err: unknown) {
-      this.logger.warn(`[Socket] Không gỡ được ghim của tin đã xóa ${messageId}: ${(err as Error)?.message}`);
+      this.logger.warn(
+        `[Socket] Không gỡ được ghim của tin đã xóa ${messageId}: ${(
+          err as Error
+        )?.message}`,
+      );
     }
   }
 
@@ -74,13 +83,18 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
           (client.handshake.query?.token as string | undefined);
 
         if (!rawToken) {
-          this.logger.warn(`[Socket] Connection rejected: No token provided for client ${client.id}`);
-          client.emit('auth:error', { message: 'Thiếu mã xác thực phiên đăng nhập' });
+          this.logger.warn(
+            `[Socket] Connection rejected: No token provided for client ${client.id}`,
+          );
+          client.emit('auth:error', {
+            message: 'Thiếu mã xác thực phiên đăng nhập',
+          });
           client.disconnect();
           return;
         }
 
-        const secret = this.configService.getOrThrow<string>('jwt.accessSecret');
+        const secret =
+          this.configService.getOrThrow<string>('jwt.accessSecret');
         const payload = await this.jwtService.verifyAsync<{
           sub: string;
           user_id: string;
@@ -96,10 +110,17 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
         const userName = payload.full_name || 'Học viên';
         const userAvatar = payload.avatar_url;
 
-        const eligibility = await this.memberService.checkEligibility(userId, payload.role, userName, userAvatar);
+        const eligibility = await this.memberService.checkEligibility(
+          userId,
+          payload.role,
+          userName,
+          userAvatar,
+        );
 
         if (!eligibility.is_eligible) {
-          this.logger.warn(`[Socket] Client ${client.id} (User: ${userId}) forbidden: ${eligibility.status}`);
+          this.logger.warn(
+            `[Socket] Client ${client.id} (User: ${userId}) forbidden: ${eligibility.status}`,
+          );
           client.emit('auth:forbidden', eligibility);
           client.disconnect();
           return;
@@ -108,7 +129,9 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
         const userContext: SocketUserContext = {
           user_id: userId,
           user_name: eligibility.member?.user_name || userName,
-          user_avatar: eligibility.member ? eligibility.member.user_avatar : userAvatar,
+          user_avatar: eligibility.member
+            ? eligibility.member.user_avatar
+            : userAvatar,
           role: eligibility.member?.role || 'MEMBER',
           badge: eligibility.member?.badge || 'LEARNER',
         };
@@ -122,7 +145,9 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
 
         await client.join('general-lounge');
 
-        this.logger.log(`[Socket] Client connected: ${client.id} (User: ${userContext.user_name} - ${userId}) - Total online: ${this.userSockets.size}`);
+        this.logger.log(
+          `[Socket] Client connected: ${client.id} (User: ${userContext.user_name} - ${userId}) - Total online: ${this.userSockets.size}`,
+        );
 
         this.server.to('general-lounge').emit('presence:online_count', {
           online_count: this.userSockets.size,
@@ -130,8 +155,14 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
 
         client.emit('auth:success', { user: userContext });
       } catch (err: unknown) {
-        this.logger.warn(`[Socket] Auth failed for client ${client.id}: ${(err as Error)?.message || 'Invalid or expired token'}`);
-        client.emit('auth:error', { message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn' });
+        this.logger.warn(
+          `[Socket] Auth failed for client ${client.id}: ${
+            (err as Error)?.message || 'Invalid or expired token'
+          }`,
+        );
+        client.emit('auth:error', {
+          message: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn',
+        });
         client.disconnect();
       }
     })();
@@ -149,11 +180,18 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
           this.userSockets.delete(user.user_id);
         }
       }
-      this.logger.log(`[Socket] Client disconnected: ${client.id} (User: ${user.user_name} - ${user.user_id}) - Remaining online: ${this.userSockets.size}`);
+      this.logger.log(
+        `[Socket] Client disconnected: ${client.id} (User: ${user.user_name} - ${user.user_id}) - Remaining online: ${this.userSockets.size}`,
+      );
       this.server.to('general-lounge').emit('presence:online_count', {
         online_count: this.userSockets.size,
       });
     }
+  }
+
+  @SubscribeMessage('clock:sync')
+  handleClockSync(@ConnectedSocket() client: Socket) {
+    client.emit('clock:synced', { server_time: Date.now() });
   }
 
   @SubscribeMessage('send_message')
@@ -167,7 +205,9 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
 
     const user = client.data?.user as SocketUserContext | undefined;
     if (!user) {
-      client.emit('error', { message: 'Vui lòng xác thực trước khi gửi tin nhắn' });
+      client.emit('error', {
+        message: 'Vui lòng xác thực trước khi gửi tin nhắn',
+      });
       return;
     }
 
@@ -175,7 +215,9 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     const member = await this.memberService.getMember(user.user_id);
 
     if (member?.is_banned) {
-      client.emit('error', { message: 'Tài khoản của bạn đã bị cấm tham gia cộng đồng' });
+      client.emit('error', {
+        message: 'Tài khoản của bạn đã bị cấm tham gia cộng đồng',
+      });
       client.disconnect();
       return;
     }
@@ -191,7 +233,9 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     const isPrivileged = user.role === 'ADMIN' || user.role === 'MODERATOR';
 
     if (!room.is_chat_enabled && !isPrivileged) {
-      client.emit('error', { message: 'Phòng chat hiện đang tạm thời bị khóa bởi quản trị viên' });
+      client.emit('error', {
+        message: 'Phòng chat hiện đang tạm thời bị khóa bởi quản trị viên',
+      });
       return;
     }
 
@@ -208,25 +252,75 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     }
 
     const hasContent = Boolean(payload?.content && payload.content.trim());
-    const hasAttachments = Boolean(payload?.attachments && payload.attachments.length > 0);
+    const hasAttachments = Boolean(
+      payload?.attachments && payload.attachments.length > 0,
+    );
     if (!hasContent && !hasAttachments) {
-      client.emit('error', { message: 'Nội dung hoặc tệp đính kèm không được để trống' });
+      client.emit('error', {
+        message: 'Nội dung hoặc tệp đính kèm không được để trống',
+      });
       return;
     }
 
     const senderContext: ChatSenderContext = {
       user_id: user.user_id,
-      sender_name: user.user_name,
-      sender_avatar: user.user_avatar,
+      sender_name: member?.user_name || user.user_name,
+      sender_avatar: member ? member.user_avatar : user.user_avatar,
       sender_role: user.role,
       sender_badge: user.badge,
     };
 
-    const savedMessage = await this.chatMessageService.createMessage('general-lounge', senderContext, payload);
+    const savedMessage = await this.chatMessageService.createMessage(
+      'general-lounge',
+      senderContext,
+      payload,
+    );
 
-    this.logger.log(`[Socket] Message sent by ${user.user_name} (${user.user_id}): "${payload?.content?.substring(0, 30) || 'Attachment'}"`);
+    this.logger.log(
+      `[Socket] Message sent by ${user.user_name} (${user.user_id}): "${
+        payload?.content?.substring(0, 30) || 'Attachment'
+      }"`,
+    );
 
     this.server.to('general-lounge').emit('message:new', savedMessage);
+  }
+
+  @SubscribeMessage('profile:refresh')
+  async handleProfileRefresh(@ConnectedSocket() client: Socket) {
+    if (!client.data?.user && client.data?.authPromise)
+      await client.data.authPromise;
+    const user = client.data.user as SocketUserContext | undefined;
+    if (!user || !client.connected) return;
+    // Refresh only this authenticated user's display profile; never accept
+    // an arbitrary sender ID, avatar or role from the socket payload.
+    if (client.data.profileRefreshing) {
+      client.data.profileRefreshPending = true;
+      return;
+    }
+    client.data.profileRefreshing = true;
+    try {
+      const member = await this.memberService.refreshDisplayProfile(
+        user.user_id,
+      );
+      if (!member) return;
+      user.user_name = member.user_name;
+      user.user_avatar = member.user_avatar || '';
+      this.server.to('general-lounge').emit('member:profile_updated', {
+        user_id: user.user_id,
+        user_name: member.user_name,
+        user_avatar: member.user_avatar || '',
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Cannot refresh chat display profile: ${(error as Error)?.message}`,
+      );
+    } finally {
+      client.data.profileRefreshing = false;
+      if (client.data.profileRefreshPending) {
+        client.data.profileRefreshPending = false;
+        void this.handleProfileRefresh(client);
+      }
+    }
   }
 
   @SubscribeMessage('delete_message')
@@ -240,10 +334,15 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     const member = await this.memberService.getMember(user.user_id);
     const canDelete =
       user.role === 'ADMIN' ||
-      (user.role === 'MODERATOR' && member?.moderator_permissions?.can_delete_messages);
+      (user.role === 'MODERATOR' &&
+        member?.moderator_permissions?.can_delete_messages);
 
     try {
-      const deleted = await this.chatMessageService.deleteMessage(data.message_id, user.user_id, Boolean(canDelete));
+      const deleted = await this.chatMessageService.deleteMessage(
+        data.message_id,
+        user.user_id,
+        Boolean(canDelete),
+      );
       this.server.to('general-lounge').emit('message:deleted', {
         message_id: deleted._id,
         deleted_by: user.user_id,
@@ -265,7 +364,8 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     const member = await this.memberService.getMember(user.user_id);
     const canPin =
       user.role === 'ADMIN' ||
-      (user.role === 'MODERATOR' && member?.moderator_permissions?.can_pin_messages);
+      (user.role === 'MODERATOR' &&
+        member?.moderator_permissions?.can_pin_messages);
 
     if (!canPin) {
       client.emit('error', { message: 'Bạn không có quyền ghim tin nhắn' });
@@ -273,10 +373,16 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     }
 
     try {
-      const updated = await this.chatMessageService.setPinnedStatus(data.message_id, true);
+      const updated = await this.chatMessageService.setPinnedStatus(
+        data.message_id,
+        true,
+      );
       const room = await this.chatRoomService.pinMessage(data.message_id);
       const pinnedIds = this.chatRoomService.pinnedIdsOf(room);
-      await this.chatMessageService.syncPinnedFlags('general-lounge', pinnedIds);
+      await this.chatMessageService.syncPinnedFlags(
+        'general-lounge',
+        pinnedIds,
+      );
       this.server.to('general-lounge').emit('message:pinned', {
         message_id: data.message_id,
         pinned_message_ids: pinnedIds,
@@ -298,7 +404,8 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     const member = await this.memberService.getMember(user.user_id);
     const canPin =
       user.role === 'ADMIN' ||
-      (user.role === 'MODERATOR' && member?.moderator_permissions?.can_pin_messages);
+      (user.role === 'MODERATOR' &&
+        member?.moderator_permissions?.can_pin_messages);
 
     if (!canPin) {
       client.emit('error', { message: 'Bạn không có quyền bỏ ghim tin nhắn' });
@@ -306,7 +413,10 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     }
 
     try {
-      const updated = await this.chatMessageService.setPinnedStatus(data.message_id, false);
+      const updated = await this.chatMessageService.setPinnedStatus(
+        data.message_id,
+        false,
+      );
       const room = await this.chatRoomService.unpinMessage(data.message_id);
       this.server.to('general-lounge').emit('message:unpinned', {
         message_id: data.message_id,
@@ -321,7 +431,8 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
   @SubscribeMessage('react_message')
   async handleReactMessage(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { message_id: string; emoji: string; action?: 'add' | 'remove' },
+    @MessageBody()
+    data: { message_id: string; emoji: string; action?: 'add' | 'remove' },
   ) {
     const user = client.data?.user as SocketUserContext | undefined;
     if (!user || !data?.message_id || !data?.emoji) return;
@@ -357,10 +468,13 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     const member = await this.memberService.getMember(user.user_id);
     const canToggle =
       user.role === 'ADMIN' ||
-      (user.role === 'MODERATOR' && member?.moderator_permissions?.can_toggle_room_chat);
+      (user.role === 'MODERATOR' &&
+        member?.moderator_permissions?.can_toggle_room_chat);
 
     if (!canToggle) {
-      client.emit('error', { message: 'Bạn không có quyền bật/tắt chat phòng' });
+      client.emit('error', {
+        message: 'Bạn không có quyền bật/tắt chat phòng',
+      });
       return;
     }
 
@@ -368,13 +482,16 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
       is_chat_enabled: Boolean(data.is_chat_enabled),
     });
 
-    this.server.to('general-lounge').emit('room:setting_updated', JSON.parse(JSON.stringify(updatedRoom)));
+    this.server
+      .to('general-lounge')
+      .emit('room:setting_updated', JSON.parse(JSON.stringify(updatedRoom)));
   }
 
   @SubscribeMessage('mute_member')
   async handleMuteMember(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { target_user_id: string; duration_minutes: number; reason?: string },
+    @MessageBody()
+    data: { target_user_id: string; duration_minutes: number; reason?: string },
   ) {
     const user = client.data?.user as SocketUserContext | undefined;
     if (!user || !data?.target_user_id) return;
@@ -382,15 +499,23 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     const member = await this.memberService.getMember(user.user_id);
     const canMute =
       user.role === 'ADMIN' ||
-      (user.role === 'MODERATOR' && member?.moderator_permissions?.can_mute_members);
+      (user.role === 'MODERATOR' &&
+        member?.moderator_permissions?.can_mute_members);
 
     if (!canMute) {
-      client.emit('error', { message: 'Bạn không có quyền cấm phát ngôn thành viên' });
+      client.emit('error', {
+        message: 'Bạn không có quyền cấm phát ngôn thành viên',
+      });
       return;
     }
 
     try {
-      const updated = await this.memberService.muteMember(data.target_user_id, data.duration_minutes, data.reason, user.user_id);
+      const updated = await this.memberService.muteMember(
+        data.target_user_id,
+        data.duration_minutes,
+        data.reason,
+        user.user_id,
+      );
       this.server.to('general-lounge').emit('member:muted', {
         target_user_id: data.target_user_id,
         muted_until: updated.muted_until,
@@ -403,7 +528,12 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
   @SubscribeMessage('kick_member')
   async handleKickMember(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { target_user_id: string; cooldown_minutes?: number; reason?: string },
+    @MessageBody()
+    data: {
+      target_user_id: string;
+      cooldown_minutes?: number;
+      reason?: string;
+    },
   ) {
     const user = client.data?.user as SocketUserContext | undefined;
     if (!user || !data?.target_user_id) return;
@@ -411,7 +541,8 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     const member = await this.memberService.getMember(user.user_id);
     const canKick =
       user.role === 'ADMIN' ||
-      (user.role === 'MODERATOR' && member?.moderator_permissions?.can_kick_members);
+      (user.role === 'MODERATOR' &&
+        member?.moderator_permissions?.can_kick_members);
 
     if (!canKick) {
       client.emit('error', { message: 'Bạn không có quyền đuổi thành viên' });
@@ -420,7 +551,12 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
 
     try {
       const cooldown = data.cooldown_minutes || 15;
-      const updated = await this.memberService.kickMember(data.target_user_id, cooldown, data.reason, user.user_id);
+      const updated = await this.memberService.kickMember(
+        data.target_user_id,
+        cooldown,
+        data.reason,
+        user.user_id,
+      );
 
       this.kickUserSockets(
         data.target_user_id,
@@ -436,7 +572,11 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     }
   }
 
-  kickUserSockets(targetUserId: string, message: string, kickedCooldownUntil?: Date) {
+  kickUserSockets(
+    targetUserId: string,
+    message: string,
+    kickedCooldownUntil?: Date,
+  ) {
     const targetSockets = this.userSockets.get(targetUserId);
     if (targetSockets && this.server?.sockets?.sockets) {
       for (const sid of targetSockets) {
@@ -479,15 +619,22 @@ export class CommunityChatGateway implements OnGatewayConnection, OnGatewayDisco
     const member = await this.memberService.getMember(user.user_id);
     const canBan =
       user.role === 'ADMIN' ||
-      (user.role === 'MODERATOR' && member?.moderator_permissions?.can_ban_members);
+      (user.role === 'MODERATOR' &&
+        member?.moderator_permissions?.can_ban_members);
 
     if (!canBan) {
-      client.emit('error', { message: 'Bạn không có quyền cấm vĩnh viễn thành viên' });
+      client.emit('error', {
+        message: 'Bạn không có quyền cấm vĩnh viễn thành viên',
+      });
       return;
     }
 
     try {
-      await this.memberService.banMember(data.target_user_id, data.reason, user.user_id);
+      await this.memberService.banMember(
+        data.target_user_id,
+        data.reason,
+        user.user_id,
+      );
 
       this.banUserSockets(
         data.target_user_id,
