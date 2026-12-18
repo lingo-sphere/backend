@@ -7,7 +7,7 @@
  */
 
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { Document } from 'mongoose';
+import { Document, Types } from 'mongoose';
 import { SoftDeleteModel, softDeletePlugin } from 'soft-delete-plugin-mongoose';
 
 // ============================================================
@@ -73,7 +73,7 @@ export type VocabularyModel = SoftDeleteModel<VocabularyDocument>;
   timestamps: { createdAt: 'created_at', updatedAt: 'updated_at' },
 })
 export class Vocabulary {
-  @Prop({ type: String })
+  @Prop({ type: String, default: () => new Types.ObjectId().toHexString() })
   _id: string;
 
   // === Core Fields ===
