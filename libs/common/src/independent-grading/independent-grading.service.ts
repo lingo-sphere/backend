@@ -40,7 +40,7 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
   private readonly handlers = new Map<string, (job: any) => Promise<void>>();
   private timer?: ReturnType<typeof setInterval>;
   constructor(@InjectModel('IndependentTeacherAssessment') private readonly records: Model<any>,
-    @InjectModel('IndependentGradingCase') private readonly cases: Model<any>) {}
+    @InjectModel('IndependentGradingCase') private readonly cases: Model<any>) { }
 
   onModuleInit() { this.timer = setInterval(() => void this.retryDeliveries().catch(e => this.logger.warn(e.message)), 15000); this.timer.unref(); }
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
@@ -56,17 +56,21 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
     const hash = independentSourceHash(evidence);
     let row: any;
     try {
-      row = await this.cases.findOneAndUpdate({ source_key: key }, { $setOnInsert: { source_key: key, source_hash: hash,
-        workflow_version: 'single-teacher-v1', revision: 0, grading_status: 'OPEN', votes: [], leases: [], excluded_reviewers: [], rubric: evidence.fixed_rubric || evidence.rubric,
-        context, ai_baseline: {
-          score: context.ai_score ?? null,
-          raw_score: context.original_ai_raw_score ?? null,
-          max_score: context.original_max_score ?? 100,
-          grading_standard: context.grading_standard || 'PRACTICAL',
-          outcome: context.ai_outcome ?? null,
-          criteria_scores: context.ai_criteria_scores ?? null,
-          question_grades: context.ai_question_grades ?? null,
-        }, pending_recheck: null, delivery_status: 'NONE' } }, { upsert: true, new: true }).lean();
+      row = await this.cases.findOneAndUpdate({ source_key: key }, {
+        $setOnInsert: {
+          source_key: key, source_hash: hash,
+          workflow_version: 'single-teacher-v1', revision: 0, grading_status: 'OPEN', votes: [], leases: [], excluded_reviewers: [], rubric: evidence.fixed_rubric || evidence.rubric,
+          context, ai_baseline: {
+            score: context.ai_score ?? null,
+            raw_score: context.original_ai_raw_score ?? null,
+            max_score: context.original_max_score ?? 100,
+            grading_standard: context.grading_standard || 'PRACTICAL',
+            outcome: context.ai_outcome ?? null,
+            criteria_scores: context.ai_criteria_scores ?? null,
+            question_grades: context.ai_question_grades ?? null,
+          }, pending_recheck: null, delivery_status: 'NONE'
+        }
+      }, { upsert: true, new: true }).lean();
     } catch (e) { if (e?.code !== 11000) throw e; row = await this.cases.findOne({ source_key: key }).lean(); }
     if (row && row.source_hash !== hash && row.grading_status !== 'FINALIZED' && row.rubric?.version?.startsWith('independent-fixed-') && evidence.rubric?.version?.startsWith('assessment-rubric-v1:')) {
       // Only replace the known old form when the original task/content/audio hash is unchanged.
@@ -108,14 +112,18 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
       (job && this.active(job).some(l => l.reviewer_id !== reviewer)));
   }
   private claimInfo(job: any, reviewer: string) {
-    return this.active(job).map(l => ({ reviewer_id: l.reviewer_id, reviewer_name: l.reviewer_name || 'Giáo viên',
-      lease_until: l.until, is_mine: l.reviewer_id === reviewer, source_key: job.source_key, skill: job.context?.skill }));
+    return this.active(job).map(l => ({
+      reviewer_id: l.reviewer_id, reviewer_name: l.reviewer_name || 'Giáo viên',
+      lease_until: l.until, is_mine: l.reviewer_id === reviewer, source_key: job.source_key, skill: job.context?.skill
+    }));
   }
   private async markObserver(job: any, reviewer: string) {
     // Persist viewing intent in the same document used by the atomic grading lock.
     // A viewer must never acquire the expired owner's slot through a refresh.
-    await this.cases.updateOne({ _id: job._id, view_only_reviewers: { $ne: reviewer } }, { $addToSet: { view_only_reviewers: reviewer },
-      $pull: { leases: { reviewer_id: reviewer } }, $inc: { revision: 1 } });
+    await this.cases.updateOne({ _id: job._id, view_only_reviewers: { $ne: reviewer } }, {
+      $addToSet: { view_only_reviewers: reviewer },
+      $pull: { leases: { reviewer_id: reviewer } }, $inc: { revision: 1 }
+    });
     await this.recordOpen(job.source_key, reviewer, job.source_hash);
     await this.records.updateOne({ source_key: job.source_key, reviewer_id: reviewer }, { $set: { read_only: true } });
   }
@@ -134,9 +142,11 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
   }
   private async recordOpen(key: string, reviewer: string, hash: string) {
     try {
-      return await this.records.findOneAndUpdate({ source_key: key, reviewer_id: reviewer }, { $setOnInsert: {
-        source_key: key, reviewer_id: reviewer, source_hash: hash, opened_at: new Date(), ai_viewed: false,
-      } }, { upsert: true, new: true }).lean();
+      return await this.records.findOneAndUpdate({ source_key: key, reviewer_id: reviewer }, {
+        $setOnInsert: {
+          source_key: key, reviewer_id: reviewer, source_hash: hash, opened_at: new Date(), ai_viewed: false,
+        }
+      }, { upsert: true, new: true }).lean();
     } catch (e) { if (e?.code !== 11000) throw e; return this.records.findOne({ source_key: key, reviewer_id: reviewer }).lean(); }
   }
 
@@ -165,22 +175,26 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
       const existing: any = await this.cases.findOne({ source_key: key }).lean();
       const readOnly = viewOnly || this.observer(existing, reviewer, old);
       if (readOnly) await this.markObserverKey(key, reviewer);
-      return { ...evidence, own_assessment: old?.assessment || null, submitted_at: old?.submitted_at || null, source_hash: independentSourceHash(evidence),
+      return {
+        ...evidence, own_assessment: old?.assessment || null, submitted_at: old?.submitted_at || null, source_hash: independentSourceHash(evidence),
         grading_status: existing?.grading_status || 'OPEN', review_count: 0, can_submit: false, read_only: readOnly,
         grading_claims: existing ? this.claimInfo(existing, reviewer) : [],
         can_view_comparison: Boolean(readOnly || old?.ai_viewed || old?.submitted_at || existing?.grading_status === 'FINALIZED'), ai_viewed: Boolean(old?.ai_viewed),
-        blocked_reason: evidence.rubric_error || 'Thiếu đề/văn bản/mục tiêu lượt gốc. Cần khôi phục dữ liệu trước khi nhận suất chấm.' };
+        blocked_reason: evidence.rubric_error || 'Thiếu đề/văn bản/mục tiêu lượt gốc. Cần khôi phục dữ liệu trước khi nhận suất chấm.'
+      };
     }
     if (evidence.skill === 'OBJECTIVE' && !evidence.questions.length && evidence.submissions?.length) {
       if (viewOnly) await this.markObserverKey(key, reviewer);
       const children: any[] = await this.cases.find({ source_key: { $in: evidence.submissions.map(s => `COURSE_SKILL:${s.id}`) } }).lean();
       const allFinal = children.length === evidence.submissions.length && children.every(c => c.grading_status === 'FINALIZED');
       const canView = (await Promise.all(evidence.submissions.map(s => this.canReadLegacy(`COURSE_SKILL:${s.id}`, reviewer)))).every(Boolean);
-      return { ...evidence, container_only: true, own_assessment: null, submitted_at: null, ai_viewed: false,
+      return {
+        ...evidence, container_only: true, own_assessment: null, submitted_at: null, ai_viewed: false,
         source_hash: independentSourceHash(evidence), can_submit: false, can_view_comparison: canView, review_count: 0, read_only: viewOnly,
         grading_claims: children.flatMap(c => this.claimInfo(c, reviewer)),
         grading_status: allFinal ? 'FINALIZED' : children.some(c => c.grading_status === 'IN_PROGRESS') ? 'IN_PROGRESS' : 'OPEN',
-        blocked_reason: 'Phiên này không có trắc nghiệm. Chấm từng phần Speaking/Writing bên dưới; không tạo phiếu tổng trùng lặp.' };
+        blocked_reason: 'Phiên này không có trắc nghiệm. Chấm từng phần Speaking/Writing bên dưới; không tạo phiếu tổng trùng lặp.'
+      };
     }
     let job = await this.ensure(key, evidence, context);
     if (viewOnly) { await this.markObserver(job, reviewer); job = await this.cases.findById(job._id).lean(); }
@@ -195,8 +209,10 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
         }
         const existingLease = leases.find((l: any) => l.reviewer_id === reviewer);
         const lease = { reviewer_id: reviewer, reviewer_name: reviewerName || reviewer, token: existingLease?.token || randomUUID(), until: new Date(Date.now() + LEASE_MS) };
-        const updated: any = await this.cases.findOneAndUpdate({ _id: job._id, revision: job.revision, grading_status: { $ne: 'FINALIZED' },
-          'votes.reviewer_id': { $ne: reviewer }, excluded_reviewers: { $ne: reviewer }, view_only_reviewers: { $ne: reviewer } }, { $set: { grading_status: 'IN_PROGRESS', leases: [...leases.filter((l: any) => l.reviewer_id !== reviewer), lease] }, $inc: { revision: 1 } }, { new: true }).lean();
+        const updated: any = await this.cases.findOneAndUpdate({
+          _id: job._id, revision: job.revision, grading_status: { $ne: 'FINALIZED' },
+          'votes.reviewer_id': { $ne: reviewer }, excluded_reviewers: { $ne: reviewer }, view_only_reviewers: { $ne: reviewer }
+        }, { $set: { grading_status: 'IN_PROGRESS', leases: [...leases.filter((l: any) => l.reviewer_id !== reviewer), lease] }, $inc: { revision: 1 } }, { new: true }).lean();
         if (updated) { job = updated; break; }
         job = await this.ensure(key, evidence, context);
         if (this.own(job, reviewer) || job.grading_status === 'FINALIZED') break;
@@ -235,21 +251,22 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
     const pendingRecheck =
       !isFinalized && !isObserver && job.pending_recheck?.reviewer_id === reviewer && lease
         ? {
-            recheck_token: job.pending_recheck.token,
-            reasons: job.pending_recheck.reasons || [],
-            standard: job.pending_recheck.standard || 'PRACTICAL',
-            unit: job.pending_recheck.unit || 'POINTS_100',
-            threshold_points: job.pending_recheck.threshold_points ?? 15,
-            teacher_score: job.pending_recheck.draft_score ?? null,
-            teacher_raw_score: job.pending_recheck.draft_raw_score ?? null,
-            max_score: job.pending_recheck.max_score ?? storedRubric?.max_score ?? 100,
-            teacher_outcome: job.pending_recheck.draft_outcome ?? null,
-            flagged_areas: job.pending_recheck.flagged_areas || [],
-            triggered_at: job.pending_recheck.triggered_at ?? null,
-            message: job.pending_recheck.message || '',
-          }
+          recheck_token: job.pending_recheck.token,
+          reasons: job.pending_recheck.reasons || [],
+          standard: job.pending_recheck.standard || 'PRACTICAL',
+          unit: job.pending_recheck.unit || 'POINTS_100',
+          threshold_points: job.pending_recheck.threshold_points ?? 15,
+          teacher_score: job.pending_recheck.draft_score ?? null,
+          teacher_raw_score: job.pending_recheck.draft_raw_score ?? null,
+          max_score: job.pending_recheck.max_score ?? storedRubric?.max_score ?? 100,
+          teacher_outcome: job.pending_recheck.draft_outcome ?? null,
+          flagged_areas: job.pending_recheck.flagged_areas || [],
+          triggered_at: job.pending_recheck.triggered_at ?? null,
+          message: job.pending_recheck.message || '',
+        }
         : null;
-    return { ...evidence, rubric: storedRubric, fixed_rubric: storedRubric, source_hash: job.source_hash,
+    return {
+      ...evidence, rubric: storedRubric, fixed_rubric: storedRubric, source_hash: job.source_hash,
       // Gắn người chấm vào phiếu để giao diện hiển thị được tên giáo viên
       own_assessment: own?.assessment
         ? { ...own.assessment, reviewer_id: own.reviewer_id, reviewer_name: own.reviewer_name || null, submitted_at: own.submitted_at || null }
@@ -278,8 +295,10 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
     if (exposed) update.$addToSet = { excluded_reviewers: reviewer };
     await this.cases.updateOne(filter, update);
     await this.cases.updateOne({ source_key: key, 'pending_recheck.reviewer_id': reviewer }, { $set: { pending_recheck: null } });
-    if (exposed) await this.records.updateOne({ source_key: key, reviewer_id: reviewer }, { $set: { ai_viewed: true },
-      $setOnInsert: { source_hash: 'DECLARED_EXPOSURE', opened_at: new Date() } }, { upsert: true });
+    if (exposed) await this.records.updateOne({ source_key: key, reviewer_id: reviewer }, {
+      $set: { ai_viewed: true },
+      $setOnInsert: { source_hash: 'DECLARED_EXPOSURE', opened_at: new Date() }
+    }, { upsert: true });
     if (exposed) await this.cases.updateOne({ source_key: key }, update);
     return { released: true };
   }
@@ -316,8 +335,10 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
       const answers = dto.question_grades;
       if (!evidence.questions.length || !Array.isArray(answers) || answers.length !== evidence.questions.length || new Set(answers.map(a => a?.index)).size !== answers.length ||
         answers.some(a => !a || !Number.isInteger(a.index) || !evidence.questions.some(q => q.index === a.index) || typeof a.is_correct !== 'boolean')) throw new BadRequestException('Cần đúng/sai cho đủ từng câu, không trùng câu.');
-      grade = { question_grades: answers.map(a => ({ index: a.index, is_correct: a.is_correct })),
-        overall_score: Math.round(100 * answers.filter(a => a.is_correct).length / answers.length), max_score: 100 };
+      grade = {
+        question_grades: answers.map(a => ({ index: a.index, is_correct: a.is_correct })),
+        overall_score: Math.round(100 * answers.filter(a => a.is_correct).length / answers.length), max_score: 100
+      };
     } else {
       const recordedEmpty = evidence.empty_submission && dto.teacher_grading?.task_assessment?.outcome === 'UNGRADABLE' &&
         (evidence.skill === 'WRITING' || dto.teacher_grading?.ungradable_reason === 'EMPTY_OR_MEANINGLESS');
@@ -351,15 +372,15 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
 
       const flaggedAreas = discrepancy.is_large
         ? buildBlindDiscrepantAreas({
-            skill: evidence.skill,
-            discrepancy,
-            aiCriteria: aiBaselineCriteria,
-            teacherCriteria: grade.criteria_scores ?? null,
-            rubricCriteria: grade.rubric_snapshot?.criteria || evidence.rubric?.criteria || null,
-            rubricAggregation: grade.rubric_snapshot?.aggregation || evidence.rubric?.aggregation,
-            aiQuestionGrades: aiBaselineQuestions,
-            teacherQuestionGrades: grade.question_grades ?? null,
-          })
+          skill: evidence.skill,
+          discrepancy,
+          aiCriteria: aiBaselineCriteria,
+          teacherCriteria: grade.criteria_scores ?? null,
+          rubricCriteria: grade.rubric_snapshot?.criteria || evidence.rubric?.criteria || null,
+          rubricAggregation: grade.rubric_snapshot?.aggregation || evidence.rubric?.aggregation,
+          aiQuestionGrades: aiBaselineQuestions,
+          teacherQuestionGrades: grade.question_grades ?? null,
+        })
         : [];
 
       const existingRecheck = current.pending_recheck?.reviewer_id === reviewer ? current.pending_recheck : null;
@@ -492,9 +513,15 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
         },
       };
       const votes = [vote], decision = singleTeacherDecision(vote);
-      const saved: any = await this.cases.findOneAndUpdate({ _id: current._id, revision: current.revision, grading_status: current.grading_status,
-        'votes.reviewer_id': { $ne: reviewer }, excluded_reviewers: { $ne: reviewer }, view_only_reviewers: { $ne: reviewer } }, { $set: { votes, grading_status: 'FINALIZED', consensus: decision,
-        leases: [], pending_recheck: null, delivery_status: 'PENDING' }, $inc: { revision: 1 } }, { new: true }).lean();
+      const saved: any = await this.cases.findOneAndUpdate({
+        _id: current._id, revision: current.revision, grading_status: current.grading_status,
+        'votes.reviewer_id': { $ne: reviewer }, excluded_reviewers: { $ne: reviewer }, view_only_reviewers: { $ne: reviewer }
+      }, {
+        $set: {
+          votes, grading_status: 'FINALIZED', consensus: decision,
+          leases: [], pending_recheck: null, delivery_status: 'PENDING'
+        }, $inc: { revision: 1 }
+      }, { new: true }).lean();
       if (saved) {
         await this.repairAudit(saved).catch(e => this.logger.warn(`Audit projection pending: ${e.message}`));
         if (saved.grading_status === 'FINALIZED') await this.deliver(saved);
@@ -508,8 +535,12 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
 
   private async repairAudit(job: any) {
     for (const v of job.votes) await this.records.updateOne({ source_key: job.source_key, reviewer_id: v.reviewer_id },
-      { $set: { assessment: v.assessment, submitted_at: v.submitted_at, source_hash: job.source_hash,
-        ...(v.reviewer_name && v.reviewer_name !== 'Giáo viên' && v.reviewer_name !== v.reviewer_id ? { reviewer_name: v.reviewer_name } : {}) }, $setOnInsert: { opened_at: v.submitted_at, ai_viewed: false } }, { upsert: true });
+      {
+        $set: {
+          assessment: v.assessment, submitted_at: v.submitted_at, source_hash: job.source_hash,
+          ...(v.reviewer_name && v.reviewer_name !== 'Giáo viên' && v.reviewer_name !== v.reviewer_id ? { reviewer_name: v.reviewer_name } : {})
+        }, $setOnInsert: { opened_at: v.submitted_at, ai_viewed: false }
+      }, { upsert: true });
   }
   async comparison(key: string, reviewer: string, baseline?: any) {
     const job: any = await this.cases.findOne({ source_key: key }).lean();
@@ -538,22 +569,22 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
       ? job.votes
       : finalizedRecord
         ? [{
-            reviewer_id: finalizedRecord.reviewer_id,
-            reviewer_name: finalizedRecord.reviewer_name,
-            score: finalizedRecord.score ?? finalizedRecord.assessment?.overall_score ?? job.consensus?.final_score ?? null,
-            outcome: finalizedRecord.outcome ?? finalizedRecord.assessment?.outcome ?? job.consensus?.outcome ?? null,
-            submitted_at: finalizedRecord.submitted_at,
-            assessment: finalizedRecord.assessment,
-          }]
+          reviewer_id: finalizedRecord.reviewer_id,
+          reviewer_name: finalizedRecord.reviewer_name,
+          score: finalizedRecord.score ?? finalizedRecord.assessment?.overall_score ?? job.consensus?.final_score ?? null,
+          outcome: finalizedRecord.outcome ?? finalizedRecord.assessment?.outcome ?? job.consensus?.outcome ?? null,
+          submitted_at: finalizedRecord.submitted_at,
+          assessment: finalizedRecord.assessment,
+        }]
         : job.grading_status === 'FINALIZED' && job.consensus
           ? [{
-              reviewer_id: job.consensus.reviewer_id || 'TEACHER',
-              reviewer_name: job.consensus.reviewer_name || 'Giáo viên',
-              score: job.consensus.final_score ?? null,
-              outcome: job.consensus.outcome ?? null,
-              submitted_at: job.consensus.decided_at ?? job.updatedAt ?? null,
-              assessment: { feedback: job.consensus.feedback ?? '', criteria_scores: job.consensus.criteria_scores ?? null },
-            }]
+            reviewer_id: job.consensus.reviewer_id || 'TEACHER',
+            reviewer_name: job.consensus.reviewer_name || 'Giáo viên',
+            score: job.consensus.final_score ?? null,
+            outcome: job.consensus.outcome ?? null,
+            submitted_at: job.consensus.decided_at ?? job.updatedAt ?? null,
+            assessment: { feedback: job.consensus.feedback ?? '', criteria_scores: job.consensus.criteria_scores ?? null },
+          }]
           : [];
     const visibleVotes = rawVotes.filter((v: any) => job.grading_status === 'FINALIZED' || v.reviewer_id === reviewer);
     const primaryVote = visibleVotes[0];
@@ -652,7 +683,7 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
     if (!keys.length) return rows;
     const sessionIds = keys.filter(k => k.startsWith('COURSE_SESSION:')).map(k => k.slice('COURSE_SESSION:'.length));
     const [jobs, seen] = await Promise.all([this.cases.find({ $or: [{ source_key: { $in: keys } }, ...(sessionIds.length ? [{ 'context.session_id': { $in: sessionIds } }] : [])] }).lean(),
-      this.records.find({ source_key: { $in: keys }, reviewer_id: reviewer, $or: [{ ai_viewed: true }, { submitted_at: { $exists: true } }] }).lean()]);
+    this.records.find({ source_key: { $in: keys }, reviewer_id: reviewer, $or: [{ ai_viewed: true }, { submitted_at: { $exists: true } }] }).lean()]);
     const byKey = new Map(jobs.map((j: any) => [j.source_key, j]));
     const visible = new Set(seen.filter((r: any) => r.ai_viewed || !this.historicalSubmission(byKey.get(r.source_key), reviewer)).map((r: any) => r.source_key));
     for (const j of jobs as any[]) if (j.grading_status === 'FINALIZED' || this.own(j, reviewer)) visible.add(j.source_key);
@@ -683,7 +714,7 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
     if (!candidates.length) return [];
     const keys = candidates.map(c => c.source_key);
     const [rawJobs, seen] = await Promise.all([this.cases.find({ source_key: { $in: keys } }).lean(),
-      this.records.find({ source_key: { $in: keys }, reviewer_id: reviewer, $or: [{ ai_viewed: true }, { read_only: true }] }).select('source_key').lean()]);
+    this.records.find({ source_key: { $in: keys }, reviewer_id: reviewer, $or: [{ ai_viewed: true }, { read_only: true }] }).select('source_key').lean()]);
     const jobs = await Promise.all(rawJobs.map(j => this.normalizePending(j)));
     const byKey = new Map(jobs.map((j: any) => [j.source_key, j])), excluded = new Set(seen.map((r: any) => r.source_key));
     return candidates.filter(c => {
@@ -692,10 +723,12 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
         && !(j && this.active(j).some(l => l.reviewer_id !== reviewer));
     }).map(c => {
       const j: any = byKey.get(c.source_key), claimed = j && this.active(j).some(l => l.reviewer_id === reviewer);
-      return { id: c.id, source_key: c.source_key, skill: c.skill, title: c.title, source_kind: c.source_kind, course_id: c.course_id,
+      return {
+        id: c.id, source_key: c.source_key, skill: c.skill, title: c.title, source_kind: c.source_kind, course_id: c.course_id,
         since: c.since, has_appeal: Boolean(c.has_appeal), grading_status: claimed ? 'IN_PROGRESS' : 'OPEN', review_count: 0,
         priority: claimed ? 0 : c.has_appeal ? 1 : c.source_kind !== 'PRACTICE' ? 2 : 3,
-        priority_badge: claimed ? 'Bạn đang chấm' : null };
+        priority_badge: claimed ? 'Bạn đang chấm' : null
+      };
     }).sort((a, b) => a.priority - b.priority || (Date.parse(a.since) || 0) - (Date.parse(b.since) || 0) || a.source_key.localeCompare(b.source_key));
   }
 
@@ -703,8 +736,10 @@ export class IndependentGradingService implements OnModuleInit, OnModuleDestroy 
     const handler = [...this.handlers].find(([prefix]) => job.source_key.startsWith(prefix))?.[1];
     if (!handler || job.delivery_status === 'APPLIED') return;
     const token = randomUUID();
-    const locked: any = await this.cases.findOneAndUpdate({ _id: job._id, grading_status: 'FINALIZED', delivery_status: 'PENDING',
-      $or: [{ delivery_lease_until: { $exists: false } }, { delivery_lease_until: { $lte: new Date() } }] },
+    const locked: any = await this.cases.findOneAndUpdate({
+      _id: job._id, grading_status: 'FINALIZED', delivery_status: 'PENDING',
+      $or: [{ delivery_lease_until: { $exists: false } }, { delivery_lease_until: { $lte: new Date() } }]
+    },
       { $set: { delivery_token: token, delivery_lease_until: new Date(Date.now() + 60_000) } }, { new: true }).lean();
     if (!locked) return;
     try {

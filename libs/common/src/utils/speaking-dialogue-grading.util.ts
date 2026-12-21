@@ -3,7 +3,7 @@ import { SPEAKING_CRITERIA } from './speaking-criteria.constant';
 import { isSpeakingEvasion, spokenMeaningfulWords } from './speaking-calibration.util';
 
 export const DIALOGUE_ASSESSMENT_VERSION = 'dialogue-evidence-v2-strict';
-export const DIALOGUE_MIN_CONTENT_WEIGHT = 30;
+export const DIALOGUE_MIN_CONTENT_WEIGHT = 30; // Đáp ứng mục tiêu hội thoại chiếm tối thiểu 30%.
 type Row = Record<string, any>;
 const fail = (reason: string): never => { throw new Error(`Không đủ căn cứ chấm hội thoại: ${reason}`); };
 const text = (value: unknown): value is string => typeof value === 'string' && !!value.trim();
@@ -23,11 +23,15 @@ export function ungroundedChoiceReplies(authored: Row[], heard: Row[]): number[]
 }
 
 export function dialogueRubric(authored: Row = {}): Record<string, number> {
+  // Trọng số mặc định (%): Phát âm 25, Lưu loát 20, Ngữ pháp 10, Từ vựng 10,
+  // Tự nhiên 5 (trường coherence), Đáp ứng mục tiêu từng lượt 30 (trường content).
   const defaults = { pronunciation: 25, fluency: 20, grammar: 10, vocabulary: 10, coherence: 5, content: 30 };
   const configured = Object.fromEntries(Object.keys(defaults).map(key => [key, authored[key] ?? 0]));
   if (Object.values(configured).some(weight => !score(weight))) fail('trọng số rubric không hợp lệ');
   const sum = Object.values(configured).reduce((a, b) => a + b, 0);
   if (!sum) return defaults;
+  // Rubric riêng được chuẩn hóa về 100%; giữ Đáp ứng mục tiêu ít nhất 30%,
+  // rồi phân bổ phần trăm còn lại theo tỷ lệ các tiêu chí khác.
   const content = Math.max(DIALOGUE_MIN_CONTENT_WEIGHT, configured.content / sum * 100);
   const other = sum - configured.content;
   return Object.fromEntries(Object.entries(configured).map(([key, weight]) => [key, key === 'content' ? content : other ? weight / other * (100 - content) : 0]));

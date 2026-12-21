@@ -971,7 +971,7 @@ export class PracticeSubmissionReviewService {
     if (!request?.input || request.status === 'COMPLETED')
       throw new BadRequestException('Không có nội dung chờ chấm lại');
     const queued = await model.findOneAndUpdate({ _id: request._id, status: 'FAILED', 'support_review.status': { $nin: ['REQUESTED', 'CLAIMED'] } },
-      { $set: { status: 'PENDING', 'input.async_grading': true }, $unset: { error: 1, error_code: 1 } }, { new: true });
+      { $set: { status: 'PENDING', 'input.async_grading': true, ...(skill === 'WRITING' ? { 'input.bypass_retry_cooldown': true } : {}) }, $unset: { error: 1, error_code: 1 } }, { new: true });
     if (!queued) throw new ConflictException('Bài đang được xử lý. Hãy tải lại trạng thái.');
     return { status: 'PENDING', request_id: queued.request_id };
   }

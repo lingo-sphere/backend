@@ -13,6 +13,8 @@ export class AiWritingRequest {
   @Prop() lease_expires_at?: Date;
   @Prop({ default: 1 }) attempts: number;
   @Prop({ default: 0 }) provider_attempts: number;
+  @Prop({ default: 0 }) consecutive_failed_attempts?: number;
+  @Prop() last_failed_at?: Date;
   @Prop() evaluation_id?: string;
   @Prop() quota_state?: string;
   @Prop({ type: Object }) quota_receipt?: Record<string, any>;

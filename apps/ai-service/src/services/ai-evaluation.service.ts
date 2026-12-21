@@ -5,7 +5,7 @@ import { speakingRequirements } from '@libs/common/src/utils/speaking-score-poli
 import { compactSpeakingInput } from '@libs/common/src/utils/submitted-recording.util';
 import { changedSpeakingSubmissionFields } from '@libs/common/src/utils/speaking-submission-identity.util';
 import { currentRequestBudget, runWithRequestBudget } from '@libs/common/src/utils/request-budget.util';
-import { PRACTICE_WRITING_AI_BUDGET_MS, WRITING_RETRY_LIMIT_MESSAGE } from '@libs/common/src/utils/writing-latency-policy.util';
+import { PRACTICE_WRITING_AI_BUDGET_MS, WRITING_RETRY_BURST_LIMIT, WRITING_RETRY_COOLDOWN_MS, WRITING_RETRY_LIMIT_MESSAGE } from '@libs/common/src/utils/writing-latency-policy.util';
 import { runWithAiWorkload } from '@libs/common/src/utils/ai-workload.util';
 import { WritingTaskAssessmentError, WRITING_TASK_REVIEW_MESSAGE } from '@libs/common/src/utils/writing-score-policy.util';
 import { COURSE_GRADING_POLICY, strictCourseGrading } from '@libs/common/src/utils/course-grading-evidence.util';
@@ -802,7 +802,7 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
     const token = uuidv4();
     let reservation: any;
     try { reservation = await this.writingRequests.create({ ...key, input_hash: inputHash, status: 'PROCESSING', owner_token: token,
-      lease_expires_at: new Date(Date.now() + 180000), quota_state: 'NONE', attempts: 1 }); }
+      lease_expires_at: new Date(Date.now() + 180000), quota_state: 'NONE', attempts: 1, consecutive_failed_attempts: 0 }); }
     catch (error) {
       if ((error as any)?.code !== 11000) throw error;
       for (let wait = 0; wait < 40; wait++) {
@@ -822,31 +822,49 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
           return completed;
         }
         if (row.status === 'FAILED') {
-          if (dto.source_service !== 'COURSE' && (row.provider_attempts || 0) >= 3)
-            throw new ServiceUnavailableException({ message: WRITING_RETRY_LIMIT_MESSAGE, error_code: 'WRITING_RETRY_LIMIT' });
+          const lastFailedMs = row.last_failed_at
+            ? new Date(row.last_failed_at).getTime()
+            : (row as any).updatedAt
+              ? new Date((row as any).updatedAt).getTime()
+              : 0;
+          const consecutiveFailures =
+            typeof row.consecutive_failed_attempts === 'number'
+              ? row.consecutive_failed_attempts
+              : (row.provider_attempts || 0);
+          const cooldownElapsed = !lastFailedMs || Date.now() - lastFailedMs >= WRITING_RETRY_COOLDOWN_MS;
+          const resetBurst = Boolean(dto.bypass_retry_cooldown) || cooldownElapsed;
+          if (dto.source_service !== 'COURSE' && !resetBurst && consecutiveFailures >= WRITING_RETRY_BURST_LIMIT)
+            throw new ServiceUnavailableException({ message: WRITING_RETRY_LIMIT_MESSAGE, error_code: 'WRITING_RETRY_LIMIT', retryable: true });
           reservation = await this.writingRequests.findOneAndUpdate({ ...key, status: 'FAILED', attempts: row.attempts },
-            { $set: { status: 'PROCESSING', owner_token: token, lease_expires_at: new Date(Date.now() + 180000) }, $inc: { attempts: 1 } }, { new: true });
+            { $set: { status: 'PROCESSING', owner_token: token, lease_expires_at: new Date(Date.now() + 180000), ...(resetBurst ? { consecutive_failed_attempts: 0 } : {}) }, $inc: { attempts: 1 } }, { new: true });
           if (reservation) break;
         }
-        if (dto.source_service === 'COURSE' && row.status === 'PROCESSING' && row.quota_state !== 'RESERVING' && row.lease_expires_at && row.lease_expires_at.getTime() < Date.now()) {
-          reservation = await this.writingRequests.findOneAndUpdate({ ...key, status: 'PROCESSING', owner_token: row.owner_token,
-            lease_expires_at: { $lt: new Date() } },
-            { $set: { owner_token: token, lease_expires_at: new Date(Date.now() + 180000) }, $inc: { attempts: 1 } }, { new: true });
-          if (reservation) break;
+        if (row.status === 'PROCESSING' && row.lease_expires_at && row.lease_expires_at.getTime() < Date.now()) {
+          if (row.quota_state !== 'RESERVING') {
+            reservation = await this.writingRequests.findOneAndUpdate({ ...key, status: 'PROCESSING', owner_token: row.owner_token,
+              quota_state: { $ne: 'RESERVING' }, lease_expires_at: { $lt: new Date() } },
+              { $set: { owner_token: token, lease_expires_at: new Date(Date.now() + 180000), consecutive_failed_attempts: 0 }, $inc: { attempts: 1 } }, { new: true });
+            if (reservation) break;
+          } else if (dto.source_service !== 'COURSE') {
+            throw new ConflictException('Lượt Writing cần đối chiếu trạng thái sau gián đoạn; không tự trừ quota lần nữa');
+          }
         }
-        if (dto.source_service !== 'COURSE' && row.status === 'PROCESSING' && row.lease_expires_at && row.lease_expires_at.getTime() < Date.now())
-          throw new ConflictException('Lượt Writing cần đối chiếu trạng thái sau gián đoạn; không tự trừ quota lần nữa');
         await new Promise(resolve => setTimeout(resolve, 250));
       }
       if (!reservation) throw new ConflictException('Bài Writing đang được chấm. Hãy thử lại sau.');
     }
     try {
       const result = await this.evaluateWritingOnce(dto, userId, reservation, { precomputedPrompts, skipRecovery: true });
-      await this.writingRequests.updateOne({ ...key, owner_token: token }, { $set: {
-        status: result.status === 'COMPLETED' ? 'COMPLETED' : 'FAILED', evaluation_id: String(result._id) } });
+      const completed = result.status === 'COMPLETED';
+      await this.writingRequests.updateOne(
+        { ...key, owner_token: token },
+        completed
+          ? { $set: { status: 'COMPLETED', evaluation_id: String(result._id), consecutive_failed_attempts: 0 }, $unset: { last_failed_at: 1 } }
+          : { $set: { status: 'FAILED', evaluation_id: String(result._id), last_failed_at: new Date() } },
+      );
       return result;
     } catch (error) {
-      await this.writingRequests.updateOne({ ...key, owner_token: token }, { $set: { status: 'FAILED' } });
+      await this.writingRequests.updateOne({ ...key, owner_token: token }, { $set: { status: 'FAILED', last_failed_at: new Date() } });
       throw error;
     }
   }
@@ -945,9 +963,23 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
       is_cached: true, status: AiEvaluationStatus.COMPLETED });
     }
     if (reservation) {
-      const counted = await this.writingRequests!.updateOne({ _id: reservation._id, owner_token: reservation.owner_token,
-        ...(dto.source_service === 'COURSE' ? {} : { $or: [{ provider_attempts: { $lt: 3 } }, { provider_attempts: { $exists: false } }] }) }, { $inc: { provider_attempts: 1 } });
-      if (counted.modifiedCount !== 1) throw new ServiceUnavailableException({ message: WRITING_RETRY_LIMIT_MESSAGE, error_code: 'WRITING_RETRY_LIMIT' });
+      const counted = await this.writingRequests!.updateOne(
+        {
+          _id: reservation._id,
+          owner_token: reservation.owner_token,
+          ...(dto.source_service === 'COURSE' || dto.bypass_retry_cooldown
+            ? {}
+            : {
+                $or: [
+                  { consecutive_failed_attempts: { $lt: WRITING_RETRY_BURST_LIMIT } },
+                  { consecutive_failed_attempts: { $exists: false } },
+                ],
+              }),
+        },
+        { $inc: { provider_attempts: 1, consecutive_failed_attempts: 1 } },
+      );
+      if (counted.modifiedCount !== 1)
+        throw new ServiceUnavailableException({ message: WRITING_RETRY_LIMIT_MESSAGE, error_code: 'WRITING_RETRY_LIMIT', retryable: true });
     }
     const [gecResult, writingAnchors] = await enrichmentPromise!;
     const hasEnrichment = Boolean(gecResult?.hints?.length || writingAnchors.length);
@@ -960,7 +992,7 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
       : prompts;
     const executionOptions = {
       response_schema: writingOutputSchema(task),
-      ...(dto.source_service === 'PRACTICE' ? { max_provider_attempts: 2, retry_transient_errors: false } : {}),
+      ...(dto.source_service === 'PRACTICE' ? { max_provider_attempts: 3, retry_transient_errors: true } : {}),
       temperature: 0,
       max_tokens: 6000,
       thinking_budget: 512,

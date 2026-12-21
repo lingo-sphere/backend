@@ -232,7 +232,7 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     heartbeat.unref();
     try {
       const result = await this.gradeWritingSubmission(userId, locked.input as SubmitWritingSubmissionDto, locked.context, assertLease);
-      await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', notification_pending: true, submission_id: String(result._id) }, $unset: { error: 1, error_code: 1, next_retry_at: 1 } });
+      await this.gradingRequests.updateOne({ ...filter, processing_token: token }, { $set: { status: 'COMPLETED', notification_pending: true, submission_id: String(result._id) }, $unset: { error: 1, error_code: 1, next_retry_at: 1, 'input.bypass_retry_cooldown': 1 } });
       return result;
     } catch (error) {
       const response = typeof (error as any)?.getResponse === 'function' ? ((error as any).getResponse() as Record<string, any>) : null;
@@ -245,7 +245,7 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
           : 'Chưa chấm được bài viết. Nội dung đã lưu để thử lại; chưa ghi nhận điểm.';
       await this.gradingRequests.updateOne(
         { ...filter, processing_token: token, status: 'PROCESSING' },
-        { $set: { status: 'FAILED', notification_pending: true, error: errorMessage, retryable: errorCode !== 'WRITING_RETRY_LIMIT', ...(errorCode ? { error_code: errorCode } : {}) }, $unset: { next_retry_at: 1 } },
+        { $set: { status: 'FAILED', notification_pending: true, error: errorMessage, retryable: true, ...(errorCode ? { error_code: errorCode } : {}) }, $unset: { next_retry_at: 1, 'input.bypass_retry_cooldown': 1 } },
       );
       throw error;
     } finally { clearInterval(heartbeat); }
@@ -265,10 +265,11 @@ export class WritingPracticeService implements OnModuleInit, OnModuleDestroy {
     try {
       evaluationResult = await this.discoveryClientService.callService<{ _id: string; status: string; model_id: string; prompt_id?: string; output_data: unknown; provider_metrics?: { failure_code?: string } }>(
         'ai-service', `/ai/evaluations/evaluate/${userId}`, { method: 'POST', timeout: PRACTICE_WRITING_REQUEST_TIMEOUT_MS, throwOnHttpError: true,
-          body: { exercise_id: String(exercise_id), exercise_title: exercise.title, source_service: 'PRACTICE', source_type: 'WRITING_SUBMISSION', source_id: dto.request_id || exercise_id, evaluation_type: 'WRITING', input_data: task } });
+          body: { exercise_id: String(exercise_id), exercise_title: exercise.title, source_service: 'PRACTICE', source_type: 'WRITING_SUBMISSION', source_id: dto.request_id || exercise_id, evaluation_type: 'WRITING', input_data: task, ...((dto as any).bypass_retry_cooldown ? { bypass_retry_cooldown: true } : {}) } });
     } catch (error) {
       if (error instanceof DiscoveryHttpError && (error.responseBody as any)?.error_code === 'WRITING_RETRY_LIMIT') {
-        throw new ServiceUnavailableException({ message: WRITING_RETRY_LIMIT_MESSAGE, error_code: 'WRITING_RETRY_LIMIT' });
+        const aiMessage = typeof (error.responseBody as any)?.message === 'string' ? (error.responseBody as any).message : WRITING_RETRY_LIMIT_MESSAGE;
+        throw new ServiceUnavailableException({ message: aiMessage, error_code: 'WRITING_RETRY_LIMIT', retryable: true });
       }
       if (error instanceof DiscoveryHttpError && error.status === 403) {
         const body = error.responseBody as Record<string, any> | null;
