@@ -29,13 +29,21 @@ export interface SpeakingPolicyDiagnostics {
   naturalness?: number | null;
 }
 export function speakingTaskWeights(task: Record<string, any>) {
+  // Thứ tự trọng số: [Phát âm, Lưu loát, Ngữ pháp, Từ vựng, Đáp ứng đề, Tự nhiên].
   const keys = ['pronunciation', 'fluency', 'grammatical_accuracy', 'lexical_resource', 'task_achievement', 'naturalness'];
+  // Tên trường rubric trong học liệu; content tương ứng Đáp ứng đề,
+  // coherence tương ứng Tự nhiên trong luồng Speaking hiện tại.
   const aliases = ['pronunciation', 'fluency', 'grammar', 'vocabulary', 'content', 'coherence'];
   const rubric = task.exercise_type === 'SHORT_DIALOGUE' ? dialogueRubric(task.rubric) : task.rubric || {};
   const configured = aliases.map(k => rubric[k] ?? 0);
   if (configured.some(v => typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 100)) throw new BadRequestException('Trọng số Speaking không hợp lệ');
   const controlled = controlledSpeaking(task.exercise_type);
+  // Đọc to / nhắc lại / nói đuổi theo mẫu: Phát âm 50%, Lưu loát 30%, Khớp mẫu 20%.
+  // Nói tự do (tranh, câu hỏi, thông tin, quan điểm): 25%, 20%, 15%, 15%, 20%, 5%.
+  // Hội thoại ngắn dùng mặc định riêng trong dialogueRubric(): 25%, 20%, 10%, 10%, 30%, 5%.
   const defaults = controlled ? [50, 30, 0, 0, 20, 0] : [25, 20, 15, 15, 20, 5];
+  // Ưu tiên rubric của đề nếu có; bài theo mẫu luôn bỏ Ngữ pháp, Từ vựng và Tự nhiên.
+  // Khi tính tổng, các trọng số còn áp dụng được chia cho tổng của chúng để chuẩn hóa.
   const weights = Object.fromEntries(keys.map((k, i) => [k, controlled && [2, 3, 5].includes(i) ? 0 : configured.some(Boolean) ? configured[i] : defaults[i]]));
   if (!Object.values(weights).some(Boolean)) throw new BadRequestException('Rubric Speaking không có tiêu chí áp dụng');
   return weights;

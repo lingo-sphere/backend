@@ -1,22 +1,25 @@
 import { BadRequestException } from '@nestjs/common';
 
 const fields = [
-  'task_achievement',
-  'grammar',
-  'vocabulary',
-  'coherence_cohesion',
-  'naturalness',
-  'register',
+  'task_achievement', // Đáp ứng yêu cầu đề bài.
+  'grammar', // Độ chính xác ngữ pháp.
+  'vocabulary', // Vốn từ và cách dùng từ phù hợp.
+  'coherence_cohesion', // Mạch lạc và liên kết ý.
+  'naturalness', // Mức độ tự nhiên trong diễn đạt.
+  'register', // Văn phong, mức trang trọng phù hợp ngữ cảnh.
 ] as const;
 const legacy = {
   grammatical_accuracy: 'grammar',
   lexical_resource: 'vocabulary',
   coherence: 'coherence_cohesion',
 } as const;
+// Trọng số mặc định (%), theo đúng thứ tự của fields ở trên:
+// [Đáp ứng đề, Ngữ pháp, Từ vựng, Mạch lạc/liên kết, Tự nhiên, Văn phong].
+// Mỗi hàng có tổng 100%; rubric riêng hợp lệ của đề được ưu tiên hơn mặc định.
 export const WRITING_DEFAULT_WEIGHTS = {
-  DESCRIBE_PICTURE: [30, 20, 15, 15, 10, 10],
-  WRITE_EMAIL: [30, 25, 15, 12, 8, 10],
-  EXPRESS_OPINION: [30, 20, 15, 15, 10, 10],
+  DESCRIBE_PICTURE: [30, 20, 15, 15, 10, 10], // Mô tả tranh.
+  WRITE_EMAIL: [30, 25, 15, 12, 8, 10], // Viết email: tăng trọng số ngữ pháp lên 25%.
+  EXPRESS_OPINION: [30, 20, 15, 15, 10, 10], // Trình bày quan điểm.
 } as const;
 
 /** Canonical zeros are intentional. Conflicting aliases never override them. */

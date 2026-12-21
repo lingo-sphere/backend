@@ -2,7 +2,7 @@ import { WritingTask } from '@libs/common/src/utils/writing-grading.util';
 // DTO định nghĩa dữ liệu cho đánh giá AI, giải thích câu sai và sinh câu hỏi trắc nghiệm.
 
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, ValidateNested, IsNumber, MaxLength, IsIn, IsArray, IsEnum, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Max, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, ValidateNested, IsBoolean, IsNumber, MaxLength, IsIn, IsArray, IsEnum, IsInt, IsNotEmpty, IsObject, IsOptional, IsString, Max, Min } from 'class-validator';
 import {
   AiEvaluationType,
   AiSourceService,
@@ -76,6 +76,10 @@ export class EvaluateSubmissionDto {
   @IsOptional()
   @IsString()
   prompt_id?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  bypass_retry_cooldown?: boolean;
 }
 
 export class WrongQuestionDetailDto {
