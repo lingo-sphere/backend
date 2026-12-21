@@ -992,9 +992,9 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
       : prompts;
     const executionOptions = {
       response_schema: writingOutputSchema(task),
-      ...(dto.source_service === 'PRACTICE' ? { max_provider_attempts: 3, retry_transient_errors: true } : {}),
+      ...(dto.source_service === 'PRACTICE' ? { max_provider_attempts: 4, retry_transient_errors: true } : {}),
       temperature: 0,
-      max_tokens: 6000,
+      max_tokens: 8192,
       thinking_budget: 512,
       reasoning_effort: 'low' as const,
     };
@@ -1012,6 +1012,7 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
     if (completion.success && completion.json) {
       try { output = validatedWritingResult(completion.json, task); }
       catch (error) {
+        this.logger.warn(`Writing validation rejected primary response for source_id=${dto.source_id}: ${(error as Error)?.message || error}`);
         if (error instanceof WritingTaskAssessmentError && task.grading_version === 'writing-v4') {
           failureCode = 'TASK_ASSESSMENT_UNRESOLVED';
           const review = await reviewWritingTask(this.aiEngineService, runtimeTask, completion.json as Record<string, any>);
@@ -1173,7 +1174,13 @@ ${effectiveTranscription ? `- Whisper STT sơ bộ: "${effectiveTranscription}"`
       _id: prior._id, user_id: userId, status: AiEvaluationStatus.FAILED,
     }, { $set: { output_data: output, status: AiEvaluationStatus.COMPLETED,
       recovered_at: new Date(), recovery_reason: 'REVALIDATED_SAVED_RESPONSE' }, $unset: { error_message: 1 } }, { new: true });
-    if (result) return result;
+    if (result) {
+      await this.writingRequests?.updateOne(
+        { user_id: userId, source_service: dto.source_service, source_type: dto.source_type, source_id: dto.source_id },
+        { $set: { status: 'COMPLETED', evaluation_id: String(result._id), consecutive_failed_attempts: 0 }, $unset: { last_failed_at: 1 } },
+      ).catch(() => {});
+      return result;
+    }
     // Another concurrent retry may have completed the exact same recovery.
     const concurrent = await this.evaluationModel.findOne({ _id: prior._id, user_id: userId, status: AiEvaluationStatus.COMPLETED });
     if (concurrent) { try { validatedWritingResult(concurrent.output_data, historicalTask); return concurrent; } catch { /* Invalid results stay blocked. */ } }
