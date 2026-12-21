@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { locateWritingEvidence } from './writing-evidence.util';
 
 export const WRITING_SCORE_POLICY = 'writing-task-gate-v2';
 export const WRITING_TASK_REVIEW_MESSAGE = 'Đánh giá đáp ứng đề chưa nhất quán sau kiểm tra. Bài được giữ để xem xét; chưa tính điểm.';
@@ -252,8 +253,10 @@ export function validateWritingTaskAssessment(value: unknown, task: TaskContext,
     if (!item || !requirements.some(r => r.id === item.requirement_id) || seen.has(item.requirement_id) || !['MET', 'PARTIAL', 'MISSING'].includes(item.status) || !Array.isArray(item.evidence) || item.evidence.length > 3) return fail();
     seen.add(item.requirement_id);
     const evidence = item.evidence.map(quote => {
-      if (typeof quote !== 'string' || !quote.trim() || quote.length > 1200 || !source.includes(quote.normalize('NFC'))) return fail();
-      return quote.normalize('NFC');
+      if (typeof quote !== 'string' || !quote.trim() || quote.length > 1200) return fail();
+      const loc = locateWritingEvidence(source, quote);
+      if (loc.status === 'INVALID') return fail();
+      return loc.original.normalize('NFC');
     });
     if (item.status !== 'MISSING' && !evidence.length) return fail();
     return { requirement_id: item.requirement_id, text: requirements.find(r => r.id === item.requirement_id)!.text, status: item.status, evidence };

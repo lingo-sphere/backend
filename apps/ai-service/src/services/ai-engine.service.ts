@@ -447,8 +447,14 @@ export class AiEngineService implements OnModuleInit {
       if (this.geminiApiKey) candidates.push({ model: baseModel, apiKey: this.geminiApiKey, label: 'primary' });
       if (this.verificationGeminiApiKey && this.verificationGeminiApiKey !== this.geminiApiKey) {
         candidates.push({ model: baseModel, apiKey: this.verificationGeminiApiKey, label: 'verification-key-fallback' });
-        if (this.verificationGeminiModel && this.verificationGeminiModel !== baseModel) {
-          candidates.push({ model: this.verificationGeminiModel, apiKey: this.verificationGeminiApiKey, label: 'verification-model-fallback' });
+      }
+      if (this.verificationGeminiModel && this.verificationGeminiModel !== baseModel) {
+        const fallbackKey = this.verificationGeminiApiKey || this.geminiApiKey;
+        if (fallbackKey) {
+          candidates.push({ model: this.verificationGeminiModel, apiKey: fallbackKey, label: 'verification-model-fallback' });
+        }
+        if (this.geminiApiKey && fallbackKey !== this.geminiApiKey) {
+          candidates.push({ model: this.verificationGeminiModel, apiKey: this.geminiApiKey, label: 'primary-model-fallback' });
         }
       }
     }
@@ -548,16 +554,18 @@ export class AiEngineService implements OnModuleInit {
   }
 
   private buildGeminiThinkingConfig(model: string, options?: AiExecutionOptions): Record<string, unknown> {
-    if (!/^gemini-(2\.5|3\.)/i.test(model)) return {};
+    if (!/^gemini-(2\.5|3(?:\.|-))/i.test(model)) return {};
     const defaultBudget = options?.use_verification_model
       ? 256
       : options?.response_schema
         ? 512
         : 256;
     const rawBudget = typeof options?.thinking_budget === 'number' ? options.thinking_budget : defaultBudget;
-    // Gemini 3.x rejects thinkingBudget=0 with HTTP 400; enforce minimum 256 on 3.x models.
-    const minBudget = /^gemini-3\./i.test(model) ? 256 : 0;
-    const thinkingBudget = Math.max(minBudget, Math.round(rawBudget));
+    // Gemini 3.x models use thinkingLevel (LOW caps thinking cleanly across 3.1/3.5; thinkingBudget is ignored on 3.1+ and can burn 5k+ tokens).
+    if (/^gemini-3(?:\.|-)/i.test(model)) {
+      return { thinkingConfig: { thinkingLevel: 'LOW' } };
+    }
+    const thinkingBudget = Math.max(0, Math.round(rawBudget));
     return { thinkingConfig: { thinkingBudget } };
   }
 
@@ -643,6 +651,10 @@ export class AiEngineService implements OnModuleInit {
 
       const geminiData = (await response.json()) as GeminiGenerateResponse;
       const parsed = geminiTextResponse(geminiData);
+      if (parsed.finish_reason === 'MAX_TOKENS') {
+        this.logger.warn(`Google Gemini Multimodal API (${model}) truncated with MAX_TOKENS; falling back to next target.`);
+        return { response: null };
+      }
       return { response: parsed.text.trim() ? parsed : null };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unknown error';
@@ -685,6 +697,10 @@ export class AiEngineService implements OnModuleInit {
 
       const geminiData = (await response.json()) as GeminiGenerateResponse;
       const parsed = geminiTextResponse(geminiData);
+      if (options?.response_schema && parsed.finish_reason === 'MAX_TOKENS') {
+        this.logger.warn(`Google Gemini API (${model}) structured JSON truncated with MAX_TOKENS; falling back to next target.`);
+        return { response: null };
+      }
       return { response: parsed.text.trim() ? parsed : null };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Unknown error';
@@ -831,15 +847,25 @@ export class AiEngineService implements OnModuleInit {
   }
 
   private parseJsonSafely<T>(text: string): T | null {
-    try {
-      const jsonMatch = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
-      if (jsonMatch && jsonMatch[1]) {
-        return JSON.parse(jsonMatch[1]) as T;
-      }
-      return JSON.parse(text) as T;
-    } catch {
-      return null;
+    if (!text) return null;
+    const stripped = text.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+    const candidates: string[] = [];
+    const fenceMatch = stripped.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
+    if (fenceMatch && fenceMatch[1]) candidates.push(fenceMatch[1].trim());
+    candidates.push(stripped);
+    const firstBrace = stripped.indexOf('{');
+    const lastBrace = stripped.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      candidates.push(stripped.slice(firstBrace, lastBrace + 1));
     }
+    for (const candidate of candidates) {
+      try {
+        return JSON.parse(candidate) as T;
+      } catch {
+        // Try next candidate
+      }
+    }
+    return null;
   }
 
   private buildCompletionResult<T>(

@@ -115,3 +115,39 @@ export function locateWritingEvidence(
     locations,
   };
 }
+
+/** Expand an LLM-abbreviated "prefix... suffix" error span into the learner's exact contiguous substring. */
+export function resolveEllipsisWritingError(
+  content: string,
+  original: unknown,
+  corrected: unknown,
+): { original: string; corrected: string } | null {
+  if (typeof original !== 'string' || typeof corrected !== 'string') return null;
+  if (!/\.{3}|…/.test(original)) return null;
+  const origParts = original.split(/\s*(?:\.{3}|…)\s*/).map((s) => s.trim()).filter(Boolean);
+  if (origParts.length !== 2) return null;
+  const [left, right] = origParts;
+  let searchFrom = 0;
+  while (searchFrom < content.length) {
+    const leftIdx = content.indexOf(left, searchFrom);
+    if (leftIdx < 0) break;
+    const afterLeft = leftIdx + left.length;
+    const rightIdx = content.indexOf(right, afterLeft);
+    if (rightIdx >= 0 && rightIdx - afterLeft <= 120) {
+      const middle = content.slice(afterLeft, rightIdx);
+      if (!/[.!?\n]/.test(middle)) {
+        const expandedOriginal = content.slice(leftIdx, rightIdx + right.length);
+        let expandedCorrected = corrected;
+        if (/\.{3}|…/.test(corrected)) {
+          const corrParts = corrected.split(/\s*(?:\.{3}|…)\s*/).map((s) => s.trim());
+          if (corrParts.length === 2 && corrParts[0] && corrParts[1]) {
+            expandedCorrected = `${corrParts[0]}${middle}${corrParts[1]}`;
+          }
+        }
+        return { original: expandedOriginal, corrected: expandedCorrected };
+      }
+    }
+    searchFrom = leftIdx + 1;
+  }
+  return null;
+}

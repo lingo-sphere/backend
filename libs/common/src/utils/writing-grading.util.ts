@@ -11,6 +11,7 @@ import {
 import {
   locateWritingEvidence,
   deduplicateWritingCorrections,
+  resolveEllipsisWritingError,
 } from './writing-evidence.util';
 import { BadRequestException } from '@nestjs/common';
 import { writingSentences } from './writing-sentences.util';
@@ -335,7 +336,7 @@ ${usesWritingTaskPolicy({ grading_version: profile.version }) ? `task_assessment
 ${standardNote}
 ${WRITING_CALIBRATION}
 server_facts gives authoritative word_count, length_ratio, sentence_count, unique_word_ratio, prompt_overlap_ratio (3-gram prompt copying), complex_sentence_ratio, missing_keywords, and excessive_length_for_short_task. Never contradict server_facts (WITHIN_RANGE means length requirement is met). Cite prompt copying (>=0.45), circular padding (unique_word_ratio < 0.28 on >=80w), or missing_keywords in task/coherence feedback; if excessive_length_for_short_task is true on a picture/email task, scrutinize off-image speculation or ramble.${pictureNote}
-Errors & rewrite: inspect EVERY sentence, finite verb, coordinated verb, article, and modifier (up to 40 entries; never stop after a few samples or fabricate errors). Each grammar_errors entry needs exact literal original substring, ONE directly usable corrected replacement (no slashes/brackets/explanations inside corrected), category (GRAMMAR|SPELLING|VOCABULARY|PUNCTUATION|STYLE|FORMAT), severity (MINOR|MODERATE|MAJOR), rule_code from [${Object.keys(WRITING_GRAMMAR_RULES).join(', ')}] or null, target_phrase (exact substring of corrected <=80 chars for VOCABULARY/SPELLING else null), and focused Vietnamese explanation (2-4 sentences when helpful, identifying exact structure/contrast). Include up to 3 optional STYLE suggestions only when genuinely useful (never counted as grammar penalties). Every substantive change in improved_version must match a grammar_errors entry and preserve original facts/level.
+Errors & rewrite: inspect EVERY sentence, finite verb, coordinated verb, article, and modifier (up to 40 entries; never stop after a few samples or fabricate errors). Each grammar_errors entry needs exact literal contiguous original substring (never use "..." or "…" ellipsis), ONE directly usable corrected replacement (no slashes/brackets/ellipses/explanations inside corrected), category (GRAMMAR|SPELLING|VOCABULARY|PUNCTUATION|STYLE|FORMAT), severity (MINOR|MODERATE|MAJOR), rule_code from [${Object.keys(WRITING_GRAMMAR_RULES).join(', ')}] or null, target_phrase (exact substring of corrected <=80 chars for VOCABULARY/SPELLING else null), and focused Vietnamese explanation (2-4 sentences when helpful, identifying exact structure/contrast). Include up to 3 optional STYLE suggestions only when genuinely useful (never counted as grammar penalties). Every substantive change in improved_version must match a grammar_errors entry and preserve original facts/level.
 Feedback & evidence: criteria_feedback must cover all 6 keys (null score for non-applicable criteria), with <=3 exact short literal quotes in evidence (or [] for missing content; never summaries/ellipses). Give up to 3 concrete strengths, weaknesses, and actionable_tips (omit fake weaknesses on strong writing). Never mention pronunciation, fluency, or Speaking bands.${learningNote}
 Output JSON order (Evidence-First, Band-First, Score-Last): visual_assessment (picture w/ image only) -> task_assessment -> grammar_errors -> learning_observations -> strengths -> weaknesses -> actionable_tips -> criteria_feedback -> criteria_bands (B0..B6) -> criteria_scores -> raw_score -> score_reason -> improved_version.`;
   return {
@@ -406,7 +407,14 @@ export function validatedWritingResult(output: unknown, task: WritingTask) {
         : value !== null
     )
       return invalid();
-    if (!detail || !text(detail.comment) || !Array.isArray(detail.evidence))
+    const isZeroWeightOrOptional =
+      !profile.applicable.includes(key) || !profile.weights[key];
+    const commentValue = text(detail?.comment)
+      ? detail.comment.trim()
+      : isZeroWeightOrOptional && typeof detail?.comment === 'string'
+        ? 'Tiêu chí này không tính trọng số trong rubric của đề.'
+        : '';
+    if (!detail || !commentValue || !Array.isArray(detail.evidence))
       return invalid();
     const literalEvidence = detail.evidence.filter(
       (quote: unknown): quote is string =>
@@ -433,7 +441,7 @@ export function validatedWritingResult(output: unknown, task: WritingTask) {
     scores[key] = clampedScore;
     bands[key] = typeof clampedScore === 'number' ? bandForWritingScore(clampedScore) : null;
     feedback[key] = {
-      comment: detail.comment,
+      comment: commentValue,
       evidence: [
         ...new Set<string>(
           literalEvidence.map(
@@ -446,16 +454,13 @@ export function validatedWritingResult(output: unknown, task: WritingTask) {
   }
   const arrays: Record<string, string[]> = {};
   for (const key of ['strengths', 'weaknesses', 'actionable_tips']) {
-    if (
-      !Array.isArray(row[key]) ||
-      row[key].length > 3 ||
-      row[key].some((value) => !text(value, 2000))
-    )
-      return invalid();
-    arrays[key] = row[key];
+    if (!Array.isArray(row[key])) return invalid();
+    arrays[key] = row[key]
+      .filter((value: unknown): value is string => text(value, 2000))
+      .slice(0, 3);
   }
-  if (!Array.isArray(row.grammar_errors) || row.grammar_errors.length > 40)
-    return invalid();
+  if (!Array.isArray(row.grammar_errors)) return invalid();
+  const rawGrammarErrors = row.grammar_errors.slice(0, 40);
   let learning_observations: ReturnType<typeof validateWritingObservations> =
     [];
   let learning_metadata_status = ['INVALID', 'INCOMPLETE'].includes(
@@ -489,16 +494,22 @@ export function validatedWritingResult(output: unknown, task: WritingTask) {
       });
     }
   }
-  const errors = row.grammar_errors.map((error) => {
-    const location = locateWritingEvidence(
-      task.student_submission,
-      error?.original,
-    );
-    const primary = writingPrimaryCategory(error?.category, error?.rule_code);
+  const errors: Array<{
+    rule_code: string | null;
+    target_phrase: string | null;
+    original: string;
+    validation_status: 'EXACT' | 'NORMALIZED' | 'AMBIGUOUS';
+    locations: Array<{ start: number; end: number }>;
+    position?: { start: number; end: number };
+    corrected: string;
+    category: string;
+    severity: 'MINOR' | 'MODERATE' | 'MAJOR';
+    explanation: string;
+  }> = [];
+  for (const error of rawGrammarErrors) {
     if (
       !error ||
       !text(error.original, 2000) ||
-      location.status === 'INVALID' ||
       !text(error.corrected, 2000) ||
       !text(error.explanation, 2000) ||
       ![
@@ -511,7 +522,33 @@ export function validatedWritingResult(output: unknown, task: WritingTask) {
       ].includes(error.category)
     )
       return invalid();
-    return {
+    let effectiveOriginal = error.original;
+    let effectiveCorrected = error.corrected;
+    let location = locateWritingEvidence(
+      task.student_submission,
+      effectiveOriginal,
+    );
+    if (location.status === 'INVALID') {
+      const expanded = resolveEllipsisWritingError(
+        task.student_submission,
+        effectiveOriginal,
+        effectiveCorrected,
+      );
+      if (expanded) {
+        effectiveOriginal = expanded.original;
+        effectiveCorrected = expanded.corrected;
+        location = locateWritingEvidence(
+          task.student_submission,
+          effectiveOriginal,
+        );
+      }
+    }
+    if (location.status === 'INVALID') {
+      feedbackMetadata.add('grammatical_accuracy:UNVERIFIED_EVIDENCE');
+      continue;
+    }
+    const primary = writingPrimaryCategory(error?.category, error?.rule_code);
+    errors.push({
       rule_code:
         ['GRAMMAR', 'VOCABULARY', 'SPELLING', 'PUNCTUATION'].includes(
           error.category,
@@ -525,7 +562,7 @@ export function validatedWritingResult(output: unknown, task: WritingTask) {
       target_phrase:
         ['VOCABULARY', 'SPELLING'].includes(primary) &&
         text(error.target_phrase, 80) &&
-        error.corrected.includes(error.target_phrase)
+        effectiveCorrected.includes(error.target_phrase)
           ? error.target_phrase
           : null,
       original: location.original,
@@ -534,12 +571,12 @@ export function validatedWritingResult(output: unknown, task: WritingTask) {
       ...(location.locations.length === 1
         ? { position: location.locations[0] }
         : {}),
-      corrected: error.corrected,
+      corrected: effectiveCorrected,
       category: primary,
       severity: inferWritingErrorSeverity(primary, error.severity, error.rule_code),
       explanation: error.explanation,
-    };
-  });
+    });
+  }
   if (!text(row.improved_version, 20000)) return invalid();
   let visualAssessment: Record<string, any> | undefined;
   let visualContradictedCount = 0;
